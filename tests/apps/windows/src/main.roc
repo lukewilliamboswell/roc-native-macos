@@ -11,6 +11,8 @@ main = Engine.program_store(
 	{ storage_keys: ["window-start"] },
 	|_boot| store,
 	|boot| match Engine.boot_storage(boot, "window-start") {
+		Ok("remember") => remembered(Normal)
+		Ok("remember-full") => remembered(FullScreen)
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
@@ -38,6 +40,20 @@ cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || Engine.when(cells.show_status_bar.signal(), status_window, default_window)
+
+## A saved frame wins over At and the natural size. The limits still apply.
+remembered : Ui.WindowState -> Elem(Engine.StoreRoot(_))
+remembered = |state|
+	Ui.window(
+		{
+			title: Engine.const(Title("Remembered")),
+			frame: Remember("main"),
+			startup: { position: At({ x: 20, y: 32 }), state },
+			min_size: Engine.const(Constrained({ width: Points(360), height: Points(220) })),
+			max_size: Engine.const(Constrained({ width: Points(660), height: Points(510) })),
+		},
+		Ui.text("Page", {}),
+	)
 
 ## Append the reports so a repeated notification fails the next assertion.
 state_window : Ui.WindowState, Bool -> Elem(Engine.StoreRoot(_))
@@ -251,3 +267,7 @@ expect {
 	word = "bold-italic\nfonts/IBMPlexMono-BoldItalic.otf\nIBM Plex Mono"
 	Ui.encode_packaged_font(font) == Ok(word) and Ui.decode_packaged_font(word) == Ok(font)
 }
+
+## A saved frame is keyed by its exact name.
+expect Ui.encode_frame_name(Remember("main")) == Ok(Name("main"))
+	and Ui.encode_frame_name(Remember("main\u(0000)other")) == Err(InvalidFrameNameCharacter)

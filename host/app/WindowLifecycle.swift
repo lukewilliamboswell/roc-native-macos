@@ -154,6 +154,7 @@ extension Host {
             MainActorHop.post { [self] in
                 let reply = lifecycle.finish(allow: true)
                 if closeWindow {
+                    primaryWindow.detachFrameName()
                     primaryWindow.window.delegate = nil
                     primaryWindow.window.close()
                 }

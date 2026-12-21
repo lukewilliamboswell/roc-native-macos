@@ -13,8 +13,8 @@ equivalents and app items that can be mounted, removed, or retargeted.
 `menu_mirror` replays menu order, stacked bars, toggles, and stale actions
 during tracking on the main actor. Run both with
 `blueprint run test-models -- key_dispatch menu_mirror`.
-`window_frame` replays content fitting, startup presentation, and ordered
-state changes through the main actor's turn queue. Run it with
+`window_frame` replays saved-frame restoration, screen and size clamping,
+content fitting, and presentation changes through the main actor's turn queue. Run it with
 `blueprint run test-models -- window_frame`.
 
 `outline_rows` checks the parent index and the app's control over expansion.

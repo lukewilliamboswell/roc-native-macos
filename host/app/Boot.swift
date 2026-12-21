@@ -9,31 +9,45 @@ import AppKit
 /// earlier run saved; `ROC_STORAGE_SUITE=<name>` gives a spec run a
 /// named `UserDefaults` suite, to check persistence across runs.
 @MainActor
-enum LocalStorage {
-    private static let defaults: UserDefaults? = {
-        let settings = Settings.current
-        switch settings.storage {
-        case .standard: return .standard
-        case .suite(let name):
-            return UserDefaults(suiteName: name) ?? (settings.storageFallback == .standard ? .standard : nil)
-        case .ephemeral: return nil
+final class LocalStorage {
+    static let current = LocalStorage(storage: Settings.current.storage, fallback: Settings.current.storageFallback)
+    static let windowFramePrefix = "__roc_window_frame__:"
+
+    private let storage: Settings.Storage
+    private let defaults: UserDefaults?
+    private let fallback: Settings.Storage
+    private var memory: [String: String] = [:]
+
+    init(storage: Settings.Storage, fallback: Settings.Storage = .ephemeral) {
+        self.storage = storage
+        self.fallback = fallback
+        switch storage {
+        case .standard: defaults = .standard
+        case .suite(let name): defaults = UserDefaults(suiteName: name)
+        case .ephemeral: defaults = nil
         }
-    }()
-    private static var memory: [String: String] = [:]
-
-    static func get(_ key: String) -> String? { defaults.map { $0.string(forKey: key) } ?? memory[key] }
-
-    /// A spec's `(local-storage KEY VALUE)`, before mount.
-    static func seed(_ key: String, _ value: String) {
-        if let defaults { defaults.set(value, forKey: key) } else { memory[key] = value }
     }
 
-    static func set(_ key: String, _ value: String) {
-        if let defaults { defaults.set(value, forKey: key) } else { memory[key] = value }
+    private func defaults(for key: String) -> UserDefaults? {
+        if let defaults { return defaults }
+        if fallback == .standard && !key.hasPrefix(Self.windowFramePrefix) { return .standard }
+        return nil
     }
 
-    static func remove(_ key: String) {
-        if let defaults { defaults.removeObject(forKey: key) } else { memory.removeValue(forKey: key) }
+    func get(_ key: String) -> String? {
+        if case .suite(let name) = storage, key.hasPrefix(Self.windowFramePrefix) {
+            // Frame restoration consults the spec suite's own domain.
+            return (defaults?.persistentDomain(forName: name)?[key] as? String) ?? memory[key]
+        }
+        return defaults(for: key).map { $0.string(forKey: key) } ?? memory[key]
+    }
+
+    func set(_ key: String, _ value: String) {
+        if let defaults = defaults(for: key) { defaults.set(value, forKey: key) } else { memory[key] = value }
+    }
+
+    func remove(_ key: String) {
+        if let defaults = defaults(for: key) { defaults.removeObject(forKey: key) } else { memory.removeValue(forKey: key) }
     }
 }
 
@@ -82,7 +96,7 @@ func bootBytes(_ d: Declarations, media: [UInt8] = [], now: Int64? = nil, specEn
     var url: [UInt8] = []
     Wire.putStr(&url, "/")
     section(1, url)
-    section(2, pairs(d.localKeys) { LocalStorage.get($0) })
+    section(2, pairs(d.localKeys) { LocalStorage.current.get($0) })
     section(3, [1])  // online
     section(4, [1])  // visible
     section(6, media)

@@ -123,6 +123,8 @@ view = || {
 			# The number is status for the list, so it belongs in the subtitle.
 			subtitle: count.map(|{ open, .. }| if (open == 1) "1 item left" else "${open.to_str()} items left"),
 			startup: { size: Size({ width: 520, height: 640 }) },
+			# The name keys the saved position and size. Give each open window its own name.
+			frame: Remember("main"),
 			# Keep the Add field and the filters visible while resizing.
 			min_size: Engine.const(Constrained({ width: Points(480), height: Points(500) })),
 		},

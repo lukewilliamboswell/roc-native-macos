@@ -195,6 +195,18 @@ UiWords :: [].{
 	## The opening size in points of content.
 	WindowSize : [FitContent, Size({ width : U32, height : U32 })]
 
+	## A name lets AppKit remember one window's position and size.
+	WindowFrame : [Forget, Remember(Str)]
+
+	## Omit the attribute for Forget. Names are nonempty and cannot contain NUL.
+	encode_frame_name : WindowFrame -> Try([Absent, Name(Str)], [EmptyFrameName, InvalidFrameNameCharacter])
+	encode_frame_name = |frame| match frame {
+		Forget => Ok(Absent)
+		Remember("") => Err(EmptyFrameName)
+		Remember(name) if name.contains("\u(0000)") => Err(InvalidFrameNameCharacter)
+		Remember(name) => Ok(Name(name))
+	}
+
 	## The window's initial presentation and the state reported by AppKit.
 	WindowState : [Normal, Minimized, Zoomed, FullScreen]
 
@@ -706,6 +718,14 @@ bound = |word| {
 	}
 	U32.from_str(word).map_ok(|n| Points(n)).map_err(|_| BadBound)
 }
+
+## Forget leaves out the attribute. Valid names preserve whitespace and Unicode.
+expect UiWords.encode_frame_name(Forget) == Ok(Absent)
+	and UiWords.encode_frame_name(Remember(" Résumé 🪟 ")) == Ok(Name(" Résumé 🪟 "))
+
+## An empty name would turn off autosave and a NUL would truncate the name.
+expect UiWords.encode_frame_name(Remember("")) == Err(EmptyFrameName)
+	and ["\u(0000)", "\u(0000)file", "file\u(0000)one", "file\u(0000)"].all(|name| UiWords.encode_frame_name(Remember(name)) == Err(InvalidFrameNameCharacter))
 
 ## The four window presentations have distinct, stable spellings.
 expect [Normal, Minimized, Zoomed, FullScreen].map(UiWords.encode_window_state) == ["normal", "minimized", "zoomed", "full-screen"]

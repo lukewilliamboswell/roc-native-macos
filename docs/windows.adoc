@@ -20,8 +20,15 @@ updates when a task is added or completed.
 include::../examples/todos/src/main.roc[tag=todo-window]
 ----
 
-The window opens at 520 by 640 points of content. Drag the window larger
-to give the list more space. The minimum leaves room for the entry field
+// spec: examples/todos/tests/specs/frame.scm
+
+To-Do opens at 520 by 640 points of content the first time. Drag it
+larger, move it and reopen the app. With `frame: Remember("main")` the
+window returns to the position and size you chose. Use a stable name
+that is unique among open windows. Leave out `frame` to apply the
+opening settings on every launch.
+
+The minimum leaves room for the entry field
 and filter labels. When the display is smaller, the window fits its
 available area and scrolls any overflow.
 

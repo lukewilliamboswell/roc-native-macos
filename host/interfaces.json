@@ -967,6 +967,10 @@
           "evidence": "`base conformance descriptor for Swift.Hashable: Swift.Equatable`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSJ12isWhitespaceSbvg",
+          "evidence": "Swift.Character.isWhitespace.getter (https://developer.apple.com/documentation/swift/character/iswhitespace). WindowFrame.savedRect splits the frame descriptor at whitespace. The linked host test runner imports this getter from libswiftCore (nm -um)."
+        },
+        {
           "name": "_$sSKsSS7ElementRtzrlE6joined9separatorS2S_tF",
           "evidence": "`(extension in Swift):Swift.BidirectionalCollection< where A.Element == Swift.String>.joined(separator: Swift.String) -> Swift.String`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -4197,6 +4201,14 @@
         {
           "name": "_CGRectGetMaxY",
           "evidence": "CGRectGetMaxY supplies CGRect.maxY for the native spec driver's scroll target. A linked local Swift probe resolves it to CoreGraphics (nm -m). See https://developer.apple.com/documentation/coregraphics/cgrectgetmaxy(_:)"
+        },
+        {
+          "name": "_CGRectGetMidX",
+          "evidence": "CGRectGetMidX (https://developer.apple.com/documentation/coregraphics/cggeometry). WindowHost uses the centre of the restored frame to choose a display. The linked host test runner imports this function from CoreGraphics (nm -um)."
+        },
+        {
+          "name": "_CGRectGetMidY",
+          "evidence": "CGRectGetMidY (https://developer.apple.com/documentation/coregraphics/cggeometry). WindowHost uses the centre of the restored frame to choose a display. The linked host test runner imports this function from CoreGraphics (nm -um)."
         },
         {
           "name": "_CGRectGetMinX",

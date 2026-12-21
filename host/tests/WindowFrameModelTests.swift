@@ -28,8 +28,60 @@ enum WindowFrameModelTests {
         var needsRefit = false
         var fitWrites = 0
         var fitWritesAtPresentation = 0
+        var frameName = ""
+        var otherFrameName = ""
+        var savedFrames: [String: String] = [:]
+        var position = 0
+        var attachedScreens = [0, 160]
+        var restoredFromSavedFrame = false
+        var restoredFit = -1
+        var justRestored = false
+        var usedStartup = false
+        var driven = true
+        var defaultsWrites = 0
 
-        var canZoom: Bool { mode == "Size" || flexible }
+        var canZoom: Bool { mode == "Size" || flexible || restoredFromSavedFrame }
+
+        var screens: [NSRect] {
+            attachedScreens.map { NSRect(x: $0, y: 0, width: room, height: room) }
+        }
+
+        mutating func place(_ frame: NSRect) {
+            let center = NSPoint(x: CGFloat(Int(frame.midX)), y: 0)
+            let visible = screens[WindowFrame.nearestScreen(to: center, frames: screens)!]
+            let size = limits.clamp(frame.size)
+            let topLeft = NSPoint(x: frame.minX, y: 0)
+            position = Int(WindowFrame.clampTopLeft(topLeft, frame: size, visible: visible).x)
+            contentSize = Int(size.width)
+            restoredFromSavedFrame = true
+            restoredFit = fit
+            justRestored = true
+            fitSynced = false
+            usedStartup = false
+        }
+
+        mutating func restoreFrame(_ name: String, driven: Bool) throws {
+            try check(name != otherFrameName && !name.isEmpty, "The mounted name must be available.")
+            frameName = name
+            self.driven = driven
+            restore()
+        }
+
+        mutating func restore() {
+            if let descriptor = savedFrames[frameName], let saved = WindowFrame.savedRect(descriptor) { place(saved) }
+        }
+
+        mutating func saveFrame(_ position: Int) {
+            savedFrames[frameName] = "\(position) 0 \(contentSize) \(contentSize) 0 0 240 80 "
+            self.position = position
+            justRestored = false
+            if !driven { defaultsWrites += 1 }
+        }
+
+        mutating func detachScreen() {
+            attachedScreens = [0]
+            if justRestored { place(NSRect(x: position, y: 0, width: contentSize, height: contentSize)) }
+        }
 
         func square(_ n: Int) -> NSSize { NSSize(width: n, height: n) }
 
@@ -46,12 +98,15 @@ enum WindowFrameModelTests {
 
         mutating func applyStartup() {
             guard !startupApplied else { return }
-            let requested = mode == "Size" ? square(opening) : nil
-            contentSize = Int(limits.sync(fit: square(fit), current: square(contentSize),
-                                          opening: requested, keepCurrent: false).width)
+            if !restoredFromSavedFrame {
+                let requested = mode == "Size" ? square(opening) : nil
+                contentSize = Int(limits.sync(fit: square(fit), current: square(contentSize),
+                                              opening: requested, keepCurrent: false).width)
+                fitSynced = mode == "FitContent"
+                usedStartup = true
+            }
             startups += 1
             startupApplied = true
-            fitSynced = mode == "FitContent"
         }
 
         mutating func sync() {
@@ -59,7 +114,9 @@ enum WindowFrameModelTests {
                 fitSynced = false
                 return
             }
-            fitSynced = mode == "FitContent" && !flexible
+            if restoredFit != fit { restoredFit = -1 }
+            fitSynced = mode == "FitContent" && !flexible && restoredFit == -1
+            justRestored = false
             contentSize = Int(limits.sync(fit: square(fit), current: square(contentSize), opening: nil,
                                           keepCurrent: !fitSynced).width)
             fitWrites += 1
@@ -69,12 +126,17 @@ enum WindowFrameModelTests {
         mutating func resize(_ requested: Int) {
             contentSize = Int(limits.clamp(square(requested)).width)
             fitSynced = false
+            justRestored = false
             change { $0.resize(inLiveResize: true) }
         }
 
         mutating func reload(_ opening: Int) {
             self.opening = opening
             if presentation.canFit { contentSize = Int(limits.clamp(square(contentSize)).width) }
+            restoredFromSavedFrame = false
+            restoredFit = -1
+            justRestored = false
+            restore()
             fitSynced = false
             presentation.resetReport()
             lastDelivered = nil
@@ -101,6 +163,7 @@ enum WindowFrameModelTests {
             if couldFit && !presentation.canFit {
                 fitWritesAtPresentation = fitWrites
                 fitSynced = false
+                justRestored = false
             } else if !couldFit && presentation.canFit {
                 needsRefit = true
             }
@@ -140,6 +203,16 @@ enum WindowFrameModelTests {
             case "mountWindow":
                 guard case .text(let mode) = step.picks["mode"] else { throw ItfProblem("Missing window size mode") }
                 try mount(int("opening"), mode: mode, room: int("room"))
+            case "restoreFrame":
+                guard case .text(let name) = step.picks["name"], case .bool(let driven) = step.picks["driven"] else {
+                    throw ItfProblem("Missing restored name or storage mode")
+                }
+                try restoreFrame(name, driven: driven)
+            case "saveFrame": try saveFrame(int("position"))
+            case "tryOpenOther":
+                guard case .text(let name) = step.picks["name"] else { throw ItfProblem("Missing other window name") }
+                if name != frameName { otherFrameName = name }
+            case "detachScreen": detachScreen()
             case "applyStartup": applyStartup()
             case "sync":
                 guard case .bool(let flex) = step.picks["flex"] else { throw ItfProblem("Missing flexible flag") }
@@ -195,11 +268,29 @@ enum WindowFrameModelTests {
                 "pendingReports": .list(turnQueue.queued.map { .text(String(decoding: $0.payload, as: UTF8.self)) }),
                 "applying": .bool(turnQueue.applying), "needsRefit": .bool(needsRefit),
                 "fitWrites": .int(fitWrites), "fitWritesAtPresentation": .int(fitWritesAtPresentation),
+                "frameName": .text(frameName), "otherFrameName": .text(otherFrameName),
+                "savedFrames": .map(Dictionary(uniqueKeysWithValues: savedFrames.compactMap { name, descriptor in
+                    WindowFrame.savedRect(descriptor).map { rect in
+                        (.text(name), .record(["position": .int(Int(rect.minX)), "size": .int(Int(rect.width))]))
+                    }
+                })),
+                "position": .int(position), "attachedScreens": .set(Set(attachedScreens.map(ItfValue.int))),
+                "restoredFromSavedFrame": .bool(restoredFromSavedFrame), "restoredFit": .int(restoredFit),
+                "justRestored": .bool(justRestored), "usedStartup": .bool(usedStartup),
+                "driven": .bool(driven), "defaultsWrites": .int(defaultsWrites),
             ])])
         }
 
         func checkInvariants() throws {
             let size = CGFloat(contentSize)
+            if justRestored {
+                try check(screens.contains { $0.minX <= CGFloat(position) && CGFloat(position) + size <= $0.maxX },
+                          "The restored frame must be on an attached display.")
+                try check(size == limits.clamp(square(contentSize)).width, "The restored frame must obey size limits.")
+            }
+            try check(!restoredFromSavedFrame || !usedStartup, "The saved frame must win over startup.")
+            try check(frameName.isEmpty || frameName != otherFrameName, "A name can belong to only one open window.")
+            try check(!driven || defaultsWrites == 0, "A driven run must leave defaults alone.")
             if presentation.canFit && !needsRefit {
                 try check(size >= limits.minimum.width && size <= limits.maximum.width, "Size outside window limits.")
             }
@@ -253,7 +344,7 @@ enum WindowFrameModelTests {
         return run
     }
 
-    static let cases = frameCases + presentationCases + statusBarCases
+    static let cases = frameCases + savedFrameCases + presentationCases + statusBarCases
 
     private static let frameCases: [Case] = [
         Case("WindowFrameModelTests.contentOutgrowsMaximumTest") {
@@ -293,11 +384,14 @@ enum WindowFrameModelTests {
                 return Int((seed >> 32) % UInt64(bound))
             }
             for mode in ["FitContent", "Size"] {
-                var run = opened(40, mode: mode)
+                var run = Replay()
+                run.mount(40, mode: mode, room: 80)
+                try run.restoreFrame("main", driven: true)
+                run.applyStartup()
                 run.startupState = .zoomed
                 run.applyStartupState()
                 for _ in 0..<2_000 {
-                    switch next(10) {
+                    switch next(12) {
                     case 0: run.fit = next(80) + 1; run.flexible = next(2) == 0; run.sync()
                     case 1: run.minSize = next(81); run.maxSize = next(80) + 1; run.sync()
                     case 2:
@@ -305,7 +399,8 @@ enum WindowFrameModelTests {
                             run.resize(next(80) + 1)
                         }
                     case 3: run.room = next(80) + 1; run.sync()
-                    case 4: run.reload(next(80) + 1)
+                    case 4:
+                        if run.presentation.canFit { run.reload(next(80) + 1) }
                     case 5:
                         if !run.presentation.fullScreenTransitionInFlight {
                             let zoom = run.canZoom
@@ -318,6 +413,10 @@ enum WindowFrameModelTests {
                         if run.presentation.fullScreenTransitionInFlight {
                             run.change { $0.finishFullScreen(!$0.fullScreen) }
                         }
+                    case 9:
+                        if run.presentation.canFit { run.saveFrame(next(241)) }
+                    case 10:
+                        run.detachScreen()
                     default:
                         run.turnQueue.beginApply()
                         if !run.presentation.fullScreenTransitionInFlight { run.change { $0.minimized.toggle() } }
@@ -469,6 +568,259 @@ enum WindowFrameModelTests {
         batch += attr("width", "fixed:320", 2) + attr("height", "fixed:240", 2)
         host.apply(batch)
     }
+
+    private final class FrameWindow: NSWindow {
+        var calls: [String] = []
+        var savedFrame: NSRect?
+
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+        override func setFrameUsingName(_ name: NSWindow.FrameAutosaveName) -> Bool {
+            calls.append("restore \(name)")
+            guard let savedFrame else { return false }
+            setFrame(savedFrame, display: false)
+            return true
+        }
+
+        override func setFrameAutosaveName(_ name: NSWindow.FrameAutosaveName) -> Bool {
+            calls.append("autosave \(name)")
+            return true
+        }
+    }
+
+    private static func withFrameHost(storage: LocalStorage? = nil,
+                                      run: (Host, FrameWindow) throws -> Void) rethrows {
+        let oldRoom = SpecScreen.room
+        SpecScreen.room = NSSize(width: 900, height: 700)
+        let window = FrameWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                 styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let owner = WindowHost(window, frameStorage: storage)
+        let host = Host(windowHost: owner)
+        if storage != nil { host.drive(SpecSteps("roc-spec 1")) }
+        defer {
+            host.retire()
+            window.close()
+            SpecScreen.room = oldRoom
+        }
+        try run(host, window)
+    }
+
+    private static let frameKey = LocalStorage.windowFramePrefix + "main"
+
+    private static func frameBatch(_ name: String, size: String = "fit", startupState: String = "normal") -> [UInt8] {
+        [UInt8(0)] + element("ui-window", 1, 0) + attr("frame-name", name, 1)
+            + attr("startup-size", size, 1) + attr("startup-position", "27,31", 1)
+            + attr("startup-state", startupState, 1)
+            + element("ui-vstack", 2, 1) + attr("height", "fixed:240", 2)
+    }
+
+    private static func moveAndResize(_ host: Host) throws {
+        let move = SpecSteps.Line(k: 1, verb: "move-window", fields: ["101", "113"])
+        let resize = SpecSteps.Line(k: 2, verb: "window-size", fields: ["540", "430"])
+        guard case .next = host.perform(move), case .next = host.perform(resize) else {
+            throw ItfProblem("The driven window could not move and resize.")
+        }
+    }
+
+    private static func checkLiveFrameRestore(_ name: String, storage: LocalStorage? = nil,
+                                              save: (NSWindow) -> Void) throws {
+        _ = NSApplication.shared
+        let display = try require(NSScreen.screens.first, "The live frame test needs a display.")
+        let visible = display.visibleFrame
+        let width = min(480, visible.width)
+        let height = min(360, visible.height)
+        let target = NSRect(x: (visible.midX - width / 2).rounded(), y: (visible.midY - height / 2).rounded(),
+                            width: width, height: height)
+        let window = NSWindow(contentRect: target, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setFrame(target, display: false)
+        let saved = window.frame
+        save(window)
+        window.setFrame(saved.insetBy(dx: 20, dy: 20), display: false)
+
+        let owner = WindowHost(window, frameStorage: storage)
+        let host = Host(windowHost: owner)
+        defer { host.retire() }
+        host.apply(frameBatch(name))
+        try check(owner.restoredFromSavedFrame, "The host must restore the saved frame.")
+        try check(window.frame == saved, "Restore the saved frame on the live display. \(window.frame) versus \(saved)")
+        owner.refit()
+        try check(window.frame == saved, "FitContent must preserve the restored frame.")
+        let autosaveName = storage == nil ? name : ""
+        try check(window.frameAutosaveName == autosaveName, "Use AppKit autosave only for standard storage.")
+        host.retire()
+        try check(window.frameAutosaveName.isEmpty, "Retirement must release the AppKit autosave name.")
+    }
+
+    private static let savedFrameCases: [Case] = [
+        Case("WindowFrameModelTests.firstLaunchUsesStartupTest") {
+            try withFrameHost(storage: LocalStorage(storage: .ephemeral)) { host, window in
+                host.apply(frameBatch("main", size: "450,400"))
+                try check(!host.primaryWindow.restoredFromSavedFrame, "A new name has no saved frame.")
+                try check(window.contentView?.frame.size == NSSize(width: 450, height: 400), "First launch must use the startup size.")
+                try check(window.frame.minX == 27 && window.frame.maxY == SpecScreen.frame(for: window).maxY - 31,
+                          "First launch must use the startup position.")
+                try check(window.calls.isEmpty && !window.isRestorable, "A driven window must opt out of AppKit restoration.")
+            }
+        },
+        Case("WindowFrameModelTests.secondLaunchRestoresTest") {
+            let storage = LocalStorage(storage: .ephemeral)
+            var saved = NSRect.zero
+            try withFrameHost(storage: storage) { host, window in
+                host.apply(frameBatch("main", size: "450,400"))
+                try moveAndResize(host)
+                saved = window.frame
+                let position = NSPoint(x: 101, y: SpecScreen.frame(for: window).maxY - 113)
+                try check(position == NSPoint(x: saved.minX, y: saved.maxY), "Move and resize must preserve the top-left point.")
+                try check(storage.get(frameKey) == window.frameDescriptor, "Driven steps must save the native descriptor.")
+            }
+            try withFrameHost(storage: storage) { host, window in
+                host.apply(frameBatch("main"))
+                host.primaryWindow.refit()
+                try check(host.primaryWindow.restoredFromSavedFrame && window.frame == saved,
+                          "The saved frame must win over startup positioning and FitContent. \(window.frame) versus \(saved)")
+                try check(window.calls.isEmpty, "An ephemeral restore must use only LocalStorage.")
+            }
+            try withFrameHost(storage: LocalStorage(storage: .ephemeral)) { host, _ in
+                host.apply(frameBatch("main"))
+                try check(!host.primaryWindow.restoredFromSavedFrame, "A fresh ephemeral run must not inherit the previous frame.")
+            }
+        },
+        Case("WindowFrameModelTests.drivenSuiteIsolatesSavedFrames") {
+            let suite = "org.roc-native-macos.frame-test.\(UUID().uuidString)"
+            let defaults = try require(UserDefaults(suiteName: suite), "Could not create the test's defaults suite.")
+            defer { defaults.removePersistentDomain(forName: suite) }
+            var saved = NSRect.zero
+            try withFrameHost(storage: LocalStorage(storage: .suite(suite))) { host, window in
+                host.apply(frameBatch("main"))
+                try moveAndResize(host)
+                saved = window.frame
+                try check(window.calls.isEmpty, "Suite runs must avoid AppKit's standard defaults.")
+            }
+            try withFrameHost(storage: LocalStorage(storage: .suite(suite))) { host, window in
+                host.apply(frameBatch("main"))
+                try check(host.primaryWindow.restoredFromSavedFrame && window.frame == saved,
+                          "The same suite must make its saved frame available to a new run.")
+                try check(window.calls.isEmpty, "Suite restoration must avoid AppKit's standard defaults.")
+            }
+            try withFrameHost(storage: LocalStorage(storage: .ephemeral)) { host, _ in
+                host.apply(frameBatch("main"))
+                try check(!host.primaryWindow.restoredFromSavedFrame, "A separate store must not see the named suite.")
+            }
+        },
+        Case("WindowFrameModelTests.liveSuiteUsesRealDisplay") {
+            let name = UUID().uuidString
+            let suite = "org.roc-native-macos.frame-test.\(name)"
+            let defaults = try require(UserDefaults(suiteName: suite), "Could not create the test's defaults suite.")
+            let oldRoom = SpecScreen.room
+            defer {
+                defaults.removePersistentDomain(forName: suite)
+                SpecScreen.room = oldRoom
+            }
+            SpecScreen.room = NSSize(width: 360, height: 280)
+            let settings = Settings(environment: ["ROC_STORAGE_SUITE": suite])
+            let storage = LocalStorage(storage: settings.storage, fallback: settings.storageFallback)
+            try checkLiveFrameRestore(name, storage: storage) { window in
+                storage.set(LocalStorage.windowFramePrefix + name, window.frameDescriptor)
+            }
+        },
+        Case("WindowFrameModelTests.appKitAutosaveRestoresFrame") {
+            let name = "roc-native-macos-frame-test-\(UUID().uuidString)"
+            defer { NSWindow.removeFrame(usingName: name) }
+            try checkLiveFrameRestore(name) { window in
+                window.saveFrame(usingName: name)
+            }
+        },
+        Case("WindowFrameModelTests.savedOnDetachedScreenOpensOnScreenTest") {
+            let storage = LocalStorage(storage: .ephemeral)
+            storage.set(frameKey, "1600 1200 620 440 0 0 2400 1800 ")
+            try withFrameHost(storage: storage) { host, window in
+                SpecScreen.room = NSSize(width: 500, height: 350)
+                host.apply(frameBatch("main", size: "410,305"))
+                let screen = SpecScreen.frame(for: window)
+                try check(host.primaryWindow.restoredFromSavedFrame && window.frame == screen,
+                          "A saved frame from a larger screen must fit the driven screen. \(window.frame) versus \(screen)")
+            }
+        },
+        Case("WindowFrameModelTests.savedSmallerThanContentGrowsTest") {
+            let storage = LocalStorage(storage: .ephemeral)
+            storage.set(frameKey, "100 100 200 100 0 0 900 728 ")
+            try withFrameHost(storage: storage) { host, window in
+                host.apply(frameBatch("main", size: "600,500") + attr("min-size", "450,320", 1)
+                           + attr("max-size", "500,400", 1))
+                try check(window.contentView?.frame.size == NSSize(width: 450, height: 320),
+                          "The current fitting minimum and explicit limits must clamp the saved size.")
+                try check(window.frame.minX == 100 && window.frame.maxY == window.frame.height,
+                          "Keep the saved top-left, adjusting only when the larger frame would extend beyond the screen.")
+            }
+        },
+        Case("WindowFrameModelTests.reloadRestoresTest") {
+            let storage = LocalStorage(storage: .ephemeral)
+            try withFrameHost(storage: storage) { host, window in
+                host.apply(frameBatch("main", size: "450,400"))
+                try moveAndResize(host)
+                let saved = window.frame
+                let owner = host.primaryWindow
+                host.retire()
+                let replacement = Host(windowHost: owner)
+                defer { replacement.retire() }
+                replacement.drive(SpecSteps("roc-spec 1"), reloading: true)
+                replacement.apply(frameBatch("main", size: "750,530"))
+                try check(owner.restoredFromSavedFrame && window.frame == saved,
+                          "Release the retired page's claim and restore its stored frame when the same name mounts again.")
+                try check(window.calls.isEmpty, "Reload in a driven run must avoid AppKit defaults.")
+            }
+        },
+        Case("WindowFrameModelTests.restoresBeforeAttachingLiveAutosave") {
+            try withFrameHost { host, window in
+                window.savedFrame = NSRect(x: 100, y: 100, width: 430, height: 390)
+                host.apply(frameBatch("main"))
+                try check(window.calls == ["restore main", "autosave main"] && host.primaryWindow.restoredFromSavedFrame,
+                          "Check for a saved frame before reserving the AppKit autosave name.")
+                host.apply([0] + attr("frame-name", "other", 1))
+                try check(window.calls == ["restore main", "autosave main"], "Read the name once when the window mounts.")
+                let owner = host.primaryWindow
+                host.retire()
+                let replacement = Host(windowHost: owner)
+                defer { replacement.retire() }
+                replacement.apply(frameBatch("main"))
+                try check(window.calls == ["restore main", "autosave main", "autosave ", "restore main", "autosave main"],
+                          "Detach the autosave name before the next page restores it.")
+            }
+        },
+        Case("WindowFrameModelTests.remembersNormalFrameBeforePresentation") {
+            for state in ["full-screen", "zoomed"] {
+                let storage = LocalStorage(storage: .ephemeral)
+                storage.set(frameKey, "100 200 500 400 0 0 900 728 ")
+                try withFrameHost(storage: storage) { host, window in
+                    host.apply(frameBatch("main", startupState: state))
+                    let remembered = window.frame
+                    host.primaryWindow.shown()
+                    try check(host.primaryWindow.state.rawValue == state, "The startup presentation must follow restore.")
+                    try check(window.frame == SpecScreen.frame(for: window),
+                              "A presented window must fill the driven screen at its top-left.")
+                    host.primaryWindow.setSpecWindowState(.normal)
+                    try check(window.frame == remembered, "Leaving presentation must return to the remembered normal frame.")
+                }
+            }
+        },
+        Case("WindowFrameModelTests.rejectsEmptyFrameName", fatalMessage: "Ui.window: frame name must not be empty") {
+            withFrameHost(storage: LocalStorage(storage: .ephemeral)) { host, _ in host.apply(frameBatch("")) }
+        },
+        Case("WindowFrameModelTests.rejectsDuplicateSiblingFrameName", fatalMessage: "Ui.window: frame name \"main\" is already in use") {
+            withFrameHost(storage: LocalStorage(storage: .ephemeral)) { host, _ in
+                host.apply(frameBatch("main") + element("ui-window", 3, 0) + attr("frame-name", "main", 3))
+            }
+        },
+        Case("WindowFrameModelTests.rejectsDuplicateFrameName", fatalMessage: "Ui.window: frame name \"main\" is already in use") {
+            withFrameHost(storage: LocalStorage(storage: .ephemeral)) { host, _ in
+                host.apply(frameBatch("main"))
+                withFrameHost(storage: LocalStorage(storage: .ephemeral)) { other, _ in other.apply(frameBatch("main")) }
+            }
+        },
+    ]
 
     private static let presentationCases: [Case] = [
         Case("WindowFrameModelTests.opensZoomedThenContentGrowsTest") {

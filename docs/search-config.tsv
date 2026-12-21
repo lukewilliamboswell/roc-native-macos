@@ -80,6 +80,7 @@ term	api	WindowClose	Ui/#Ui.WindowClose	Ui.WindowClose
 term	api	cancel quit	App/#App.cancel_quit	App.cancel_quit
 term	api	quit	App/#App.quit	App.quit
 term	api	quit immediately	App/#App.quit_now	App.quit_now
+term	api	WindowFrame	Ui/#Ui.WindowFrame	Ui.WindowFrame
 term	api	WindowState	Ui/#Ui.WindowState	Ui.WindowState
 term	api	WindowStateChange	Ui/#Ui.WindowStateChange	Ui.WindowStateChange
 term	api	encode_window_state	Ui/#Ui.encode_window_state	Ui.encode_window_state

@@ -107,6 +107,10 @@ Ui := [].{
 	## Whether the user can drag the edges to resize the window.
 	WindowResizing : UiWords.WindowResizing
 
+	## Remember a window's position and size under a name unique among open windows.
+	## A saved frame takes precedence over the startup size and position.
+	WindowFrame : UiWords.WindowFrame
+
 	## The window's presentation, including a full-screen Space or a minimized window in the Dock.
 	WindowState : UiWords.WindowState
 
@@ -133,6 +137,7 @@ Ui := [].{
 		title : Signal(ctx, WindowTitle) ?? Engine.const(AppTitle),
 		subtitle : Signal(ctx, Str) ?? Engine.const(""),
 		startup : WindowStartup ?? {},
+		frame : WindowFrame ?? Forget,
 		min_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		resizing : WindowResizing ?? Resizable,
@@ -166,6 +171,9 @@ Ui := [].{
 	## Parse an encoded opening content size.
 	decode_window_startup_size = UiWords.decode_window_startup_size
 
+	## Check a frame name before passing it to AppKit.
+	encode_frame_name = UiWords.encode_frame_name
+
 	## Encode the initial window presentation for the native host.
 	encode_window_state = UiWords.encode_window_state
 
@@ -174,7 +182,7 @@ Ui := [].{
 
 	## Configure the app's native window. Use it as the outermost element.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), min_size, max_size, resizing, close, on_state_change, edited, status_bar }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, min_size, max_size, resizing, close, on_state_change, edited, status_bar }), content|
 		Engine.element(
 			"ui-window",
 			[
@@ -187,7 +195,7 @@ Ui := [].{
 				Engine.attr("startup-state", UiWords.encode_window_state(state)),
 				Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
 				Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
-			].concat(window_close_attrs(close)).concat(window_state_attrs(on_state_change)),
+			].concat(window_frame_attrs(frame)).concat(window_close_attrs(close)).concat(window_state_attrs(on_state_change)),
 			match status_bar {
 				NoStatusBar => [content]
 				StatusBar(bar) => [content, Engine.element("ui-status-bar", [], [bar])]
@@ -3869,6 +3877,21 @@ expect {
 	batch.contains("ui-menu-bar") and batch.contains("ui-menu-separator")
 		and batch.contains("select") and batch.contains("change") and batch.contains("checked")
 		and batch.contains("pa----P1:n")
+}
+
+window_frame_attrs : Ui.WindowFrame -> List(Engine.Attr(ctx))
+window_frame_attrs = |frame| match Ui.encode_frame_name(frame) {
+	Ok(Absent) => []
+	Ok(Name(name)) => [Engine.attr("frame-name", name)]
+	Err(EmptyFrameName) => crash "Ui.window: frame name must not be empty"
+	Err(InvalidFrameNameCharacter) => crash "Ui.window: frame name must not contain NUL"
+}
+
+## Only an explicitly remembered frame adds a name to the mount batch.
+expect {
+	(_, plain, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.empty()))).init)([])
+	(_, named, _) = (ProgramCore.driver(Engine.program(|| Ui.window({ frame: Remember("editor 2") }, Ui.empty()))).init)([])
+	!Str.from_utf8_lossy(plain).contains("frame-name") and Str.from_utf8_lossy(named).contains("frame-name") and Str.from_utf8_lossy(named).contains("editor 2")
 }
 
 window_state_attrs : Ui.WindowStateChange(ctx) -> List(Engine.Attr(ctx))

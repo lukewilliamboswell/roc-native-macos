@@ -12,7 +12,7 @@ final class StorageService: ServiceHandler {
         guard handles.isEmpty, progressMS == 0 else { fatal("a storage read expects no handles or progress") }
         guard let request = context.requests[id]?.request else { return }
         let key = r.str()
-        let value = kind == 2 ? LocalStorage.get(key) : SessionStorage.values[key]
+        let value = kind == 2 ? LocalStorage.current.get(key) : SessionStorage.values[key]
         context.observe(id)?.token.requestCapture?.record(.storageAnswerPosted)
         context.post { [context] in
             guard context.requests.contains(request) else { return }
@@ -23,8 +23,8 @@ final class StorageService: ServiceHandler {
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         guard handles.isEmpty else { fatal("service command \(Int(kind)) expects no handles") }
         switch kind {
-        case 102: LocalStorage.set(r.str(), r.str())
-        case 103: LocalStorage.remove(r.str())
+        case 102: LocalStorage.current.set(r.str(), r.str())
+        case 103: LocalStorage.current.remove(r.str())
         case 104:
             let key = r.str()
             SessionStorage.values[key] = r.str()
@@ -38,7 +38,7 @@ final class StorageService: ServiceHandler {
         guard line.k == 0, line.verb == "local-storage" || line.verb == "session-storage" else { return nil }
         guard line.fields.count == 2 else { fatal("spec input: \(line.verb) needs a key and a value") }
         let key = line.fields[0], value = line.fields[1]
-        if line.verb == "local-storage" { LocalStorage.seed(key, value) }
+        if line.verb == "local-storage" { LocalStorage.current.set(key, value) }
         else { SessionStorage.values[key] = value }
         return .next
     }

@@ -33,6 +33,14 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
+		name: "window-frame",
+		cases: [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536],
+		setup: |size| Str.repeat("a", size),
+		run: |name| Ui.encode_frame_name(Remember(name)),
+		measure: Bench.input(|name| { bytes: name.count_utf8_bytes() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "window-state",
 		cases: [1, 4, 16, 64, 256, 1024, 4096],
 		setup: |size| Str.repeat("s", size),

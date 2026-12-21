@@ -277,6 +277,30 @@ AppKit can route Edit shortcuts in menu-bar windows and popovers. The
 standard menus dispatch through AppKit's responder chain. Reload targets
 the app delegate directly.
 
+Each `WindowHost` sets `isRestorable = false`. The app owns which
+windows are open. A mounted `ui-window` can claim a `frame-name` to
+persist its geometry. The host checks the name against all active
+claims on the main thread. On unmount or reload it releases the claim
+and clears any AppKit autosave name before attaching a replacement.
+
+With standard storage, `setFrameUsingName` runs before
+`setFrameAutosaveName`. Its result sets `restoredFromSavedFrame`.
+AppKit saves later moves and resizes in `UserDefaults.standard`, in
+the bundle identifier's domain for an app bundle or the process name's
+domain for a bare binary.
+
+A driven run or a run with `ROC_STORAGE_SUITE` keeps the
+`frameDescriptor` in its ephemeral or suite `LocalStorage` under
+`__roc_window_frame__:` followed by the name. `setFrame(from:)`
+restores the descriptor. This path leaves AppKit's autosave table and
+the app's standard defaults alone.
+
+Both paths skip initial placement and content fitting on a successful
+restore. The host clamps the saved frame to the size limits and the
+nearest display's visible frame before applying an opening zoom or
+full-screen state. A driven run uses the virtual display. A live run
+uses the attached displays even with a named storage suite.
+
 Before mount, `roc_engine_keys` returns the declarations for the program.
 `ProgramCore` attaches sections 2 (local keys), 6 (media queries),
 10 (zone span), 11 (session keys) and 12 (environment variable names) with

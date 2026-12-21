@@ -31,6 +31,17 @@ struct WindowFrame {
         return clamp(fit)
     }
 
+    /// The first four fields of AppKit's descriptor are the original frame,
+    /// in screen coordinates. Driven runs clamp that frame to a virtual screen.
+    static func savedRect(_ descriptor: String) -> NSRect? {
+        let fields = descriptor.split(whereSeparator: \.isWhitespace)
+        guard fields.count == 8, fields.allSatisfy({ Int32($0) != nil }),
+              let x = Int32(fields[0]), let y = Int32(fields[1]),
+              let width = Int32(fields[2]), let height = Int32(fields[3]),
+              width > 0, height > 0 else { return nil }
+        return NSRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(width), height: CGFloat(height))
+    }
+
     static func nearestScreen(to point: NSPoint, frames: [NSRect]) -> Int? {
         func distance(_ frame: NSRect) -> CGFloat {
             let dx = max(0, frame.minX - point.x, point.x - frame.maxX)

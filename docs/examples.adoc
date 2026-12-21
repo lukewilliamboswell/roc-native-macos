@@ -74,6 +74,7 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.decode_window_startup_size` | `tests/apps/windows` | The windows fixture reads its requested opening size back from the native attribute grammar.
 | `Ui.decode_window_state` | `tests/apps/windows` | The windows fixture opens in the presentation state named by a test.
 | `Ui.decode_window_title` | `tests/apps/windows` | The windows fixture checks that a literal title remains distinct from AppTitle.
+| `Ui.encode_frame_name` | `tests/apps/windows` | The windows fixture checks the name used to restore its frame and rejects an embedded NUL.
 | `Ui.encode_packaged_font` | `tests/apps/windows` | The windows fixture checks the native word for its bold italic font.
 | `Ui.encode_window_bounds` | `tests/apps/windows` | The windows fixture checks the encoding of its one-axis size limit.
 | `Ui.encode_window_startup_pos` | `tests/apps/windows` | The windows fixture checks the encoding of its signed startup coordinates.

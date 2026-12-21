@@ -61,6 +61,20 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "window-frame",
+		generator: Fuzz.str,
+		test: |name| if (frame_name_ok(name)) Fuzz.keep else crash "A window frame name changed or an invalid name was accepted",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty", revision: "1", make: || "" }),
+			Fuzz.example({ name: "ordinary", revision: "1", make: || "main" }),
+			Fuzz.example({ name: "nul", revision: "1", make: || "\u(0000)" }),
+			Fuzz.example({ name: "embedded", revision: "1", make: || "main\u(0000)2" }),
+			Fuzz.example({ name: "unicode", revision: "1", make: || " 🪟 Résumé " }),
+			Fuzz.example({ name: "long", revision: "1", make: || Str.repeat("a", 65536) }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "window-state",
 		generator: Fuzz.str,
 		test: |word| if (presentation_ok(word)) Fuzz.keep else crash "A window state changed or an unknown word was accepted",
@@ -125,6 +139,19 @@ target = Star.suite([
 		examples: [],
 	}),
 ])
+
+## A valid name survives byte for byte. Forget sends no name.
+frame_name_ok : Str -> Bool
+frame_name_ok = |name| {
+	expected = if name.is_empty() {
+		Err(EmptyFrameName)
+	} else if name.to_utf8().contains(0) {
+		Err(InvalidFrameNameCharacter)
+	} else {
+		Ok(Name(name))
+	}
+	Ui.encode_frame_name(Forget) == Ok(Absent) and Ui.encode_frame_name(Remember(name)) == expected
+}
 
 ## A valid word has one state. Any other string comes back intact as an error.
 presentation_ok : Str -> Bool

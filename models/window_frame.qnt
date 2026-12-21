@@ -1,6 +1,8 @@
-// Each content axis follows the same rule. AppKit positions the frame separately.
+// Model one frame axis, with an optional second screen to its right.
 module window_frame_rules {
   const MAX_POINTS: int
+
+  type SavedFrame = { position: int, size: int }
 
   type State = {
     fit: int, minSize: int, maxSize: int, room: int, contentSize: int, opening: int,
@@ -9,6 +11,9 @@ module window_frame_rules {
     startupState: str, presentationStarted: bool, startupExpected: str, startupReport: str,
     lastReportedState: str, lastDelivered: str, pendingReports: List[str], duplicateReports: int,
     applying: bool, needsRefit: bool, fitWrites: int, fitWritesAtPresentation: int,
+    frameName: str, otherFrameName: str, savedFrames: str -> SavedFrame,
+    position: int, attachedScreens: Set[int], restoredFromSavedFrame: bool, restoredFit: int,
+    justRestored: bool, usedStartup: bool, driven: bool, defaultsWrites: int,
   }
   var state: State
 
@@ -18,16 +23,31 @@ module window_frame_rules {
   pure def upper(s: State): int = lesser(s.room, greater(lower(s), s.maxSize))
   pure def clamp(s: State, requested: int): int = lesser(upper(s), greater(lower(s), requested))
 
+  pure def keepRestoredFrame(s: State): bool = s.restoredFit == s.fit
+  pure def placed(s: State, saved: SavedFrame): State = {
+    val adjustedSize = clamp(s, saved.size)
+    val center = saved.position + saved.size / 2
+    val second = MAX_POINTS * 2
+    val start = if (second.in(s.attachedScreens) and center * 2 > s.room + second) second else 0
+    { ...s, position: greater(start, lesser(saved.position, start + s.room - adjustedSize)),
+      contentSize: adjustedSize, restoredFromSavedFrame: true, restoredFit: s.fit, justRestored: true,
+      fitSynced: false, usedStartup: false }
+  }
+
+  pure def restore(s: State): State =
+    if (s.frameName.in(s.savedFrames.keys())) placed(s, s.savedFrames.get(s.frameName)) else s
+
   pure def presented(s: State): str =
     if (s.minimized) "minimized" else if (s.fullScreen) "full-screen" else if (s.zoomed) "zoomed" else "normal"
   pure def canFit(s: State): bool = presented(s) == "normal" and not(s.fullScreenTransitionInFlight)
-  pure def canZoom(s: State): bool = s.mode == "Size" or s.flexible
+  pure def canZoom(s: State): bool = s.mode == "Size" or s.flexible or s.restoredFromSavedFrame
 
   pure def fitWindow(s: State): State = {
-    val followsFit = s.mode == "FitContent" and not(s.flexible)
+    val followsFit = s.mode == "FitContent" and not(s.flexible) and not(keepRestoredFrame(s))
     val requested = if (followsFit) s.fit else greater(s.fit, s.contentSize)
     if (canFit(s)) { ...s, contentSize: clamp(s, requested), fitSynced: followsFit,
-      fitWrites: s.fitWrites + 1, needsRefit: false }
+      fitWrites: s.fitWrites + 1, needsRefit: false, justRestored: false,
+      restoredFit: if (keepRestoredFrame(s)) s.restoredFit else -1 }
     else { ...s, fitSynced: false }
   }
 
@@ -48,7 +68,7 @@ module window_frame_rules {
 
   pure def changed(old: State, updated: State): State = {
     val s = if (canFit(old) and not(canFit(updated)))
-      { ...updated, fitWritesAtPresentation: updated.fitWrites, fitSynced: false }
+      { ...updated, fitWritesAtPresentation: updated.fitWrites, fitSynced: false, justRestored: false }
     else if (not(canFit(old)) and canFit(updated)) { ...updated, needsRefit: true }
     else updated
     report(if (s.needsRefit and not(s.applying)) fitWindow(s) else s)
@@ -61,17 +81,41 @@ module window_frame_rules {
     startupState: "normal", presentationStarted: false, startupExpected: "", startupReport: "",
     lastReportedState: "", lastDelivered: "", pendingReports: List(), duplicateReports: 0,
     applying: false, needsRefit: false, fitWrites: 0, fitWritesAtPresentation: 0,
+    frameName: "", otherFrameName: "", savedFrames: Map(), position: 0,
+    attachedScreens: Set(0, MAX_POINTS * 2), restoredFromSavedFrame: false, restoredFit: -1,
+    justRestored: false, usedStartup: false, driven: true, defaultsWrites: 0,
   }
   action mountWindow(opening, mode, room) = all {
     not(state.mounted),
     state' = { ...state, opening: opening, mode: mode, room: room, mounted: true },
   }
+  action restoreFrame(name, driven) = all {
+    state.mounted and not(state.startupApplied) and state.frameName == "",
+    name != "" and name != state.otherFrameName,
+    state' = restore({ ...state, frameName: name, driven: driven }),
+  }
+  action tryOpenOther(name) = all {
+    state.mounted and state.otherFrameName == "",
+    state' = { ...state, otherFrameName: if (name == state.frameName) "" else name },
+  }
+  action saveFrame(position) = all {
+    state.startupApplied and canFit(state) and state.frameName != "",
+    state' = { ...state, position: position, justRestored: false,
+      savedFrames: state.savedFrames.put(state.frameName, { position: position, size: state.contentSize }),
+      defaultsWrites: state.defaultsWrites + (if (state.driven) 0 else 1) },
+  }
+  action detachScreen = all {
+    (MAX_POINTS * 2).in(state.attachedScreens),
+    val detached = { ...state, attachedScreens: Set(0) }
+    state' = if (state.justRestored) placed(detached, { position: state.position, size: state.contentSize }) else detached,
+  }
   action applyStartup = all {
     state.mounted and not(state.startupApplied),
-    state' = { ...state,
-      contentSize: clamp(state, if (state.mode == "Size") state.opening else state.fit),
-      startupApplied: true, startups: state.startups + 1, fitSynced: state.mode == "FitContent",
-    },
+    state' = if (state.restoredFromSavedFrame) { ...state, startupApplied: true, startups: state.startups + 1 }
+      else { ...state,
+        contentSize: clamp(state, if (state.mode == "Size") state.opening else state.fit),
+        startupApplied: true, startups: state.startups + 1, fitSynced: state.mode == "FitContent", usedStartup: true,
+      },
   }
   action sync(nextFit, flex) = all {
     state.startupApplied and not(state.applying),
@@ -83,7 +127,7 @@ module window_frame_rules {
   }
   action userResize(requested) = all {
     state.startupApplied and not(state.minimized or state.fullScreen or state.fullScreenTransitionInFlight),
-    state' = changed(state, { ...state, zoomed: false, contentSize: clamp(state, requested), fitSynced: false }),
+    state' = changed(state, { ...state, zoomed: false, contentSize: clamp(state, requested), fitSynced: false, justRestored: false }),
   }
   action refit(nextRoom) = all {
     state.startupApplied and not(state.applying),
@@ -91,10 +135,14 @@ module window_frame_rules {
   }
   action reload(newOpening) = all {
     state.startupApplied and not(state.applying) and state.pendingReports.length() == 0,
-    state' = report({ ...state, opening: newOpening,
+    (state.frameName == "" or canFit(state)),
+    val retired = { ...state, frameName: "", restoredFromSavedFrame: false, restoredFit: -1, justRestored: false }
+    val mounted = { ...retired, opening: newOpening,
+      frameName: if (state.frameName == state.otherFrameName) "" else state.frameName,
       contentSize: if (canFit(state)) clamp(state, state.contentSize) else state.contentSize,
       fitSynced: false, lastReportedState: "", lastDelivered: "",
-    }),
+    }
+    state' = report(restore(mounted)),
   }
   action chooseStartupState(word) = all {
     state.mounted and not(state.presentationStarted),
@@ -154,6 +202,20 @@ module window_frame_rules {
       nondet room = points.oneOf()
       mountWindow(opening, mode, room)
     },
+    {
+      nondet name = Set("main", "detail").oneOf()
+      nondet driven = Set(true, false).oneOf()
+      restoreFrame(name, driven)
+    },
+    {
+      nondet name = Set("main", "detail").oneOf()
+      tryOpenOther(name)
+    },
+    {
+      nondet position = 0.to(MAX_POINTS * 3).oneOf()
+      saveFrame(position)
+    },
+    detachScreen,
     applyStartup,
     {
       nondet word = Set("normal", "minimized", "zoomed", "full-screen").oneOf()
@@ -207,13 +269,42 @@ module window_frame_rules {
   val invReportsOnlyChanges = state.duplicateReports == 0
   val invStartupStateReportedOnce = if (state.startupReport != "") state.startupReport == state.startupExpected
     else not(state.presentationStarted) or (state.fullScreenTransitionInFlight and state.startupState == "full-screen")
+  val invRestoredFrameOnScreen = state.justRestored implies state.attachedScreens.exists(start =>
+    start <= state.position and state.position + state.contentSize <= start + state.room)
+  val invRestoredSizeWithinLimits = state.justRestored implies
+    (lower(state) <= state.contentSize and state.contentSize <= upper(state))
+  val invSavedFrameWinsOverStartup = state.restoredFromSavedFrame implies not(state.usedStartup)
+  val invOneWindowPerName = state.frameName != "" implies state.frameName != state.otherFrameName
+  val invDrivenRunNeverWritesDefaults = state.driven implies state.defaultsWrites == 0
   val allInvariants = invSizeWithinLimits and invMaximumNeverBelowMinimum and invSizeFitsRoom
     and invStartupAppliedOnce and invFitContentFollowsFit and invNoResizeWhileNotNormal
     and invRefitOnReturnToNormal and invReportedMatchesAtRest and invReportsOnlyChanges and invStartupStateReportedOnce
+    and invRestoredFrameOnScreen and invRestoredSizeWithinLimits and invSavedFrameWinsOverStartup
+    and invOneWindowPerName and invDrivenRunNeverWritesDefaults
 }
 
 module window_frame {
   import window_frame_rules(MAX_POINTS = 80).*
+
+  run firstLaunchUsesStartupTest = init.then(mountWindow(40, "Size", 80)).then(restoreFrame("main", true))
+    .then(applyStartup).expect(state.usedStartup and state.contentSize == 40 and allInvariants)
+
+  run secondLaunchRestoresTest = init.then(mountWindow(40, "FitContent", 80)).then(restoreFrame("main", true))
+    .then(applyStartup).then(userResize(55)).then(saveFrame(20)).then(reload(75)).then(sync(1, false))
+    .expect(state.restoredFromSavedFrame and state.contentSize == 55 and state.position == 20 and allInvariants)
+
+  run savedOnDetachedScreenOpensOnScreenTest = init.then(mountWindow(40, "Size", 80)).then(restoreFrame("main", true))
+    .then(applyStartup).then(saveFrame(180)).then(detachScreen).then(reload(75))
+    .expect(state.restoredFromSavedFrame and state.position == 40 and state.contentSize == 40 and allInvariants)
+
+  run savedSmallerThanContentGrowsTest = init.then(mountWindow(40, "Size", 80)).then(restoreFrame("main", true))
+    .then(applyStartup).then(saveFrame(15)).then(sync(55, false)).then(reload(75))
+    .expect(state.restoredFromSavedFrame and state.contentSize == 55 and allInvariants)
+
+  run reloadRestoresTest = init.then(mountWindow(40, "Size", 80)).then(restoreFrame("main", true))
+    .then(applyStartup).then(tryOpenOther("main")).then(userResize(52)).then(saveFrame(23)).then(reload(75))
+    .expect(state.frameName == "main" and state.otherFrameName == "" and state.contentSize == 52
+      and state.position == 23 and state.defaultsWrites == 0 and allInvariants)
 
   run contentOutgrowsMaximumTest = init.then(mountWindow(40, "Size", 80)).then(applyStartup)
     .then(setLimits(0, 50)).then(sync(60, false))

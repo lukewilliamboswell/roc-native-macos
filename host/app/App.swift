@@ -155,6 +155,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         host?.window(for: note.object as? NSWindow)
     }
 
+    func windowDidMove(_ note: Notification) {
+        if let window = note.object as? NSWindow, let owner = host?.window(for: window), owner.window === window {
+            owner.recordMovedOrResizedFrame()
+        }
+    }
+
     func windowDidResize(_ note: Notification) {
         if let owner = owner(note) { owner.resized(inLiveResize: owner.window.inLiveResize) }
     }
@@ -197,7 +203,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool { host?.shouldClose(sender) ?? true }
 
     func windowWillClose(_ note: Notification) {
-        if let window = note.object as? NSWindow { host?.windowDidCommitClose(window) }
+        if let window = note.object as? NSWindow {
+            if let owner = host?.window(for: window), owner.window === window { owner.detachFrameName() }
+            host?.windowDidCommitClose(window)
+        }
     }
 
     // The window close callback already commits an unguarded termination.

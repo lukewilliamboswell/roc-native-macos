@@ -348,6 +348,11 @@ extension Host {
             guard line.fields.isEmpty else { return .failed("close-window takes no arguments", nil) }
             primaryWindow.window.performClose(nil)
             return .next
+        case "move-window":
+            guard line.fields.count == 2, let x = Int32(line.fields[0]), let y = Int32(line.fields[1]) else {
+                return .failed("move-window needs two integer coordinates", nil)
+            }
+            primaryWindow.moveForSpec(NSPoint(x: CGFloat(x), y: CGFloat(y)))
         case "set-window-state":
             guard f.count == 1, let state = WindowState(rawValue: f[0]) else {
                 return .failed("set-window-state expects normal, minimized, zoomed or full-screen", nil)

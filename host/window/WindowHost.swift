@@ -40,6 +40,14 @@ final class WindowHost {
     #endif
     var syncChanges = SyncChanges()
     var work = WorkCounters()
+    private static var activeFrameNames: Set<String> = []
+    private let frameStorage: LocalStorage?
+    private var frameName: String?
+    private weak var frameDeclaration: Node?
+    private var frameNeedsRestore = false
+    private var settingFrame = false
+    private(set) var restoredFromSavedFrame = false
+    private var restoredFit: NSSize?
     private var windowAttributes: [String: String]?
     private(set) var declaration: WindowDeclaration?
     private var startupApplied = false
@@ -50,12 +58,12 @@ final class WindowHost {
     private var plainStyle: NSWindow.StyleMask?
     private var plainCollectionBehavior: NSWindow.CollectionBehavior?
     private var presentation = WindowPresentation()
-    private var specNormalSize: NSSize?
+    private var specNormalFrame: NSRect?
     var state: WindowState { presentation.state }
     var rootPadding: String { state == .fullScreen ? "0 0 0 0" : "20 20 20 20" }
     var startsMinimized: Bool { declaration?.state == .minimized }
     private var canZoom: Bool {
-        declaration?.resizable != false && (declaration == nil || startupUsesExplicitSize || flexible)
+        declaration?.resizable != false && (declaration == nil || startupUsesExplicitSize || restoredFromSavedFrame || flexible)
     }
     var hasWindowDeclaration: Bool { declaration != nil }
     var hasAttachedSheet: Bool {
@@ -82,9 +90,11 @@ final class WindowHost {
     private(set) var page = NSScrollView()
     private(set) var document = FlippedView()
 
-    init(_ window: NSWindow, probes: Probes = .empty) {
+    init(_ window: NSWindow, probes: Probes = .empty, frameStorage: LocalStorage? = nil) {
+        self.frameStorage = frameStorage ?? (Settings.current.storage == .standard ? nil : LocalStorage.current)
         self.window = window
         self.probes = probes
+        window.isRestorable = false
         window.autorecalculatesKeyViewLoop = true
     }
 
@@ -165,11 +175,29 @@ final class WindowHost {
                 fatal("Ui.window status_bar allows only one bar per window")
             }
             for child in children where child !== wrapper {
+                if child.name == "ui-window", let name = wrapper.attrs["frame-name"], !name.isEmpty,
+                   child.attrs["frame-name"] == name {
+                    Self.duplicateFrameName(name)
+                }
                 switch child.kind {
                 case .comment: continue
                 case .text where child.text.isEmpty: continue
                 default: fatal("Ui.window must be the outermost element")
                 }
+            }
+        }
+        if wrapper !== frameDeclaration || (wrapper == nil && frameName != nil) {
+            detachFrameName()
+            frameDeclaration = wrapper
+            if let name = wrapper?.attrs["frame-name"] {
+                guard !name.isEmpty else { fatal("Ui.window: frame name must not be empty") }
+                guard !name.utf8.contains(0) else { fatal("Ui.window: frame name must not contain NUL") }
+                guard Self.activeFrameNames.insert(name).inserted else {
+                    Self.duplicateFrameName(name)
+                }
+                frameName = name
+                frameNeedsRestore = true
+                relayout = true
             }
         }
         guard wrapper?.attrs != windowAttributes else { return }
@@ -241,6 +269,59 @@ final class WindowHost {
             ?? NSSize(width: min(requested.width, room.width), height: min(requested.height, room.height))
         if declaration?.resizable != false { setWindowSize(size) }
         window.contentView?.layoutSubtreeIfNeeded()
+        recordMovedOrResizedFrame()
+    }
+
+    func moveForSpec(_ offset: NSPoint) {
+        guard presentation.canFit else { return }
+        let screen = SpecScreen.frame(for: window)
+        let requested = NSPoint(x: screen.minX + offset.x, y: screen.maxY - offset.y)
+        window.setFrameTopLeftPoint(requested)
+        recordMovedOrResizedFrame()
+    }
+
+    private static func duplicateFrameName(_ name: String) -> Never {
+        fatal("Ui.window: frame name \(Host.quote(name)) is already in use")
+    }
+
+    func detachFrameName() {
+        if let frameName {
+            if frameStorage == nil { _ = window.setFrameAutosaveName("") }
+            Self.activeFrameNames.remove(frameName)
+        }
+        frameName = nil
+        frameDeclaration = nil
+        frameNeedsRestore = false
+        restoredFromSavedFrame = false
+        restoredFit = nil
+    }
+
+    func recordMovedOrResizedFrame() {
+        guard let frameStorage, let frameName, !frameNeedsRestore, !settingFrame, presentation.canFit else { return }
+        frameStorage.set(LocalStorage.windowFramePrefix + frameName, window.frameDescriptor)
+    }
+
+    private func restoreFrame() -> NSRect? {
+        guard frameNeedsRestore, let frameName, presentation.canFit else { return nil }
+        frameNeedsRestore = false
+        // The previous page's limits must not affect the saved frame before
+        // the new page measures and clamps it.
+        frameLimits = nil
+        window.contentMinSize = .zero
+        window.contentMaxSize = WindowFrame.unbounded
+        if let frameStorage {
+            if let descriptor = frameStorage.get(LocalStorage.windowFramePrefix + frameName),
+               let saved = WindowFrame.savedRect(descriptor) {
+                window.setFrame(from: descriptor)
+                restoredFromSavedFrame = true
+                return saved
+            }
+        } else {
+            restoredFromSavedFrame = window.setFrameUsingName(frameName)
+            _ = window.setFrameAutosaveName(frameName)
+            if restoredFromSavedFrame { return window.frame }
+        }
+        return nil
     }
 
     func userResizeFrame(_ size: NSSize) -> NSSize {
@@ -261,7 +342,7 @@ final class WindowHost {
         guard case let .at(offset) = position else { return nil }
         let frames: [NSRect]
         let visible: [NSRect]
-        if Settings.current.screen == .virtual {
+        if simulatesPresentation {
             frames = [SpecScreen.frame(for: window)]
             visible = frames
         } else {
@@ -276,24 +357,53 @@ final class WindowHost {
     }
 
     private func measureWindow(_ declaration: WindowDeclaration, fit: NSSize, current: NSSize, flexible: Bool) {
-        let restored = reloadSize
+        let originalFrame = window.frame
+        settingFrame = true
+        defer {
+            settingFrame = false
+            if window.frame != originalFrame { recordMovedOrResizedFrame() }
+        }
+        let savedFrame = restoreFrame()
+        let reloaded = reloadSize
         reloadSize = nil
-        let opening = !startupApplied && restored == nil
+        let opening = !startupApplied && reloaded == nil && savedFrame == nil
+        if opening || (!startupApplied && savedFrame != nil) { startupUsesExplicitSize = declaration.size != nil }
         startupApplied = true
         let screen = opening ? openingScreen(for: declaration.position) : nil
-        let room = screen.map { window.contentRect(forFrameRect: $0.1).size } ?? windowRoom()
+        let restoredScreen: NSRect?
+        if let savedFrame {
+            if simulatesPresentation {
+                restoredScreen = SpecScreen.frame(for: window)
+            } else {
+                let frames = NSScreen.screens.map(\.visibleFrame)
+                let center = NSPoint(x: savedFrame.midX, y: savedFrame.midY)
+                restoredScreen = WindowFrame.nearestScreen(to: center, frames: frames).map { frames[$0] }
+            }
+        } else {
+            restoredScreen = nil
+            if presentation.canFit, restoredFit != fit { restoredFit = nil }
+        }
+        let room = (restoredScreen ?? screen?.1).map { window.contentRect(forFrameRect: $0).size } ?? windowRoom()
         let limits = WindowFrame(fit: fit, minimum: declaration.minimum, maximum: declaration.maximum, room: room)
         frameLimits = limits
-        if opening { startupUsesExplicitSize = declaration.size != nil }
-        let target = restored.map(limits.clamp)
+        let target = savedFrame.map { limits.clamp(window.contentRect(forFrameRect: $0).size) }
+            ?? reloaded.map(limits.clamp)
             ?? limits.sync(fit: fit, current: current, opening: opening ? declaration.size : nil,
-                           keepCurrent: !opening && (startupUsesExplicitSize || flexible))
+                           keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil))
         updateNativeLimits(limits)
         if presentation.canFit { setWindowSize(target) }
-        if opening {
+        if let savedFrame {
+            let position = NSPoint(x: savedFrame.minX, y: savedFrame.maxY)
+            window.setFrameTopLeftPoint(restoredScreen.map {
+                WindowFrame.clampTopLeft(position, frame: window.frame.size, visible: $0)
+            } ?? position)
+            // Wrapping content may have a different fit at the restored width.
+            content?.layoutSubtreeIfNeeded()
+            restoredFit = fittingContentSize()
+        } else if opening {
             switch declaration.position {
             case .system:
-                if Settings.current.screen != .virtual { _ = window.cascadeTopLeft(from: .zero) }
+                if !simulatesPresentation { _ = window.cascadeTopLeft(from: .zero) }
             case .centered: window.center()
             case .at:
                 if let (requested, visible) = screen {
@@ -317,6 +427,7 @@ final class WindowHost {
     }
 
     func detach() {
+        detachFrameName()
         // A new page can declare a window after the old page used a plain root.
         // Keep the old content size through the new page's first measurement.
         reloadSize = content?.frame.size
@@ -462,14 +573,15 @@ final class WindowHost {
         // Check eligibility only when starting a new zoom.
         let zoomed = requested == .zoomed && (presentation.zoomed || canZoom)
         let fillsRoom = requested == .fullScreen || zoomed
-        if fillsRoom && specNormalSize == nil { specNormalSize = content?.frame.size }
+        if fillsRoom && specNormalFrame == nil { specNormalFrame = window.frame }
         presentation.minimized = requested == .minimized
         presentation.zoomed = zoomed
         presentation.finishFullScreen(requested == .fullScreen)
         updatePresentationEdges()
-        if presentation.canFit, let size = specNormalSize {
-            specNormalSize = nil
-            setWindowSize(size)
+        if presentation.canFit, let frame = specNormalFrame {
+            specNormalFrame = nil
+            setWindowSize(window.contentRect(forFrameRect: frame).size)
+            window.setFrameTopLeftPoint(NSPoint(x: frame.minX, y: frame.maxY))
         }
         sizePresentedSpecWindow()
         updateSurfaceTicking()
@@ -482,10 +594,12 @@ final class WindowHost {
         let maximum = window.contentMaxSize
         window.contentMaxSize = NSSize(width: max(maximum.width, room.width), height: max(maximum.height, room.height))
         setWindowSize(room)
+        let screen = SpecScreen.frame(for: window)
+        window.setFrameTopLeftPoint(NSPoint(x: screen.minX, y: screen.maxY))
     }
 
     func standardFrame(_ defaultFrame: NSRect) -> NSRect {
-        guard !presentation.zoomed, declaration != nil, !startupUsesExplicitSize, !flexible,
+        guard !presentation.zoomed, declaration != nil, !startupUsesExplicitSize, !restoredFromSavedFrame, !flexible,
               let frameLimits else { return defaultFrame }
         let fit = frameLimits.clamp(fittingContentSize())
         let size = window.frameRect(forContentRect: NSRect(origin: .zero, size: fit)).size
@@ -506,6 +620,7 @@ final class WindowHost {
         let couldFit = presentation.canFit
         presentation.resize(inLiveResize: inLiveResize)
         if inLiveResize { presentationChanged(couldFit: couldFit, afterNativeResize: true) }
+        recordMovedOrResizedFrame()
     }
 
     func miniaturizationChanged(_ minimized: Bool) {
