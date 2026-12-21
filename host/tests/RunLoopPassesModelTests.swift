@@ -516,7 +516,7 @@ enum RunLoopPassesModelTests {
             try check(release.time - down.timestamp >= 0.05, "The test release did not follow a held press.")
             // AppKit can still expose the release here. A programmatic
             // action outside mouseDown has no native cause.
-            _ = button.sendAction(button.action, to: host)
+            try check(button.sendAction(button.action, to: button.target), "The programmatic button action did not run.")
             loop.activity(.beforeWaiting, at: recording.now())
             recording.stop()
 
@@ -566,11 +566,11 @@ enum RunLoopPassesModelTests {
                                                 inMode: .eventTracking, dequeue: true)
                     consumedDrag = event?.eventNumber == drag.eventNumber
                     slider.doubleValue = 80
-                    sentAction = slider.sendAction(slider.action, to: host)
+                    sentAction = slider.sendAction(slider.action, to: slider.target)
                 }
             }
             try check(consumedDrag && sentAction, "The native slider action did not run for the queued drag.")
-            _ = slider.sendAction(slider.action, to: host)
+            try check(slider.sendAction(slider.action, to: slider.target), "The programmatic slider action did not run.")
             loop.activity(.beforeWaiting, at: recording.now())
             recording.stop()
 

@@ -343,9 +343,13 @@ enum TokenFieldModelTests {
             try withField { f in
                 try f.type("draft")
                 let typing = f.typing
+                // AppKit can still hold the previous delegate when it asks
+                // for a completion after the field has been detached.
+                let delegate = try f.delegate
                 f.host.apply([0] + AlertTests.remove(1))
+                try check(f.field.delegate == nil, "The removed token field retained its delegate.")
                 var selected = 99
-                let completions = try f.delegate.tokenField(f.field, completionsForSubstring: "stale",
+                let completions = delegate.tokenField(f.field, completionsForSubstring: "stale",
                     indexOfToken: 0, indexOfSelectedItem: &selected)
                 try check(completions?.isEmpty == true && f.typing == typing && selected == -1,
                           "A stale completion must not send typing or pick a suggestion.")
