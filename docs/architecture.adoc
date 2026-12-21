@@ -14,8 +14,12 @@ public control props and signatures, see xref:ui.adoc#builders[the Ui reference]
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
     Engine -- "command stream (roc-signals wire protocol 26)" --> Host["Swift host: host/app/Host.swift"]
-    Host --> Window["WindowHost: one per AppKit window"]
-    Window --> Views["AppKit views"]
+    Host --> Tree["One node tree and one turn queue"]
+    Tree --> Main["WindowHost for the list"]
+    Tree --> Card["WindowHost for a card"]
+    Main --> Views["List and buttons"]
+    Card --> Editor["Fields and controls"]
+    Card --> Sheet["WindowHost for an attached sheet"]
     Host -- "AppKit events, effect results: one engine turn each" --> Engine
 ....
 
@@ -57,9 +61,11 @@ wire format and cancellation rules.
 +
 One `Host` owns the page engine, node tree, event queue, effects and handle
 table. Each `WindowHost` owns a native window, its attached page and
-document, its layout state and the pointer's hover chain. The app creates
-one window today. `Host` routes each node to its window and groups layout
-work by window. Its one key monitor routes by the window on the AppKit event.
+document, its layout state, sheets and the pointer's hover chain. A
+`Ui.windows` root can open several documents over that one store. A card
+can update a name in the list in the same turn. `Host` routes nodes and
+layout work by window. Its one key monitor uses the window on the AppKit
+event.
 
 The node tree mirrors what the engine built and gives each `ui-*`
 element one AppKit view (`ui-hover` lends its place to its child's). It routes AppKit actions back as turns: `click`,
@@ -276,6 +282,18 @@ AppKit can route Edit shortcuts in menu-bar windows and popovers. The
 standard menus dispatch through AppKit's responder chain. Reload targets
 the app delegate directly.
 
+Mount chooses the window mode for the lifetime of the page. The host
+waits for the root before it creates a window. A bare root and a lone
+`ui-window` each get a single window. A `ui-windows` group must open at
+least one document initially and each declaration needs a close handler.
+The group can also hold the app's menu bar and Dock tile.
+
+Each new document gets a monotonically increasing window ID and a
+generation. The delegate queues activation, close and new-tab callbacks
+with the originating identity. At delivery the host checks that identity,
+the declaration and the listener. Reusing a node ID cannot redirect a
+queued callback to a new document.
+
 Each `WindowHost` sets `isRestorable = false`. The app owns which
 windows are open. A mounted `ui-window` can claim a `frame-name` to
 persist its geometry. The host checks the name against all active
@@ -362,14 +380,18 @@ Every programmatic `HostWindow` sets `isReleasedWhenClosed = false`
 so ARC owns its lifetime. In `windowShouldClose` the host checks the
 owner's sheets and finds the declared window's `close-request` listener.
 A handler keeps the window open and runs through the normal turn queue.
-When that handler removes the last declared window, the host detaches
-its delegate, closes the native window and commits termination after
-the turn. A window with the default close commits when AppKit closes it.
+Removing a document retires its presentations, clears hover and frame
+claims, detaches the delegate and closes the window. A token field may
+keep its native editor until the callback returns. The host checks for
+the last window only once the turn settles, so a replacement opened
+in the same turn keeps the app running. A window with the default close commits when AppKit closes it.
 
 The engine's `GUARD` opcode records the app's leave guard. A declared
 window's `edited` attribute supplies its native document-edited state.
-For a guarded Quit, `applicationShouldTerminate` picks an edited
-window with a close listener when one is available. It returns
+For a guarded Quit, `applicationShouldTerminate` prefers the key or main
+document when it is edited, then the first edited document with a
+close listener. A sheet on a different document does not hold this
+request open. The delegate returns
 `.terminateLater` before posting the close request. While AppKit runs
 its modal-panel run loop, the host continues to deliver main-actor
 callbacks for close, sheet and file operations. It keeps track of
@@ -404,8 +426,10 @@ turns, so a timer cannot re-enter Roc after a crash. Fatal termination
 releases any held native quit. `dbg` prints to stderr.
 
 A bare development reload retires the old host and discards its handle resources.
-The new engine mounts in the same window with a fresh page and an empty
-64-slot handle table. The abandoned engine never runs again, since a hot
+A single window can keep its native frame across reload. For a group
+the old host ends its sheets and alerts and closes every document. The
+new engine mounts a fresh page with an empty handle table. Its store
+determines which windows reopen, each with a fresh ID. The abandoned engine never runs again, since a hot
 reload can change the layout of the store it would have to release.
 A spec's `(reload)` step also remounts in the running process.
 
@@ -754,7 +778,8 @@ For a SQLite capture the host reserves a new private file and starts
 checks SQLite threading and WAL support, creates the schema and answers
 the launcher. The main thread publishes a session once, before any
 worker starts. When recording is off, a record point checks a nil
-reference. Reload keeps the session and the window id and adds a notice.
+reference. Reload keeps the session and adds a notice. A reused single window
+keeps its ID. Reopened document windows receive new IDs.
 
 [mermaid]
 ....

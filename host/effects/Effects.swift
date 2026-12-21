@@ -84,9 +84,16 @@ struct ServiceContext {
 /// Window access is weak because the window can be reused at reload.
 @MainActor
 final class ServiceWindow {
-    weak var owner: WindowHost?
+    private weak var fixedOwner: WindowHost?
+    private weak var page: Host?
+    var host: Host? { page ?? fixedOwner?.host }
+    var owner: WindowHost? {
+        get { page?.eventWindow ?? page?.activeWindow ?? fixedOwner }
+        set { fixedOwner = newValue }
+    }
 
-    init(_ owner: WindowHost?) { self.owner = owner }
+    init(_ owner: WindowHost?) { fixedOwner = owner }
+    init(host: Host) { page = host }
 }
 
 @MainActor

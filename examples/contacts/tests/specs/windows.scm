@@ -1,0 +1,28 @@
+; Card windows have independent drafts and stay keyed over one book.
+(test "contact card windows"
+  (setup
+    (local-storage "contacts" "Contacts 1\n2\n0,1\nBEGIN:VCARD\nVERSION:3.0\nFN:Ada Bell\nEND:VCARD\nBEGIN:VCARD\nVERSION:3.0\nFN:Zoe Young\nEND:VCARD\n"))
+  (steps
+    (activate (within (window "Contacts") (list-row "Ada Bell")))
+    (fill (within (window "Ada Bell") (text-field "Name")) "Ada Bell Edited")
+    (focus (within (window "Ada Bell") (text-field "Company")))
+    (activate (within (window "Contacts") (list-row "Zoe Young")))
+    (fill (within (window "Zoe Young") (text-field "Company")) "Zoe's Studio")
+    (activate-window (window "Zoe Young"))
+    (activate (within (window "Contacts") (list-row "Ada Bell")))
+    (press "x")
+    (expect-text (within (window "Ada Bell") (text-field "Company")) "x")
+    (expect-text (within (window "Ada Bell") (text-field "Name")) "Ada Bell Edited")
+    (expect-text (within (window "Zoe Young") (text-field "Company")) "Zoe's Studio")
+    (click (within (window "Ada Bell") (button "Save")))
+    (expect-absent (window "Ada Bell"))
+    (expect-visible (within (window "Contacts") (list-row "Ada Bell Edited")))
+    (close-window (window "Zoe Young"))
+    (expect-absent (window "Zoe Young"))
+    (activate (within (window "Contacts") (list-row "Zoe Young")))
+    (expect-text (within (window "Zoe Young") (text-field "Company")) "")
+    (click (within (window "Zoe Young") (button "Delete")))
+    (expect-absent (window "Zoe Young"))
+    (expect-absent (within (window "Contacts") (list-row "Zoe Young")))
+    (close-window (window "Contacts"))
+    (expect-exit)))

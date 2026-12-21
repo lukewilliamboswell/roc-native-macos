@@ -23,7 +23,7 @@
     (fill (search-field "Search contacts") "ALMA RUIZ")
     (expect-visible (text "1 of 200"))
     (expect-selected (list-row "Alma Ruiz") true)
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "Contacts" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Contacts")
                               (text-field "Search contacts" :value "ALMA RUIZ" :focused #t)
@@ -70,7 +70,7 @@
                               (button "Import…")
                               (button "Export vCard…")
                               (button "Export CSV…"))))
-    (expect-dump (window :width 1060 :height 559
+    (expect-dump (window :width 1060 :height 559 :title "Contacts"
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 4

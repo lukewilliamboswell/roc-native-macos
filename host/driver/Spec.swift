@@ -92,8 +92,15 @@ extension Host {
     /// app exits, which every run does through `exit`).
     func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
 
+    var specWindow: WindowHost { activeWindow ?? primaryWindow }
+
+    private var specScope: Node {
+        let owner = specWindow
+        return owner.drivenSheet?.node ?? owner.root ?? root
+    }
+
     private func endSpec(_ status: Int32) -> Never {
-        (primaryWindow.host ?? self).stopForExit()
+        stopForExit()
         Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)
@@ -106,7 +113,7 @@ extension Host {
         if remaining.count == 1, let line = remaining.first, line.verb == "expect-exit", line.fields.isEmpty {
             emit("@\(line.k) obs")
             emit("|clean-exit")
-            if primaryWindow.specRecording != nil {
+            if specRecording != nil {
                 Task { @MainActor in await finishSpec() }
                 return
             }
@@ -144,8 +151,8 @@ extension Host {
                     fatal("spec input: record requires an absolute output directory")
                 }
                 if !reloading {
-                    guard primaryWindow.specRecording == nil else { fatal("spec input: duplicate record setup") }
-                    primaryWindow.specRecording = SpecRecording(directory: directory, format: format, width: width)
+                    guard specRecording == nil else { fatal("spec input: duplicate record setup") }
+                    specRecording = SpecRecording(directory: directory, format: format, width: width)
                 }
             case "spec-source":
                 guard line.fields.count == 2 else { fatal("spec input: spec-source expects a file and test name") }
@@ -198,9 +205,10 @@ extension Host {
     }
 
     func run(spec steps: SpecSteps) {
-        let window = primaryWindow
+        let app = NSApp?.delegate as? AppDelegate
+        let currentHost = { [weak self, weak app] in app?.host ?? self }
         Task { @MainActor in
-            while let host = await Host.settleSpec(window) {
+            while let host = await Host.settleSpec(currentHost, steps: steps) {
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
                 guard steps.next < steps.lines.count else {
                     host.failureScreenshot()
@@ -211,7 +219,7 @@ extension Host {
                 steps.next += 1
                 if line.startsWork {
                     steps.hasWorkAction = true
-                    steps.workBaseline = window.work
+                    steps.workBaseline = host.specWork(steps)
                     steps.measuredWork = nil
                     steps.measuredSource = nil
                     if steps.capturedWorkStart != nil {
@@ -233,7 +241,7 @@ extension Host {
                     steps.measuredWork = nil
                     let settled = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
-                    if !settled, window.host === host, host.canTurn() {
+                    if !settled, host.canTurn() {
                         host.emit("@\(line.k) fail worker jobs or file operations were still in flight after 30 s: \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
                         host.failureScreenshot()
                         host.endSpec(1)
@@ -252,7 +260,7 @@ extension Host {
     }
 
     private func finishSpec() async -> Never {
-        if let recording = primaryWindow.specRecording {
+        if let recording = specRecording {
             do {
                 let (count, duration) = try await recording.finish()
                 emit("@record\t\(count)\t\(duration)")
@@ -270,20 +278,21 @@ extension Host {
     }
 
     private func startRecording() {
-        let window = primaryWindow
-        guard let recording = window.specRecording, recording.start() else { return }
+        guard let recording = specRecording, recording.start() else { return }
+        let app = NSApp?.delegate as? AppDelegate
         let clock = ContinuousClock()
         let interval = Duration.milliseconds(100)
         let firstTick = clock.now + interval
-        do { try recording.sample(window.window) }
+        do { try recording.sample(specWindow.window) }
         catch { recordingFailed(error) }
-        recording.sampler = Task { @MainActor [weak window] in
+        recording.sampler = Task { @MainActor [weak app, weak self, weak recording] in
             var tick = firstTick
             while !Task.isCancelled {
                 do { try await clock.sleep(until: tick, tolerance: .milliseconds(0)) }
                 catch { return }
-                guard !Task.isCancelled, let window, let host = window.host, host.canTurn() else { return }
-                do { try recording.sample(window.window) }
+                guard !Task.isCancelled, let recording, let host = app?.host ?? self,
+                      host.canTurn(), host.specRecording === recording else { return }
+                do { try recording.sample(host.specWindow.window) }
                 catch { host.recordingFailed(error) }
                 tick += interval
                 // If capture missed a tick, continue without replaying it.
@@ -292,15 +301,15 @@ extension Host {
         }
     }
 
-    /// The owning page can change while its callbacks run. Layout can
-    /// itself post work, so settle that before observing the window.
-    private static func settleSpec(_ window: WindowHost) async -> Host? {
-        while !Task.isCancelled, let host = window.host, host.canTurn() {
+    /// The entire engine can reload while callbacks run. Settle layout and
+    /// any work it posts before observing the current windows.
+    private static func settleSpec(_ currentHost: () -> Host?, steps: SpecSteps) async -> Host? {
+        while !Task.isCancelled, let host = currentHost(), host.specSteps === steps, host.canTurn() {
             await host.pending.settled(.posted)
             guard !Task.isCancelled else { return nil }
-            guard window.host === host, host.canTurn() else { continue }
-            window.window.contentView?.layoutSubtreeIfNeeded()
-            if host.pending.posted == 0, window.host === host, host.canTurn() { return host }
+            guard host.canTurn() else { continue }
+            for owner in host.windows { owner.window.contentView?.layoutSubtreeIfNeeded() }
+            if host.pending.posted == 0, host.canTurn() { return host }
         }
         return nil
     }
@@ -347,8 +356,10 @@ extension Host {
     private func performStep(_ line: SpecSteps.Line) -> Performed {
         let f = line.fields
         switch line.verb {
-        case "files", "drop", "move", "leave", "sweep", "scroll":
-            if let blocked = blockedInteraction(at: root) { return blocked }
+        case "files", "drop":
+            if !isMultiWindow, let blocked = blockedInteraction(at: root) { return blocked }
+        case "move", "sweep", "scroll":
+            if let owner = specWindow.root, let blocked = blockedInteraction(at: owner) { return blocked }
         default: break
         }
         func one(_ what: String, observationOnly: Bool = true) -> (Node?, Performed) {
@@ -357,34 +368,52 @@ extension Host {
             return (node, miss)
         }
         switch line.verb {
-        case "close-window":
-            guard line.fields.isEmpty else { return .failed("close-window takes no arguments", nil) }
-            primaryWindow.window.performClose(nil)
+        case "close-window", "activate-window":
+            let owner: WindowHost
+            if f.isEmpty, line.verb == "close-window" {
+                guard documentWindows.count == 1, let only = documentWindows.first else {
+                    return .failed("close-window needs a window locator unless exactly one window is open", nil)
+                }
+                owner = only
+            } else {
+                let (parts, rest) = Host.locator(f)
+                guard parts.count == 1, parts.first?.kind == "window", rest.isEmpty else {
+                    return .failed("\(line.verb) needs a window locator", nil)
+                }
+                let (node, miss) = locateOne(parts, as: "window")
+                guard let node else { return miss }
+                guard let matched = window(of: node) else {
+                    return .failed("the window is no longer open", nil)
+                }
+                owner = matched
+            }
+            if line.verb == "close-window" { requestClose(owner) }
+            else { activateWindow(owner) }
             return .next
         case "move-window":
             guard line.fields.count == 2, let x = Int32(line.fields[0]), let y = Int32(line.fields[1]) else {
                 return .failed("move-window needs two integer coordinates", nil)
             }
-            primaryWindow.moveForSpec(NSPoint(x: CGFloat(x), y: CGFloat(y)))
+            specWindow.moveForSpec(NSPoint(x: CGFloat(x), y: CGFloat(y)))
         case "set-window-state":
             guard f.count == 1, let state = WindowState(rawValue: f[0]) else {
                 return .failed("set-window-state expects normal, minimized, zoomed or full-screen", nil)
             }
-            guard state != .fullScreen || primaryWindow.declaration?.resizable != false else {
+            guard state != .fullScreen || specWindow.declaration?.resizable != false else {
                 return .failed("a FixedSize window cannot enter FullScreen", nil)
             }
-            primaryWindow.setSpecWindowState(state)
+            specWindow.setSpecWindowState(state)
             return .next
         case "quit":
             guard line.fields.isEmpty else { return .failed("quit takes no arguments", nil) }
-            if shouldTerminate(keyWindow: primaryWindow.window) == .terminateNow { cleanSpecExit() }
+            if shouldTerminate(keyWindow: specWindow.window) == .terminateNow { cleanSpecExit() }
             return .next
         case "expect-exit":
             return .failed("the app is still running", nil)
         case "dismiss":
             let (node, miss) = one("sheet or popover", observationOnly: false)
             guard let node else { return miss }
-            let window = window(of: node)
+            guard let window = window(of: node) else { return .failed("the presentation has no window", nil) }
             if node.name == "ui-popover" {
                 guard window.popover(node)?.requestDismissal() == true else {
                     return .failed("the popover is unavailable", nil)
@@ -401,12 +430,11 @@ extension Host {
             guard let n else { return miss }
             if let blocked = blockedInteraction(at: n) { return blocked }
             if n.name == "ui-toolbar-item" {
-                guard window(of: n).toolbar.press(n) else { return .failed("the toolbar item is unavailable", nil) }
+                guard window(of: n)?.toolbar.press(n) == true else { return .failed("the toolbar item is unavailable", nil) }
                 return .next
             }
             if n.name == "ui-alert-button", let alert = n.parent {
-                let owner = window(of: alert)
-                guard let entry = owner.drivenAlert, entry.node === alert,
+                guard let owner = window(of: alert), let entry = owner.drivenAlert, entry.node === alert,
                       owner.alerts.choose(entry, button: n) else {
                     return .failed("the alert button is unavailable", nil)
                 }
@@ -427,7 +455,7 @@ extension Host {
             guard let value = args.first, args.count == 1 || args.count == 2 && args.last == "cancel" else {
                 return .failed("edit needs replacement text and optionally cancel", nil)
             }
-            guard window(of: n).focus(n), let field = n.view as? EditableLabel, let editor = field.editor else {
+            guard window(of: n)?.focus(n) == true, let field = n.view as? EditableLabel, let editor = field.editor else {
                 return .failed("\(Host.describe(parts)) could not begin editing", nil)
             }
             field.replaceDraft(with: value, range: NSRange(location: 0, length: editor.string.utf16.count))
@@ -441,6 +469,7 @@ extension Host {
             if n.name == "ui-editable-text" {
                 return editDraft(n, line: line, args: rest, description: Host.describe(parts))
             }
+            guard let owner = window(of: n) else { return .failed("the control has no window", nil) }
             if let field = n.view as? TokenField {
                 if line.verb == "fill" {
                     return .failed("\(Host.describe(parts)) takes tokens, so use (add-token …) to add one", nil)
@@ -449,7 +478,6 @@ extension Host {
                     return .failed("\(Host.describe(parts)) uses (type …) to enter a draft token", nil)
                 }
                 guard field.isEnabled else { return .failed("\(Host.describe(parts)) is disabled", nil) }
-                let owner = window(of: n)
                 if field.editor == nil {
                     guard owner.focus(n), let editor = field.editor else {
                         return .failed("\(Host.describe(parts)) could not take keyboard focus", nil)
@@ -464,7 +492,6 @@ extension Host {
             guard let editing = textEditing(n) else {
                 return .failed("\(Host.describe(parts)) is not a text field or text area", nil)
             }
-            let owner = window(of: n)
             if !observing {
                 if let field = n.view as? NSTextField, !field.isEnabled {
                     return .failed("\(Host.describe(parts)) is disabled", nil)
@@ -628,6 +655,7 @@ extension Host {
                     let place = tiles ? "the grid has \(box.rowCount) tiles, so no tile" : "the list has \(box.rowCount) rows, so no row"
                     return .failed("\(place) \(last.text)", nil)
                 }
+                if let row = box.rowModel.node(at: k - 1), let blocked = blockedInteraction(at: row) { return blocked }
                 if line.verb == "select" {
                     if (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
                         return .failed("section headers cannot be selected", nil)
@@ -646,7 +674,7 @@ extension Host {
                 } else { box.activate(n) }
             }
         case "deselect", "select-all":
-            let scope = primaryWindow.drivenSheet?.node ?? root
+            let scope = specScope
             if let blocked = blockedInteraction(at: scope) { return blocked }
             let containers = lists(in: scope)
             var boxes = containers.filter { $0 is ListBox }
@@ -659,7 +687,7 @@ extension Host {
             if line.verb == "select-all" { box.requestSelectAll() }
             else { box.deselectAll() }
         case "move-column", "press-column", "list-sort":
-            let scope = primaryWindow.drivenSheet?.node ?? root
+            let scope = specScope
             let observesSort = line.verb == "list-sort"
             if !observesSort, let blocked = blockedInteraction(at: scope) { return blocked }
             let boxes = lists(in: scope).compactMap { $0 as? ListBox }
@@ -691,19 +719,20 @@ extension Host {
         case "hover":
             let (n, miss) = one("hover target", observationOnly: false)
             guard let n else { return miss }
-            let owner = window(of: n)
+            guard let owner = window(of: n) else { return .failed("the hover target has no window", nil) }
             var cursor: Node? = n
             while let c = cursor, window(of: c) === owner, c.listeners["hover"] == nil { cursor = c.parent }
             guard let target = cursor, window(of: target) === owner, let view = presentationView(target, visibleRow: true) else { return .failed("\(Host.describe(Host.locator(f).0)) is not inside anything that listens for hover", nil) }
             let b = view.visibleRect
             guard !b.isEmpty else { return .failed("\(Host.describe(Host.locator(f).0)) has no visible hover target", nil) }
-            window(of: target).pointer(at: view.convert(NSPoint(x: b.origin.x + b.size.width / 2, y: b.origin.y + b.size.height / 2), to: nil))
+            let center = view.convert(NSPoint(x: b.midX, y: b.midY), to: nil)
+            moveSpecPointer(to: center, in: owner)
         case "choose", "choose-at":
             return choose(f, located: line.verb == "choose-at")
         case "focus", "focused":
             let (n, miss) = one("focusable control", observationOnly: line.verb != "focus")
             guard let n else { return miss }
-            let owner = window(of: n)
+            guard let owner = window(of: n) else { return .failed("the control has no window", nil) }
             if line.verb == "focus" {
                 guard owner.focus(n) else { return .failed("\(Host.describe(Host.locator(f).0)) could not take keyboard focus", nil) }
             } else {
@@ -719,7 +748,7 @@ extension Host {
         case "tab-order":
             return specTabOrder(f, number: line.k)
         case "press":
-            let target = primaryWindow.drivenSheet?.node ?? root
+            let target = specScope
             if let blocked = blockedInteraction(at: target) { return blocked }
             switch press(f.first ?? "") {
             case .failed(let reason): return .failed(reason, nil)
@@ -815,10 +844,10 @@ extension Host {
             split.dragDivider(to: CGFloat(Double(points)))
         case "move":
             guard f.count == 2, let x = Double(f[0]), let y = Double(f[1]) else { return .failed("move needs x and y", nil) }
-            let window = primaryWindow
-            window.pointer(at: window.windowPoint(NSPoint(x: x, y: y)))
+            let window = specWindow
+            moveSpecPointer(to: window.windowPoint(NSPoint(x: x, y: y)), in: window)
         case "leave":
-            primaryWindow.pointerLeft()
+            leaveSpecPointer()
         case "sweep":
             let v = f.compactMap { Double($0) }
             guard v.count == 6, v[4] >= 1 else { return .failed("sweep needs x0 y0 x1 y1 moves ms", nil) }
@@ -838,7 +867,9 @@ extension Host {
         case "screenshot":
             return screenshot(line)
         case "window":
-            say("window \(primaryWindow.window.windowNumber)")
+            for owner in documentWindows {
+                say("window \(owner.window.windowNumber) id \(owner.windowID)")
+            }
         case "wait":
             return .wait(Double(f.first ?? "") ?? 0)
         case "reload":
@@ -846,9 +877,11 @@ extension Host {
             fresh.run(spec: steps)
             return .handedOver
         case "dump":
-            // The window as an S-expression, a node a line (Dump.swift).
+            guard documentWindows.count == 1, let only = documentWindows.first else {
+                return .failed("expect-dump needs exactly one open window; use expect-tree with a window locator", nil)
+            }
             emit("@\(line.k) obs")
-            for l in primaryWindow.dumpWindow() { emit("|" + l) }
+            for l in only.dumpWindow() { emit("|" + l) }
         case "menu":
             if let failure = menuMirror.choose(path: f) { return .failed(failure, nil) }
         case "toolbar-menu":
@@ -857,7 +890,8 @@ extension Host {
             guard let node else { return miss }
             if let blocked = blockedInteraction(at: node) { return blocked }
             guard rest.count == 1, let title = rest.first else { return .failed("toolbar-menu needs one item title", nil) }
-            if let failure = window(of: node).toolbar.choose(node, title: title) { return .failed(failure, nil) }
+            guard let owner = window(of: node) else { return .failed("the toolbar has no window", nil) }
+            if let failure = owner.toolbar.choose(node, title: title) { return .failed(failure, nil) }
         case "menu-bar":
             emit("@\(line.k) obs")
             for row in menuMirror.dump() { emit("|" + row) }
@@ -878,17 +912,19 @@ extension Host {
             }
             return .next
         case "accessible":
-            let (node, miss) = one("accessible element")
+            let (parts, _) = Host.locator(f)
+            let (node, miss) = locateOne(parts, as: "accessible element")
             guard let node else { return miss }
             let fact: Result<String, AccessibilityProbe.Failure>
-            if let holder = window(of: node).popover(node)?.holder {
+            let owner = window(of: node)
+            if let holder = owner?.popover(node)?.holder {
                 fact = AccessibilityProbe.element(holder)
-            } else if ToolbarDelegate.isCommand(node), let item = window(of: node).toolbar.item(node) {
-                fact = AccessibilityProbe.toolbarItem(item, in: window(of: node).window)
+            } else if let owner, ToolbarDelegate.isCommand(node), let item = owner.toolbar.item(node) {
+                fact = AccessibilityProbe.toolbarItem(item, in: owner.window)
             } else if let alert = WindowHost.accessibleAlert(node) {
                 fact = alert
-            } else if node.name == "ui-sheet" {
-                fact = AccessibilityProbe.element(window(of: node).window)
+            } else if let owner, node.name == "ui-sheet" || parts.last?.kind == "window" {
+                fact = AccessibilityProbe.element(owner.window)
             } else {
                 let control: NSView? = switch node.view {
                 case let list as ListBox: list.table
@@ -910,7 +946,7 @@ extension Host {
             }
         case "accessibility":
             do {
-                let window = primaryWindow.drivenSheet?.content ?? primaryWindow
+                let window = specWindow.drivenSheet?.content ?? specWindow
                 let tree = try AccessibilityProbe.window(window.window)
                 emit("@\(line.k) obs")
                 for row in tree { emit("|" + row) }
@@ -921,12 +957,20 @@ extension Host {
             // The one node a locator finds, as an S-expression.
             let (parts, _) = Host.locator(f)
             let found = locate(parts)
-            emit("@\(line.k) obs")
-            if found.nodes.count == 1 {
-                var out: [String] = []
-                window(of: found.nodes[0]).tree(found.nodes[0], 0, &out)
+            if let node = found.nodes.first, found.nodes.count == 1 {
+                guard let owner = window(of: node) else { return .failed("the named element has no window", nil) }
+                let out: [String]
+                if parts.last?.kind == "window" {
+                    out = owner.dumpWindow()
+                } else {
+                    var tree: [String] = []
+                    owner.tree(node, 0, &tree)
+                    out = tree
+                }
+                emit("@\(line.k) obs")
                 for l in out { emit("|" + l) }
             } else {
+                emit("@\(line.k) obs")
                 emit("|count \(found.nodes.count)")
                 for c in found.candidates { emit("|candidate \(SpecSteps.escape(c))") }
             }
@@ -937,7 +981,8 @@ extension Host {
             emit("|count \(found.nodes.count)")
             if found.nodes.count == 1 {
                 let n = found.nodes[0]
-                emit("|text \(SpecSteps.escape(shown(n)))")
+                let text = parts.last?.kind == "window" ? window(of: n)?.window.title ?? "" : shown(n)
+                emit("|text \(SpecSteps.escape(text))")
                 if let box = enclosingScroll(of: n, includingColumns: true) {
                     let view = presentationView(n, visibleRow: true)
                     if let list = box as? ListBox {
@@ -962,7 +1007,7 @@ extension Host {
                 if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
                 if n.view is RadioGroup { emit("|disabled \(n.attrs["enabled"] == "false")") }
-                if let item = window(of: n).toolbar.item(n) { emit("|disabled \(!item.isEnabled)") }
+                if let item = window(of: n)?.toolbar.item(n) { emit("|disabled \(!item.isEnabled)") }
                 if let split = n.view as? SplitBox {
                     emit("|primary \(split.primaryPoints)")
                     emit("|collapsed \(split.actual.rawValue)")
@@ -989,7 +1034,7 @@ extension Host {
             guard !parts.isEmpty else { return .failed("missing locator in expect-tab-order", nil) }
             let (node, miss) = locateOne(parts, as: "control in Tab order")
             guard let node else { return miss }
-            let targetWindow = window(of: node)
+            guard let targetWindow = window(of: node) else { return .failed("the control has no window", nil) }
             if let owner, owner !== targetWindow {
                 return .failed("Tab order belongs to one window", nil)
             }
@@ -1053,7 +1098,7 @@ extension Host {
     }
 
     private func blockedInteraction(at target: Node) -> Performed? {
-        let window = window(of: target)
+        guard let window = window(of: target) else { return nil }
         if let entry = window.drivenAlert,
            !(target.name == "ui-alert-button" && target.parent === entry.node) {
             return .failed("an alert is up: \(Host.quote(entry.node.alertMessage))", nil)
@@ -1095,10 +1140,10 @@ extension Host {
             target = node
             index = match
         } else {
-            if let blocked = blockedInteraction(at: root) { return blocked }
+            if !isMultiWindow, let blocked = blockedInteraction(at: root) { return blocked }
             var controls: [(node: Node, index: Int)] = []
             var choices: [String] = []
-            root.walk { n in
+            walkSpecTree(root) { n in
                 guard n.name == "ui-dropdown" || n.name == "ui-segmented" else { return }
                 let these = Host.choices(n.attrs["choices"])
                 choices += these
@@ -1108,6 +1153,7 @@ extension Host {
                 return .failed("found \(controls.isEmpty ? "no" : "\(controls.count)") dropdowns or segmented controls offering \(arg); a step acts on exactly one", Located(nodes: controls.map(\.node), candidates: choices, want: arg))
             }
             target = choice.node
+            if let blocked = blockedInteraction(at: target) { return blocked }
             index = choice.index
         }
         if let popup = target.view as? NSPopUpButton {
@@ -1158,7 +1204,7 @@ extension Host {
             // `files` picks on the one file button, or on the one drop zone
             // if there are no buttons. `drop` uses the one drop zone.
             var buttons: [Node] = [], zones: [Node] = []
-            root.walk { n in
+            walkSpecTree(root) { n in
                 if n.name == "ui-file-button" { buttons.append(n) }
                 if n.name == "ui-drop-zone" { zones.append(n) }
             }
@@ -1167,6 +1213,7 @@ extension Host {
             guard controls.count == 1, let node = controls.first else {
                 return .failed("found \(controls.count) \(usesButton ? "file buttons" : "drop zones"); \(picking ? "files" : "drop") needs exactly one", nil)
             }
+            if let blocked = blockedInteraction(at: node) { return blocked }
             deliverFiles(f, type: usesButton ? "change" : "drop", at: node)
         }
         return .next
@@ -1185,12 +1232,13 @@ extension Host {
                 return .failed("\(Host.describe(parts)) is not a list", nil)
             }
             box = list
-            window = self.window(of: node)
+            guard let owner = self.window(of: node) else { return .failed("the list has no window", nil) }
+            window = owner
             row = rest.first ?? ""
         } else {
-            guard let list = firstList() else { return .failed("no list to scroll", nil) }
+            guard let list = firstList(in: specScope) else { return .failed("no list to scroll", nil) }
             box = list
-            window = primaryWindow
+            window = specWindow
             row = f.first ?? ""
         }
         let count = box.rowCount
@@ -1318,8 +1366,8 @@ extension Host {
                 shown.append("(sheet)")
                 continue
             }
-            if p.kind == "sheet" {
-                shown.append("(sheet \(Host.quote(p.text)))")
+            if p.kind == "sheet" || p.kind == "window" {
+                shown.append("(\(p.kind) \(Host.quote(p.text)))")
                 continue
             }
             shown.append(p.kind.hasSuffix("#") ? "(\(p.kind.dropLast()) \(p.text))" : p.text.isEmpty ? "(\(p.kind))" : "(\(p.kind) \(Host.quote(p.text)))")
@@ -1364,8 +1412,16 @@ extension Host {
         var candidates: [String] = []
         func note(_ s: String) { if !s.isEmpty, candidates.count < 200, !candidates.contains(s) { candidates.append(s) } }
         switch kind {
+        case "window":
+            for owner in documentWindows {
+                guard let node = owner.root, scope === root || scope.contains({ $0 === node }) else { continue }
+                let title = owner.window.title
+                if title == text { nodes.append(node) } else { note(title) }
+            }
         case "status-bar":
-            if let bar = primaryWindow.statusBar, scope.contains({ $0 === bar }) { nodes.append(bar) }
+            for owner in documentWindows {
+                if let bar = owner.statusBar, scope === root || scope.contains({ $0 === bar }) { nodes.append(bar) }
+            }
         case "sheet", "sheet-only":
             let presented = windows.compactMap { $0.drivenSheet }
             for entry in presented where scope.contains({ $0 === entry.node }) {
@@ -1387,9 +1443,8 @@ extension Host {
             }
         case "toolbar-item":
             walkSpecTree(scope) { n in
-                guard ToolbarDelegate.isCommand(n) else { return }
-                let toolbar = window(of: n).toolbar
-                guard toolbar.isShown, let item = toolbar.item(n) else { return }
+                guard ToolbarDelegate.isCommand(n), let toolbar = window(of: n)?.toolbar,
+                      toolbar.isShown, let item = toolbar.item(n) else { return }
                 if item.label == text { nodes.append(n) } else { note(item.label) }
             }
         case "button", "checkbox":
@@ -1401,7 +1456,8 @@ extension Host {
             }
         case "text":
             walkSpecTree(scope) { n in
-                guard n.name != nil, n.name != "ui-secure-field", n.lazy == nil else { return }
+                guard n.name != nil, n.name != "ui-secure-field", n.lazy == nil,
+                      !isMultiWindow || window(of: n) != nil else { return }
                 let t = n.name == "ui-text-field" ? (n.view as? NSTextField)?.stringValue ?? "" : specTextContent(n)
                 let leaf = !n.children.contains { $0.name != nil && isInSpecTree($0) && specTextContent($0) == t }
                 guard leaf else { return }
@@ -1468,7 +1524,7 @@ extension Host {
             walkSpecTree(scope) { n in
                 guard n.name == name || (control == "image" && n.name == "ui-asset-image")
                     || (control == "list" && n.view is ListBox) else { return }
-                if control == "popover", window(of: n).popover(n)?.holder == nil { return }
+                if control == "popover", window(of: n)?.popover(n)?.holder == nil { return }
                 if indexed || text.isEmpty {
                     nodes.append(n)
                 } else {
@@ -1504,7 +1560,13 @@ extension Host {
     }
 
     private func isInSpecTree(_ node: Node) -> Bool {
-        node.name != "ui-sheet" || primaryWindow.drivenSheet?.node === node
+        if node.name == "ui-sheet" {
+            return window(of: node)?.sheetOwner?.drivenSheet?.node === node
+        }
+        if isMultiWindow, node.name == "ui-menu-bar" || node.name == "ui-dock-tile" || node.name == "ui-status-item" {
+            return false
+        }
+        return true
     }
 
     private func walkSpecTree(_ node: Node, _ visit: (Node) -> Void) {
@@ -1514,7 +1576,7 @@ extension Host {
     }
 
     private func specTextContent(_ node: Node) -> String {
-        if primaryWindow.sheets.ordered.isEmpty { return node.textContent }
+        if !isMultiWindow, primaryWindow.sheets.ordered.isEmpty { return node.textContent }
         var text = ""
         walkSpecTree(node) { child in
             if case .text = child.kind { text += child.text }

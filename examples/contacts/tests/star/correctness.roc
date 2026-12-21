@@ -9,15 +9,17 @@ app [target] {
 import engine.Engine exposing [Table]
 import engine.WireCodec
 import logic.Book
+import logic.Cards
 import logic.Contact
 import logic.Search
 import logic.Tags
 import logic.VCard
 import star.Fuzz
+import star.Model
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes, tag_acceptance, sectioned])
+target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes, tag_acceptance, sectioned, cards_explore, cards_walk])
 
 ## Normalizing twice keeps the list and its order. Compare the number
 ## of distinct values independently of the editor's deduplication.
@@ -319,3 +321,85 @@ reference_change = |keys, id, change| match change {
 	Added => if (keys.contains(id)) keys else keys.append(id)
 	Removed => keys.drop_if(|key| key == id)
 }
+
+## Two committed contacts and a blank editor cover distinct windows,
+## reopening, and notifications for windows removed earlier.
+cards_machine : Model.Machine(Cards, Cards.Action)
+cards_machine = {
+	init: Cards.empty,
+	enabled: |_| [
+		Open(0),
+		Open(1),
+		New,
+		Close(Contact(0)),
+		Close(Contact(1)),
+		Close(Blank),
+		Activate(Contact(0)),
+		Activate(Contact(1)),
+		Activate(Blank),
+		Delete(0),
+		Delete(1),
+	],
+	step: Cards.step,
+	rules: [
+		Model.always("each card has at most one window", |cards| Set.from_list(cards.keys()).len() == cards.keys().len()),
+		Model.always(
+			"the front card is open whenever there are cards",
+			|cards| match cards.front() {
+				NoCard => cards.keys().is_empty()
+				Front(key) => cards.keys().contains(key)
+			},
+		),
+		Model.step_always(
+			"delete only closes the deleted contact",
+			|{ before, event, after }| match event {
+				Delete(id) => after.keys() == before.keys().drop_if(|key| key == Contact(id))
+				_ => Bool.True
+			},
+		),
+		Model.step_always(
+			"close only removes its own window",
+			|{ before, event, after }| match event {
+				Close(asked) => after.keys() == before.keys().drop_if(|key| key == asked)
+				_ => Bool.True
+			},
+		),
+		Model.step_always(
+			"opening or activating brings the card forward",
+			|{ before, event, after }| match event {
+				Open(id) => after.front() == Front(Contact(id))
+				New => after.front() == Front(Blank)
+				Activate(key) => after.keys() == before.keys() and after.front() == (if (before.keys().contains(key)) Front(key) else before.front())
+				_ => Bool.True
+			},
+		),
+		Model.step_sometimes(
+			"closing the last card clears the front",
+			|{ before, event, after }| match event {
+				Close(_) => before.keys().len() == 1 and after.keys().is_empty() and after.front() == NoCard
+				_ => Bool.False
+			},
+		),
+	],
+}
+
+cards_explore = Model.explore_exact_target({
+	name: "cards-explore",
+	machine: cards_machine,
+	depth: 8,
+	show_state: Str.inspect,
+	show_event: Str.inspect,
+	paired_target_name: "cards-walk",
+})
+
+cards_walk = Model.walk_target({
+	name: "cards-walk",
+	machine: cards_machine,
+	examples: [
+		Model.walk_example(cards_machine, { name: "open-activate-close", revision: "1", trace: [Open(0), Open(1), Open(0), Activate(Contact(1)), Close(Contact(1)), Close(Contact(0))] }),
+		Model.walk_example(cards_machine, { name: "new-delete-stale-activate", revision: "1", trace: [New, Open(0), Delete(0), Activate(Contact(0)), Close(Blank)] }),
+	],
+})
+
+## The focused unit check visits every reachable opening and closing state.
+expect Model.check(cards_machine, { depth: 8 }).verdict == Holds(Exhausted)

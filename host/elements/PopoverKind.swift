@@ -36,7 +36,7 @@ final class PopoverKind: ElementHandler, ElementKind {
 
     func refresh(_ n: Node) {
         guard let host else { return }
-        if n.parent != nil { host.window(of: n).mountPopover(n) }
+        if n.parent != nil { host.controlWindow(of: n).mountPopover(n) }
         if let list = n.parent?.view as? RowContainer {
             list.refreshCell(n)
             host.markListSelection(above: n)

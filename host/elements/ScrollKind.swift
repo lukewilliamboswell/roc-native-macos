@@ -185,14 +185,14 @@ final class ScrollKind: ElementHandler, ElementKind {
         guard let host else { return }
         let width = Host.points(n.attrs["opening-width"] ?? "320", "opening-width")
         let opening = width > 0 && box.axis != .vertical
-            ? min(width, host.window(of: n).windowRoom().width) : nil
+            ? min(width, host.controlWindow(of: n).windowRoom().width) : nil
         host.setSize(box, "opening-width", opening, priority: .init(box.settled ? 49 : 300))
     }
 
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let box = ScrollBox()
-        box.focusOwner = host.window(of: n)
+        box.focusOwner = host.controlWindow(of: n)
         box.setContentHuggingPriority(.init(1), for: .vertical)
         return box
     }
@@ -211,7 +211,7 @@ final class ScrollKind: ElementHandler, ElementKind {
                 for view in box.stack.arrangedSubviews { host.setFill(view, in: box.stack, false) }
                 box.setAxis(axis)
                 host.configure(box.stack, n)
-                host.window(of: n).loopDirty = true
+                host.controlWindow(of: n).loopDirty = true
                 setOpeningWidth(box, n)
             }
         case "opening-width":

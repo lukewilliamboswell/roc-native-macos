@@ -4,6 +4,7 @@
 module window_ownership_rules {
   const MAX_ALERTS: int
   const WINDOW_COUNT: int
+  const MAX_WINDOWS: int
 
   type Slot = { owner: int, id: int, phase: str, submitted: bool, pending: bool }
   type Sheet = { owner: int, id: int, phase: str, submitted: bool }
@@ -100,7 +101,7 @@ module window_ownership_rules {
 
   action changeQuit(op, owner) = state' = { ...state, quit: change(state.quit, op, owner) }
 
-  val invLastWindowEndsApp = and {
+  val invLegacyLastWindowEndsApp = and {
     state.quit.exited implies state.quit.mounted.size() == 0,
     not(state.quit.applying) implies (turnSettles(state.quit).exited == (state.quit.mounted.size() == 0)),
   }
@@ -108,19 +109,267 @@ module window_ownership_rules {
   val invNoCloseRequestUnderSheet = state.quit.dispatched == 0 or not(state.quit.covered.contains(state.quit.dispatched))
   val invQuitHeldOnlyWithGuardAndHandler = state.quit.decision == "later" implies
     (state.quit.guardOn and state.quit.handlers.contains(state.quit.target) and state.quit.holding)
-  val invQuitRoutesToEditedWindow =
+  val invLegacyQuitRoutesToEditedWindow =
     (state.quit.decision == "later" and state.quit.edited.intersect(state.quit.mounted).size() > 0)
       implies state.quit.edited.contains(state.quit.target)
   val invEditedDotMatchesWindow = state.quit.edited == state.quit.dots
-  val invTerminateReplyBalanced = state.quit.holds == state.quit.allowed + state.quit.refused +
+  val invLegacyTerminateReplyBalanced = state.quit.holds == state.quit.allowed + state.quit.refused +
       (if (state.quit.holding) 1 else 0) and (state.quit.autoRefused implies not(state.quit.saving))
   val invForcedQuitNeverHeld = Set("quitNow", "fatal", "specEnd").forall(op => {
     val forced = change(state.quit, op, 0)
     forced.exited and not(forced.holding)
   })
 
+  // The top-level table shares the trace with the presentation and quit
+  // models above and below, which also exercise their single-window races.
+  type OwnedWindow = {
+    declaration: int, windowID: int, generation: int, edited: bool, sheet: bool, alert: bool,
+  }
+  type WindowEvent = { kind: str, windowID: int, generation: int }
+  type Teardown = { windowID: int, kind: str }
+  type Ownership = {
+    mode: str, initialMode: str, modeAccepted: bool, mounted: List[OwnedWindow],
+    sequence: int, mainWindow: int, activated: int, settled: bool, exited: bool,
+    queued: List[WindowEvent], attempted: WindowEvent, delivered: WindowEvent,
+    teardown: List[Teardown], dirtyWindows: Set[int], dirtyBeforeSync: Set[int], measured: List[int],
+    guardOn: bool, terminationPending: bool, pendingAsk: WindowEvent,
+    decision: str, target: int, holds: int, allowed: int, refused: int,
+  }
+
+  val modes = Set("Bare", "SingleWindow", "MultiWindow")
+  val declarations = 1.to(MAX_WINDOWS)
+  val noEvent = { kind: "", windowID: 0, generation: 0 }
+  val initialOwnership: Ownership = {
+    mode: "", initialMode: "", modeAccepted: true, mounted: List(), sequence: 0,
+    mainWindow: 0, activated: 0, settled: false, exited: false,
+    queued: List(), attempted: noEvent, delivered: noEvent,
+    teardown: List(), dirtyWindows: Set(), dirtyBeforeSync: Set(), measured: List(),
+    guardOn: false, terminationPending: false, pendingAsk: noEvent,
+    decision: "", target: 0, holds: 0, allowed: 0, refused: 0,
+  }
+  val ownership = state.ownership
+  val nextOwnership = { ...ownership, attempted: noEvent, delivered: noEvent, decision: "", target: 0 }
+  val liveDeclarations = ownership.mounted.foldl(Set(), (ids, w) => ids.union(Set(w.declaration)))
+  val canChangeWindows = ownership.mode != "" and not(ownership.exited)
+
+  pure def owned(o: Ownership, declaration: int): OwnedWindow =
+    o.mounted.select(w => w.declaration == declaration)[0]
+
+  pure def event(w: OwnedWindow, kind: str): WindowEvent =
+    { kind: kind, windowID: w.windowID, generation: w.generation }
+
+  pure def sameWindow(w: OwnedWindow, e: WindowEvent): bool =
+    w.windowID == e.windowID and w.generation == e.generation
+
+  pure def liveEvent(o: Ownership, e: WindowEvent): bool =
+    o.mounted.select(w => sameWindow(w, e) and
+      (e.kind != "close-request" or not(w.sheet or w.alert))).length() > 0
+
+  pure def mount(o: Ownership, declaration: int): Ownership = {
+    val id = o.sequence + 1
+    val w = { declaration: declaration, windowID: id, generation: id, edited: false, sheet: false, alert: false }
+    { ...o, sequence: id, mounted: o.mounted.append(w),
+      mainWindow: if (o.mainWindow == 0) id else o.mainWindow,
+      settled: false, dirtyWindows: o.dirtyWindows.union(Set(id)) }
+  }
+
+  pure def remove(o: Ownership, w: OwnedWindow): Ownership = {
+    val id = w.windowID
+    val remaining = o.mounted.select(other => other.windowID != id)
+    val endedAlert = if (w.alert) o.teardown.append({ windowID: id, kind: "alert" }) else o.teardown
+    val endedSheet = if (w.sheet) endedAlert.append({ windowID: id, kind: "sheet" }) else endedAlert
+    { ...o, mounted: remaining, settled: false, dirtyWindows: o.dirtyWindows.exclude(Set(id)),
+      activated: if (o.activated == id) 0 else o.activated,
+      mainWindow: if (o.mainWindow != id) o.mainWindow else if (remaining.length() == 0) 0 else remaining[0].windowID,
+      teardown: endedSheet.append({ windowID: id, kind: "window" }) }
+  }
+
+  pure def reply(o: Ownership, allow: bool): Ownership = {
+    val count = if (o.terminationPending) 1 else 0
+    val remaining = if (allow) o.mounted.foldl(o, remove) else o
+    { ...remaining, terminationPending: false, pendingAsk: noEvent,
+      allowed: o.allowed + (if (allow) count else 0), refused: o.refused + (if (allow) 0 else count),
+      queued: if (allow) List() else o.queued, exited: allow, settled: allow or o.settled }
+  }
+
+  action updateOwnership(o: Ownership): bool =
+    state' = { ...state, ownership: o }
+
+  action updateWindow(w: OwnedWindow): bool = updateOwnership({
+    ...nextOwnership, mounted: ownership.mounted.foldl(List(), (items, current) => items.append(if (current.windowID == w.windowID) w else current)),
+  })
+
+  action startWindows(mode) = all {
+    ownership.mode == "",
+    val first = mount({ ...nextOwnership, mode: mode, initialMode: mode }, 1)
+    updateOwnership(if (mode == "MultiWindow") mount(first, 2) else first),
+  }
+
+  action selectMode(mode) = all {
+    canChangeWindows,
+    updateOwnership({ ...nextOwnership, modeAccepted: ownership.mode == mode }),
+  }
+
+  action mountWindow(declaration) = all {
+    canChangeWindows, ownership.mode == "MultiWindow", not(liveDeclarations.contains(declaration)),
+    updateOwnership(mount(nextOwnership, declaration)),
+  }
+
+  action unmountWindow(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    updateOwnership(remove(nextOwnership, owned(ownership, declaration))),
+  }
+
+  action windowDidBecomeMain(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val w = owned(ownership, declaration)
+    val queued = if (ownership.activated == w.windowID) ownership.queued
+      else ownership.queued.append(event(w, "activate"))
+    updateOwnership({ ...nextOwnership, mainWindow: w.windowID, activated: w.windowID, queued: queued }),
+  }
+
+  action resignMain(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val w = owned(ownership, declaration)
+    val resigned = ownership.activated == w.windowID
+    updateOwnership({ ...nextOwnership, activated: if (resigned) 0 else ownership.activated,
+      mainWindow: if (resigned) ownership.mounted[0].windowID else ownership.mainWindow }),
+  }
+
+  action close(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val w = owned(ownership, declaration)
+    updateOwnership(if (w.sheet or w.alert) nextOwnership
+      else if (ownership.mode == "Bare") remove(nextOwnership, w)
+      else { ...nextOwnership, queued: ownership.queued.append(event(w, "close-request")) }),
+  }
+
+  action queueNewTab(declaration, correctGeneration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val e = event(owned(ownership, declaration), "new-tab")
+    val queued = if (correctGeneration) e else { ...e, generation: e.generation + 1 }
+    updateOwnership({ ...nextOwnership, queued: ownership.queued.append(queued) }),
+  }
+
+  action dispatchWindowEvent = all {
+    canChangeWindows, ownership.queued.length() > 0,
+    val e = ownership.queued[0]
+    updateOwnership({ ...nextOwnership, queued: ownership.queued.tail(), attempted: e,
+      delivered: if (liveEvent(ownership, e)) e else noEvent }),
+  }
+
+  action dispatchActivate = all {
+    ownership.queued.length() > 0, ownership.queued[0].kind == "activate", dispatchWindowEvent,
+  }
+
+  action setWindowEdited(declaration, edited) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    updateWindow({ ...owned(ownership, declaration), edited: edited }),
+  }
+
+  action sheet(declaration, show) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    updateWindow({ ...owned(ownership, declaration), sheet: show }),
+  }
+
+  action alert(declaration, show) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    updateWindow({ ...owned(ownership, declaration), alert: show }),
+  }
+
+  action dirtyWindow(declaration) = all {
+    canChangeWindows, liveDeclarations.contains(declaration),
+    val id = owned(ownership, declaration).windowID
+    updateOwnership({ ...nextOwnership, dirtyWindows: ownership.dirtyWindows.union(Set(id)) }),
+  }
+
+  action syncWindows = all {
+    canChangeWindows,
+    val measured = ownership.mounted.select(w => ownership.dirtyWindows.contains(w.windowID)).foldl(List(), (ids, w) => ids.append(w.windowID))
+    updateOwnership({ ...nextOwnership, dirtyBeforeSync: ownership.dirtyWindows, measured: measured, dirtyWindows: Set() }),
+  }
+
+  action guardQuit(guarded) = all {
+    canChangeWindows, updateOwnership({ ...nextOwnership, guardOn: guarded }),
+  }
+
+  action quit = all {
+    canChangeWindows,
+    val edited = ownership.mounted.select(w => w.edited)
+    val eligible = if (edited.length() == 0) ownership.mounted else edited
+    val main = eligible.select(w => w.windowID == ownership.mainWindow)
+    val o = nextOwnership
+    val result =
+      if (o.terminationPending) { ...o, decision: "cancel" }
+      else if (not(o.guardOn) or eligible.length() == 0 or o.mode == "Bare") { ...reply(o, true), decision: "now" }
+      else {
+        val w = if (main.length() > 0) main[0] else eligible[0]
+        if (w.sheet or w.alert) { ...o, decision: "cancel" }
+        else { ...o, terminationPending: true, pendingAsk: event(w, "close-request"),
+          decision: "later", target: w.windowID, holds: o.holds + 1 }
+      }
+    updateOwnership(result),
+  }
+
+  action dispatchQuit = all {
+    canChangeWindows, ownership.pendingAsk != noEvent,
+    val e = ownership.pendingAsk
+    updateOwnership({ ...(if (liveEvent(ownership, e)) nextOwnership else reply(nextOwnership, false)),
+      attempted: e, delivered: if (liveEvent(ownership, e)) e else noEvent, pendingAsk: noEvent }),
+  }
+
+  action replyToWindowTermination(allow) = all {
+    canChangeWindows, ownership.terminationPending,
+    updateOwnership(reply(nextOwnership, allow)),
+  }
+
+  action settleWindows = all {
+    canChangeWindows,
+    val o = nextOwnership
+    val blocked = o.mounted.select(w => w.windowID == o.target and (w.sheet or w.alert)).length() > 0
+    val result = if (o.mounted.length() == 0) reply(o, true)
+      else if (o.terminationPending and o.pendingAsk == noEvent and o.queued.length() == 0 and not(blocked)) reply(o, false)
+      else o
+    updateOwnership({ ...result, settled: true }),
+  }
+
+  action reload = all {
+    canChangeWindows, ownership.mounted.length() > 0,
+    val closed = ownership.mounted.foldl(nextOwnership, remove)
+    // AppKit callbacks already posted before retirement can arrive late.
+    val reopened = ownership.mounted.foldl(reply(closed, false), (o, w) => mount(o, w.declaration))
+    updateOwnership({ ...reopened, guardOn: false }),
+  }
+
+  val invModeNeverChanges = ownership.mode == ownership.initialMode
+  val invWindowIDsMonotonic = ownership.mounted.length() <= MAX_WINDOWS and
+    ownership.mounted.indices().forall(i => {
+      val w = ownership.mounted[i]
+      w.windowID > 0 and w.windowID <= ownership.sequence and
+        ownership.mounted.indices().forall(j => i < j implies w.windowID < ownership.mounted[j].windowID)
+    })
+  val invLastWindowEndsApp = ownership.settled implies
+    (ownership.exited == (ownership.mounted.length() == 0))
+  val invMainIsLive = if (ownership.mounted.length() == 0) ownership.mainWindow == 0
+    else ownership.mounted.select(w => w.windowID == ownership.mainWindow).length() == 1
+  // A delivery is checked against the table at that step, before further
+  // changes to membership or modal state.
+  val invEventsReachLiveWindowsOnly = ownership.delivered == noEvent or
+    (ownership.delivered == ownership.attempted and liveEvent(ownership, ownership.delivered))
+  val invSheetsFollowOwner = ownership.teardown.indices().forall(i =>
+    ownership.teardown[i].kind == "window" implies ownership.teardown.indices().forall(j =>
+      i < j implies ownership.teardown[i].windowID != ownership.teardown[j].windowID))
+  val invOnlyDirtyWindowsMeasured = ownership.measured.foldl(Set(), (ids, id) => ids.union(Set(id))) ==
+    ownership.dirtyBeforeSync
+  val invQuitRoutesToEditedWindow =
+    (ownership.decision == "later" and ownership.mounted.select(w => w.edited).length() > 0)
+      implies ownership.mounted.select(w => w.windowID == ownership.target and w.edited).length() == 1
+  val invTerminateReplyBalanced = ownership.holds == ownership.allowed + ownership.refused +
+    (if (ownership.terminationPending) 1 else 0)
+
   type State = {
     alerts: List[Slot], sequence: int, clicks: List[int], retired: bool, lastDelivery: int, syncPending: bool, sheet: PageSheets, quit: QuitState,
+    ownership: Ownership,
   }
   var state: State
 
@@ -155,6 +404,7 @@ module window_ownership_rules {
 
   action init = state' = {
     alerts: empty, sequence: 0, clicks: List(0), retired: false, lastDelivery: 0, syncPending: false, sheet: initialSheets, quit: initialQuit,
+    ownership: initialOwnership,
   }
 
   action mountAlert(alert, owner) = all {
@@ -313,6 +563,44 @@ module window_ownership_rules {
   }
 
   action step = any {
+    nondet mode = modes.oneOf()
+    startWindows(mode),
+    nondet mode = modes.oneOf()
+    selectMode(mode),
+    nondet declaration = declarations.exclude(liveDeclarations).oneOf()
+    mountWindow(declaration),
+    nondet declaration = liveDeclarations.oneOf()
+    unmountWindow(declaration),
+    nondet declaration = liveDeclarations.oneOf()
+    windowDidBecomeMain(declaration),
+    nondet declaration = liveDeclarations.oneOf()
+    resignMain(declaration),
+    nondet declaration = liveDeclarations.oneOf()
+    close(declaration),
+    nondet declaration = liveDeclarations.oneOf()
+    nondet correctGeneration = Bool.oneOf()
+    queueNewTab(declaration, correctGeneration),
+    dispatchActivate, dispatchWindowEvent,
+    nondet declaration = liveDeclarations.oneOf()
+    nondet edited = Bool.oneOf()
+    setWindowEdited(declaration, edited),
+    nondet declaration = liveDeclarations.oneOf()
+    nondet show = Bool.oneOf()
+    sheet(declaration, show),
+    nondet declaration = liveDeclarations.oneOf()
+    nondet show = Bool.oneOf()
+    alert(declaration, show),
+    nondet declaration = liveDeclarations.oneOf()
+    dirtyWindow(declaration),
+    syncWindows,
+    nondet guarded = Bool.oneOf()
+    guardQuit(guarded),
+    // Explore guarded quits after windows have had a chance to change.
+    all { ownership.guardOn, quit },
+    dispatchQuit,
+    nondet allow = Bool.oneOf()
+    replyToWindowTermination(allow),
+    settleWindows, reload,
     nondet op = Set("quit", "quitNow", "close", "guard", "handler", "edited", "key", "unmount", "cover", "uncover",
       "ask", "save", "saved", "cancel", "reload", "fatal", "specEnd", "begin", "end", "drain", "settle").oneOf()
     nondet owner = 0.to(WINDOW_COUNT).oneOf()
@@ -392,13 +680,66 @@ module window_ownership_rules {
     invNoOrphanedAlert, invShownMatchesTreeAtRest,
     invNoOrphanedSheet, invSheetEndsBeforeOwnerCloses, invOneAttachedSheetPerWindow,
     invKeysStayInKeyWindow, invNoCancelAfterUnmount,
-    invLastWindowEndsApp, invNoDispatchAfterExit, invNoCloseRequestUnderSheet, invQuitHeldOnlyWithGuardAndHandler,
-    invQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invTerminateReplyBalanced, invForcedQuitNeverHeld,
+    invLegacyLastWindowEndsApp, invNoDispatchAfterExit, invNoCloseRequestUnderSheet, invQuitHeldOnlyWithGuardAndHandler,
+    invLegacyQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invLegacyTerminateReplyBalanced, invForcedQuitNeverHeld,
+    invModeNeverChanges, invWindowIDsMonotonic, invLastWindowEndsApp, invMainIsLive, invEventsReachLiveWindowsOnly,
+    invSheetsFollowOwner, invOnlyDirtyWindowsMeasured, invQuitRoutesToEditedWindow, invTerminateReplyBalanced,
   }
 }
 
 module window_ownership {
-  import window_ownership_rules(MAX_ALERTS = 3, WINDOW_COUNT = 2).*
+  import window_ownership_rules(MAX_ALERTS = 3, WINDOW_COUNT = 2, MAX_WINDOWS = 3).*
+
+  run twoWindowsDeclineThenAcceptTest = init.then(startWindows("MultiWindow"))
+    .then(selectMode("SingleWindow")).expect(not(ownership.modeAccepted) and invModeNeverChanges)
+    .then(close(2)).then(dispatchWindowEvent).then(settleWindows)
+    .expect(liveDeclarations == Set(1, 2) and not(ownership.exited))
+    .then(close(2)).then(dispatchWindowEvent).expect(ownership.delivered.windowID == 2)
+    .then(unmountWindow(2)).then(settleWindows)
+    .expect(allInvariants and liveDeclarations == Set(1) and not(ownership.exited))
+
+  run closingLastWindowEndsAppTest = init.then(startWindows("MultiWindow"))
+    .then(windowDidBecomeMain(2)).then(dispatchActivate).then(unmountWindow(1))
+    .then(close(2)).then(dispatchWindowEvent).then(unmountWindow(2)).expect(not(ownership.exited))
+    .then(settleWindows).expect(allInvariants and ownership.exited and ownership.mainWindow == 0)
+
+  run windowRemovedWithCloseQueuedTest = init.then(startWindows("MultiWindow"))
+    .then(close(2)).then(windowDidBecomeMain(2)).then(queueNewTab(2, true))
+    .then(sheet(2, true)).then(alert(2, true)).then(unmountWindow(2)).then(mountWindow(2))
+    .then(dispatchWindowEvent).expect(ownership.delivered == noEvent)
+    .then(dispatchActivate).expect(ownership.delivered == noEvent)
+    .then(dispatchWindowEvent).expect(ownership.delivered == noEvent)
+    .then(queueNewTab(2, false)).then(dispatchWindowEvent).expect(ownership.delivered == noEvent)
+    .then(queueNewTab(2, true)).then(dispatchWindowEvent)
+    .expect(allInvariants and ownership.delivered.windowID == 3 and ownership.mainWindow == 1
+      and ownership.teardown == List({ windowID: 2, kind: "alert" }, { windowID: 2, kind: "sheet" }, { windowID: 2, kind: "window" }))
+
+  run heldQuitGoesToEditedWindowTest = init.then(startWindows("MultiWindow"))
+    .then(windowDidBecomeMain(1)).then(dispatchActivate)
+    .then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)
+    .expect(ownership.target == 2 and ownership.decision == "later" and ownership.terminationPending)
+    .then(dispatchQuit).expect(ownership.delivered.windowID == 2)
+    .then(replyToWindowTermination(true))
+    .expect(allInvariants and ownership.exited and ownership.holds == 1 and ownership.allowed == 1)
+
+  run unrelatedSheetDoesNotHoldQuitTest = init.then(startWindows("MultiWindow"))
+    .then(sheet(1, true)).then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)
+    .then(dispatchQuit).then(settleWindows)
+    .expect(allInvariants and ownership.refused == 1 and not(ownership.terminationPending))
+
+  run windowOpensDuringCloseTurnTest = init.then(startWindows("MultiWindow"))
+    .then(syncWindows).then(unmountWindow(2)).then(close(1)).then(dispatchWindowEvent)
+    .then(unmountWindow(1)).expect(ownership.mounted.length() == 0 and not(ownership.exited))
+    .then(mountWindow(3)).then(syncWindows).then(settleWindows)
+    .expect(allInvariants and liveDeclarations == Set(3) and ownership.measured == List(3) and not(ownership.exited))
+
+  run reloadReopensDeclaredWindowsTest = init.then(startWindows("MultiWindow"))
+    .then(mountWindow(3)).then(windowDidBecomeMain(3)).then(setWindowEdited(3, true))
+    .then(guardQuit(true)).then(quit).then(reload)
+    .expect(ownership.mainWindow == 4 and ownership.refused == 1 and not(ownership.terminationPending))
+    .then(dispatchActivate).then(syncWindows).then(settleWindows)
+    .expect(allInvariants and liveDeclarations == Set(1, 2, 3) and ownership.sequence == 6
+      and ownership.delivered == noEvent and ownership.measured == List(4, 5, 6))
 
   run answerThenDismissTest = init.then(mountAlert(0, 1)).then(sync)
     .then(chooseButton(0, 1)).then(dispatchAnswer(0, 1)).then(unmountAlert(0))

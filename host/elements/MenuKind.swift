@@ -7,7 +7,7 @@ final class MenuKind: ElementHandler, ElementKind {
     func mount(_ n: Node) {
         guard let host else { return }
         host.menuMirror.mount(n)
-        if n.parent?.name == "ui-toolbar-menu" { host.window(of: n).toolbar.mark(n.parent) }
+        if n.parent?.name == "ui-toolbar-menu" { host.controlWindow(of: n).toolbar.mark(n.parent) }
     }
 
     func shownNode(_ n: Node) -> Node? {

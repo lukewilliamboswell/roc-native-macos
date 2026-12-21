@@ -40,6 +40,7 @@ final class Bench: Probe {
     private var latencies: [(at: Double, seconds: Double)] = []
     private var moves: [(at: Double, late: Bool)] = []
     private var draws: [Double] = []
+    private weak var hudOwner: WindowHost?
     private var hud: NSTextField?
     private var hudTimer: Timer?
     private var structureChanged = true
@@ -124,8 +125,8 @@ final class Bench: Probe {
         var sample = sample
         if sample.layout > 0.0005 { structureChanged = true }
         var at = HostClock.seconds(ended)
-        if host.primaryWindow.window.isVisible {
-            let display = host.primaryWindow.displayForBench()
+        if let owner = host.eventWindow ?? host.activeWindow, owner.window.isVisible {
+            let display = owner.displayForBench()
             sample.display = HostClock.seconds(display.duration)
             at = HostClock.seconds(display.end)
             if display.drawing { draws.append(at) }
@@ -162,7 +163,7 @@ final class Bench: Probe {
     /// takes focus. (AppKit does not support views added to a window's
     /// frame view.)
     func startHUD() {
-        guard let host else { return }
+        guard let host, hud == nil else { return }
         let label = NSTextField(labelWithString: "")
         label.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         label.textColor = .white
@@ -176,7 +177,9 @@ final class Bench: Probe {
         panel.hasShadow = false
         panel.ignoresMouseEvents = true
         panel.contentView = label
-        host.primaryWindow.window.addChildWindow(panel, ordered: .above)
+        let owner = host.activeWindow ?? host.primaryWindow
+        hudOwner = owner
+        owner.window.addChildWindow(panel, ordered: .above)
         hud = label
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self, weak host] _ in
             MainActor.assumeIsolated {
@@ -189,6 +192,14 @@ final class Bench: Probe {
         refreshHUD(host)
     }
 
+    func follow(_ owner: WindowHost) {
+        guard let panel = hud?.window, let host, hudOwner !== owner else { return }
+        hudOwner?.window.removeChildWindow(panel)
+        hudOwner = owner
+        owner.window.addChildWindow(panel, ordered: .above)
+        refreshHUD(host)
+    }
+
     func detach(_ host: Host) {
         guard self.host === host else { return }
         self.host = nil
@@ -197,14 +208,15 @@ final class Bench: Probe {
         hudTimer?.invalidate()
         hudTimer = nil
         if let panel = hud?.window {
-            host.primaryWindow.window.removeChildWindow(panel)
+            hudOwner?.window.removeChildWindow(panel)
+            hudOwner = nil
             panel.orderOut(nil)
         }
         hud = nil
     }
 
     private func refreshHUD(_ host: Host) {
-        guard let label = hud, let panel = label.window else { return }
+        guard let label = hud, let panel = label.window, let owner = hudOwner else { return }
         let since = HostClock.seconds(HostClock.now()) - 1
         recent.removeAll { $0.at < since }
         latencies.removeAll { $0.at < since }
@@ -219,7 +231,7 @@ final class Bench: Probe {
         var side = 0
         while (side + 1) * (side + 1) <= targets { side += 1 }
         let grid = side * side == targets && side > 0 ? " (\(side)×\(side))" : ""
-        let views = host.primaryWindow.work.liveViews
+        let views = (host.activeWindow ?? host.primaryWindow).work.liveViews
         var lines = ["\(targets) hover targets\(grid) · \(views) views · first display \(firstShown.map { ms($0) } ?? "–") ms"]
         if recent.isEmpty {
             lines.append("idle: nothing changed, nothing drawn")
@@ -235,7 +247,7 @@ final class Bench: Probe {
         label.sizeToFit()
         let size = label.frame.size
         // The content area's top-right corner, below the title bar.
-        let content = host.primaryWindow.window.contentLayoutRect, window = host.primaryWindow.window.frame
+        let content = owner.window.contentLayoutRect, window = owner.window.frame
         panel.setFrame(NSRect(x: window.origin.x + content.origin.x + content.size.width - size.width - 8,
                               y: window.origin.y + content.origin.y + content.size.height - size.height - 8,
                               width: size.width, height: size.height), display: true)
@@ -260,8 +272,10 @@ final class Bench: Probe {
 
     /// Report when the window finished its first forced display.
     func windowShown(layout: UInt64, display: UInt64, at: UInt64) {
-        firstDisplay = (layout, display)
-        firstShown = seconds(from: launched, to: at)
+        if firstShown == nil {
+            firstDisplay = (layout, display)
+            firstShown = seconds(from: launched, to: at)
+        }
         startHUD()
     }
 
@@ -269,11 +283,11 @@ final class Bench: Probe {
 
     func report(_ emit: (String) -> Void = { print($0) }) {
         guard let host else { return }
-        let views = host.primaryWindow.work.liveViews
+        let views = (host.activeWindow ?? host.primaryWindow).work.liveViews
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)
         let rss = Double(usage.ru_maxrss) / 1_048_576  // bytes on macOS
-        let size = host.primaryWindow.window.contentView?.frame.size ?? .zero
+        let size = (host.activeWindow ?? host.primaryWindow).window.contentView?.frame.size ?? .zero
         emit("bench: views \(views) window \(Int(size.width))x\(Int(size.height)) rss-peak-mb \(f1(rss)) timers-peak \(peakTimers) timers-live \(host.liveTimerCount)")
         if let list = host.firstList() {
             // The first list: the table's rows, the rows the host holds

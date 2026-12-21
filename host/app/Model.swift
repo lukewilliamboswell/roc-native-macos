@@ -95,6 +95,7 @@ final class Node {
     var holes: [(node: Node, attr: String?)] = []
     var view: NSView?
     weak var sheetWindow: WindowHost?
+    weak var documentWindow: WindowHost?
 
     init(_ kind: Kind) { self.kind = kind }
 

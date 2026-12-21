@@ -12,6 +12,10 @@ main = Engine.program_store(
 	|_boot| store,
 	|boot| match Engine.boot_storage(boot, "window-start") {
 		Ok("appearance") => appearance_window()
+		Ok("multi") => document_windows(Bool.False, Bool.False)
+		Ok("multi-hover") => document_windows(Bool.False, Bool.True)
+		Ok("same-title") => document_windows(Bool.True, Bool.False)
+		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
 		Ok("fit") => state_window(Zoomed, Bool.True)
@@ -35,6 +39,12 @@ store = Engine.store(
 		last_action: Engine.cell("No result"),
 		timer_done: Engine.cell(Bool.False),
 		focus_requests: Engine.cell(Engine.outbox({})),
+		first_open: Engine.cell(Bool.True),
+		second_open: Engine.cell(Bool.True),
+		first_count: Engine.cell(0.U64),
+		second_count: Engine.cell(0.U64),
+		active_title: Engine.cell(""),
+		shortcut_title: Engine.cell(""),
 	}.Engine.Cells,
 )
 
@@ -317,3 +327,59 @@ expect Ui.encode_window_scheme(Dark) == "dark"
 	and Ui.decode_window_background("sidebar") == Ok(Material(Sidebar))
 	and Ui.encode_window_title_bar(OverContent) == "over-content"
 	and Ui.decode_window_title_bar("over-content") == Ok(OverContent)
+
+## Both windows keep their own counter and share the reported active title.
+document_windows : Bool, Bool -> Elem(Engine.StoreRoot(_))
+document_windows = |same_title, tracks_hover|
+	Ui.windows([
+		Engine.when(cells.first_open.signal(), || document_window(Bool.True, same_title, tracks_hover), Ui.empty),
+		Engine.when(cells.second_open.signal(), || document_window(Bool.False, same_title, tracks_hover), Ui.empty),
+	])
+
+document_window : Bool, Bool, Bool -> Elem(Engine.StoreRoot(_))
+document_window = |first, same_title, tracks_hover| {
+	title = if (first or same_title) "First" else "Second"
+	count = if (first) cells.first_count else cells.second_count
+	open = if (first) cells.first_open else cells.second_open
+	add = Ui.button("Add", { on_press: Engine.handle(|_| [count.update(|n| n + 1)]) })
+	button = if tracks_hover {
+		Ui.hover(
+			{
+				on_hover: Engine.handle(
+					|inside| {
+						word = if (inside) "enter" else "leave"
+						[cells.status.update(|status| "${status} ${title} ${word}")]
+					},
+				),
+			},
+			add,
+		)
+	} else add
+	Ui.window(
+		{
+			title: Engine.const(Title(title)),
+			close: Handle(Engine.handle(|_| [open.set(Bool.False)])),
+			on_activate: Handle(Engine.handle(|_| [cells.active_title.set(title)])),
+		},
+		Ui.vstack(
+			{},
+			[
+				button,
+				Ui.text(count.signal().map(|n| "Count: ${n.to_str()}"), {}),
+				Ui.text(cells.active_title.signal().map(|name| "Active: ${name}"), {}),
+				Ui.text(cells.shortcut_title.signal().map(|name| "Shortcut: ${name}"), {}),
+				Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.shortcut_title.set(title)]) }),
+				if (tracks_hover) Ui.text(cells.status.signal(), {}) else Ui.empty(),
+			],
+		),
+	)
+}
+
+## The root may choose its window mode at launch only.
+switch_mode : () -> Elem(Engine.StoreRoot(_))
+switch_mode = ||
+	Engine.when(
+		cells.tall.signal(),
+		|| document_windows(Bool.False, Bool.False),
+		|| Ui.button("Switch mode", { on_press: Engine.handle(|_| [cells.tall.set(Bool.True)]) }),
+	)

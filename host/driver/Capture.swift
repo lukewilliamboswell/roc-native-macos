@@ -288,7 +288,7 @@ extension Host {
             return .failed("invalid screenshot name", nil)
         }
         do {
-            let (width, height) = try Capture.save(primaryWindow.window, to: directory, as: name)
+            let (width, height) = try Capture.save(specWindow.window, to: directory, as: name)
             emit("@\(line.k) obs")
             emit("|screenshot \(width) \(height)")
             return .next
@@ -304,7 +304,7 @@ extension Host {
             return
         }
         do {
-            _ = try Capture.save(primaryWindow.window, to: directory, as: "failure")
+            _ = try Capture.save(specWindow.window, to: directory, as: "failure")
         } catch {
             say("warning: could not save failure screenshot: \(Capture.reason(error))")
         }

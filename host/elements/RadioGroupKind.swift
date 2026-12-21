@@ -20,7 +20,7 @@ final class RadioGroupKind: ElementHandler, ElementKind {
         guard let group = n.view as? RadioGroup else { return false }
         switch name {
         case "choices":
-            host.window(of: n).focusWillChange(in: group)
+            host.controlWindow(of: n).focusWillChange(in: group)
             group.setChoices(Host.choices(value), target: self, action: #selector(radioChanged(_:)))
             host.applyAttr(n, "size", n.attrs["size"])
             host.applyAttr(n, "enabled", n.attrs["enabled"])
@@ -43,13 +43,13 @@ final class RadioGroupKind: ElementHandler, ElementKind {
             }
         case "enabled":
             let enabled = host.controlEnabled(value)
-            if enabled { host.window(of: n).loopDirty = true }
-            else { host.window(of: n).focusWillChange(in: group) }
+            if enabled { host.controlWindow(of: n).loopDirty = true }
+            else { host.controlWindow(of: n).focusWillChange(in: group) }
             group.setAccessibilityEnabled(enabled)
             for button in group.buttons { button.isEnabled = enabled }
         case "value":
             group.select(value)
-            host.window(of: n).loopDirty = true
+            host.controlWindow(of: n).loopDirty = true
         case "label": group.setAccessibilityLabel(Host.controlLabel(value))
         default: return false
         }

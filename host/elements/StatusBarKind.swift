@@ -64,7 +64,7 @@ final class StatusBarKind: ElementHandler, ElementKind {
 
     func mount(_ n: Node) {
         guard let host else { return }
-        guard n.parent?.name == "ui-window", n.parent?.parent === host.root else {
+        guard n.parent?.name == "ui-window", n.parent?.parent === host.root || n.parent?.parent?.name == "ui-windows" else {
             fatal("Ui.window status_bar must be a direct child of the outermost Ui.window")
         }
     }
@@ -82,7 +82,7 @@ final class StatusBarKind: ElementHandler, ElementKind {
         guard children.count == 1 else {
             fatal("Ui.window status_bar requires exactly one view-bearing child, got \(children.count)")
         }
-        let window = host.window(of: n)
+        let window = host.controlWindow(of: n)
         window.work.arrange += 1
         bar.hold(children[0])
         window.setStatusBar(n)

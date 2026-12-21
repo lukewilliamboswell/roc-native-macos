@@ -39,6 +39,9 @@ extension WindowHost: FocusWindow {
     }
 
     private func isFocusControl(_ view: NSView) -> Bool {
+        // AppKit can put the search field's own accessory on the raw
+        // key-view chain. It belongs to the field's single Tab stop.
+        if view is NSControl, let field = focusNode(view)?.view as? NSSearchField, field !== view { return false }
         switch view {
         case let field as EditableLabel: return field.keyboardFocusable
         case let text as NSTextField: return text.isEditable && text.isEnabled

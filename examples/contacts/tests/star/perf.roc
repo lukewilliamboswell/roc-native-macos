@@ -9,6 +9,7 @@ app [target] {
 import engine.Engine exposing [Table]
 import engine.WireCodec
 import logic.Book
+import logic.Cards
 import logic.Contact
 import logic.Search
 import logic.VCard
@@ -18,6 +19,13 @@ import star.Star
 ## Setup runs outside measurement. Filtering visits every contact to count
 ## the matches, and sorting starts with a table in keyed, unordered form.
 target = Star.suite([
+	Bench.workload({
+		name: "open contact card",
+		cases: [1, 2, 4, 8, 16, 32, 64],
+		setup: open_cards,
+		run: |cards| cards.step(Open(64)),
+		max_growth: Linear,
+	}),
 	Bench.workload({
 		name: "vCard parse",
 		cases: [1024, 4096, 16384, 65536, 262144, 1048576],
@@ -174,5 +182,23 @@ expect [250, 16000].all(
 	|count| {
 		cards = sample(count)
 		wire_round_trip(Contact.Batch.of(cards)) == Ok(cards)
+	},
+)
+
+## Populate the same list that the app uses. Measure inserting one more
+## card after checking whether its key already has a window.
+open_cards : U64 -> Cards
+open_cards = |count| {
+	ids : List(U64)
+	ids = (0.U64).until(count).collect()
+	ids.fold(Cards.empty, |cards, id| cards.step(Open(id)))
+}
+
+## All workload cases open a fresh window over the existing cards.
+expect [1, 2, 4, 8, 16, 32, 64].all(
+	|count| {
+		cards = open_cards(count)
+		opened = cards.step(Open(64))
+		opened.keys() == cards.keys().append(Contact(64)) and opened.front() == Front(Contact(64))
 	},
 )

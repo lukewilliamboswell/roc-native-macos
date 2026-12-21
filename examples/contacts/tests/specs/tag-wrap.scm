@@ -8,7 +8,7 @@
     (expect-visible (text "Climbing"))
     (expect-visible (text "Work"))
     (expect-accessible (text "Family") :role static-text :value "Family")
-    (expect-dump (window :width _ :height _
+    (expect-dump (window :width _ :height _ :title "Contacts"
       (vstack :views 1
         (vstack :views 4 _
           (hstack :views 2 _
@@ -16,7 +16,7 @@
               (vstack :views 10 _ (wrap :lines 1 _ _ _ _ _ _) _ _ _ _ _ _ _ _)))
           _ _))))
     (window-size 1115 630)
-    (expect-dump (window :width _ :height _
+    (expect-dump (window :width _ :height _ :title "Contacts"
       (vstack :views 1
         (vstack :views 4 _
           (hstack :views 2 _

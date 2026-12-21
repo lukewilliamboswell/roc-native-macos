@@ -36,6 +36,37 @@ For a document window, map the document name signal to `Title(name)`.
 Set `max_size` to limit how large the content can get, or set
 `resizing: FixedSize` to disable resizing from the edges.
 
+[#open-a-window-for-each-item]
+== Open a window for each item
+
+// spec: examples/contacts/tests/specs/windows.scm
+
+Contacts keeps its directory and its editors in one `Ui.windows`
+root. The committed contacts live in a shared table, and the store
+holds the open card keys and a draft for each editor. Double-click a
+row or press Return on it to open an editor. You can leave several
+cards open while you browse the directory.
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-windows]
+----
+
+`Engine.each` uses a stable contact key to keep each editor mounted
+while other editors open or close. The title uses the contact's
+name, which can repeat across records. The focus name uses the
+stable key, which is unique. Opening the same contact again posts
+a `Focus` command for its mounted window and keeps its draft.
+
+The `close` handler removes the open key and its draft. The host
+closes the window when its row leaves the tree. Deleting a contact
+also removes its editor in the same turn. The `on_activate` handler
+records which open card became the main window. Close the directory
+and any remaining editors to end the app.
+
+See xref:ui.adoc#several-windows[Several windows] for placement and
+shortcut rules.
+
 [#picture-under-title-bar]
 == Run a picture under the title bar
 

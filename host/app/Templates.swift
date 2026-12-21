@@ -48,7 +48,7 @@ extension Host {
             switch $0.name {
             case let name? where Menus.elementNames.contains(name) || ToolbarDelegate.elementNames.contains(name):
                 hasPresentationNodes = true
-            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile", "ui-window", "ui-status-bar", "ui-status-text", "ui-announce":
+            case "ui-alert", "ui-alert-button", "ui-sheet", "ui-dock-tile", "ui-window", "ui-windows", "ui-status-bar", "ui-status-text", "ui-announce":
                 hasPresentationNodes = true
             default: break
             }

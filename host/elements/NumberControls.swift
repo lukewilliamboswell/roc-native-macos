@@ -246,8 +246,8 @@ extension Host {
         if attribute == "editable" {
             let editable = node.attrs["editable"] != nil
             if indicator.isEditable != editable {
-                if editable { window(of: node).loopDirty = true }
-                else { window(of: node).focusWillChange(in: indicator) }
+                if editable { controlWindow(of: node).loopDirty = true }
+                else { controlWindow(of: node).focusWillChange(in: indicator) }
                 indicator.isEditable = editable
             }
         }

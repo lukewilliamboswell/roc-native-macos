@@ -12,6 +12,17 @@ struct ServiceDelivery: Equatable {
     let timer: Bool
 }
 
+struct WindowIdentity: Hashable, Sendable {
+    let windowID: UInt64
+    let generation: UInt64
+}
+
+struct WindowEvent: Equatable, Sendable {
+    let identity: WindowIdentity
+    let name: String
+    let declaration: UInt64
+}
+
 // Synchronous callbacks can reenter the host while it is in a turn.
 struct QueuedEvent: Equatable {
     let node: UInt32
@@ -21,10 +32,10 @@ struct QueuedEvent: Equatable {
     let popoverDismissalID: UInt64?
     var input: Int64?
     let sheetID: UInt64?
-    let windowClose: UInt64?
+    let windowEvent: WindowEvent?
 
     init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil,
-         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowClose: UInt64? = nil) {
+         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil) {
         self.node = node
         self.handler = handler
         self.payload = payload
@@ -32,7 +43,7 @@ struct QueuedEvent: Equatable {
         self.popoverDismissalID = popoverDismissalID
         self.input = input
         self.sheetID = sheetID
-        self.windowClose = windowClose
+        self.windowEvent = windowEvent
     }
 
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])

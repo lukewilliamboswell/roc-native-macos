@@ -84,8 +84,8 @@ extension Host {
     func applyControlEnabled(_ control: NSControl, _ n: Node, _ value: String?) {
         let enabled = controlEnabled(value)
         guard control.isEnabled != enabled else { return }
-        if enabled { window(of: n).loopDirty = true }
-        else { window(of: n).focusWillChange(in: control) }
+        if enabled { controlWindow(of: n).loopDirty = true }
+        else { controlWindow(of: n).focusWillChange(in: control) }
         control.isEnabled = enabled
     }
 

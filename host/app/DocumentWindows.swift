@@ -1,0 +1,235 @@
+import AppKit
+
+/// A page owns the engine and its app-level declarations. Each document
+/// owns a separate content stack, focus loop, sheet queue and native window.
+extension Host {
+    private func makeDocument() -> WindowHost {
+        let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.title = specSteps == nil ? Menus.appName : "Roc"
+        window.delegate = windowDelegate
+        let owner = WindowHost(window, probes: probes)
+        awaitingPresentation.append(owner)
+        return owner
+    }
+
+    func attachDocument(_ owner: WindowHost, root content: Node) {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        content.view = stack
+        if content !== root { content.documentWindow = owner }
+        ownership.add(owner)
+        closingWindow = nil
+        owner.work.add(pendingTurnWork)
+        pendingTurnWork = WorkCounters()
+        owner.work.viewCreate += 1
+        owner.attach(self, root: content, stack: stack)
+        for (name, value) in [("spacing", "12"), ("padding", owner.rootPadding), ("align", "fill")] {
+            setAttr(content, name, value)
+        }
+    }
+
+    private func isAnchor(_ n: Node) -> Bool {
+        switch n.kind {
+        case .comment: true
+        case .text: n.text.isEmpty
+        default: false
+        }
+    }
+
+    private func checkGroupChild(_ n: Node) {
+        if isAnchor(n) { return }
+        switch n.name {
+        case "ui-window", "ui-menu-bar", "ui-dock-tile", "ui-status-item": break
+        default: fatal("Ui.windows accepts only windows and app-level declarations")
+        }
+    }
+
+    /// Wait for the engine's root before allocating a default document.
+    /// A conditional insertion site can precede the root itself.
+    func prepareWindowRoot(_ node: Node, parent: Node) {
+        if parent.name == "ui-windows" { checkGroupChild(node) }
+        guard parent === root, !isAnchor(node) else { return }
+        if node.name == "ui-windows" {
+            beginWindowGroup()
+        } else if isMultiWindow {
+            if launched { fatal("The window mode cannot change after launch") }
+            fatal("Ui.windows must be the outermost element")
+        } else if documentWindows.isEmpty {
+            attachDocument(makeDocument(), root: root)
+        }
+    }
+
+    func beginWindowGroup() {
+        guard ownership.selectMode(.multiWindow) else { fatal("The window mode cannot change after launch") }
+        // A test can supply an initial window, and a development reload
+        // can supply one from a previous single-window page.
+        if let first = documentWindows.first, first.root === root {
+            endPresentations(first)
+            closeDocument(first)
+            root.view = nil
+        }
+    }
+
+    func openDocument(_ declaration: Node) {
+        guard declaration.documentWindow == nil else { return }
+        attachDocument(makeDocument(), root: declaration)
+    }
+
+    /// Check after the batch so LISTEN and all template holes are installed.
+    func updateWindowDeclaration() {
+        if isMultiWindow {
+            let children = root.children.filter { !isAnchor($0) }
+            guard children.count == 1, let group = children.first, group.name == "ui-windows" else {
+                if launched { fatal("The window mode cannot change after launch") }
+                fatal("Ui.windows must be the outermost element")
+            }
+            if !launched && documentWindows.isEmpty { fatal("Ui.windows must open at least one window at launch") }
+            for child in group.children { checkGroupChild(child) }
+            for owner in documentWindows {
+                guard let declaration = owner.declarationNode, declaration.listeners["close-request"] != nil else {
+                    fatal("Each Ui.window inside Ui.windows must handle close")
+                }
+                owner.configure([declaration])
+                updateEdited(owner, declaration)
+            }
+        } else {
+            if documentWindows.isEmpty { attachDocument(makeDocument(), root: root) }
+            let owner = primaryWindow
+            let wrapper = owner.declarationNode
+            // Removing a lone declaration closes it. Replacing it with
+            // another type of root would change the page's window mode.
+            let hasContent = root.children.contains { !isAnchor($0) }
+            if wrapper != nil || hasContent || ownership.mode == nil {
+                guard ownership.selectMode(wrapper == nil ? .bare : .singleWindow) else {
+                    fatal("The window mode cannot change after launch")
+                }
+            }
+            owner.configure(root.children)
+            updateEdited(owner, wrapper)
+        }
+        launched = true
+    }
+
+    private func updateEdited(_ owner: WindowHost, _ declaration: Node?) {
+        let edited: Bool
+        if let declaration {
+            let word = declaration.attrs["edited"] ?? "false"
+            guard word == "true" || word == "false" else { fatal("ui-window: invalid edited state") }
+            edited = word == "true"
+        } else {
+            edited = lifecycle.guardOn
+        }
+        if owner.window.isDocumentEdited != edited { owner.window.isDocumentEdited = edited }
+    }
+
+    func placeDocument(_ owner: WindowHost) {
+        // Several new documents can be sized before any is made main.
+        let preceding = documentWindows.prefix { $0 !== owner }
+        guard let anchor = preceding.last(where: { candidate in awaitingPresentation.contains { $0 === candidate } })
+                ?? ownership.lastActivated ?? preceding.last, anchor !== owner else {
+            owner.window.center()
+            return
+        }
+        // AppKit places the receiver at the given point and returns the
+        // shifted point for the next window. Zero asks for the anchor's
+        // current position, constrained to its visible screen.
+        let next = anchor.window.cascadeTopLeft(from: .zero)
+        _ = owner.window.cascadeTopLeft(from: next)
+    }
+
+    func beginPresenting() {
+        presentingWindows = true
+        presentDocuments()
+    }
+
+    /// Attach and size first. AppKit can send delegate messages synchronously
+    /// while a window is being ordered, and a handler can close any document.
+    func presentDocuments() {
+        let opening = awaitingPresentation
+        awaitingPresentation = []
+        for owner in opening where owner.host === self {
+            if !owner.hasWindowDeclaration { owner.window.center() }
+            if specSteps != nil || owner.startsMinimized {
+                owner.window.orderFrontRegardless()
+                if specSteps != nil && !owner.startsMinimized { becameMain(owner) }
+            } else {
+                owner.window.makeKeyAndOrderFront(nil)
+                owner.refit()
+            }
+            if owner.host === self { owner.shown() }
+        }
+        if let target = requestedFront {
+            requestedFront = nil
+            activateWindow(target)
+        }
+    }
+
+    func sheetWindow(id: UInt64) -> WindowHost? {
+        for owner in documentWindows {
+            if let entry = owner.sheets.entry(id: id) { return entry.content }
+        }
+        return nil
+    }
+
+    func endPresentations(_ owner: WindowHost) {
+        fileService?.cancelPanels(in: owner)
+        owner.retirePopovers()
+        owner.alerts.retire()
+        unmountSheets(owner.sheets.ordered, from: owner)
+        owner.hovered.removeAll()
+    }
+
+    func closeDocument(_ owner: WindowHost) {
+        guard ownership.window(for: owner.identity) === owner else { return }
+        awaitingPresentation.removeAll { $0 === owner }
+        if requestedFront === owner { requestedFront = nil }
+        owner.root?.documentWindow = nil
+        owner.detachFrameName()
+        owner.window.delegate = nil
+        let wasMain = ownership.lastActivated === owner
+        ownership.remove(owner)
+        if documentWindows.isEmpty { closingWindow = owner }
+        if let next = activeWindow {
+            bench?.follow(next)
+            if wasMain, specSteps != nil {
+                // A driven app may never become the foreground application.
+                // Let a new presentation or explicit activation take priority.
+                post { [weak self] in
+                    guard let self, self.ownership.lastActivated == nil, let next = self.activeWindow else { return }
+                    self.activateWindow(next)
+                }
+            }
+        }
+        // Native teardown can end the token field's editing session. Its
+        // callback may still be on the stack when it closes a document.
+        let close = { [steps = specSteps] in
+            owner.close(retiringWorkIn: steps)
+        }
+        if let field = editingTokenField, deferTokenDetach(in: field, close) { return }
+        close()
+    }
+
+    func activateWindow(_ owner: WindowHost) {
+        guard canTurn(), ownership.window(for: owner.identity) === owner else { return }
+        if specSteps != nil {
+            owner.window.orderFrontRegardless()
+            becameMain(owner)
+        } else {
+            owner.window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func becameMain(_ owner: WindowHost) {
+        guard canTurn(), ownership.activate(owner) else { return }
+        bench?.follow(owner)
+        sendWindowEvent("activate", to: owner)
+    }
+
+    func requestClose(_ owner: WindowHost) {
+        guard ownership.window(for: owner.identity) === owner else { return }
+        if shouldClose(owner.window) { owner.window.performClose(nil) }
+    }
+}

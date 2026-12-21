@@ -405,7 +405,7 @@ extension Host {
     }
 
     func arrange(_ flow: Flow, _ owner: Node) {
-        window(of: owner).work.arrange += 1
+        controlWindow(of: owner).work.arrange += 1
         var children: [Flow.Child] = []
         for child in owner.children {
             guard let shown = shownNode(child), let view = shown.view, !view.isHidden else { continue }

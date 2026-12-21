@@ -73,6 +73,8 @@ term	api	FontFace	Ui/#Ui.FontFace	Ui.FontFace
 term	api	PackagedFontProps	Ui/#Ui.PackagedFontProps	Ui.PackagedFontProps
 term	api	alert	Ui/#Ui.alert	Ui.alert
 term	api	window	Ui/#Ui.window	Ui.window
+term	api	windows	Ui/#Ui.windows	Ui.windows
+term	api	WindowActivate	Ui/#Ui.WindowActivate	Ui.WindowActivate
 term	api	WindowProps	Ui/#Ui.WindowProps	Ui.WindowProps
 term	api	WindowStatusBar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar
 term	api	status_bar	Ui/#Ui.WindowStatusBar	Ui.WindowStatusBar

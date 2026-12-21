@@ -3,6 +3,16 @@ import AppKit
 @MainActor
 enum KeyOrderTests {
     static let cases = [
+        Case("KeyOrderTests.searchFieldHasOneStop") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-search-field", 1, in: 0) + AlertTests.elem("ui-button", 2, in: 0))
+                let field = try require(host.node(1).view, "Missing search field.")
+                let next = try require(host.node(2).view, "Missing control after the search field.")
+                let stops = host.primaryWindow.keyViewLoop()
+                try check(stops.count == 2 && stops.first === field && stops.last === next,
+                          "The search field and its accessory formed separate Tab stops.")
+            }
+        },
         Case("KeyOrderTests.documentScopesPartitionEveryChord") { try partition() },
         Case("KeyOrderTests.nativeResponderMatrix") { try nativeResponderMatrix() },
         Case("KeyOrderTests.colorWellOwnsSpaceAndYieldsUnrelatedKeys") { try colorWell() },

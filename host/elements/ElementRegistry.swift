@@ -183,7 +183,7 @@ extension Host {
             hugHeight: view.contentHuggingPriority(for: .vertical),
             resist: view.contentCompressionResistancePriority(for: .horizontal))
         n.view = view
-        window(of: n).work.viewCreate += 1
+        window(of: n)?.work.viewCreate += 1
         byView[ObjectIdentifier(view)] = n
         kind.attach(n)
     }
@@ -194,7 +194,7 @@ extension Host {
         let kind = elementKind(for: n)
         if kind?.write(n, name, value, record: record) == true { return }
         if kind?.isPaintOnly(name) != true {
-            window(of: n).relayout = true
+            window(of: n)?.relayout = true
             remeasureFlows(above: n)
         }
         applyAttr(n, name, value)
@@ -202,7 +202,7 @@ extension Host {
 
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
         if let view = n.view {
-            window(of: n).work.attrApply += 1
+            window(of: n)?.work.attrApply += 1
             switch name {
             case "width":
                 setLength(view, n, .horizontal, value)
@@ -230,7 +230,7 @@ extension Host {
     }
 
     func refresh(_ owner: Node) {
-        window(of: owner).work.refresh += 1
+        window(of: owner)?.work.refresh += 1
         elementKind(for: owner)?.refresh(owner)
     }
 }

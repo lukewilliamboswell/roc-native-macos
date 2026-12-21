@@ -68,7 +68,8 @@ Follow a builder's name to its exact Roc type in the API reference.
 |===
 | Builder | Signature | AppKit view
 
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.window[`window`] | `WindowProps(ctx), Elem(ctx) -> Elem(ctx)` | configures the app’s existing native `NSWindow`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.window[`window`] | `WindowProps(ctx), Elem(ctx) -> Elem(ctx)` | configures one native `NSWindow`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.windows[`windows`] | `List(Elem(ctx)) -> Elem(ctx)` | opens independent native windows over one store
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack[`vstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack_s[`vstack_s`] | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | horizontal `NSStackView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.wrap[`wrap`] | `WrapProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views onto new lines
@@ -1006,7 +1007,8 @@ xref:controls.adoc#format-text-as-the-user-types[Format text as the user types].
 == The window
 
 Wrap the page in `Ui.window(props, content)` to set its native title bar,
-opening frame and resize limits. Use it as the sole outermost element.
+opening frame and resize limits. Use it as the sole outermost element for
+a single window, or inside <<several-windows,`Ui.windows`>>.
 A page starting with a plain stack keeps the default window behavior
 described below.
 
@@ -1019,9 +1021,11 @@ described below.
 | `title` | A `Signal(ctx, WindowTitle)`. `AppTitle` (the default) reads the bundle’s display name or the process name when run bare. `Title(text)` sets a literal title. The native window exposes this name to accessibility.
 | `appearance` | A signal of <<window-appearance,`WindowAppearance`>>. Set a colour scheme, material or title bar style. The default is `Engine.const({})`.
 | `subtitle` | A text signal. An empty string (the default) clears the subtitle.
-| `startup` | A `WindowStartup` record with `position`, `size` and `state`. The host applies placement and size before showing the window, then applies the opening state once. Reload keeps the user's placement and size within the current limits.
+| `startup` | A `WindowStartup` record with `position`, `size` and `state`. The host applies placement and size before showing the window, then applies the opening state once. Reload keeps a single window’s frame within the current limits. A `Ui.windows` group reopens its windows using their startup settings or remembered frames.
 | `frame` | A `WindowFrame`. The default, `Forget`, starts each launch with the app's placement. `Remember(name)` saves the window's position and size between launches.
 | `on_state_change` | A `WindowStateChange(ctx)`. The default is `IgnoreState`. With `Handle(handler)`, a `HandlerOf(ctx, WindowState)` receives the opening state and each subsequent change.
+| `on_activate` | A `WindowActivate(ctx)`. The default is `IgnoreActivate`. With `Handle(handler)`, a `HandlerOf(ctx, {})` runs when the window becomes the app’s main window.
+| `focus_name` | A `FocusName(ctx)`. The default is `Unnamed`. With `Named(name)`, a `Focus` command addressed to the name brings the window forward.
 | `min_size`, `max_size` | Signals of `WindowBounds`. The default is `Unbounded`. Use `Constrained({ width: Points(480) })` for a width limit alone. Each axis of `WindowBoundAxes` defaults to `Unconstrained`.
 | `resizing` | A `WindowResizing` value. `Resizable` (the default) lets people drag the edges or use macOS Window menu actions. `FixedSize` removes the native ability to resize and zoom.
 | `close` | A `WindowClose(ctx)` value. `UseDefaultClose` (the default) closes the window and ends the app. `Handle(handler)` calls a `HandlerOf(ctx, {})` and leaves the window open.
@@ -1124,6 +1128,34 @@ The window can be made no smaller than its content needs or its screen
 has room for. Give tall content a scroll area of its own to scroll
 just that part of the layout, as the starter's panels do.
 
+[#several-windows]
+== Several windows
+
+Use `Ui.windows(children)` as the app's sole outermost element. Its
+children are `Ui.window` declarations, including windows yielded by
+`Engine.each` or `Engine.when`. App-level `Ui.menu_bar` and `Ui.dock_tile`
+declarations can be siblings. Put views inside a window.
+Every window is a sibling of the others. A window inside another window
+or a sheet is invalid.
+
+The outermost mode is chosen when the app mounts. Start with at least
+one window, and give each window `close: Handle(handler)`. Accept a
+close request by removing that window from the tree. The app exits
+when the last window closes and the turn settles.
+
+With `startup.position: SystemPosition`, the first window opens centred.
+Subsequent windows cascade from the main window. The optional
+`on_activate` handler observes which window became main. To bring an
+already open window forward, give it a unique `focus_name` and send
+`Engine.command(Focus(name))`.
+
+All windows share the app's store. A `Ui.shortcut` applies in the window
+that contains it. The native title names each window for accessibility.
+The close button and Command-W request closure of that window.
+
+See xref:windows.adoc#open-a-window-for-each-item[Open a window for each item]
+for a keyed window list.
+
 [#progress-indicators]
 == Progress indicators
 
@@ -1154,7 +1186,8 @@ See xref:background.adoc#show-progress[Show that work is under way].
 == The Dock tile
 
 Mount one `Ui.dock_tile(props)` per app. It takes no room in the window and
-needs no grants. Put it beside the content in a stack. A `Ui.table_list`
+needs no grants. Put it beside the content in a stack or beside the windows
+in `Ui.windows`. A `Ui.table_list`
 template still needs a row for every record. Its row count comes from the
 query, so a tile cannot stand in for a row.
 

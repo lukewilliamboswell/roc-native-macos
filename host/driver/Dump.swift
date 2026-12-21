@@ -81,7 +81,12 @@ extension WindowHost {
     /// A node's head (its kind, text and attributes) and what it holds.
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
-        if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
+        if name == "ui-window", n === root {
+            // A document window uses its declaration as the root stack.
+            name = "vstack"
+        } else if name.hasPrefix("ui-") {
+            name = String(name.dropFirst(3))
+        }
         switch n.name {
         case "ui-toolbar":
             let style = n.attrs["style"] ?? "automatic"

@@ -31,7 +31,7 @@ final class SplitKind: ElementHandler, ElementKind {
         switch name {
         case "axis", "divider", "opening-primary", "min-primary", "min-secondary", "remember", "collapsed":
             if name == "collapsed", let state = SplitCollapse(rawValue: value ?? "expanded"), split.wants != state {
-                let owner = host.window(of: n)
+                let owner = host.controlWindow(of: n)
                 // Preserve the old responder order before hiding the pane.
                 switch state {
                 case .first: owner.focusWillChange(in: split.arrangedSubviews[0])

@@ -46,7 +46,8 @@ import time.GregorianDate
 ## | `status_text` | `ui-status-text` | `NSTextField` label with optional announcements |
 ## | `announce` | `ui-announce` | none: a VoiceOver announcement |
 ## | `button`, `submit_button` | `ui-button` | `NSButton` |
-## | `window` | `ui-window` | configures the app’s `NSWindow` |
+## | `window` | `ui-window` | one native `NSWindow` |
+## | `windows` | `ui-windows` | independent windows over one store |
 ## | `sheet` | `ui-sheet` | AppKit sheet window |
 ## | `alert` | `ui-alert`, `ui-alert-button` | `NSAlert` attached to the window |
 ## | `link` | `ui-link` | borderless `NSButton` with the link accessibility role |
@@ -151,6 +152,9 @@ Ui := [].{
 	## How the app responds to the close button and Command-W.
 	WindowClose(ctx) : [UseDefaultClose, Handle(HandlerOf(ctx, {}))]
 
+	## Action when a window becomes the app’s main window.
+	WindowActivate(ctx) : [IgnoreActivate, Handle(HandlerOf(ctx, {}))]
+
 	## Optional bar pinned at the bottom of a window.
 	WindowStatusBar(ctx) : [NoStatusBar, StatusBar(Elem(ctx))]
 
@@ -166,6 +170,8 @@ Ui := [].{
 		resizing : WindowResizing ?? Resizable,
 		close : WindowClose(ctx) ?? UseDefaultClose,
 		on_state_change : WindowStateChange(ctx) ?? IgnoreState,
+		on_activate : WindowActivate(ctx) ?? IgnoreActivate,
+		focus_name : FocusName(ctx) ?? Unnamed,
 		edited : Signal(ctx, Bool) ?? Engine.const(Bool.False),
 		status_bar : WindowStatusBar(ctx) ?? NoStatusBar,
 	}
@@ -221,9 +227,10 @@ Ui := [].{
 	## Parse the current presentation of a window.
 	decode_window_state = UiWords.decode_window_state
 
-	## Configure the app's native window. Use it as the outermost element.
+	## Configure one native window. Use it as the sole root or as a child
+	## of `windows`. A `Focus` command to its `focus_name` brings it forward.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, close, on_state_change, edited, status_bar }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, close, on_state_change, on_activate, focus_name, edited, status_bar }), content|
 		Engine.element(
 			"ui-window",
 			[
@@ -239,12 +246,19 @@ Ui := [].{
 				Engine.attr("startup-state", UiWords.encode_window_state(state)),
 				Engine.attr("resizing", UiWords.encode_window_resizing(resizing)),
 				Engine.attr_s("edited", edited.map(|value| if (value) "true" else "false")),
-			].concat(window_frame_attrs(frame)).concat(window_close_attrs(close)).concat(window_state_attrs(on_state_change)),
+			].concat(window_frame_attrs(frame)).concat(window_close_attrs(close)).concat(window_state_attrs(on_state_change)).concat(window_activate_attrs(on_activate)).concat(focus_attrs(focus_name)),
 			match status_bar {
 				NoStatusBar => [content]
 				StatusBar(bar) => [content, Engine.element("ui-status-bar", [], [bar])]
 			},
 		)
+
+	## Mount independent native windows over one store. Use this as the app’s
+	## sole outermost element. Start with at least one `window` and give every
+	## window a close handler. Dynamic children can add and remove windows.
+	## The app’s menu bar and Dock tile can be siblings of the windows.
+	windows : List(Elem(ctx)) -> Elem(ctx)
+	windows = |children| Engine.element("ui-windows", [], children)
 
 	## A name for the engine's `Focus`, `Blur` and `SelectText` commands.
 	## Nonempty names must be unique among mounted elements. Use a signal
@@ -3816,6 +3830,24 @@ expect {
 		and static_text_attrs({ ..props, font: SystemFont }).len() + 1 == static_text_attrs(props).len()
 }
 
+## Several windows mount under one outer container in declaration order.
+expect {
+	first = || Ui.window({ title: Engine.const(Title("Directory")), close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])) }, Ui.empty())
+	second = || Ui.window({ title: Engine.const(Title("Card")), close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])) }, Ui.empty())
+	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.windows([first(), second()]))).init)([])
+	match Str.from_utf8_lossy(batch).split_on("ui-window") {
+		[_, container, one, two] => container.starts_with("s") and one.contains("Directory") and two.contains("Card")
+		_ => Bool.False
+	}
+}
+
+## The default window ignores activation. A handled window listens for it.
+expect {
+	(_, ordinary, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.empty()))).init)([])
+	(_, handled, _) = (ProgramCore.driver(Engine.program(|| Ui.window({ on_activate: Handle(Engine.handle_by(Engine.const({}), |_, _| [])) }, Ui.empty()))).init)([])
+	!Str.from_utf8_lossy(ordinary).contains("activate") and Str.from_utf8_lossy(handled).contains("activate")
+}
+
 ## The default omits the status bar wrapper from the mount batch.
 expect {
 	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.window({}, Ui.text("Page", {})))).init)([])
@@ -4074,6 +4106,12 @@ window_close_attrs : Ui.WindowClose(ctx) -> List(Engine.Attr(ctx))
 window_close_attrs = |close| match close {
 	UseDefaultClose => []
 	Handle(handler) => [Engine.on("close-request", handler.from_payload_by(Engine.const({}), |_, _| {}))]
+}
+
+window_activate_attrs : Ui.WindowActivate(ctx) -> List(Engine.Attr(ctx))
+window_activate_attrs = |activate| match activate {
+	IgnoreActivate => []
+	Handle(handler) => [Engine.on("activate", handler.from_payload_by(Engine.const({}), |_, _| {}))]
 }
 
 ## Only a handled window mounts a close-request listener, and edited defaults to false.

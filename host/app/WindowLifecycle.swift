@@ -18,6 +18,10 @@ struct WindowLifecycle {
     private var hold: Hold?
     private(set) var exiting = false
     var terminationPending: Bool { hold != nil }
+    var asking: Bool {
+        if case .asking = hold { return true }
+        return false
+    }
 
     static func close(_ candidate: Candidate?) -> Close {
         if candidate?.hasSheet == true { return .blocked }
@@ -59,8 +63,8 @@ struct WindowLifecycle {
 }
 
 extension Host {
-    private var windowDeclaration: Node? {
-        root.children.first { $0.name == "ui-window" }
+    private func windowDeclaration(_ owner: WindowHost) -> Node? {
+        owner.declarationNode
     }
 
     private func closeCandidate(_ owner: WindowHost, node: Node?) -> WindowLifecycle.Candidate {
@@ -71,26 +75,33 @@ extension Host {
     func shouldClose(_ native: NSWindow) -> Bool {
         guard canTurn() else { return false }
         guard let owner = window(for: native), owner.window === native, owner.sheetOwner == nil else { return true }
-        let declaration = windowDeclaration
+        let declaration = windowDeclaration(owner)
         switch WindowLifecycle.close(closeCandidate(owner, node: declaration)) {
         case .native: return true
         case .blocked: return false
         case .dispatch:
-            if let declaration { sendWindowClose(declaration) }
+            sendWindowEvent("close-request", to: owner)
             return false
         }
     }
 
-    private func sendWindowClose(_ node: Node) {
-        guard windowDeclaration === node, let id = node.id,
-              let listener = node.listeners["close-request"] else { return }
-        send(id, listener.handler, [], windowClose: declaredWindowGeneration)
+    /// The declaration generation also protects a single native window
+    /// whose conditional declaration was replaced during this turn.
+    func sendWindowEvent(_ name: String, to owner: WindowHost) {
+        guard let node = owner.declarationNode, let id = node.id,
+              let listener = node.listeners[name] else { return }
+        let event = WindowEvent(identity: owner.identity, name: name,
+                                declaration: isMultiWindow ? owner.generation : declaredWindowGeneration)
+        send(id, listener.handler, [], windowEvent: event,
+             order: !lifecycleCanSettle && !turnQueue.applying ? .nextTurn : .immediate)
     }
 
-    func canDeliverWindowClose(_ event: QueuedEvent) -> Bool {
-        guard event.windowClose == declaredWindowGeneration, let node = windowDeclaration, node.id == event.node,
-              node.listeners["close-request"]?.handler == event.handler else { return false }
-        return !primaryWindow.hasAttachedSheet
+    func canDeliverWindowEvent(_ event: QueuedEvent) -> Bool {
+        guard let target = event.windowEvent, let owner = ownership.window(for: target.identity),
+              target.declaration == (isMultiWindow ? owner.generation : declaredWindowGeneration),
+              let node = owner.declarationNode, node.id == event.node,
+              node.listeners[target.name]?.handler == event.handler else { return false }
+        return target.name != "close-request" || !owner.hasAttachedSheet
     }
 
     func shouldTerminate(keyWindow: NSWindow?) -> NSApplication.TerminateReply {
@@ -100,9 +111,11 @@ extension Host {
             quitAfterTurn = true
             return .terminateCancel
         }
-        let declaration = windowDeclaration
-        let candidates = declaration.map { [closeCandidate(primaryWindow, node: $0)] } ?? []
-        let key = keyWindow === primaryWindow.window ? declaration?.id : nil
+        let candidates = documentWindows.compactMap { owner in
+            owner.declarationNode.map { closeCandidate(owner, node: $0) }
+        }
+        let preferred = window(for: keyWindow)
+        let key = (preferred?.sheetOwner ?? preferred ?? activeWindow)?.declarationNode?.id
         switch lifecycle.quit(key: key, windows: candidates) {
         case .now:
             _ = lifecycle.finish(allow: true)
@@ -111,18 +124,35 @@ extension Host {
         case .ask(let id):
             // AppKit must receive terminateLater before the close handler can reply.
             // This delivery and subsequent sheet and disk callbacks run in its modal mode.
-            post { [weak self, weak declaration] in
+            let target = documentWindows.first { $0.declarationNode?.id == id }
+            terminationOwner = target
+            let declaration = target?.declarationNode
+            post { [weak self, weak declaration, weak target] in
                 guard let self, self.lifecycle.beginAsk(id) else { return }
-                guard let declaration, self.windowDeclaration === declaration,
-                      !self.primaryWindow.hasAttachedSheet else {
+                guard let declaration, let target, target.host === self, target.declarationNode === declaration,
+                      declaration.listeners["close-request"] != nil, !target.hasAttachedSheet else {
                     self.finishTermination(allow: false)
                     return
                 }
-                if self.specSteps == nil { self.primaryWindow.window.makeKeyAndOrderFront(nil) }
-                self.sendWindowClose(declaration)
+                self.askToClose(target, declaration: declaration) {
+                    self.activateWindow(target)
+                }
             }
             return .terminateLater
         }
+    }
+
+    /// Ordering the edited window front can synchronously run its activation
+    /// handler. A cancellation, replacement or new sheet ends this request.
+    func askToClose(_ target: WindowHost, declaration: Node, activate: () -> Void) {
+        activate()
+        guard lifecycle.asking, canTurn() else { return }
+        guard ownership.window(for: target.identity) === target, target.declarationNode === declaration,
+              declaration.listeners["close-request"] != nil, !target.hasAttachedSheet else {
+            finishTermination(allow: false)
+            return
+        }
+        sendWindowEvent("close-request", to: target)
     }
 
     /// Native terminate can enter a nested run loop. Enter it outside the turn
@@ -134,7 +164,7 @@ extension Host {
             post { [weak self] in
                 guard let self else { return }
                 self.quitScheduled = false
-                if self.shouldTerminate(keyWindow: self.primaryWindow.window) == .terminateNow { self.cleanSpecExit() }
+                if self.shouldTerminate(keyWindow: self.activeWindow?.window) == .terminateNow { self.cleanSpecExit() }
             }
         } else {
             MainActorHop.post { [weak self] in
@@ -173,7 +203,7 @@ extension Host {
 
     func cancelHeldTermination() {
         lifecycle.guardOn = false
-        primaryWindow.window.isDocumentEdited = false
+        for owner in documentWindows { owner.window.isDocumentEdited = false }
         if lifecycle.finish(allow: false), specSteps == nil { replyToTermination?(false) }
     }
 
@@ -181,22 +211,9 @@ extension Host {
         if lifecycle.finish(allow: true), specSteps == nil { replyToTermination?(true) }
     }
 
-    func updateWindowDeclaration() {
-        primaryWindow.configure(root.children)
-        if let node = windowDeclaration {
-            let edited = node.attrs["edited"] ?? "false"
-            guard edited == "true" || edited == "false" else { fatal("ui-window: invalid edited state") }
-            if primaryWindow.window.isDocumentEdited != (edited == "true") {
-                primaryWindow.window.isDocumentEdited = edited == "true"
-            }
-        } else if primaryWindow.window.isDocumentEdited != lifecycle.guardOn {
-            primaryWindow.window.isDocumentEdited = lifecycle.guardOn
-        }
-    }
-
     /// The default native close has already committed when AppKit posts willClose.
     func windowDidCommitClose(_ native: NSWindow) {
-        guard native === primaryWindow.window else { return }
+        guard !isMultiWindow, native === documentWindows.first?.window else { return }
         let close: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self, self.canTurn() else { return }
             self.finishTermination(allow: true)
@@ -206,7 +223,11 @@ extension Host {
 
     func settleWindowLifecycle() {
         guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle else { return }
-        if declaredWindowGeneration != 0, windowDeclaration == nil {
+        if isMultiWindow, launched, documentWindows.isEmpty {
+            finishTermination(allow: true)
+            return
+        }
+        if !isMultiWindow, declaredWindowGeneration != 0, documentWindows.first?.declarationNode == nil {
             finishTermination(allow: true, closeWindow: true)
             return
         }
@@ -228,7 +249,9 @@ extension Host {
         }
         // The alert's dismissal can post its answer before that answer starts a save.
         guard pending.posted == 0, turnQueue.queued.isEmpty else { return }
-        if lifecycle.shouldCancel(hasSheet: windows.contains(where: \.hasAttachedSheet),
+        // A sheet in a different document cannot answer this request.
+        let presenting = terminationOwner.flatMap { ownership.window(for: $0.identity) }
+        if lifecycle.shouldCancel(hasSheet: presenting?.hasAttachedSheet == true,
                                   saving: fileService?.hasSaveWork == true) {
             finishTermination(allow: false)
         }
@@ -246,7 +269,7 @@ final class AppLifecycleService: ServiceHandler {
         guard let command = WindowLifecycle.Command(rawValue: kind), handles.isEmpty, r.done else {
             fatal("an app lifecycle command takes no handles or body")
         }
-        window.owner?.host?.lifecycleCommands.append(command)
+        window.host?.lifecycleCommands.append(command)
         observation?.step(.complete)
     }
 }

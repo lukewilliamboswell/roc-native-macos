@@ -1181,7 +1181,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
             var height = 16.0
             for cell in held.views where !cell.subviews.isEmpty {
-                host.window(of: row).work.fittingSize += 1
+                host.controlWindow(of: row).work.fittingSize += 1
                 height = max(height, Double(cell.fittingSize.height))
             }
             estimate = height
@@ -1430,7 +1430,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
               let handler = target.listeners["select"]?.handler,
               let id = host.route(row.lazy == nil ? target : row) else { return nil }
         return QueuedEvent(node: id, handler: handler, payload: Array(word.utf8),
-                           sheetID: host.window(of: row).sheetID)
+                           sheetID: host.controlWindow(of: row).sheetID)
     }
 
     private func selectPlaceholder(at index: Int, toggling: Bool) {

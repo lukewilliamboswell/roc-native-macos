@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 enum WindowOwnershipModelTests {
     static let model = "window_ownership"
-    static let cases = alertCases + sheetCases + nativeCases + reviewCases + lifecycleCases + [
+    static let cases = alertCases + sheetCases + nativeCases + reviewCases + lifecycleCases + ownershipCases + documentCases + [
         Case("WindowOwnershipModelTests.seededWalk") { try seededWalk() },
     ]
 
@@ -46,6 +46,372 @@ enum WindowOwnershipModelTests {
                       "An old completion answered a replacement alert.")
         },
     ]
+
+    /// Drive the same wire batches that AppKit will receive from the engine.
+    private static func document(_ id: UInt32, title: String, edited: Bool = false) -> [UInt8] {
+        var bytes = AlertTests.elem("ui-window", id, in: 1)
+        bytes += listener(id, handler: id + 100, type: "close-request")
+        bytes += listener(id, handler: id + 200, type: "activate")
+        bytes += listener(id, handler: id + 300, type: "new-tab")
+        bytes += AlertTests.attr("window-title", "text:" + title, at: id)
+        bytes += AlertTests.attr("edited", edited ? "true" : "false", at: id)
+        bytes += AlertTests.elem("ui-text", id + 1, in: id)
+        bytes += AlertTests.text(title, id + 2, in: id + 1)
+        return bytes
+    }
+
+    private static func twoDocuments() -> [UInt8] {
+        var batch: [UInt8] = [0, 25, 1]
+        batch += AlertTests.elem("ui-windows", 1, in: 0)
+        batch += document(10, title: "First")
+        batch += document(20, title: "Second", edited: true)
+        return batch
+    }
+
+    private static let documentCases: [Case] = [
+        Case("WindowOwnershipModelTests.mountBatchReachesNewDocuments") {
+            _ = NSApplication.shared
+            let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            for batch in [[UInt8(0)] + AlertTests.elem("ui-text", 1, in: 0), twoDocuments()] {
+                let path = directory.appendingPathComponent(UUID().uuidString + ".db").path
+                let recording = try Observe(options: .init(lossless: true, destination: path),
+                                            onFailure: { print($0) }, onLimit: {})
+                defer {
+                    recording.writer.stop()
+                    try? FileManager.default.removeItem(atPath: path)
+                }
+                let host = Host()
+                defer { host.stop() }
+                let tick = ObserveTick(recording, window: 0)
+                host.observation = tick
+                try check(host.documentWindows.isEmpty, "A window was created before the engine chose its root.")
+                host.timed(.mount, layout: false) { batch }
+                try check(host.documentWindows.count == (host.isMultiWindow ? 2 : 1), "Unexpected window count.")
+                for owner in host.documentWindows {
+                    try check(owner.syncChanges.mount && owner.syncChanges.turns == 1 && owner.syncChanges.bytes == batch.count,
+                              "A newly declared window lost the initial mount batch.")
+                }
+                host.sync()
+                host.observation = nil
+                tick.finish()
+                try check(recording.writer.stop() == .complete, "Could not finish the window capture.")
+                let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader)
+                let mounts = try db.prepare("SELECT count(*) FROM syncs WHERE is_mount=1")
+                try check(try mounts.step() && mounts.integer(0) == Int64(host.documentWindows.count),
+                          "The capture must include exactly one mount sync per document.")
+            }
+        },
+        Case("WindowOwnershipModelTests.documentRoutingAndLayout") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments())
+                let first = try require(host.window(of: host.node(12)), "The first document has no owner.")
+                let second = try require(host.window(of: host.node(22)), "The second document has no owner.")
+                try check(first !== second && first.windowID < second.windowID &&
+                          first.window.title == "First" && second.window.title == "Second" &&
+                          !first.window.isDocumentEdited && second.window.isDocumentEdited,
+                          "Two documents shared a window, title or edited dot.")
+                try check(host.documentWindows.count == 2 && host.window(of: host.root) == nil &&
+                          host.window(of: host.node(1)) == nil && host.window(for: second.window) === second,
+                          "Window resolution leaked through an app-level node.")
+                let before = (first.work.layoutPass, second.work.layoutPass)
+                host.apply([0] + AlertTests.attr("width", "fixed:321", at: 21))
+                try check(first.work.layoutPass == before.0 && second.work.layoutPass > before.1,
+                          "A change in the second window measured the wrong content.")
+                host.becameMain(first)
+                host.becameMain(first)
+                host.becameMain(second)
+                try check(AlertTests.events.map(\.handler) == [210, 220] && host.activeWindow === second,
+                          "Activation repeated or reached the wrong document.")
+            }
+        },
+        Case("WindowOwnershipModelTests.dropQueuedEventsAfterDocumentIDReuse") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments())
+                let old = host.documentWindows[1]
+                old.hovered = [host.node(21)]
+                host.turnQueue.beginApply()
+                host.becameMain(old)
+                _ = host.shouldClose(old.window)
+                host.sendWindowEvent("new-tab", to: old)
+                host.turnQueue.endApply()
+                try check(host.turnQueue.queued.count == 3, "The test did not queue all document callbacks.")
+                host.apply([0] + AlertTests.remove(20) + document(20, title: "Replacement"))
+                host.drain()
+                try check(AlertTests.events.isEmpty && old.host == nil && old.window.delegate == nil &&
+                          old.hovered.isEmpty && host.window(for: old.window) == nil,
+                          "A stale document remained mounted or dispatched a callback.")
+                let replacement = host.documentWindows[1]
+                try check(replacement.windowID > old.windowID && replacement.generation != old.generation,
+                          "The replacement inherited the previous document identity.")
+                host.requestClose(replacement)
+                try check(AlertTests.events.map(\.handler) == [120], "The replacement cannot hear its own close.")
+            }
+        },
+        Case("WindowOwnershipModelTests.activationCanCancelGuardedQuit") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments())
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                let edited = host.documentWindows[1]
+                let declaration = try require(edited.declarationNode, "Missing the edited document.")
+                let target = WindowLifecycle.Candidate(id: 20, edited: true, hasHandler: true, hasSheet: false)
+                try check(host.lifecycle.quit(key: 10, windows: [target]) == .ask(20) && host.lifecycle.beginAsk(20),
+                          "The edited document did not hold quit.")
+                host.askToClose(edited, declaration: declaration) {
+                    // Ordering the target front fires an activation turn
+                    // synchronously. Its result includes App.cancel_quit().
+                    host.lifecycleCommands.append(.cancel)
+                    host.becameMain(edited)
+                }
+                try check(AlertTests.events.map(\.handler) == [220] && replies == [false] &&
+                          host.canTurn() && !host.lifecycle.terminationPending,
+                          "A canceled quit sent a close request after activation.")
+            }
+        },
+        Case("WindowOwnershipModelTests.drivenWorkFollowsOpenAndClosedDocuments") {
+            try AlertTests.withHost { host in
+                let steps = SpecSteps("roc-spec 1")
+                host.specSteps = steps
+                defer { host.specSteps = nil }
+                host.apply(twoDocuments())
+                let first = host.documentWindows[0]
+                let second = host.documentWindows[1]
+                let before = host.specWork(steps)
+                host.becameMain(second)
+                let changed = WorkCounters.delta(from: before, to: host.specWork(steps))
+                try check(changed.rocTurn == 1, "A turn in the second window was lost.")
+                let edit = host.specWork(steps)
+                host.apply([0] + AlertTests.remove(20))
+                let removed = WorkCounters.delta(from: edit, to: host.specWork(steps))
+                try check(removed.viewRemove > 0 && host.specWork(steps).rocTurn >= edit.rocTurn,
+                          "Removing a document lost the work of the window that closed.")
+                try ServiceTableTests.wait { host.ownership.lastActivated === first }
+                try check(AlertTests.events.map(\.handler) == [220, 210], "Closing the active document lost its successor's activation.")
+            }
+        },
+        Case("WindowOwnershipModelTests.cascadeEqualSizeWindows") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments())
+                let first = host.documentWindows[0]
+                let second = host.documentWindows[1]
+                first.window.center()
+                let frame = first.window.frame
+                second.window.setFrame(frame, display: false)
+                host.placeDocument(second)
+                let placed = second.window.frame
+                try check(frame != placed && first.window.frame == frame,
+                          "The new window obscured the anchor or moved it instead of cascading.")
+            }
+        },
+        Case("WindowOwnershipModelTests.benchFollowsDocumentsWithOnePanel") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments())
+                let first = host.documentWindows[0]
+                let second = host.documentWindows[1]
+                let bench = Bench()
+                bench.attach(host)
+                defer { bench.detach(host) }
+                bench.windowShown(layout: 1, display: 2, at: HostClock.now())
+                let panel = try require(first.window.childWindows?.first, "Missing the benchmark panel.")
+                host.ownership.activate(second)
+                bench.follow(second)
+                bench.windowShown(layout: 3, display: 4, at: HostClock.now())
+                bench.startHUD()
+                try check(first.window.childWindows?.isEmpty != false && second.window.childWindows?.count == 1 &&
+                          second.window.childWindows?.first === panel, "A new document duplicated the benchmark panel.")
+                bench.detach(host)
+                try check(second.window.childWindows?.isEmpty != false, "Detaching left a benchmark panel behind.")
+            }
+        },
+        Case("WindowOwnershipModelTests.cleanKeyWindowSkipsToEditedDeclaration") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments())
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                let clean = host.documentWindows[0]
+                try check(host.shouldTerminate(keyWindow: clean.window) == .terminateLater,
+                          "The edited document did not hold quit.")
+                try check(AlertTests.events.isEmpty, "The close turn ran before returning terminateLater.")
+                try ServiceTableTests.wait { !replies.isEmpty }
+                try check(AlertTests.events.map(\.handler) == [120] && replies == [false] && !clean.window.isDocumentEdited,
+                          "Guarded quit bypassed the edited window or failed to balance the reply.")
+            }
+        },
+        Case("WindowOwnershipModelTests.unrelatedSheetDoesNotHoldQuit") {
+            try AlertTests.withHost { host in
+                host.apply(twoDocuments() + AlertTests.elem("ui-sheet", 41, in: 10))
+                let first = host.documentWindows[0]
+                let second = host.documentWindows[1]
+                let sheet = try require(first.drivenSheet, "First document did not present its sheet.")
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                try check(host.shouldTerminate(keyWindow: second.window) == .terminateLater,
+                          "An unrelated sheet prevented asking the edited document.")
+                try ServiceTableTests.wait { !replies.isEmpty }
+                try check(AlertTests.events.map(\.handler) == [120] && replies == [false] && first.drivenSheet === sheet,
+                          "A sheet in the first document kept the second document's quit request pending.")
+                host.apply([0] + AlertTests.remove(41))
+                try check(first.drivenSheet == nil && sheet.content.host == nil && host.documentWindows.count == 2,
+                          "The sheet remained in its parent queue or closed a document.")
+            }
+        },
+        Case("WindowOwnershipModelTests.removingOneOwnerRetiresOnlyItsSheet") {
+            try AlertTests.withHost { host in
+                var batch = twoDocuments()
+                batch += AlertTests.elem("ui-sheet", 41, in: 10)
+                batch += AlertTests.elem("ui-sheet", 51, in: 20)
+                host.apply(batch)
+                let first = host.documentWindows[0]
+                let second = host.documentWindows[1]
+                let sheet = try require(first.drivenSheet, "First document did not present its sheet.")
+                let other = try require(second.drivenSheet, "Second document did not present its sheet.")
+                host.apply([0] + AlertTests.remove(10))
+                try check(first.host == nil && sheet.content.host == nil && first.sheets.ordered.isEmpty &&
+                          second.drivenSheet === other && other.content.host === host && host.windows.count == 2,
+                          "Removing a document left its sheet alive or removed a different document's sheet.")
+                host.retire()
+                try check(other.content.host == nil && second.host == nil && second.window.delegate == nil &&
+                          host.windows.isEmpty, "Reload kept an attached sheet or document.")
+            }
+        },
+        Case("WindowOwnershipModelTests.lastDocumentSettlesBeforeExit") {
+            try AlertTests.withHost { host in
+                var exits = 0
+                host.terminateApplication = { exits += 1 }
+                host.apply(twoDocuments())
+                var replace = [UInt8(0)] + AlertTests.remove(10) + AlertTests.remove(20)
+                replace += document(30, title: "New")
+                host.apply(replace)
+                try check(host.canTurn() && host.documentWindows.count == 1 && exits == 0,
+                          "A transient empty set of windows terminated the app.")
+                host.apply([0] + AlertTests.remove(30))
+                try check(!host.canTurn() && host.windows.isEmpty, "The last window did not commit exit.")
+                try ServiceTableTests.wait { exits == 1 }
+            }
+        },
+    ]
+
+    private static let ownershipCases: [Case] = [
+        Case("WindowOwnershipModelTests.twoWindowsDeclineThenAcceptTest") {
+            try withWindows { run in
+                try run.perform(.selectMode(.singleWindow))
+                try check(run.table.mode == .multiWindow && !run.table.selectMode(.bare),
+                          "The mount mode changed when a new root was requested.")
+                try run.perform(.close(2))
+                try run.perform(.dispatch)
+                try run.perform(.settle)
+                try check(run.declarations == [1, 2], "A declined close lost an open window.")
+                try run.perform(.close(2))
+                try run.perform(.dispatch)
+                try check(run.delivered?.identity == run.table.windows[1].identity, "Close reached a different window.")
+                try run.perform(.unmount(2))
+                try run.perform(.settle)
+                try check(run.declarations == [1] && !run.lifecycle.exiting, "Closing one window ended the app.")
+            }
+        },
+        Case("WindowOwnershipModelTests.closingLastWindowEndsAppTest") {
+            try withWindows { run in
+                try run.perform(.activate(2))
+                try run.perform(.dispatch)
+                try run.perform(.unmount(1))
+                try run.perform(.close(2))
+                try run.perform(.dispatch)
+                try run.perform(.unmount(2))
+                try check(!run.lifecycle.exiting, "The last unmount exited inside its turn.")
+                try run.perform(.settle)
+                try check(run.lifecycle.exiting && run.table.active == nil, "The app survived its last close.")
+            }
+        },
+        Case("WindowOwnershipModelTests.windowRemovedWithCloseQueuedTest") {
+            try withWindows { run in
+                let old = run.table.windows[1]
+                try run.perform(.close(2))
+                try run.perform(.activate(2))
+                try run.perform(.newTab(2, correctGeneration: true))
+                try run.perform(.sheet(2, true))
+                try run.perform(.alert(2, true))
+                try run.perform(.unmount(2))
+                try check(run.teardown == ["alert", "sheet", "window"].map {
+                    .record(["kind": .text($0), "windowID": .int(2)])
+                }, "An attached presentation survived its owner's close.")
+                try run.perform(.mount(2))
+                try check(!run.table.activate(old) && run.table.window(for: old.window) == nil,
+                          "A replaced window could still become main.")
+                for _ in 0..<3 {
+                    try run.perform(.dispatch)
+                    try check(run.delivered == nil, "A callback reached a replacement declaration.")
+                }
+                try run.perform(.newTab(2, correctGeneration: false))
+                try run.perform(.dispatch)
+                try check(run.delivered == nil, "A valid ID with the wrong generation dispatched.")
+                try run.perform(.newTab(2, correctGeneration: true))
+                try run.perform(.dispatch)
+                try check(run.delivered?.identity == run.table.windows[1].identity, "A fresh callback was dropped.")
+            }
+        },
+        Case("WindowOwnershipModelTests.heldQuitGoesToEditedWindowTest") {
+            try withWindows { run in
+                let edited = run.table.windows[1]
+                try run.perform(.activate(1))
+                try run.perform(.dispatch)
+                try run.perform(.edited(2, true))
+                try check(edited.window.isDocumentEdited && run.table.active?.window.isDocumentEdited == false,
+                          "Edited dots were shared between windows.")
+                try run.perform(.guardQuit(true))
+                try run.perform(.quit)
+                try check(run.decision == "later" && run.target == edited.windowID && run.lifecycle.terminationPending,
+                          "Quit targeted the clean main window.")
+                try run.perform(.dispatchQuit)
+                try check(run.delivered?.identity == edited.identity, "A held quit failed to reach the edited window.")
+                try run.perform(.reply(true))
+                try check(run.holds == 1 && run.allowed == 1 && run.lifecycle.exiting, "A held quit missed its native reply.")
+            }
+        },
+        Case("WindowOwnershipModelTests.windowOpensDuringCloseTurnTest") {
+            try withWindows { run in
+                try run.perform(.sync)
+                try run.perform(.unmount(2))
+                try run.perform(.close(1))
+                try run.perform(.dispatch)
+                try run.perform(.unmount(1))
+                try check(!run.lifecycle.exiting && run.table.windows.isEmpty, "A transient empty table ended the turn.")
+                try run.perform(.mount(3))
+                try run.perform(.sync)
+                try run.perform(.settle)
+                try check(run.declarations == [3] && run.measured == run.table.windows.map(\.windowID) && !run.lifecycle.exiting,
+                          "The new window failed to keep the app alive and measure once.")
+                try run.perform(.mount(2))
+                try run.perform(.sync)
+                try check(run.measured == [run.table.windows[1].windowID], "Mounting one window measured its clean neighbour.")
+            }
+        },
+        Case("WindowOwnershipModelTests.reloadReopensDeclaredWindowsTest") {
+            try withWindows { run in
+                try run.perform(.mount(3))
+                let previous = run.table.windows.map(\.identity)
+                try run.perform(.activate(3))
+                try run.perform(.edited(3, true))
+                try run.perform(.guardQuit(true))
+                try run.perform(.quit)
+                try run.perform(.reload)
+                try check(run.declarations == [1, 2, 3] && run.table.active === run.table.windows[0] &&
+                          run.refused == 1 && previous.allSatisfy { run.table.window(for: $0) == nil },
+                          "Reload retained a retired identity or quit hold.")
+                try run.perform(.dispatch)
+                try check(run.delivered == nil, "An activation crossed reload.")
+                try run.perform(.sync)
+                try run.perform(.settle)
+                try check(run.measured == run.table.windows.map(\.windowID), "Reload skipped a declared window's layout.")
+            }
+        },
+    ]
+
+    private static func withWindows(_ body: (OwnershipWalk) throws -> Void) throws {
+        let run = OwnershipWalk()
+        defer { run.cleanup() }
+        try run.perform(.start(.multiWindow))
+        try body(run)
+    }
 
     private static let sheetCases: [Case] = [
         Case("WindowOwnershipModelTests.presentCancelDismissTest") {
@@ -650,6 +1016,7 @@ enum WindowOwnershipModelTests {
     @MainActor private final class Walk {
         let windows = [1: Window(), 2: Window()]
         let sheets = SheetWalk()
+        let ownership = OwnershipWalk()
         var slots: [Int: (owner: Int, entry: AlertPresentations.Presentation)] = [:]
         var presentations: [UInt64] = [0]
         var old: [Int: (slot: Int, owner: Int, node: Node)] = [:]
@@ -775,7 +1142,7 @@ enum WindowOwnershipModelTests {
             return .record(["alerts": .list(alerts), "sequence": .int(presentations.count - 1),
                             "clicks": .list(clicks.map(ItfValue.int)), "retired": .bool(retired),
                             "lastDelivery": .int(lastDelivery), "syncPending": .bool(syncPending),
-                            "sheet": sheets.observed, "quit": quit.observed])
+                            "sheet": sheets.observed, "quit": quit.observed, "ownership": ownership.observed])
         }
 
         var quit = QuitWalk()
@@ -785,6 +1152,18 @@ enum WindowOwnershipModelTests {
             func int(_ name: String) throws -> Int {
                 guard let value = picks.removeValue(forKey: name)?.int else { throw ItfProblem("Missing \(name)") }
                 return value
+            }
+            func bool(_ name: String) throws -> Bool {
+                guard case .bool(let value)? = picks.removeValue(forKey: name) else { throw ItfProblem("Missing \(name)") }
+                return value
+            }
+            func mode() throws -> WindowOwnership.Mode {
+                switch picks.removeValue(forKey: "mode") {
+                case .text("Bare"): return .bare
+                case .text("SingleWindow"): return .singleWindow
+                case .text("MultiWindow"): return .multiWindow
+                default: throw ItfProblem("Invalid window mode.")
+                }
             }
             switch step.action {
             case "init": break
@@ -806,9 +1185,332 @@ enum WindowOwnershipModelTests {
             case "unmountSheet": sheets.unmount(try int("slot"))
             case "unmountOwner": unmountOwner(try int("owner"))
             case "keyDown": sheets.keyDown(owner: try int("owner"), target: try int("target"))
+            case "startWindows": try ownership.perform(.start(mode()))
+            case "selectMode": try ownership.perform(.selectMode(mode()))
+            case "mountWindow": try ownership.perform(.mount(int("declaration")))
+            case "unmountWindow": try ownership.perform(.unmount(int("declaration")))
+            case "windowDidBecomeMain": try ownership.perform(.activate(int("declaration")))
+            case "resignMain": try ownership.perform(.resign(int("declaration")))
+            case "close": try ownership.perform(.close(int("declaration")))
+            case "queueNewTab": try ownership.perform(.newTab(int("declaration"), correctGeneration: bool("correctGeneration")))
+            case "dispatchWindowEvent", "dispatchActivate": try ownership.perform(.dispatch)
+            case "setWindowEdited": try ownership.perform(.edited(int("declaration"), bool("edited")))
+            case "sheet": try ownership.perform(.sheet(int("declaration"), bool("show")))
+            case "alert": try ownership.perform(.alert(int("declaration"), bool("show")))
+            case "dirtyWindow": try ownership.perform(.dirty(int("declaration")))
+            case "syncWindows": try ownership.perform(.sync)
+            case "guardQuit": try ownership.perform(.guardQuit(bool("guarded")))
+            case "quit": try ownership.perform(.quit)
+            case "dispatchQuit": try ownership.perform(.dispatchQuit)
+            case "replyToWindowTermination": try ownership.perform(.reply(bool("allow")))
+            case "settleWindows": try ownership.perform(.settle)
+            case "reload": try ownership.perform(.reload)
             default: throw ItfProblem("Unknown alert action \(step.action)")
             }
             try check(picks.isEmpty && !staleCallback && !sheets.staleCompletion, "Unexpected picks or cancellation callback in \(step.action).")
+        }
+    }
+
+    /// Real ownership and lifecycle policies, with unshown native windows.
+    @MainActor private final class OwnershipWalk {
+        enum Action {
+            case start(WindowOwnership.Mode), selectMode(WindowOwnership.Mode)
+            case mount(Int), unmount(Int), activate(Int), resign(Int), close(Int)
+            case newTab(Int, correctGeneration: Bool), dispatch
+            case edited(Int, Bool), sheet(Int, Bool), alert(Int, Bool)
+            case dirty(Int), sync, guardQuit(Bool), quit, dispatchQuit, reply(Bool), settle, reload
+        }
+
+        struct Event: Equatable {
+            let kind: String
+            let identity: WindowIdentity
+        }
+
+        struct Creation {
+            let ordinal: Int
+            let declaration: Int
+            let generation: UInt64
+        }
+
+        let table = WindowOwnership()
+        private(set) var lifecycle = WindowLifecycle()
+        private var created: [UInt64: Creation] = [:]
+        private var largestID: UInt64 = 0
+        private var largestGeneration: UInt64 = 0
+        private var initialMode: WindowOwnership.Mode?
+        private var modeAccepted = true
+        private(set) var settled = false
+        private(set) var queued: [Event] = []
+        private var attempted: Event?
+        private(set) var delivered: Event?
+        private(set) var teardown: [ItfValue] = []
+        private var tearingDown = false
+        private var stalePresentation = false
+        private var dirtyWindows: Set<UInt64> = []
+        private var dirtyBeforeSync: Set<UInt64> = []
+        private(set) var measured: [UInt64] = []
+        private var pendingAsk: Event?
+        private(set) var decision = ""
+        private(set) var target: UInt64?
+        private(set) var holds = 0
+        private(set) var allowed = 0
+        private(set) var refused = 0
+
+        var declarations: [Int] {
+            table.windows.map { created[$0.windowID]!.declaration }
+        }
+
+        private func nativeWindow() -> NSWindow {
+            _ = NSApplication.shared
+            let native = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+            native.isReleasedWhenClosed = false
+            return native
+        }
+
+        private func mount(_ declaration: Int) throws {
+            let owner = WindowHost(nativeWindow())
+            try check(owner.windowID > largestID && owner.generation > largestGeneration,
+                      "A new window reused an identity or generation.")
+            largestID = owner.windowID
+            largestGeneration = owner.generation
+            created[owner.windowID] = Creation(ordinal: created.count + 1, declaration: declaration, generation: owner.generation)
+            table.add(owner)
+            try check(table.window(for: owner.window) === owner, "Native window lookup lost a mounted owner.")
+            dirtyWindows.insert(owner.windowID)
+            settled = false
+        }
+
+        private func recordEnd(_ kind: String, _ id: UInt64) {
+            teardown.append(.record(["kind": .text(kind), "windowID": .int(ordinal(id))]))
+        }
+
+        private func remove(_ owner: WindowHost) {
+            tearingDown = true
+            owner.alerts.retire()
+            owner.sheets.unmount(owner.sheets.ordered, deferTeardown: { _, _ in false }, discardNodes: {})
+            tearingDown = false
+            owner.window.delegate = nil
+            owner.window.close()
+            recordEnd("window", owner.windowID)
+            table.remove(owner)
+            dirtyWindows.remove(owner.windowID)
+            settled = false
+        }
+
+        func cleanup() {
+            for owner in table.windows { remove(owner) }
+        }
+
+        private func presentSheet(_ owner: WindowHost, _ show: Bool) {
+            if show && owner.sheets.ordered.isEmpty {
+                let entry = owner.sheets.mount(Node(.element("ui-sheet")), content: WindowHost(nativeWindow()))
+                owner.sheets.synchronize { _ in }
+                entry.end = { [weak self, weak owner, id = entry.id] in
+                    guard let self, let owner else { return }
+                    if owner.sheets.completed(id) { stalePresentation = true }
+                    if tearingDown { recordEnd("sheet", owner.windowID) }
+                }
+            } else if !show {
+                owner.sheets.unmount(owner.sheets.ordered, deferTeardown: { _, _ in false }, discardNodes: {})
+            }
+        }
+
+        private func presentAlert(_ owner: WindowHost, _ show: Bool) {
+            if show && owner.alerts.ordered.isEmpty {
+                let node = Node(.element("ui-alert"))
+                let entry = owner.alerts.mount(node)
+                owner.alerts.synchronize { _, _ in }
+                entry.endSheet = { [weak self, weak owner, id = entry.id] in
+                    guard let self, let owner else { return }
+                    if owner.alerts.choose(node, id: id, index: nil) { stalePresentation = true }
+                    if tearingDown { recordEnd("alert", owner.windowID) }
+                }
+            } else if !show {
+                owner.alerts.retire()
+            }
+        }
+
+        private func ordinal(_ id: UInt64?) -> Int {
+            id.flatMap { created[$0]?.ordinal } ?? 0
+        }
+
+        private func owner(_ declaration: Int) throws -> WindowHost {
+            try require(table.windows.first { created[$0.windowID]?.declaration == declaration }, "Missing declaration \(declaration).")
+        }
+
+        private func candidate(_ owner: WindowHost) -> WindowLifecycle.Candidate {
+            .init(id: UInt32(ordinal(owner.windowID)), edited: owner.window.isDocumentEdited,
+                  hasHandler: table.mode != .bare, hasSheet: owner.hasAttachedSheet)
+        }
+
+        private func dispatch(_ event: Event) {
+            attempted = event
+            guard let owner = table.window(for: event.identity) else { return }
+            if event.kind == "close-request", WindowLifecycle.close(candidate(owner)) != .dispatch { return }
+            delivered = event
+        }
+
+        private func reply(_ allow: Bool) {
+            if lifecycle.finish(allow: allow) {
+                if allow { allowed += 1 } else { refused += 1 }
+            }
+            pendingAsk = nil
+            if allow {
+                cleanup()
+                queued.removeAll()
+                settled = true
+            }
+        }
+
+        func perform(_ action: Action) throws {
+            attempted = nil
+            delivered = nil
+            decision = ""
+            target = nil
+            switch action {
+            case .start(let mode):
+                modeAccepted = table.selectMode(mode)
+                initialMode = mode
+                try mount(1)
+                if mode == .multiWindow { try mount(2) }
+            case .selectMode(let mode):
+                modeAccepted = table.selectMode(mode)
+            case .mount(let declaration):
+                try mount(declaration)
+            case .unmount(let declaration):
+                remove(try owner(declaration))
+            case .activate(let declaration):
+                let window = try owner(declaration)
+                if table.activate(window) { queued.append(Event(kind: "activate", identity: window.identity)) }
+            case .resign(let declaration):
+                table.resign(try owner(declaration))
+            case .close(let declaration):
+                let window = try owner(declaration)
+                switch WindowLifecycle.close(candidate(window)) {
+                case .native: remove(window)
+                case .blocked: break
+                case .dispatch: queued.append(Event(kind: "close-request", identity: window.identity))
+                }
+            case .newTab(let declaration, let correctGeneration):
+                let window = try owner(declaration)
+                let identity = correctGeneration ? window.identity
+                    : WindowIdentity(windowID: window.windowID, generation: window.generation + 1)
+                queued.append(Event(kind: "new-tab", identity: identity))
+            case .dispatch:
+                if !queued.isEmpty { dispatch(queued.removeFirst()) }
+            case .edited(let declaration, let edited):
+                try owner(declaration).window.isDocumentEdited = edited
+            case .sheet(let declaration, let show):
+                presentSheet(try owner(declaration), show)
+            case .alert(let declaration, let show):
+                presentAlert(try owner(declaration), show)
+            case .dirty(let declaration):
+                dirtyWindows.insert(try owner(declaration).windowID)
+            case .sync:
+                dirtyBeforeSync = dirtyWindows
+                measured = table.dirtyWindows(containing: dirtyWindows).map(\.windowID)
+                dirtyWindows.removeAll()
+            case .guardQuit(let guarded):
+                lifecycle.guardOn = guarded
+            case .quit:
+                let key = table.active.map { candidate($0).id }
+                switch lifecycle.quit(key: key, windows: table.windows.map(candidate)) {
+                case .now:
+                    decision = "now"
+                    reply(true)
+                case .cancel:
+                    decision = "cancel"
+                case .ask(let id):
+                    let window = try require(table.windows.first { candidate($0).id == id }, "Quit targeted a removed window.")
+                    decision = "later"
+                    target = window.windowID
+                    pendingAsk = Event(kind: "close-request", identity: window.identity)
+                    holds += 1
+                }
+            case .dispatchQuit:
+                if let ask = pendingAsk, lifecycle.beginAsk(UInt32(ordinal(ask.identity.windowID))) {
+                    pendingAsk = nil
+                    dispatch(ask)
+                    if delivered == nil { reply(false) }
+                }
+            case .reply(let allow):
+                reply(allow)
+            case .settle:
+                if table.windows.isEmpty { reply(true) }
+                else if queued.isEmpty, lifecycle.shouldCancel(hasSheet: table.windows.contains(where: { $0.windowID == target && $0.hasAttachedSheet }), saving: false) {
+                    reply(false)
+                }
+                settled = true
+            case .reload:
+                let reopening = declarations
+                cleanup()
+                reply(false)
+                lifecycle.guardOn = false
+                for declaration in reopening { try mount(declaration) }
+            }
+            try verify()
+        }
+
+        func verify() throws {
+            let active = table.active
+            try check((active == nil) == table.windows.isEmpty, "A live table had no active window.")
+            if let active {
+                try check(table.window(for: active.identity) === active, "The active window was retired.")
+            }
+            try check(table.mode == initialMode, "The chosen mode changed after mount.")
+            if settled {
+                try check(lifecycle.exiting == table.windows.isEmpty, "Last-window exit disagreed with settled ownership.")
+            }
+            if let delivered {
+                try check(table.window(for: delivered.identity) != nil, "An event reached a retired window or generation.")
+            }
+            try check(Set(measured) == dirtyBeforeSync && Set(measured).count == measured.count,
+                      "Sync measured a clean window or skipped a dirty one.")
+            try check(!stalePresentation, "Presentation teardown accepted an old native callback.")
+            try check(holds == allowed + refused + (lifecycle.terminationPending ? 1 : 0), "A held quit lost or repeated a reply.")
+            if decision == "later", table.windows.contains(where: { $0.window.isDocumentEdited }) {
+                try check(table.windows.contains { $0.windowID == target && $0.window.isDocumentEdited },
+                          "Guarded quit targeted a clean window.")
+            }
+        }
+
+        private func eventValue(_ event: Event?) -> ItfValue {
+            let id = ordinal(event?.identity.windowID)
+            let generation = event.map { created[$0.identity.windowID]?.generation == $0.identity.generation ? id : id + 1 } ?? 0
+            return .record(["kind": .text(event?.kind ?? ""), "windowID": .int(id), "generation": .int(generation)])
+        }
+
+        var observed: ItfValue {
+            let mounted: [ItfValue] = table.windows.map { window in
+                let id = ordinal(window.windowID)
+                return .record([
+                    "declaration": .int(created[window.windowID]!.declaration), "windowID": .int(id),
+                    "generation": .int(id), "edited": .bool(window.window.isDocumentEdited),
+                    "sheet": .bool(!window.sheets.ordered.isEmpty), "alert": .bool(!window.alerts.ordered.isEmpty),
+                ])
+            }
+            func numbers(_ ids: Set<UInt64>) -> ItfValue {
+                .set(Set(ids.map { .int(ordinal($0)) }))
+            }
+            func mode(_ value: WindowOwnership.Mode?) -> ItfValue {
+                switch value {
+                case nil: .text("")
+                case .bare: .text("Bare")
+                case .singleWindow: .text("SingleWindow")
+                case .multiWindow: .text("MultiWindow")
+                }
+            }
+            return .record([
+                "mode": mode(table.mode), "initialMode": mode(initialMode), "modeAccepted": .bool(modeAccepted),
+                "mounted": .list(mounted), "sequence": .int(created.count), "mainWindow": .int(ordinal(table.active?.windowID)),
+                "activated": .int(ordinal(table.lastActivated?.windowID)), "settled": .bool(settled), "exited": .bool(lifecycle.exiting),
+                "queued": .list(queued.map { eventValue($0) }), "attempted": eventValue(attempted), "delivered": eventValue(delivered),
+                "teardown": .list(teardown), "dirtyWindows": numbers(dirtyWindows), "dirtyBeforeSync": numbers(dirtyBeforeSync),
+                "measured": .list(measured.map { .int(ordinal($0)) }), "guardOn": .bool(lifecycle.guardOn),
+                "terminationPending": .bool(lifecycle.terminationPending), "pendingAsk": eventValue(pendingAsk),
+                "decision": .text(decision), "target": .int(ordinal(target)), "holds": .int(holds),
+                "allowed": .int(allowed), "refused": .int(refused),
+            ])
         }
     }
 
@@ -934,6 +1636,7 @@ enum WindowOwnershipModelTests {
         let run = Walk()
         defer {
             for owner in run.sheets.live.sorted() { run.sheets.close(owner) }
+            run.ownership.cleanup()
         }
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
@@ -974,6 +1677,39 @@ enum WindowOwnershipModelTests {
                 try check(quit.dispatched == 0 || (!quit.lifecycle.exiting && !quit.covered.contains(quit.dispatched)),
                           "A close reached Roc after exit or under a sheet.")
                 if quit.lifecycle.exiting { break }
+            }
+        }
+        for _ in 0..<24 {
+            try withWindows { run in
+                for _ in 0..<100 {
+                    let live = run.declarations
+                    let declaration = draw(3) + 1
+                    if live.isEmpty {
+                        try run.perform(draw(2) == 0 ? .mount(declaration) : .settle)
+                    } else {
+                        let owner = live[draw(live.count)]
+                        switch draw(18) {
+                        case 0: try run.perform(live.contains(declaration) ? .unmount(declaration) : .mount(declaration))
+                        case 1: try run.perform(.activate(owner))
+                        case 2: try run.perform(.resign(owner))
+                        case 3: try run.perform(.close(owner))
+                        case 4: try run.perform(.newTab(owner, correctGeneration: draw(2) == 0))
+                        case 5: try run.perform(.edited(owner, draw(2) == 0))
+                        case 6: try run.perform(.sheet(owner, draw(2) == 0))
+                        case 7: try run.perform(.alert(owner, draw(2) == 0))
+                        case 8: try run.perform(.dirty(owner))
+                        case 9: try run.perform(.sync)
+                        case 10: try run.perform(.guardQuit(true))
+                        case 11: try run.perform(run.lifecycle.guardOn ? .quit : .guardQuit(true))
+                        case 12: try run.perform(.dispatchQuit)
+                        case 13: try run.perform(.reload)
+                        case 14: try run.perform(.settle)
+                        case 15 where run.lifecycle.terminationPending: try run.perform(.reply(draw(2) == 0))
+                        default: try run.perform(.dispatch)
+                        }
+                    }
+                    if run.lifecycle.exiting { break }
+                }
             }
         }
         for _ in 0..<12 {

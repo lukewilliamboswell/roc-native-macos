@@ -45,9 +45,11 @@ in the app menu) to see the change: it drops the window's engine and mounts
 a fresh one, which runs the newest code. If Command-R comes before Roc has
 finished the rebuild, which the terminal reports as `hot reload generation
 N accepted by host`, press it again.
-What survives a reload:: Local and session storage, and the window. The
-state, the view tree, and every timer, request, file job and worker job in
-flight start again, as when a browser reloads a page.
+What survives a reload:: Local and session storage survive. A single window
+keeps its frame. A `Ui.windows` group closes and reopens the windows in
+the new store. Each uses its startup placement unless `Remember(name)`
+restores a saved frame. State, the view tree, timers, requests, file
+jobs and worker jobs start again.
 Limits:: Change the state's types (an `Engine.state`'s value, a store's
 cells) only with Command-R right after saving: until then the new code is
 handed the state the old code built. A change to the platform's interface

@@ -110,8 +110,7 @@ extension Host {
     /// Note that `n`'s children or text changed, once per layout pass
     /// however many of them did (a list's million rows).
     func markChildren(_ n: Node, structure: Bool = false) {
-        if structure {
-            let owner = window(of: n)
+        if structure, let owner = window(of: n) {
             owner.loopDirty = true
             if trackingWork { owner.syncChanges.changeChildren(of: n) }
         }
@@ -123,7 +122,7 @@ extension Host {
     func markText(_ n: Node) { markChildren(n) }
 
     func recordNodeWrite(_ node: Node) {
-        if trackingWrites { window(of: node).syncChanges.write(node) }
+        if trackingWrites { window(of: node)?.syncChanges.write(node) }
     }
 
     /// Bring every view touched by the batch up to date: a text-bearing
@@ -198,7 +197,11 @@ extension Host {
             }
             owners.sort { $0.depth > $1.depth }
             for (_, owner) in owners {
-                let window = window(of: owner)
+                guard let window = window(of: owner) else {
+                    // App-level declarations update without a layout owner.
+                    refresh(owner)
+                    continue
+                }
                 window.relayout = true
                 let refreshStart = measureOwnerRefresh ? tick?.session.now() : nil
                 refresh(owner)
@@ -232,7 +235,7 @@ extension Host {
     /// child when the stack's `align` is `fill`, else each whose `width` (in
     /// a vertical stack) or `height` (in a horizontal one) is a fill.
     func arrange(_ stack: NSStackView, _ owner: Node, fillAll: Bool = false, fillAcross: Bool = true) {
-        let window = window(of: owner)
+        let window = controlWindow(of: owner)
         window.work.arrange += 1
         // Fixed-size children are placed by frame (Frames.swift).
         if let stack = stack as? Stack {

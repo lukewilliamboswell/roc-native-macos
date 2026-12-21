@@ -2,7 +2,33 @@
   (steps
     (expect-accessible (search-field) :role text-field :label "Search contacts")
     (expect-accessible (button "New Contact") :role button :label "New Contact")
+    (expect-tab-order (search-field) (button "New Contact") (list "Contacts")
+      (button "Edit") (button "Delete") (file-button "Import…")
+      (button "Export vCard…") (button "Export CSV…"))
     (press "cmd+n" :heard true)
+    (expect-accessibility (window "New Contact" :enabled #f
+                            (scroll-area :enabled #f
+                              (static-text :value "New Contact")
+                              (static-text :value "Name")
+                              (text-field "Name" :value "")
+                              (static-text :value "Company")
+                              (text-field "Company" :value "")
+                              (static-text :value "Email")
+                              (text-field "Email" :value "")
+                              (static-text :value "Phone")
+                              (text-field "Phone" :value "")
+                              (static-text :value "City")
+                              (combo-box "City" :value "")
+                              (text-field "Tags")
+                              (static-text :value "Note")
+                              (scroll-area :enabled #f
+                                (text-area "Contact notes" :value "" :enabled #f)
+                                (scroll-bar :value 0 :enabled #f))
+                              (button "Cancel")
+                              (button "Save"))))
+    (expect-tab-order
+      (text-field "Name") (text-field "Company") (text-field "Email") (text-field "Phone")
+      (combo-box "City") (token-field "Tags") (text-area "Contact notes") (button "Cancel") (button "Save"))
     (focus (text-field "Name"))
     (expect-focused (text-field "Name"))
     (press "shift+a") (press "v") (press "a")

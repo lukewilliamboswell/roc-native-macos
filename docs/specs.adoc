@@ -11,9 +11,17 @@ limit. An error points to the opening parenthesis of a list beyond its limit.
 [#dumps]
 == Dumps
 
-The window is an S-expression too. `(expect-dump TREE)` expects the whole
-window, `(window :width W :height H …)` and every view in it, a node a line:
-each node is its kind (`vstack, button, text, list` and so on), then
+The window is an S-expression too. `(expect-dump TREE)` requires one live
+document window and checks its entire tree, including any presented sheet.
+If several windows are open, use a title to check one of them.
+
+[source,scheme]
+----
+(expect-tree (window "Grace Hopper")
+  (window :width _ :height _ :title "Grace Hopper" _))
+----
+
+Each node starts with its kind (`vstack, button, text, list` and so on), then
 what it shows (a title, a text, a field's value), then keywords for what
 differs from the usual (`:color secondary-label`, `:enabled #f`,
 `:checked #t`, `:views 3`), then the nodes it holds. A list shows its
@@ -238,9 +246,10 @@ hand-written values when you update.
 [#locators]
 == Locators
 
-A locator finds controls by kind, text or position. An action must find
-exactly one thing. If it fails, the report gives the nearest matching texts
-or the number of controls found. Control positions `K` start at 1 and follow
+A locator finds windows and controls by title, kind, text or position.
+Unscoped locators search all live windows. An action must find exactly one
+match. If it fails, the report gives the nearest matching texts or the
+number of matches. Control positions `K` start at 1 and follow
 tree order within the current scope. Brackets in a locator mark an
 optional argument. For controls with a required `label` prop, the named locator takes a
 nonempty label. Use the bare kind to find the only control of that kind,
@@ -254,8 +263,9 @@ or use position where `K` is supported.
 | `(button "Save")` | the button with that title, including a help button
 | `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message
+| `(window "Grace Hopper")` | an open document window with exactly this title
 | `(sheet), (sheet "New Contact")` | the presented sheet, or a presented sheet with exactly that label
-| `(status-bar)` | the window's mounted status bar. Use `(within (status-bar) (text "12 of 204"))` to find a child.
+| `(status-bar)` | a mounted status bar. Use `(within (status-bar) (text "12 of 204"))` to find a child.
 | `(link), (link K), (link "Licence")` | the only or K-th link, or a link with that title
 | `(checkbox "Done")` | the checkbox with that title
 | `(disclosure), (disclosure K), (disclosure "Bands")` | the only or K-th disclosure triangle, or a triangle with that label
@@ -299,11 +309,12 @@ or use position where `K` is supported.
 Write `(text-field)` to locate the only field. The parser rejects
 `(text-field "")` at the empty string.
 
-Use `within` to find a button inside the named alert.
+Use `within` to find a button inside a named alert or window.
 
 [source,scheme]
 ----
 (within (alert "Clear the queue?") (button "Cancel"))
+(click (within (window "Grace Hopper") (button "Delete")))
 ----
 
 [#steps]
@@ -314,12 +325,15 @@ Include each submenu title between the top-level menu and final item.
 The path must identify one enabled app command. System items and commands
 under an active sheet or alert are unavailable.
 
-`(close-window)` requests the same native close as the close button or
-Command-W. `(quit)` requests the same termination as Command-Q and
-can open the app's unsaved-work alert. End a spec that intentionally
-exits the app with `(expect-exit)`.
+`(close-window (window "Grace Hopper"))` requests the same native close as
+the close button or Command-W for that window. With one open window,
+`(close-window)` also works. `(activate-window (window "Grace Hopper"))`
+makes that window the app's main window, so subsequent `press` steps send
+keys there. `(quit)` requests the same termination as Command-Q and can open
+the app's unsaved-work alert. Use `(expect-exit)` when closing the last
+window or quitting should end the run.
 
-The driver finishes posted callbacks and lays out the window before the
+The driver finishes posted callbacks and lays out the windows before the
 next step. You can still act while a worker job or file load runs. For
 example, a spec can start a job, click Cancel and then use `(await-work)`
 to check the outcome. Use `(wait MS)` only to let real time pass, as in
@@ -418,15 +432,15 @@ Check the question with the alert locator and each answer by its title.
 | `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
 | `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds
-| `(move X Y)` | moves the pointer to that point of the window's content, in points from its top-left corner
-| `(leave)` | moves the pointer out of the window
-| `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in `MOVES` steps, one every `MS`; the next step follows the last move
+| `(move X Y)` | moves the pointer to that point of the active window's content, in points from its top-left corner
+| `(leave)` | moves the pointer out of whichever window or sheet it last entered
+| `(sweep X0 Y0 X1 Y1 MOVES MS)` | moves the pointer along a line in the active window in `MOVES` steps, one every `MS`. The next step follows the last move.
 | `(stats), (phase "name")` | with `ROC_BENCH=1`, print timings from the recorder's measurement points, and report the operations from here on apart, as `event/<name>` and so on
 | `(screenshot "name")` | saves the window content as `.macos/specs/<spec>/name.png` and reports the path
-| `(window)` | prints `window <number>` on standard error, for `screencapture -l<number>`
+| `(window)` | prints `window <number> id <id>` on standard error for each live document window. Use the native number with `screencapture -l<number>`. The host assigns each new window an increasing ID, including new windows created on reload.
 | `(set-media "QUERY" true)` | sets a declared match to `true` or `false` and delivers changes to live subscribers. Other queries and the drawn appearance stay as they were
 | `(wait MS)` | lets `MS` milliseconds of real time pass, leaving the virtual clock unchanged
-| `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]): a fresh engine and view tree in the same window; the steps after it drive the fresh one
+| `(reload)` | reloads as Command-R does (xref:develop.adoc#hot-reloading[Hot reloading]). Later steps drive the fresh engine and view tree. Apps using `Ui.windows` mount fresh windows.
 |===
 
 A screenshot name has 1 to 64 ASCII letters, digits, hyphens or underscores.
@@ -473,9 +487,9 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
-| `(expect-dump (window …))` | the window and its view tree are this tree (xref:specs.adoc#dumps[Dumps])
+| `(expect-dump (window …))` | exactly one document window is open and it matches this tree (xref:specs.adoc#dumps[Dumps])
 | `(expect-menu-bar (menu-bar …))` | the bar has these menus, items and shortcuts in order (xref:specs.adoc#menu-bar-dumps[Menu bars])
-| `(expect-tree LOC (kind …))` | the one node LOC finds is this tree
+| `(expect-tree LOC (kind …))` | the one node LOC finds is this tree, or the complete window dump when LOC names a window
 | `(expect-accessible LOC :role button :label "Save")` | LOC finds exactly one accessible element whose named properties match
 | `(expect-announcement N "text" :politeness polite)` | announcement number `N` matches the quoted text and priority. Use `assertive` for urgent speech. Omit `:politeness` to expect `polite`.
 | `(expect-announcements N)` | exactly `N` announcements have been emitted in the driven run
@@ -656,7 +670,8 @@ The roc-signals testing guide describes the other counters.
 === Native work
 
 `(expect-work (COUNTER BOUND N) …)` bounds the native work of the
-previous action. It takes one or more clauses. Use `<=` for at most, `=`
+previous action across all windows and sheets, including any it opens
+or closes. It takes one or more clauses. Use `<=` for at most, `=`
 for exactly, or `>=` for at least, with an unsigned 64-bit count.
 
 [source,scheme]

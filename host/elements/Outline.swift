@@ -339,7 +339,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         }
         for (cell, content) in zip(held, contents) where cell.subviews.first !== content {
             for view in cell.subviews {
-                host.window(of: row).focusWillChange(in: view)
+                host.controlWindow(of: row).focusWillChange(in: view)
                 view.removeFromSuperview()
             }
         }

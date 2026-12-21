@@ -124,6 +124,24 @@ struct TooltipTargets: Equatable {
 }
 
 extension Host {
+    /// A driven run has one pointer across documents and sheets.
+    func moveSpecPointer(to point: NSPoint, in owner: WindowHost) {
+        if specPointerWindow !== owner {
+            leaveSpecPointer()
+            // A leave handler may have closed the destination or retired
+            // the page before the move could enter.
+            guard canTurn(), window(for: owner.window) === owner else { return }
+            specPointerWindow = owner
+        }
+        owner.pointer(at: point)
+    }
+
+    func leaveSpecPointer() {
+        let previous = specPointerWindow
+        specPointerWindow = nil
+        previous?.pointerLeft()
+    }
+
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
     /// wrapper, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {

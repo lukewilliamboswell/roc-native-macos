@@ -186,6 +186,6 @@ extension Host {
                                     fills: shown?.name == "ui-divider" || (shown?.attrs["width"] ?? "auto").hasPrefix("fill"))
             })
         }
-        grid.hold(rows, columns: columns, attrs: owner.attrs, in: window(of: owner))
+        grid.hold(rows, columns: columns, attrs: owner.attrs, in: controlWindow(of: owner))
     }
 }

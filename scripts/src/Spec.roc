@@ -299,7 +299,8 @@ Spec := [].{
 		Screenshot(ShotName),
 		Wait(I64),
 		Reload,
-		CloseWindow,
+		CloseWindow(Loc),
+		ActivateWindow(Loc),
 		Quit,
 		ExpectExit,
 		ExpectDump(Tree),
@@ -972,7 +973,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1099,7 +1100,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "toolbar-item", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "toolbar-item", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "window", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1574,8 +1575,11 @@ step_form = |form, number, source_bytes| {
 		("wait", _) => return usage("(wait MS)")
 		("reload", []) => Reload
 		("reload", _) => return usage("(reload)")
-		("close-window", []) => CloseWindow
-		("close-window", _) => return usage("(close-window)")
+		("close-window", []) => CloseWindow([])
+		("close-window", [l]) => CloseWindow(window_loc(l)?)
+		("close-window", _) => return usage("(close-window (window \"Title\")), or (close-window) when there is one window")
+		("activate-window", [l]) => ActivateWindow(window_loc(l)?)
+		("activate-window", _) => return usage("(activate-window (window \"Title\"))")
 		("quit", []) => Quit
 		("quit", _) => return usage("(quit)")
 		("expect-exit", []) => ExpectExit
@@ -1591,7 +1595,11 @@ step_form = |form, number, source_bytes| {
 		}
 		("expect-menu-bar", [tree]) => ExpectMenuBar(menu_expected(tree)?)
 		("expect-menu-bar", _) => return usage("(expect-menu-bar (menu-bar …)), or (expect-menu-bar _) for `test --update` to fill in")
-		("expect-tree", [l, tree]) => ExpectTree(loc(l)?, tree_of(tree, "")?)
+		("expect-tree", [l, tree]) => {
+			located = loc(l)?
+			kind = if (located.last().map_ok(|part| part.kind) == Ok("window")) "window" else ""
+			ExpectTree(located, tree_of(tree, kind)?)
+		}
 		("expect-tree", _) => return usage("(expect-tree LOCATOR (kind …))")
 		("expect-accessible", [l, first, .. as rest]) => ExpectAccessible(loc(l)?, accessible_check([first].concat(rest))?)
 		("expect-accessible", _) => return usage("(expect-accessible LOCATOR :role ROLE …), with at least one property")
@@ -2005,6 +2013,13 @@ loc = |sx|
 		other => Err({ pos: pos_of(other), message: "expected a locator, such as (button \"Save\"), not ${show(other)}" })
 	}
 
+window_loc : Spec.Sx -> Try(Spec.Loc, Spec.Problem)
+window_loc = |sx|
+	match sx {
+		List([Sym("window", _), Text(title, _)], _) => Ok([{ kind: "window", target: Named(title) }])
+		_ => Err({ pos: pos_of(sx), message: "expected a window locator, such as (window \"Contacts\")" })
+	}
+
 ## Validate shape and component ranges while parsing. The host verifies
 ## Gregorian month lengths for both an action and an expectation.
 parse_picker : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.Op, Spec.Problem)
@@ -2077,7 +2092,7 @@ locator_target = |kind, args, pos| {
 		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" =>
+		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" or kind == "window" =>
 			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "hover-target" or kind == "split" =>
@@ -2114,6 +2129,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 			"hover-target" | "split" => "(${kind} K)"
 			"alert" => "(alert \"message\")"
 			"sheet" => "(sheet) or (sheet \"label\")"
+			"window" => "(window \"title\")"
 			"status-bar" => "(status-bar)"
 			"toolbar-item" => "(toolbar-item \"title\")"
 			_ => "(surface \"label\")"
@@ -2554,7 +2570,9 @@ lowered = |op|
 		Screenshot(name) => ["screenshot", Spec.ShotName.to_str(name)]
 		Wait(ms) => ["wait", ms.to_str()]
 		Reload => ["reload"]
-		CloseWindow => ["close-window"]
+		CloseWindow([]) => ["close-window"]
+		CloseWindow(l) => ["close-window"].concat(loc_fields(l))
+		ActivateWindow(l) => ["activate-window"].concat(loc_fields(l))
 		Quit => ["quit"]
 		ExpectExit => ["expect-exit"]
 		ExpectDump(_) => ["dump"]
@@ -4604,6 +4622,26 @@ expect ["type", "compose", "commit"].all(
 		}
 	},
 )
+
+## Window locators keep titles intact and can scope a control or a complete dump.
+expect {
+	source = "(test \"two windows\" (steps (click (within (window \"Grace Hopper\") (button \"Delete\"))) (activate-window (window \"Grace Hopper\")) (expect-tree (window \"Grace Hopper\") (window :title \"Grace Hopper\" _)) (close-window (window \"Grace Hopper\")) (expect-exit)))"
+	parsed = Spec.parse(source)?
+	run = Spec.read_run("@3 obs\n|(window :title \"Grace Hopper\" (vstack))\n@5 obs\n|clean-exit\n@done\n")
+	ambiguous = Spec.read_run("@3 obs\n|count 2\n@5 obs\n|clean-exit\n@done\n")
+	Spec.lower(parsed) == "roc-spec 1\n0\ttime\t0\n1\tclick\t2\twindow\tGrace Hopper\tbutton\tDelete\n2\tactivate-window\t1\twindow\tGrace Hopper\n3\ttree\t1\twindow\tGrace Hopper\n4\tclose-window\t1\twindow\tGrace Hopper\n5\texpect-exit\n"
+		and Spec.judge(parsed, run, Judged).problems.is_empty()
+		and Spec.judge(parsed, ambiguous, Judged).problems.len() == 1
+}
+
+## Activating and closing by locator requires the title of one window.
+expect [
+	"(activate-window)",
+	"(activate-window (button \"Other\"))",
+	"(close-window (window))",
+	"(expect-visible (window 1))",
+	"(expect-tree (window \"First\") (vstack))",
+].all(|step| Spec.parse("(test \"window locator\" (steps ${step}))").is_err())
 
 ## Announcement expectations lower to an indexed lookup or a count and judge the exact result.
 expect {

@@ -7,7 +7,7 @@ final class AlertKind: ElementHandler, ElementKind {
     func mount(_ n: Node) {
         guard let host else { return }
         if n.name == "ui-alert" {
-            host.window(of: n).alerts.mount(n)
+            host.controlWindow(of: n).alerts.mount(n)
         } else if n.parent?.name != "ui-alert" {
             fatal("ui-alert-button: expected a ui-alert parent")
         }

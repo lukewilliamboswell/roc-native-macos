@@ -61,20 +61,20 @@ final class SheetPresentations {
     }
 
     func unmount(_ entries: [Entry], deferTeardown: (Entry, @escaping () -> Void) -> Bool,
-                 discardNodes: () -> Void) {
+                 discardNodes: () -> Void, retiringWorkIn steps: SpecSteps? = nil) {
         // Retire all affected identities before invoking any native callbacks.
         ordered.removeAll { active in entries.contains { $0 === active } }
         var immediate: [Entry] = []
         for entry in entries.reversed() {
             if deferTeardown(entry, {
                 Self.endPresentation(entry)
-                Self.closeWindow(entry)
+                entry.content.close(retiringWorkIn: steps)
             }) { continue }
             Self.endPresentation(entry)
             immediate.append(entry)
         }
         discardNodes()
-        for entry in immediate { Self.closeWindow(entry) }
+        for entry in immediate { entry.content.close(retiringWorkIn: steps) }
     }
 
     private static func endPresentation(_ entry: Entry) {
@@ -82,16 +82,11 @@ final class SheetPresentations {
         entry.end = nil
         end?()
     }
-
-    private static func closeWindow(_ entry: Entry) {
-        entry.content.detach()
-        entry.content.window.close()
-    }
 }
 
 extension Host {
     func mountSheet(_ node: Node) {
-        let owner = window(of: node)
+        let owner = controlWindow(of: node)
         guard owner.sheetOwner == nil else { fatal("Ui.sheet cannot contain another Ui.sheet") }
         let native = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         native.isReleasedWhenClosed = false
@@ -130,7 +125,7 @@ extension Host {
             // in a popover owned by the sheet. AppKit is still using that editor.
             guard let field, entry.content === fieldOwner else { return false }
             return deferTokenDetach(in: field, teardown)
-        }, discardNodes: discardNodes)
+        }, discardNodes: discardNodes, retiringWorkIn: specSteps)
     }
 }
 
@@ -165,8 +160,15 @@ extension WindowHost {
         #endif
         sheets.synchronize { entry in
             beginFocusSheet()
+            // A token editor can defer native close past page teardown.
+            // Detach already released the old page's focus holds. Never
+            // spend a replacement page's hold when that close runs.
+            let releaseFocus = { [weak self, weak host] in
+                guard let self, let host, self.host === host else { return }
+                self.endFocusSheet()
+            }
             guard useNativeSheet else {
-                entry.end = { [weak self] in self?.endFocusSheet() }
+                entry.end = releaseFocus
                 return
             }
             let native = entry.content.window
@@ -174,11 +176,11 @@ extension WindowHost {
                 guard let self, let native else { return }
                 window.endSheet(native)
                 native.orderOut(nil)
-                endFocusSheet()
+                releaseFocus()
             }
             window.beginSheet(native) { [weak host, weak self, id = entry.id] _ in
                 guard let host, let self, sheets.completed(id) else { return }
-                endFocusSheet()
+                releaseFocus()
                 host.post { [weak host] in host?.sync() }
             }
         }

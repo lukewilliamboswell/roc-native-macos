@@ -25,6 +25,7 @@ final class Host: NSObject {
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
     var lifecycle = WindowLifecycle()
+    weak var terminationOwner: WindowHost?
     var lifecycleCommands: [WindowLifecycle.Command] = []
     var declaredWindowGeneration: UInt64 = 0
     var quitScheduled = false
@@ -44,18 +45,37 @@ final class Host: NSObject {
     let pending: Pending
     let pageHandles = HandleTable(record: Observe.current?.handleTable("page"))
     private let pageHandleRange: PageHandleRange
-    let primaryWindow: WindowHost
+    let ownership = WindowOwnership()
+    weak var windowDelegate: AppDelegate?
+    var documentWindows: [WindowHost] { ownership.windows }
+    var isMultiWindow: Bool { ownership.mode == .multiWindow }
+    var activeWindow: WindowHost? { ownership.active }
+    // The final turn can still flush its work counters after closing the last
+    // window. Never use this fallback to resolve events or choose a presenter.
+    var closingWindow: WindowHost?
+    var primaryWindow: WindowHost {
+        guard let owner = documentWindows.first ?? closingWindow else {
+            fatal("The page has no window yet")
+        }
+        return owner
+    }
+    var presentingWindows = false
+    var awaitingPresentation: [WindowHost] = []
+    weak var requestedFront: WindowHost?
+    var launched = false
+    var pendingTurnWork = WorkCounters()
+    var specRecording: SpecRecording?
     let dockTile = DockTile(screen: Settings.current.screen)
     lazy var menuMirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
         guard let self else { return true }
-        let owner = self.window(of: node)
+        guard let owner = self.window(of: node) ?? self.activeWindow else { return true }
         return owner.sheetOwner != nil || owner.window.attachedSheet != nil
             || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
     }, toolbarMenuAvailable: { [weak self] node in
-        self?.window(of: node).toolbar.isAvailable(node) == true
+        self?.window(of: node)?.toolbar.isAvailable(node) == true
     }, dispatch: { [weak self] node, type, payload in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
-        self.send(id, listener.handler, Array(payload.utf8), sheetID: self.window(of: node).sheetID)
+        self.send(id, listener.handler, Array(payload.utf8), sheetID: self.window(of: node)?.sheetID)
         return true
     })
     let announcer = Announcer()
@@ -66,7 +86,11 @@ final class Host: NSObject {
     private var syncedAnnouncements: [Announcement] = []
     private var syncDepth = 0
     private var postingAnnouncements = false
-    var windows: [WindowHost] { [primaryWindow] + primaryWindow.sheets.ordered.map(\.content) }
+    var windows: [WindowHost] {
+        let documents = documentWindows
+        if documents.count == 1, documents[0].sheets.ordered.isEmpty { return documents }
+        return documents + documents.flatMap { $0.sheets.ordered.map(\.content) }
+    }
     private(set) var eventWindow: WindowHost?
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
@@ -101,6 +125,7 @@ final class Host: NSObject {
     private var dirtySurfaceAccessibility: [ObjectIdentifier: DrawingSurface] = [:]
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
+    weak var specPointerWindow: WindowHost?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
     var held: HeldEffects?
     let probes: Probes
@@ -117,33 +142,27 @@ final class Host: NSObject {
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
-    var lifecycleCanSettle: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying }
+    var lifecycleCanSettle: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying && deferredTokenDetaches.isEmpty }
 
     convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil,
                      probes: Probes = .empty) {
         self.init(windowHost: WindowHost(window, probes: probes), services: services, grants: grants)
     }
 
-    init(windowHost: WindowHost, services: ServiceRegistry = .core, grants: GrantTable? = nil) {
+    init(windowHost: WindowHost? = nil, services: ServiceRegistry = .core, grants: GrantTable? = nil,
+         launchProbes: Probes = .empty) {
         self.grants = grants ?? services.grants
-        probes = windowHost.probes
+        probes = windowHost?.probes ?? launchProbes
         pending = Pending()
         requests = Requests(pending: pending, probes: probes) { Observe.current?.writer.gauges.effects($0) }
         bench = probes.observers.first { $0 is Bench } as? Bench
         captureProbe = probes.observers.first { $0 is CaptureProbe } as? CaptureProbe
-        primaryWindow = windowHost
         pageHandleRange = PageHandleRange(pageHandles)
         super.init()
         elements.install(on: self)
         root.id = 0
         nodes[0] = root
-        let stack = NSStackView()
-        windowHost.work.viewCreate += 1
-        stack.orientation = .vertical
-        root.view = stack
-        windowHost.attach(self, root: root, stack: stack)
-        // The app's root element fills the window.
-        for (name, value) in [("spacing", "12"), ("padding", windowHost.rootPadding), ("align", "fill")] { setAttr(root, name, value) }
+        if let windowHost { attachDocument(windowHost, root: root) }
         let context = ServiceContext(
             requests: requests, pageHandles: pageHandles, grants: self.grants, probes: probes,
             post: { [weak self] body in self?.post(body) },
@@ -163,7 +182,7 @@ final class Host: NSObject {
             declarations: { [weak self] in self?.engine.bootDeclarations },
             specTime: { [weak self] in self?.specSteps?.clock.now }
         )
-        serviceTable = services.build(context: context, window: ServiceWindow(windowHost))
+        serviceTable = services.build(context: context, window: ServiceWindow(host: self))
         bench?.attach(self)
     }
 
@@ -171,14 +190,22 @@ final class Host: NSObject {
     var mediaService: MediaService? { serviceTable?[16] as? MediaService }
     var fileService: FileService? { serviceTable[11] as? FileService }
 
-    func window(of node: Node) -> WindowHost {
-        if primaryWindow.sheets.ordered.isEmpty { return primaryWindow }
+    func window(of node: Node) -> WindowHost? {
+        if !isMultiWindow, let first = documentWindows.first, first.sheets.ordered.isEmpty { return first }
         var cursor: Node? = node
         while let current = cursor {
-            if let window = current.sheetWindow { return window }
+            if let owner = current.sheetWindow ?? current.documentWindow { return owner }
             cursor = current.parent
         }
-        return primaryWindow
+        return isMultiWindow ? nil : documentWindows.first
+    }
+
+    /// A control is always mounted inside a document or a sheet.
+    func controlWindow(of node: Node) -> WindowHost {
+        guard let window = window(of: node) else {
+            fatal("Ui.windows accepts only windows and app-level declarations")
+        }
+        return window
     }
 
     func window(for window: NSWindow?) -> WindowHost? {
@@ -230,7 +257,7 @@ final class Host: NSObject {
     }
 
     @objc private func childWindowOcclusionChanged(_ notification: Notification) {
-        guard let native = notification.object as? NSWindow, native !== primaryWindow.window else { return }
+        guard let native = notification.object as? NSWindow, ownership.window(for: native) == nil else { return }
         window(for: native)?.updateSurfaceTicking()
     }
 
@@ -278,9 +305,7 @@ final class Host: NSObject {
         pendingAnnouncements.removeAll()
         syncedAnnouncements.removeAll()
         announcementNodes.removeAll()
-        primaryWindow.retirePopovers()
-        primaryWindow.alerts.retire()
-        unmountSheets(primaryWindow.sheets.ordered, from: primaryWindow)
+        for owner in documentWindows { endPresentations(owner) }
         pending.cancelAllWaiters()
     }
 
@@ -292,13 +317,13 @@ final class Host: NSObject {
     enum EventOrder { case immediate, afterQueued, nextTurn }
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event,
-              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowClose: UInt64? = nil,
+              sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
               order: EventOrder = .immediate) {
         guard canTurn() else { return }
         let followsQueue = order == .afterQueued && !turnQueue.applying && !turnQueue.queued.isEmpty
         let input = node == Wire.effectNode ? nil : observeInput(queued: order == .nextTurn || followsQueue)
         let event = QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
-                                popoverDismissalID: popoverDismissalID, windowClose: windowClose)
+                                popoverDismissalID: popoverDismissalID, windowEvent: windowEvent)
         switch order {
         case .nextTurn:
             turnQueue.enqueue(event)
@@ -331,7 +356,7 @@ final class Host: NSObject {
             }
             return
         }
-        let previous = observeTick(primaryWindow)
+        let previous = observeTick(origin(of: events[0]) ?? activeWindow)
         defer { endTick(previous) }
         for i in events.indices {
             guard canTurn() else { return }
@@ -374,17 +399,17 @@ final class Host: NSObject {
     }
 
     private func origin(of event: QueuedEvent) -> WindowHost? {
-        if let id = event.sheetID { return primaryWindow.sheets.entry(id: id)?.content }
-        return nodes[event.node].map(window(of:))
+        if let id = event.sheetID { return sheetWindow(id: id) }
+        return nodes[event.node].flatMap(window(of:))
     }
 
     @discardableResult
     private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) -> Bool {
-        if event.windowClose != nil, !canDeliverWindowClose(event) {
+        if event.windowEvent != nil, !canDeliverWindowEvent(event) {
             if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
             return false
         }
-        if let id = event.sheetID, primaryWindow.sheets.entry(id: id) == nil {
+        if let id = event.sheetID, sheetWindow(id: id) == nil {
             if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
             return false
         }
@@ -403,7 +428,7 @@ final class Host: NSObject {
     /// The events queued while a turn ran, one turn each.
     func drain() {
         let standalone = observation?.isInCurrentRunLoop != true && !turnQueue.queued.isEmpty && Observe.current != nil
-        let previous = standalone ? observeTick(primaryWindow) : nil
+        let previous = standalone ? observeTick(turnQueue.queued.first.flatMap { origin(of: $0) } ?? activeWindow) : nil
         defer {
             if standalone { endTick(previous) }
             settleWindowLifecycle()
@@ -436,7 +461,7 @@ final class Host: NSObject {
     /// nearest node at or above that element with an engine id.
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
                   input: InputSource = .native) {
-        let owner = window(of: target)
+        guard let owner = window(of: target) else { return }
         var cursor: Node? = target
         while let node = cursor, window(of: node) === owner {
             if let listener = node.listeners[type] {
@@ -490,7 +515,11 @@ final class Host: NSObject {
             let turn = tick?.beginTurn(preparing: prepare)
             if tick == nil { prepare() }
             probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
-            primaryWindow.work.rocTurn += 1
+            if let owner = eventWindow ?? activeWindow {
+                owner.work.rocTurn += 1
+            } else {
+                pendingTurnWork.rocTurn += 1
+            }
             let batch = Signposts.measure(.turn(id: turn?.id ?? 0,
                                                 kind: ObserveTick.turnKind(event, handles: handles).rawValue,
                                                 node: event?.node ?? 0, handler: event?.handler ?? 0)) {
@@ -555,15 +584,25 @@ final class Host: NSObject {
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             return [:]
         }
-        primaryWindow.work.commandBytes += Int64(batch.count)
+        if let owner = eventWindow ?? activeWindow {
+            owner.work.commandBytes += Int64(batch.count)
+        } else {
+            pendingTurnWork.commandBytes += Int64(batch.count)
+        }
         // File handles Roc released during the call are dropped once the
         // batch, whose commands may still name them, has been applied.
         defer { releaseHandles() }
         let tick = observation
-        if trackingWork {
-            for window in windows { window.syncChanges.addBatch(bytes: batch.count, mount: mount) }
+        // The first document may not exist until we see the root command.
+        // Attribute the batch to the windows which take part in this sync.
+        func recordBatch() {
+            if trackingWork {
+                for window in windows { window.syncChanges.addBatch(bytes: batch.count, mount: mount) }
+            }
         }
         guard !batch.isEmpty else {
+            if mount, documentWindows.isEmpty { updateWindowDeclaration() }
+            recordBatch()
             reconcileText()
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             // An earlier attribute can require layout without marking an owner dirty.
@@ -662,7 +701,7 @@ final class Host: NSObject {
                 n.detach()
                 parent.insert(n, before: before == 0 ? nil : node(before))
                 if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
-                window(of: parent).toolbar.mark(parent)
+                window(of: parent)?.toolbar.mark(parent)
                 (parent.view as? RowContainer)?.rowModel.moved(n, in: parent)
                 recordNodeWrite(n)
                 markChildren(parent, structure: true)
@@ -674,7 +713,7 @@ final class Host: NSObject {
                 for child in children { forget(child) }
                 parent.removeAllChildren()
                 if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
-                window(of: parent).toolbar.mark(parent)
+                window(of: parent)?.toolbar.mark(parent)
                 (parent.view as? RowContainer)?.rowModel.cleared()
                 markChildren(parent, structure: !children.isEmpty)
             case 7: // TEMPLATE tpl len bytes
@@ -716,7 +755,7 @@ final class Host: NSObject {
                     let t2 = Node(.text); t2.text = t; n.append(t2)
                     Menus.Mirror.validatePlacement(t2)
                     ToolbarDelegate.validatePlacement(t2)
-                    window(of: n).toolbar.mark(n)
+                    window(of: n)?.toolbar.mark(n)
                     recordNodeWrite(t2)
                     markChildren(n, structure: true)
                 } else {
@@ -738,7 +777,13 @@ final class Host: NSObject {
                 default: break
                 }
                 if let operation = KeyFocus.Operation(wire: op), let target = refs[id] ?? nodes[id] {
-                    window(of: target).requestFocus(target, operation)
+                    if let owner = window(of: target) {
+                        if target.name == "ui-window" {
+                            if operation == .focus { requestedFront = owner }
+                        } else {
+                            owner.requestFocus(target, operation)
+                        }
+                    }
                 }
             case 21: // PROP node prop value
                 let n = node(r.u32()), prop = r.u8(), value = r.str()
@@ -799,6 +844,7 @@ final class Host: NSObject {
         if !turnQueue.retired {
             menuMirror.rebuildMarked()
             updateWindowDeclaration()
+            recordBatch()
             for window in windows { window.toolbar.reconcile() }
             reconcileText()
         }
@@ -818,7 +864,7 @@ final class Host: NSObject {
         if acknowledge { turnQueue.acknowledge() }
         // Direct turns do not drain ordinary callbacks. Give a service
         // reply queued during such a turn a chance to run after the batch.
-        if turnQueue.queued.contains(where: { $0.service != nil || $0.windowClose != nil }) {
+        if turnQueue.queued.contains(where: { $0.service != nil || $0.windowEvent != nil }) {
             post { [weak self] in self?.drain() }
         }
         for generation in opportunities {
@@ -863,6 +909,7 @@ final class Host: NSObject {
             pendingAnnouncements.removeAll(keepingCapacity: true)
         }
         syncWindows()
+        if presentingWindows { presentDocuments() }
     }
 
     private func finishTurnOrSync() {
@@ -888,7 +935,7 @@ final class Host: NSObject {
     }
 
     func announcementWindow(_ id: UInt32) -> NSWindow {
-        if let node = announcementNodes[id], node.parent != nil { return window(of: node).window }
+        if let node = announcementNodes[id], node.parent != nil, let owner = window(of: node) { return owner.window }
         return NSApp.mainWindow ?? primaryWindow.window
     }
 
@@ -917,6 +964,7 @@ final class Host: NSObject {
         let b: Node? = before == 0 ? nil : node(before)
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
+        prepareWindowRoot(n, parent: p)
         Menus.Mirror.validatePlacement(n)
         ToolbarDelegate.validatePlacement(n)
         if let template {
@@ -926,7 +974,7 @@ final class Host: NSObject {
             let row = p.view is RowContainer
             if !row || template.hasPresentationNodes {
                 n.walk { child in
-                    if row, window(of: child).sheetOwner == nil { return }
+                    if row, window(of: child)?.sheetOwner == nil { return }
                     if tileDefersView(child) { return }
                     makeView(child)
                     child.attrs.forEach { applyAttr(child, $0.key, $0.value) }
@@ -937,7 +985,7 @@ final class Host: NSObject {
             mountPresentationNode(n)
             if createView, !tileDefersView(n) { makeView(n) }
         }
-        if trackingWrites { n.walk { window(of: $0).syncChanges.write($0) } }
+        if trackingWrites { n.walk { window(of: $0)?.syncChanges.write($0) } }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, structure: true)
     }
@@ -978,11 +1026,11 @@ final class Host: NSObject {
 
     func remove(_ n: Node) {
         let parent = n.parent
-        let window = window(of: n)
-        if trackingWork { window.syncChanges.addPath(to: n) }
+        let window = window(of: n) ?? activeWindow ?? closingWindow
+        if trackingWork { window?.syncChanges.addPath(to: n) }
         (parent?.view as? RowContainer)?.rowModel.removed(n)
         if let parent, let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
-        window.toolbar.mark(parent)
+        window?.toolbar.mark(parent)
         n.detach()
         forget(n, in: window)
         if let parent { markChildren(parent, structure: true) }
@@ -1013,7 +1061,7 @@ final class Host: NSObject {
     /// values, as `INST` builds any other row's.
     func materialize(_ row: Node) {
         guard let lazy = row.lazy else { return }
-        window(of: row).work.rowMaterialize += 1
+        controlWindow(of: row).work.rowMaterialize += 1
         row.lazy = nil
         let template = lazy.template
         for child in template.root.children { row.append(child.clone()) }
@@ -1058,7 +1106,7 @@ final class Host: NSObject {
     /// Retire a tile's native views when AppKit recycles its item. The
     /// engine still owns its nodes and can edit them before it reappears.
     func releaseTileViews(_ row: Node) {
-        let window = window(of: row)
+        let window = controlWindow(of: row)
         if let view = shownView(row), deferTokenDetach(in: view, { [weak self, weak row, weak view] in
             if let row, view?.superview == nil { self?.releaseTileViews(row) }
         }) { return }
@@ -1089,30 +1137,42 @@ final class Host: NSObject {
     /// Drop a removed subtree's ids and views from the host's indexes. Its
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
-        let rootWindow = owner ?? window(of: n)
-        if owner == nil, trackingWrites { rootWindow.syncChanges.addPath(to: n) }
-        let sheets = primaryWindow.sheets.ordered.filter { entry in
+        let rootWindow = owner ?? window(of: n) ?? activeWindow ?? closingWindow
+        if owner == nil, trackingWrites { rootWindow?.syncChanges.addPath(to: n) }
+        // A sheet root owns its views, but the presenting document owns
+        // the queue from which the sheet must be retired.
+        let presenter = rootWindow?.sheetOwner ?? rootWindow
+        let sheets = presenter?.sheets.ordered.filter { entry in
             var cursor: Node? = entry.node
             while let node = cursor {
                 if node === n { return true }
                 cursor = node.parent
             }
             return false
-        }
-        func forgetNode(_ d: Node, in containing: WindowHost) {
+        } ?? []
+        func forgetNode(_ d: Node, in containing: WindowHost?) {
             if !referenceIDs.isEmpty, let ids = referenceIDs.removeValue(forKey: ObjectIdentifier(d)) {
                 for id in ids { refs.removeValue(forKey: id) }
             }
-            let window = d.sheetWindow ?? containing
-            if trackingWrites { window.syncChanges.remove(d) }
-            d.elementKind?.unmount(d, in: window)
+            let document = d.documentWindow
+            let window = d.sheetWindow ?? document ?? containing
+            if let document { endPresentations(document) }
+            if let window {
+                if trackingWrites { window.syncChanges.remove(d) }
+                d.elementKind?.unmount(d, in: window)
+            }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
-            forgetView(d, in: window)
+            if let window { forgetView(d, in: window) }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
-            window.forgetHover(d)
+            window?.forgetHover(d)
             for child in d.children { forgetNode(child, in: window) }
+            if let document { closeDocument(document) }
         }
-        unmountSheets(sheets, from: primaryWindow) { forgetNode(n, in: rootWindow) }
+        if let presenter, !sheets.isEmpty {
+            unmountSheets(sheets, from: presenter) { forgetNode(n, in: rootWindow) }
+        } else {
+            forgetNode(n, in: rootWindow)
+        }
     }
 }

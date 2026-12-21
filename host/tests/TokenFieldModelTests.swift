@@ -4,7 +4,7 @@ import AppKit
 enum TokenFieldModelTests {
     static let model = "token_field"
 
-    private enum Presentation { case inline, popover, sheet, statusBar }
+    private enum Presentation { case inline, popover, sheet, statusBar, document }
 
     @MainActor
     private final class Fixture {
@@ -27,7 +27,7 @@ enum TokenFieldModelTests {
         init(_ tokens: [String] = ["a", "b"], presentation: Presentation = .inline) throws {
             host = HostSplitTests.makeHost(deferredWindow: presentation == .inline)
             var batch: [UInt8] = [0]
-            if presentation != .inline {
+            if presentation != .inline && presentation != .document {
                 let owner = host.primaryWindow
                 owner.showsNativeSheetsForTests = presentation == .sheet
                 owner.window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
@@ -44,8 +44,17 @@ enum TokenFieldModelTests {
             case .sheet:
                 batch += AlertTests.elem("ui-sheet", 20, in: 0)
                 batch += Self.listener(20, "cancel", 4)
-            case .statusBar:
-                batch += AlertTests.elem("ui-window", 30, in: 0)
+            case .statusBar, .document:
+                if presentation == .document {
+                    batch += AlertTests.elem("ui-windows", 28, in: 0)
+                    batch += AlertTests.elem("ui-window", 30, in: 28)
+                    batch += Self.listener(30, "close-request", 5)
+                    batch += AlertTests.elem("ui-window", 40, in: 28)
+                    batch += Self.listener(40, "close-request", 6)
+                    batch += AlertTests.elem("ui-text", 41, in: 40)
+                } else {
+                    batch += AlertTests.elem("ui-window", 30, in: 0)
+                }
                 batch += AlertTests.elem("ui-text", 31, in: 30)
                 batch += AlertTests.text("Page", 32, in: 31)
                 batch += AlertTests.elem("ui-status-bar", 20, in: 30)
@@ -68,6 +77,10 @@ enum TokenFieldModelTests {
             stub.eventCall = { _, _, payload in payload.releaseBytes() }
             roc_test_engine_set_results(stub)
             host.start()
+            if presentation == .document {
+                host.primaryWindow.window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
+                host.primaryWindow.window.makeKeyAndOrderFront(nil)
+            }
             node = host.node(1)
             field = try require(node.view as? TokenField, "Expected the mounted NSTokenField.")
             Self.active = self
@@ -450,6 +463,35 @@ enum TokenFieldModelTests {
             try check(owner.window.attachedSheet === replacement.content.window && f.cancellations == 1,
                       "Native cancellation should dismiss once and reveal the re-presented sheet.")
         },
+        Case("TokenFieldModelTests.sheetWorkRetiresAfterDeferredClose") {
+            let f = try Fixture(presentation: .sheet)
+            defer { f.stop() }
+            let owner = f.host.primaryWindow
+            let entry = try require(owner.sheets.ordered.first, "Expected a mounted sheet.")
+            let steps = SpecSteps("roc-spec 1")
+            f.host.specSteps = steps
+            let views = entry.content.work.viewCreate
+            try check(entry.content.work.liveViews > 0, "The sheet needs live views to remove.")
+
+            // Retiring the page while a token callback owns the editor
+            // moves the native close to the posted work queue.
+            f.host.editingTokenField = f.field
+            f.host.retire()
+            f.host.editingTokenField = nil
+            try check(owner.sheets.ordered.isEmpty && entry.content.host === f.host,
+                      "The sheet must retire before its deferred native close.")
+            try check(steps.retiredWork.viewCreate == 0, "The sheet's work must wait for native close.")
+            f.host.specSteps = nil
+            try check(owner.focusSheetCount == 0, "Detach must retire the sheet's focus hold.")
+            owner.beginFocusSheet()
+            defer { owner.endFocusSheet() }
+
+            try finishPosted(f)
+            try check(owner.focusSheetCount == 1, "A stale close consumed a later focus hold.")
+            try check(entry.content.host == nil && steps.retiredWork.viewCreate == views &&
+                      steps.retiredWork.viewRemove == views,
+                      "The original spec must receive the sheet's final counters once after native close.")
+        },
         Case("TokenFieldModelTests.removedFromNativeStatusBar") {
             for replace in [false, true] {
                 let f = try Fixture(presentation: .statusBar)
@@ -483,6 +525,23 @@ enum TokenFieldModelTests {
                 }
                 try check(f.requests == [["a", "b", "c"]], "Retiring the bar must send exactly one change.")
             }
+        },
+        Case("TokenFieldModelTests.removedDocumentWhileEditing") {
+            let f = try Fixture(presentation: .document)
+            defer { f.stop() }
+            let owner = f.host.primaryWindow
+            let other = f.host.documentWindows[1]
+            let editor = try f.focus()
+            editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+            f.reply = { _ in AlertTests.remove(30) }
+            try f.type("c,")
+            try check(f.host.documentWindows.count == 1 && f.host.primaryWindow === other &&
+                      f.host.window(for: owner.window) == nil && f.field.window === owner.window && f.field.editor === editor,
+                      "Document removal must retire the identity immediately and preserve the active native editor.")
+            try finishPosted(f)
+            try check(owner.host == nil && f.field.window == nil, "Deferred teardown did not detach the document and its field.")
+            try check(other.host === f.host, "Deferred teardown closed the surviving window.")
+            try check(f.requests == [["a", "b", "c"]], "Unexpected token requests on document removal: \(f.requests).")
         },
         Case("TokenFieldModelTests.removedWindowWithNativeStatusBar") {
             let f = try Fixture(presentation: .statusBar)

@@ -31,6 +31,9 @@ final class SpecSteps {
     static let omittedWorkSource = "[source omitted to fit spec input limit]"
 
     var hasWorkAction = false
+    // An action can remove the window that performed it. Preserve its
+    // counters when it leaves the live window list, including on reload.
+    var retiredWork = WorkCounters()
     var workBaseline = WorkCounters()
     var measuredWork: WorkCounters?
     var workSource: (file: String, test: String)?

@@ -23,9 +23,16 @@ extension Host {
         enqueueAnswer(delivery, payload: reply.payload)
     }
 
+    func specWork(_ steps: SpecSteps) -> WorkCounters {
+        var total = steps.retiredWork
+        total.add(pendingTurnWork)
+        for window in windows { total.add(window.work) }
+        return total
+    }
+
     private func measureSpecWork(_ line: SpecSteps.Line) -> Performed? {
         guard let steps = specSteps else { return nil }
-        let work = steps.measuredWork ?? WorkCounters.delta(from: steps.workBaseline, to: primaryWindow.work)
+        let work = steps.measuredWork ?? WorkCounters.delta(from: steps.workBaseline, to: specWork(steps))
         steps.measuredWork = work
         let compact = line.verb == "work"
         if !compact, line.fields.isEmpty { return nil }

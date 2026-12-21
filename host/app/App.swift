@@ -1,4 +1,4 @@
-// The application: one window hosting one engine instance.
+// One application runs one engine, shared by all its document windows.
 
 import AppKit
 
@@ -112,34 +112,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let appearance = Settings.current.appearance.appearanceName {
             NSApp.appearance = NSAppearance(named: appearance)
         }
-        let window = HostWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false)
-        window.isReleasedWhenClosed = false
-        window.title = spec == nil ? Menus.appName : "Roc"
-        let host = Host(window: window, services: grants.services, probes: probes)
+        let host = Host(services: grants.services, launchProbes: probes)
         attach(host)
-        window.delegate = self
         if let spec { host.drive(spec) }
         host.start()
         guard host.canTurn() else { return }
-        if !host.primaryWindow.hasWindowDeclaration { window.center() }
+        host.beginPresenting()
         if let spec {
-            // The spec can set the first responder and send scoped key
-            // events while the user's key window stays as it was.
-            window.orderFrontRegardless()
             host.run(spec: spec)
-        } else if host.primaryWindow.startsMinimized {
-            window.orderFrontRegardless()
-        } else {
-            window.makeKeyAndOrderFront(nil)
+        } else if host.documentWindows.contains(where: { !$0.startsMinimized }) {
             NSApp.activate()
-            // Sized again for the screen it is shown on.
-            host.primaryWindow.refit()
         }
-        host.primaryWindow.shown()
+    }
+
+    func windowDidBecomeMain(_ note: Notification) {
+        guard let owner = owner(note) else { return }
+        host?.becameMain(owner)
+    }
+
+    func windowDidResignMain(_ note: Notification) {
+        guard let owner = owner(note) else { return }
+        host?.ownership.resign(owner)
     }
 
     /// The window moved to another screen, or the screens changed: the
@@ -204,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidChangeScreenParameters(_ note: Notification) {
         host?.post { [weak host] in
             guard let host, host.canTurn() else { return }
-            host.primaryWindow.refit()
+            for owner in host.windows { owner.refit() }
         }
     }
 
@@ -226,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func attach(_ host: Host) {
         self.host = host
+        host.windowDelegate = self
         host.terminateApplication = { NSApp.terminate(nil) }
         host.replyToTermination = { NSApp.reply(toApplicationShouldTerminate: $0) }
     }
@@ -239,8 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Reload (Cmd-R, or a spec's `(reload)` step): retire the engine and
-    /// mount a fresh one in the same window, as a browser reloads a page.
-    /// Local and session storage carry over; everything else starts again.
+    /// mount a fresh one. A single window can keep its size and position.
+    /// A group of document windows is rebuilt from the new store.
     /// Under `roc main.roc` the mount is a Roc entry point, so it runs the
     /// newest code hot reloading has loaded (docs/develop.adoc, "Reload as you save").
     @discardableResult
@@ -253,14 +247,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return nil
         }
         grants.verifyReload()
-        let window = old.primaryWindow
+        let window = old.isMultiWindow ? nil : old.documentWindows.first
         Observe.current?.log("notice", "Reloading the page.")
         old.retire()
-        let fresh = Host(windowHost: window, services: grants.services)
+        let fresh = Host(windowHost: window, services: grants.services, launchProbes: probes)
+        fresh.specRecording = old.specRecording
+        old.specRecording = nil
         attach(fresh)
         if let spec = old.specSteps { fresh.drive(spec, reloading: true) }
         fresh.start()
-        window.applyStartupState()
+        if let window, !fresh.isMultiWindow {
+            fresh.presentingWindows = old.presentingWindows
+            window.applyStartupState()
+        } else {
+            fresh.beginPresenting()
+        }
         fresh.bench?.startHUD()
         fresh.trace("RELOAD")
         return fresh
@@ -323,7 +324,7 @@ extension Host {
 
     func finishStop() {
         stopPending = false
-        primaryWindow.specRecording?.discard()
+        specRecording?.discard()
         teardown()
         engine.drop()
         pageHandles.discard()
@@ -364,7 +365,11 @@ extension Host {
         keyMonitor = nil
         for targets in tooltipTargets.values { targets.setHelp(nil) }
         tooltipTargets.removeAll()
-        for window in windows { window.detach() }
+        if isMultiWindow {
+            for owner in documentWindows { closeDocument(owner) }
+        } else {
+            for window in windows { window.detach() }
+        }
         NSLayoutConstraint.deactivate(constraints.values.flatMap { $0.values })
         constraints.removeAll()
         framedViews.removeAll()

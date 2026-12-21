@@ -84,7 +84,8 @@ and native wrappers.
 | `ui-status-text` | native `Label` with explicit text and announcement attributes
 | `ui-announce` | hidden view outside layout and the accessibility tree
 | `ui-button` | Shared by `button, submit_button`
-| `ui-window` | Viewless root wrapper that configures the app’s `NSWindow`
+| `ui-windows` | Viewless root for document windows and app-level declarations
+| `ui-window` | Configures the sole window or owns one document stack under `ui-windows`
 | `ui-status-bar` | Bottom-edge `NSView` that holds a native separator and an inset `NSStackView` for one element
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
@@ -612,15 +613,24 @@ the system's, to check both looks.
 The app’s root stack keeps 20 points of padding around the view tree
 except in full screen or with `over-content`. App-supplied padding stays
 in place.
-A `ui-window` wrapper occupies the sole outermost element slot and the
-stack arranges its page child directly. The host validates its attributes
+A lone `ui-window` wraps its page child directly. Under `ui-windows`
+each `ui-window` gets a separate root stack. The host finds the owner
+of a view by walking to its enclosing sheet or document. App-level
+declarations in a group have no layout window.
+
+`Host.syncWindows` visits the dirty nodes deepest first. Refreshing a
+layout owner marks only that window for measurement. A change to a
+contact’s name can mark both the list and that contact’s card. Other
+cards keep their measured size. The host validates the declaration
 while applying the batch and measures the content in `sync`. Each
 axis caps the natural fit at the declared maximum, then takes the
 larger of that fit and the declared minimum, capped at the screen room.
 The effective maximum is at least that minimum and at most the room.
 The page scrolls when its natural size exceeds the effective maximum.
-Both native resizing and spec resizing use those limits. The main host
-window and sheets set `isReleasedWhenClosed = false` on construction.
+Both native resizing and spec resizing use those limits. All document
+windows and sheets set `isReleasedWhenClosed = false` on construction.
+With system placement the host centres the first document and cascades
+later documents from the main window or the preceding opening document.
 
 For a material the host pins one `NSVisualEffectView` to all four
 edges of the content view behind the page and status bar. It blends
@@ -646,8 +656,10 @@ room calculation is the same, so the bar reduces the height available
 to the page before it scrolls.
 
 The initial declaration applies the starting size and placement once.
-Reload attaches a new root to the same native window and keeps its
-frame within the new limits.
+For a single window, reload attaches a new root to the same native
+window and keeps its frame within the new limits. For `Ui.windows`,
+reload creates fresh documents. Each starts at its declared placement
+unless `Remember(name)` restores a saved frame.
 
 A `ui-sheet` stays in the page's node tree and has its own `WindowHost`,
 scroll view, document and root stack. The owner skips the sheet during
@@ -953,6 +965,11 @@ handling ahead of the menu bar. A host-created `Ui.alert` keeps its
 native default button fallback when the default choice also owns Escape.
 
 The monitor and `Host.press` use the same key dispatch on the main actor.
+A shortcut inside a document applies only to that document. A focus
+request for a named window brings the window forward. A focus request
+for a named control changes the first responder within its window.
+File panels and hover events use the control's own window, even if
+another document has since become main.
 
 . `hearInElements` searches from the focused node towards the root.
   The nearest matching keymap delivers one kind-4 event to the engine.

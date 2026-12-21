@@ -170,19 +170,19 @@ The single cell in the Note row spans both columns. Wrap the grid in
 
 // spec: examples/contacts/tests/specs/tags.scm
 
-Keep the tags for the open contact in a cell. Pass its signal to
-`Ui.token_field`. In `on_change`, decide which tags to keep. Contacts
-trims the names, lowercases ASCII letters and keeps the first ten
-distinct nonempty tags in the order the user requested.
+Keep the tags in the open card’s draft. Map the draft signal to its tags
+and pass the result to `Ui.token_field`. In `on_change`, decide which tags
+to keep. Contacts trims the names, lowercases ASCII letters and keeps the
+first ten distinct nonempty tags in the order the user requested.
 
 [source,roc]
 ----
 include::../examples/contacts/src/main.roc[tag=contact-tag-editor]
 ----
 
-Use a separate cell for the text under the caret. As the user types
-`cl`, `Tags.matching` looks up tags such as `climbing` in the address
-book. Choosing one goes through the same validation as typing it.
+Keep the text under the caret in a separate draft field. As the user
+types `cl`, `Tags.matching` looks up tags such as `climbing` in the
+address book. Choosing one goes through the same validation as typing it.
 Save copies the draft list to the contact. Cancel leaves the saved
 tags alone.
 

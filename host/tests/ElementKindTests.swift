@@ -167,7 +167,7 @@ enum ElementKindTests {
         if let view {
             try check(host.byView[ObjectIdentifier(view)] === node, "makeView did not register the native view.")
         }
-        let owner = host.window(of: node)
+        let owner = host.window(of: node) ?? host.primaryWindow
         for (words, relayout) in [(fixture.layout, true), (fixture.paint, false)] {
             for (name, value) in words {
                 owner.relayout = false
@@ -495,6 +495,13 @@ enum ElementKindTests {
     ]
 
     private static let presentations: [Fixture] = [
+        Fixture("windows") { host, node in
+            let document = insert(host, "ui-window", in: node)
+            document.listeners["close-request"] = (1, 0, 0)
+            host.updateWindowDeclaration()
+            return host.isMultiWindow && host.window(of: node) == nil
+                && host.documentWindows.count == 1 && host.window(of: document) === host.documentWindows.first
+        },
         Fixture("window", model: [("window-title", "text:Kind suite"), ("subtitle", "Window declaration"),
                                   ("scheme", "dark"), ("background", "opaque"), ("title-bar", "standard"),
                                   ("min-size", "100,80"), ("max-size", "800,600"),
@@ -695,7 +702,7 @@ enum ElementKindTests {
                 try check(!posted, "The removed announcement still emitted a message.")
             }
         }
-        let window = host.window(of: node)
+        let window = host.window(of: node) ?? host.primaryWindow
         switch node.name {
         case "ui-dock-tile":
             return { try check(host.dockTile.node == nil && host.dockTile.badge == nil, "Removal retained Dock state.") }

@@ -31,6 +31,13 @@ to let VoiceOver read the parts of a picture.
 Use `label_placement: Above` or `Leading` to show a control's label as
 its VoiceOver title. The default `Hidden` keeps the original layout.
 
+The `(window)` spec step now prints the host window ID after the native
+window number, including for a single window.
+
+`Ui.windows` opens several windows over one store. Give each window a
+close handler and use `on_activate` to track the main document. Contacts
+opens one card per contact.
+
 `Ui.outline` and `Ui.outline_row` show a tree, or a tree table with
 `columns`. Your app decides which branches are open.
 

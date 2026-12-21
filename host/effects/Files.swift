@@ -56,8 +56,7 @@ extension Host {
     /// (`change` or `drop`) at `target`: mint a handle for each file that
     /// fits, and send the file record and the handles as one turn.
     func deliverFiles(_ paths: [String], type: String, at target: Node) {
-        let owner = window(of: target)
-        guard filesTargetIsMounted(target, in: owner) else { return }
+        guard let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return }
         switch directTurn() {
         case .run: break
         case .deferred:

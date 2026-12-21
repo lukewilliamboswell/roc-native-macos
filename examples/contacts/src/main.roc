@@ -8,6 +8,7 @@ app [grants, main] {
 }
 
 import logic.Book
+import logic.Cards
 import logic.Contact
 import logic.Search
 import logic.Tags
@@ -34,8 +35,11 @@ main : Engine.Program(_)
 main = Engine.program_store({ storage_keys: ["contacts"] }, start, |_boot| view())
 	.with_workers([import_book.registration(), export_book.registration(), export_csv.registration()])
 
-## The editor either creates a card or edits the card at a stable key.
-Editor : [Closed, Creating, Editing(U64)]
+## Each open window has a draft, with separate token typing and validation.
+Editor : { title : Str, draft : Contact.Draft, tags : List(Str), typing : Str, name_error : Bool }
+
+blank_editor : Editor
+blank_editor = { title: "New Contact", draft: Contact.blank, tags: [], typing: "", name_error: Bool.False }
 
 ## Choose which format to build from the same address book.
 Export : [VCardFile, CsvFile]
@@ -51,11 +55,10 @@ store = Engine.store(
 		search: Engine.cell(""),
 		order: Engine.cell(Unsorted),
 		selected: Engine.table(Table.empty({})),
-		editor: Engine.cell(Closed),
-		draft: Engine.cell(Contact.blank),
-		tags: Engine.cell([]),
-		typing: Engine.cell(""),
-		name_error: Engine.cell(Bool.False),
+		directory_open: Engine.cell(Bool.True),
+		cards: Engine.cell(Cards.empty),
+		drafts: Engine.table(Table.empty({})),
+		raise_card: Engine.cell(Engine.outbox({})),
 		importing: Engine.cell(Engine.outbox({})),
 		import_busy: Engine.cell(Bool.False),
 		exporting: Engine.cell(Engine.outbox({})),
@@ -81,9 +84,55 @@ start = |boot| {
 	}
 }
 
-## Lay out the search, table and card while keeping file actions available.
+# tag::contact-windows[]
+## The store owns the open keys. Engine.each keeps a surviving card window
+## mounted while other rows enter or leave.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
+	drafts = Engine.keyed_table(cells.drafts, |held| held ?? blank_editor)
+	Ui.windows(
+		[
+			Engine.when(cells.directory_open.signal(), directory_window, Ui.empty),
+			Engine.each(
+				cells.cards.signal().map(|cards| Engine.Rows.distinct(cards.keys(), Cards.name)),
+				|row| card_window(row.item(), drafts.select()),
+			),
+			Engine.on_post(cells.raise_card.signal(), |name| [Engine.command(Focus(name))], Engine.ignore({})),
+		].concat(effect_sites(cells.contacts.signal())),
+	)
+}
+
+## Close removes the row from the store so the host closes its window.
+## Activation records the front card even when AppKit switched windows.
+card_window : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+card_window = |key, draft|
+	Ui.window(
+		{
+			title: draft.map(|e| Title(e.title)),
+			focus_name: Named(key.map(Cards.name)),
+			close: Handle(Engine.handle_by(key, |card_key, _| close_editor(card_key))),
+			on_activate: Handle(Engine.handle_by(key, |card_key, _| [cells.cards.update(|cards| cards.step(Activate(card_key)))])),
+		},
+		Ui.vstack({ padding: All(12), width: AtLeast(420) }, [editor(key, draft)]),
+	)
+
+# end::contact-windows[]
+
+## The directory stays open while cards are being edited.
+directory_window : () -> Elem(Engine.StoreRoot(_))
+directory_window = ||
+	Ui.window(
+		{
+			title: Engine.const(Title("Contacts")),
+			close: Handle(Engine.handle_by(Engine.const({}), |_, _| [cells.directory_open.set(Bool.False)])),
+		},
+		directory_page(),
+	)
+
+## Lay out the search, table and preview while keeping file actions available.
+directory_page : () -> Elem(Engine.StoreRoot(_))
+directory_page = || {
 	contacts = cells.contacts.signal()
 	query = cells.search.signal()
 	matches = contacts.map2(query, matched_count)
@@ -115,8 +164,8 @@ view = || {
 				],
 			),
 			Engine.when(cells.notice.signal().map(|text| !text.is_empty()), || Ui.text(cells.notice.signal(), { style: Caption1, overflow: Wrap, width: Fill }), || Ui.empty()),
-			Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)) }),
-		].concat(effect_sites(contacts)),
+			Ui.shortcut([Ui.command_key("n")], { on_key: new_contact() }),
+		],
 	)
 }
 
@@ -140,7 +189,7 @@ search_bar = |find| Ui.hstack(
 			},
 		),
 		# end::contact-search[]
-		Ui.button("New Contact", { on_press: Engine.handle_by(cells.editor.signal(), |mode, _| new_contact(mode)), icon: Symbol("plus"), enabled: cells.editor.signal().map(|mode| mode == Closed) }),
+		Ui.button("New Contact", { on_press: new_contact(), icon: Symbol("plus") }),
 		Ui.shortcut([Ui.command_key("f")], { on_key: find.update(|n| n + 1) }),
 		Engine.watch_changes(find.signal(), |_| [Engine.command(SelectText("search"))], Engine.ignore({})),
 	],
@@ -273,11 +322,9 @@ row = |selected, key, line, contact| {
 			on_select: Engine.handle_by(key, change_selection),
 			on_activate: Handled(
 				Engine.handle_by(
-					{ id: key, contacts: cells.contacts.signal(), mode: cells.editor.signal() }.Engine.Signal,
-					|{ id, contacts, mode }, _| match contacts.get(id) {
-						Ok(value) if mode == Closed => edit_contact(Shown({ id, contact: value }))
-						_ => []
-					},
+					{ id: key, contacts: cells.contacts.signal(), cards: cells.cards.signal() }.Engine.Signal,
+					|{ id, contacts, cards }, _|
+						edit_contact(cards, contacts.get(id).map_ok(|value| Shown({ id, contact: value })) ?? Nobody),
 				),
 			),
 		},
@@ -310,34 +357,29 @@ field = |shown, read| match shown {
 	_ => ""
 }
 
-## The card and form share the detail pane. The form has its own draft;
-## Cancel discards it and Save is the only path that commits it.
+## The preview always reads the committed selection from the shared table.
 card : Signal(Engine.StoreRoot(_), Book.Shown) -> Elem(Engine.StoreRoot(_))
 card = |shown|
 	Ui.box(
 		{ fill: TextBackground, padding: All(20), border: Line({ color: Separator, width: 1 }), radius: 12, width: Fill, height: Fill },
 		Engine.when(
-			cells.editor.signal().map(|mode| mode != Closed),
-			editor,
+			shown.map(|s| s == Nobody),
+			|| Ui.vstack(
+				{ spacing: 8, align: Center, width: Fill },
+				[
+					Ui.image("person.crop.circle", { style: LargeTitle, scale: Large, color: TertiaryLabel }),
+					Ui.text("No contact selected", { style: Headline, color: SecondaryLabel }),
+				],
+			),
 			|| Engine.when(
-				shown.map(|s| s == Nobody),
-				|| Ui.vstack(
-					{ spacing: 8, align: Center, width: Fill },
-					[
-						Ui.image("person.crop.circle", { style: LargeTitle, scale: Large, color: TertiaryLabel }),
-						Ui.text("No contact selected", { style: Headline, color: SecondaryLabel }),
-					],
+				shown.map(
+					|state| match state {
+						Several(_) => Bool.True
+						_ => Bool.False
+					},
 				),
-				|| Engine.when(
-					shown.map(
-						|state| match state {
-							Several(_) => Bool.True
-							_ => Bool.False
-						},
-					),
-					|| selection_summary(shown),
-					|| detail(shown),
-				),
+				|| selection_summary(shown),
+				|| detail(shown),
 			),
 		),
 	)
@@ -366,7 +408,7 @@ detail = |shown|
 			Ui.hstack(
 				{ spacing: 8 },
 				[
-					Ui.button("Edit", { on_press: Engine.handle_by(shown, |selection, _| edit_contact(selection)) }),
+					Ui.button("Edit", { on_press: Engine.handle_by(cells.cards.signal().map2(shown, |cards, selection| (cards, selection)), |(cards, selection), _| edit_contact(cards, selection)) }),
 					delete_button(),
 				],
 			),
@@ -443,23 +485,24 @@ detail_line = |symbol, label, value|
 
 # tag::contact-editor[]
 ## Submit the same draft from the Save button or Return.
-editor : () -> Elem(Engine.StoreRoot(_))
-editor = || {
-	draft = cells.draft.signal()
-	at = { mode: cells.editor.signal(), next: cells.next.signal(), draft, tags: cells.tags.signal() }.Signal.map(|value| value)
+editor : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+editor = |key, editing| {
+	draft = editing.map(|e| e.draft)
+	at = { key, next: cells.next.signal(), editing }.Signal.map(|value| value)
 	Ui.form(
-		{ on_submit: Engine.handle_by(at, |saving, _| save_contact(saving)).also(refresh_directory()), spacing: 7, align: Fill, width: Fill },
+		{ on_submit: Engine.handle_by(at, |{ key: current, next, editing: value }, _| save_contact(current, next, value)).also(refresh_directory()), spacing: 7, align: Fill, width: Fill },
 		[
-			Ui.text(cells.editor.signal().map(|mode| if (mode == Creating) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
+			Ui.text(key.map(|current| if (current == Blank) "New Contact" else "Edit Contact"), { style: Title2, weight: Semibold }),
 			# tag::contact-form[]
 			Ui.form_grid(
 				{ columns: [Trailing, Fill], width: Fill },
 				[
-					edit_field("Name", draft.map(|d| d.name), |d, text| { ..d, name: text }),
-					Engine.when(cells.name_error.signal(), || Ui.form_row([Ui.text("Enter a name.", { style: Caption1, color: Red })]), || Ui.empty()),
-					edit_field("Company", draft.map(|d| d.company), |d, text| { ..d, company: text }),
-					edit_field("Email", draft.map(|d| d.email), |d, text| { ..d, email: text }),
-					edit_field("Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }),
+					edit_field(key, "Name", draft.map(|d| d.name), |d, text| { ..d, name: text }),
+					Engine.when(editing.map(|e| e.name_error), || Ui.form_row([Ui.text("Enter a name.", { style: Caption1, color: Red })]), || Ui.empty()),
+					edit_field(key, "Company", draft.map(|d| d.company), |d, text| { ..d, company: text }),
+					edit_field(key, "Email", draft.map(|d| d.email), |d, text| { ..d, email: text }),
+					edit_field(key, "Phone", draft.map(|d| d.phone), |d, text| { ..d, phone: text }),
 					Ui.form_row([
 						Ui.text("City", { style: Caption1, color: SecondaryLabel }),
 						Ui.combo_box(
@@ -467,18 +510,18 @@ editor = || {
 							{
 								label: "City",
 								suggestions: Engine.const(["Amsterdam", "Berlin", "Cambridge", "Dublin", "Edinburgh", "Helsinki", "Kyoto", "Lisbon", "Melbourne", "Montreal", "Oslo", "Paris", "Portland", "Toronto", "Vancouver", "Vienna", "Zurich"]),
-								on_input: edit_value(|d, text| { ..d, city: text }),
+								on_input: edit_value(key, |d, text| { ..d, city: text }),
 								width: Fill,
 							},
 						),
 					]),
-					Ui.form_row([tag_editor()]),
+					Ui.form_row([tag_editor(key, editing)]),
 					Ui.form_row([
 						Ui.vstack(
 							{ spacing: 2, align: Fill, width: Fill },
 							[
 								Ui.text("Note", { style: Caption1, color: SecondaryLabel }),
-								Ui.text_area(draft.map(|d| d.note), { label: "Contact notes", on_input: edit_value(|d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
+								Ui.text_area(draft.map(|d| d.note), { label: "Contact notes", on_input: edit_value(key, |d, text| { ..d, note: text }), width: Fill, height: Fixed(65) }),
 							],
 						),
 					]),
@@ -489,7 +532,23 @@ editor = || {
 				{ spacing: 8, width: Fill },
 				[
 					Ui.spacer(),
-					Ui.button("Cancel", { on_press: Engine.handle(|_| close_editor()) }),
+					Engine.when(
+						key.map(|current| current != Blank),
+						|| Ui.button(
+							"Delete",
+							{
+								on_press: Engine.handle_by(
+									key,
+									|current, _| match current {
+										Contact(id) => delete_contacts([id])
+										Blank => []
+									},
+								).also(refresh_directory()),
+							},
+						),
+						Ui.empty,
+					),
+					Ui.button("Cancel", { on_press: Engine.handle_by(key, |current, _| close_editor(current)) }),
 					Ui.submit_button("Save", {}),
 				],
 			),
@@ -502,19 +561,20 @@ editor = || {
 ## The editor holds imported categories exactly as read until the
 ## user changes the tags. Saving an unrelated edit keeps their spelling.
 # tag::contact-tag-editor[]
-tag_editor : () -> Elem(Engine.StoreRoot(_))
-tag_editor = || {
+tag_editor : Signal(ctx, Cards.Key), Signal(ctx, Editor) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+tag_editor = |key, editing| {
 	known = cells.contacts.signal().map(|table| table.fold([], |tags, _, contact| tags.concat(contact.tags)))
 	Ui.token_field(
-		cells.tags.signal(),
+		editing.map(|e| e.tags),
 		{
 			label: "Tags",
 			label_placement: Leading,
 			width: Fill,
-			on_change: Engine.handle(|asked| [cells.tags.set(Tags.accepted(asked)), cells.typing.set("")]),
+			on_change: Engine.handle_by(key, |current, asked| [update_editor(current, |e| { ..e, tags: Tags.accepted(asked), typing: "" })]),
 			completions: Completing({
-				matches: known.map2(cells.typing.signal(), Tags.matching),
-				on_typing: Engine.handle(|text| [cells.typing.set(text)]),
+				matches: known.map2(editing.map(|e| e.typing), Tags.matching),
+				on_typing: Engine.handle_by(key, |current, text| [update_editor(current, |e| { ..e, typing: text })]),
 			}),
 		},
 	)
@@ -523,65 +583,89 @@ tag_editor = || {
 # end::contact-tag-editor[]
 
 ## Give each draft field a label and update only that field on input.
-edit_field : Str, Signal(Engine.StoreRoot(_), Str), (Contact.Draft, Str -> Contact.Draft) -> Elem(Engine.StoreRoot(_))
-edit_field = |label, value, change|
+edit_field : Signal(ctx, Cards.Key), Str, Signal(ctx, Str), (Contact.Draft, Str -> Contact.Draft) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+edit_field = |key, label, value, change|
 	Ui.form_row([
 		Ui.text(Engine.const(label), { style: Caption1, color: SecondaryLabel }),
-		Ui.text_field(value, { label: Engine.const(label), placeholder: label, bezel: Rounded, on_input: edit_value(change), width: Fill }),
+		Ui.text_field(value, { label: Engine.const(label), placeholder: label, bezel: Rounded, on_input: edit_value(key, change), width: Fill }),
 	])
 
 ## Normalize pasted CRLF or CR and discard control characters that vCard
 ## text cannot store. Escapes preserve literal backslashes and newlines.
-edit_value : (Contact.Draft, Str -> Contact.Draft) -> Engine.Handler(Engine.StoreRoot(_))
-edit_value = |change| Engine.handle(
-	|text| {
+edit_value : Signal(ctx, Cards.Key), (Contact.Draft, Str -> Contact.Draft) -> Engine.Handler(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+edit_value = |key, change| Engine.handle_by(
+	key,
+	|current, text| {
 		clean = text.replace_each("\r\n", "\n").replace_each("\r", "\n")
 		kept = Str.from_utf8(clean.to_utf8().keep_if(|b| (b >= 32 and b != 127) or b == '\n' or b == '\t')) ?? ""
-		[cells.draft.update(|draft| change(draft, kept))]
+		[update_editor(current, |e| { ..e, draft: change(e.draft, kept) })]
 	},
 )
 
-## Start a blank draft while preserving an editor already open.
-new_contact : Editor -> List(Engine.Write(_))
-new_contact = |mode|
-	if (mode == Closed) [cells.draft.set(Contact.blank), cells.tags.set([]), cells.typing.set(""), cells.name_error.set(Bool.False), cells.editor.set(Creating)] else []
+## A field event writes one editor's draft.
+update_editor : Cards.Key, (Editor -> Editor) -> Engine.Write(_)
+update_editor = |key, change| cells.drafts.update(|table| table.update(Cards.name(key), change))
 
-## Copy the selected card into the draft and keep its key for Save.
-edit_contact : Book.Shown -> List(Engine.Write(_))
-edit_contact = |shown| match shown {
-	Shown({ id, contact }) => [cells.draft.set(contact.draft()), cells.tags.set(contact.tags), cells.typing.set(""), cells.name_error.set(Bool.False), cells.editor.set(Editing(id))]
+## Open the single blank card, or raise it with its draft intact.
+new_contact : () -> Engine.HandlerOf(ctx, payload)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+new_contact = || Engine.handle_by(cells.cards.signal(), |cards, _| open_editor(cards, Blank, blank_editor))
+
+## Copy the committed values only when the card first opens.
+edit_contact : Cards, Book.Shown -> List(Engine.Write(_))
+edit_contact = |cards, shown| match shown {
+	Shown({ id, contact }) => open_editor(cards, Contact(id), { ..blank_editor, title: contact.name, draft: contact.draft(), tags: contact.tags })
 	_ => []
 }
 
-## Discard the draft and its validation message when the form closes.
-close_editor : () -> List(Engine.Write(_))
-close_editor = || [cells.draft.set(Contact.blank), cells.tags.set([]), cells.typing.set(""), cells.name_error.set(Bool.False), cells.editor.set(Closed)]
+open_editor : Cards, Cards.Key, Editor -> List(Engine.Write(_))
+open_editor = |cards, key, draft| {
+	name = Cards.name(key)
+	if cards.keys().contains(key) {
+		[cells.raise_card.update(|box| box.post(name))]
+	} else {
+		action = match key {
+			Blank => New
+			Contact(id) => Open(id)
+		}
+		[cells.cards.set(cards.step(action)), cells.drafts.update(|table| table.insert(name, draft))]
+	}
+}
+
+## Discard the draft and its validation message when its window closes.
+close_editor : Cards.Key -> List(Engine.Write(_))
+close_editor = |key| [
+	cells.cards.update(|cards| cards.step(Close(key))),
+	cells.drafts.update(|table| table.remove(Cards.name(key))),
+]
 
 ## Validate first, then allocate a key on create or update the existing key.
-save_contact : { mode : Editor, next : U64, draft : Contact.Draft, tags : List(Str) } -> List(Engine.Write(_))
-save_contact = |{ mode, next, draft, tags }| match Contact.validate(draft) {
-	Err(MissingName) => [cells.name_error.set(Bool.True)]
-	Ok(contact) => match mode {
-		Creating => close_editor().concat([
+save_contact : Cards.Key, U64, Editor -> List(Engine.Write(_))
+save_contact = |key, next, { draft, tags, .. }| match Contact.validate(draft) {
+	Err(MissingName) => [update_editor(key, |value| { ..value, name_error: Bool.True })]
+	Ok(contact) => match key {
+		Blank => close_editor(key).concat([
 			cells.contacts.update(|table| table.insert(next, contact.with_tags(tags))),
 			cells.next.set(next + 1),
 			cells.selected.set(Book.select_one(next)),
 		])
-		Editing(id) => close_editor().concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior).with_tags(tags))), cells.selected.set(Book.select_one(id))])
-		Closed => []
+		Contact(id) => close_editor(key).concat([cells.contacts.update(|table| table.update(id, |prior| contact.with_prior_metadata(prior).with_tags(tags))), cells.selected.set(Book.select_one(id))])
 	}
 }
 
-## Remove the matching selected contacts and their keys in the same turn.
+## Remove the contacts, their selection and any open cards in one turn.
 delete_contacts : List(U64) -> List(Engine.Write(_))
 delete_contacts = |ids| [
 	cells.contacts.update(|table| ids.fold(table, |remaining, id| remaining.remove(id))),
 	cells.selected.update(|table| ids.fold(table, |remaining, id| remaining.remove(id))),
+	cells.cards.update(|cards| ids.fold(cards, |remaining, id| remaining.step(Delete(id)))),
+	cells.drafts.update(|table| ids.fold(table, |remaining, id| remaining.remove(Cards.name(Contact(id))))),
 ]
 
-## Keep the effects mounted across both panes. Only a committed table
-## change saves storage. Import results append to the current table and
-## export starts from a snapshot of every card.
+## Only a committed table change saves storage. Keep the effect sites
+## mounted even when the directory closes ahead of an editor.
 # tag::contact-worker-sites[]
 effect_sites : Signal(Engine.StoreRoot(_), Table(U64, Contact)) -> List(Elem(Engine.StoreRoot(_)))
 effect_sites = |contacts| [

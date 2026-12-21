@@ -10,19 +10,21 @@ extension Host {
     /// After the last move or a reload, continue on the window's live host.
     func sweep(_ v: [Double], then done: @escaping (Host) -> Void) {
         let moves = Int(v[4]), interval = Duration.seconds(v[5] / 1000), began = HostClock.now()
-        let window = primaryWindow
+        let window = specWindow
+        let app = NSApp?.delegate as? AppDelegate
 
         func finish() {
             // Resolve the owner after any reload queued by the last move.
-            MainActorFIFO.shared.post { [weak window] in
-                guard let owner = window?.host, owner.canTurn() else { return }
+            MainActorFIFO.shared.post { [weak app, weak window] in
+                guard let owner = app?.host ?? window?.host, owner.canTurn() else { return }
                 done(owner)
             }
         }
         func move(_ i: Int) -> Bool {
             guard canTurn(), window.host === self else { return false }
             let t = moves == 1 ? 1 : Double(i) / Double(moves - 1)
-            window.pointer(at: window.windowPoint(NSPoint(x: v[0] + (v[2] - v[0]) * t, y: v[1] + (v[3] - v[1]) * t)))
+            let point = NSPoint(x: v[0] + (v[2] - v[0]) * t, y: v[1] + (v[3] - v[1]) * t)
+            moveSpecPointer(to: window.windowPoint(point), in: window)
             return canTurn()
         }
         func report() {
@@ -74,8 +76,9 @@ extension Host {
         }
 
         let key = Keymap.specKey(name, flags: flags)
-        let sheet = primaryWindow.drivenSheet
-        let owner = sheet?.content ?? primaryWindow
+        let window = specWindow
+        let sheet = window.drivenSheet
+        let owner = sheet?.content ?? window
         var heard = false
         for down in [true, false] {
             guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
@@ -145,7 +148,7 @@ extension Host {
     }
 
     /// The first list, falling back to the first outline or tile grid. Skip their rows.
-    func firstList() -> RowContainer? {
+    func firstList(in scope: Node? = nil) -> RowContainer? {
         var fallback: RowContainer?
         func search(_ n: Node) -> RowContainer? {
             if let box = n.view as? RowContainer {
@@ -155,7 +158,7 @@ extension Host {
             for child in n.children { if let found = search(child) { return found } }
             return nil
         }
-        return search(root) ?? fallback
+        return search(scope ?? root) ?? fallback
     }
 
     func find(_ test: (Node) -> Bool) -> Node? {

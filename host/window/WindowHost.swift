@@ -3,7 +3,14 @@ import AppKit
 /// The view tree's attachment, input and layout state for one native window.
 @MainActor
 final class WindowHost {
+    private static var nextID: UInt64 = 1
+    let windowID: UInt64
+    let generation: UInt64
     let window: NSWindow
+    var declarationNode: Node? {
+        guard let root else { return nil }
+        return root.name == "ui-window" ? root : root.children.first { $0.name == "ui-window" }
+    }
     let probes: Probes
     let observationID = Observe.current?.nextID() ?? 0
     private(set) weak var host: Host?
@@ -17,8 +24,6 @@ final class WindowHost {
     private var fittingEdges: [NSLayoutConstraint] = []
     private var presentationEdges: [NSLayoutConstraint] = []
     private(set) weak var statusBar: Node?
-    /// A spec's recorder stays with the window when the page reloads.
-    var specRecording: SpecRecording?
     var hovered: [Node] = []
     /// Whether the last sync found a scroll area or list (the window then
     /// stops growing to fit its content).
@@ -99,6 +104,9 @@ final class WindowHost {
 
     init(_ window: NSWindow, probes: Probes = .empty, frameStorage: LocalStorage? = nil) {
         self.frameStorage = frameStorage ?? (Settings.current.storage == .standard ? nil : LocalStorage.current)
+        windowID = Self.nextID
+        generation = Self.nextID
+        Self.nextID += 1
         self.window = window
         self.probes = probes
         window.isRestorable = false
@@ -501,7 +509,11 @@ final class WindowHost {
         } else if opening {
             switch declaration.position {
             case .system:
-                if !simulatesPresentation { _ = window.cascadeTopLeft(from: .zero) }
+                if host?.isMultiWindow == true {
+                    host?.placeDocument(self)
+                } else if !simulatesPresentation {
+                    _ = window.cascadeTopLeft(from: .zero)
+                }
             case .centered: window.center()
             case .at:
                 if let (requested, visible) = screen {
@@ -535,6 +547,12 @@ final class WindowHost {
         relayout = true
         // Each open sheet uses its parent's room as its own upper bound.
         for entry in sheets.ordered { entry.content.relayout = true }
+    }
+
+    func close(retiringWorkIn steps: SpecSteps?) {
+        detach()
+        window.close()
+        steps?.retiredWork.add(work)
     }
 
     func detach() {
@@ -805,9 +823,9 @@ final class WindowHost {
     }
 
     private func updateRootPadding() -> Bool {
-        guard let host, host.primaryWindow === self, host.root.attrs["padding"] != rootPadding else { return false }
-        host.setAttr(host.root, "padding", rootPadding)
-        host.markChildren(host.root)
+        guard let host, let root, sheetOwner == nil, root.attrs["padding"] != rootPadding else { return false }
+        host.setAttr(root, "padding", rootPadding)
+        host.markChildren(root)
         return true
     }
 
@@ -819,7 +837,7 @@ final class WindowHost {
     }
 
     private func reportWindowState(afterNativeResize: Bool = false) {
-        guard let host, host.canTurn(), let node = root?.children.first(where: { $0.name == "ui-window" }),
+        guard let host, host.canTurn(), let node = declarationNode,
               let id = node.id, let listener = node.listeners["window-state"], let state = presentation.takeReport() else { return }
         let order: Host.EventOrder = afterNativeResize || host.turnQueue.applying ? .nextTurn : .afterQueued
         host.send(id, listener.handler, Array(state.rawValue.utf8), order: order)
