@@ -182,8 +182,9 @@ roc build src/main.roc --target=arm64mac --opt=speed --no-cache
 == `macos.json`
 
 `macos.json`, at the top of the app's directory, says what the app's `Info.plist` holds. It
-is one JSON object of text fields, every one optional, and `init` writes a
-starter:
+is one JSON object. All fields are optional. The file that `init` writes
+starts with text fields. An app can also declare URL schemes and the
+document types it opens.
 
 [source,json]
 ----
@@ -194,7 +195,16 @@ starter:
   "build": "7",
   "copyright": "© 2026 Jane Doe",
   "category": "public.app-category.utilities",
-  "minimum_macos": "26.0"
+  "minimum_macos": "26.0",
+  "url_schemes": ["roc-counter"],
+  "document_types": [
+    {
+      "name": "Comma-separated values",
+      "types": ["public.comma-separated-values-text"],
+      "role": "viewer",
+      "rank": "alternate"
+    }
+  ]
 }
 ----
 
@@ -209,14 +219,48 @@ starter:
 | `copyright`, `--copyright TEXT` | `NSHumanReadableCopyright` | shown in the panel opened by App > About _name_
 | `category`, `--category CATEGORY` | `LSApplicationCategoryType` | an App Store category, `public.app-category.` and its name, such as `utilities` or `developer-tools`
 | `minimum_macos`, `--minimum-macos 26.0` | `LSMinimumSystemVersion` | the oldest macOS the app opens on; by default 15.0, the oldest the platform runs on, and never earlier
+| `url_schemes` | `CFBundleURLTypes` | up to 16 distinct schemes, all under the resolved bundle identifier with role `Viewer`
+| `document_types` | `CFBundleDocumentTypes` | up to 16 file type declarations, each with a name and 1 to 16 uniform type identifiers
 |===
 
-`build, run` and `package` take each field as a flag, which overrides the
-file, so a release can set its version with `--version` and leave the rest
-in `macos.json`. A field the tool does not know, a value that is not text,
-or a version such as `v1.2` is refused with the line or flag it came from.
-The file is named for the tool that reads it, so it does
-not clash with another tool's `app.json`.
+The flags on `build`, `run` and `package` override the text fields, so a
+release can set `--version` and leave the rest in `macos.json`. The two
+lists have no flags. Leaving out a list or writing `[]` omits its plist
+key. Unknown or repeated keys, values of the wrong shape and invalid
+fields such as version `v1.2` stop the build. The app name and copyright
+also have to be XML text without ASCII control characters or DEL.
+
+[#url-schemes-and-document-types]
+=== URL schemes and document types
+
+Write just the scheme, for example `roc-counter`. Each scheme is 2 to 32
+ASCII bytes and matches `[a-z][a-z0-9+.-]*`. The first character is a
+lowercase letter. The following web and system schemes are reserved.
+
+[literal]
+....
+http https file ftp ftps ws wss data javascript vbscript mailto tel sms
+about blob chrome devtools edge ms-settings smb afp nfs ssh sftp itms
+itms-apps macappstore applewebdata x-apple-helpbasic help dict feed irc
+news nntp urn
+....
+
+Each entry in `document_types` is an object with these fields.
+
+[cols="1,3",options="header"]
+|===
+| Field | Meaning
+
+| `name` | The file kind Finder shows. The trimmed name must be 1 to 128 UTF-8 bytes. The name must be valid XML text. ASCII control characters, DEL, U+FFFE and U+FFFF are forbidden.
+| `types` | One to 16 uniform type identifiers (UTIs). Each is at most 255 ASCII bytes, with at least two nonempty parts separated by dots. Parts contain letters, digits and hyphens.
+| `role` | `viewer` (the default) or `editor`.
+| `rank` | `alternate` (the default), `default` or `owner`. Use `alternate` to offer the app in Open With without claiming the default association.
+|===
+
+Use a system UTI such as `public.json` or a type already declared on the
+Mac. The tool does not export new types for custom filename extensions.
+For the effect of these declarations at launch, see
+xref:desktop.adoc#open-files-and-links-from-finder[Open files and links from Finder].
 
 [#environment-variables]
 == Environment variables

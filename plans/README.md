@@ -8,7 +8,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-112 plans: 21 small, 61 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+111 plans: 21 small, 60 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
 | 4. Apps and native UI | 12 | 3 | 5 | 4 |
-| 5. Files, desktop and security | 34 | 8 | 22 | 4 |
+| 5. Files, desktop and security | 33 | 8 | 21 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
 
@@ -70,7 +70,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 140 | [Add accepted file types and a selection mode to `Ui.file_button`](files/02-file-button-types-and-selection.md) | files | S | 3 |
-| 141 | [Declare URL schemes and document types in `macos.json`](desktop/01-declare-url-schemes-and-document-types.md) | desktop | M | 1 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 12 |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |

@@ -3,5 +3,13 @@
   "id": "com.example.roc-checksum",
   "version": "0.1.0",
   "category": "public.app-category.utilities",
-  "copyright": "© 2026 roc-native-macos contributors"
+  "copyright": "© 2026 roc-native-macos contributors",
+  "document_types": [
+    {
+      "name": "Data",
+      "types": ["public.data"],
+      "role": "viewer",
+      "rank": "alternate"
+    }
+  ]
 }

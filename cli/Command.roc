@@ -427,6 +427,9 @@ Command := [].{
 			"build" => "${given} is not a build number: write one to three whole numbers separated by dots, such as 7 or 1.2.0, with no suffix."
 			"minimum_macos" => "${given} is not a macOS version this platform runs on: write ${Meta.oldest_macos} or later, such as 26.0."
 			"category" => "${given} is not an App Store category: write public.app-category. and the category's name, such as public.app-category.utilities."
+			"url_schemes" => "${Command.source(field, from)} needs at most 16 distinct URL schemes."
+			"document_types" => "${Command.source(field, from)} needs at most 16 document types, each with 1 to 16 uniform type identifiers and a name of 1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF."
+			"name" | "copyright" => "${Command.source(field, from)} needs text without control characters, U+FFFE, or U+FFFF."
 			_ => "${given} holds a control character, such as a tab or a line break, which an app's ${field} cannot."
 		}
 	}
@@ -470,10 +473,14 @@ Command := [].{
 	explain_failure = |problem|
 		match problem {
 			BadField({ field, value, from }) => { code: if (from == Flag) 2 else 1, text: Command.bad_field(field, value, from) }
-			MetaMalformed({ line, expected }) => { code: 1, text: "${Meta.file} is not the JSON object the tool reads: on line ${U64.to_str(line)} it expected ${expected}. It holds one object of text fields, such as { \"version\": \"1.2.0\" }." }
-			MetaNotText({ field, line }) => { code: 1, text: "${Meta.file}'s ${field}, on line ${U64.to_str(line)}, is not text: write it in double quotes, as \"${field}\": \"...\"." }
-			MetaUnknownField(field) => { code: 1, text: "${Meta.file} has a field \"${field}\", which the tool does not know: the fields are ${Str.join_with(Meta.names, ", ")}." }
-			MetaDuplicate(field) => { code: 1, text: "${Meta.file} gives ${field} twice: keep one of them." }
+			MetaMalformed({ line, expected }) => { code: 1, text: "${Meta.file} is not the JSON object the tool reads: on line ${U64.to_str(line)} it expected ${expected}." }
+			MetaNotText({ field, line }) => { code: 1, text: "${Meta.file}'s ${field}, on line ${U64.to_str(line)}, needs text in double quotes." }
+			MetaUnknownField({ field, line }) => { code: 1, text: "${Meta.file} has an unknown field ${Str.inspect(field)} on line ${U64.to_str(line)}." }
+			MetaDuplicate({ field, line }) => { code: 1, text: "${Meta.file} gives ${field} twice, with the second occurrence on line ${U64.to_str(line)}." }
+			MetaWrongShape({ field, line, expected }) | MetaInvalid({ field, line, expected }) => { code: 1, text: "${Meta.file}'s ${field}, on line ${U64.to_str(line)}, needs ${expected}." }
+			MetaSchemeMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s URL scheme ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs a lower-case ASCII letter followed by 1 to 31 lower-case ASCII letters, digits, plus signs, dots, or hyphens." }
+			MetaSchemeReserved({ line, value }) => { code: 1, text: "${Meta.file}'s URL scheme ${Str.inspect(value)}, on line ${U64.to_str(line)}, is reserved for web or system use." }
+			MetaUtiMalformed({ line, value }) => { code: 1, text: "${Meta.file}'s uniform type identifier ${Str.inspect(value)}, on line ${U64.to_str(line)}, needs two or more non-empty dot-separated parts of ASCII letters, digits, or hyphens, with at most 255 bytes in total." }
 			BadSignTool(tool) => { code: 1, text: "MACOS_SIGN_TOOL is \"${tool}\", and the signing tools are codesign and rcodesign: set it to one of them, or unset it to use the one here." }
 			SignToolMissing(tool) => { code: 1, text: "MACOS_SIGN_TOOL names ${tool}, which is not ${if (tool == "codesign") "here: codesign is on Macs only" else "on PATH"}: install it, or unset MACOS_SIGN_TOOL." }
 			NoDeveloperId(why) => { code: 1, text: "Signing with a Developer ID needs your certificate: ${why}. `${Command.tool_name} package --help` describes it." }
@@ -695,14 +702,14 @@ expect {
 	actual = [
 		BadField({ field: "version", value: "v1.0", from: Flag }),
 		BadField({ field: "minimum_macos", value: "10.15", from: File }),
-		MetaUnknownField("nmae"),
+		MetaUnknownField({ field: "nmae", line: 2.U64 }),
 		MetaMalformed({ line: 3.U64, expected: "a comma or the closing }" }),
 	].map(Command.explain_failure)
 	match actual {
 		[flag, file, unknown, malformed] =>
 			flag == { code: 2, text: "--version, \"v1.0\", is not a version: write one to three whole numbers separated by dots, such as 1.2.0, with no v, and optionally a pre-release suffix, such as 1.2.0-beta.1." }
 				and file.text.starts_with("macos.json's minimum_macos, \"10.15\", is not a macOS version")
-				and unknown.text.ends_with("the fields are name, id, version, build, copyright, category, minimum_macos.")
+				and unknown.text == "macos.json has an unknown field \"nmae\" on line 2."
 				and malformed.text.starts_with("macos.json is not the JSON object the tool reads: on line 3 it expected a comma or the closing }.")
 		_ => Bool.False
 	}

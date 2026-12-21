@@ -5,6 +5,8 @@ app [target] {
 
 import star.Bench
 import star.Star
+import tool.InfoPlist
+import tool.Meta
 import tool.Universal
 import tool.Variant
 
@@ -12,6 +14,22 @@ sizes : List(U64)
 sizes = [32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576]
 
 target = Star.suite([
+	Bench.workload({
+		name: "document-parse",
+		cases: [1, 2, 4, 8, 16],
+		setup: document_file,
+		run: Meta.from_json,
+		measure: Bench.input(|input| { bytes: input.count_utf8_bytes() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "document-plist",
+		cases: [1, 2, 4, 8, 16],
+		setup: document_options,
+		run: InfoPlist.write,
+		measure: Bench.input(|input| { documents: input.meta.document_types.len() }),
+		max_growth: Linear,
+	}),
 	Bench.workload({
 		name: "universal-merge",
 		cases: sizes,
@@ -29,6 +47,28 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 ])
+
+## Each entry has the maximum number of type identifiers. Keep the
+## parser out of the measured plist workload.
+document_file : U64 -> Str
+document_file = |count| {
+	types = List.repeat({}, 16).map_with_index(|_, i| "\"org.example.type-${i.to_str()}\"")
+	entries = List.repeat({}, count).map_with_index(
+		|_, i| "{\"name\":\"Report ${i.to_str()}\",\"types\":[${Str.join_with(types, ",")}]}",
+	)
+	"{\"document_types\":[${Str.join_with(entries, ",")}]}"
+}
+
+document_options : U64 -> InfoPlist.Options
+document_options = |count| {
+	fields = Meta.from_json(document_file(count)) ?? crash "Invalid generated document type"
+	{ meta: Meta.resolve(fields, "reports"), executable: "reports", icon: Bool.False, dev_vars: IgnoreDevVariables }
+}
+
+expect {
+	docs = document_options(16).meta.document_types
+	docs.len() == 16 and docs.all(|doc| doc.types.len() == 16)
+}
 
 ## Each slice has a complete little-endian MH_EXECUTE header followed by synthetic payload.
 programs : U64 -> List(List(U8))

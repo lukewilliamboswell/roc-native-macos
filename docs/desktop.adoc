@@ -29,3 +29,22 @@ include::../examples/releases/src/main.roc[tag=release-dock]
 ----
 
 See xref:ui.adoc#the-dock-tile[The Dock tile].
+
+[#open-files-and-links-from-finder]
+== Open files and links from Finder
+
+// stage: tool
+
+Add a `document_types` entry in `macos.json` to offer an app in
+Finder's Open With menu. Checksum declares `public.data` with rank
+`alternate` so people can choose it for a file. For a custom link,
+add `url_schemes` as To-Do does for `roc-todos`.
+
+Run `roc run macos build` and check the declarations in
+`Contents/Info.plist` inside the app. See
+xref:tool.adoc#url-schemes-and-document-types[URL schemes and document types]
+for the accepted fields.
+
+These declarations let macOS start the app. Delivery of the file or URL
+to the page will require a `Launch.events` subscription. This release
+does not yet provide it.

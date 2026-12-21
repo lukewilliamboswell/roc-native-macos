@@ -1,7 +1,10 @@
 """Exercise local platform replacement and init with the real Roc compiler."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import plistlib
+import shutil
 import subprocess
+import sys
 
 
 def invoke(launcher, cwd, *args, code=0):
@@ -25,6 +28,55 @@ def main():
         )
         check_paths(repo, root, launcher)
         check_simple_init(repo, root, launcher)
+        check_invalid_metadata(root, launcher)
+        check_document_type(repo, root, launcher)
+
+
+def check_invalid_metadata(root, launcher):
+    app = root / "invalid-metadata"
+    app.mkdir()
+    path = app / "macos.json"
+    for data, message in (
+        (b'{"name":"\xff"}', "macos.json"),
+        (b'{\r"url_schemes":[\r"http"\r]\r}', "line 3"),
+        (b'{\r\n"document_types":[{\r"name":"bad\\uFFFF","types":["public.data"]}]}', "line 3"),
+    ):
+        path.write_bytes(data)
+        failure = invoke(launcher, app, "build", code=1)
+        assert len(failure.stderr.splitlines()) == 1 and message in failure.stderr, failure.stderr
+        assert "Building " not in failure.stdout, failure.stdout
+
+
+def check_document_type(repo, root, launcher):
+    # The full gate has already built the platform. A standalone tool
+    # check on a clean Mac needs the same local inputs.
+    targets = repo / "platform/targets"
+    if not (targets / "arm64mac/libhost.a").is_file() or not (targets / "macos-sysroot").is_dir():
+        if sys.platform != "darwin":
+            print("Checksum bundle needs the built Mac platform. Skipping on this system.")
+            return
+        subprocess.run(["roc-stable", "scripts/build.roc", "--", "--platform"], check=True)
+
+    source = repo / "examples/checksum"
+    (root / "platform").symlink_to(repo / "platform", target_is_directory=True)
+    app = root / "examples/checksum"
+    for directory in ("src", "logic", "assets"):
+        shutil.copytree(source / directory, app / directory)
+    shutil.copyfile(source / "macos.json", app / "macos.json")
+    subprocess.run(
+        [launcher, "build", "--target", "arm64mac", "--profile", "dev"],
+        cwd=app, check=True,
+    )
+    with (app / "Checksum.app/Contents/Info.plist").open("rb") as stream:
+        plist = plistlib.load(stream)
+    assert plist["CFBundleDocumentTypes"] == [{
+        "CFBundleTypeName": "Data",
+        "CFBundleTypeRole": "Viewer",
+        "LSItemContentTypes": ["public.data"],
+        "LSHandlerRank": "Alternate",
+    }], plist
+    assert "CFBundleURLTypes" not in plist, plist
+    print("Checksum declares public.data as an alternate viewer.")
 
 
 def check_paths(repo, root, launcher):

@@ -393,7 +393,9 @@ metadata_help =
 	\\  --category CATEGORY   LSApplicationCategoryType, such as public.app-category.utilities
 	\\  --minimum-macos 26.0  LSMinimumSystemVersion (by default 15.0, the oldest it runs on)
 	\\
-	\\In macos.json the fields are text: { "version": "1.2.0", "minimum_macos": "26.0" }.
+	\\In macos.json the fields above are text, such as { "version": "1.2.0" }.
+	\\To declare URL schemes or file associations, set url_schemes or document_types
+	\\in macos.json.
 
 ## Each help page names its usage and the release.
 expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usage: ${Command.tool_name} ${command}") and MacOS.command_usage(command).contains("roc-native-macos ${Bundle.version}"))

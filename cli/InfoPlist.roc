@@ -23,6 +23,8 @@ InfoPlist := [].{
 			AllowDevVariables => "\t<key>RocDevelopmentVariables</key><true/>\n"
 			IgnoreDevVariables => ""
 		}
+		schemes = url_types(meta.id, meta.url_schemes)
+		documents = document_types(meta.document_types)
 		\\<?xml version="1.0" encoding="UTF-8"?>
 		\\<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 		\\<plist version="1.0">
@@ -38,7 +40,7 @@ InfoPlist := [].{
 		\\	<key>NSPrincipalClass</key><string>NSApplication</string>
 		\\	<key>NSHighResolutionCapable</key><true/>
 		\\	<key>LSMinimumSystemVersion</key><string>${meta.minimum_macos}</string>
-		\\${development}${Str.join_with(extra, "")}</dict>
+		\\${development}${Str.join_with(extra, "")}${schemes}${documents}</dict>
 		\\</plist>
 		\\
 	}
@@ -46,4 +48,54 @@ InfoPlist := [].{
 	## Text as XML character data.
 	escape : Str -> Str
 	escape = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;")
+}
+
+url_types : Str, List(Meta.Scheme) -> Str
+url_types = |id, schemes| {
+	if schemes.is_empty() {
+		return ""
+	}
+	items = schemes.map(|scheme| "\t\t\t\t<string>${InfoPlist.escape(Meta.Scheme.to_str(scheme))}</string>\n")
+	\\	<key>CFBundleURLTypes</key>
+	\\	<array>
+	\\		<dict>
+	\\			<key>CFBundleURLName</key><string>${InfoPlist.escape(id)}</string>
+	\\			<key>CFBundleTypeRole</key><string>Viewer</string>
+	\\			<key>CFBundleURLSchemes</key>
+	\\			<array>
+	\\${Str.join_with(items, "")}			</array>
+	\\		</dict>
+	\\	</array>
+	\\
+}
+
+document_types : List(Meta.DocumentType) -> Str
+document_types = |types|
+	if types.is_empty() {
+		""
+	} else {
+		"\t<key>CFBundleDocumentTypes</key>\n\t<array>\n${Str.join_with(types.map(document_type), "")}\t</array>\n"
+	}
+
+document_type : Meta.DocumentType -> Str
+document_type = |doc| {
+	role = match doc.role {
+		Viewer => "Viewer"
+		Editor => "Editor"
+	}
+	rank = match doc.rank {
+		Owner => "Owner"
+		Default => "Default"
+		Alternate => "Alternate"
+	}
+	items = doc.types.map(|uti| "\t\t\t\t<string>${InfoPlist.escape(Meta.Uti.to_str(uti))}</string>\n")
+	\\		<dict>
+	\\			<key>CFBundleTypeName</key><string>${InfoPlist.escape(doc.name)}</string>
+	\\			<key>CFBundleTypeRole</key><string>${role}</string>
+	\\			<key>LSItemContentTypes</key>
+	\\			<array>
+	\\${Str.join_with(items, "")}			</array>
+	\\			<key>LSHandlerRank</key><string>${rank}</string>
+	\\		</dict>
+	\\
 }

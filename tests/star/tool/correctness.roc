@@ -15,7 +15,7 @@ import tool.Record
 import tool.Universal
 import tool.Variant
 
-target = Star.suite([command_arguments, test_arguments, metadata_text, metadata_inputs, info_plist, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements, record_frame_durations, record_manifest_text])
+target = Star.suite([command_arguments, test_arguments, scheme_text, uti_text, metadata_bytes, metadata_text, metadata_inputs, info_plist, declared_types, merge_programs, variant_names, variant_plans, variant_paths, platform_replacements, record_frame_durations, record_manifest_text])
 
 ## Exercise both arbitrary argument vectors and arbitrary tails of known commands and options.
 command_arguments = Fuzz.target_with({
@@ -111,6 +111,108 @@ selects_specs = |{ order, choices }| {
 	}
 }
 
+## Generate both unstructured bytes and strings close to the two grammars.
+identifier_text = Fuzz.map2(
+	Fuzz.u8,
+	Fuzz.list(Fuzz.u8, 260),
+	|mode, bytes| {
+		alphabet = "abcxyz09+.-".to_utf8()
+		part = Str.from_utf8_lossy(bytes.map(|b| alphabet.get(b.to_u64() % alphabet.len()) ?? 'x'))
+		match mode % 6 {
+			0 => Str.from_utf8_lossy(bytes)
+			1 => part
+			2 => "app-${part}"
+			3 => "com.${part}.Report"
+			4 => reserved.get(mode.to_u64() % reserved.len()) ?? "http"
+			_ => "x.${part.replace_each("+", "-")}"
+		}
+	},
+)
+
+## Test from_quote separately so a quoted literal cannot bypass validation.
+scheme_text = Fuzz.target_with({
+	name: "url-scheme",
+	generator: identifier_text,
+	test: |text| if (scheme_matches(text)) Fuzz.keep else crash "Scheme disagreed with the scheme grammar",
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "upper-case", revision: "1", make: || "Test" }),
+		Fuzz.example({ name: "short", revision: "1", make: || "a" }),
+		Fuzz.example({ name: "longest", revision: "1", make: || "a1234567890123456789012345678901" }),
+		Fuzz.example({ name: "too-long", revision: "1", make: || "a12345678901234567890123456789012" }),
+		Fuzz.example({ name: "punctuation", revision: "1", make: || "a0+-." }),
+	],
+})
+
+reserved : List(Str)
+reserved = "http https file ftp ftps ws wss data javascript vbscript mailto tel sms about blob chrome devtools edge ms-settings smb afp nfs ssh sftp itms itms-apps macappstore applewebdata x-apple-helpbasic help dict feed irc news nntp urn".split_on(" ")
+
+scheme_matches : Str -> Bool
+scheme_matches = |text| {
+	bytes = text.to_utf8()
+	letters = "abcdefghijklmnopqrstuvwxyz".to_utf8()
+	allowed = letters.concat("0123456789+.-".to_utf8())
+	accept = bytes.len() >= 2 and bytes.len() <= 32 and letters.contains(bytes.first() ?? 0) and bytes.all(|b| allowed.contains(b)) and !reserved.contains(text)
+	match (Meta.Scheme.from_str(text), Meta.Scheme.from_quote(text)) {
+		(Ok(parsed), Ok(quoted)) => accept and parsed == quoted and parsed.to_str() == text and parsed.to_inspect() == "Scheme(${text})"
+		(Err(_), Err(BadQuotedBytes(raw))) => !accept and raw == text
+		_ => Bool.False
+	}
+}
+
+expect reserved.all(scheme_matches)
+
+uti_text = Fuzz.target_with({
+	name: "uniform-type-identifier",
+	generator: identifier_text,
+	test: |text| if (uti_matches(text)) Fuzz.keep else crash "Uti disagreed with the identifier grammar",
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty-segment", revision: "1", make: || "app..type" }),
+		Fuzz.example({ name: "single-segment", revision: "1", make: || "type" }),
+		Fuzz.example({ name: "mixed-case", revision: "1", make: || "org.My-App.3" }),
+		Fuzz.example({ name: "longest", revision: "1", make: || "x.${Str.join_with(List.repeat("a", 253), "")}" }),
+		Fuzz.example({ name: "too-long", revision: "1", make: || "x.${Str.join_with(List.repeat("a", 254), "")}" }),
+	],
+})
+
+uti_matches : Str -> Bool
+uti_matches = |text| {
+	labels = text.split_on(".")
+	alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-".to_utf8()
+	accept = text.count_utf8_bytes() <= 255 and labels.len() > 1 and labels.all(|part| !part.is_empty() and part.to_utf8().all(|b| alphabet.contains(b)))
+	match (Meta.Uti.from_str(text), Meta.Uti.from_quote(text)) {
+		(Ok(parsed), Ok(quoted)) => accept and parsed == quoted and parsed.to_str() == text and parsed.to_inspect() == "Uti(${text})"
+		(Err(UtiMalformed(value)), Err(BadQuotedBytes(raw))) => !accept and value == text and raw == text
+		_ => Bool.False
+	}
+}
+
+## Meta accepts Str. At the byte boundary exercise invalid UTF-8 with
+## replacement and place arbitrary text inside both nested value shapes.
+metadata_bytes = Fuzz.target_with({
+	name: "meta-nested-input",
+	generator: Fuzz.list(Fuzz.u8, 512),
+	test: |bytes| {
+		text = Str.from_utf8(bytes) ?? Str.from_utf8_lossy(bytes)
+		if valid_meta_result(text)
+			and valid_meta_result("{\"url_schemes\":[\"${text}\"]}")
+			and valid_meta_result("{\"document_types\":[{\"name\":\"A\",\"types\":[${text}]}]}")
+			and valid_meta_result("{\"document_types\":[${text}]}") {
+			Fuzz.keep
+		} else {
+			crash "A nested input produced an incomplete diagnostic"
+		}
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "nul", revision: "1", make: || [0] }),
+		Fuzz.example({ name: "invalid-utf8", revision: "1", make: || [0xC0, 0xAF, 0xFF] }),
+		Fuzz.example({ name: "nested-array", revision: "1", make: || "[[{}]]".to_utf8() }),
+		Fuzz.example({ name: "nested-object", revision: "1", make: || "{\"types\":[1]}".to_utf8() }),
+	],
+})
+
 ## Every UTF-8 input returns fields or a diagnostic. Wrapping it also reaches the string parser.
 metadata_text = Fuzz.target_with({
 	name: "meta-from-json",
@@ -137,14 +239,15 @@ metadata_text = Fuzz.target_with({
 valid_meta_result : Str -> Bool
 valid_meta_result = |text|
 	match Meta.from_json(text) {
-		Ok(_) | Err(MetaUnknownField(_)) | Err(MetaDuplicate(_)) => Bool.True
-		Err(MetaMalformed({ line, expected })) => line > 0 and !expected.is_empty()
-		Err(MetaNotText({ line, .. })) => line > 0
+		Ok(_) => Bool.True
+		Err(MetaMalformed({ line, expected })) | Err(MetaWrongShape({ line, expected, .. })) | Err(MetaInvalid({ line, expected, .. })) => line > 0 and !expected.is_empty()
+		Err(MetaNotText({ line, .. })) | Err(MetaDuplicate({ line, .. })) | Err(MetaUnknownField({ line, .. })) => line > 0
+		Err(MetaSchemeMalformed({ line, .. })) | Err(MetaSchemeReserved({ line, .. })) | Err(MetaUtiMalformed({ line, .. })) => line > 0
 	}
 
 ## Text escapes are decoded before assigning a field or checking for duplication.
 expect Meta.from_json("{\"name\": \"\\uD834\\uDD1E\"}") == Ok({ ..Meta.none, name: "𝄞" })
-	and Meta.from_json("{\"name\": \"first\", \"\\u006Eame\": \"second\"}") == Err(MetaDuplicate("name"))
+	and Meta.from_json("{\"name\": \"first\", \"\\u006Eame\": \"second\"}") == Err(MetaDuplicate({ field: "name", line: 1 }))
 
 ## Generate names and copyright text from independently escaped XML fragments.
 info_plist = Fuzz.target_with({
@@ -158,7 +261,8 @@ info_plist = Fuzz.target_with({
 		development = InfoPlist.write(options)
 		distribution = InfoPlist.write({ ..options, dev_vars: IgnoreDevVariables })
 		marker = "\t<key>RocDevelopmentVariables</key><true/>\n"
-		if development.split_on(marker).len() == 2
+		if distribution == original_plist(escaped_name, escaped_copyright)
+			and development.split_on(marker).len() == 2
 			and !distribution.contains("<key>RocDevelopmentVariables</key>")
 			and development.replace_each(marker, "") == distribution
 			and distribution.contains("<key>CFBundleName</key><string>${escaped_name}</string>")
@@ -186,6 +290,79 @@ plist_text = |indices| {
 		},
 	)
 }
+
+## Pin the bytes emitted before either optional array existed. The old
+## metadata generator supplies independently escaped text for both fields.
+original_plist : Str, Str -> Str
+original_plist = |name, copyright|
+	\\<?xml version="1.0" encoding="UTF-8"?>
+	\\<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+	\\<plist version="1.0">
+	\\<dict>
+	\\	<key>CFBundleIdentifier</key><string>com.example.counter</string>
+	\\	<key>CFBundleName</key><string>${name}</string>
+	\\	<key>CFBundleDisplayName</key><string>${name}</string>
+	\\	<key>CFBundleExecutable</key><string>counter</string>
+	\\	<key>CFBundlePackageType</key><string>APPL</string>
+	\\	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	\\	<key>CFBundleShortVersionString</key><string>0.1</string>
+	\\	<key>CFBundleVersion</key><string>0.1</string>
+	\\	<key>NSPrincipalClass</key><string>NSApplication</string>
+	\\	<key>NSHighResolutionCapable</key><true/>
+	\\	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	\\	<key>NSHumanReadableCopyright</key><string>${copyright}</string>
+	\\</dict>
+	\\</plist>
+	\\
+
+## Parse a real declaration. Independent name fragments include markup,
+## quotes and Unicode. Distinct prefixes let us check omissions and repeats.
+declared_types = Fuzz.target_with({
+	name: "declared-types",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.list(Fuzz.u8, 12), |count, name| { count, name }),
+	test: |args|
+		if plist_matches(args) {
+			Fuzz.keep
+		} else {
+			crash "The plist lost, repeated or failed to escape a declaration"
+		},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty-lists", revision: "1", make: || { count: 0, name: [] } }),
+		Fuzz.example({ name: "schemes-only", revision: "1", make: || { count: 16, name: [] } }),
+		Fuzz.example({ name: "documents-only", revision: "1", make: || { count: 17, name: [1, 2, 3] } }),
+		Fuzz.example({ name: "xml-text", revision: "1", make: || { count: 255, name: [1, 2, 3, 4, 5, 6] } }),
+	],
+})
+
+plist_matches : { count : U8, name : List(U8) } -> Bool
+plist_matches = |{ count, name }| {
+	(text, xml) = plist_text(name)
+	quoted = text.replace_each("\"", "\\\"")
+	schemes = List.repeat({}, if (count == 255) 16 else count.to_u64() % 17).map_with_index(|_, i| "app-${i.to_str()}")
+	docs = List.repeat({}, if (count == 255) 16 else count.to_u64() // 17).map_with_index(|_, i| i.to_str())
+	urls = Str.join_with(schemes.map(|s| "\"${s}\""), ",")
+	types = docs.map(
+		|i| "{\"name\":\"File ${i}${quoted}.\",\"types\":[\"org.test.${i}\",\"public.data\"]}",
+	)
+	source = "{\"url_schemes\":[${urls}],\"document_types\":[${Str.join_with(types, ",")}]}"
+	fields = Meta.from_json(source) ?? return Bool.False
+	meta = Meta.resolve(fields, "counter")
+	plist = InfoPlist.write({ meta, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables })
+	once = |needle| plist.split_on(needle).len() == 2
+	url_entries = Str.join_with(schemes.map(|s| "\t\t\t\t<string>${s}</string>\n"), "")
+	urls_ok = if schemes.is_empty() {
+		!plist.contains("CFBundleURLTypes") and !plist.contains("CFBundleURLSchemes")
+	} else {
+		once("<key>CFBundleURLTypes</key>") and once("<key>CFBundleURLSchemes</key>\n\t\t\t<array>\n${url_entries}\t\t\t</array>") and once("<key>CFBundleURLName</key><string>com.example.counter</string>")
+	}
+	urls_ok
+		and plist.contains("<key>CFBundleDocumentTypes</key>") == !docs.is_empty()
+		and plist.split_on("<key>CFBundleTypeName</key>").len() == docs.len() + 1
+		and docs.all(|i| once("<key>CFBundleTypeName</key><string>File ${i}${xml}.</string>") and once("<string>org.test.${i}</string>"))
+}
+
+expect plist_matches({ count: 255, name: [1, 2, 3, 4, 5, 6] })
 
 ## Build and test --check agree on file validation even when build overrides a field.
 metadata_inputs = Fuzz.target_with({
@@ -229,9 +406,10 @@ names_meta_input = |result|
 			Command.explain_failure(BadField({ field, from, value })).text.contains(Command.source(field, from))
 		Err(MetaNotText({ field, line })) =>
 			Command.explain_failure(MetaNotText({ field, line })).text.contains(Command.source(field, File))
-		Err(MetaUnknownField(field)) => Command.explain_failure(MetaUnknownField(field)).text.contains(field)
-		Err(MetaDuplicate(field)) => Command.explain_failure(MetaDuplicate(field)).text.contains(field)
-		Err(MetaMalformed(problem)) => Command.explain_failure(MetaMalformed(problem)).text.contains(Meta.file)
+		Err(problem) => {
+			{ text, code } = Command.explain_failure(problem)
+			code == 1 and text.contains(Meta.file) and text.contains("line ") and !text.contains("\n") and !text.contains("\r")
+		}
 	}
 
 ## Vary both thin programs across page boundaries, and supply them in reverse output order.

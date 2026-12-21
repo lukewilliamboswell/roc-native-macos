@@ -288,7 +288,7 @@ Intel runner, `macos-15-intel`, with the hosts the `host` job
 cross-compiled:
 
 * `ci.yml`'s `Check on an Intel Mac` job runs `scripts/check_all.roc --
-  scripts manual tool glue build host-tests models test star examples fixtures matrix bundle`: the glue the Intel `roc`
+  scripts manual glue build tool host-tests test star examples fixtures models matrix bundle`: the glue the Intel `roc`
   generates (identical to Apple silicon's), the stub audit of both hosts and
   of the Intel `roc`'s own run shims, the examples' and fixture apps'
   `expect`s, native builds and specs, the counter's through

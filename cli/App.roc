@@ -708,18 +708,95 @@ expect [App.runs_on(Native("arm64mac"), "x64mac"), App.runs_on(Native("arm64mac"
 
 expect [App.last_part("/Users/me/counter"), App.last_part("C:\\Users\\me\\counter"), App.last_part("counter")] == ["counter", "counter", "counter"]
 
-## Without metadata the plist has the defaults, and no optional keys.
+counter_plist : Str
+counter_plist =
+	\\<?xml version="1.0" encoding="UTF-8"?>
+	\\<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+	\\<plist version="1.0">
+	\\<dict>
+	\\	<key>CFBundleIdentifier</key><string>com.example.counter</string>
+	\\	<key>CFBundleName</key><string>Tom &amp; Jerry</string>
+	\\	<key>CFBundleDisplayName</key><string>Tom &amp; Jerry</string>
+	\\	<key>CFBundleExecutable</key><string>counter</string>
+	\\	<key>CFBundlePackageType</key><string>APPL</string>
+	\\	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	\\	<key>CFBundleShortVersionString</key><string>0.1</string>
+	\\	<key>CFBundleVersion</key><string>0.1</string>
+	\\	<key>NSPrincipalClass</key><string>NSApplication</string>
+	\\	<key>NSHighResolutionCapable</key><true/>
+	\\	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	\\</dict>
+	\\</plist>
+	\\
+
+## Without either declaration, the plist matches its previous bytes exactly.
 expect {
-	text = App.info_plist({ meta: { ..Meta.resolve(Meta.none, "counter"), name: "Tom & Jerry" }, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables })
-	text.contains("<key>CFBundleIdentifier</key><string>com.example.counter</string>")
-		and text.contains("<key>CFBundleName</key><string>Tom &amp; Jerry</string>")
-		and text.contains("<key>CFBundleExecutable</key><string>counter</string>")
-		and text.contains("<key>CFBundleShortVersionString</key><string>0.1</string>")
-		and text.contains("<key>CFBundleVersion</key><string>0.1</string>")
-		and text.contains("<key>LSMinimumSystemVersion</key><string>15.0</string>")
-		and !text.contains("RocDevelopmentVariables")
-		and !text.contains("CFBundleIconFile")
-		and !text.contains("NSHumanReadableCopyright")
+	["{}", "{\"url_schemes\":[],\"document_types\":[]}"].all(
+		|source|
+			match Meta.validate_file(source) {
+				Ok(fields) => {
+					meta = Meta.resolve({ ..fields, name: "Tom & Jerry" }, "counter")
+					App.info_plist({ meta, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables }) == counter_plist
+				}
+				Err(_) => Bool.False
+			},
+	)
+}
+
+## The declarations become independent arrays of LaunchServices dictionaries.
+expect {
+	schemes =
+		\\	<key>CFBundleURLTypes</key>
+		\\	<array>
+		\\		<dict>
+		\\			<key>CFBundleURLName</key><string>com.example.counter</string>
+		\\			<key>CFBundleTypeRole</key><string>Viewer</string>
+		\\			<key>CFBundleURLSchemes</key>
+		\\			<array>
+		\\				<string>roc-counter</string>
+		\\				<string>counter+2.v</string>
+		\\			</array>
+		\\		</dict>
+		\\	</array>
+		\\
+	documents =
+		\\	<key>CFBundleDocumentTypes</key>
+		\\	<array>
+		\\		<dict>
+		\\			<key>CFBundleTypeName</key><string>A &amp; &lt;B&gt;</string>
+		\\			<key>CFBundleTypeRole</key><string>Viewer</string>
+		\\			<key>LSItemContentTypes</key>
+		\\			<array>
+		\\				<string>public.plain-text</string>
+		\\			</array>
+		\\			<key>LSHandlerRank</key><string>Alternate</string>
+		\\		</dict>
+		\\		<dict>
+		\\			<key>CFBundleTypeName</key><string>Editable JSON</string>
+		\\			<key>CFBundleTypeRole</key><string>Editor</string>
+		\\			<key>LSItemContentTypes</key>
+		\\			<array>
+		\\				<string>public.json</string>
+		\\				<string>public.data</string>
+		\\			</array>
+		\\			<key>LSHandlerRank</key><string>Owner</string>
+		\\		</dict>
+		\\	</array>
+		\\
+	url_field = "\"url_schemes\":[\"roc-counter\",\"counter+2.v\"]"
+	doc_field = "\"document_types\":[{\"name\":\"A & <B>\",\"types\":[\"public.plain-text\"]},{\"name\":\"Editable JSON\",\"types\":[\"public.json\",\"public.data\"],\"role\":\"editor\",\"rank\":\"owner\"}]"
+	[(url_field, schemes), (doc_field, documents), ("${url_field},${doc_field}", "${schemes}${documents}")].all(
+		|(members, expected)| {
+			match Meta.validate_file("{${members}}") {
+				Ok(fields) => {
+					meta = Meta.resolve({ ..fields, name: "Tom & Jerry" }, "counter")
+					App.info_plist({ meta, executable: "counter", icon: Bool.False, dev_vars: IgnoreDevVariables }) ==
+						counter_plist.replace_each("</dict>\n</plist>", "${expected}</dict>\n</plist>")
+				}
+				Err(_) => Bool.False
+			}
+		},
+	)
 }
 
 ## An app with an icon names it, `Contents/Resources/AppIcon.icns`; a

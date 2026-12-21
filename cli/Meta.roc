@@ -1,7 +1,7 @@
 ## The app's metadata: what `Info.plist` says about it, from `macos.json`
 ## beside `main.roc` and from the command line's flags, which override it.
 ##
-## `macos.json` is a flat JSON object of text fields, every one optional:
+## `macos.json` is a JSON object of optional fields:
 ##
 ## ```json
 ## {
@@ -11,7 +11,8 @@
 ##   "build": "7",
 ##   "copyright": "© 2026 Jane Doe",
 ##   "category": "public.app-category.utilities",
-##   "minimum_macos": "26.0"
+##   "minimum_macos": "26.0",
+##   "url_schemes": ["counter-app"]
 ## }
 ## ```
 ##
@@ -25,23 +26,102 @@ Meta := [].{
 	file : Str
 	file = "macos.json"
 
-	## Each field as it was given; empty means not given.
-	Fields : { name : Str, id : Str, version : Str, build : Str, copyright : Str, category : Str, minimum_macos : Str }
+	## A URL scheme the app answers to, checked when `macos.json` is read.
+	Scheme :: Str.{
+		from_str : Str -> Try(Scheme, [SchemeMalformed(Str), SchemeReserved(Str)])
+		from_str = |value| {
+			bytes = value.to_utf8()
+			if bytes.len() < 2 or bytes.len() > 32 or !lowercase(bytes.first() ?? 0) {
+				return Err(SchemeMalformed(value))
+			}
+			if !bytes.all(|b| lowercase(b) or (b >= '0' and b <= '9') or b == '+' or b == '.' or b == '-') {
+				return Err(SchemeMalformed(value))
+			}
+			if reserved_schemes.contains(value) {
+				return Err(SchemeReserved(value))
+			}
+			Ok(Scheme.(value))
+		}
 
-	## The field names, in the order the file and help list them. Each is
+		from_quote : Str -> Try(Scheme, [BadQuotedBytes(Str)])
+		from_quote = |value| Scheme.from_str(value).map_err(|_| BadQuotedBytes(value))
+
+		to_str : Scheme -> Str
+		to_str = |Scheme.(value)| value
+
+		to_inspect : Scheme -> Str
+		to_inspect = |Scheme.(value)| "Scheme(${value})"
+
+		is_eq : _
+		to_hash : _
+	}
+
+	## A uniform type identifier, checked when `macos.json` is read.
+	Uti :: Str.{
+		from_str : Str -> Try(Uti, [UtiMalformed(Str)])
+		from_str = |value|
+			if value.count_utf8_bytes() <= 255 and valid_id(value) {
+				Ok(Uti.(value))
+			} else {
+				Err(UtiMalformed(value))
+			}
+
+		from_quote : Str -> Try(Uti, [BadQuotedBytes(Str)])
+		from_quote = |value| Uti.from_str(value).map_err(|_| BadQuotedBytes(value))
+
+		to_str : Uti -> Str
+		to_str = |Uti.(value)| value
+
+		to_inspect : Uti -> Str
+		to_inspect = |Uti.(value)| "Uti(${value})"
+
+		is_eq : _
+		to_hash : _
+	}
+
+	## A kind of file the app opens.
+	DocumentType := { name : Str, types : List(Uti), role : [Viewer, Editor], rank : [Owner, Default, Alternate] }.{
+		is_eq : _
+	}
+
+	## Each field as it was given; empty means not given.
+	Fields : {
+		name : Str,
+		id : Str,
+		version : Str,
+		build : Str,
+		copyright : Str,
+		category : Str,
+		minimum_macos : Str,
+		url_schemes : List(Scheme),
+		document_types : List(DocumentType),
+	}
+
+	## The text field names, in the order the file and help list them. Each is
 	## also a flag, `--minimum-macos` for `minimum_macos`.
 	names : List(Str)
 	names = ["name", "id", "version", "build", "copyright", "category", "minimum_macos"]
 
 	## No field given.
 	none : Fields
-	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "" }
+	none = { name: "", id: "", version: "", build: "", copyright: "", category: "", minimum_macos: "", url_schemes: [], document_types: [] }
 
 	## The app's metadata, every field decided. `release` is the version as
 	## given, with any pre-release suffix (`1.0.0-beta.1`), which names the
 	## zip and the GitHub release; `version` is its numbers alone (`1.0.0`),
 	## as `CFBundleShortVersionString` must be.
-	Resolved : { name : Str, id : Str, version : Str, release : Str, build : Str, copyright : Str, category : Str, minimum_macos : Str }
+	Resolved : {
+		name : Str,
+		id : Str,
+		version : Str,
+		release : Str,
+		build : Str,
+		copyright : Str,
+		category : Str,
+		minimum_macos : Str,
+		url_schemes : List(Scheme),
+		document_types : List(DocumentType),
+	}
 
 	## The version an app has when nothing names one.
 	default_version : Str
@@ -75,27 +155,8 @@ Meta := [].{
 	}
 
 	## The fields of `macos.json`'s text.
-	from_json : Str -> Try(Fields, [MetaMalformed({ line : U64, expected : Str }), MetaNotText({ field : Str, line : U64 }), MetaUnknownField(Str), MetaDuplicate(Str)])
-	from_json = |text| {
-		members = match parse_object(text) {
-			Ok(found) => found
-			Err(Malformed(at)) => return Err(MetaMalformed(at))
-			Err(NotText(at)) => return Err(MetaNotText(at))
-		}
-		var $fields = Meta.none
-		var $seen = []
-		for { field, value } in members {
-			if $seen.contains(field) {
-				return Err(MetaDuplicate(field))
-			}
-			$seen = $seen.append(field)
-			$fields = match Meta.set($fields, field, value) {
-				Ok(next) => next
-				Err(UnknownField(name)) => return Err(MetaUnknownField(name))
-			}
-		}
-		Ok($fields)
-	}
+	from_json : Str -> Try(Fields, ParseError)
+	from_json = |text| parse_object(text.to_utf8())
 
 	## Parse and validate the written fields, before any flags can override them.
 	validate_file : Str -> Try(Fields, _)
@@ -122,10 +183,22 @@ Meta := [].{
 				return Err(BadField({ field, value, from }))
 			}
 		}
+		if fields.url_schemes.len() > 16 or duplicate_scheme(fields.url_schemes).is_ok() {
+			return Err(BadField({ field: "url_schemes", value: "", from }))
+		}
+		if fields.document_types.len() > 16 {
+			return Err(BadField({ field: "document_types", value: "", from }))
+		}
+		for doc in fields.document_types {
+			if !valid_document_name(doc.name) or doc.types.is_empty() or doc.types.len() > 16 {
+				return Err(BadField({ field: "document_types", value: doc.name, from }))
+			}
+		}
 		Ok({})
 	}
 
-	## Whether `value` is a good value for `field`.
+	## Whether `value` is a good value for `field`. Free-text fields are
+	## written as XML 1.0 character data.
 	valid : Str, Str -> Bool
 	valid = |field, value|
 		match field {
@@ -138,7 +211,10 @@ Meta := [].{
 					_ => Bool.False
 				}
 			"category" => valid_category(value)
-			_ => !value.to_utf8().any(|b| b < 0x20 or b == 0x7F)
+			_ =>
+				!value.to_utf8().any(|b| b < 0x20 or b == 0x7F)
+					and !value.contains("\u(fffe)")
+					and !value.contains("\u(ffff)")
 		}
 
 	## The numbers of a version: one to three dot-separated whole numbers,
@@ -201,6 +277,8 @@ Meta := [].{
 			copyright: pick(flags.copyright, written.copyright),
 			category: pick(flags.category, written.category),
 			minimum_macos: pick(flags.minimum_macos, written.minimum_macos),
+			url_schemes: written.url_schemes,
+			document_types: written.document_types,
 		}
 	}
 
@@ -225,6 +303,8 @@ Meta := [].{
 			copyright: fields.copyright,
 			category: fields.category,
 			minimum_macos: given_or(fields.minimum_macos, Meta.oldest_macos),
+			url_schemes: fields.url_schemes,
+			document_types: fields.document_types,
 		}
 	}
 
@@ -263,71 +343,321 @@ valid_category = |category| {
 	category.starts_with(prefix) and !rest.is_empty() and rest.all(|b| (b >= 'a' and b <= 'z') or b == '-')
 }
 
-## A flat JSON object whose values are all strings: its members in order.
-## Anything else is refused with the line it was found on.
-parse_object : Str -> Try(List({ field : Str, value : Str }), [Malformed({ line : U64, expected : Str }), NotText({ field : Str, line : U64 })])
-parse_object = |text| {
-	bytes = text.to_utf8()
+lowercase : U8 -> Bool
+lowercase = |b| b >= 'a' and b <= 'z'
+
+reserved_schemes : List(Str)
+reserved_schemes = [
+	"http",
+	"https",
+	"file",
+	"ftp",
+	"ftps",
+	"ws",
+	"wss",
+	"data",
+	"javascript",
+	"vbscript",
+	"mailto",
+	"tel",
+	"sms",
+	"about",
+	"blob",
+	"chrome",
+	"devtools",
+	"edge",
+	"ms-settings",
+	"smb",
+	"afp",
+	"nfs",
+	"ssh",
+	"sftp",
+	"itms",
+	"itms-apps",
+	"macappstore",
+	"applewebdata",
+	"x-apple-helpbasic",
+	"help",
+	"dict",
+	"feed",
+	"irc",
+	"news",
+	"nntp",
+	"urn",
+]
+
+valid_document_name : Str -> Bool
+valid_document_name = |name| {
+	trimmed = name.trim()
+	!trimmed.is_empty() and trimmed.count_utf8_bytes() <= 128 and Meta.valid("name", name)
+}
+
+## The first duplicate's index, so its line can be named.
+duplicate_scheme : List(Meta.Scheme) -> Try({ index : U64, scheme : Meta.Scheme }, [Distinct])
+duplicate_scheme = |schemes| {
+	var $seen = Dict.empty()
+	var $index = 0
+	for scheme in schemes {
+		if $seen.get(scheme).is_ok() {
+			return Ok({ index: $index, scheme })
+		}
+		$seen = $seen.insert(scheme, {})
+		$index = $index + 1
+	}
+	Err(Distinct)
+}
+
+ParseError : [
+	MetaMalformed({ line : U64, expected : Str }),
+	MetaNotText({ field : Str, line : U64 }),
+	MetaUnknownField({ field : Str, line : U64 }),
+	MetaDuplicate({ field : Str, line : U64 }),
+	MetaWrongShape({ field : Str, line : U64, expected : Str }),
+	MetaInvalid({ field : Str, line : U64, expected : Str }),
+	MetaSchemeMalformed({ line : U64, value : Str }),
+	MetaSchemeReserved({ line : U64, value : Str }),
+	MetaUtiMalformed({ line : U64, value : Str }),
+]
+
+Parsed(a) : { value : a, next : U64 }
+
+parse_object : List(U8) -> Try(Meta.Fields, ParseError)
+parse_object = |bytes| {
 	start = skip_space(bytes, 0)
 	if bytes.get(start) != Ok('{') {
-		return Err(Malformed({ line: line_at(bytes, start), expected: "an object, starting with {" }))
+		return Err(MetaMalformed({ line: line_at(bytes, start), expected: "an object, starting with {" }))
 	}
-	first = skip_space(bytes, start + 1)
-	if bytes.get(first) == Ok('}') {
-		finish(bytes, first + 1, [])
+	var $at = skip_space(bytes, start + 1)
+	var $fields = Meta.none
+	var $seen = []
+	if bytes.get($at) != Ok('}') {
+		while Bool.True {
+			{ field, value_at } = member(bytes, $at)?
+			if $seen.contains(field) {
+				return Err(MetaDuplicate({ field, line: line_at(bytes, $at) }))
+			}
+			$seen = $seen.append(field)
+			after_value = match field {
+				"url_schemes" => {
+					{ value, next } = schemes(bytes, value_at)?
+					$fields = { ..$fields, url_schemes: value }
+					next
+				}
+				"document_types" => {
+					{ value, next } = array(bytes, value_at, "document_types", document)?
+					$fields = { ..$fields, document_types: value.map(|entry| entry.value) }
+					next
+				}
+				_ => {
+					if !Meta.names.contains(field) {
+						return Err(MetaUnknownField({ field, line: line_at(bytes, $at) }))
+					}
+					{ value, next } = text_value(bytes, value_at, field)?
+					$fields = match Meta.set($fields, field, value) {
+						Ok(updated) => updated
+						Err(_) => return Err(MetaUnknownField({ field, line: line_at(bytes, $at) }))
+					}
+					next
+				}
+			}
+			next = skip_space(bytes, after_value)
+			match bytes.get(next) {
+				Ok(',') => {
+					$at = skip_space(bytes, next + 1)
+				}
+				Ok('}') => {
+					$at = next
+					break
+				}
+				_ => return Err(MetaMalformed({ line: line_at(bytes, next), expected: "a comma or the closing }" }))
+			}
+		}
+	}
+	end = skip_space(bytes, $at + 1)
+	if end < bytes.len() {
+		Err(MetaMalformed({ line: line_at(bytes, end), expected: "nothing after the closing }" }))
 	} else {
-		members(bytes, first, [])
+		Ok($fields)
 	}
 }
 
-## The members from `at`, which is where a field's name should start.
-members : List(U8), U64, List({ field : Str, value : Str }) -> Try(List({ field : Str, value : Str }), [Malformed({ line : U64, expected : Str }), NotText({ field : Str, line : U64 })])
-members = |bytes, at, found| {
+## Read a member's key and locate its value.
+member : List(U8), U64 -> Try({ field : Str, value_at : U64 }, ParseError)
+member = |bytes, at| {
 	if bytes.get(at) != Ok('"') {
-		return Err(Malformed({ line: line_at(bytes, at), expected: "a field's name in double quotes" }))
+		return Err(MetaMalformed({ line: line_at(bytes, at), expected: "a field's name in double quotes" }))
 	}
-	{ text: field, next: after_field } = string(bytes, at + 1)?
-	colon = skip_space(bytes, after_field)
+	{ value: field, next } = string(bytes, at + 1)?
+	colon = skip_space(bytes, next)
 	if bytes.get(colon) != Ok(':') {
-		return Err(Malformed({ line: line_at(bytes, colon), expected: "a colon after \"${field}\"" }))
+		return Err(MetaMalformed({ line: line_at(bytes, colon), expected: "a colon after ${Str.inspect(field)}" }))
 	}
-	value_at = skip_space(bytes, colon + 1)
-	match bytes.get(value_at) {
-		Ok('"') => {}
-		Ok(_) => return Err(NotText({ field, line: line_at(bytes, value_at) }))
-		Err(_) => return Err(Malformed({ line: line_at(bytes, value_at), expected: "a value for \"${field}\"" }))
+	Ok({ field, value_at: skip_space(bytes, colon + 1) })
+}
+
+text_value : List(U8), U64, Str -> Try(Parsed(Str), ParseError)
+text_value = |bytes, at, field|
+	match bytes.get(at) {
+		Ok('"') => string(bytes, at + 1)
+		Err(_) | Ok(',') | Ok('}') | Ok(']') => Err(MetaMalformed({ line: line_at(bytes, at), expected: "a value for ${Str.inspect(field)}" }))
+		Ok(_) => Err(MetaNotText({ field, line: line_at(bytes, at) }))
 	}
-	{ text: value, next: after_value } = string(bytes, value_at + 1)?
-	next = skip_space(bytes, after_value)
-	with_this = found.append({ field, value })
-	match bytes.get(next) {
-		Ok(',') => members(bytes, skip_space(bytes, next + 1), with_this)
-		Ok('}') => finish(bytes, next + 1, with_this)
-		_ => Err(Malformed({ line: line_at(bytes, next), expected: "a comma or the closing }" }))
+
+## Read a bounded array of values and keep each value's starting byte.
+array : List(U8), U64, Str, (List(U8), U64 -> Try(Parsed(a), ParseError)) -> Try(Parsed(List({ at : U64, value : a })), ParseError)
+array = |bytes, start, field, item| {
+	if bytes.get(start) != Ok('[') {
+		return Err(MetaWrongShape({ field, line: line_at(bytes, start), expected: "an array" }))
+	}
+	var $at = skip_space(bytes, start + 1)
+	var $items = []
+	if bytes.get($at) == Ok(']') {
+		return Ok({ value: [], next: $at + 1 })
+	}
+	while Bool.True {
+		match bytes.get($at) {
+			Err(_) | Ok(',') | Ok(']') => return Err(MetaMalformed({ line: line_at(bytes, $at), expected: "an array item" }))
+			Ok(_) => {}
+		}
+		if $items.len() == 16 {
+			return Err(MetaInvalid({ field, line: line_at(bytes, $at), expected: "at most 16 entries" }))
+		}
+		{ value, next: after_item } = item(bytes, $at)?
+		$items = $items.append({ at: $at, value })
+		next = skip_space(bytes, after_item)
+		match bytes.get(next) {
+			Ok(',') => {
+				$at = skip_space(bytes, next + 1)
+			}
+			Ok(']') => return Ok({ value: $items, next: next + 1 })
+			_ => return Err(MetaMalformed({ line: line_at(bytes, next), expected: "a comma or the closing ]" }))
+		}
 	}
 }
 
-## Nothing but white space may follow the object.
-finish : List(U8), U64, List({ field : Str, value : Str }) -> Try(List({ field : Str, value : Str }), [Malformed({ line : U64, expected : Str }), NotText({ field : Str, line : U64 })])
-finish = |bytes, at, found| {
-	end = skip_space(bytes, at)
-	if (end >= bytes.len()) Ok(found) else Err(Malformed({ line: line_at(bytes, end), expected: "nothing after the closing }" }))
+schemes : List(U8), U64 -> Try(Parsed(List(Meta.Scheme)), ParseError)
+schemes = |bytes, at| {
+	{ value: entries, next } = array(bytes, at, "url_schemes", scheme)?
+	values = entries.map(|entry| entry.value)
+	match duplicate_scheme(values) {
+		Ok({ index, scheme: repeated }) => {
+			here = entries.get(index).map_ok(|entry| entry.at) ?? at
+			Err(MetaDuplicate({ field: "URL scheme ${Meta.Scheme.to_str(repeated)}", line: line_at(bytes, here) }))
+		}
+		Err(Distinct) => Ok({ value: values, next })
+	}
+}
+
+scheme : List(U8), U64 -> Try(Parsed(Meta.Scheme), ParseError)
+scheme = |bytes, at| {
+	{ value, next } = text_value(bytes, at, "url_schemes")?
+	checked = match Meta.Scheme.from_str(value) {
+		Ok(found) => found
+		Err(SchemeMalformed(_)) => return Err(MetaSchemeMalformed({ line: line_at(bytes, at), value }))
+		Err(SchemeReserved(_)) => return Err(MetaSchemeReserved({ line: line_at(bytes, at), value }))
+	}
+	Ok({ value: checked, next })
+}
+
+document : List(U8), U64 -> Try(Parsed(Meta.DocumentType), ParseError)
+document = |bytes, start| {
+	if bytes.get(start) != Ok('{') {
+		return Err(MetaWrongShape({ field: "document_types", line: line_at(bytes, start), expected: "objects" }))
+	}
+	var $at = skip_space(bytes, start + 1)
+	var $name = ""
+	var $types = []
+	var $role = Viewer
+	var $rank = Alternate
+	var $seen = []
+	if bytes.get($at) != Ok('}') {
+		while Bool.True {
+			{ field, value_at } = member(bytes, $at)?
+			path = "document_types.${field}"
+			if $seen.contains(field) {
+				return Err(MetaDuplicate({ field: path, line: line_at(bytes, $at) }))
+			}
+			$seen = $seen.append(field)
+			after_value = match field {
+				"name" => {
+					{ value, next } = text_value(bytes, value_at, path)?
+					if !valid_document_name(value) {
+						return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF" }))
+					}
+					$name = value.trim()
+					next
+				}
+				"types" => {
+					{ value, next } = array(bytes, value_at, path, uti)?
+					if value.is_empty() {
+						return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "at least one UTI" }))
+					}
+					$types = value.map(|entry| entry.value)
+					next
+				}
+				"role" => {
+					{ value, next } = text_value(bytes, value_at, path)?
+					$role = match value {
+						"viewer" => Viewer
+						"editor" => Editor
+						_ => return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "\"viewer\" or \"editor\"" }))
+					}
+					next
+				}
+				"rank" => {
+					{ value, next } = text_value(bytes, value_at, path)?
+					$rank = match value {
+						"owner" => Owner
+						"default" => Default
+						"alternate" => Alternate
+						_ => return Err(MetaInvalid({ field: path, line: line_at(bytes, value_at), expected: "\"owner\", \"default\", or \"alternate\"" }))
+					}
+					next
+				}
+				_ => return Err(MetaUnknownField({ field: path, line: line_at(bytes, $at) }))
+			}
+			next = skip_space(bytes, after_value)
+			match bytes.get(next) {
+				Ok(',') => {
+					$at = skip_space(bytes, next + 1)
+				}
+				Ok('}') => {
+					$at = next
+					break
+				}
+				_ => return Err(MetaMalformed({ line: line_at(bytes, next), expected: "a comma or the closing }" }))
+			}
+		}
+	}
+	if $name.is_empty() or $types.is_empty() {
+		field = if ($name.is_empty()) "document_types.name" else "document_types.types"
+		return Err(MetaInvalid({ field, line: line_at(bytes, $at), expected: "a value for this required field" }))
+	}
+	doc = Meta.DocumentType.{ name: $name, types: $types, role: $role, rank: $rank }
+	Ok({ value: doc, next: $at + 1 })
+}
+
+uti : List(U8), U64 -> Try(Parsed(Meta.Uti), ParseError)
+uti = |bytes, at| {
+	{ value, next } = text_value(bytes, at, "document_types.types")?
+	checked = Meta.Uti.from_str(value) ? |_| MetaUtiMalformed({ line: line_at(bytes, at), value })
+	Ok({ value: checked, next })
 }
 
 ## A JSON string's text, from just after its opening quote, and where it
 ## ends.
-string : List(U8), U64 -> Try({ text : Str, next : U64 }, [Malformed({ line : U64, expected : Str }), NotText({ field : Str, line : U64 })])
+string : List(U8), U64 -> Try(Parsed(Str), ParseError)
 string = |bytes, start| {
 	var $at = start
 	var $out = []
-	unterminated = Malformed({ line: line_at(bytes, start), expected: "a closing double quote on the same line" })
+	unterminated = || MetaMalformed({ line: line_at(bytes, start), expected: "a closing double quote on the same line" })
 	while Bool.True {
 		match bytes.get($at) {
-			Err(_) => return Err(unterminated)
+			Err(_) => return Err(unterminated())
 			Ok('"') =>
 				return match Str.from_utf8($out) {
-					Ok(text) => Ok({ text, next: $at + 1 })
-					Err(_) => Err(Malformed({ line: line_at(bytes, start), expected: "text in UTF-8" }))
+					Ok(value) => Ok({ value, next: $at + 1 })
+					Err(_) => Err(MetaMalformed({ line: line_at(bytes, start), expected: "text in UTF-8" }))
 				}
 			Ok('\\') =>
 				if bytes.get($at + 1) == Ok('u') {
@@ -335,11 +665,11 @@ string = |bytes, start| {
 					$out = $out.concat(utf8(code))
 					$at = next
 				} else {
-					escaped = escape(bytes.get($at + 1) ?? 0) ? |_| Malformed({ line: line_at(bytes, $at), expected: "an escape such as \\\" or \\n after the backslash" })
+					escaped = escape(bytes.get($at + 1) ?? 0) ? |_| MetaMalformed({ line: line_at(bytes, $at), expected: "an escape such as \\\" or \\n after the backslash" })
 					$out = $out.append(escaped)
 					$at = $at + 2
 				}
-			Ok(b) if b < 0x20 => return Err(unterminated)
+			Ok(b) if b < 0x20 => return Err(unterminated())
 			Ok(b) => {
 				$out = $out.append(b)
 				$at = $at + 1
@@ -365,21 +695,21 @@ escape = |letter|
 
 ## The code point of the `\uXXXX` escape at `at` (or the surrogate pair
 ## starting there), and where it ends.
-unicode_escape : List(U8), U64 -> Try({ code : U32, next : U64 }, [Malformed({ line : U64, expected : Str }), NotText({ field : Str, line : U64 })])
+unicode_escape : List(U8), U64 -> Try({ code : U32, next : U64 }, ParseError)
 unicode_escape = |bytes, at| {
-	bad = Malformed({ line: line_at(bytes, at), expected: "four hex digits after \\u" })
-	high = hex4(bytes, at + 2) ? |_| bad
+	bad = || MetaMalformed({ line: line_at(bytes, at), expected: "four hex digits after \\u" })
+	high = hex4(bytes, at + 2) ? |_| bad()
 	if high >= 0xD800 and high <= 0xDBFF {
 		if bytes.get(at + 6) != Ok('\\') or bytes.get(at + 7) != Ok('u') {
-			return Err(bad)
+			return Err(bad())
 		}
-		low = hex4(bytes, at + 8) ? |_| bad
+		low = hex4(bytes, at + 8) ? |_| bad()
 		if low < 0xDC00 or low > 0xDFFF {
-			return Err(bad)
+			return Err(bad())
 		}
 		Ok({ code: 0x10000 + (high - 0xD800).shl_wrap(10) + (low - 0xDC00), next: at + 12 })
 	} else if high >= 0xDC00 and high <= 0xDFFF {
-		Err(bad)
+		Err(bad())
 	} else {
 		Ok({ code: high, next: at + 6 })
 	}
@@ -428,9 +758,19 @@ skip_space = |bytes, at|
 		_ => at
 	}
 
-## The line `at` is on, counting from 1.
+## The line `at` is on, counting from 1. A CRLF ends at its LF.
 line_at : List(U8), U64 -> U64
-line_at = |bytes, at| bytes.take_first(at).count_if(|b| b == '\n') + 1
+line_at = |bytes, at| {
+	var $line = 1
+	var $index = 0
+	for byte in bytes.take_first(at) {
+		if byte == '\n' or (byte == '\r' and bytes.get($index + 1) != Ok('\n')) {
+			$line = $line + 1
+		}
+		$index = $index + 1
+	}
+	$line
+}
 
 ## A starter file is valid, and names the app.
 expect {
@@ -477,7 +817,7 @@ expect {
 		Meta.from_json("{ \"nmae\": \"x\" }"),
 		Meta.from_json("{ \"id\": \"a.b\", \"id\": \"c.d\" }"),
 	]
-	actual == [Err(MetaNotText({ field: "build", line: 2 })), Err(MetaUnknownField("nmae")), Err(MetaDuplicate("id"))]
+	actual == [Err(MetaNotText({ field: "build", line: 2 })), Err(MetaUnknownField({ field: "nmae", line: 1 })), Err(MetaDuplicate({ field: "id", line: 1 }))]
 }
 
 ## Versions are one to three whole numbers, and may have a pre-release
@@ -523,13 +863,195 @@ expect {
 expect {
 	file = { ..Meta.none, name: "Counter", version: "1.2.0", copyright: "© me" }
 	flags = { ..Meta.none, version: "1.3.0", id: "org.me.counter" }
-	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0" }
+	Meta.resolve(Meta.over(flags, file), "counter") == { name: "Counter", id: "org.me.counter", version: "1.3.0", release: "1.3.0", build: "1.3.0", copyright: "© me", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [] }
 }
 
-expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0" }
+expect Meta.resolve(Meta.none, "counter") == { name: "counter", id: "com.example.counter", version: "0.1", release: "0.1", build: "0.1", copyright: "", category: "", minimum_macos: "15.0", url_schemes: [], document_types: [] }
 
 expect [Meta.flag_field("--minimum-macos"), Meta.flag_field("--id"), Meta.flag_field("--sign"), Meta.flag_field("name")] == [Ok("minimum_macos"), Ok("id"), Err(NotAField), Err(NotAField)]
 
 ## An empty metadata object leaves the defaults in place and invalid fields are named.
 expect Meta.validate_file("{}") == Ok(Meta.none)
 	and Meta.validate_file("{\"id\":\"invalid\"}") == Err(BadField({ field: "id", value: "invalid", from: File }))
+
+expect {
+	name = "roc+todos.v2"
+	from_str = Meta.Scheme.from_str(name)
+	from_str == Meta.Scheme.from_quote(name)
+		and from_str.map_ok(Meta.Scheme.to_str) == Ok(name)
+		and from_str.map_ok(Str.inspect) == Ok("Scheme(roc+todos.v2)")
+		and (
+			["x", "Todo", "a😺", "+todos", "a/b", Str.repeat("z", 33)].all(
+				|bad| Meta.Scheme.from_str(bad) == Err(SchemeMalformed(bad)) and Meta.Scheme.from_quote(bad) == Err(BadQuotedBytes(bad)),
+			)
+		)
+		and Meta.Scheme.from_str(Str.repeat("z", 32)).is_ok()
+		and Meta.Scheme.from_str("itms-apps") == Err(SchemeReserved("itms-apps"))
+		and Meta.Scheme.from_quote("itms-apps") == Err(BadQuotedBytes("itms-apps"))
+}
+
+expect {
+	id = "com.Example.roc-project"
+	from_str = Meta.Uti.from_str(id)
+	boundary = "a.${Str.repeat("b", 253)}"
+	from_str == Meta.Uti.from_quote(id)
+		and from_str.map_ok(Meta.Uti.to_str) == Ok(id)
+		and from_str.map_ok(Str.inspect) == Ok("Uti(com.Example.roc-project)")
+		and (
+			["single", "a..b", ".a", "a.", "a._", "a.é", "${boundary}c"].all(
+				|bad| Meta.Uti.from_str(bad) == Err(UtiMalformed(bad)) and Meta.Uti.from_quote(bad) == Err(BadQuotedBytes(bad)),
+			)
+		)
+		and Meta.Uti.from_str(boundary).is_ok()
+}
+
+## Optional lists, trimmed names, explicit settings and defaults survive flags.
+expect {
+	source =
+		\\{
+		\\  "url_schemes": ["roc-todos", "todo+2.v"],
+		\\  "name": "Todos",
+		\\  "document_types": [
+		\\    { "types": ["public.json"], "name": " JSON 🐈 " },
+		\\    { "role": "editor", "rank": "owner", "types": ["com.Example.todo", "public.data"], "name": "Todo" },
+		\\    { "rank": "default", "name": "Other", "types": ["public.text"] }
+		\\  ]
+		\\}
+	match Meta.validate_file(source) {
+		Ok(fields) => {
+			meta = Meta.resolve(Meta.over({ ..Meta.none, name: "Changed" }, fields), "Todos")
+			meta.name == "Changed"
+				and meta.url_schemes.map(Meta.Scheme.to_str) == ["roc-todos", "todo+2.v"]
+				and meta.document_types.map(|doc| (doc.name, doc.types.map(Meta.Uti.to_str), doc.role, doc.rank)) ==
+					[
+						("JSON 🐈", ["public.json"], Viewer, Alternate),
+						("Todo", ["com.Example.todo", "public.data"], Editor, Owner),
+						("Other", ["public.text"], Viewer, Default),
+					]
+		}
+		Err(_) => Bool.False
+	}
+}
+
+expect {
+	Meta.validate_file("{\"url_schemes\": [], \"document_types\": []}") == Ok(Meta.none)
+		and Meta.flag_field("--url-schemes") == Err(NotAField)
+		and Meta.flag_field("--document-types") == Err(NotAField)
+}
+
+## Bounded lists refuse the item on its own line and accept the last allowed one.
+expect {
+	schemes_16 = Str.join_with(List.repeat({}, 16).map_with_index(|_, i| "\"test-${i.to_str()}\""), ", ")
+	types_16 = Str.join_with(List.repeat("\"public.data\"", 16), ", ")
+	document_16 = "{\"name\":\"Data\",\"types\":[${types_16}]}"
+	documents_16 = Str.join_with(List.repeat(document_16, 16), ", ")
+	Meta.from_json("{\"url_schemes\":[${schemes_16}],\"document_types\":[${documents_16}]}").is_ok()
+		and Meta.from_json("{\"url_schemes\":[${schemes_16},\n\"scheme-17\"]}") == Err(MetaInvalid({ field: "url_schemes", line: 2, expected: "at most 16 entries" }))
+		and Meta.from_json("{\"document_types\":[${documents_16},\n${document_16}]}") == Err(MetaInvalid({ field: "document_types", line: 2, expected: "at most 16 entries" }))
+		and Meta.from_json("{\"document_types\":[{\"name\":\"Data\",\"types\":[${types_16},\n\"public.text\"]}]}") == Err(MetaInvalid({ field: "document_types.types", line: 2, expected: "at most 16 entries" }))
+}
+
+## Values, keys and punctuation carry the line at which each error starts.
+expect {
+	sources = [
+		"{\"url_schemes\":[\n\"http\"]}",
+		"{\"url_schemes\":[\"roc-todos\",\n\"\\u0072oc-todos\"]}",
+		"{\"url_schemes\":[\n\"Roc-todos\"]}",
+		"{\"document_types\":[{\"name\":\"Data\",\"types\":[\n\"public..data\"]}]}",
+		"{\"document_types\":[{\n\"type\":\"Data\"}]}",
+		"{\"document_types\":[{\"name\":\"Data\",\n\"name\":\"Other\"}]}",
+		"{\"document_types\":[{\"name\":\"Data\"\n\"types\":[\"public.data\"]}]}",
+		"{\"document_types\":[{\"name\":\"Data\",\"types\":[\"public.data\",\n]}]}",
+		"{\"document_types\":[{\n\"name\": [\"Data\"]}]}",
+		"{\"document_types\":[{\n\"types\":{}}]}",
+		"{\"document_types\":[\n[]]}",
+		"{\"document_types\":\n{\"name\":1}}",
+		"{\"url_schemes\":\n\"a-b\"}",
+		"{\"id\":\"a.b\",\n\"id\":\"c.d\"}",
+	]
+	sources.map(Meta.from_json) == [
+		Err(MetaSchemeReserved({ line: 2, value: "http" })),
+		Err(MetaDuplicate({ field: "URL scheme roc-todos", line: 2 })),
+		Err(MetaSchemeMalformed({ line: 2, value: "Roc-todos" })),
+		Err(MetaUtiMalformed({ line: 2, value: "public..data" })),
+		Err(MetaUnknownField({ field: "document_types.type", line: 2 })),
+		Err(MetaDuplicate({ field: "document_types.name", line: 2 })),
+		Err(MetaMalformed({ line: 2, expected: "a comma or the closing }" })),
+		Err(MetaMalformed({ line: 2, expected: "an array item" })),
+		Err(MetaNotText({ field: "document_types.name", line: 2 })),
+		Err(MetaWrongShape({ field: "document_types.types", line: 2, expected: "an array" })),
+		Err(MetaWrongShape({ field: "document_types", line: 2, expected: "objects" })),
+		Err(MetaWrongShape({ field: "document_types", line: 2, expected: "an array" })),
+		Err(MetaWrongShape({ field: "url_schemes", line: 2, expected: "an array" })),
+		Err(MetaDuplicate({ field: "id", line: 2 })),
+	]
+}
+
+## A name needs visible text and the roles and ranks are closed sets.
+expect {
+	boundary = Str.repeat("é", 64)
+	Meta.from_json("{\"document_types\":[{\"name\":\" ${boundary} \",\"types\":[\"public.text\"]}]}").is_ok()
+		and ["", "  ", "a\\u0000b", "hi\\u007f", "${boundary}e"].all(
+			|name| Meta.from_json("{\"document_types\":[{\"name\":\"${name}\",\"types\":[\"public.text\"]}]}").is_err(),
+		)
+		and [
+			"{\"types\":[\"public.text\"]}",
+			"{\"name\":\"Data\"}",
+			"{\"name\":\"Data\",\"types\":[]}",
+			"{\"name\":\"Data\",\"types\":[\"public.data\"],\"role\":\"Viewer\"}",
+			"{\"name\":\"Data\",\"types\":[\"public.data\"],\"rank\":\"unranked\"}",
+		].all(|entry| Meta.from_json("{\"document_types\":[${entry}]}").is_err())
+}
+
+## JSON diagnostics count CR, LF and CRLF once, even in nested values.
+expect {
+	["\r", "\n", "\r\n"].all(
+		|nl|
+			Meta.from_json("{${nl}\"url_schemes\":[${nl}\"https\"]}") == Err(MetaSchemeReserved({ line: 3, value: "https" }))
+				and Meta.from_json("{${nl}\"document_types\":[{${nl}\"name\":\"Data\"${nl}\"types\":[\"public.data\"]}]}") ==
+					Err(MetaMalformed({ line: 4, expected: "a comma or the closing }" })),
+	)
+		and Meta.from_json("{\r\n\"document_types\":[{\r\"name\":\"Data\", \n\"types\":[\"public.data\"],\r\n\"name\":\"Again\"}]}") ==
+			Err(MetaDuplicate({ field: "document_types.name", line: 5 }))
+		and Meta.from_json("{\r\"document_types\":[{\r\n\"types\":[\nfalse]}]}") ==
+			Err(MetaNotText({ field: "document_types.types", line: 4 }))
+}
+
+## Both bytes of CRLF belong to the same line break.
+expect {
+	bytes = "\r\r\n\nx".to_utf8()
+	[0.U64, 1, 2, 3, 4, 5].map(|at| line_at(bytes, at)) == [1, 2, 2, 3, 4, 4]
+}
+
+## A document name can carry supplementary scalars but must be valid XML text.
+expect {
+	invalid_format = "1 to 128 UTF-8 bytes after trimming, without control characters, U+FFFE, or U+FFFF"
+	["\\ufffe", "\\uffff", "\u(fffe)", "\u(ffff)"].all(
+		|bad|
+			Meta.from_json("{\r\n\"document_types\":[{\"name\":\r\"Data${bad}\",\"types\":[\"public.data\"]}]}") ==
+				Err(MetaInvalid({ field: "document_types.name", line: 3, expected: invalid_format })),
+	)
+		and (
+			match Meta.validate_file("{\"document_types\":[{\"name\":\"Data \\ud83d\\udcc4 🐈\",\"types\":[\"public.data\"]}]}") {
+				Ok(fields) => fields.document_types.map(|doc| doc.name) == ["Data 📄 🐈"]
+				Err(_) => Bool.False
+			}
+		)
+}
+
+## Fields assembled directly are subject to the same XML text rules.
+expect {
+	match Meta.Uti.from_str("public.data") {
+		Ok(uti_value) =>
+			["\u(fffe)", "\u(ffff)"].all(
+				|invalid| {
+					doc = Meta.DocumentType.{ name: invalid, types: [uti_value], role: Viewer, rank: Alternate }
+					Meta.check({ ..Meta.none, document_types: [doc] }, File) ==
+						Err(BadField({ field: "document_types", value: invalid, from: File }))
+						and Meta.check({ ..Meta.none, name: invalid }, Flag) == Err(BadField({ field: "name", value: invalid, from: Flag }))
+						and Meta.check({ ..Meta.none, copyright: invalid }, File) == Err(BadField({ field: "copyright", value: invalid, from: File }))
+				},
+			)
+		Err(_) => Bool.False
+	}
+}

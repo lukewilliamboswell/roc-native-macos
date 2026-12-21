@@ -44,15 +44,15 @@ import src/Repo
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included.
 ## - `manual`: the chapter table, chapter headers, included chapters, task
 ##   examples and manual links (`manual --update` writes the index includes).
-## - `tool`: `cli/Bundle.roc` and `cli/Queries.roc` match what
-##   `scripts/src/Release.roc` generates (`tool --update` writes them), the shared modules under
-##   `scripts/src/` match the tool's, `roc test` on the tool, and the
-##   tool's variant selection tests.
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
 ##   (reused when its fingerprint matches), the linker inputs and every
 ##   example and fixture app.
+## - `tool`: `cli/Bundle.roc` and `cli/Queries.roc` match what
+##   `scripts/src/Release.roc` generates (`tool --update` writes them), the shared modules under
+##   `scripts/src/` match the tool's, `roc test` on the tool, and the
+##   tool's variant selection tests and Checksum bundle metadata.
 ## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's

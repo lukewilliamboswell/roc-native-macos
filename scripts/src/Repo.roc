@@ -11,7 +11,7 @@ Repo := [].{
 
 	## The check's stages, in the order a full run takes them.
 	stages : List(Str)
-	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "tool", "glue", "build", "host-tests", "test", "star", "examples", "fixtures", "bench", "models", "matrix", "bundle"]
+	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "glue", "build", "tool", "host-tests", "test", "star", "examples", "fixtures", "bench", "models", "matrix", "bundle"]
 
 	## The stages named on the command line, or every stage when none is.
 	## `--update` is an option of the manual, tool, examples, fixtures and matrix stages, not a
@@ -640,8 +640,12 @@ Repo := [].{
 		fields = Meta.from_json(text) ? |problem| match problem {
 			MetaMalformed({ line, expected }) => "line ${line.to_str()} needs ${expected}"
 			MetaNotText({ field, line }) => "${field} on line ${line.to_str()} must be a string"
-			MetaUnknownField(field) => "unknown field ${field}"
-			MetaDuplicate(field) => "field ${field} appears twice"
+			MetaUnknownField({ field, line }) => "unknown field ${field} on line ${line.to_str()}"
+			MetaDuplicate({ field, line }) => "field ${field} appears twice on line ${line.to_str()}"
+			MetaWrongShape({ field, line, expected }) | MetaInvalid({ field, line, expected }) => "${field} on line ${line.to_str()} needs ${expected}"
+			MetaSchemeMalformed({ value, line }) => "malformed URL scheme ${Str.inspect(value)} on line ${line.to_str()}"
+			MetaSchemeReserved({ value, line }) => "reserved URL scheme ${Str.inspect(value)} on line ${line.to_str()}"
+			MetaUtiMalformed({ value, line }) => "malformed uniform type identifier ${Str.inspect(value)} on line ${line.to_str()}"
 		}
 		Meta.check(fields, File) ? |BadField({ field, value, .. })| "invalid ${field} ${Str.inspect(value)}"
 		missing = [
@@ -1565,7 +1569,7 @@ expect {
 	Repo.example_metadata("{\"name\":1}") == Err("name on line 1 must be a string")
 		and Repo.example_metadata("{\"name\":\"Good\",\"id\":\"bad\"}") == Err("invalid id \"bad\"")
 		and Repo.example_metadata("{}") == Err("missing required fields name, id, version, category, copyright")
-		and Repo.example_metadata("{\"name\":\"a\",\"name\":\"b\"}") == Err("field name appears twice")
+		and Repo.example_metadata("{\"name\":\"a\",\"name\":\"b\"}") == Err("field name appears twice on line 1")
 }
 
 ## Both an unexplained layout failure and a stale exception fail the stage.
