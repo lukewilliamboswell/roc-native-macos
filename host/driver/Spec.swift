@@ -3,6 +3,14 @@
 
 import AppKit
 
+private extension NSControl {
+    /// Exercise the same target and action AppKit uses for this control.
+    func sendSpecAction() -> Bool {
+        guard let action, let target else { return false }
+        return sendAction(action, to: target)
+    }
+}
+
 /// The screen a spec's window is on, the same on every Mac: room for
 /// 1440 x 840 points of content (a 1440 x 900 screen less its menu bar and
 /// the window's title bar), or what a `(screen-size W H)` step gave
@@ -407,7 +415,8 @@ extension Host {
             }
             guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }
             if !b.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
-            if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on; toggled(b) } else { pressed(b) }
+            if n.name == "ui-checkbox" { b.state = b.state == .on ? .off : .on }
+            guard b.sendSpecAction() else { return .failed("the button has no active target", nil) }
         case "edit":
             let (n, miss) = one("editable text", observationOnly: false)
             guard let n else { return miss }
@@ -578,10 +587,10 @@ extension Host {
             if !control.isEnabled { return .failed("\(Host.describe(Host.locator(f).0)) is disabled", nil) }
             if let toggle = control as? NSSwitch {
                 toggle.state = toggle.state == .on ? .off : .on
-                switched(toggle)
+                guard toggle.sendSpecAction() else { return .failed("the switch has no active target", nil) }
             } else if let b = control as? NSButton {
                 b.state = b.state == .on ? .off : .on
-                toggled(b)
+                guard b.sendSpecAction() else { return .failed("the button has no active target", nil) }
             }
         case "expand", "collapse", "expanded":
             let observes = line.verb == "expanded"
@@ -738,7 +747,7 @@ extension Host {
             if setting {
                 guard picker.isEnabled else { return .failed("the \(kind) is disabled", nil) }
                 _ = picker.enter(rest[0])
-                pickerChanged(picker)
+                guard picker.sendSpecAction() else { return .failed("the picker has no active target", nil) }
             } else {
                 emit("@\(line.k) obs")
                 emit("|" + picker.observation(fullTime: true))
@@ -755,7 +764,7 @@ extension Host {
                 return .failed("pick needs six hexadecimal digits", nil)
             }
             well.color = color
-            colorChanged(well)
+            guard well.sendSpecAction() else { return .failed("the colour well has no active target", nil) }
         case "increment", "decrement", "slide":
             let (parts, rest) = Host.locator(f)
             let sliding = line.verb == "slide"
@@ -781,7 +790,7 @@ extension Host {
             case let slider as NSSlider:
                 if let value {
                     slider.doubleValue = Double(value)
-                    slid(slider)
+                    guard slider.sendSpecAction() else { return .failed("the slider has no active target", nil) }
                 } else {
                     let bounds = Host.sliderBounds(node)
                     guard let current = Host.sliderDisplayedValue(slider, node) else {
@@ -1103,10 +1112,10 @@ extension Host {
         }
         if let popup = target.view as? NSPopUpButton {
             popup.selectItem(at: index)
-            chose(popup)
+            guard popup.sendSpecAction() else { return .failed("the dropdown has no active target", nil) }
         } else if let control = target.view as? NSSegmentedControl {
             control.selectedSegment = index
-            segmentChanged(control)
+            guard control.sendSpecAction() else { return .failed("the segmented control has no active target", nil) }
         } else if let group = target.view as? RadioGroup, group.buttons.indices.contains(index) {
             let button = group.buttons[index]
             if !button.isEnabled { return .failed("\(Host.describe(parts)) is disabled", nil) }

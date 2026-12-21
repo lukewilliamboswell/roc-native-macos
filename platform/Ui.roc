@@ -9,10 +9,9 @@ import time.GregorianDate
 ## Native macOS controls for the roc-signals engine.
 ##
 ## Control builders use `Engine.element` with native element names.
-## The Swift host
-## (`../host/window/Views.swift`) reads these names and builds the AppKit view each
-## one stands for. Nothing here is HTML: there is no document, no CSS and no
-## browser.
+## The Swift host looks up each name in `../host/elements/ElementRegistry.swift`
+## to build its native AppKit control. A viewless wrapper supplies behavior
+## to its child.
 ##
 ## A control builder takes its subject first (a text, a value, a selection) and a
 ## props record of defaulted fields beside it; containers take their props

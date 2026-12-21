@@ -96,18 +96,4 @@ extension Host {
         if mixed { button.allowsMixedState = state == .mixed }
         button.state = state
     }
-
-    @objc func switched(_ sender: NSSwitch) {
-        guard let n = byView[ObjectIdentifier(sender)], sender.isEnabled else { return }
-        let next = sender.state == .on
-        sender.state = checkValue(n.attrs["checked"])
-        dispatch("change", at: n, flag: next)
-    }
-
-    @objc func radioChanged(_ sender: RadioButton) {
-        guard sender.isEnabled, let group = sender.group, let n = byView[ObjectIdentifier(group)],
-              let index = group.buttons.firstIndex(where: { $0 === sender }) else { return }
-        group.select(n.attrs["value"])
-        dispatch("change", at: n, text: String(index))
-    }
 }

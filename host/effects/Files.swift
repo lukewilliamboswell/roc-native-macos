@@ -94,7 +94,7 @@ extension Host {
         }
     }
 
-    private func filesTargetIsMounted(_ node: Node, in owner: WindowHost) -> Bool {
+    func filesTargetIsMounted(_ node: Node, in owner: WindowHost) -> Bool {
         guard owner.host === self, window(of: node) === owner else { return false }
         if node === root { return true }
         guard let view = node.view else { return false }
@@ -126,30 +126,6 @@ extension Host {
 }
 
 // MARK: - Views: picking and dropping
-
-extension Host {
-    /// `ui-file-button` (a push button that opens an open panel) or
-    /// `ui-drop-zone` (a bordered area that takes dropped files).
-    func makeFileView(_ name: String) -> NSView {
-        if name == "ui-file-button" {
-            return NSButton(title: "", target: self, action: #selector(pickFiles(_:)))
-        }
-        let zone = DropZoneView()
-        zone.host = self
-        return zone
-    }
-
-    /// Ask for files in an open panel, as a sheet on the window, and deliver
-    /// the chosen ones as a `change` event.
-    @objc func pickFiles(_ sender: NSButton) {
-        guard !turnQueue.retired, let n = byView[ObjectIdentifier(sender)] else { return }
-        let owner = window(of: n)
-        fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak self, weak n, weak owner] paths in
-            guard let self, let n, let owner, self.filesTargetIsMounted(n, in: owner) else { return }
-            self.deliverFiles(paths, type: "change", at: n)
-        }
-    }
-}
 
 /// A drop target for files around one child (`ui-drop-zone`): a dashed
 /// outline, in the accent colour while files are dragged over it. Dropped

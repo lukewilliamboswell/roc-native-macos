@@ -212,7 +212,8 @@ extension Host {
             case .text: if child.text.isEmpty { continue } else { return nil }
             case .element: if child.layoutName == nil { continue }
             }
-            guard let shown = shownNode(child), let view = shown.view, !view.isHidden, !(view is Box), !(view is SplitBox), !(view is GridBox), shown.name != "ui-spacer" else { return nil }
+            guard let shown = shownNode(child), let view = shown.view, !view.isHidden,
+                  (shown.elementKind?.stackPlacement(shown) ?? .standard) == .standard else { return nil }
             if let inner = view as? Stack, inner.framed {
                 widths.append(inner.framedWidth)
                 heights.append(inner.framedHeight)

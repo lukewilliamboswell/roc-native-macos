@@ -122,6 +122,65 @@ enum WindowSyncTests {
             try check(changes.paths == ["ui-grid/ui-wrap/ui-text-field", "ui-grid/ui-wrap"],
                       "Flows and their nested controls should keep their full capture paths.")
         },
+        Case("WindowSyncTests.measuresOnlyThePopoverAnchorInThePage") {
+            for scrollInAnchor in [false, true] {
+                let host = HostSplitTests.makeHost()
+                defer { host.stop() }
+
+                let scrollParent: UInt32 = scrollInAnchor ? 2 : 1
+                let textParent: UInt32 = scrollInAnchor ? 1 : 2
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-popover", 1, in: 0)
+                batch += AlertTests.elem("ui-popover-anchor", 2, in: 1)
+                batch += AlertTests.elem("ui-scroll", 3, in: scrollParent)
+                batch += AlertTests.attr("axis", "horizontal", at: 3)
+                batch += AlertTests.attr("opening-width", "140", at: 3)
+                batch += AlertTests.elem("ui-text", 4, in: textParent)
+                batch += AlertTests.text("Label", 5, in: 4)
+                host.apply(batch)
+
+                let scroll = try require(host.node(3).view as? ScrollBox, "The scroll area was not realized.")
+                try check(host.primaryWindow.flexible == scrollInAnchor && scroll.settled == scrollInAnchor,
+                          "Only the anchor branch should contribute to the page's opening layout.")
+            }
+        },
+        Case("WindowSyncTests.recyclesPopoverAndRetainsTileSheet") {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-tiles", 1, in: 0)
+            batch += AlertTests.elem("ui-tile", 2, in: 1)
+            batch += AlertTests.elem("ui-popover", 3, in: 2)
+            batch += AlertTests.attr("presentation", "presented", at: 3)
+            batch += AlertTests.elem("ui-popover-anchor", 4, in: 3)
+            batch += AlertTests.elem("ui-button", 5, in: 4)
+            batch += AlertTests.elem("ui-text", 6, in: 3)
+            batch += AlertTests.elem("ui-sheet", 7, in: 2)
+            batch += AlertTests.elem("ui-text", 8, in: 7)
+            host.apply(batch, layout: false)
+
+            let tile = host.node(2)
+            let popover = host.node(3)
+            let anchor = host.node(5)
+            let sheetBody = host.node(8)
+            let sheetView = try require(sheetBody.view, "A sheet must realize even in a deferred tile.")
+            try check(tile.view == nil && anchor.view == nil, "An offscreen tile realized native views.")
+
+            host.realize(tile)
+            let original = try require(host.primaryWindow.popover(popover), "Realization skipped the viewless popover.")
+            let anchorView = try require(anchor.view, "Realization skipped the popover's anchor.")
+            host.releaseTileViews(tile)
+            try check(tile.view == nil && anchor.view == nil && sheetBody.view === sheetView,
+                      "Tile recycling should release the tile and keep the separate sheet's views.")
+            try check(host.primaryWindow.popover(popover) == nil && !original.alive,
+                      "Tile recycling kept the original popover presentation.")
+
+            host.realize(tile)
+            let replacement = try require(host.primaryWindow.popover(popover), "Realization did not restore the popover.")
+            try check(replacement !== original && anchor.view != nil && anchor.view !== anchorView
+                      && sheetBody.view === sheetView, "The realized tile has stale views or presentation.")
+        },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),

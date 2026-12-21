@@ -264,6 +264,11 @@ See xref:architecture.adoc#host-directories[The directories] for host source
 ownership and xref:architecture.adoc#host-standing-rules[Standing rules]
 for where to put new code.
 
+Each native element kind has a `*Kind.swift` file under `host/elements/`
+and one registration in `ElementRegistry.swift`. See
+xref:extending.adoc#add-a-control[Add a control] for the builder, view,
+events and tests.
+
 [#findings]
 == Constraints to build with
 
@@ -273,8 +278,8 @@ follow when changing the platform.
 Host Swift filenames:: Every host source needs a unique file name across
 subdirectories, ignoring ASCII case. A collision reports the conflicting
 paths, for example,
-“Every host Swift source needs a unique file name, but "host/window/Views.swift",
-"host/workers/views.swift" match "Views.swift" when ASCII case is ignored.”
+“Every host Swift source needs a unique file name, but "host/window/Layout.swift",
+"host/workers/layout.swift" match "Layout.swift" when ASCII case is ignored.”
 The build also checks that Swift produces one object per source, so file
 names that resolve to the same object on disk fail before archiving.
 Symbolic links in the source tree are rejected.

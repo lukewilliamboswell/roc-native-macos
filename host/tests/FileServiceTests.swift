@@ -77,7 +77,7 @@ enum FileServiceTests {
                 let picker = try require(host.node(11).view as? NSButton, "Missing file button.")
                 var opening: NSOpenPanel?
                 files.didShowOpenPanel = { opening = $0 }
-                host.pickFiles(picker)
+                try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
                 let openPanel = try require(opening, "The file button did not open its panel.")
                 try waitForPanel("The open panel did not attach to its originating sheet.") { openPanel.sheetParent === sheet.window }
                 try check(owner.window.attachedSheet === sheet.window, "The open panel bypassed its originating sheet.")
@@ -101,7 +101,7 @@ enum FileServiceTests {
                 try waitForPanel("The first save panel did not close.") { sheet.window.sheets.isEmpty }
                 saving = nil
                 opening = nil
-                host.pickFiles(picker)
+                try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
                 let secondOpen = try require(opening, "Missing the second open panel.")
                 try waitForPanel("The second open panel did not attach.") { secondOpen.sheetParent === sheet.window }
 

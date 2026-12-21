@@ -648,6 +648,14 @@ final class WindowHost {
         return activeWork
     }
 
+    /// Close this layout pass before recording its counts. If AppKit
+    /// started it inside another pass, resume the enclosing span.
+    func endSyncWork(_ span: WorkSpan) -> WorkCounters {
+        collectWork()
+        activeWork = span.outer
+        return span.counts
+    }
+
     func resumeSyncWork(_ span: WorkSpan) {
         collectWork()
         activeWork = span
@@ -838,30 +846,12 @@ final class WindowHost {
         return (start, end, duration, drawing)
     }
 
-    func sync(_ pass: (tick: ObserveTick?, changes: SyncChanges, work: WorkSpan,
-                       started: Int64, arrange: Int64)? = nil) {
-        let full = relayout && root != nil && content != nil
-        let layoutStart = full ? pass?.tick?.session.now() : nil
-        if relayout {
-            measure()
-            sizePresentedSpecWindow()
-        }
-        syncFocus()
-        syncPopovers(measure: full)
-        if let pass {
-            let (tick, changes, span, started, arrange) = pass
-            let end = tick?.session.now() ?? Int64(HostClock.now())
-            let layout = layoutStart.map { end - $0 } ?? 0
-            tick?.layoutNs += layout
-            collectWork()
-            activeWork = span.outer
-            let id = tick?.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
-                                      bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
-                                      removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
-                                      layout: layout, paths: changes.paths.joined(separator: "\n"), work: span.counts)
-            WorkSentry.current?.report(id: id, changes: changes, duration: end - started, work: span.counts)
-        }
-        probes.report { $0.layoutEnded(measured: full, at: $1) }
+    var needsFullLayout: Bool { relayout && root != nil && content != nil }
+
+    func measureIfNeeded() {
+        guard relayout else { return }
+        measure()
+        sizePresentedSpecWindow()
     }
 
     static func postAnnouncement(_ text: String, politeness: Announcer.Politeness, to window: NSWindow) {
@@ -996,40 +986,5 @@ final class WindowHost {
                 _ = layoutPass(content, host, &unsettled)
             }
         }
-    }
-
-    /// Whether `n` holds a scroll area or list outside any other one. A
-    /// vertical stack that does, and whose distribution is `gravity`, fills
-    /// its height (`.fill`), so the scroll area, which hugs least, takes the
-    /// slack; so does a stack with a child that fills along it. Any other
-    /// keeps its children at their natural sizes (`.gravityAreas`).
-    private func layoutPass(_ n: Node, _ host: Host, _ unsettled: inout [Box], insideScroll: Bool = false) -> Bool {
-        let box = n.view as? Box
-        if let box, !box.settled {
-            unsettled.append(box)
-            if let scroll = box as? ScrollBox { host.setScrollOpeningWidth(scroll, n) }
-        }
-        if n.name == "ui-popover" {
-            return n.popoverAnchor.map { layoutPass($0, host, &unsettled, insideScroll: insideScroll) } ?? false
-        }
-        // A scroll area's descendants can have opening preferences too.
-        // A list's rows realize on demand and do not enter this layout pass.
-        if box != nil, !(box is ScrollBox) { return true }
-        let inside = insideScroll || box != nil
-        var any = box != nil || n.view is SplitBox
-        for child in n.children where child.layoutName != nil && child.name != "ui-sheet" {
-            if layoutPass(child, host, &unsettled, insideScroll: inside) { any = true }
-        }
-        if !inside, let stack = n.view as? NSStackView, !(stack is RadioGroup), (n.attrs["distribution"] ?? "gravity") == "gravity" {
-            // A child that fills along the stack (a spacer, or a `fill`
-            // width in a horizontal stack, height in a vertical one) takes
-            // the stack's spare room: the stack fills (`.fill`) and the
-            // child, which hugs least, grows.
-            let along = stack.orientation == .vertical ? "height" : "width"
-            let grows = n.children.compactMap(host.shownNode).contains { $0.name == "ui-spacer" || ($0.attrs[along] ?? "auto").hasPrefix("fill") }
-            let distribution: NSStackView.Distribution = grows || (any && stack.orientation == .vertical) ? .fill : .gravityAreas
-            if stack.distribution != distribution { stack.distribution = distribution }
-        }
-        return any
     }
 }

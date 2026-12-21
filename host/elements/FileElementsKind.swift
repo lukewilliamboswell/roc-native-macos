@@ -1,0 +1,56 @@
+import AppKit
+
+@MainActor
+final class FileElementsKind: ElementHandler, ElementKind {
+    static let names = ["ui-file-button", "ui-drop-zone"]
+
+    func make(_ n: Node) -> NSView? {
+        guard let host else { return nil }
+        if n.name == "ui-file-button" {
+            return NSButton(title: "", target: self, action: #selector(pickFiles(_:)))
+        }
+        let zone = DropZoneView()
+        zone.host = host
+        return zone
+    }
+
+    func isPaintOnly(_ attr: String) -> Bool {
+        switch attr {
+        case "fill", "border", "radius": return true
+        default: return false
+        }
+    }
+
+    func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
+        guard let host else { return false }
+        if let button = n.view as? NSButton { return host.applyButton(button, n, name, value) }
+        guard let surface = n.view as? DropZoneView else { return false }
+        return host.applyBox(surface, name, value)
+    }
+
+    func refresh(_ n: Node) {
+        guard let host else { return }
+        if let button = n.view as? NSButton { host.refreshButton(button, n) }
+        if let box = n.view as? DropZoneView {
+            box.hold(n.children.first { $0.layoutName != nil }.flatMap(host.shownView))
+            if host.framedViews.contains(ObjectIdentifier(box)), let parent = n.parent { host.markChildren(parent) }
+        }
+    }
+
+    func detach(_ n: Node) {
+        (n.view as? DropZoneView)?.host = nil
+        guard let control = n.view as? NSControl else { return }
+        control.target = nil
+        control.action = nil
+    }
+
+    @objc func pickFiles(_ sender: NSButton) {
+        guard let host else { return }
+        guard !host.turnQueue.retired, let n = host.byView[ObjectIdentifier(sender)] else { return }
+        let owner = host.window(of: n)
+        host.fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak host, weak n, weak owner] paths in
+            guard let host, let n, let owner, host.filesTargetIsMounted(n, in: owner) else { return }
+            host.deliverFiles(paths, type: "change", at: n)
+        }
+    }
+}

@@ -56,6 +56,7 @@ enum ListSelectionModelTests {
         },
         Case("ListSelectionModelTests.reselectCancelsPendingPlaceholder") { try reselectCancelsPendingPlaceholder() },
         Case("ListSelectionModelTests.nativeSelectionExposesAXRow") { try nativeSelectionExposesAXRow() },
+        Case("ListSelectionModelTests.deferredWrappedRow") { try deferredSelectedRowDump(wrapped: true) },
         Case("ListSelectionModelTests.deferredSelectedRowDump") { try deferredSelectedRowDump() },
         Case("ListSelectionModelTests.enterPrefersHandledNativeActivation") { try enterPrefersHandledNativeActivation() },
         Case("ListSelectionModelTests.shrinkDropsPlaceholder") {
@@ -432,16 +433,22 @@ enum ListSelectionModelTests {
         }
     }
 
-    private static func deferredSelectedRowDump() throws {
+    private static func deferredSelectedRowDump(wrapped: Bool = false) throws {
         try AlertTests.withHost { host in
             let run = try Run(host)
             var template: [UInt8] = [1, 0]
+            if wrapped {
+                Wire.putStr(&template, "")
+                Wire.putStr(&template, "ui-tooltip")
+                template += [0, 0, 1, 1, 0]
+            }
             Wire.putStr(&template, "")
             Wire.putStr(&template, "ui-row")
-            template += [0, 0, 0, 2, 2, 0, 0]
+            let attributeHole: [UInt8] = wrapped ? [2, 1, 1, 0, 0] : [2, 0, 0]
+            template += [0, 0, 0, 2] + attributeHole
             Wire.putStr(&template, "")
             Wire.putStr(&template, "selected")
-            template += [2, 0, 0]
+            template += attributeHole
             Wire.putStr(&template, "")
             Wire.putStr(&template, "kind")
             var batch: [UInt8] = [0, 7]
@@ -461,6 +468,18 @@ enum ListSelectionModelTests {
             let row = host.node(100)
             try check(run.selected == 79 && row.lazy != nil && row.view == nil,
                       "The selected row must be held off screen in its template.")
+            if wrapped {
+                for (index, word, selected) in [(1, "section", -1), (1, "item", 79), (0, "false", -1), (0, "true", 79)] {
+                    var patch: [UInt8] = [0, 3]
+                    Wire.putU32(&patch, 100)
+                    patch += [UInt8(index), 1]
+                    Wire.putStr(&patch, word)
+                    host.apply(patch)
+                    try check(run.selected == selected && row.lazy != nil && row.view == nil && run.events.isEmpty,
+                              "A wrapped row state patch must update selection without realizing the row or sending an event.")
+                }
+                return
+            }
             var tree: [String] = []
             host.primaryWindow.tree(row, 0, &tree)
             try check(tree == ["(row :selected #t)"], "The deferred row dump lost the selection hole.")

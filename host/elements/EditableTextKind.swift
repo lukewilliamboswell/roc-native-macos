@@ -1,0 +1,39 @@
+import AppKit
+
+@MainActor
+final class EditableTextKind: ElementHandler, ElementKind {
+    static let names = ["ui-editable-text"]
+
+    func make(_ n: Node) -> NSView? {
+        guard let host else { return nil }
+        let field = EditableLabel(labelWithString: "")
+        field.connect(host: host, node: n)
+        return field
+    }
+
+    func isPaintOnly(_ attr: String) -> Bool {
+        switch attr {
+        case "color": return true
+        default: return false
+        }
+    }
+
+    func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
+        guard let host else { return false }
+        guard let field = n.view as? EditableLabel else { return false }
+        switch name {
+        case "value": field.write(value ?? "")
+        case "editing": field.setEditingMode(value ?? "editable")
+        case "size": host.applyControlSize(field, value)
+        case "enabled": host.applyControlEnabled(field, n, value)
+        default: return host.applyTextLook(field, n, name, value)
+        }
+        return true
+    }
+
+    func detach(_ n: Node) {
+        guard let field = n.view as? EditableLabel else { return }
+        field.end(cancelled: true)
+        field.delegate = nil
+    }
+}

@@ -1188,7 +1188,7 @@
         },
         {
           "name": "_$sSSySSSshcfC",
-          "evidence": "`Swift.String.init(__shared Swift.Substring) -> Swift.String` from the Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift, docs/ABI/Mangling.rst). Swift emits the call in host/window/Views.swift."
+          "evidence": "`Swift.String.init(__shared Swift.Substring) -> Swift.String` from the Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/Substring.swift, docs/ABI/Mangling.rst). The pinned arm64 and x86_64 builds of host/driver/Dump.swift reference this symbol (nm -u Dump.o)."
         },
         {
           "name": "_$sSSySSxcs25LosslessStringConvertibleRzSTRzSJ7ElementSTRtzlufC",
@@ -1756,7 +1756,7 @@
         },
         {
           "name": "_$ss26DefaultStringInterpolationV13appendLiteralyySSF",
-          "evidence": "`Swift.DefaultStringInterpolation.appendLiteral(Swift.String) -> ()` from the Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/StringInterpolation.swift, docs/ABI/Mangling.rst). Swift emits the call in host/window/Views.swift."
+          "evidence": "`Swift.DefaultStringInterpolation.appendLiteral(Swift.String) -> ()` from the Swift standard library (swiftlang/swift, swift-6.2-RELEASE, stdlib/public/core/StringInterpolation.swift, docs/ABI/Mangling.rst). The pinned arm64 and x86_64 builds of host/driver/Dump.swift reference this symbol (nm -u Dump.o)."
         },
         {
           "name": "_$ss26DefaultStringInterpolationVN",
@@ -3320,11 +3320,11 @@
         },
         {
           "name": "_NSAccessibilityIncrementorRole",
-          "evidence": "the accessibility role of the stepper mounted by Host.makeView (https://developer.apple.com/documentation/appkit/nsaccessibility/role/incrementor). The pinned arm64 and x86_64 builds of host/window/Views.swift reference this symbol (nm -um Views.o)."
+          "evidence": "the accessibility role of the stepper mounted by StepperKind.make (https://developer.apple.com/documentation/appkit/nsaccessibility/role/incrementor). The pinned arm64 and x86_64 builds of host/elements/StepperKind.swift reference this symbol (nm -u StepperKind.o)."
         },
         {
           "name": "_NSAccessibilityLevelIndicatorRole",
-          "evidence": "the accessibility role of the level indicator mounted by Host.makeView (https://developer.apple.com/documentation/appkit/nsaccessibility/role/levelindicator). The pinned arm64 and x86_64 builds of host/window/Views.swift reference this symbol (nm -um Views.o)."
+          "evidence": "the accessibility role of the level indicator mounted by LevelKind.make (https://developer.apple.com/documentation/appkit/nsaccessibility/role/levelindicator). The pinned arm64 and x86_64 builds of host/elements/LevelKind.swift reference this symbol (nm -u LevelKind.o)."
         },
         {
           "name": "_NSAccessibilityRadioGroupRole",
@@ -3692,7 +3692,7 @@
         },
         {
           "name": "_OBJC_CLASS_$_NSSwitch",
-          "evidence": "The native switch in host/window/Views.swift uses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch). The pinned arm64 and x86_64 builds both import the class (nm -um Views.o)."
+          "evidence": "The native switch in host/elements/SwitchKind.swift uses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch). The pinned arm64 and x86_64 builds both import the class (nm -u SwitchKind.o)."
         },
         {
           "name": "_OBJC_CLASS_$_NSTableCellView",
@@ -3820,7 +3820,7 @@
         },
         {
           "name": "_OBJC_METACLASS_$_NSSegmentedControl",
-          "evidence": "The AppKit NSSegmentedControl metaclass is referenced by InputSegments in host/window/Views.swift (nm -u on the compiled arm64 Views.o). See the public class declaration (https://developer.apple.com/documentation/appkit/nssegmentedcontrol)."
+          "evidence": "The AppKit NSSegmentedControl metaclass is referenced by InputSegments in host/elements/SegmentedKind.swift (nm -u on the pinned arm64 and x86_64 SegmentedKind.o). See the public class declaration (https://developer.apple.com/documentation/appkit/nssegmentedcontrol)."
         },
         {
           "name": "_OBJC_METACLASS_$_NSSlider",
@@ -3840,7 +3840,7 @@
         },
         {
           "name": "_OBJC_METACLASS_$_NSSwitch",
-          "evidence": "InputSwitch in host/window/Views.swift subclasses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch) to preserve native Space activation. The pinned arm64 and x86_64 builds both import its metaclass (nm -um Views.o)."
+          "evidence": "InputSwitch in host/elements/SwitchKind.swift subclasses AppKit NSSwitch (https://developer.apple.com/documentation/appkit/nsswitch) to preserve native Space activation. The pinned arm64 and x86_64 builds both import its metaclass (nm -u SwitchKind.o)."
         },
         {
           "name": "_OBJC_METACLASS_$_NSTableCellView",

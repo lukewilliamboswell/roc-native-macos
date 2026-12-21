@@ -241,11 +241,3 @@ final class CivilPicker: NSDatePicker {
         return min(PickerWire.lastDay, max(PickerWire.firstDay, read(word, default: fallback, name: name)))
     }
 }
-
-extension Host {
-    @objc func pickerChanged(_ sender: CivilPicker) {
-        guard let node = byView[ObjectIdentifier(sender)],
-              !turnQueue.applying, let payload = sender.change(node.attrs) else { return }
-        dispatch("change", at: node, text: payload)
-    }
-}

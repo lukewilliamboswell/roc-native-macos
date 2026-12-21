@@ -1,0 +1,19 @@
+import AppKit
+
+@MainActor
+final class AlertKind: ElementHandler, ElementKind {
+    static let names = ["ui-alert", "ui-alert-button"]
+
+    func mount(_ n: Node) {
+        guard let host else { return }
+        if n.name == "ui-alert" {
+            host.window(of: n).alerts.mount(n)
+        } else if n.parent?.name != "ui-alert" {
+            fatal("ui-alert-button: expected a ui-alert parent")
+        }
+    }
+
+    func unmount(_ n: Node, in window: WindowHost) {
+        if n.name == "ui-alert" { window.alerts.unmount(n) }
+    }
+}

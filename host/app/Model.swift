@@ -19,11 +19,12 @@ final class Node {
     enum Kind { case element(String), text, comment }
 
     let kind: Kind
+    var elementKind: (any ElementKind)?
     var id: UInt32?
     var announcementID: UInt32?
     var text = ""
     var attrs: [String: String] = [:]
-    /// How its view hugged and resisted when it was made (Views.swift).
+    /// How its view hugged and resisted when it was made (ElementRegistry.swift).
     var natural: Natural?
     /// The parent, held strongly (a weak reference costs every node a side
     /// table and slow reference counting, a third of a million-row mount);

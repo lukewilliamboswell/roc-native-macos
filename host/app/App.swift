@@ -349,8 +349,10 @@ extension Host {
 
     private func teardown() {
         menuMirror.retire()
-        // Reload and stop both release the shared colour panel's target.
-        for node in byView.values { (node.view as? NSColorWell)?.deactivate() }
+        // AppKit can retain controls across reload. Release their targets,
+        // delegates and observers while the old hierarchy is still intact.
+        root.walk { node in node.elementKind?.detach(node) }
+        byView.removeAll()
         teardownEffects()
         NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
         textControls.removeAll()

@@ -12,6 +12,9 @@ enum TokenFieldModelTests {
         let host: Host
         let node: Node
         let field: TokenField
+        var delegate: TokenFieldKind {
+            get throws { try require(field.delegate as? TokenFieldKind, "The token field lost its delegate.") }
+        }
         var reply: (([String]) -> [UInt8])?
         var typingReply: ((String) -> [UInt8])?
         var requests: [[String]] = []
@@ -194,7 +197,7 @@ enum TokenFieldModelTests {
             try withField { f in
                 let board = NSPasteboard.withUniqueName()
                 defer { board.releaseGlobally() }
-                try check(f.host.tokenField(f.field, writeRepresentedObjects: ["c", "d", "e"].map(TokenText.init), to: board),
+                try check(f.delegate.tokenField(f.field, writeRepresentedObjects: ["c", "d", "e"].map(TokenText.init), to: board),
                           "The delegate should write a transferable plain string.")
                 try check(board.string(forType: .string) == "c,d,e", "The pasteboard must retain all three names.")
                 f.reply = { _ in Fixture.tokens(["a", "c", "e", "b"]) }
@@ -210,16 +213,16 @@ enum TokenFieldModelTests {
                 let board = NSPasteboard.withUniqueName()
                 defer { board.releaseGlobally() }
                 let originals = ["Book, club", "She said \"read\"", "e\u{301}"]
-                try check(f.host.tokenField(f.field, writeRepresentedObjects: originals.map(TokenText.init), to: board),
+                try check(f.delegate.tokenField(f.field, writeRepresentedObjects: originals.map(TokenText.init), to: board),
                           "The delegate should write a public plain-text record.")
                 try check(board.string(forType: .string) == #""Book, club","She said ""read""",é"#,
                           "A comma or quote inside a name should be quoted in the pasteboard text.")
-                let decoded = f.host.tokenField(f.field, readFrom: board)?.compactMap { ($0 as? TokenText)?.text } ?? []
+                let decoded = try f.delegate.tokenField(f.field, readFrom: board)?.compactMap { ($0 as? TokenText)?.text } ?? []
                 try check(decoded.elementsEqual(originals, by: TokenField.sameToken), "Clipboard text must round trip exact names.")
 
                 board.clearContents()
                 board.setString(#" plain,  "Book, club", note "read", "unfinished"#, forType: .string)
-                let foreign = f.host.tokenField(f.field, readFrom: board)?.compactMap { ($0 as? TokenText)?.text }
+                let foreign = try f.delegate.tokenField(f.field, readFrom: board)?.compactMap { ($0 as? TokenText)?.text }
                 try check(foreign == ["plain", "Book, club", #"note "read""#, #""unfinished"#],
                           "Unquoted names and ordinary malformed quotes must remain usable.")
             }
@@ -342,7 +345,7 @@ enum TokenFieldModelTests {
                 let typing = f.typing
                 f.host.apply([0] + AlertTests.remove(1))
                 var selected = 99
-                let completions = f.host.tokenField(f.field, completionsForSubstring: "stale",
+                let completions = try f.delegate.tokenField(f.field, completionsForSubstring: "stale",
                     indexOfToken: 0, indexOfSelectedItem: &selected)
                 try check(completions?.isEmpty == true && f.typing == typing && selected == -1,
                           "A stale completion must not send typing or pick a suggestion.")
@@ -505,7 +508,7 @@ enum TokenFieldModelTests {
                 let editor = try f.focus()
                 try f.type("wo")
                 var selected = 0
-                let matches = f.host.tokenField(f.field, completionsForSubstring: "wo",
+                let matches = try f.delegate.tokenField(f.field, completionsForSubstring: "wo",
                     indexOfToken: 2, indexOfSelectedItem: &selected)
                 try check(matches as? [String] == ["work", "workshop"] && selected == -1,
                           "Completions follow the typing turn without preselecting a suggestion.")

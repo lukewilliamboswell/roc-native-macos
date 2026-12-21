@@ -301,7 +301,7 @@ extension Host {
         if dirtyText.remove(id) != nil { textControls[id]?.reconcile() }
     }
 
-    private func fieldChange(_ note: Notification) -> TextEditing? {
+    func fieldChange(_ note: Notification) -> TextEditing? {
         guard let view = note.object as? NSView, let node = byView[ObjectIdentifier(view)] else { return nil }
         return textEditing(node)
     }
@@ -311,21 +311,5 @@ extension Host {
         let source = (editor.isFieldEditor ? editor.delegate as? NSView : editor) ?? editor
         guard let node = byView[ObjectIdentifier(source)] else { return }
         textEditing(node)?.selected(editor, host: self)
-    }
-
-    func controlTextDidBeginEditing(_ note: Notification) { fieldChange(note)?.begin() }
-    func controlTextDidChange(_ note: Notification) {
-        if !tokenEditingChanged(note, ending: false) { fieldChange(note)?.changed(host: self) }
-    }
-
-    func controlTextDidEndEditing(_ note: Notification) {
-        if !tokenEditingChanged(note, ending: true) { fieldChange(note)?.end(host: self) }
-    }
-}
-
-extension Host: NSTextViewDelegate {
-    func textDidChange(_ note: Notification) {
-        guard let view = note.object as? NSTextView, let node = byView[ObjectIdentifier(view)] else { return }
-        textEditing(node)?.changed(host: self)
     }
 }

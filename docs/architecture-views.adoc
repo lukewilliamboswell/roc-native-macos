@@ -12,6 +12,34 @@ AppKit view. The wire name normally uses the builder name after `ui-`, with
 hyphens in place of underscores. The signal-props variants share the same
 wire name as the ordinary builders.
 
+Each `Host` builds its own `ElementRegistry` on the main actor. All nodes
+of a kind share one handler. The node caches the handler in `elementKind`
+when the host first needs it, even if a row has no native views yet.
+For example, `DropdownKind` owns an `NSPopUpButton` and its choice
+action. Its inheritance from `NSButton` has no bearing on which handler
+receives a new list of choices.
+
+The handler's `make` creates a view, or returns `nil` for a declaration
+or a wrapper that shows a child's view. The host records the native
+priorities, indexes the view for callbacks and calls `attach`. Attribute
+writes update the node first. A kind can consume a model change, such
+as a row selection, in `write`. The host applies `width`, `height` and
+`squeeze` itself and passes other native attributes to `set`. A `false`
+result leaves the view unchanged. An unknown element name stops the app.
+
+A kind marks attributes that can skip measurement in `isPaintOnly`.
+For example, changing a label's colour skips layout while changing its
+font requires it. At the end of a batch, `refresh` updates children and
+text. A viewless kind can use `refreshOwner` to request its own refresh
+or keep a row refresh within its table. Each kind's `windowLayout`
+specifies how it contributes to measurement. For example, a popover
+contributes its anchor and a list contributes its viewport.
+Recycling a tile calls `recycle` before `detach` to retire its native
+presentation and views. A sheet keeps its separate window when its
+tile is recycled. Removing a declaration calls `unmount` as well.
+Targets and delegates hold a weak reference to the host, so a late
+AppKit callback after a reload can safely return.
+
 The host uses the native views straight from the builder table for these
 wire names:
 
@@ -99,10 +127,9 @@ or `determinate C T`, with unsigned decimal counts separated by single
 spaces. A determinate pair satisfies `T >= 1` and `C <= T`. The host stops
 on malformed attributes or a second mounted declaration.
 
-Dispatch on the element name when handling an `NSTextField`. Labels,
-ordinary editors and all three specialised fields share that base class.
-The latter take `label` for accessibility and send `input` with the full
-text. The secure field exposes only `:filled` in dumps. The driver also
+`TextKind`, `TextFieldKind` and `TokenFieldKind` each handle their own
+`NSTextField` subclasses. Secure, search and combo fields take `label` for
+accessibility and send `input` with the full text. The secure field exposes only `:filled` in dumps. The driver also
 omits its text from accessibility snapshots and work annotations.
 A search field can report one clear through both its action and its
 delegate. The host sends just one empty edit. A combo box receives

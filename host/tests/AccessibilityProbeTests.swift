@@ -47,7 +47,7 @@ enum AccessibilityProbeTests {
                 try check((image.accessibilityLabel() ?? "").isEmpty, "Decorative symbol retained its name.")
                 try check((cell.accessibilityLabel() ?? "").isEmpty, "Decorative cell retained its name.")
             }
-            try check(Host.paintOnly("label"), "A description must not trigger layout.")
+            try check(host.elementKind(for: node)?.isPaintOnly("label") == true, "A description must not trigger layout.")
         },
         Case("AccessibilityProbeTests.roles") {
             try check(AccessibilityProbe.role("AXStaticText") == "static-text", "Expected a hyphenated AppKit role.")

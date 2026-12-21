@@ -553,7 +553,7 @@ final class DrawingSurface: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// The attributes a surface reads (all of them paint only).
+    /// The attributes a surface reads. `DrawingSurfaceKind` classifies their layout cost.
     static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params"]
 
     func apply(_ name: String, _ value: String?) {
@@ -1604,22 +1604,6 @@ extension Host {
             return nil
         }
         return .next
-    }
-
-    /// Apply a surface or overlay attribute. Return false for other attributes.
-    /// Inlining can leave string helpers out of line. Measure their imports
-    /// when the element split shrinks `applyAttr`.
-    @inline(never)
-    func applyDrawingAttr(_ n: Node, _ name: String, _ value: String?) -> Bool {
-        if let surface = n.view as? DrawingSurface, DrawingSurface.attributes.contains(name) {
-            surface.apply(name, value)
-            return true
-        }
-        if let overlay = n.view as? Overlay, ["horizontal", "vertical", "padding"].contains(name) {
-            overlay.configure(n.attrs)
-            return true
-        }
-        return false
     }
 
     /// A source's change redraws the on-demand surfaces that read it.

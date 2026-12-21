@@ -96,7 +96,7 @@ enum DatePickerModelTests {
             case "dateChanged":
                 let value = try require(pick, "Missing picked day.")
                 picker.dateValue = PickerWire.date(Int64(value))
-                host.pickerChanged(picker)
+                try check(picker.sendAction(picker.action, to: picker.target), "The picker lost its target.")
                 try check(AlertTests.events.count == before + 1, "A native pick did not dispatch exactly once.")
                 let event = try require(AlertTests.events.last, "Missing picker event.")
                 try check(event.handler == 110, "Picker called the wrong handler.")
@@ -220,7 +220,7 @@ enum DatePickerModelTests {
             }
             try run.step("applyValue", 0)
             run.picker.dateValue = Date(timeIntervalSince1970: -57.5)
-            host.pickerChanged(run.picker)
+            try check(run.picker.sendAction(run.picker.action, to: run.picker.target), "The picker lost its target.")
             try check(AlertTests.events.last?.payload == Array("1969-12-31".utf8) && run.shown == 0, "A native pre-epoch edit used the wrong day.")
             let locator = ["1", "date-picker", "Due date"]
             for verb in ["set-date", "observe-date"] {

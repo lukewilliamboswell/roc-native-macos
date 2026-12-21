@@ -20,7 +20,8 @@ import AppKit
 // MARK: - Applying commands to AppKit
 
 @MainActor
-final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
+final class Host: NSObject {
+    let elements = ElementRegistry()
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
     var lifecycle = WindowLifecycle()
@@ -133,6 +134,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         primaryWindow = windowHost
         pageHandleRange = PageHandleRange(pageHandles)
         super.init()
+        elements.install(on: self)
         root.id = 0
         nodes[0] = root
         let stack = NSStackView()
@@ -645,8 +647,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 2 {
                     lazy.values[index] = r.presence()
                     let hole = lazy.template.holes[index]
-                    let state = row.name == "ui-outline-row" ? OutlineBox.rowStateAttributes : ListBox.rowStateAttributes
-                    if let name = hole.attr, state.contains(name) {
+                    if let name = hole.attr, StackKind.affectsDeferredRowState(row, name) {
                         markListSelection(above: row)
                     }
                     recordNodeWrite(row)
@@ -747,8 +748,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 6 {
                     lazy.values[index] = r.str()
                     let hole = lazy.template.holes[index]
-                    let state = row.name == "ui-outline-row" ? OutlineBox.rowStateAttributes : ListBox.rowStateAttributes
-                    if let name = hole.attr, state.contains(name) {
+                    if let name = hole.attr, StackKind.affectsDeferredRowState(row, name) {
                         markListSelection(above: row)
                     }
                     recordNodeWrite(row)
@@ -944,8 +944,10 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
 
     private func tileDefersView(_ node: Node) -> Bool {
         var cursor: Node? = node
-        while let current = cursor, current.name != "ui-sheet" {
-            if current.parent?.view is TilesBox { return shownView(current) == nil }
+        while let current = cursor {
+            if current.elementKind?.ownsSeparateWindow == true { return false }
+            if let parent = current.parent, parent.view != nil,
+               parent.elementKind?.defersNativeChildren == true { return shownView(current) == nil }
             cursor = current.parent
         }
         return false
@@ -953,43 +955,25 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
 
     private func mountPresentationNode(_ node: Node) {
         ToolbarDelegate.validatePlacement(node)
-        if let name = node.name, ToolbarDelegate.elementNames.contains(name) {
-            Menus.Mirror.validatePlacement(node)
-            window(of: node).toolbar.mount(node)
-            return
-        }
-        if let name = node.name, Menus.elementNames.contains(name) {
-            menuMirror.mount(node)
-            if node.parent?.name == "ui-toolbar-menu" { window(of: node).toolbar.mark(node.parent) }
-            return
-        }
         Menus.Mirror.validatePlacement(node)
-        switch node.name {
-        case "ui-window":
-            guard node.parent === root else { fatal("Ui.window must be the outermost element") }
-            declaredWindowGeneration += 1
-        case "ui-status-bar":
-            guard node.parent?.name == "ui-window", node.parent?.parent === root else {
-                fatal("Ui.window status_bar must be a direct child of the outermost Ui.window")
-            }
-        case "ui-sheet": mountSheet(node)
-        case "ui-alert": window(of: node).alerts.mount(node)
-        case "ui-dock-tile": dockTile.mount(node)
-        case "ui-status-text", "ui-announce":
-            nextAnnouncementID += 1
-            let id = nextAnnouncementID
-            announcementNodes[id] = node
-            node.announcementID = id
-            announcer.mount(id, node.name == "ui-status-text" ? .statusText : .announce)
-            for name in ["text", "announcement", "seq", "politeness"] {
-                if let value = node.attrs[name] { applyAnnouncementAttr(node, name, value) }
-            }
-        case "ui-alert-button":
-            guard node.parent?.name == "ui-alert" else {
-                fatal("ui-alert-button: expected a ui-alert parent")
-            }
-        default: break
+        elementKind(for: node)?.mount(node)
+    }
+
+    func mountAnnouncement(_ node: Node, as kind: Announcer.Kind) {
+        nextAnnouncementID += 1
+        let id = nextAnnouncementID
+        announcementNodes[id] = node
+        node.announcementID = id
+        announcer.mount(id, kind)
+        for name in ["text", "announcement", "seq", "politeness"] {
+            if let value = node.attrs[name] { applyAnnouncementAttr(node, name, value) }
         }
+    }
+
+    func unmountAnnouncement(_ node: Node) {
+        guard let id = node.announcementID else { return }
+        announcer.forget(id)
+        announcementNodes.removeValue(forKey: id)
     }
 
     func remove(_ n: Node) {
@@ -1010,14 +994,16 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         materialize(row)
         func walk(_ n: Node, _ visit: (Node) -> Void) {
             visit(n)
-            if n.view is TilesBox { return }
+            if n.view != nil, n.elementKind?.defersNativeChildren == true { return }
             for child in n.children { walk(child, visit) }
         }
         walk(row) { n in
             makeView(n)
             n.attrs.forEach { applyAttr(n, $0.key, $0.value) }
         }
-        walk(row) { n in if n.view != nil || n.name == "ui-tooltip" || n.name == "ui-popover" { refresh(n) } }
+        walk(row) { n in
+            if n.view != nil || n.elementKind?.refreshesWithoutViewOnRealize == true { refresh(n) }
+        }
         if !turnQueue.applying {
             for surface in reconcileSurfaceAccessibility() { surface.postAccessibilityLayoutChanged() }
         }
@@ -1077,9 +1063,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if let row, view?.superview == nil { self?.releaseTileViews(row) }
         }) { return }
         func release(_ node: Node) {
-            guard node.name != "ui-sheet" else { return }
-            if node.name == "ui-popover" { window.forgetPopover(node) }
-            if node.name == "ui-tooltip" { forgetTooltip(node) }
+            let kind = node.elementKind
+            guard kind?.ownsSeparateWindow != true else { return }
+            kind?.recycle(node, in: window)
             window.forgetHover(node)
             for child in node.children { release(child) }
             forgetView(node, in: window)
@@ -1089,14 +1075,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     private func forgetView(_ node: Node, in window: WindowHost) {
+        node.elementKind?.detach(node)
         if let view = node.view {
-            if !textControls.isEmpty { forgetTextControl(node) }
-            (view as? EditableLabel)?.end(cancelled: true)
-            (view as? NSColorWell)?.deactivate()
             if view.window === window.window { window.focusWillChange(in: view) }
             window.work.viewRemove += 1
             byView.removeValue(forKey: ObjectIdentifier(view))
-            if let inner = (view as? NSScrollView)?.documentView { byView.removeValue(forKey: ObjectIdentifier(inner)) }
             constraints.removeValue(forKey: ObjectIdentifier(view))
             framedViews.remove(ObjectIdentifier(view))
             if !deferTokenDetach(in: view, { view.removeFromSuperview() }) { view.removeFromSuperview() }
@@ -1122,21 +1105,11 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
             let window = d.sheetWindow ?? containing
             if trackingWrites { window.syncChanges.remove(d) }
-            if d.name == "ui-alert" { window.alerts.unmount(d) }
-            if d.name == "ui-dock-tile" { dockTile.unmount(d) }
-            if let name = d.name, Menus.elementNames.contains(name) { menuMirror.forget(d) }
-            if let name = d.name, ToolbarDelegate.elementNames.contains(name) { window.toolbar.forget(d) }
-            if d.name == "ui-popover" { window.forgetPopover(d) }
-            if d === window.statusBar { window.setStatusBar(nil) }
-            if let id = d.announcementID {
-                announcer.forget(id)
-                announcementNodes.removeValue(forKey: id)
-            }
+            d.elementKind?.unmount(d, in: window)
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             forgetView(d, in: window)
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
-            if d.name == "ui-tooltip" { forgetTooltip(d) }
             window.forgetHover(d)
             for child in d.children { forgetNode(child, in: window) }
         }

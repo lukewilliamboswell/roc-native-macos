@@ -3,7 +3,7 @@
 :audience: contributor
 
 Contributors can follow these steps to change the Swift host, add a
-service or add a look to the platform.
+control, service or look to the platform.
 
 [#change-the-host]
 == Change the host
@@ -54,6 +54,36 @@ If arrivals must stay in order, use `MainActorFIFO.shared.post { … }`.
 It schedules one main-actor task to drain a batch. Separate tasks may run
 in a different order when priorities differ. Keep the audio render
 notification free of tasks and allocation.
+
+[#add-a-control]
+== Add a control
+// stage: host-tests
+
+Use `Ui.slider` and `host/elements/SliderKind.swift` as a worked example.
+The slider can receive its range and value in any order and sends an
+input event when the user moves it.
+
+. In `platform/Ui.roc`, define the props, builder and wire name. Give
+  each prop a native default. Test the encoded words and any limits
+  with `expect`.
+. Add `host/elements/<Name>Kind.swift`. Pick a basename unique across
+  the host. Declare a final `@MainActor` class inheriting `ElementHandler`
+  and conforming to `ElementKind`. List its wire names in `names`.
+  Build its view in `make` and handle attributes in `set`. Read related
+  values from the node so a template can supply them in any order.
+. Reuse `ControlLook.swift` for shared control attributes. List only
+  attributes that cannot affect geometry in `isPaintOnly`. Use a
+  `switch` on literal words to avoid allocating a set on every update.
+. Set the kind as the AppKit target or delegate. In the callback, unwrap
+  the weak `host` and look up the sender in `host.byView` before calling
+  `host.dispatch`. Disconnect callbacks and observers in `detach`.
+. Register the kind once in `ElementRegistry.install(on:)`. Extend
+  `host/tests/ElementKindTests.swift` with the control's attributes,
+  layout expectations and cleanup. Exercise a real user action in an
+  example or fixture spec and check the dump. Run `blueprint run check`.
+. Add the builder and its props to `docs/ui.adoc` and a search entry to
+  `docs/search-config.tsv`. Run `blueprint run docs` and check that the
+  search result takes you to the control.
 
 [#add-a-service]
 == Add a service
@@ -118,7 +148,7 @@ AppKit mapping in xref:architecture-views.adoc#looks[Looks]. Adding a look:
   such as `Auto` or `Standard` rather than a magic zero;
 . a word function outside the `Ui := [].{ … }` block, and an `expect` for
   its words;
-. an `applyAttr` case in `host/window/Views.swift` that parses the word and calls
+. a `set` case in the control's `*Kind.swift` file that parses the word and calls
   `fatal` on anything else, independent of the order attributes arrive in
   (a template row applies them in dictionary order);
 . any new AppKit symbol in `host/interfaces.json`, by documented ownership;

@@ -282,6 +282,16 @@ enum NativeFieldsTests {
                           "Return should commit the highlighted suggestion to the native editor.")
             }
         },
+        Case("NativeFieldsTests.submitButtonAction") {
+            try withFields(clearComboOnSubmit: true) { host in
+                let button = try require(host.node(5).view as? NSButton, "Expected a submit button.")
+                let selector = try require(button.action, "Expected a native submit action.")
+                let previous = events.count
+                try check(button.sendAction(selector, to: button.target), "The submit button lost its action target.")
+                try check(Array(events.dropFirst(previous)) == [event(form, "")],
+                          "Activating a submit button should submit the form exactly once.")
+            }
+        },
         Case("NativeFieldsTests.comboSubmitCanClearTheEditor") {
             try withFields(clearComboOnSubmit: true) { host in
                 let window = host.primaryWindow.window

@@ -80,8 +80,8 @@ error, not a silent skip.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
 | `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes and native counters in `Work.swift`.
-| `host/window/` | `WindowHost`, AppKit views, frame layout, hover and key handling.
-| `host/elements/` | Native element implementations, starting with lists and assets.
+| `host/window/` | `WindowHost`, shared look parsers in `Look.swift`, layout and arrangement in `Layout.swift`, frames, hover and key handling.
+| `host/elements/` | `ElementRegistry.swift`, one `*Kind.swift` per native element kind, shared control helpers in `ControlLook.swift` and the specialised views and models they use.
 | `host/effects/` | Dispatch and the HTTP, timer, storage, file, worker and window handlers.
 | `host/workers/` | Worker instances, their pool and hosted effects.
 | `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
@@ -145,10 +145,9 @@ removed when that change lands.
   or worker startup. Use its named properties for the defaults of a
   `--spec` run. The worker file service reads the system's `TMPDIR` when
   it needs a temporary file.
-. Give each `ui-NAME` a single file that owns everything the host knows
-  about that element. Keep checks for the name and the view's class in
-  that file so an element change has one place to go.
-  Applies from "Give each element kind one file for its view, attributes and events".
+. Give each element kind one file in `host/elements/`. Keep its wire
+  names, native view construction, attributes, refresh, cleanup and
+  control events together. Register the kind in `ElementRegistry.swift`.
 . Give each service one handler. Register its request kinds with
   `ServiceRegistry`, state each authority in `ServicePolicy` and send
   answers through the supplied callback. Keep service state with the handler

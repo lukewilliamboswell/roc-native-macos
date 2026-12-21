@@ -127,14 +127,8 @@ extension Host {
     /// The node whose view shows `n` in its parent: `n`, or for a viewless
     /// wrapper, its element child's (`nil` without one).
     func shownNode(_ n: Node) -> Node? {
-        switch n.name {
-        case let name? where Menus.elementNames.contains(name) || ToolbarDelegate.elementNames.contains(name): return nil
-        case "ui-sheet", "ui-dock-tile", "ui-announce": return nil
-        case "ui-popover": return n.popoverAnchor.flatMap(shownNode)
-        case "ui-hover", "ui-tooltip", "ui-popover-anchor", "ui-window":
-            return n.children.first { $0.layoutName != nil }.flatMap(shownNode)
-        default: return n
-        }
+        guard let kind = elementKind(for: n) else { return n }
+        return kind.shownNode(n)
     }
 
     func shownView(_ n: Node) -> NSView? { shownNode(n)?.view }

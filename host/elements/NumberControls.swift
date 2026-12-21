@@ -213,7 +213,7 @@ final class InputLevelIndicator: NSLevelIndicator {
     override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
 
     private func sendStep(up: Bool) -> Bool {
-        (target as? Host)?.setLevel(self, to: number.moved(up: up)) ?? false
+        (target as? LevelKind)?.host?.setLevel(self, to: number.moved(up: up)) ?? false
     }
 }
 
@@ -260,20 +260,6 @@ extension Host {
         case let word: fatal("level style \(Host.quote(word)) must be continuous, discrete, rating or relevancy")
         }
         indicator.apply(wholeValue(node), style: style, warning: numberAttr(node, "warning"), critical: numberAttr(node, "critical"))
-    }
-
-    @objc func stepped(_ sender: InputStepper) {
-        let direction = sender.doubleValue
-        sender.doubleValue = 0
-        guard sender.isEnabled, direction.isFinite, direction != 0,
-              let node = byView[ObjectIdentifier(sender)] else { return }
-        let next = sender.number.moved(up: direction > 0, step: sender.step, wraps: sender.wraps)
-        if next != sender.number.value { dispatch("change", at: node, text: String(next)) }
-    }
-
-    @objc func levelChanged(_ sender: InputLevelIndicator) {
-        let chosen = sender.chosenValue()
-        _ = setLevel(sender, to: chosen)
     }
 
     @discardableResult

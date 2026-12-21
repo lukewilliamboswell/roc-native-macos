@@ -3,7 +3,8 @@
 :audience: author
 
 Look up the controls each `Ui` builder draws, which props it takes and
-which events it sends. For signals, stores, tables and watches, see the
+which events it sends. A wrapper such as `Ui.tooltip` adds behavior to
+its child without adding a native view. For signals, stores, tables and watches, see the
 https://github.com/lukewilliamboswell/roc-signals[roc-signals engine].
 
 An app imports both modules:
