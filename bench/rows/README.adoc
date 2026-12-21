@@ -12,6 +12,12 @@ every 100 ms. With `LIST=every` the list is instead a `Ui.list` of a
 each operation: does it cost what changed (the rows selected, scrolled
 into sight, written or filtered in or out), or does it cost N?
 
+In the `rows-tiles` spec, `rows-list` is `tiles` and `rows-n` is
+`200000`. The grid uses 96 by 72 point tiles and a 360 point viewport.
+The spec bounds row creation at mount and on resize to 150 per step,
+allows at most one resize turn and selects the last tile after scrolling.
+Run `roc ../../cli/main.roc test rows-tiles` from this directory.
+
 The engine patches these results name (0001 to 0006) were this
 repository's series on roc-signals, measured as listed. roc-signals
 0.8.0-rc2 took all six (roc-signals#305 to #310), and the platform now uses

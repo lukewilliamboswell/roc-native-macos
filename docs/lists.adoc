@@ -144,6 +144,29 @@ an `on_select_all: Handled(handler)` that builds the set from the
 current search. Use those same keys to delete the selected contacts
 together.
 
+[#show-a-grid-of-tiles]
+== Show a grid of tiles
+
+// spec: tests/apps/builders/tests/specs/table-tiles.scm
+
+Use `Ui.grid` to lay out all the cells at once when their sizes vary.
+For same-sized items, `Ui.tiles` builds native views as you scroll.
+For a large table, `Ui.table_tiles` also limits how many items the
+engine holds at once.
+
+Give the collection a name for VoiceOver and choose a size in points
+for each tile. The sample gallery sorts by key and keeps the chosen key
+in `cells.tile_choice`. Each tile reads only its own selection signal.
+
+[source,roc]
+----
+include::../tests/apps/builders/src/main.roc[tag=tile-gallery]
+----
+
+Select the second tile. Widen the window and the grid fits more tiles
+on each line. Scroll to the end and back. The second tile still has
+its highlight because the key survived the change of window.
+
 [#long-list-beside-detail]
 == Show a long list beside a detail
 // spec: examples/contacts/tests/specs/search-select.scm

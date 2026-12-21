@@ -144,18 +144,18 @@ extension Host {
         return v.count == 2 ? NSPoint(x: v[0], y: v[1]) : nil
     }
 
-    /// The first list, falling back to the first outline. Skip their rows.
+    /// The first list, falling back to the first outline or tile grid. Skip their rows.
     func firstList() -> RowContainer? {
-        var firstOutline: OutlineBox?
+        var fallback: RowContainer?
         func search(_ n: Node) -> RowContainer? {
             if let box = n.view as? RowContainer {
-                if firstOutline == nil { firstOutline = box as? OutlineBox }
+                if fallback == nil { fallback = box }
                 return box as? ListBox
             }
             for child in n.children { if let found = search(child) { return found } }
             return nil
         }
-        return search(root) ?? firstOutline
+        return search(root) ?? fallback
     }
 
     func find(_ test: (Node) -> Bool) -> Node? {

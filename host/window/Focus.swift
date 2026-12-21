@@ -32,6 +32,7 @@ extension WindowHost: FocusWindow {
     func focusView(_ node: Node) -> NSView? {
         if let list = node.view as? ListBox { return list.table }
         if let outline = node.view as? OutlineBox { return outline.table }
+        if let tiles = node.view as? TilesBox { return tiles.collection }
         if let group = node.view as? RadioGroup { return group.keyboardButton }
         if node.name == "ui-text-area" { return (node.view as? NSScrollView)?.documentView }
         return node.view
@@ -42,7 +43,7 @@ extension WindowHost: FocusWindow {
         case let field as EditableLabel: return field.keyboardFocusable
         case let text as NSTextField: return text.isEditable && text.isEnabled
         case let text as NSTextView: return text.isEditable && !text.isFieldEditor
-        case is NSTableView, is SplitBox: return true
+        case is NSTableView, is NSCollectionView, is SplitBox: return true
         case let scroll as ScrollBox: return scroll.keyboardFocusable
         case let level as InputLevelIndicator: return level.acceptsFirstResponder
         case let radio as RadioButton: return radio.acceptsFirstResponder
@@ -60,7 +61,7 @@ extension WindowHost: FocusWindow {
         return nil
     }
 
-    private func listRowIsVisible(_ view: NSView) -> Bool {
+    private func collectionRowIsVisible(_ view: NSView) -> Bool {
         var parent = view.superview
         while let item = parent {
             if let table = item as? NSTableView {
@@ -68,6 +69,8 @@ extension WindowHost: FocusWindow {
                 let visible = table.rows(in: table.visibleRect)
                 if index >= 0, index < visible.location || index - visible.location >= visible.length { return false }
             }
+            if let collection = item as? NSCollectionView, let tiles = collection.enclosingScrollView as? TilesBox,
+               !tiles.tileContentIsVisible(view) { return false }
             parent = item.superview
         }
         return true
@@ -81,7 +84,7 @@ extension WindowHost: FocusWindow {
         // The active table editor can retain focus across a row change.
         // Its cell is still omitted from the ordinary key loop.
         let editing = (view as? EditableLabel)?.editor != nil && view.window === window && !view.isHiddenOrHasHiddenAncestor
-        return (mountedFocusControl(view) || editing) && listRowIsVisible(view)
+        return (mountedFocusControl(view) || editing) && collectionRowIsVisible(view)
     }
 
     /// Read the raw links. nextValidKeyView also consults the system's
@@ -91,7 +94,7 @@ extension WindowHost: FocusWindow {
     private func readKeyViews(visibleRowsOnly: Bool) -> [NSView] {
         let (views, _) = keyLinks()
         var result: [NSView] = []
-        for view in views where mountedFocusControl(view) && (!visibleRowsOnly || listRowIsVisible(view)) {
+        for view in views where mountedFocusControl(view) && (!visibleRowsOnly || collectionRowIsVisible(view)) {
             result.append(view)
         }
         return result
@@ -138,18 +141,19 @@ extension WindowHost: FocusWindow {
             for child in focusChildren(of: view) { collect(child, into: &stops) }
         }
         for view in native {
-            guard let table = view as? NSTableView else { continue }
             let cells: [NSView]
-            if let list = table.enclosingScrollView as? ListBox {
+            if let list = view.enclosingScrollView as? ListBox, view === list.table {
                 cells = list.visibleCells()
-            } else if let outline = table.enclosingScrollView as? OutlineBox {
+            } else if let outline = view.enclosingScrollView as? OutlineBox, view === outline.table {
                 cells = outline.visibleCells()
+            } else if let tiles = view.enclosingScrollView as? TilesBox, view === tiles.collection {
+                cells = tiles.visibleCells()
             } else {
                 continue
             }
             var controls: [NSView] = []
             for cell in cells { collect(cell, into: &controls) }
-            if !controls.isEmpty { rowsByTable[ObjectIdentifier(table)] = controls }
+            if !controls.isEmpty { rowsByTable[ObjectIdentifier(view)] = controls }
         }
         guard !rowControls.isEmpty else { return }
 
@@ -228,6 +232,11 @@ extension WindowHost: FocusWindow {
             if let outline = parent.view as? OutlineBox {
                 guard outline.window === window, !outline.isHiddenOrHasHiddenAncestor else { return nil }
                 outline.reveal(ancestor)
+                break
+            }
+            if let tiles = parent.view as? TilesBox {
+                guard tiles.window === window, !tiles.isHiddenOrHasHiddenAncestor else { return nil }
+                tiles.reveal(ancestor)
                 break
             }
             ancestor = parent

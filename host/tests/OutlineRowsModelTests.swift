@@ -128,6 +128,29 @@ enum OutlineRowsModelTests {
                           "The native item was not the cloned row.")
             }
         },
+        Case("OutlineRowsModelTests.mountsStaticTileTemplateAndRespectsListScope") {
+            try AlertTests.withHost { host in
+                var batch = staticRowTemplate(container: "ui-tiles", row: "ui-tile", attrs: [])
+                batch += AlertTests.attr("tile-size", "100 64", at: 10)
+                host.apply(batch)
+                let grid = try require(host.node(10).view as? TilesBox, "Missing cloned tile grid.")
+                try check(grid.rowCount == 1 && grid.rowModel.node(at: 0) === host.node(10).children.first,
+                          "The cloned grid lost its static tile.")
+                try check(host.firstList() === grid, "A lone tile grid must support short scroll steps.")
+                guard case .next = host.perform(.init(k: 1, verb: "deselect", fields: [])) else {
+                    throw ItfProblem("A lone tile grid did not receive deselect.")
+                }
+                var ordinary = [UInt8(0)] + AlertTests.elem("ui-list", 20, in: 0)
+                ordinary += AlertTests.attr("selection", "many", at: 20)
+                ordinary += Run.listen("deselect", at: 20, handler: 42)
+                host.apply(ordinary)
+                try check(host.firstList() === host.node(20).view, "An earlier tile grid hid a list from scroll.")
+                guard case .next = host.perform(.init(k: 2, verb: "deselect", fields: [])) else {
+                    throw ItfProblem("A tile grid hid a list from deselect.")
+                }
+                try check(AlertTests.events.map(\.handler) == [42], "Deselect used the wrong collection.")
+            }
+        },
         Case("OutlineRowsModelTests.mountsStaticListTemplateRowsAndAppliesPatches") {
             try AlertTests.withHost { host in
                 host.apply(staticRowTemplate(container: "ui-list", row: "ui-row", attrs: []))

@@ -101,6 +101,13 @@ term	api	tree table options	Ui/#Ui.OutlineProps	Ui.OutlineProps
 term	api	tree entry depth	Ui/#Ui.OutlineRowProps	Ui.OutlineRowProps
 term	api	expanded collapsed leaf	Ui/#Ui.Disclosure	Ui.Disclosure
 term	api	expand collapse request	Ui/#Ui.DiscloseRequest	Ui.DiscloseRequest
+term	api	scrolling tile grid	Ui/#Ui.tiles	Ui.tiles
+term	api	windowed tile grid	Ui/#Ui.table_tiles	Ui.table_tiles
+term	api	grid item	Ui/#Ui.tile	Ui.tile
+term	api	tile dimensions	Ui/#Ui.TileSize	Ui.TileSize
+term	api	tile settings	Ui/#Ui.TileProps	Ui.TileProps
+term	api	tile grid settings	Ui/#Ui.TilesProps	Ui.TilesProps
+term	api	tile table source	Ui/#Ui.TileSource	Ui.TileSource
 term	api	table row	Ui/#Ui.row	Ui.row
 term	api	rename edit in place	Ui/#Ui.editable_text	Ui.editable_text
 term	api	editable label properties	Ui/#Ui.EditableTextProps	Ui.EditableTextProps

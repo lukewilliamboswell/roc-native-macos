@@ -24,6 +24,7 @@ main = Engine.program_store(
 		Ok("budget") => budget_rows()
 		Ok("many") => many_rows()
 		Ok("outline") => outline_rows()
+		Ok("tiles") => tile_rows()
 		mode => view(mode == Ok("every"), mode == Ok("columns"))
 	},
 )
@@ -163,6 +164,40 @@ outline_rows = ||
 			),
 		),
 	)
+
+## Keep the geometry fixed while the viewport changes width.
+tile_rows : () -> Elem(Engine.StoreRoot(_))
+tile_rows = || {
+	picked_key = Engine.keyed_maybe(
+		cells.selected.signal().map(
+			|choice| match choice {
+				Nobody => Unselected
+				Picked(id) => Selected(id)
+			},
+		),
+		Selected,
+		Unselected,
+	)
+	Ui.table_tiles(
+		{
+			label: "Benchmark tiles",
+			tile_size: { width: 96, height: 72 },
+			height: Fixed(360),
+			on_deselect: Handled(Engine.does([cells.selected.set(Nobody)])),
+		},
+		{
+			table: cells.rows,
+			view: { query: Engine.const(""), plan },
+			tile: |key, item| Ui.tile(
+				{
+					selected: picked_key.lift().select(),
+					on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]),
+				},
+				[Ui.text(item.signal().map(|r| r.name), {})],
+			),
+		},
+	)
+}
 
 ## Keep only selected keys. Each row reads its own entry and the footer
 ## reads the size of the table, so neither needs a scan on a range edit.

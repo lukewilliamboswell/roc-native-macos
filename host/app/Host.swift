@@ -896,6 +896,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if !row || template.hasPresentationNodes {
                 n.walk { child in
                     if row, window(of: child).sheetOwner == nil { return }
+                    if tileDefersView(child) { return }
                     makeView(child)
                     child.attrs.forEach { applyAttr(child, $0.key, $0.value) }
                     markChildren(child)
@@ -903,11 +904,20 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
         } else {
             mountPresentationNode(n)
-            if createView { makeView(n) }
+            if createView, !tileDefersView(n) { makeView(n) }
         }
         if trackingWrites { n.walk { window(of: $0).syncChanges.write($0) } }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, structure: true)
+    }
+
+    private func tileDefersView(_ node: Node) -> Bool {
+        var cursor: Node? = node
+        while let current = cursor, current.name != "ui-sheet" {
+            if current.parent?.view is TilesBox { return shownView(current) == nil }
+            cursor = current.parent
+        }
+        return false
     }
 
     private func mountPresentationNode(_ node: Node) {
@@ -959,11 +969,16 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     /// text the engine has set on it so far.
     func realize(_ row: Node) {
         materialize(row)
-        row.walk { n in
+        func walk(_ n: Node, _ visit: (Node) -> Void) {
+            visit(n)
+            if n.view is TilesBox { return }
+            for child in n.children { walk(child, visit) }
+        }
+        walk(row) { n in
             makeView(n)
             n.attrs.forEach { applyAttr(n, $0.key, $0.value) }
         }
-        row.walk { n in if n.view != nil || n.name == "ui-tooltip" || n.name == "ui-popover" { refresh(n) } }
+        walk(row) { n in if n.view != nil || n.name == "ui-tooltip" || n.name == "ui-popover" { refresh(n) } }
         if !turnQueue.applying {
             for surface in reconcileSurfaceAccessibility() { surface.postAccessibilityLayoutChanged() }
         }
@@ -1015,6 +1030,40 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         return true
     }
 
+    /// Retire a tile's native views when AppKit recycles its item. The
+    /// engine still owns its nodes and can edit them before it reappears.
+    func releaseTileViews(_ row: Node) {
+        let window = window(of: row)
+        if let view = shownView(row), deferTokenDetach(in: view, { [weak self, weak row, weak view] in
+            if let row, view?.superview == nil { self?.releaseTileViews(row) }
+        }) { return }
+        func release(_ node: Node) {
+            guard node.name != "ui-sheet" else { return }
+            if node.name == "ui-popover" { window.forgetPopover(node) }
+            if node.name == "ui-tooltip" { forgetTooltip(node) }
+            window.forgetHover(node)
+            for child in node.children { release(child) }
+            forgetView(node, in: window)
+            node.view = nil
+        }
+        release(row)
+    }
+
+    private func forgetView(_ node: Node, in window: WindowHost) {
+        if let view = node.view {
+            if !textControls.isEmpty { forgetTextControl(node) }
+            (view as? EditableLabel)?.end(cancelled: true)
+            (view as? NSColorWell)?.deactivate()
+            if view.window === window.window { window.focusWillChange(in: view) }
+            window.work.viewRemove += 1
+            byView.removeValue(forKey: ObjectIdentifier(view))
+            if let inner = (view as? NSScrollView)?.documentView { byView.removeValue(forKey: ObjectIdentifier(inner)) }
+            constraints.removeValue(forKey: ObjectIdentifier(view))
+            framedViews.remove(ObjectIdentifier(view))
+            if !deferTokenDetach(in: view, { view.removeFromSuperview() }) { view.removeFromSuperview() }
+        }
+    }
+
     /// Drop a removed subtree's ids and views from the host's indexes. Its
     /// nodes let go of their parents, which they hold strongly.
     func forget(_ n: Node, in owner: WindowHost? = nil) {
@@ -1045,18 +1094,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             }
             d.parent = nil
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
-            if let v = d.view {
-                if !textControls.isEmpty { forgetTextControl(d) }
-                (v as? EditableLabel)?.end(cancelled: true)
-                (v as? NSColorWell)?.deactivate()
-                if v.window === window.window { window.focusWillChange(in: v) }
-                window.work.viewRemove += 1
-                byView.removeValue(forKey: ObjectIdentifier(v))
-                if let inner = (v as? NSScrollView)?.documentView { byView.removeValue(forKey: ObjectIdentifier(inner)) }
-                constraints.removeValue(forKey: ObjectIdentifier(v))
-                framedViews.remove(ObjectIdentifier(v))
-                if !deferTokenDetach(in: v, { v.removeFromSuperview() }) { v.removeFromSuperview() }
-            }
+            forgetView(d, in: window)
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
             if d.name == "ui-tooltip" { forgetTooltip(d) }
             window.forgetHover(d)

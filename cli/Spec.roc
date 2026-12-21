@@ -1096,7 +1096,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -2058,9 +2058,9 @@ picker_pair = |value| if (value < 10) "0${value.to_str()}" else value.to_str()
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "token-field", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "token-field", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "outline", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "outline", "tiles", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text", "editable-text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -2068,10 +2068,10 @@ locator_target = |kind, args, pos| {
 		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or kind == "list-row" or kind == "outline-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
+		[Text(text, _)] if text_nth or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" =>
 			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
-		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "hover-target" or kind == "split" =>
+		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "hover-target" or kind == "split" =>
 			locator_index(arg, shape).map_ok(|k| Nth(k))
 		[Text(text, _), arg] if text_nth =>
 			locator_index(arg, shape).map_ok(|k| NamedNth(text, k))
@@ -2101,7 +2101,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 		"(${kind} \"text\") or (${kind} \"text\" K)"
 	} else {
 		match kind {
-			"list-row" | "outline-row" => "(${kind} \"text in the row\") or (${kind} K)"
+			"list-row" | "outline-row" | "tile" => "(${kind} \"text in the row\") or (${kind} K)"
 			"hover-target" | "split" => "(${kind} K)"
 			"alert" => "(alert \"message\")"
 			"sheet" => "(sheet) or (sheet \"label\")"

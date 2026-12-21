@@ -52,6 +52,18 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "tile-words",
+		generator: Fuzz.map2(Fuzz.u64, Fuzz.u64, |w, h| { width: w.to_u32_wrap(), height: h.to_u32_wrap() }),
+		test: |size| if (valid_tile(size)) Fuzz.keep else crash "A tile size failed to round trip or accepted a zero dimension",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "minimum", revision: "1", make: || { width: 1, height: 1 } }),
+			Fuzz.example({ name: "maximum", revision: "1", make: || { width: 4294967295, height: 4294967295 } }),
+			Fuzz.example({ name: "no-width", revision: "1", make: || { width: 0, height: 1 } }),
+			Fuzz.example({ name: "no-height", revision: "1", make: || { width: 1, height: 0 } }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "disclosure-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_disclosure(word)) Fuzz.keep else crash "Outline state and disclosure requests must be distinct",
@@ -337,6 +349,19 @@ valid_kind_words = |word| {
 		[Auto, Floating, Scrolling].all(|section_headers| ListWords.parse_section_headers(ListWords.section_headers_word(section_headers)) == Ok(section_headers))
 	round_trips and ListWords.parse_row_kind(word) == kind and ListWords.parse_section_headers(word) == policy
 }
+
+valid_tile : ListWords.TileSize -> Bool
+valid_tile = |size| {
+	word = "${size.width.to_str()} ${size.height.to_str()}"
+	if size.width == 0 or size.height == 0 {
+		ListWords.tile_size_word(size) == Err(ZeroTileDimension) and ListWords.parse_tile_size(word) == Err(BadTileSize(word))
+	} else {
+		ListWords.tile_size_word(size) == Ok(word) and ListWords.parse_tile_size(word) == Ok(size)
+	}
+}
+
+expect [0, 1, 64, 4294967295].all(|width| [0, 1, 72, 4294967295].all(|height| valid_tile({ width, height })))
+expect ["", "12", "0 1", "1 0", "2 -3", "-1 2", "+4 3", "1 2 3", "1.0 2", "1  2", " 1 2", "1 2 ", "1\t2", "4294967296 1", "1 4294967296"].all(|word| ListWords.parse_tile_size(word) == Err(BadTileSize(word)))
 
 valid_disclosure : Str -> Bool
 valid_disclosure = |word| {

@@ -445,6 +445,17 @@ expect {
 expect ["(press-column \"\")", "(expect-sort \"name\")", "(expect-sort \"\" ascending)", "(expect-sort \"name\" reverse)"].all(|step|
 	Spec.parse("(test \"bad sort\" (steps ${step}))").is_err())
 
+## Tile locators share the select and activate steps. Only positions are one-based.
+expect {
+	source = "(test \"grid\" (steps (select (within (tiles \"Places\") (tile 12))) (activate (tile \"Port\")) (scroll (tiles 1) 11) (deselect)))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tselect\t2\ttiles\tPlaces\ttile#\t12\n2\tactivate\t1\ttile\tPort\n3\tscroll-at\t1\ttiles#\t1\t11\n4\tdeselect\n")
+}
+
+expect {
+	["(tile)", "(tile 0)", "(tile -1)", "(tiles 0)", "(tiles \"\")", "(tile \"Here\" 2)"].all(|bad|
+		Spec.parse("(test \"grid\" (steps (select ${bad})))").is_err())
+}
+
 ## A disclosure request and the app's acceptance are separate steps.
 expect {
 	source = "(test \"tree\" (steps (expand (within (outline \"Files\") (outline-row \"Work\"))) (expect-expanded (outline-row 1) true) (collapse (outline-row 1)) (expect-expanded (outline-row 1) false)))"

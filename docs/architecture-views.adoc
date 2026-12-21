@@ -26,6 +26,12 @@ wire names:
   Rows send `disclose` with `expand` or `collapse`. Selection and
   activation have empty payloads. The outline receives `deselect`.
   Both `list, table_list` use the same list element.
+* `ui-tiles` carries `label`, `tile-size` (two positive decimal dimensions
+  separated by a space), `spacing`, `line-spacing`, `padding`,
+  `opening-height` and the frame constraints. It receives `deselect`.
+  Its table form also carries `window-start` and receives `window` with
+  the requested start and count. Each `ui-tile` carries `selected`
+  (`true` or `false`) and receives `select` and optionally `activate`.
 * Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box, ui-token-field, ui-editable-text`.
 * Standard controls use `ui-checkbox, ui-switch, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
 * Other direct views use `ui-divider, ui-spacer`. The spacer is a flexible `NSView`.
@@ -665,6 +671,19 @@ inserts, removals and moves patch a non-windowed table in one
 `beginUpdates` block. A larger batch or `CLEAR` reloads from the node tree.
 A node's children merge inserts and removals in one pass when next read,
 so a filter that lets a million rows back in is linear.
+
+`TilesBox` implements `RowContainer` and `RowPresenter` with an
+`NSCollectionView`. Its flow layout uses one item size. The number per
+line is the available width after insets plus one gap, divided by the
+tile width plus one gap, rounded down with a minimum of one. The clip's
+vertical bounds and the line pitch give the first and last visible
+lines without walking the items. A width change can therefore request
+a new span even at the same scroll position. An empty table requests none.
+
+A recycled `NSCollectionViewItem` drops its old subview before taking
+a new one. A position outside the held span gets an empty item until
+the engine supplies that row. AppKit's selection index paths mirror
+the held selection under a guard that suppresses delegate feedback.
 
 Template rows hold their hole values until the presenter needs a view.
 `TEXT, HATTR` and `HPROP` update the values during that time.

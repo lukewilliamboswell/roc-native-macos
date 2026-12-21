@@ -1,0 +1,563 @@
+import AppKit
+
+@MainActor
+private final class TileView: NSView {
+    weak var tile: Node?
+    weak var tiles: TilesBox?
+    var selected = false {
+        didSet {
+            if selected != oldValue {
+                needsDisplay = true
+                setAccessibilitySelected(selected)
+            }
+        }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, window != nil { tiles?.rememberFocus(whenRemoving: self) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func accessibilityLabel() -> String? {
+        guard let title = tile?.textContent, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return title
+    }
+
+    override func isAccessibilityEnabled() -> Bool {
+        guard let tile, let tiles else { return false }
+        return tiles.collection.isAccessibilityEnabled() && tiles.collection.isSelectable && tiles.isSelectable(tile)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let tile, let tiles, isAccessibilityEnabled() else { return false }
+        tiles.select(tile)
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if selected {
+            NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+            NSBezierPath(rect: bounds).fill()
+        }
+    }
+}
+
+@MainActor
+private final class TileItem: NSCollectionViewItem {
+    weak var row: Node?
+
+    override func loadView() {
+        let tile = TileView()
+        tile.clipsToBounds = true
+        tile.setAccessibilityElement(true)
+        tile.setAccessibilityRole(.cell)
+        view = tile
+    }
+
+    override var isSelected: Bool {
+        didSet { (view as? TileView)?.selected = isSelected }
+    }
+}
+
+@MainActor
+private final class TileClip: NSClipView {
+    var minimumWidth: CGFloat = 2
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(NSSize(width: max(minimumWidth, newSize.width), height: newSize.height))
+    }
+}
+
+@MainActor
+private final class TileCollection: NSCollectionView {
+    weak var tiles: TilesBox?
+    override var isFlipped: Bool { true }
+
+    override func accessibilityChildren() -> [Any]? {
+        // AppKit's own list children omit the views supplied by tile items.
+        tiles?.visibleCells()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if (event.keyCode == 36 || event.keyCode == 76), tiles?.activateSelection() == true { return }
+        super.keyDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let index = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
+        let row = index.flatMap { tiles?.rowModel.node(at: $0) }
+        super.mouseDown(with: event)
+        if event.clickCount == 2, let row { tiles?.postActivation(row) }
+    }
+}
+
+@MainActor
+final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSource, NSCollectionViewDelegate {
+    private static let reuseID = NSUserInterfaceItemIdentifier("tile")
+    private weak var host: Host?
+    private weak var owner: Node?
+    private let tiles = TileCollection()
+    private let clip = TileClip()
+    private let flow = NSCollectionViewFlowLayout()
+    var collection: NSCollectionView { tiles }
+    lazy var rowModel = RowModel(presenter: self, rebuildOnStructure: true, post: { [weak host] job in
+        host?.post(job)
+    }, isActive: { [weak self, weak host] owner in
+        guard let self, let host, host.canTurn() else { return false }
+        return host.byView[ObjectIdentifier(self)] === owner
+    })
+
+    private var quiet = false
+    private var reloadDeferred = false
+    private var focusSyncQueued = false
+    private var focusViewport = 0..<0
+    private var selectionQueued = false
+    private weak var proposedRow: Node?
+    private var proposedIndex: Int?
+    private var proposedWasLoaded = false
+    private var viewportWidth: CGFloat = -1
+    private var configured = false
+    private var releasing: [ObjectIdentifier: Node] = [:]
+    private var releaseQueued = false
+    private var hosts: [ObjectIdentifier: TileItem] = [:]
+    private(set) var perLine = 1
+    let allowsMultipleSelection = false
+
+    init(host: Host) {
+        self.host = host
+        super.init(frame: .zero)
+        self.clipsToBounds = true
+        contentView = clip
+        flow.itemSize = NSSize(width: 1, height: 1)
+        tiles.tiles = self
+        tiles.collectionViewLayout = flow
+        tiles.dataSource = self
+        tiles.delegate = self
+        tiles.register(TileItem.self, forItemWithIdentifier: Self.reuseID)
+        tiles.isSelectable = true
+        tiles.allowsEmptySelection = true
+        borderType = .bezelBorder
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        documentView = tiles
+    }
+
+    required init?(coder: NSCoder) { fatal("TilesBox is not archived") }
+
+    func configure(_ owner: Node) {
+        self.owner = owner
+        guard !configured else { return }
+        let word = owner.attrs["tile-size"] ?? ""
+        let size = word.split(separator: " ", omittingEmptySubsequences: false)
+        guard size.count == 2, size.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              let width = UInt32(size[0]), let height = UInt32(size[1]),
+              width > 0, height > 0 else { fatal("ui-tiles: invalid tile-size \(word)") }
+        let padding = Host.insets(owner.attrs["padding"] ?? "0 0 0 0")
+        // The flow layout validates the clip width during frame changes.
+        // Widen only the internal clip so one fixed-size item always fits.
+        // The scroll view crops it at the viewport edge if necessary.
+        clip.minimumWidth = CGFloat(width) + padding.left + padding.right + 1
+        clip.setFrameSize(clip.frame.size)
+        flow.itemSize = NSSize(width: CGFloat(width), height: CGFloat(height))
+        flow.minimumInteritemSpacing = Host.points(owner.attrs["spacing"] ?? "8", "tile spacing")
+        flow.minimumLineSpacing = Host.points(owner.attrs["line-spacing"] ?? "8", "tile line spacing")
+        flow.sectionInset = padding
+        configured = true
+        updateWidth()
+    }
+
+    func setLabel(_ value: String?) {
+        collection.setAccessibilityLabel(value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 })
+    }
+
+    private func updateWidth() {
+        guard configured else { return }
+        let documentWidth = clip.bounds.width
+        let width = min(bounds.width, documentWidth)
+        let changed = viewportWidth != width
+        viewportWidth = width
+        let insets = flow.sectionInset.left + flow.sectionInset.right
+        perLine = Self.columns(width: width, insets: insets, tile: flow.itemSize.width, spacing: flow.minimumInteritemSpacing)
+        if collection.frame.width != documentWidth {
+            collection.setFrameSize(NSSize(width: documentWidth, height: collection.frame.height))
+        }
+        if changed { flow.invalidateLayout() }
+    }
+
+    static func columns(width: CGFloat, insets: CGFloat, tile: CGFloat, spacing: CGFloat) -> Int {
+        max(1, Int(floor((width - insets + spacing) / (tile + spacing))))
+    }
+
+    override func tile() {
+        super.tile()
+        updateWidth()
+        rowModel.queueReport()
+    }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        updateWidth()
+        rowModel.queueReport()
+        let visible = visibleRowRange()
+        if visible != focusViewport {
+            focusViewport = visible
+            refreshFocusLoop()
+        }
+        if let focus = ownerWindow?.focusResponder, let cell = containingCell(of: focus),
+           !tileContentIsVisible(focus) {
+            rememberFocus(whenRemoving: cell)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { rowModel.selectionChanged() }
+    }
+
+    var rowCount: Int { rowModel.total }
+    var selectedRows: IndexSet { IndexSet(collection.selectionIndexPaths.map(\.item)) }
+    var selectedRow: Int { selectedRows.first ?? -1 }
+
+    func visibleRowRange() -> Range<Int> {
+        guard configured, bounds.width > 0 else { return 0..<0 }
+        let rect = documentVisibleRect
+        guard rect.width > 0 else { return 0..<0 }
+        return Self.visibleBand(y: rect.minY, height: rect.height, inset: flow.sectionInset.top,
+                                tile: flow.itemSize.height, spacing: flow.minimumLineSpacing,
+                                columns: perLine, total: rowCount)
+    }
+
+    static func visibleBand(y: CGFloat, height: CGFloat, inset: CGFloat, tile: CGFloat,
+                            spacing: CGFloat, columns: Int, total: Int) -> Range<Int> {
+        let pitch = tile + spacing
+        let first = max(0, Int(floor((y - inset - tile) / pitch)) + 1)
+        let end = height > 0 ? max(first, Int(ceil((y + height - inset) / pitch))) : first
+        return min(first * columns, total)..<min(end * columns, total)
+    }
+
+    func preparedRowRange() -> Range<Int> {
+        let active = collection.indexPathsForVisibleItems().map(\.item)
+        guard let first = active.min(), let last = active.max() else { return 0..<0 }
+        return first..<(last + 1)
+    }
+
+    func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool {
+        guard let item = collection.item(at: path(index)) as? TileItem else { return false }
+        return item.row !== expected || (expected != nil && item.view.subviews.first !== expected.flatMap { host?.shownView($0) })
+    }
+
+    private func path(_ index: Int) -> IndexPath { IndexPath(item: index, section: 0) }
+
+    // Reloads and rebindings can remove the active editor even when its
+    // node survives. Apply the latest committed grid after AppKit returns.
+    private func deferReload(in view: NSView) -> Bool {
+        guard host?.deferTokenDetach(in: view, { [weak self] in
+            guard let self else { return }
+            self.reloadDeferred = false
+            guard let host = self.host, host.canTurn(), let owner = self.owner,
+                  host.byView[ObjectIdentifier(self)] === owner else { return }
+            self.applyRowChange(.reloadAll, selecting: self.rowModel.selectedIndexes)
+        }) == true else { return false }
+        reloadDeferred = true
+        return true
+    }
+
+    func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet) {
+        guard !reloadDeferred else { return }
+        let previous = quiet
+        quiet = true
+        defer { quiet = previous }
+        switch change {
+        case .reloadAll, .patch:
+            guard !deferReload(in: collection) else { return }
+            for item in Array(hosts.values) { detach(item) }
+            collection.reloadData()
+        case .refreshRows(let rows, let replacing):
+            let changed = rows.union(replacing)
+            if !changed.isEmpty, deferReload(in: collection) { return }
+            for index in changed {
+                if let item = collection.item(at: path(index)) as? TileItem { attach(rowModel.node(at: index), to: item) }
+            }
+        case .none: break
+        }
+        showSelection(indexes)
+    }
+
+    private func showSelection(_ indexes: IndexSet) {
+        let paths = Set(indexes.map(path))
+        guard collection.selectionIndexPaths != paths else { return }
+        collection.selectionIndexPaths = paths
+    }
+
+    func numberOfSections(in collectionView: NSCollectionView) -> Int { 1 }
+
+    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { rowCount }
+
+    func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
+        guard let item = collectionView.makeItem(withIdentifier: Self.reuseID, for: indexPath) as? TileItem else {
+            fatal("ui-tiles: AppKit returned an unknown tile item")
+        }
+        attach(rowModel.node(at: indexPath.item), to: item)
+        return item
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem,
+                        forRepresentedObjectAt indexPath: IndexPath) {
+        if let item = item as? TileItem { detach(item) }
+    }
+
+    private func detach(_ item: TileItem) {
+        if let row = item.row {
+            hosts.removeValue(forKey: ObjectIdentifier(row))
+            if row.parent === owner { releasing[ObjectIdentifier(row)] = row }
+        }
+        item.row = nil
+        (item.view as? TileView)?.tile = nil
+        for view in item.view.subviews {
+            rememberFocus(whenRemoving: view)
+            view.removeFromSuperview()
+            refreshFocusLoop()
+        }
+        guard !releasing.isEmpty, !releaseQueued else { return }
+        releaseQueued = true
+        host?.post { [weak self] in
+            guard let self, let host = self.host, let owner = self.owner else { return }
+            self.releaseQueued = false
+            let released = self.releasing.values
+            self.releasing.removeAll(keepingCapacity: true)
+            for row in released where row.parent === owner { host.releaseTileViews(row) }
+        }
+    }
+
+    private func attach(_ row: Node?, to item: TileItem) {
+        detach(item)
+        guard let row, let host else { return }
+        let id = ObjectIdentifier(row)
+        if let other = hosts[id] { detach(other) }
+        releasing.removeValue(forKey: id)
+        if host.shownView(row) == nil { host.realize(row) }
+        guard let tile = host.shownNode(row), tile.name == "ui-tile", let view = tile.view else {
+            fatal("ui-tiles: expected a ui-tile item")
+        }
+        item.row = row
+        if let cell = item.view as? TileView {
+            cell.tile = tile
+            cell.tiles = self
+        }
+        hosts[id] = item
+        view.translatesAutoresizingMaskIntoConstraints = false
+        item.view.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: item.view.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: item.view.trailingAnchor),
+            view.topAnchor.constraint(equalTo: item.view.topAnchor),
+            view.bottomAnchor.constraint(equalTo: item.view.bottomAnchor),
+        ])
+        refreshFocusLoop()
+    }
+
+    func refreshCell(_ row: Node) {
+        guard !reloadDeferred, let item = hosts[ObjectIdentifier(row)],
+              host?.shownView(row) !== item.view.subviews.first, !deferReload(in: item.view) else { return }
+        attach(row, to: item)
+    }
+
+    private var ownerWindow: WindowHost? { host?.window(for: window) }
+
+    private func refreshFocusLoop() {
+        guard let host, let ownerWindow else { return }
+        ownerWindow.loopDirty = true
+        guard !focusSyncQueued else { return }
+        focusSyncQueued = true
+        host.post { [weak self, weak ownerWindow] in
+            self?.focusSyncQueued = false
+            ownerWindow?.syncFocus()
+        }
+    }
+
+    fileprivate func rememberFocus(whenRemoving view: NSView) {
+        guard let ownerWindow, let focus = ownerWindow.focusResponder,
+              focus === view || focus.isDescendant(of: view) else { return }
+        ownerWindow.focusWillChange(in: view)
+        refreshFocusLoop()
+    }
+
+    private func containingCell(of view: NSView) -> TileView? {
+        var ancestor = view.superview
+        while let current = ancestor, current !== collection {
+            if let cell = current as? TileView, cell.tiles === self { return cell }
+            ancestor = current.superview
+        }
+        return nil
+    }
+
+    func tileContentIsVisible(_ view: NSView) -> Bool {
+        guard let cell = containingCell(of: view) else { return true }
+        guard let tile = cell.tile, let index = index(of: tile) else { return false }
+        return visibleRowRange().contains(index)
+    }
+
+    func cellView(for row: Node) -> NSView? { hosts[ObjectIdentifier(row)]?.view }
+
+    func visibleCells() -> [NSView] {
+        collection.indexPathsForVisibleItems().sorted { $0.item < $1.item }.compactMap { path in
+            guard let item = collection.item(at: path) as? TileItem, item.row != nil else { return nil }
+            return item.view
+        }
+    }
+
+    func reportWindow(_ window: RowWindow?, for owner: Node) {
+        guard let window else { return }
+        host?.dispatch("window", at: owner, text: "\(window.start) \(window.count)")
+    }
+
+    func selectionWord(for row: Node) -> String? {
+        guard let host, let shown = host.shownNode(row.lazy?.template.root ?? row), shown.name == "ui-tile" else { return nil }
+        if let lazy = row.lazy {
+            for (index, hole) in lazy.template.holes.enumerated() where hole.attr == "selected" {
+                var target = lazy.template.root
+                for offset in hole.path { target = target.children[offset] }
+                if target === shown { return lazy.values[index] }
+            }
+        }
+        return shown.attrs["selected"]
+    }
+
+    func isSelectable(_ row: Node) -> Bool {
+        guard let tile = host?.shownNode(row.lazy?.template.root ?? row), tile.name == "ui-tile" else { return false }
+        return tile.listeners["select"] != nil
+    }
+
+    func selectionTarget(for row: Node) -> Node? {
+        guard isSelectable(row), let host else { return nil }
+        host.materialize(row)
+        return host.shownNode(row)
+    }
+
+    private var acceptsInput: Bool {
+        guard let host, let owner else { return false }
+        return !quiet && !host.turnQueue.applying && host.canTurn() && host.byView[ObjectIdentifier(self)] === owner
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, shouldSelectItemsAt indexPaths: Set<IndexPath>) -> Set<IndexPath> {
+        indexPaths.filter { path in rowModel.node(at: path.item).map(isSelectable) ?? true }
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
+        queueSelection()
+    }
+
+    func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
+        queueSelection()
+    }
+
+    private func queueSelection() {
+        guard acceptsInput, let host else { return }
+        proposedIndex = collection.selectionIndexPaths.first?.item
+        proposedRow = proposedIndex.flatMap(rowModel.node(at:))
+        proposedWasLoaded = proposedRow != nil
+        guard !selectionQueued else { return }
+        selectionQueued = true
+        let cause = host.deferListInput(in: collection)
+        // Selection and deselection may be two notifications for a single gesture.
+        host.post { [weak self] in
+            guard let self else { return }
+            self.selectionQueued = false
+            let index = self.proposedIndex
+            let row = self.proposedRow
+            self.proposedIndex = nil
+            self.proposedRow = nil
+            guard self.acceptsInput else { return }
+            self.quiet = true
+            self.showSelection(self.rowModel.selectedIndexes)
+            self.quiet = false
+            if let index {
+                guard !self.proposedWasLoaded || row != nil, self.rowModel.node(at: index) === row else { return }
+                self.requestSelection(at: index, cause: cause)
+            } else {
+                self.deselectAll()
+            }
+        }
+    }
+
+    private func requestSelection(at index: Int, cause: ObserveRunLoop.DeferredInput? = nil) {
+        rowModel.selectionChanged()
+        if let row = rowModel.node(at: index) {
+            if let target = selectionTarget(for: row) { host?.dispatch("select", at: target, input: .deferred(cause)) }
+        } else {
+            rowModel.selectPlaceholder(index) { [weak self] target in
+                guard let self, self.acceptsInput else { return }
+                self.host?.dispatch("select", at: target, input: .deferred(cause))
+            }
+        }
+    }
+
+    func select(row index: Int, gesture: RowSelectionGesture) {
+        guard acceptsInput, (0..<rowCount).contains(index) else { return }
+        if gesture == .command && selectedRow == index { deselectAll() }
+        else {
+            reveal(index)
+            requestSelection(at: index)
+        }
+    }
+
+    func select(_ row: Node, gesture: RowSelectionGesture) {
+        if let index = index(of: row) { select(row: index, gesture: gesture) }
+    }
+
+    func deselectAll() {
+        guard acceptsInput else { return }
+        rowModel.selectionChanged()
+        if let owner, selectedRow >= 0, owner.listeners["deselect"] != nil { host?.dispatch("deselect", at: owner) }
+    }
+
+    func requestSelectAll() {}
+
+    func isSelected(_ row: Node) -> Bool { index(of: row).map(selectedRows.contains) ?? false }
+
+    private func index(of node: Node) -> Int? {
+        var row = node
+        while let parent = row.parent, parent !== owner { row = parent }
+        guard row.parent === owner, row === node || host?.shownNode(row) === node else { return nil }
+        return rowModel.index(of: row)
+    }
+
+    @discardableResult
+    private func dispatchActivation(_ row: Node) -> Bool {
+        guard acceptsInput, row.parent === owner, let host else { return false }
+        host.materialize(row)
+        guard let tile = host.shownNode(row), tile.listeners["activate"] != nil else { return false }
+        host.dispatch("activate", at: tile)
+        return true
+    }
+
+    fileprivate func postActivation(_ row: Node) {
+        host?.post { [weak self, weak row] in
+            if let row { self?.dispatchActivation(row) }
+        }
+    }
+
+    fileprivate func activateSelection() -> Bool {
+        rowModel.node(at: selectedRow).map(dispatchActivation) ?? false
+    }
+
+    func activate(row index: Int) { if let row = rowModel.node(at: index) { dispatchActivation(row) } }
+    func activate(_ row: Node) { if let index = index(of: row) { activate(row: index) } }
+
+    func scroll(toRow index: Int) {
+        guard (0..<rowCount).contains(index) else { return }
+        let pitch = flow.itemSize.height + flow.minimumLineSpacing
+        let y = flow.sectionInset.top + CGFloat(index / perLine) * pitch
+        contentView.scroll(to: NSPoint(x: 0, y: y))
+        reflectScrolledClipView(contentView)
+    }
+
+    func reveal(_ row: Node) { if let index = index(of: row) { reveal(index) } }
+
+    private func reveal(_ index: Int) {
+        guard !visibleRowRange().contains(index) else { return }
+        scroll(toRow: index)
+        layoutSubtreeIfNeeded()
+    }
+}

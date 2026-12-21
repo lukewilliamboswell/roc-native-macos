@@ -582,22 +582,28 @@ extension Host {
             case "shift": gesture = .shift
             default: return .failed("select accepts :command or :shift", nil)
             }
-            if let last = parts.last, last.kind == "list-row#" {
+            if let last = parts.last, last.kind == "list-row#" || last.kind == "tile#" {
                 let scope = locate(Host.allButLast(parts))
                 guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
                 let target = parts.count == 1 ? root : scope.nodes[0]
                 if let blocked = blockedInteraction(at: target) { return blocked }
-                let boxes = lists(in: target).compactMap { $0 as? ListBox }
-                guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
-                guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
+                let tiles = last.kind == "tile#"
+                let boxes = lists(in: target).filter { tiles ? $0 is TilesBox : $0 is ListBox }
+                let collection = tiles ? "tiles grids" : "lists"
+                let item = tiles ? "tile" : "list-row"
+                guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) \(collection); (\(item) K) needs exactly one", nil) }
+                guard let k = Int(last.text), k >= 1, k <= box.rowCount else {
+                    let place = tiles ? "the grid has \(box.rowCount) tiles, so no tile" : "the list has \(box.rowCount) rows, so no row"
+                    return .failed("\(place) \(last.text)", nil)
+                }
                 if line.verb == "select" {
-                    if box.isSectionHeader(at: k - 1) {
+                    if (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
                         return .failed("section headers cannot be selected", nil)
                     }
                     box.select(row: k - 1, gesture: gesture)
                 } else { box.activate(row: k - 1) }
             } else {
-                let (n, miss) = one("list row", observationOnly: false)
+                let (n, miss) = one(parts.last?.kind == "tile" ? "tile" : "list row", observationOnly: false)
                 guard let n else { return miss }
                 guard let box = rowContainer(containing: n) else { return .failed("\(Host.describe(parts)) is not a list row", nil) }
                 if line.verb == "select" {
@@ -613,7 +619,7 @@ extension Host {
             let containers = lists(in: scope)
             var boxes = containers.filter { $0 is ListBox }
             if boxes.isEmpty, line.verb == "deselect" {
-                boxes = containers.filter { $0 is OutlineBox }
+                boxes = containers
             }
             guard boxes.count == 1, let box = boxes.first else {
                 return .failed("found \(boxes.count) lists; (\(line.verb)) needs exactly one", nil)
@@ -846,6 +852,8 @@ extension Host {
                 let control: NSView? = switch node.view {
                 case let list as ListBox: list.table
                 case let outline as OutlineBox: outline.table
+                case let tiles as TilesBox: tiles.collection
+                case _ where node.parent?.view is TilesBox: (node.parent?.view as? TilesBox)?.cellView(for: node)
                 case _ where node.name == "ui-outline-row": (node.parent?.view as? OutlineBox)?.rowView(for: node)
                 default: node.controlAccessibilityView
                 }
@@ -898,6 +906,10 @@ extension Host {
                         }
                     } else if let outline = box as? OutlineBox {
                         if view?.isDescendant(of: outline.table) != true || view.map(hasVisibleBounds) != true {
+                            emit("|clipped true")
+                        }
+                    } else if let tiles = box as? TilesBox {
+                        if view?.isDescendant(of: tiles.collection) != true || view.map(hasVisibleBounds) != true {
                             emit("|clipped true")
                         }
                     } else if let view, !hasVisibleBounds(view) {
@@ -1170,6 +1182,7 @@ extension Host {
             if let box = ancestor.view as? ScrollBox { return box }
             if includingColumns, let list = ancestor.view as? ListBox, list.hasColumns { return list }
             if includingColumns, let outline = ancestor.view as? OutlineBox { return outline }
+            if includingColumns, let tiles = ancestor.view as? TilesBox { return tiles }
             node = ancestor.parent
         }
         return nil
@@ -1345,29 +1358,36 @@ extension Host {
                 guard leaf else { return }
                 if t == text { nodes.append(n) } else if !n.children.contains(where: { $0.name != nil }) { note(t) }
             }
-        case "outline", "outline#":
+        case "outline", "outline#", "tiles", "tiles#":
             walkSpecTree(scope) { n in
-                guard let outline = n.view as? OutlineBox else { return }
-                let label = outline.table.accessibilityLabel() ?? ""
-                if kind == "outline#" || text.isEmpty || label == text { nodes.append(n) } else { note(label) }
+                let view: NSView? = kind.hasPrefix("tiles") ? (n.view as? TilesBox)?.collection : (n.view as? OutlineBox)?.table
+                guard let view else { return }
+                let label = view.accessibilityLabel() ?? ""
+                if kind.hasSuffix("#") || text.isEmpty || label == text { nodes.append(n) } else { note(label) }
             }
-            if kind == "outline#" {
+            if kind.hasSuffix("#") {
                 if let k = Int(text), k >= 1, k <= nodes.count { nodes = [nodes[k - 1]] }
                 else { nodes = [] }
             }
-        case "outline-row#":
-            let outlines = lists(in: scope).compactMap { $0 as? OutlineBox }
-            if outlines.count == 1, let k = Int(text), k >= 1, let row = outlines[0].rowModel.node(at: k - 1) {
+        case "outline-row#", "tile#":
+            let boxes = lists(in: scope).filter { kind == "tile#" ? $0 is TilesBox : $0 is OutlineBox }
+            if boxes.count == 1, let k = Int(text), k >= 1, let row = boxes[0].rowModel.node(at: k - 1) {
                 materialize(row)
                 nodes.append(row)
             }
-        case "list-row", "outline-row":
-            let outline = kind == "outline-row"
-            for box in lists(in: scope) where (box is OutlineBox) == outline {
+        case "list-row", "outline-row", "tile":
+            func matchesKind(_ box: any RowContainer) -> Bool {
+                switch kind {
+                case "tile": box is TilesBox
+                case "outline-row": box is OutlineBox
+                default: box is ListBox
+                }
+            }
+            for box in lists(in: scope) where matchesKind(box) {
                 box.rowModel.rows.forEach(materialize)
             }
             walkSpecTree(scope) { n in
-                guard let box = n.parent?.view as? RowContainer, (box is OutlineBox) == outline, n.name != nil else { return }
+                guard let box = n.parent?.view as? RowContainer, matchesKind(box), n.name != nil else { return }
                 var matches = false
                 walkSpecTree(n) { child in
                     if child.name != nil, child.name != "ui-sheet", specTextContent(child) == text { matches = true }

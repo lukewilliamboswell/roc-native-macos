@@ -125,6 +125,10 @@ extension WindowHost {
                 return (name + rowSelection, list.displayedChildren(of: n).map(DumpItem.node))
             }
         }
+        if n.name == "ui-tile", let tiles = n.parent?.view as? TilesBox {
+            let selected = tiles.isSelected(n) ? " :selected #t" : ""
+            return (name + selected, named)
+        }
         if n.name == "ui-outline-row", let outline = n.parent?.view as? OutlineBox {
             let depth = outline.rowAttribute("depth", for: n) ?? "0"
             let disclosure = outline.rowAttribute("disclosure", for: n) ?? "leaf"
@@ -167,7 +171,12 @@ extension WindowHost {
                 if let outline = box as? OutlineBox { return outline.isRealized(row) }
                 return (host?.shownView(row) ?? row.view) != nil
             }.count
-            var head = "\(name) :rows \(box.rowCount) :with-views \(realized)"
+            var head: String
+            if let tiles = box as? TilesBox {
+                head = "\(name) :tiles \(box.rowCount) :with-views \(realized) :per-line \(tiles.perLine)"
+            } else {
+                head = "\(name) :rows \(box.rowCount) :with-views \(realized)"
+            }
             if box.allowsMultipleSelection { head += " :selected-count \(box.selectedRows.count)" }
             else if selected >= 0 { head += " :selected \(selected)" }
             head += " :height \(Int(n.view?.frame.height ?? 0))"

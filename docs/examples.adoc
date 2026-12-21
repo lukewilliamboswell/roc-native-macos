@@ -91,6 +91,9 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
 | `Ui.sheet` | `tests/apps/windows` | The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner.
 | `Ui.split` | `tests/apps/builders` | The panes fixture checks dragging, controlled collapse and narrow splits.
+| `Ui.table_tiles` | `tests/apps/builders` | The large tile grid checks that scrolling materialises only the visible window of rows.
+| `Ui.tile` | `tests/apps/builders` | The tree gallery checks that a tile can decline selection and keep the previous highlight.
+| `Ui.tiles` | `tests/apps/builders` | The gallery checks wrapping, keyboard navigation and selection in a grid of fixed-size tiles.
 | `Ui.toggle_switch` | `tests/apps/builders` | The toggle fixture checks switch state, accessibility and keyboard activation.
 | `Ui.vstack_s` | `tests/apps/builders` | The shortcut counter varies vertical spacing as its count changes.
 | `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.

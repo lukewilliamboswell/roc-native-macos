@@ -18,6 +18,10 @@ during tracking on the main actor. Run both with
 Run `blueprint run test-models -- outline_rows` to replay disclosure,
 selection and tree changes against `NSOutlineView`.
 
+`row_window` checks table and tile geometry, including width changes and
+recycled item ownership. Its AppKit witnesses exercise the same row-window
+policies in an offscreen collection view.
+
 Validate a complete host capture with `blueprint run test-models -- validate CAPTURE.db`.
 For manual investigation of a state-only trace, first save its states and use
 `quint run` with the model's nondeterministic `step` and a monitor that advances

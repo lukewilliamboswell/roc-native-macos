@@ -242,6 +242,32 @@ ListWords :: [].{
 		_ => Err(BadSelectionWord(word))
 	}
 
+	TileSize : { width : U32, height : U32 }
+
+	## Encode the two positive dimensions in points.
+	tile_size_word : TileSize -> Try(Str, [ZeroTileDimension])
+	tile_size_word = |{ width, height }| {
+		if width == 0 or height == 0 {
+			return Err(ZeroTileDimension)
+		}
+		Ok("${width.to_str()} ${height.to_str()}")
+	}
+
+	parse_tile_size : Str -> Try(TileSize, [BadTileSize(Str)])
+	parse_tile_size = |word| {
+		if word.count_utf8_bytes() > 21 {
+			return Err(BadTileSize(word))
+		}
+		match word.split_on(" ") {
+			[w, h] if decimal(w) and decimal(h) =>
+				match (U32.from_str(w), U32.from_str(h)) {
+					(Ok(width), Ok(height)) if width > 0 and height > 0 => Ok({ width, height })
+					_ => Err(BadTileSize(word))
+				}
+			_ => Err(BadTileSize(word))
+		}
+	}
+
 	## Initial window for a table list before its viewport is measured.
 	opening_window : U64 -> Engine.Window
 	opening_window = |count| {

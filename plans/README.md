@@ -8,14 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-118 plans: 22 small, 64 medium, 32 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+117 plans: 22 small, 64 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 18 | 4 | 8 | 6 |
+| 4. Apps and native UI | 17 | 4 | 8 | 5 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 41 | 6 | 23 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -53,7 +53,6 @@ Split the list's row model first, then give each element kind one file, so every
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
-| 125 | [Add Ui.tiles for a windowed grid of items](collections/15-tiles.md) | collections | L | 1 |
 | 126 | [Open a window minimized, zoomed or full screen, and report its state](windows/04-window-state.md) | windows | M | 1 |
 | 127 | [Remember a window's frame between launches](windows/05-frame-autosave.md) | windows | S |  |
 | 128 | [Set a window's scheme, material background and title bar style](windows/10-window-appearance.md) | windows | M | 1 |

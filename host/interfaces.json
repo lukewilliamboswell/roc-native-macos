@@ -935,6 +935,18 @@
           "evidence": "`value witness table for Builtin.NativeObject`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$sSH13_rawHashValue4seedS2i_tFTj",
+          "evidence": "The dispatch thunk for Swift.Hashable._rawHashValue(seed:) (https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Hashable.swift), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst). The optimized Tiles.o references it to form and compare the selected item paths."
+        },
+        {
+          "name": "_$sSl10startIndex0B0QzvgTj",
+          "evidence": "The getter dispatch thunk for Swift.Collection.startIndex (https://developer.apple.com/documentation/swift/collection), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst). The optimized Tiles.o references it to form and compare the selected item paths. The linked host tests resolve it to libswiftCore (nm -um)."
+        },
+        {
+          "name": "_$sSl5countSivgTj",
+          "evidence": "The getter dispatch thunk for Swift.Collection.count (https://developer.apple.com/documentation/swift/collection), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst). The optimized Tiles.o references it to form and compare the selected item paths. The linked host tests resolve it to libswiftCore (nm -um)."
+        },
+        {
           "name": "_$sSH13_rawHashValue4seedS2i_tFTq",
           "evidence": "`method descriptor for Swift.Hashable._rawHashValue(seed: Swift.Int) -> Swift.Int`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3247,6 +3259,14 @@
       "evidence": "AppKit, /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (https://developer.apple.com/documentation/appkit).",
       "symbols": [
         {
+          "name": "_$s10Foundation9IndexPathV6AppKitE4item7sectionACSi_SitcfC",
+          "evidence": "IndexPath.init(item:section:) locates an item in the single section in host/elements/Tiles.swift (https://developer.apple.com/documentation/appkit/nscollectionview/selectionindexpaths). The optimized Tiles.o imports this symbol and the linked host tests resolve it to AppKit (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathV6AppKitE4itemSivg",
+          "evidence": "IndexPath.item maps the selected item to its row in host/elements/Tiles.swift (https://developer.apple.com/documentation/appkit/nscollectionview/selectionindexpaths). The optimized Tiles.o imports this symbol and the linked host tests resolve it to AppKit (nm -um)."
+        },
+        {
           "name": "_NSAccessibilityAnnouncementKey",
           "evidence": "NSAccessibilityAnnouncementKey, the localized text of an AppKit accessibility announcement (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/notificationuserinfokey/announcement?language=objc)"
         },
@@ -3273,6 +3293,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSAccessibilityElement",
           "evidence": "AppKit's NSAccessibilityElement is the superclass of SurfaceRegionElement, which keeps screen frames for zero-width or zero-height regions (https://developer.apple.com/documentation/appkit/nsaccessibilityelement-swift.class/accessibilityframeinparentspace)."
+        },
+        {
+          "name": "_NSAccessibilityCellRole",
+          "evidence": "NSAccessibilityCellRole identifies each visible TileView in host/elements/Tiles.swift (https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/role/cell?language=objc). The optimized Tiles.o imports it and the linked host tests resolve it to AppKit (nm -um)."
         },
         {
           "name": "_NSAccessibilityGroupRole",
@@ -3481,6 +3505,22 @@
         {
           "name": "_OBJC_CLASS_$_NSButton",
           "evidence": "the Objective-C class NSButton (https://developer.apple.com/documentation/appkit/nsbutton)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSClipView",
+          "evidence": "The AppKit NSClipView class (https://developer.apple.com/documentation/appkit/nsclipview) is the base of TileClip in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSCollectionView",
+          "evidence": "The AppKit NSCollectionView class (https://developer.apple.com/documentation/appkit/nscollectionview) is referenced by the scrolling TileCollection grid in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSCollectionViewFlowLayout",
+          "evidence": "The AppKit NSCollectionViewFlowLayout class (https://developer.apple.com/documentation/appkit/nscollectionviewflowlayout) is referenced by the fixed tile geometry in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSCollectionViewItem",
+          "evidence": "The AppKit NSCollectionViewItem class (https://developer.apple.com/documentation/appkit/nscollectionviewitem) is referenced by the reusable TileItem cells in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
         },
         {
           "name": "_OBJC_CLASS_$_NSColor",
@@ -3695,6 +3735,18 @@
           "evidence": "the metaclass of the Objective-C class NSButton, used by the InputButton subclass to observe mouse-up delivery (https://developer.apple.com/documentation/appkit/nsbutton)"
         },
         {
+          "name": "_OBJC_METACLASS_$_NSClipView",
+          "evidence": "The AppKit NSClipView metaclass (https://developer.apple.com/documentation/appkit/nsclipview) is the base of TileClip in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSCollectionView",
+          "evidence": "The AppKit NSCollectionView metaclass (https://developer.apple.com/documentation/appkit/nscollectionview) is referenced by the scrolling TileCollection grid in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSCollectionViewItem",
+          "evidence": "The AppKit NSCollectionViewItem metaclass (https://developer.apple.com/documentation/appkit/nscollectionviewitem) is referenced by the reusable TileItem cells in host/elements/Tiles.swift. The linked host tests resolve this symbol to AppKit (nm -um)."
+        },
+        {
           "name": "_OBJC_METACLASS_$_NSColorWell",
           "evidence": "the metaclass of the AppKit NSColorWell class, referenced by the InputColorWell subclass that suppresses picker activation in driven runs (https://developer.apple.com/documentation/appkit/nscolorwell)"
         },
@@ -3829,6 +3881,42 @@
         {
           "name": "_$s10Foundation8IndexSetV36_unconditionallyBridgeFromObjectiveCyACSo07NSIndexC0CSgFZ",
           "evidence": "`static Foundation.IndexSet._unconditionallyBridgeFromObjectiveC(NSIndexSet?) -> Foundation.IndexSet` for multiple row selection (https://developer.apple.com/documentation/foundation/indexset). The pinned Swift IndexSet probe imports this symbol from Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation8IndexSetV5unionyA2CF",
+          "evidence": "IndexSet.union joins changed and replaced rows in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/indexset). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathV19_bridgeToObjectiveCSo07NSIndexC0CyF",
+          "evidence": "IndexPath bridges to NSIndexPath for collection items in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/indexpath). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathV36_unconditionallyBridgeFromObjectiveCyACSo07NSIndexC0CSgFZ",
+          "evidence": "NSIndexPath bridges back to IndexPath in collection callbacks in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/indexpath). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathVMa",
+          "evidence": "The IndexPath metadata accessor supplies the item path type in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/indexpath). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathVMn",
+          "evidence": "The IndexPath type descriptor describes the item paths in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/indexpath). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathVSQAAMc",
+          "evidence": "The conformance descriptor for Foundation.IndexPath : Swift.Equatable in Foundation (https://developer.apple.com/documentation/foundation/indexpath), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst). The optimized Tiles.o references it to form and compare the selected item paths."
+        },
+        {
+          "name": "_$s10Foundation9IndexPathVSHAAMc",
+          "evidence": "IndexPath conforms to Hashable for the selection set in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/indexpath). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$sSh10FoundationE19_bridgeToObjectiveCSo5NSSetCyF",
+          "evidence": "Set bridges to NSSet when writing selectionIndexPaths in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/nsset). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
+        },
+        {
+          "name": "_$sSh10FoundationE36_unconditionallyBridgeFromObjectiveCyShyxGSo5NSSetCSgFZ",
+          "evidence": "NSSet bridges back to Set when reading selectionIndexPaths in host/elements/Tiles.swift (https://developer.apple.com/documentation/foundation/nsset). The optimized Tiles.o imports this symbol and the linked host tests resolve it to Foundation (nm -um)."
         },
         {
           "name": "_$s10Foundation8IndexSetV5countSivg",

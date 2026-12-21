@@ -1,6 +1,8 @@
 module row_window_rules {
   type Window = { start: int, count: int }
+  type ItemBinding = { item: int, index: int, node: int }
   type RowState = {
+    presenter: str, perLine: int, topLine: int, shownLines: int, itemOwner: Set[ItemBinding],
     total: int, nextTotal: int, nextStart: int, windowed: bool,
     held: Window, asked: Window, visible: Window, rows: List[int], children: List[int],
     open: bool, changes: int, cleared: bool, pending: int, change: str, finished: bool, delivered: int, request: Window, previousAsked: Window, nextID: int
@@ -13,7 +15,10 @@ module row_window_rules {
     val first = min(interval.start, total)
     { start: first, count: min(interval.count, total - first) }
   }
+  pure def visibleTiles(top, lines, perLine, total) = clamp({ start: top * perLine, count: lines * perLine }, total)
+  pure def keepVisible(owners, visible) = owners.filter(b => b.index >= visible.start and b.index < visible.start + visible.count)
   action init = state' = {
+    presenter: "Table", perLine: 1, topLine: 0, shownLines: 0, itemOwner: Set(),
     total: 0, nextTotal: 0, nextStart: 0, windowed: false,
     held: empty, asked: empty, visible: empty, rows: List(), children: List(),
     open: false, changes: 0, cleared: false, pending: -1,
@@ -21,6 +26,10 @@ module row_window_rules {
   }
   action update(s) = state' = { ...s, change: "none", finished: false, delivered: -1, request: empty, previousAsked: state.asked }
 
+  action useTiles = all {
+    not(state.open), state.presenter == "Table", state.total == 0, not(state.windowed),
+    update({ ...state, presenter: "Tiles", topLine: 0, shownLines: 0 }),
+  }
   action begin = all { not(state.open), update({ ...state, open: true, changes: 0, cleared: false }) }
   pure def insertAt(rows, at, id) = rows.slice(0, at).append(id).concat(rows.slice(at, rows.length()))
   pure def removeAt(rows, at) = rows.slice(0, at).concat(rows.slice(at + 1, rows.length()))
@@ -57,18 +66,39 @@ module row_window_rules {
     val arrives = pending >= held.start and pending < held.start + held.count
     val change = if (state.windowed)
       (if (total != state.total or stale) "reload" else "refresh")
-      else if (state.cleared or state.changes > 64) "reload"
+      else if (state.cleared or state.changes > 64 or (state.presenter == "Tiles" and state.changes > 0)) "reload"
       else if (state.changes > 0) "patch" else "none"
-    state' = { ...state, open: false, total: total, held: held, rows: state.children,
+    val visible = if (state.presenter == "Tiles") visibleTiles(state.topLine, state.shownLines, state.perLine, total)
+      else clamp(state.visible, total)
+    val owners = if (change == "reload") Set() else keepVisible(state.itemOwner, visible)
+      .filter(b => rowAt(state.children, held, b.index) == b.node)
+    state' = { ...state, open: false, total: total, held: held, rows: state.children, itemOwner: owners,
       asked: if (total != state.total) empty else state.asked,
-      visible: clamp(state.visible, total),
+      visible: visible,
       pending: if (arrives) -1 else pending,
       delivered: if (arrives) state.children[pending - held.start] else -1,
       request: empty, previousAsked: state.asked, change: change, finished: true },
   }
 
-  action scroll(first) = all { not(state.open), update({ ...state, visible: clamp({ ...state.visible, start: first }, state.total) }) }
-  action resize(count) = all { not(state.open), update({ ...state, visible: clamp({ ...state.visible, count: count }, state.total) }) }
+  action tileGeometry(top, lines, columns) = all {
+    not(state.open), state.presenter == "Tiles",
+    val visible = visibleTiles(top, lines, columns, state.total)
+    update({ ...state, topLine: top, shownLines: lines, perLine: columns, visible: visible,
+      itemOwner: keepVisible(state.itemOwner, visible) }),
+  }
+  action scroll(first) = if (state.presenter == "Tiles") tileGeometry(first / state.perLine, state.shownLines, state.perLine)
+    else all { not(state.open), update({ ...state, visible: clamp({ ...state.visible, start: first }, state.total) }) }
+  action resize(count) = if (state.presenter == "Tiles") tileGeometry(state.topLine, count, state.perLine)
+    else all { not(state.open), update({ ...state, visible: clamp({ ...state.visible, count: count }, state.total) }) }
+  // Equal 20-point tiles with a 4-point gap and 4-point side insets.
+  action resizeWidth(width) = tileGeometry(state.topLine, state.shownLines, max(1, (width - 8 + 4) / 24))
+  action recycle(slot, index) = all {
+    not(state.open), state.presenter == "Tiles",
+    index >= state.visible.start, index < state.visible.start + state.visible.count,
+    val node = rowAt(state.rows, state.held, index)
+    val others = state.itemOwner.filter(b => b.item != slot and b.node != node)
+    update({ ...state, itemOwner: if (node < 0) others else others.union(Set({ item: slot, index: index, node: node })) }),
+  }
   action selectPlaceholder(index) = all {
     not(state.open), state.windowed, index >= 0, index < state.total,
     index < state.held.start or index >= state.held.start + state.held.count,
@@ -96,7 +126,7 @@ module row_window_rules {
       asked: if (send) want else state.asked, request: if (send) want else empty },
   }
   action step = any {
-    begin,
+    begin, useTiles,
     nondet at = 0.to(state.children.length()).oneOf()
     nondet amount = Set(1, 2, 65).oneOf()
     all { state.children.length() < 100, inserted(at, amount) },
@@ -110,6 +140,11 @@ module row_window_rules {
     scroll(first),
     nondet count = Set(0, 8, 22).oneOf()
     resize(count),
+    nondet width = Set(9, 28, 76, 148).oneOf()
+    resizeWidth(width),
+    nondet slot = Set(0, 1, 2).oneOf()
+    nondet index = Set(0, 1, 9, 70).oneOf()
+    recycle(slot, index),
     nondet start = Set(0, 40, 80).oneOf()
     engineWindow(start),
     nondet total = Set(0, 10, 65, 100, 200).oneOf()
@@ -129,12 +164,19 @@ module row_window_rules {
     (state.request.count > 0 and state.request == state.asked and state.request != state.previousAsked)
   val invReloadOrPatch = not(state.finished) or
     (if (state.windowed) state.change == "reload" or state.change == "refresh"
-     else if (state.changes > 64 or state.cleared) state.change == "reload"
+     else if (state.changes > 64 or state.cleared or (state.presenter == "Tiles" and state.changes > 0)) state.change == "reload"
      else if (state.changes > 0) state.change == "patch" else state.change == "none")
   val invPendingInTable = state.pending == -1 or
     (state.pending >= 0 and state.pending < state.total and state.delivered == -1)
+  val invVisibleFromGeometry = state.presenter == "Table" or (
+    state.perLine >= 1 and state.visible == visibleTiles(state.topLine, state.shownLines, state.perLine, state.total)
+    and (state.visible.start == state.total or state.visible.start % state.perLine == 0)
+    and (state.visible.start + state.visible.count == state.total or state.visible.count % state.perLine == 0))
+  val invOneViewOneItem = state.itemOwner.forall(a => state.itemOwner.forall(b =>
+    a == b or (a.item != b.item and a.node != b.node))) and state.itemOwner.forall(b =>
+    b.node == rowAt(state.rows, state.held, b.index))
   val allInvariants = and {
-    invWindowInBounds, invVisibleInTable, invOneRowOneNode, invOneRequestPerPass, invReloadOrPatch, invPendingInTable,
+    invVisibleFromGeometry, invOneViewOneItem, invWindowInBounds, invVisibleInTable, invOneRowOneNode, invOneRequestPerPass, invReloadOrPatch, invPendingInTable,
   }
 
   action mount = begin.then(engineWindow(0)).then(engineCount(200)).then(inserted(0, 65)).then(finish)
@@ -155,4 +197,13 @@ module row_window_rules {
     .expect(state.request == empty and allInvariants)
   run bulkReloadTest = init.then(begin).then(inserted(0, 65)).then(finish)
     .expect(state.rows.length() == 65 and state.change == "reload" and allInvariants)
+  run widenChangesWindowTest = init.then(useTiles).then(mount).then(resize(4)).then(scroll(24))
+    .then(report).expect(state.request == empty).then(resizeWidth(148)).then(report)
+    .expect(state.perLine == 6 and state.visible == { start: 144, count: 24 }
+      and state.request == { start: 120, count: 72 } and allInvariants)
+  run recycleWhileWindowMovesTest = init.then(useTiles).then(mount).then(resize(4)).then(scroll(64))
+    .then(recycle(0, 64)).then(recycle(0, 65)).expect(state.itemOwner == Set())
+    .then(begin).then(cleared).then(engineWindow(60)).then(inserted(0, 30)).then(finish)
+    .then(recycle(0, 65)).then(recycle(1, 65))
+    .expect(state.itemOwner == Set({ item: 1, index: 65, node: 71 }) and allInvariants)
 }

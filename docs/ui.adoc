@@ -1501,6 +1501,46 @@ cells at mount, and collapsed descendants have no nodes. For a long
 flat table, `Ui.table_list` can also limit the nodes to a window.
 See xref:lists.adoc#show-a-tree[Show a tree].
 
+[#grids-of-tiles]
+== Grids of tiles
+
+`Ui.tiles(props, items)` lays out a collection from left to right in
+a scrolling grid. Supply `Ui.tile` elements, for example with `Engine.each`.
+It keeps their nodes and creates native views as they come into sight.
+`Ui.table_tiles(props, source)` also limits the engine to a window of
+items around those in sight.
+
+`Ui.TilesProps` requires `label`, the accessible name of the collection,
+and `tile_size`. A `Ui.TileSize` is a record with `width` and `height`
+in points. Both are positive `U32` values. Every tile has that size.
+When the grid narrows it keeps at least one tile per line.
+
+[cols="2,2,5",options="header"]
+|===
+| Field | Default | Meaning
+| `spacing` | `8` | Minimum horizontal gap in points
+| `line_spacing` | `8` | Gap between lines in points
+| `padding` | `Zero` | Insets around the whole grid
+| `opening_height` | `320` | Preferred opening height in points
+| `height` | `AtLeast(120)` | Height constraint
+| `width` | `FillAtLeast(240)` | Width constraint
+| `on_deselect` | `Ignored` | `Handled(handler)` asks the app to clear the selection
+|===
+
+`Ui.tile(props, children)` stacks its children vertically. In
+`Ui.TileProps`, supply a `selected` signal (`Selected` or `Unselected`)
+and an `on_select` handler. Only one tile can be selected. The highlight
+follows the signal, so the app can refuse a change. The arrow keys move
+across and between lines. Set `on_activate` to `Handled(handler)` for
+Return or a double-click. It defaults to `Ignored`.
+
+`Ui.TileSource` groups the table cell in `table`, a `Ui.ListView` in
+`view` and a function `tile` that takes the key signal and row state and
+returns a `Ui.tile`. Set `view.initial_rows` to a positive number
+(default `100`). A tile that leaves the engine window loses its local
+state. Keep the selection key and any unfinished work in the store.
+See xref:lists.adoc#show-a-grid-of-tiles[Show a grid of tiles].
+
 [#keyboard-shortcuts]
 == Keys
 

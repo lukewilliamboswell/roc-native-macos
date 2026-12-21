@@ -623,7 +623,7 @@ extension Host {
             return
         case "ui-labeled":
             view = Stack()
-        case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-outline-row", "ui-sheet":
+        case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-outline-row", "ui-tile", "ui-sheet":
             let stack = Stack()  // Frames.swift
             let horizontal = name == "ui-hstack" || name == "ui-row" || name == "ui-outline-row"
             stack.orientation = horizontal ? .horizontal : .vertical
@@ -661,13 +661,17 @@ extension Host {
             box.focusOwner = window(of: n)
             box.setContentHuggingPriority(.init(1), for: .vertical)
             view = box
-        case "ui-list", "ui-outline":
-            view = name == "ui-list" ? makeListView() : OutlineBox(host: self)
+        case "ui-list", "ui-outline", "ui-tiles":
+            switch name {
+            case "ui-list": view = makeListView()
+            case "ui-outline": view = OutlineBox(host: self)
+            default: view = TilesBox(host: self)
+            }
             if !n.children.isEmpty, let box = view as? RowContainer {
                 // Templates already have their cloned rows when the native view is created.
                 box.rowModel.cleared()
             }
-            if name == "ui-outline" { markChildren(n) }
+            if name != "ui-list" { markChildren(n) }
         case "ui-text", "ui-status-text":
             view = Label(labelWithString: "")
         case "ui-editable-text":
@@ -860,7 +864,7 @@ extension Host {
             menuMirror.attribute(n, name)
             return
         }
-        if n.name == "ui-row", ListBox.rowStateAttributes.contains(name) {
+        if (n.name == "ui-row" && ListBox.rowStateAttributes.contains(name)) || (n.name == "ui-tile" && name == "selected") {
             if name == "selected" { _ = RowModel.wantsSelection(value) }
             else { _ = ListBox.isSectionWord(value) }
             markListSelection(above: n)
@@ -1012,13 +1016,13 @@ extension Host {
         case (let box as ListBox, "selection"):
             box.configureSelection(value ?? "one")
             markChildren(n)
-        case (let box as ListBox, "window-start"):
+        case (let box as RowContainer, "window-start") where box is ListBox || box is TilesBox:
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""
             guard let at = UInt32(text) else { fatal("list window-start \(text) is not a row number") }
             box.rowModel.windowStart(Int(at), owner: n)
             markChildren(n)
-        case (let box as ListBox, "view-rows"):
+        case (let box as RowContainer, "view-rows") where box is ListBox || box is TilesBox:
             // How many rows the windowed list's view keeps.
             let text = value ?? ""
             guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
@@ -1101,6 +1105,8 @@ extension Host {
         case (let outline as OutlineBox, "label"):
             let label = value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             outline.table.setAccessibilityLabel(label)
+        case (let box as TilesBox, "label"):
+            box.setLabel(value)
         case (let list as ListBox, "sort"):
             list.applySort(n)
         case (let scroll as NSScrollView, "label") where n.name == "ui-text-area":
@@ -1857,6 +1863,9 @@ extension Host {
             box.configure(owner)
             box.rowModel.finish(owner)
         case let box as OutlineBox:
+            box.configure(owner)
+            box.rowModel.finish(owner)
+        case let box as TilesBox:
             box.configure(owner)
             box.rowModel.finish(owner)
         case let surface as Surface:

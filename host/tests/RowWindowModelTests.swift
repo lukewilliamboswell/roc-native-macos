@@ -13,6 +13,17 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.seededWalk") { try seededWalk() },
         Case("RowWindowModelTests.queuedSelectionFollowsOnlyItsArrivedRow") { try queuedSelectionFollowsOnlyItsArrivedRow() },
         Case("RowWindowModelTests.nativeViewport") { try nativeViewport() },
+        Case("RowWindowModelTests.widenChangesWindowTest") { try widenChangesWindow() },
+        Case("RowWindowModelTests.recycleWhileWindowMovesTest") { try recycleWhileWindowMoves() },
+        Case("RowWindowModelTests.tilesSelectionAndAccessibility") { try tilesSelectionAndAccessibility() },
+        Case("RowWindowModelTests.tileEditDefersStructuralReload") { try tileEditDefersStructuralReload() },
+        Case("RowWindowModelTests.scrollingTilesRecoversFocus") { try scrollingTilesRecoversFocus() },
+        Case("RowWindowModelTests.invalidTileSize", fatalMessage: "ui-tiles: invalid tile-size 0 20") {
+            try AlertTests.withHost { host in _ = try mountTiles(host, size: "0 20") }
+        },
+        Case("RowWindowModelTests.malformedTileSize", fatalMessage: "ui-tiles: invalid tile-size 20  20") {
+            try AlertTests.withHost { host in _ = try mountTiles(host, size: "20  20") }
+        },
     ]
 
     @MainActor
@@ -63,15 +74,21 @@ enum RowWindowModelTests {
         let owner = Node(.element("ui-list"))
         let presenter = Presenter()
         let posts = Posts()
-        let rowModel: RowModel
+        lazy var rowModel = makeModel()
+        private var tiles = false
+        private var perLine = 1
+        private var topLine = 0
+        private var shownLines = 0
+        private var itemOwner: [Int: (index: Int, node: Int)] = [:]
+        private var native: NativeReplay?
         var nextID: UInt32 = 1
         var delivered = -1
         var committed: [Node] = []
         var count = 0
 
-        init() {
-            rowModel = RowModel(presenter: presenter, post: { [posts] in posts.jobs.append($0) },
-                                isActive: { _ in true })
+        private func makeModel() -> RowModel {
+            RowModel(presenter: presenter, rebuildOnStructure: tiles, post: { [posts] in posts.jobs.append($0) },
+                     isActive: { _ in true })
         }
 
         deinit { MainActor.assumeIsolated { owner.removeAllChildren() } }
@@ -79,7 +96,7 @@ enum RowWindowModelTests {
         func inserted(at index: Int, amount: Int) {
             let before = index < owner.children.count ? owner.children[index] : nil
             for _ in 0..<amount {
-                let row = Node(.element("ui-row"))
+                let row = Node(.element(tiles ? "ui-tile" : "ui-row"))
                 row.id = nextID
                 nextID += 1
                 owner.insert(row, before: before)
@@ -117,13 +134,35 @@ enum RowWindowModelTests {
             presenter.total = rowModel.windowed ? count : owner.children.count
             rowModel.finish(owner)
             committed = rowModel.rows
+            if tiles {
+                if case .reloadAll = presenter.change { itemOwner.removeAll() }
+                tileGeometry()
+            }
+        }
+
+        private func tileGeometry() {
+            presenter.visible = TilesBox.visibleBand(y: CGFloat(topLine * 10), height: CGFloat(shownLines * 10),
+                inset: 0, tile: 10, spacing: 0, columns: perLine, total: rowModel.total)
+            itemOwner = itemOwner.filter { _, binding in
+                presenter.visible.contains(binding.index) && rowModel.node(at: binding.index)?.id.map(Int.init) == binding.node
+            }
         }
 
         func scroll(_ first: Int) {
+            if tiles {
+                topLine = first / perLine
+                tileGeometry()
+                return
+            }
             presenter.visible = (first..<(first + presenter.visible.count)).clamped(to: 0..<rowModel.total)
         }
 
         func resize(_ count: Int) {
+            if tiles {
+                shownLines = count
+                tileGeometry()
+                return
+            }
             let first = presenter.visible.lowerBound
             presenter.visible = (first..<(first + count)).clamped(to: 0..<rowModel.total)
         }
@@ -156,7 +195,14 @@ enum RowWindowModelTests {
             presenter.request = nil
             delivered = -1
             switch action {
-            case "init", "begin": break
+            case "init": native = try NativeReplay(tiles: false)
+            case "begin": break
+            case "useTiles":
+                tiles = true
+                presenter.visible = 0..<0
+                rowModel = makeModel()
+                rowModel.viewRows(count)
+                native = try NativeReplay(tiles: true)
             case "inserted": inserted(at: try get("at"), amount: try get("amount"))
             case "removed": removed(at: try get("at"))
             case "moved": moved(from: try get("from"), to: try get("destination"))
@@ -168,8 +214,28 @@ enum RowWindowModelTests {
                 presenter.measuringViewport = false
                 posts.drain()
                 presenter.measuringViewport = true
-            case "scroll": scroll(try get("first"))
-            case "resize": resize(try get("count"))
+                try native?.finish(rowModel, committed: committed)
+            case "scroll":
+                let first = try get("first")
+                scroll(first)
+                try native?.scroll(first)
+            case "resize":
+                let lines = try get("count")
+                resize(lines)
+                try native?.resize(lines)
+            case "resizeWidth":
+                let width = CGFloat(try get("width"))
+                perLine = TilesBox.columns(width: width, insets: 8, tile: 20, spacing: 4)
+                tileGeometry()
+                try native?.width(width)
+            case "recycle":
+                let slot = try get("slot"), index = try get("index")
+                itemOwner.removeValue(forKey: slot)
+                if let id = rowModel.node(at: index)?.id.map(Int.init) {
+                    itemOwner = itemOwner.filter { $0.value.node != id }
+                    itemOwner[slot] = (index, id)
+                }
+                try native?.recycle(index: index, expected: itemOwner[slot]?.node)
             case "engineWindow": engineWindow(try get("start"))
             case "engineCount": engineCount(try get("total"))
             case "selectPlaceholder", "selectLoaded": select(try get("index"))
@@ -192,6 +258,11 @@ enum RowWindowModelTests {
             case .refreshRows: batch = "refresh"
             }
             return .record([
+                "presenter": .text(tiles ? "Tiles" : "Table"), "perLine": .int(perLine),
+                "topLine": .int(topLine), "shownLines": .int(shownLines),
+                "itemOwner": .set(Set(itemOwner.map { slot, binding in
+                    .record(["item": .int(slot), "index": .int(binding.index), "node": .int(binding.node)])
+                })),
                 "total": .int(rowModel.total), "windowed": .bool(rowModel.windowed),
                 "rows": .list(committed.map { .int(Int($0.id ?? 0)) }),
                 "children": .list(owner.children.map { .int(Int($0.id ?? 0)) }),
@@ -201,6 +272,129 @@ enum RowWindowModelTests {
                 "pending": .int(rowModel.pendingRow ?? -1),
                 "delivered": .int(delivered), "change": .text(batch),
             ])
+        }
+    }
+
+    /// Replay committed model windows through both native data sources.
+    /// Convert traced lines into native clip heights. AppKit clamps the
+    /// scroll position to the document and owns which items it recycles.
+    @MainActor
+    private final class NativeReplay {
+        private let host: Host
+        private let owner: Node
+        private let box: Box & RowContainer
+
+        init(tiles: Bool) throws {
+            _ = NSApplication.shared
+            host = HostSplitTests.makeHost()
+            owner = Node(.element(tiles ? "ui-tiles" : "ui-list"))
+            owner.attrs["tile-size"] = "20 10"
+            owner.attrs["padding"] = "0 4 0 4"
+            owner.attrs["spacing"] = "4"
+            owner.attrs["line-spacing"] = "0"
+            host.makeView(owner)
+            box = try require(owner.view as? (Box & RowContainer), "Replay could not mount the native presenter.")
+            box.frame = NSRect(x: 0, y: 0, width: 30, height: 50)
+            host.primaryWindow.window.contentView?.addSubview(box)
+            (box as? TilesBox)?.configure(owner)
+        }
+
+        deinit {
+            MainActor.assumeIsolated {
+                owner.removeAllChildren()
+                box.removeFromSuperview()
+                host.stop()
+            }
+        }
+
+        func finish(_ model: RowModel, committed: [Node]) throws {
+            let previous = Dictionary(uniqueKeysWithValues: owner.children.map { ($0.id, $0) })
+            for node in owner.children {
+                node.detach()
+                if !committed.contains(where: { $0.id == node.id }) { host.forget(node) }
+            }
+            box.rowModel.cleared()
+            for node in committed {
+                let native = previous[node.id] ?? Node(.element(node.name ?? "ui-row"))
+                native.id = node.id
+                owner.append(native)
+            }
+            if model.windowed {
+                box.rowModel.windowStart(model.start, owner: owner)
+                box.rowModel.viewRows(model.total)
+            }
+            box.rowModel.finish(owner)
+            try check(box.rowCount == model.total, "Native replay exposed the wrong row count.")
+            try checkItems()
+        }
+
+        func scroll(_ index: Int) throws {
+            box.scroll(toRow: index)
+            try checkItems()
+        }
+
+        func width(_ width: CGFloat) throws {
+            box.setFrameSize(NSSize(width: width + 2, height: box.frame.height))
+            try checkItems()
+        }
+
+        func resize(_ lines: Int) throws {
+            let pitch: CGFloat
+            if let list = box as? ListBox {
+                pitch = list.table.rowHeight + list.table.intercellSpacing.height
+            } else {
+                pitch = 10
+            }
+            box.tile()
+            let chrome = box.bounds.height - box.contentView.frame.height
+            let height = CGFloat(lines) * pitch
+            box.setFrameSize(NSSize(width: box.frame.width, height: height + chrome))
+            box.tile()
+            try check(abs(box.contentView.frame.height - height) < 1, "Native replay did not apply the traced resize.")
+            try checkItems()
+        }
+
+        func recycle(index: Int, expected: Int?) throws {
+            let tiles = try require(box as? TilesBox, "A recycle step needs the tile presenter.")
+            try check(tiles.rowModel.node(at: index)?.id.map(Int.init) == expected,
+                      "Native replay has a different binding for tile \(index).")
+            try scroll(index)
+            let item = try require(tiles.collection.item(at: IndexPath(item: index, section: 0)),
+                                   "AppKit did not display traced tile \(index) after scrolling.")
+            try checkCell(item.view, at: index)
+        }
+
+        private func checkCell(_ cell: NSView, at index: Int) throws {
+            if let node = box.rowModel.node(at: index) {
+                let view = try require(node.view, "Native row \(index) has no realized view.")
+                try check(cell.subviews.count == 1 && cell.subviews.first === view,
+                          "Native row \(index) shows the wrong view for node \(node.id ?? 0).")
+            } else {
+                try check(cell.subviews.isEmpty, "Native placeholder \(index) retained a row view.")
+            }
+        }
+
+        private func checkItems() throws {
+            box.layoutSubtreeIfNeeded()
+            var cells: [NSView] = []
+            if let tiles = box as? TilesBox {
+                tiles.collection.layoutSubtreeIfNeeded()
+                for item in tiles.collection.visibleItems() {
+                    let path = try require(tiles.collection.indexPath(for: item), "A replayed tile lost its index path.")
+                    try checkCell(item.view, at: path.item)
+                    cells.append(item.view)
+                }
+            } else if let list = box as? ListBox {
+                list.table.layoutSubtreeIfNeeded()
+                for index in list.visibleRowRange() {
+                    let cell = try require(list.table.view(atColumn: 0, row: index, makeIfNecessary: true),
+                                           "A visible replayed table row has no cell.")
+                    try checkCell(cell, at: index)
+                    cells.append(cell)
+                }
+            }
+            let views = cells.flatMap(\.subviews)
+            try check(views.count == Set(views.map(ObjectIdentifier.init)).count, "A replayed view belongs to two cells.")
         }
     }
 
@@ -414,4 +608,243 @@ enum RowWindowModelTests {
         box.rowModel.finish(owner)
         try check(box.selectedRow == 0, "Controlled selection did not reach the moved, wrapped row.")
     }
+
+    private static func listener(_ word: String, at id: UInt32, handler: UInt32, kind: UInt8 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, id)
+        Wire.putU32(&bytes, handler)
+        Wire.putStr(&bytes, word)
+        bytes.append(kind)
+        Wire.putU32(&bytes, 0)
+        return bytes
+    }
+
+    private static func mountTiles(_ host: Host, size: String = "20 10", windowed: Bool = false) throws -> TilesBox {
+        var batch = [UInt8(0)] + AlertTests.elem("ui-tiles", 10, in: 0)
+        for (name, value) in [("label", "Saved places"), ("tile-size", size), ("spacing", "4"),
+                              ("line-spacing", "0"), ("padding", "0 4 0 4"),
+                              ("width", "fill"), ("height", "fixed:60")] {
+            batch += AlertTests.attr(name, value, at: 10)
+        }
+        batch += listener("deselect", at: 10, handler: 30)
+        if windowed {
+            batch += AlertTests.attr("window-start", "0", at: 10)
+            batch += AlertTests.attr("view-rows", "200000", at: 10)
+            batch += listener("window", at: 10, handler: 40, kind: 1)
+        }
+        host.apply(batch)
+        return try require(host.node(10).view as? TilesBox, "Missing native tiles.")
+    }
+
+    private static func tile(_ id: UInt32, selected: Bool = false) -> [UInt8] {
+        AlertTests.elem("ui-tile", id, in: 10) + AlertTests.attr("selected", String(selected), at: id)
+            + listener("select", at: id, handler: 20) + listener("activate", at: id, handler: 21)
+            + AlertTests.elem("ui-text", id + 1, in: id) + AlertTests.text("Tile \(id)", id + 2, in: id + 1)
+    }
+
+    private static func layOut(_ host: Host, _ box: TilesBox, width: Int) {
+        // The platform window imposes its own document minimum independent
+        // of NSScrollView. Size the mounted grid in its offscreen window.
+        if let content = host.primaryWindow.window.contentView, box.superview !== content {
+            box.removeFromSuperview()
+            box.translatesAutoresizingMaskIntoConstraints = true
+            box.autoresizingMask = []
+            content.addSubview(box)
+        }
+        box.frame = NSRect(x: 0, y: 0, width: width, height: 60)
+        box.tile()
+        box.layoutSubtreeIfNeeded()
+        box.collection.layoutSubtreeIfNeeded()
+    }
+
+    private static func drainPosted(_ host: Host) throws {
+        HostSplitTests.waitUntil { host.pending.posted == 0 }
+        try check(host.pending.posted == 0, "Posted tile work did not settle.")
+    }
+
+    private static func widenChangesWindow() throws {
+        try AlertTests.withHost { host in
+            let box = try mountTiles(host, windowed: true)
+            host.apply([0] + (0..<65).flatMap { tile(UInt32(100 + 3 * $0)) })
+            layOut(host, box, width: 15)
+            let flow = try require(box.collection.collectionViewLayout as? NSCollectionViewFlowLayout, "Missing tile flow layout.")
+            try check(box.perLine == 1 && box.bounds.width == 15 && box.contentView.bounds.width > 28
+                      && flow.itemSize.width == 20 && !box.collection.visibleItems().isEmpty,
+                      "A narrow viewport did not show one fixed-width tile per line.")
+            box.scroll(toRow: 24)
+            box.collection.layoutSubtreeIfNeeded()
+            try check(box.visibleRowRange().contains(24), "Narrow tile geometry missed the scrolled item.")
+            try drainPosted(host)
+            AlertTests.events.removeAll()
+            layOut(host, box, width: 152)
+            let shown = box.visibleRowRange()
+            try check(box.perLine == 6 && shown.count >= 30 && shown.lowerBound % box.perLine == 0,
+                      "Widening did not update the visible lines: \(shown) at \(box.perLine).")
+            try check(box.collection.numberOfItems(inSection: 0) == 200_000,
+                      "Native scrollbar extent must count every row.")
+            try check(box.collection.visibleItems().count < 80, "AppKit allocated items beyond a screenful.")
+            try drainPosted(host)
+            try check(AlertTests.events.filter { $0.handler == 40 }.count == 1, "A width change must report one window.")
+            AlertTests.events.removeAll()
+            host.apply([0] + AlertTests.attr("view-rows", "0", at: 10))
+            try drainPosted(host)
+            try check(AlertTests.events.isEmpty, "An empty grid requested a window.")
+            try check(box.visibleRowRange().isEmpty && box.collection.numberOfItems(inSection: 0) == 0,
+                      "An empty native grid still has visible items.")
+        }
+    }
+
+    private static func recycleWhileWindowMoves() throws {
+        try AlertTests.withHost { host in
+            let box = try mountTiles(host, windowed: true)
+            host.apply([0] + (0..<65).flatMap { tile(UInt32(100 + 3 * $0)) })
+            layOut(host, box, width: 50)
+            let node = host.node(100)
+            let view = try require(node.view, "The first visible tile was never realized.")
+            box.scroll(toRow: 64)
+            box.scroll(toRow: 0)
+            box.collection.layoutSubtreeIfNeeded()
+            _ = host.perform(.init(k: 1, verb: "select", fields: ["1", "tile#", "66"]))
+            try check(box.visibleRowRange().contains(65) && box.rowModel.pendingRow == 65,
+                      "A positional placeholder pick did not scroll and wait for its tile.")
+            var replacement = [UInt8(0)] + AlertTests.attr("window-start", "60", at: 10)
+            replacement += (0..<65).flatMap { AlertTests.remove(UInt32(100 + 3 * $0)) }
+            replacement += (0..<30).flatMap { tile(UInt32(400 + 3 * $0)) }
+            host.apply(replacement)
+            layOut(host, box, width: 50)
+            try drainPosted(host)
+            try check(AlertTests.events.filter { $0.handler == 20 }.map(\.node) == [415],
+                      "The pending pick missed the tile that arrived at its index.")
+            let items = box.collection.visibleItems()
+            try check(!items.isEmpty && !view.isDescendant(of: box.collection), "A recycled item kept the former tile.")
+            let views = items.flatMap { $0.view.subviews }
+            try check(!views.isEmpty && views.count == Set(views.map(ObjectIdentifier.init)).count,
+                      "The recycled items lost a tile view or assigned it twice.")
+            for item in items {
+                let path = try require(box.collection.indexPath(for: item), "A visible item lost its index path.")
+                try check(item.view.subviews.count <= 1, "A recycled item has more than one child.")
+                try check(item.view.subviews.first === box.rowModel.node(at: path.item)?.view,
+                          "A recycled item represents the wrong row at \(path.item).")
+            }
+        }
+    }
+
+    private static var tileEditResponse = RocList.empty
+
+    private static func tileEditDefersStructuralReload() throws {
+        let host = HostSplitTests.makeHost(deferredWindow: false)
+        tileEditResponse = RocList.ownedBytes([0] + tile(103))
+        var stub = HostSplitTests.mountStub()
+        stub.eventCommands = { _, handler, _, out in
+            MainActor.assumeIsolated {
+                if handler == 42 { out.pointee = RowWindowModelTests.tileEditResponse }
+            }
+        }
+        stub.eventCall = { _, _, payload in payload.releaseBytes() }
+        roc_test_engine_set_results(stub)
+        defer {
+            host.stop()
+            roc_test_engine_reset()
+            tileEditResponse.releaseBytes()
+            tileEditResponse = .empty
+            stub.keys.releaseBytes()
+        }
+        host.start()
+        let box = try mountTiles(host, size: "160 56")
+        var batch = [UInt8(0)] + tile(100)
+        batch += AlertTests.elem("ui-token-field", 150, in: 100)
+        batch += AlertTests.attr("label", "Tags", at: 150)
+        batch += AlertTests.attr("tokens", "a", at: 150)
+        batch += listener("typing", at: 150, handler: 42, kind: 1)
+        host.apply(batch)
+        layOut(host, box, width: 344)
+        let field = try require(host.node(150).view as? TokenField, "The visible tile did not mount its token field.")
+        try drainPosted(host)
+        try check(host.primaryWindow.setFocus(field), "The tile editor could not take focus.")
+        let editor = try require(field.editor, "The tile token field has no native editor.")
+        let cell = try require(box.cellView(for: host.node(100)), "The editor's tile has no native cell.")
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        editor.insertText("draft", replacementRange: editor.selectedRange())
+        try check(box.rowCount == 2, "Typing did not append the sibling tile through the engine.")
+        try check(field.editor === editor && field.isDescendant(of: cell) && cell.isDescendant(of: box.collection),
+                  "The typing handler detached the editor during its native callback.")
+        try drainPosted(host)
+        box.collection.layoutSubtreeIfNeeded()
+        try check(box.collection.numberOfItems(inSection: 0) == 2 && box.cellView(for: host.node(103)) != nil,
+                  "The deferred collection reload did not display the sibling tile.")
+    }
+
+    private static func scrollingTilesRecoversFocus() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            let box = try mountTiles(host, size: "80 24")
+            var batch = [UInt8(0)] + AlertTests.elem("ui-text-field", 50, in: 0)
+            for offset in 0..<50 {
+                let id = UInt32(100 + 4 * offset)
+                batch += tile(id) + AlertTests.elem("ui-text-field", id + 3, in: id)
+            }
+            host.apply(batch)
+            layOut(host, box, width: 185)
+            let window = host.primaryWindow
+            let anchor = try require(host.node(50).view, "The fallback field did not mount.")
+            let first = try require(host.node(103).view, "The first tile field did not mount.")
+            try drainPosted(host)
+            try check(window.setFocus(first), "The first tile field could not take focus.")
+            box.scroll(toRow: 30)
+            box.collection.layoutSubtreeIfNeeded()
+            try drainPosted(host)
+            try check(AlertTests.events.isEmpty && !first.isDescendant(of: box.collection),
+                      "The eager grid did not recycle the focused tile during native scrolling.")
+            try check(window.focusResponder === box.collection || window.focusResponder === anchor,
+                      "Native scrolling did not restore focus to a mounted control.")
+            let fields = box.visibleRowRange().compactMap { index in host.node(UInt32(103 + 4 * index)).view }
+            let loop = window.keyViewLoop().filter { view in fields.contains { $0 === view } }
+            try check(fields.count > 1 && loop.map(ObjectIdentifier.init) == fields.map(ObjectIdentifier.init),
+                      "The scrolled tile controls are missing from the key loop or out of item order.")
+        }
+    }
+
+    private static func tilesSelectionAndAccessibility() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            let box = try mountTiles(host)
+            host.apply([0] + tile(100, selected: true) + tile(103) + tile(106))
+            layOut(host, box, width: 56)
+            try check(AlertTests.events.isEmpty && box.selectedRow == 0, "A model selection was echoed or omitted.")
+            try check(box.collection.accessibilityLabel() == "Saved places", "The collection missed its accessible label.")
+            let cells = (box.collection.accessibilityChildren() ?? []).compactMap { $0 as? NSView }
+            try check(cells.map { $0.accessibilityLabel() } == ["Tile 100", "Tile 103", "Tile 106"],
+                      "Accessibility did not expose the visible tile labels in reading order.")
+            guard let first = cells.first else { throw ItfProblem("The grid has no accessible first tile.") }
+            try check(first.isAccessibilitySelected() && cells.allSatisfy { $0.isAccessibilityEnabled() },
+                      "The visible accessibility cells lost their selection or enabled state.")
+            try check(box.cellView(for: host.node(100)) === first, "A tile locator must address its accessibility cell.")
+            guard case .next = host.perform(.init(k: 1, verb: "accessible", fields: ["1", "tile", "Tile 100"])) else {
+                throw ItfProblem("The direct tile accessibility probe could not read its cell.")
+            }
+            box.collection.isSelectable = false
+            try check(cells.allSatisfy { !$0.isAccessibilityEnabled() }, "An unavailable grid exposed enabled tiles.")
+            box.collection.isSelectable = true
+            for label in ["", "Saved places"] {
+                let locator = host.locate([.init(kind: "tiles", text: label), .init(kind: "tile", text: "Tile 103")])
+                try check(locator.nodes.first === host.node(103), "The tile locator missed its scoped tile.")
+            }
+            _ = host.perform(.init(k: 1, verb: "select", fields: ["1", "tile#", "2"]))
+            box.activate(row: 0)
+            box.deselectAll()
+            try check(AlertTests.events.map(\.handler) == [20, 21, 30] && AlertTests.events.first?.node == 103,
+                      "Tile gestures did not dispatch the correct bare events.")
+            try check(box.selectedRow == 0, "An unanswered gesture took over app-owned selection.")
+            try check(box.perLine == 2, "The keyboard fixture needs two columns, got \(box.perLine).")
+            let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                   windowNumber: host.primaryWindow.window.windowNumber, context: nil,
+                                                   characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}",
+                                                   isARepeat: false, keyCode: 125), "AppKit could not make a Down key event.")
+            box.collection.keyDown(with: event)
+            try drainPosted(host)
+            try check(AlertTests.events.last?.handler == 20 && AlertTests.events.last?.node == 106 && box.selectedRow == 0,
+                      "Down did not ask for the tile one line below the app-owned selection.")
+            host.apply([0] + AlertTests.attr("label", " \n ", at: 10))
+            try check(box.collection.accessibilityLabel() == nil, "A whitespace-only accessibility label must clear the old label.")
+        }
+    }
+
 }

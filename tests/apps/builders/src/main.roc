@@ -18,10 +18,10 @@ gallery_page = |boot| Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_
 main : Engine.Program(_)
 main = Engine.program_store(
 	{ media: queries, storage_keys: ["gallery-page"], env_vars: ["MACOS_GALLERY_PAGE"] },
-	|boot| if gallery_page(boot) == "list-sections" {
-		store.with_initial(cells.sample_rows, long_section({}))
-	} else {
-		store
+	|boot| match gallery_page(boot) {
+		"list-sections" | "table-tiles" => store.with_initial(cells.sample_rows, long_section({}))
+		"empty-tiles" => store.with_initial(cells.sample_rows, Table.empty({}))
+		_ => store
 	},
 	|boot| match gallery_page(boot) {
 		"system-facts" => facts_gallery(boot)
@@ -38,6 +38,8 @@ main = Engine.program_store(
 		"list-selection" => list_selection(Bool.False)
 		"list-selection-conflict" => list_selection(Bool.True)
 		"list-sections" => sections()
+		"tiles" => tiles_gallery()
+		"table-tiles" | "empty-tiles" => table_tiles_gallery()
 		"list-many" => many_selection(Bool.False)
 		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
@@ -102,6 +104,7 @@ store = Engine.store(
 		grid_company: Engine.cell(""),
 		grid_phone: Engine.cell(""),
 		file_target: Engine.cell("No files yet"),
+		tile_choice: Engine.cell(Nobody),
 		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
 	}.Engine.Cells,
 )
@@ -1250,6 +1253,78 @@ many_selection = |empty|
 			)
 		},
 	)
+
+## A fixed-width grid keeps three tiles on each line. The final tile
+## declines selection to show that the app owns the highlight.
+tiles_gallery : () -> Elem(ctx)
+tiles_gallery = ||
+	Engine.state(
+		{ chosen: "Oak", notice: "Ready" },
+		|state| Ui.vstack(
+			{},
+			[
+				Ui.tiles(
+					{
+						label: "Trees",
+						tile_size: { width: 92, height: 54 },
+						width: Fixed(316),
+						height: Fixed(150),
+						padding: All(4),
+						on_deselect: Handled(state.update(|_| { chosen: "", notice: "Cleared" })),
+					},
+					Engine.each(
+						Engine.const(Engine.Rows.distinct(["Oak", "Elm", "Ash", "Fir", "Yew", "Pine"], |name| name)),
+						|row| Ui.tile(
+							{
+								selected: state.lift_row().signal().map2(row.item(), |value, name| if (name == value.chosen) Selected else Unselected),
+								on_select: state.lift_row().update_by(row.item(), |before, name| if (name == "Pine") { ..before, notice: "Refused" } else { chosen: name, notice: "Selected ${name}" }),
+								on_activate: Handled(state.lift_row().update_by(row.item(), |before, name| { ..before, notice: "Opened ${name}" })),
+							},
+							[Ui.text(row.item(), {})],
+						),
+					),
+				),
+				Ui.text(state.signal().map(|value| value.notice), {}),
+			],
+		),
+	)
+
+## Keep the selection by key as the tile window moves.
+# tag::tile-gallery[]
+table_tiles_gallery : () -> Elem(Engine.StoreRoot(_))
+table_tiles_gallery = || {
+	choice = Engine.keyed_maybe(
+		cells.tile_choice.signal().map(
+			|picked| match picked {
+				Nobody => Unselected
+				Picked(id) => Selected(id)
+			},
+		),
+		Selected,
+		Unselected,
+	)
+	Ui.table_tiles(
+		{
+			label: "Samples",
+			tile_size: { width: 96, height: 72 },
+			height: Fixed(240),
+			on_deselect: Handled(Engine.does([cells.tile_choice.set(Nobody)])),
+		},
+		{
+			table: cells.sample_rows,
+			view: { query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
+			tile: |key, name| Ui.tile(
+				{
+					selected: choice.lift().select(),
+					on_select: Engine.handle_by(key, |id, _| [cells.tile_choice.set(Picked(id))]),
+				},
+				[Ui.text(name.signal(), {})],
+			),
+		},
+	)
+}
+
+# end::tile-gallery[]
 
 ## One controlled row and a second row whose selection request is refused.
 list_selection : Bool -> Elem(ctx)

@@ -41,6 +41,7 @@ import time.GregorianDate
 ## | `wrap`, `grid` | `ui-wrap`, `ui-grid` | Flow layout with native child views |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
 ## | `scroll` | `ui-scroll` | `NSScrollView` around an `NSStackView` |
+## | `tiles`, `table_tiles`, `tile` | `ui-tiles`, `ui-tile` | `NSCollectionView` with fixed-size items |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
 ## | `status_text` | `ui-status-text` | `NSTextField` label with optional announcements |
@@ -895,6 +896,93 @@ Ui := [].{
 				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
 			[rows],
 		)
+
+	## The size in points of each tile in a grid. Both dimensions must be positive.
+	TileSize : ListWords.TileSize
+
+	## One tile reads its selection from the app.
+	TileProps(ctx) := {
+		selected : Signal(ctx, RowSelection),
+		on_select : Handler(ctx),
+		on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+	}
+
+	## Stack the children vertically in a fixed-size grid cell.
+	tile : TileProps(ctx), List(Elem(ctx)) -> Elem(ctx)
+	tile = |props, children|
+		Engine.element(
+			"ui-tile",
+			[Engine.attr_s("selected", props.selected.map(ListWords.selected_word)), Engine.on("select", props.on_select)].concat(
+				match props.on_activate {
+					Ignored => []
+					Handled(handler) => [Engine.on("activate", handler)]
+				},
+			),
+			children,
+		)
+
+	## The accessible name, tile dimensions and layout of a scrolling grid.
+	TilesProps(ctx) := {
+		label : Signal(ctx, Str),
+		tile_size : TileSize,
+		spacing : U32 ?? 8,
+		line_spacing : U32 ?? 8,
+		padding : Insets ?? Zero,
+		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+		opening_height : U32 ?? 320,
+		height : Length ?? AtLeast(120),
+		width : Length ?? FillAtLeast(240),
+	}
+
+	## A grid holding the supplied tiles. For large tables use `table_tiles`.
+	tiles : TilesProps(ctx), Elem(ctx) -> Elem(ctx)
+	tiles = |props, items|
+		Engine.element(
+			"ui-tiles",
+			[Engine.attr_s("label", props.label.map(label_attr_word))]
+				.concat(tile_layout_attrs(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height))
+				.concat(list_deselect_attrs(props.on_deselect)),
+			[items],
+		)
+
+	## The table, query and row template for `table_tiles`.
+	TileSource(ctx, st, q, k, v, s) : {
+		table : Engine.Cell(st, Engine.Table(k, v)),
+		view : ListView(Engine.In(ctx, Engine.Window), q, k, v, s),
+		tile : (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))),
+	}
+
+	## Draw a window of tiles around the visible rows. Keep selection and
+	## other persistent state in the store so it survives a change of window.
+	table_tiles : TilesProps(ctx), TileSource(ctx, st, q, k, v, s) -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
+	table_tiles = |props, source| {
+		view = source.view
+		if view.initial_rows == 0 {
+			crash "Ui.table_tiles: initial_rows must be positive"
+		}
+		Engine.state(
+			ListWords.opening_window(view.initial_rows),
+			|row_window|
+				Engine.element(
+					"ui-tiles",
+					[
+						Engine.attr_s("label", props.label.lift().map(label_attr_word)),
+						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
+						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_tiles: invalid window \"${asked}\"")),
+					].concat(tile_layout_attrs(props.tile_size, props.spacing, props.line_spacing, props.padding, props.opening_height, props.width, props.height))
+						.concat(
+							list_deselect_attrs(
+								match props.on_deselect {
+									Ignored => Ignored
+									Handled(handler) => Handled(handler.lift())
+								},
+							),
+						),
+					[Engine.table_view_counted(source.table, { query: view.query, plan: view.plan, window: row_window.signal() }, "view-rows", source.tile)],
+				),
+		)
+	}
 
 	# --- Text ---
 
@@ -3621,6 +3709,19 @@ expect Ui.decode_window_startup_pos(Ui.encode_window_startup_pos(At({ x: -80, y:
 	and Ui.decode_window_startup_pos("1.5,2") == Err(MalformedWindowPos("1.5,2"))
 	and Ui.decode_window_startup_size(Ui.encode_window_startup_size(Size({ width: 520, height: 640 }))) == Ok(Size({ width: 520, height: 640 }))
 	and Ui.decode_window_startup_size("1,-2") == Err(MalformedWindowSize("1,-2"))
+
+## Share the same dimensions and insets across both grid builders.
+tile_layout_attrs : Ui.TileSize, U32, U32, Ui.Insets, U32, Ui.Length, Ui.Length -> List(Engine.Attr(ctx))
+tile_layout_attrs = |size, spacing, line_spacing, padding, opening_height, width, height| {
+	word = ListWords.tile_size_word(size) ?? crash "Ui.tiles: tile_size width and height must be at least 1"
+	[
+		Engine.attr("tile-size", word),
+		Engine.attr("spacing", spacing.to_str()),
+		Engine.attr("line-spacing", line_spacing.to_str()),
+		Engine.attr("padding", insets_word(padding)),
+		Engine.attr("opening-height", opening_height.to_str()),
+	].concat(frame_attrs(Engine.const({ width, height, squeeze: Standard })))
+}
 
 ## Encode static list display options in either list builder context.
 list_appearance_attrs : Ui.Columns, [Fixed, Reorderable], [Forget, Remember(Str)], Ui.ListStyle, [Plain, Striped], Ui.SectionHeaders -> List(Engine.Attr(ctx))
