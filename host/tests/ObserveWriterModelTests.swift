@@ -64,6 +64,17 @@ enum ObserveWriterModelTests {
         private var final: ObserveFinal?
         private var first = true
         private var finishCount = 0
+        private var finishedAt: UInt64?
+
+        // Only the blocked output is under test. Keep a slow start of the
+        // utility thread out of its budget. The wall clock still bounds a
+        // writer that never commits, even if the test sink itself breaks.
+        func diagnosticTime(since start: UInt64) -> UInt64 {
+            lock.withLock {
+                let now = DispatchTime.now().uptimeNanoseconds
+                return now - min(finishedAt ?? now, start + 1_000_000_000)
+            }
+        }
 
         init(_ result: FirstBatch = .normal, failFinal: Bool = false) {
             self.result = result
@@ -94,6 +105,7 @@ enum ObserveWriterModelTests {
                 finishCount += 1
                 if failFinal { throw ItfProblem("Simulated failure writing final metadata") }
                 final = result
+                finishedAt = DispatchTime.now().uptimeNanoseconds
             }
         }
 
@@ -366,7 +378,9 @@ enum ObserveWriterModelTests {
                 blocked.signal()
                 _ = resume.wait(timeout: .now() + 3)
             }
-            let clock = ObserveQuitClock(notice: 50_000_000, deadline: 100_000_000)
+            let origin = DispatchTime.now().uptimeNanoseconds
+            let clock = ObserveQuitClock(now: { sink.diagnosticTime(since: origin) },
+                                         notice: 50_000_000, deadline: 100_000_000)
             let writer = try ObserveWriter(lossless: false, report: report, clock: clock, makeSink: { sink })
             defer { resume.signal() }
             let start = DispatchTime.now().uptimeNanoseconds
