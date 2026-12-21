@@ -14,6 +14,10 @@ equivalents and app items that can be mounted, removed, or retargeted.
 during tracking on the main actor. Run both with
 `blueprint run test-models -- key_dispatch menu_mirror`.
 
+`outline_rows` checks the parent index and the app's control over expansion.
+Run `blueprint run test-models -- outline_rows` to replay disclosure,
+selection and tree changes against `NSOutlineView`.
+
 Validate a complete host capture with `blueprint run test-models -- validate CAPTURE.db`.
 For manual investigation of a state-only trace, first save its states and use
 `quint run` with the model's nondeterministic `step` and a monitor that advances

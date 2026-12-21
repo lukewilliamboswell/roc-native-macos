@@ -280,7 +280,8 @@ final class Bench: Probe {
             // nodes for (a windowed list's window) and those with views.
             let columnList = (list as? ListBox).flatMap { $0.hasColumns ? $0 : nil }
             let realized = list.rowModel.rows.filter { row in
-                columnList?.isRealized(row) ?? (host.shownView(row) != nil)
+                if let outline = list as? OutlineBox { return outline.isRealized(row) }
+                return columnList?.isRealized(row) ?? (host.shownView(row) != nil)
             }.count
             emit("bench: list rows \(list.rowCount) drawn \(list.rowModel.rows.count) with-views \(realized)")
         }

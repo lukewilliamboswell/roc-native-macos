@@ -31,6 +31,7 @@ extension WindowHost: FocusWindow {
     /// The control associated with a Roc node can be inside a native scroll view.
     func focusView(_ node: Node) -> NSView? {
         if let list = node.view as? ListBox { return list.table }
+        if let outline = node.view as? OutlineBox { return outline.table }
         if let group = node.view as? RadioGroup { return group.keyboardButton }
         if node.name == "ui-text-area" { return (node.view as? NSScrollView)?.documentView }
         return node.view
@@ -137,9 +138,17 @@ extension WindowHost: FocusWindow {
             for child in focusChildren(of: view) { collect(child, into: &stops) }
         }
         for view in native {
-            guard let table = view as? NSTableView, let list = table.enclosingScrollView as? ListBox else { continue }
+            guard let table = view as? NSTableView else { continue }
+            let cells: [NSView]
+            if let list = table.enclosingScrollView as? ListBox {
+                cells = list.visibleCells()
+            } else if let outline = table.enclosingScrollView as? OutlineBox {
+                cells = outline.visibleCells()
+            } else {
+                continue
+            }
             var controls: [NSView] = []
-            for cell in list.visibleCells() { collect(cell, into: &controls) }
+            for cell in cells { collect(cell, into: &controls) }
             if !controls.isEmpty { rowsByTable[ObjectIdentifier(table)] = controls }
         }
         guard !rowControls.isEmpty else { return }
@@ -214,6 +223,11 @@ extension WindowHost: FocusWindow {
             if let list = parent.view as? ListBox {
                 guard list.window === window, !list.isHiddenOrHasHiddenAncestor else { return nil }
                 list.reveal(ancestor, containing: node.name == "ui-editable-text" ? node : nil)
+                break
+            }
+            if let outline = parent.view as? OutlineBox {
+                guard outline.window === window, !outline.isHiddenOrHasHiddenAncestor else { return nil }
+                outline.reveal(ancestor)
                 break
             }
             ancestor = parent

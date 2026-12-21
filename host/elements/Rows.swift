@@ -73,6 +73,7 @@ final class RowModel {
     private weak var presenter: (any RowPresenter)?
     private weak var owner: Node?
     private let post: (@escaping @MainActor @Sendable () -> Void) -> Void
+    private let rebuildOnStructure: Bool
     private let isActive: (Node) -> Bool
     private(set) var rows: [Node] = []
     private(set) var windowed = false
@@ -101,9 +102,11 @@ final class RowModel {
     var pendingRow: Int? { pendingSelection?.row }
     var pendingRangeBounds: ClosedRange<Int>? { pendingRange?.rows }
 
-    init(presenter: any RowPresenter, post: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void,
+    init(presenter: any RowPresenter, rebuildOnStructure: Bool = false,
+         post: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void,
          isActive: @escaping (Node) -> Bool) {
         self.presenter = presenter
+        self.rebuildOnStructure = rebuildOnStructure
         self.post = post
         self.isActive = isActive
     }
@@ -187,7 +190,7 @@ final class RowModel {
     /// The first edits of a small batch update the model and record patches.
     /// Stop scanning and shifting rows as soon as a rebuild is cheaper.
     private func begin() -> Bool {
-        if windowed || patches.count == Self.bulkLimit { bulk = true }
+        if rebuildOnStructure || windowed || patches.count == Self.bulkLimit { bulk = true }
         return !bulk
     }
 
@@ -250,7 +253,7 @@ final class RowModel {
             if Self.wantsSelection(presenter.selectionWord(for: row)) {
                 guard presenter.allowsMultipleSelection || selected.isEmpty else {
                     let name = owner.attrs["focus-name"] ?? owner.id.map(String.init) ?? "?"
-                    fatal("ui-list \(name): more than one row is selected")
+                    fatal("\(owner.name ?? "ui-list") \(name): more than one row is selected")
                 }
                 selected.insert(index)
             }

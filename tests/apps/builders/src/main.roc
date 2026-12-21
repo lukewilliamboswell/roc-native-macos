@@ -42,6 +42,8 @@ main = Engine.program_store(
 		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
 		"list-edit" => list_edit()
+		"outline" => outline_gallery(Bool.False)
+		"outline-columns" => outline_gallery(Bool.True)
 		"tokens" => token_fields()
 		"list-sort-ignored" => list_sort(Bool.True)
 		"list-sort-refused" => list_sort(Bool.False)
@@ -1406,6 +1408,76 @@ list_columns = || {
 		),
 	)
 }
+
+## A fixed tree with a nested selection, a refusing folder and an open empty folder.
+outline_gallery : Bool -> Elem(ctx)
+outline_gallery = |with_columns|
+	Engine.state(
+		{ open: Bool.False, picked: "", notice: "Ready", selects: 0.U32, deselects: 0.U32 },
+		|state| {
+			label = if (with_columns) "File details" else "Files"
+			columns = if (with_columns) Columns([{ key: "name", heading: "Name" }, { key: "kind", heading: "Kind" }]) else OneColumn
+			rows = state.signal().map(
+				|value| {
+					project = { name: "Project", depth: 0.U32, disclosure: if (value.open) Expanded else Collapsed, kind: "Folder" }
+					children = if (value.open) [
+						{ name: "Notes", depth: 1.U32, disclosure: Expanded, kind: "Folder" },
+						{ name: "Read me", depth: 2.U32, disclosure: Leaf, kind: "Text document" },
+					] else []
+					items = [project].concat(children).concat([
+						{ name: "Restricted", depth: 0.U32, disclosure: Collapsed, kind: "Folder" },
+						{ name: "Empty", depth: 0.U32, disclosure: Expanded, kind: "Folder" },
+					])
+					Engine.Rows.distinct(items, |item| item.name)
+				},
+			)
+			Ui.vstack(
+				{},
+				[
+					Ui.outline(
+						{
+							label,
+							columns,
+							height: Fixed(160),
+							on_deselect: Handled(state.update(|prior| { ..prior, picked: "", deselects: prior.deselects + 1 })),
+						},
+						Engine.each(
+							rows,
+							|row| {
+								item = row.item()
+								local = state.lift_row()
+								name = Ui.text(item.map(|r| r.name), {})
+								children = if (with_columns) [name, Ui.text(item.map(|r| r.kind), {})] else [name]
+								Ui.outline_row(
+									{
+										depth: item.map(|r| r.depth),
+										disclosure: item.map(|r| r.disclosure),
+										on_disclose: local.set_value_by(
+											item,
+											|prior, r, asked|
+												if r.name == "Project" {
+													match asked {
+														Expand => { ..prior, open: Bool.True, notice: "Project expanded" }
+														Collapse => { ..prior, open: Bool.False, picked: "", notice: "Project collapsed" }
+													}
+												} else {
+													{ ..prior, notice: "${r.name} refused" }
+												},
+										),
+										selected: local.signal().map2(item, |value, r| if (value.picked == r.name) Selected else Unselected),
+										on_select: local.update_by(item, |prior, r| { ..prior, picked: r.name, selects: prior.selects + 1 }),
+									},
+									children,
+								)
+							},
+						),
+					),
+					Ui.text(state.signal().map(|value| value.notice), {}),
+					Ui.text(state.signal().map(|value| "Selects ${value.selects.to_str()}, deselects ${value.deselects.to_str()}"), {}),
+				],
+			)
+		},
+	)
 
 ## The labels in the account fixture exercise both forms of the native name.
 expect {

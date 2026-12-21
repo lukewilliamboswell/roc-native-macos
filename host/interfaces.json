@@ -3575,6 +3575,10 @@
           "evidence": "the Objective-C class NSOpenPanel (https://developer.apple.com/documentation/appkit/nsopenpanel)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSOutlineView",
+          "evidence": "The AppKit NSOutlineView class is referenced by the OutlineTable subclass in host/elements/Outline.swift (https://developer.apple.com/documentation/appkit/nsoutlineview). The linked host test runner imports this symbol from AppKit (nm -um)."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSPopUpButton",
           "evidence": "the Objective-C class NSPopUpButton (https://developer.apple.com/documentation/appkit/nspopupbutton)"
         },
@@ -3705,6 +3709,10 @@
         {
           "name": "_OBJC_METACLASS_$_NSMenuItem",
           "evidence": "The AppKit NSMenuItem metaclass, referenced by AppMenuItem in the compiled host menu object (https://developer.apple.com/documentation/appkit/nsmenuitem)."
+        },
+        {
+          "name": "_OBJC_METACLASS_$_NSOutlineView",
+          "evidence": "The AppKit NSOutlineView metaclass is referenced by the OutlineTable subclass in host/elements/Outline.swift (https://developer.apple.com/documentation/appkit/nsoutlineview). The linked host test runner imports this symbol from AppKit (nm -um)."
         },
         {
           "name": "_OBJC_METACLASS_$_NSProgressIndicator",

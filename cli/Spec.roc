@@ -275,6 +275,7 @@ Spec := [].{
 		Select(Loc, [Plain, Command, Shift]),
 		SelectAll,
 		Activate(Loc),
+		Disclose(Loc, [Expand, Collapse]),
 		Deselect,
 		MoveColumn(Str, I64),
 		PressColumn(Str),
@@ -312,6 +313,7 @@ Spec := [].{
 		ExpectTextRange(Loc, U64, U64),
 		ExpectChecked(Loc, Str),
 		ExpectSelected(Loc, Bool),
+		ExpectExpanded(Loc, Bool),
 		ExpectSort([Unsorted, Sorted(Str, Str)]),
 		ExpectSplit(Loc, [Primary(I64), Collapsed(Str)]),
 		ExpectDisabled(Loc, Bool),
@@ -967,7 +969,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1094,7 +1096,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1503,6 +1505,10 @@ step_form = |form, number, source_bytes| {
 		("select", _) => return usage("(select LOCATOR [:command|:shift])")
 		("select-all", []) => SelectAll
 		("select-all", _) => return usage("(select-all)")
+		("expand", [l]) => Disclose(loc(l)?, Expand)
+		("expand", _) => return usage("(expand LOCATOR)")
+		("collapse", [l]) => Disclose(loc(l)?, Collapse)
+		("collapse", _) => return usage("(collapse LOCATOR)")
 		("activate", [l]) => Activate(loc(l)?)
 		("activate", _) => return usage("(activate LOCATOR)")
 		("deselect", []) => Deselect
@@ -1610,6 +1616,8 @@ step_form = |form, number, source_bytes| {
 			ExpectChecked(loc(l)?, state)
 		}
 		("expect-checked", _) => return usage("(expect-checked LOCATOR true|false|mixed)")
+		("expect-expanded", [l, Sym(b, bp)]) => ExpectExpanded(loc(l)?, boolean(b, bp)?)
+		("expect-expanded", _) => return usage("(expect-expanded LOCATOR true|false)")
 		("expect-selected", [l, Sym(b, bp)]) => ExpectSelected(loc(l)?, boolean(b, bp)?)
 		("expect-selected", _) => return usage("(expect-selected LOCATOR true|false)")
 		("expect-sort", [Text("", _)]) => ExpectSort(Unsorted)
@@ -2050,9 +2058,9 @@ picker_pair = |value| if (value < 10) "0${value.to_str()}" else value.to_str()
 
 locator_target : Str, List(Spec.Sx), Spec.Pos -> Try(Spec.LocatorTarget, Spec.Problem)
 locator_target = |kind, args, pos| {
-	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "token-field", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	control = ["link", "disclosure", "group-box", "secure-field", "search-field", "combo-box", "token-field", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "scroll", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	field = kind == "text-field" or kind == "text-area"
-	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
+	labelled = field or ["dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "list", "outline", "image", "secure-field", "search-field", "combo-box", "token-field", "popover", "color-well", "date-picker", "time-picker"].contains(kind)
 	named_control = labelled or ["file-button", "link", "disclosure", "group-box"].contains(kind)
 	text_nth = ["button", "checkbox", "text", "editable-text"].contains(kind)
 	shape = || locator_shape(kind, control, named_control, labelled, text_nth)
@@ -2060,10 +2068,10 @@ locator_target = |kind, args, pos| {
 		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or kind == "list-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
+		[Text(text, _)] if text_nth or kind == "list-row" or kind == "outline-row" or kind == "surface" or kind == "alert" or kind == "sheet" =>
 			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
-		[arg] if control or kind == "list-row" or kind == "hover-target" or kind == "split" =>
+		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "hover-target" or kind == "split" =>
 			locator_index(arg, shape).map_ok(|k| Nth(k))
 		[Text(text, _), arg] if text_nth =>
 			locator_index(arg, shape).map_ok(|k| NamedNth(text, k))
@@ -2093,7 +2101,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 		"(${kind} \"text\") or (${kind} \"text\" K)"
 	} else {
 		match kind {
-			"list-row" => "(list-row \"text in the row\") or (list-row K)"
+			"list-row" | "outline-row" => "(${kind} \"text in the row\") or (${kind} K)"
 			"hover-target" | "split" => "(${kind} K)"
 			"alert" => "(alert \"message\")"
 			"sheet" => "(sheet) or (sheet \"label\")"
@@ -2507,6 +2515,8 @@ lowered = |op|
 		)
 		SelectAll => ["select-all"]
 		Activate(l) => ["activate"].concat(loc_fields(l))
+		Disclose(l, request) => [if (request == Expand) "expand" else "collapse"].concat(loc_fields(l))
+		ExpectExpanded(l, _) => ["expanded"].concat(loc_fields(l))
 		Deselect => ["deselect"]
 		MoveColumn(key, index) => ["move-column", key, index.to_str()]
 		PressColumn(key) => ["press-column", key]
@@ -2697,7 +2707,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
@@ -2810,6 +2820,14 @@ expectation = |op, seen, mark| {
 				Ok({})
 			} else {
 				Err("expected ${Spec.show_loc(l)} to be ${check_description(want)}, saw it ${check_description(f.checked)}")
+			}
+		}
+		ExpectExpanded(l, want) => {
+			wanted = if (want) "true" else "false"
+			match lines {
+				[actual] if actual == wanted => Ok({})
+				[actual] if actual == "true" or actual == "false" => Err("expected ${Spec.show_loc(l)} to be expanded ${wanted}, saw ${actual}")
+				_ => Err("the host did not report whether ${Spec.show_loc(l)} was expanded")
 			}
 		}
 		ExpectSelected(l, want) => {

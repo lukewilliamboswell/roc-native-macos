@@ -27,6 +27,9 @@ to let VoiceOver read the parts of a picture.
 Use `label_placement: Above` or `Leading` to show a control's label as
 its VoiceOver title. The default `Hidden` keeps the original layout.
 
+`Ui.outline` and `Ui.outline_row` show a tree, or a tree table with
+`columns`. Your app decides which branches are open.
+
 Use `kind: SectionHeader` on a row to start a section. The list's
 `section_headers` setting controls whether its headings float.
 The view argument to `Ui.table_list` is now a `Ui.ListView`. Set

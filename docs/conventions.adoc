@@ -205,6 +205,10 @@ when you expose a module or rename an entry.
 | Rows keep unique positions. Requests stay within the table. Identical consecutive requests are suppressed while the count holds. Large batches reload, and a windowed table updates only its prepared rows when the count holds. Deferred selections clear on shrink or arrive with the matching row.
 | Replay only, with a seeded walk over 200,000 rows
 
+| `outline_rows` for `OutlineBox` in `host/elements/Outline.swift`
+| The pre-order index matches the visible rows. Only the app can change expansion, and selection refers to a live row.
+| Replayed against AppKit, with witnesses for arrow keys, refused requests, subtree removal and batch order
+
 | `list_selection` for `RowModel` and `ListBox` in `host/elements/`
 | After a batch the native highlight follows the held rows' selection. Programmatic changes emit no event, selections dispatch only to held rows, and pending placeholder requests clear on arrival or shrink. Only a single-selection list rejects a second highlight. Multi-selection changes target held rows, the anchor stays in the window, a pending range contains the click and at most 10,000 rows, and Select All waits for the app's answer.
 | Replayed against AppKit with a seeded walk, four selection witnesses and a fatal diagnostic test

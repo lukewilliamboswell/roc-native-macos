@@ -142,6 +142,38 @@ ListWords :: [].{
 		_ => Err(BadEditingMode(word))
 	}
 
+	## The app owns the visible rows and expansion state of an outline.
+	Disclosure : [Leaf, Collapsed, Expanded]
+	DiscloseRequest : [Expand, Collapse]
+
+	disclosure_word : Disclosure -> Str
+	disclosure_word = |state| match state {
+		Leaf => "leaf"
+		Collapsed => "collapsed"
+		Expanded => "expanded"
+	}
+
+	parse_disclosure : Str -> Try(Disclosure, [BadDisclosure(Str)])
+	parse_disclosure = |word| match word {
+		"leaf" => Ok(Leaf)
+		"collapsed" => Ok(Collapsed)
+		"expanded" => Ok(Expanded)
+		_ => Err(BadDisclosure(word))
+	}
+
+	disclose_word : DiscloseRequest -> Str
+	disclose_word = |request| match request {
+		Expand => "expand"
+		Collapse => "collapse"
+	}
+
+	parse_disclose : Str -> Try(DiscloseRequest, [BadDiscloseEvent(Str)])
+	parse_disclose = |word| match word {
+		"expand" => Ok(Expand)
+		"collapse" => Ok(Collapse)
+		_ => Err(BadDiscloseEvent(word))
+	}
+
 	## Whether a row is an ordinary item or a section heading.
 	RowKind : [Item, SectionHeader]
 

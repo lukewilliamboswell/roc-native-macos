@@ -55,6 +55,11 @@ faster of two runs per size and reports a ratio of 25 or more, using a
 1 ms floor for the smaller run. Linear scaling gives roughly nine times
 the work across these sizes.
 
+With `rows-list` set to `outline`, `rows-outline` opens one folder with
+19,999 children. Every visible tree entry has a node. At a fixed height
+of 420 points, at most 24 rows may acquire native views on the first
+screen, with a limit of 60 views including the container and text.
+
 With `rows-list` set to `many`, `rows-many` selects a range of 3,000
 out of 200,000 rows. In `rows-many-limit` a range of 50,000 keeps the
 10,000 rows nearest the click. Both specs allow the selected rows plus

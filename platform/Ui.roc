@@ -831,6 +831,71 @@ Ui := [].{
 			kids,
 		)
 
+	# --- Outlines ---
+
+	## Whether a row has children and shows them.
+	Disclosure : ListWords.Disclosure
+
+	## Which change the user requested with the triangle or arrow keys.
+	DiscloseRequest : ListWords.DiscloseRequest
+
+	## The depth, disclosure and selection of one visible outline row.
+	OutlineRowProps(ctx) := {
+		depth : Signal(ctx, U32),
+		disclosure : Signal(ctx, Disclosure),
+		on_disclose : HandlerOf(ctx, DiscloseRequest),
+		selected : Signal(ctx, RowSelection),
+		on_select : Handler(ctx),
+		on_activate : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+	}
+
+	## Start at depth zero. A row can be at most one level deeper than
+	## its predecessor. Give a tree table one child per named column.
+	outline_row : OutlineRowProps(ctx), List(Elem(ctx)) -> Elem(ctx)
+	outline_row = |props, kids|
+		Engine.element(
+			"ui-outline-row",
+			horizontal_attrs(Engine.const({ spacing: 8, padding: Zero, align: Center, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }))
+				.append(Engine.attr_s("depth", props.depth.map(|n| n.to_str())))
+				.append(Engine.attr_s("disclosure", props.disclosure.map(ListWords.disclosure_word)))
+				.append(Engine.attr_s("selected", props.selected.map(ListWords.selected_word)))
+				.append(Engine.on("select", props.on_select))
+				.append(Engine.on("disclose", props.on_disclose.from_payload_by(Engine.const({}), |_, word|
+					ListWords.parse_disclose(word) ?? crash "Ui.outline_row: unknown disclosure request ${Str.inspect(word)}")))
+				.concat(
+					match props.on_activate {
+						Ignored => []
+						Handled(handler) => [Engine.on("activate", handler)]
+					},
+				),
+			kids,
+		)
+
+	## A tree or tree table. VoiceOver names it from `label`.
+	OutlineProps(ctx) := {
+		label : Signal(ctx, Str),
+		columns : Columns ?? OneColumn,
+		style : ListStyle ?? Automatic,
+		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+		opening_height : U32 ?? 320,
+		height : Length ?? AtLeast(120),
+		width : Length ?? FillAtLeast(240),
+	}
+
+	## Supply every visible `outline_row` in pre-order, omitting descendants
+	## of collapsed items. Change the disclosure and rows together to accept
+	## a request. Only the rows in view need native cells.
+	outline : OutlineProps(ctx), Elem(ctx) -> Elem(ctx)
+	outline = |props, rows|
+		Engine.element(
+			"ui-outline",
+			[Engine.attr_s("label", props.label.map(label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())]
+				.concat(list_appearance_attrs(props.columns, Fixed, Forget, props.style, Plain, Auto))
+				.concat(list_deselect_attrs(props.on_deselect))
+				.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
+			[rows],
+		)
+
 	# --- Text ---
 
 	## Text defaults to the system's `Body` style and `Label` colour. It shows

@@ -5,12 +5,13 @@ app [target] {
 
 import logic.Digest
 import logic.Sums
+import logic.Tree
 import logic.Verdict
 import star.Star
 import star.Fuzz
 
 ## Check the pure operations used when files arrive and a digest is pasted.
-target = Star.suite([pasted_text, valid_hex, parse_sums, round_trip, compare])
+target = Star.suite([pasted_text, valid_hex, parse_sums, round_trip, compare, visible_tree])
 
 ## Any accepted text has a stable 64-digit lowercase representation.
 pasted_text = Fuzz.target_with({
@@ -109,3 +110,99 @@ compare = Fuzz.target_with({
 	show: Str.inspect,
 	examples: [Fuzz.example({ name: "last", revision: "1", make: || 63 }), Fuzz.example({ name: "wide-index", revision: "1", make: || 65_217 })],
 })
+
+## Generate parent links first. The reference lists the full preorder, then
+## filters it by each row's ancestors without consulting Tree's expansion state.
+visible_tree = Fuzz.target_with({
+	name: "visible-tree",
+	generator: Fuzz.list(Fuzz.u8, 32),
+	test: |bytes| {
+		flags = bytes.take_first(32)
+		parents = flags.map_with_index(
+			|byte, id| {
+				candidate = byte.to_u64() % id.max(1)
+				if (id > 0 and byte % 5 != 0 and is_folder(flags.get(candidate) ?? 0)) Parent(candidate) else Root
+			},
+		)
+		entries = flags.map_with_index(
+			|byte, id| {
+				kind = if (is_folder(byte)) Folder(children_of(parents, Parent(id))) else File
+				{ name: id.to_str(), kind }
+			},
+		)
+		roots = children_of(parents, Root)
+		tree = Tree.{ roots, entries }
+		open_ids = flags.map(|byte| byte >= 128)
+		expansion = open_ids.fold_with_index(
+			Tree.Expansion.closed,
+			|open, wanted, id| if (wanted) Tree.toggle_folder(tree, open, id, Expand) else open,
+		)
+		full = preorder(roots, parents, [])
+		check_rows(tree, entries, open_ids, full, expansion)
+
+		# A collapse leaves other folders and their expansion states intact.
+		match full.find_first(|branch| !children_of(parents, Parent(branch.id)).is_empty()) {
+			Err(_) => {}
+			Ok(folder) => {
+				wanted = open_ids.set(folder.id, Bool.True) ?? crash "Missing test folder."
+				opened = Tree.toggle_folder(tree, expansion, folder.id, Expand)
+				check_rows(tree, entries, wanted, full, opened)
+				closed = Tree.toggle_folder(tree, opened, folder.id, Collapse)
+				wanted_closed = wanted.set(folder.id, Bool.False) ?? crash "Missing test folder."
+				check_rows(tree, entries, wanted_closed, full, closed)
+				check_rows(tree, entries, wanted, full, opened)
+			}
+		}
+		Fuzz.keep
+	},
+	show: Str.inspect,
+	examples: [
+		Fuzz.example({ name: "empty", revision: "1", make: || [] }),
+		Fuzz.example({ name: "mixed-folders", revision: "1", make: || [128, 129, 131, 0, 23, 16, 255, 133] }),
+	],
+})
+
+is_folder : U8 -> Bool
+is_folder = |byte| byte % 3 != 1
+
+ParentLink : [Root, Parent(U64)]
+
+children_of : List(ParentLink), ParentLink -> List(U64)
+children_of = |parents, link|
+	parents.fold_with_index([], |children, parent, id| if (parent == link) children.append(id) else children)
+
+PreorderRow : { id : U64, ancestors : List(U64) }
+
+preorder : List(U64), List(ParentLink), List(U64) -> List(PreorderRow)
+preorder = |children, parents, ancestors|
+	children.fold(
+		[],
+		|rows, id| rows.append({ id, ancestors }).concat(preorder(children_of(parents, Parent(id)), parents, ancestors.append(id))),
+	)
+
+check_rows : Tree, List(Tree.Entry), List(Bool), List(PreorderRow), Tree.Expansion -> {}
+check_rows = |tree, entries, open_ids, full, open| {
+	expected = full.keep_if(|row| row.ancestors.all(|id| open_ids.get(id) == Ok(Bool.True)))
+	rows = Tree.rows_in_sight(tree, open)
+	if rows.map(|row| (row.id, row.depth)) != expected.map(|row| (row.id, row.ancestors.len().to_u32_wrap())) {
+		crash "Visible rows lost preorder, ancestor visibility or depth."
+	}
+	for branch in full {
+		entry = entries.get(branch.id) ?? crash "Missing test entry."
+		if Tree.disclosure_of(entry, open, branch.id) != expected_disclosure(entry, open_ids.get(branch.id) == Ok(Bool.True)) {
+			crash "Folder disclosure disagrees with its children or expansion."
+		}
+	}
+	for row in rows {
+		entry = entries.get(row.id) ?? crash "Missing test entry."
+		if row.name != entry.name or row.disclosure != expected_disclosure(entry, open_ids.get(row.id) == Ok(Bool.True)) {
+			crash "The row shows the wrong name or disclosure."
+		}
+	}
+}
+
+expected_disclosure : Tree.Entry, Bool -> Tree.Disclosure
+expected_disclosure = |entry, open| match entry.kind {
+	File | Folder([]) => Leaf
+	Folder(_) => if (open) Expanded else Collapsed
+}

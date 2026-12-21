@@ -444,3 +444,22 @@ expect {
 
 expect ["(press-column \"\")", "(expect-sort \"name\")", "(expect-sort \"\" ascending)", "(expect-sort \"name\" reverse)"].all(|step|
 	Spec.parse("(test \"bad sort\" (steps ${step}))").is_err())
+
+## A disclosure request and the app's acceptance are separate steps.
+expect {
+	source = "(test \"tree\" (steps (expand (within (outline \"Files\") (outline-row \"Work\"))) (expect-expanded (outline-row 1) true) (collapse (outline-row 1)) (expect-expanded (outline-row 1) false)))"
+	printed = "@2 obs\n|true\n@4 obs\n|false\n@done\n"
+	match Spec.parse(source) {
+		Ok(parsed) =>
+			Spec.lower(parsed) == "roc-spec 1\n0\ttime\t0\n1\texpand\t2\toutline\tFiles\toutline-row\tWork\n2\texpanded\t1\toutline-row#\t1\n3\tcollapse\t1\toutline-row#\t1\n4\texpanded\t1\toutline-row#\t1\n"
+				and Spec.judge(parsed, Spec.read_run(printed), Judged).problems.is_empty()
+				and ["false", "", "expanded", "true\n|false"].all(|bad|
+					!Spec.judge(parsed, Spec.read_run(printed.replace_each("|true", "|${bad}")), Judged).problems.is_empty())
+		Err(_) => Bool.False
+	}
+}
+
+expect {
+	["(expand)", "(collapse (outline-row 0))", "(expand (outline-row))", "(expect-expanded (outline-row 1) 1)", "(expand (within (outline \"\") (outline-row 1)))"].all(|bad|
+		Spec.parse("(test \"bad\" (steps ${bad}))").is_err())
+}

@@ -620,7 +620,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let row = node(r.u32()), index = Int(r.u8())
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 2 {
                     lazy.values[index] = r.presence()
-                    if let name = lazy.template.holes[index].attr, ListBox.rowStateAttributes.contains(name) {
+                    let hole = lazy.template.holes[index]
+                    let state = row.name == "ui-outline-row" ? OutlineBox.rowStateAttributes : ListBox.rowStateAttributes
+                    if let name = hole.attr, state.contains(name) {
                         markListSelection(above: row)
                     }
                     recordNodeWrite(row)
@@ -715,7 +717,9 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 let row = node(r.u32()), index = Int(r.u8())
                 if let lazy = row.lazy, lazy.template.holes[index].kind == 6 {
                     lazy.values[index] = r.str()
-                    if let name = lazy.template.holes[index].attr, ListBox.rowStateAttributes.contains(name) {
+                    let hole = lazy.template.holes[index]
+                    let state = row.name == "ui-outline-row" ? OutlineBox.rowStateAttributes : ListBox.rowStateAttributes
+                    if let name = hole.attr, state.contains(name) {
                         markListSelection(above: row)
                     }
                     recordNodeWrite(row)

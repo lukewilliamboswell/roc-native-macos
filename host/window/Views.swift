@@ -619,11 +619,13 @@ extension Host {
         switch name {
         case "ui-row" where columnList(of: n) != nil:
             return
+        case "ui-outline-row" where n.parent?.view is OutlineBox && (n.parent?.attrs["columns"] ?? "one") != "one":
+            return
         case "ui-labeled":
             view = Stack()
-        case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-sheet":
+        case "ui-hstack", "ui-vstack", "ui-form", "ui-row", "ui-outline-row", "ui-sheet":
             let stack = Stack()  // Frames.swift
-            let horizontal = name == "ui-hstack" || name == "ui-row"
+            let horizontal = name == "ui-hstack" || name == "ui-row" || name == "ui-outline-row"
             stack.orientation = horizontal ? .horizontal : .vertical
             stack.alignment = horizontal ? .centerY : .leading
             stack.spacing = 8
@@ -659,8 +661,13 @@ extension Host {
             box.focusOwner = window(of: n)
             box.setContentHuggingPriority(.init(1), for: .vertical)
             view = box
-        case "ui-list":
-            view = makeListView()
+        case "ui-list", "ui-outline":
+            view = name == "ui-list" ? makeListView() : OutlineBox(host: self)
+            if !n.children.isEmpty, let box = view as? RowContainer {
+                // Templates already have their cloned rows when the native view is created.
+                box.rowModel.cleared()
+            }
+            if name == "ui-outline" { markChildren(n) }
         case "ui-text", "ui-status-text":
             view = Label(labelWithString: "")
         case "ui-editable-text":
@@ -859,6 +866,10 @@ extension Host {
             markListSelection(above: n)
             return
         }
+        if n.name == "ui-outline-row", OutlineBox.rowStateAttributes.contains(name) {
+            markListSelection(above: n)
+            return
+        }
         let paintValue = name == "value" && ["ui-color-well", "ui-stepper", "ui-level"].contains(n.name ?? "")
         let announcementOnly = n.name == "ui-announce" || (n.name == "ui-status-text" && name == "announcement")
         let statusText = n.name == "ui-status-text" && name == "text"
@@ -994,19 +1005,20 @@ extension Host {
             }
         case (let box as ScrollBox, "opening-width"):
             setScrollOpeningWidth(box, n)
-        case (is ListBox, "columns"), (is ListBox, "column-order"), (is ListBox, "remember"),
+        case (is OutlineBox, "columns"), (is OutlineBox, "style"),
+             (is ListBox, "columns"), (is ListBox, "column-order"), (is ListBox, "remember"),
              (is ListBox, "style"), (is ListBox, "stripes"), (is ListBox, "section-headers"):
             markChildren(n)
         case (let box as ListBox, "selection"):
             box.configureSelection(value ?? "one")
             markChildren(n)
-        case (let box as RowContainer, "window-start"):
+        case (let box as ListBox, "window-start"):
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""
             guard let at = UInt32(text) else { fatal("list window-start \(text) is not a row number") }
             box.rowModel.windowStart(Int(at), owner: n)
             markChildren(n)
-        case (let box as RowContainer, "view-rows"):
+        case (let box as ListBox, "view-rows"):
             // How many rows the windowed list's view keeps.
             let text = value ?? ""
             guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
@@ -1086,6 +1098,9 @@ extension Host {
         // Name the AppKit element exposed to accessibility.
         case (let list as ListBox, "label"):
             list.setTableLabel(Host.controlLabel(value))
+        case (let outline as OutlineBox, "label"):
+            let label = value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            outline.table.setAccessibilityLabel(label)
         case (let list as ListBox, "sort"):
             list.applySort(n)
         case (let scroll as NSScrollView, "label") where n.name == "ui-text-area":
@@ -1762,6 +1777,7 @@ extension Host {
                 var cursor: Node? = start
                 while let c = cursor, c.view == nil || c.name == nil {
                     if columnList(of: c) != nil { break }
+                    if c.name == "ui-outline-row", c.parent?.view is OutlineBox { break }
                     if c.name == "ui-tooltip" || c.name == "ui-popover" || (c.name == "ui-hover" && c.parent?.view is RowContainer) { markOwner(c) }
                     cursor = c.parent
                 }
@@ -1804,6 +1820,10 @@ extension Host {
             list.refreshCell(row)
             return
         }
+        if owner.name == "ui-outline-row", let box = owner.parent?.view as? OutlineBox, box.hasColumns {
+            box.refreshCell(owner)
+            return
+        }
         if owner.name == "ui-tooltip" { refreshTooltip(owner) }
         if owner.name == "ui-popover", owner.parent != nil { window(of: owner).mountPopover(owner) }
         if owner.name == "ui-tooltip" || owner.name == "ui-hover" || owner.name == "ui-popover" {
@@ -1836,7 +1856,8 @@ extension Host {
         case let box as ListBox:
             box.configure(owner)
             box.rowModel.finish(owner)
-        case let box as RowContainer:
+        case let box as OutlineBox:
+            box.configure(owner)
             box.rowModel.finish(owner)
         case let surface as Surface:
             surface.hold(owner.children.first { $0.layoutName != nil }.flatMap(shownView))

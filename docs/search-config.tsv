@@ -95,6 +95,12 @@ term	api	split pane sizes	Ui/#Ui.SplitProps	Ui.SplitProps
 term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
+term	api	tree table disclosure triangles	Ui/#Ui.outline	Ui.outline
+term	api	tree row	Ui/#Ui.outline_row	Ui.outline_row
+term	api	tree table options	Ui/#Ui.OutlineProps	Ui.OutlineProps
+term	api	tree entry depth	Ui/#Ui.OutlineRowProps	Ui.OutlineRowProps
+term	api	expanded collapsed leaf	Ui/#Ui.Disclosure	Ui.Disclosure
+term	api	expand collapse request	Ui/#Ui.DiscloseRequest	Ui.DiscloseRequest
 term	api	table row	Ui/#Ui.row	Ui.row
 term	api	rename edit in place	Ui/#Ui.editable_text	Ui.editable_text
 term	api	editable label properties	Ui/#Ui.EditableTextProps	Ui.EditableTextProps

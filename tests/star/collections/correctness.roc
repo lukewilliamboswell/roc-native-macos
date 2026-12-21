@@ -52,6 +52,21 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "disclosure-words",
+		generator: Fuzz.str,
+		test: |word| if (valid_disclosure(word)) Fuzz.keep else crash "Outline state and disclosure requests must be distinct",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "leaf", revision: "1", make: || "leaf" }),
+			Fuzz.example({ name: "collapsed", revision: "1", make: || "collapsed" }),
+			Fuzz.example({ name: "expanded", revision: "1", make: || "expanded" }),
+			Fuzz.example({ name: "expand", revision: "1", make: || "expand" }),
+			Fuzz.example({ name: "collapse", revision: "1", make: || "collapse" }),
+			Fuzz.example({ name: "extra-space", revision: "1", make: || "expand " }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Leaf" }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "kind-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_kind_words(word)) Fuzz.keep else crash "A row kind or section header policy changed meaning",
@@ -322,3 +337,21 @@ valid_kind_words = |word| {
 		[Auto, Floating, Scrolling].all(|section_headers| ListWords.parse_section_headers(ListWords.section_headers_word(section_headers)) == Ok(section_headers))
 	round_trips and ListWords.parse_row_kind(word) == kind and ListWords.parse_section_headers(word) == policy
 }
+
+valid_disclosure : Str -> Bool
+valid_disclosure = |word| {
+	state = match word {
+		"leaf" => ListWords.disclosure_word(Leaf) == word and ListWords.parse_disclosure(word) == Ok(Leaf)
+		"collapsed" => ListWords.disclosure_word(Collapsed) == word and ListWords.parse_disclosure(word) == Ok(Collapsed)
+		"expanded" => ListWords.disclosure_word(Expanded) == word and ListWords.parse_disclosure(word) == Ok(Expanded)
+		_ => ListWords.parse_disclosure(word) == Err(BadDisclosure(word))
+	}
+	request = match word {
+		"expand" => ListWords.disclose_word(Expand) == word and ListWords.parse_disclose(word) == Ok(Expand)
+		"collapse" => ListWords.disclose_word(Collapse) == word and ListWords.parse_disclose(word) == Ok(Collapse)
+		_ => ListWords.parse_disclose(word) == Err(BadDiscloseEvent(word))
+	}
+	state and request
+}
+
+expect ["leaf", "collapsed", "expanded", "expand", "collapse", "expanded ", "Expand", ""].all(valid_disclosure)

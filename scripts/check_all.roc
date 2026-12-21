@@ -460,6 +460,7 @@ declaration_checks! = || {
 		("builders", "list-section-select", "src/main.roc", "0\tlocal-storage\tgallery-page\tlist-sections\n1\tselect\t1\tlist-row\tLong section\n", StepFailure("@1 fail section headers cannot be selected")),
 		("builders", "list-section-count", "stops/list-section-count.roc", "1\tfind\t1\ttext\tFirst heading\n", Fatal("ui-list 1: expected 1 element child in its section header, got 2")),
 		("builders", "list-column-count", "stops/list-column-count.roc", "1\tfind\t1\ttext\tToo few cells\n", Fatal("ui-list 1: expected 2 element children in its row, got 1")),
+		("builders", "outline-depth", "stops/outline-depth.roc", "1\tfind\t1\ttext\tSkipped depth\n", Fatal("ui-outline 1: row 1 has invalid depth \"2\"")),
 	] {
 		path = "${Repo.fixture_apps}/${fixture}/${entry}"
 		program = "${root}/build/check-${fixture}-${name}"

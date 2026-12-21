@@ -144,14 +144,18 @@ extension Host {
         return v.count == 2 ? NSPoint(x: v[0], y: v[1]) : nil
     }
 
-    /// The first list's view, found without walking its rows.
+    /// The first list, falling back to the first outline. Skip their rows.
     func firstList() -> RowContainer? {
+        var firstOutline: OutlineBox?
         func search(_ n: Node) -> RowContainer? {
-            if let box = n.view as? RowContainer { return box }
+            if let box = n.view as? RowContainer {
+                if firstOutline == nil { firstOutline = box as? OutlineBox }
+                return box as? ListBox
+            }
             for child in n.children { if let found = search(child) { return found } }
             return nil
         }
-        return search(root)
+        return search(root) ?? firstOutline
     }
 
     func find(_ test: (Node) -> Bool) -> Node? {

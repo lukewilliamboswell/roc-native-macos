@@ -148,6 +148,7 @@ extension Host {
     func presentationView(_ n: Node, visibleRow: Bool = false) -> NSView? {
         guard let shown = shownNode(n) else { return nil }
         if let (list, row) = columnList(of: shown) { return list.rowAnchor(for: row, visible: visibleRow) }
+        if let outline = shown.parent?.view as? OutlineBox { return outline.rowView(for: shown, visible: visibleRow) }
         return shown.view
     }
 

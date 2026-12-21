@@ -20,6 +20,11 @@ wire names:
   takes `true` or `false`. The list receives `deselect` and `select-all`.
   Rows receive `activate` and a `select` carrying `replaced`, `added` or
   `removed`.
+  A `ui-outline` carries `label`, `opening-height`, `style` and `columns`.
+  Its `ui-outline-row` children carry decimal `depth`, `disclosure`
+  (`leaf`, `collapsed` or `expanded`) and `selected` (`true` or `false`).
+  Rows send `disclose` with `expand` or `collapse`. Selection and
+  activation have empty payloads. The outline receives `deselect`.
   Both `list, table_list` use the same list element.
 * Text entry uses `ui-text-field, ui-text-area, ui-secure-field, ui-search-field, ui-combo-box, ui-token-field, ui-editable-text`.
 * Standard controls use `ui-checkbox, ui-switch, ui-slider, ui-stepper, ui-level, ui-color-well, ui-dropdown, ui-image, ui-file-button`.
@@ -781,6 +786,44 @@ Closing the editor clears the session before any callback can send a
 second event. Escape restores the current label. Other exits compare
 the draft with the initial UTF-8 bytes and dispatch `commit` only for
 a change. The app's next `value` determines the displayed title.
+
+=== Outlines
+
+`OutlineBox` presents `RowModel` through an `NSOutlineView`. AppKit
+asks for each parent's child count and a child at a given index.
+The app sends the visible tree in pre-order. A stack of ancestors
+turns that sequence into arrays of direct children in one pass. Each
+entry enters and leaves the stack at most once, so building the index
+takes O(N) time and space for N visible entries. The item handed to
+AppKit is the row's `Node`, which retains its identity across moves.
+
+The index reads attributes directly from template values. That keeps
+the visible nodes available for tree navigation without creating
+every cell. The 20,000-entry outline in `bench/rows` checks this
+distinction. A collapsed subtree has no entries in the index.
+
+[mermaid]
+----
+sequenceDiagram
+    participant View as NSOutlineView
+    participant Box as OutlineBox
+    participant App as Roc
+    View->>Box: Click disclosure triangle
+    Box-->>View: Refuse the native change
+    Box->>App: Post disclose with expand
+    alt Open the branch
+        App->>Box: Set Expanded and insert children
+        Box->>Box: Index the completed batch
+        Box->>View: Refresh and expand quietly
+    else Leave the branch closed
+        App-->>Box: No change
+    end
+----
+
+The delegate posts the request after AppKit finishes its callback.
+It checks that the same row still belongs to the outline and still
+needs that change. While applying the app's answer the host permits
+expansion and restores selection without sending events back.
 
 [#keys]
 == Keys

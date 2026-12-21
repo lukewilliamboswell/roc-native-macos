@@ -231,6 +231,33 @@ xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
 include::../examples/contacts/src/main.roc[tag=contact-worker-sites]
 ----
 
+[#show-a-tree]
+== Show a tree
+
+// spec: tests/apps/builders/tests/specs/outline.scm
+
+Start with the roots of your tree and a set of open folder IDs.
+In Checksum's `Tree` module each ID is an index into `entries`. Each
+folder lists its children in display order. Keep the expansion state
+separate so that closing a folder remembers which subfolders were open.
+
+[source,roc]
+----
+include::../examples/checksum/logic/Tree.roc[tag=rows-in-sight]
+----
+
+Pass the rows from `Tree.rows_in_sight` to `Ui.outline` in that order.
+For each one, bind the depth and disclosure to `Ui.outline_row` and put
+the name in a `Ui.text` child. In `on_disclose`, use the folder's ID
+and the request to call `Tree.toggle_folder`, then derive the visible
+rows again. The walk skips missing IDs, repeated links and links back
+to an ancestor. This example treats an empty folder as a leaf.
+
+In the builders' Files tree, open Project and select Read me. Close
+Project. Only its descendants disappear. Try opening Restricted to
+see a branch whose handler declines the request. For several columns,
+give the outline column names and each row a child for each column.
+
 [#keep-a-list]
 == Keep a list and save it between launches
 

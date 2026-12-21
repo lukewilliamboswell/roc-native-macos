@@ -572,6 +572,8 @@ Repo := [].{
 		{ name: "Ui.label_attr_word", fixture: "builders", reason: "The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces." },
 		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },
 		{ name: "Ui.list", fixture: "builders", reason: "The control fixture displays a list of fixed rows from an in-memory collection." },
+		{ name: "Ui.outline", fixture: "builders", reason: "The project tree checks keyboard navigation and expansion with one or two columns." },
+		{ name: "Ui.outline_row", fixture: "builders", reason: "The project tree checks that a node can reject a disclosure request and keep its children hidden." },
 		{ name: "Ui.radio_group", fixture: "builders", reason: "The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key." },
 		{ name: "Ui.regions_text", fixture: "surface", reason: "The chart checks how its key, spoken value and bar rectangle travel together when the week changes." },
 		{ name: "Ui.sheet", fixture: "windows", reason: "The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner." },

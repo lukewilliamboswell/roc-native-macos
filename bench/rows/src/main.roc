@@ -23,6 +23,7 @@ main = Engine.program_store(
 	|boot| match Engine.boot_storage(boot, "rows-list") {
 		Ok("budget") => budget_rows()
 		Ok("many") => many_rows()
+		Ok("outline") => outline_rows()
 		mode => view(mode == Ok("every"), mode == Ok("columns"))
 	},
 )
@@ -140,6 +141,28 @@ view = |every, with_columns| {
 		],
 	)
 }
+
+## The first row is an open folder. Keep every child in the tree so the
+## spec can distinguish the cost of a node from the cost of a native view.
+outline_rows : () -> Elem(Engine.StoreRoot(_))
+outline_rows = ||
+	Ui.outline(
+		{ label: "Benchmark outline", opening_height: 420, height: Fixed(420) },
+		Engine.table_view(
+			cells.rows,
+			{ query: Engine.const(""), plan, window: Engine.const(Engine.every_row) },
+			|key, item| Ui.outline_row(
+				{
+					depth: key.map(|k| if (k == 0) 0 else 1),
+					disclosure: key.map(|k| if (k == 0) Expanded else Leaf),
+					on_disclose: Engine.does([]),
+					selected: Engine.const(Unselected),
+					on_select: Engine.does([]),
+				},
+				[Ui.text(item.signal().map(|r| r.name), {})],
+			),
+		),
+	)
 
 ## Keep only selected keys. Each row reads its own entry and the footer
 ## reads the size of the table, so neither needs a scan on a range edit.

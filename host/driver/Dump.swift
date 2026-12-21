@@ -125,6 +125,12 @@ extension WindowHost {
                 return (name + rowSelection, list.displayedChildren(of: n).map(DumpItem.node))
             }
         }
+        if n.name == "ui-outline-row", let outline = n.parent?.view as? OutlineBox {
+            let depth = outline.rowAttribute("depth", for: n) ?? "0"
+            let disclosure = outline.rowAttribute("disclosure", for: n) ?? "leaf"
+            let selected = outline.isSelected(n) ? " :selected #t" : ""
+            return ("\(name) :depth \(depth) :disclosure \(disclosure)\(selected)", named)
+        }
         switch n.view {
         case let grid as GridBox:
             let columns = grid.columns.joined(separator: " ")
@@ -158,6 +164,7 @@ extension WindowHost {
             let columnList = (box as? ListBox).flatMap { $0.hasColumns ? $0 : nil }
             let realized = box.rowModel.rows.filter { row in
                 if let columnList { return columnList.isRealized(row) }
+                if let outline = box as? OutlineBox { return outline.isRealized(row) }
                 return (host?.shownView(row) ?? row.view) != nil
             }.count
             var head = "\(name) :rows \(box.rowCount) :with-views \(realized)"
@@ -176,6 +183,11 @@ extension WindowHost {
                 if let sort = columnList.displayedSort {
                     head += " :sort (\(Host.atom(sort.key)) \(sort.direction))"
                 }
+            }
+            if let outline = box as? OutlineBox, outline.hasColumns {
+                let keys = outline.displayedColumnKeys.map(Host.atom).joined(separator: " ")
+                let headings = outline.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
+                head += " :columns (\(keys)) :headings (\(headings))"
             }
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {

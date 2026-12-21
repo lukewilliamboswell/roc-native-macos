@@ -85,6 +85,8 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.label_attr_word` | `tests/apps/builders` | The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces.
 | `Ui.link` | `tests/apps/builders` | The locators fixture activates a link and checks a disabled link.
 | `Ui.list` | `tests/apps/builders` | The control fixture displays a list of fixed rows from an in-memory collection.
+| `Ui.outline` | `tests/apps/builders` | The project tree checks keyboard navigation and expansion with one or two columns.
+| `Ui.outline_row` | `tests/apps/builders` | The project tree checks that a node can reject a disclosure request and keep its children hidden.
 | `Ui.radio_group` | `tests/apps/builders` | The toggle fixture checks vertical and horizontal radio choices, disabled groups and selection by key.
 | `Ui.regions_text` | `tests/apps/surface` | The chart checks how its key, spoken value and bar rectangle travel together when the week changes.
 | `Ui.sheet` | `tests/apps/windows` | The windows fixture checks form submission, cancellation and input routing with multiple sheets queued on one owner.

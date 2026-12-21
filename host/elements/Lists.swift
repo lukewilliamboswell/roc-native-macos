@@ -3,7 +3,7 @@
 
 import AppKit
 
-private struct ListColumn {
+struct ListColumn {
     let key: String
     let identifier: NSUserInterfaceItemIdentifier
 
@@ -61,6 +61,68 @@ private struct ListColumn {
         self.maximum = maximum
     }
 
+    @MainActor
+    static func declarations(_ word: String, owner: String) -> [Self] {
+        if word == "one" { return [] }
+        let lines = word.components(separatedBy: "\n")
+        guard lines.first == "many", lines.count > 1 else {
+            fatal("\(owner): expected at least one named column")
+        }
+        var identifiers = Set<NSUserInterfaceItemIdentifier>()
+        return lines.dropFirst().map { line in
+            guard let spec = Self(line) else { fatal("\(owner): malformed column declaration") }
+            guard identifiers.insert(spec.identifier).inserted else {
+                fatal("\(owner): duplicate column key \(Host.quote(spec.key))")
+            }
+            return spec
+        }
+    }
+
+    @MainActor
+    func makeColumn(allowSort: Bool) -> NSTableColumn {
+        let column = NSTableColumn(identifier: identifier)
+        column.headerCell.title = title
+        column.headerCell.alignment = alignment
+        column.minWidth = minimum
+        column.maxWidth = maximum
+        column.width = width
+        column.resizingMask = resizable ? .userResizingMask : []
+        if allowSort && sortable {
+            column.sortDescriptorPrototype = NSSortDescriptor(key: key, ascending: true)
+        }
+        return column
+    }
+
+    @MainActor
+    static func place(_ view: NSView, in cell: NSTableCellView, alignment: NSTextAlignment) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(view)
+        let leading = view.leadingAnchor
+        let trailing = view.trailingAnchor
+        let left = cell.leadingAnchor
+        let right = cell.trailingAnchor
+        let horizontal: [NSLayoutConstraint]
+        switch alignment {
+        case .left:
+            horizontal = [leading.constraint(equalTo: left, constant: 4),
+                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
+        case .center:
+            horizontal = [view.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
+                          leading.constraint(greaterThanOrEqualTo: left, constant: 4),
+                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
+        case .right:
+            horizontal = [leading.constraint(greaterThanOrEqualTo: left, constant: 4),
+                          trailing.constraint(equalTo: right, constant: -4)]
+        default:
+            horizontal = [leading.constraint(equalTo: left, constant: 4),
+                          trailing.constraint(equalTo: right, constant: -4)]
+        }
+        NSLayoutConstraint.activate(horizontal + [
+            view.topAnchor.constraint(equalTo: cell.topAnchor, constant: 4),
+            view.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
+        ])
+    }
+
     private static func points(_ word: String) -> CGFloat? {
         guard word.utf8.allSatisfy({ (48...57).contains($0) }), let number = UInt32(word) else { return nil }
         return CGFloat(number)
@@ -89,6 +151,41 @@ private struct ListColumn {
             }
         }
         return escaped ? nil : String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+extension NSTableView {
+    /// The column highlight and resize shortcuts work in both tables and outlines.
+    func handleColumnArrow(_ event: NSEvent) -> Bool {
+        guard numberOfColumns > 0 else { return false }
+        let modifiers = event.modifierFlags.intersection([.option, .control, .shift, .command])
+        let current = highlightedTableColumn.map { column(withIdentifier: $0.identifier) }.flatMap { $0 >= 0 ? $0 : nil }
+        guard event.keyCode == 123 || event.keyCode == 124 else { return false }
+        guard modifiers == .option || modifiers == [.option, .shift] || modifiers == [.option, .command] else { return false }
+        let direction = event.keyCode == 123 ? -1 : 1
+        let last = numberOfColumns - 1
+        let first = direction > 0 ? 0 : last
+        let index = current ?? first
+        switch modifiers {
+        case .option:
+            let next = current.map { min(last, max(0, $0 + direction)) } ?? first
+            highlightedTableColumn = tableColumns[next]
+            scrollColumnToVisible(next)
+        case [.option, .shift] where allowsColumnReordering:
+            let next = min(last, max(0, index + direction))
+            highlightedTableColumn = tableColumns[index]
+            if next != index { moveColumn(index, toColumn: next) }
+            scrollColumnToVisible(next)
+        case [.option, .command]:
+            let column = tableColumns[index]
+            guard column.resizingMask.contains(.userResizingMask) else { return true }
+            highlightedTableColumn = column
+            column.width = min(column.maxWidth, max(column.minWidth, column.width + CGFloat(direction * 8)))
+            scrollColumnToVisible(index)
+        default:
+            return false
+        }
+        return true
     }
 }
 
@@ -483,35 +580,15 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         defer { quiet = previous }
         configured = true
         let name = "ui-list \(owner.id ?? 0)"
-        let word = owner.attrs["columns"] ?? "one"
-        if word != "one" {
-            let lines = word.components(separatedBy: "\n")
-            guard lines.first == "many", lines.count > 1 else {
-                fatal("\(name): expected at least one named column")
-            }
-            for line in lines.dropFirst() {
-                guard let spec = ListColumn(line) else { fatal("\(name): malformed column declaration") }
-                let id = spec.identifier
-                guard declaredIndex[id] == nil else { fatal("\(name): duplicate column key \(Host.quote(spec.key))") }
-                declaredIndex[id] = columns.count
-                columns.append(spec)
-            }
+        columns = ListColumn.declarations(owner.attrs["columns"] ?? "one", owner: name)
+        if hasColumns {
             table.removeTableColumn(table.tableColumns[0])
             table.headerView = NSTableHeaderView()
             table.columnAutoresizingStyle = .noColumnAutoresizing
             hasHorizontalScroller = true
-            for spec in columns {
-                let column = NSTableColumn(identifier: spec.identifier)
-                column.headerCell.title = spec.title
-                column.headerCell.alignment = spec.alignment
-                column.minWidth = spec.minimum
-                column.maxWidth = spec.maximum
-                column.width = spec.width
-                column.resizingMask = spec.resizable ? .userResizingMask : []
-                if spec.sortable {
-                    column.sortDescriptorPrototype = NSSortDescriptor(key: spec.key, ascending: true)
-                }
-                table.addTableColumn(column)
+            for (index, spec) in columns.enumerated() {
+                declaredIndex[spec.identifier] = index
+                table.addTableColumn(spec.makeColumn(allowSort: true))
             }
             table.sizeToFit()
         }
@@ -1097,7 +1174,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         for (index, cell) in held.views.enumerated() {
             if let view = contents[index], view.superview !== cell {
-                place(view, in: cell, alignment: hasColumns && !held.section ? columns[index].alignment : .natural)
+                ListColumn.place(view, in: cell, alignment: hasColumns && !held.section ? columns[index].alignment : .natural)
+                cell.textField = view as? EditableLabel
             }
         }
         if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
@@ -1111,36 +1189,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
     }
 
-    private func place(_ view: NSView, in cell: NSTableCellView, alignment: NSTextAlignment) {
-        view.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(view)
-        cell.textField = view as? EditableLabel
-        let leading = view.leadingAnchor
-        let trailing = view.trailingAnchor
-        let left = cell.leadingAnchor
-        let right = cell.trailingAnchor
-        let horizontal: [NSLayoutConstraint]
-        switch alignment {
-        case .left:
-            horizontal = [leading.constraint(equalTo: left, constant: 4),
-                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
-        case .center:
-            horizontal = [view.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                          leading.constraint(greaterThanOrEqualTo: left, constant: 4),
-                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
-        case .right:
-            horizontal = [leading.constraint(greaterThanOrEqualTo: left, constant: 4),
-                          trailing.constraint(equalTo: right, constant: -4)]
-        default:
-            horizontal = [leading.constraint(equalTo: left, constant: 4),
-                          trailing.constraint(equalTo: right, constant: -4)]
-        }
-        NSLayoutConstraint.activate(horizontal + [
-            view.topAnchor.constraint(equalTo: cell.topAnchor, constant: 4),
-            view.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
-        ])
-    }
-
     /// Keyboard access to the native column header operations.
     fileprivate func columnKeyDown(_ event: NSEvent) -> Bool {
         guard hasColumns else { return false }
@@ -1152,32 +1200,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             if !event.isARepeat { pressColumn(at: current) }
             return true
         }
-        guard event.keyCode == 123 || event.keyCode == 124 else { return false }
-        guard modifiers == .option || modifiers == [.option, .shift] || modifiers == [.option, .command] else { return false }
-        let direction = event.keyCode == 123 ? -1 : 1
-        let last = table.numberOfColumns - 1
-        let first = direction > 0 ? 0 : last
-        let index = current ?? first
-        switch modifiers {
-        case .option:
-            let next = current.map { min(last, max(0, $0 + direction)) } ?? first
-            table.highlightedTableColumn = table.tableColumns[next]
-            table.scrollColumnToVisible(next)
-        case [.option, .shift] where table.allowsColumnReordering:
-            let next = min(last, max(0, index + direction))
-            table.highlightedTableColumn = table.tableColumns[index]
-            if next != index { table.moveColumn(index, toColumn: next) }
-            table.scrollColumnToVisible(next)
-        case [.option, .command]:
-            let column = table.tableColumns[index]
-            guard column.resizingMask.contains(.userResizingMask) else { return true }
-            table.highlightedTableColumn = column
-            column.width = min(column.maxWidth, max(column.minWidth, column.width + CGFloat(direction * 8)))
-            table.scrollColumnToVisible(index)
-        default:
-            return false
-        }
-        return true
+        return table.handleColumnArrow(event)
     }
 
     func tableViewColumnDidMove(_ note: Notification) {

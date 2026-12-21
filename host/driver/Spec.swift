@@ -560,6 +560,19 @@ extension Host {
                 b.state = b.state == .on ? .off : .on
                 toggled(b)
             }
+        case "expand", "collapse", "expanded":
+            let observes = line.verb == "expanded"
+            let (row, miss) = one("outline row", observationOnly: observes)
+            guard let row else { return miss }
+            guard row.name == "ui-outline-row", let outline = row.parent?.view as? OutlineBox else {
+                return .failed("\(Host.describe(Host.locator(f).0)) is not an outline row", nil)
+            }
+            if observes {
+                emit("@\(line.k) obs")
+                emit("|\(outline.isExpanded(row))")
+            } else {
+                outline.requestDisclosure(row, expand: line.verb == "expand")
+            }
         case "select", "activate":
             let (parts, rest) = Host.locator(f)
             let gesture: RowSelectionGesture
@@ -574,11 +587,11 @@ extension Host {
                 guard parts.count == 1 || scope.nodes.count == 1 else { return .failed("found \(scope.nodes.count) of \(Host.describe(Host.allButLast(parts))); a step acts on exactly one", scope) }
                 let target = parts.count == 1 ? root : scope.nodes[0]
                 if let blocked = blockedInteraction(at: target) { return blocked }
-                let boxes = lists(in: target)
+                let boxes = lists(in: target).compactMap { $0 as? ListBox }
                 guard boxes.count == 1, let box = boxes.first else { return .failed("found \(boxes.count) lists; (list-row K) needs exactly one", nil) }
                 guard let k = Int(last.text), k >= 1, k <= box.rowCount else { return .failed("the list has \(box.rowCount) rows, so no row \(last.text)", nil) }
                 if line.verb == "select" {
-                    if (box as? ListBox)?.isSectionHeader(at: k - 1) == true {
+                    if box.isSectionHeader(at: k - 1) {
                         return .failed("section headers cannot be selected", nil)
                     }
                     box.select(row: k - 1, gesture: gesture)
@@ -597,7 +610,11 @@ extension Host {
         case "deselect", "select-all":
             let scope = primaryWindow.drivenSheet?.node ?? root
             if let blocked = blockedInteraction(at: scope) { return blocked }
-            let boxes = lists(in: scope)
+            let containers = lists(in: scope)
+            var boxes = containers.filter { $0 is ListBox }
+            if boxes.isEmpty, line.verb == "deselect" {
+                boxes = containers.filter { $0 is OutlineBox }
+            }
             guard boxes.count == 1, let box = boxes.first else {
                 return .failed("found \(boxes.count) lists; (\(line.verb)) needs exactly one", nil)
             }
@@ -607,8 +624,8 @@ extension Host {
             let scope = primaryWindow.drivenSheet?.node ?? root
             let observesSort = line.verb == "list-sort"
             if !observesSort, let blocked = blockedInteraction(at: scope) { return blocked }
-            let boxes = lists(in: scope)
-            guard boxes.count == 1, let box = boxes.first as? ListBox, observesSort || box.hasColumns else {
+            let boxes = lists(in: scope).compactMap { $0 as? ListBox }
+            guard boxes.count == 1, let box = boxes.first, observesSort || box.hasColumns else {
                 let need = observesSort ? "(expect-sort) needs exactly one list"
                     : "(\(line.verb)) needs exactly one list with named columns"
                 return .failed(need, nil)
@@ -828,6 +845,8 @@ extension Host {
             } else {
                 let control: NSView? = switch node.view {
                 case let list as ListBox: list.table
+                case let outline as OutlineBox: outline.table
+                case _ where node.name == "ui-outline-row": (node.parent?.view as? OutlineBox)?.rowView(for: node)
                 default: node.controlAccessibilityView
                 }
                 guard let control else { return .failed("element is ignored by accessibility", nil) }
@@ -875,6 +894,10 @@ extension Host {
                     if let list = box as? ListBox {
                         // A realized cell can be detached while offscreen.
                         if view?.isDescendant(of: list.table) != true || view.map(hasVisibleBounds) != true {
+                            emit("|clipped true")
+                        }
+                    } else if let outline = box as? OutlineBox {
+                        if view?.isDescendant(of: outline.table) != true || view.map(hasVisibleBounds) != true {
                             emit("|clipped true")
                         }
                     } else if let view, !hasVisibleBounds(view) {
@@ -1146,6 +1169,7 @@ extension Host {
         while let ancestor = node, ancestor.name != "ui-sheet" {
             if let box = ancestor.view as? ScrollBox { return box }
             if includingColumns, let list = ancestor.view as? ListBox, list.hasColumns { return list }
+            if includingColumns, let outline = ancestor.view as? OutlineBox { return outline }
             node = ancestor.parent
         }
         return nil
@@ -1321,10 +1345,29 @@ extension Host {
                 guard leaf else { return }
                 if t == text { nodes.append(n) } else if !n.children.contains(where: { $0.name != nil }) { note(t) }
             }
-        case "list-row":
-            for box in lists(in: scope) { box.rowModel.rows.forEach(materialize) }
+        case "outline", "outline#":
             walkSpecTree(scope) { n in
-                guard n.parent?.view is RowContainer, n.name != nil else { return }
+                guard let outline = n.view as? OutlineBox else { return }
+                let label = outline.table.accessibilityLabel() ?? ""
+                if kind == "outline#" || text.isEmpty || label == text { nodes.append(n) } else { note(label) }
+            }
+            if kind == "outline#" {
+                if let k = Int(text), k >= 1, k <= nodes.count { nodes = [nodes[k - 1]] }
+                else { nodes = [] }
+            }
+        case "outline-row#":
+            let outlines = lists(in: scope).compactMap { $0 as? OutlineBox }
+            if outlines.count == 1, let k = Int(text), k >= 1, let row = outlines[0].rowModel.node(at: k - 1) {
+                materialize(row)
+                nodes.append(row)
+            }
+        case "list-row", "outline-row":
+            let outline = kind == "outline-row"
+            for box in lists(in: scope) where (box is OutlineBox) == outline {
+                box.rowModel.rows.forEach(materialize)
+            }
+            walkSpecTree(scope) { n in
+                guard let box = n.parent?.view as? RowContainer, (box is OutlineBox) == outline, n.name != nil else { return }
                 var matches = false
                 walkSpecTree(n) { child in
                     if child.name != nil, child.name != "ui-sheet", specTextContent(child) == text { matches = true }
@@ -1338,7 +1381,7 @@ extension Host {
                 }
             }
         case "list-row#":
-            let boxes = lists(in: scope)
+            let boxes = lists(in: scope).compactMap { $0 as? ListBox }
             if boxes.count == 1, let k = Int(text), k >= 1, let row = boxes[0].rowModel.node(at: k - 1) {
                 materialize(row)
                 nodes.append(row)
@@ -1355,7 +1398,7 @@ extension Host {
             let name = "ui-\(control)"
             walkSpecTree(scope) { n in
                 guard n.name == name || (control == "image" && n.name == "ui-asset-image")
-                    || (control == "list" && n.view is RowContainer) else { return }
+                    || (control == "list" && n.view is ListBox) else { return }
                 if control == "popover", window(of: n).popover(n)?.holder == nil { return }
                 if indexed || text.isEmpty {
                     nodes.append(n)

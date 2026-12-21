@@ -218,6 +218,7 @@ enum ReplayModels {
         RowWindowModelTests.model: .replay(RowWindowModelTests.replay),
         ListSelectionModelTests.model: .replay(ListSelectionModelTests.replay),
         ListColumnsModelTests.model: .replay(ListColumnsModelTests.replay),
+        OutlineRowsModelTests.model: .replay(OutlineRowsModelTests.replay),
         WindowOwnershipModelTests.model: .replay(WindowOwnershipModelTests.replay),
         WindowFrameModelTests.model: .replay(WindowFrameModelTests.replay),
         SplitPanesModelTests.model: .replay(SplitPanesModelTests.replay),
