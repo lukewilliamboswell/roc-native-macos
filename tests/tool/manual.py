@@ -21,6 +21,18 @@ class PrintStyles(unittest.TestCase):
                          f"ifndef::backend-pdf[]\n{web}\nendif::[]\n"
                          f"ifdef::backend-pdf[]\n{pdf}\nendif::[]")
 
+    def test_names_in_table_prose_use_the_body_font_only_in_print(self):
+        row = "| `Ui.text` | Apply `on_press` to `NSButton`. | `src/main.roc`"
+        link = "| `example` | xref:tool.adoc#usage[`Ui.text`] and `Ui.text`."
+        table = f'|===\n| Name | Description | Source\n\n{row}\n{link}\n|==='
+        listing = f"[source,asciidoc]\n----\n{table}\n----"
+        chapter = f"= Tool\n\n[#usage]\n== Usage\n\n{table}\n\n{listing}\n"
+        _, book = print_chapters("= Book", {"tool": chapter})
+        self.assertIn("| `Ui.text` | Apply on_press to NSButton. | `src/main.roc`", book["tool"])
+        self.assertIn("[`Ui.text`] and Ui.text.", book["tool"])
+        self.assertIn(listing, book["tool"])
+        self.assertIn(table, web_chapter(chapter))
+
     def test_literal_text_keeps_its_backticks(self):
         for literal in (
             "    roc run `examples/counter/src/main.roc`",

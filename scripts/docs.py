@@ -113,6 +113,23 @@ def book_links(text, name, titles):
     return "".join(rewrite(line) if editable else line for editable, line in markup(text))
 
 
+def print_table_prose(text):
+    # Use the same body font for names in descriptions as in paragraphs.
+    # Leave isolated code cells, links, literal blocks and row structure
+    # alone. The web and Markdown editions use the original table.
+    in_table = False
+    for editable, line in markup(text):
+        if editable and line.rstrip() == "|===":
+            in_table = not in_table
+        if editable and in_table and line.startswith("| ") and line.count("`") % 2 == 0:
+            cells = line.split(" | ")
+            for i, cell in enumerate(cells):
+                if not re.fullmatch(r"(?:\| )?`[^`]+`\s*", cell):
+                    cells[i] = re.sub(r"\[[^]]*\]|`([^`]+)`", print_span, cell)
+            line = " | ".join(cells)
+        yield line
+
+
 def print_chapters(index, chapters):
     titles = {}
     for name, source in chapters.items():
@@ -128,7 +145,7 @@ def print_chapters(index, chapters):
         contents = TITLE.sub(lambda m: f"{m[0]}\n:idprefix: book-{name}--", contents, count=1)
         if not titles[name]:
             contents = f"[#book-{name}]\n{contents}"
-        book[name] = print_styles(contents)
+        book[name] = "".join(print_table_prose(print_styles(contents)))
 
     def chapter(match):
         name = match[1]

@@ -107,10 +107,11 @@ The manual renderer takes a subset of AsciiDoc and refuses what it cannot
 render, such as a table too wide for the PDF page.
 
 Keep marking up code in every chapter. For print, `scripts/docs.py` uses
-Python 3 to stage a temporary copy of the manual. In running text the PDF
-prints names such as `Ui.text`, `on_press` and `NSButton` in the body
-font. This saves space in the renderer's limit of 16,384 text runs across
-the book. Listings, commands and tables keep their formatting. Print links
+Python 3 to stage a temporary copy of the manual. In paragraphs and table
+descriptions the PDF prints names such as `Ui.text`, `on_press` and
+`NSButton` in the body font. This saves space in the renderer's limit of
+16,384 text runs across the book. Listings, commands and table cells
+containing only code keep their formatting. Print links
 to screenshots with a description of what each shows.
 
 The printed contents group chapters by topic. Look in the PDF outline
