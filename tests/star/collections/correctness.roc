@@ -32,11 +32,14 @@ target = Star.suite([
 	}),
 	Fuzz.target_with({
 		name: "window-words",
-		generator: Fuzz.map2(Fuzz.u64, Fuzz.u64, |start, count| { start, count: if (count == 0) 1 else count }),
+		generator: Fuzz.map2(Fuzz.u64, Fuzz.u64, |start, count| { start, count }),
 		test: |window|
 			if (valid(window)) Fuzz.keep else crash "A window failed to round trip or a malformed word was accepted",
 		show: Str.inspect,
-		examples: [Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.opening_window(100) })],
+		examples: [
+			Fuzz.example({ name: "first-window", revision: "1", make: || ListWords.opening_window(100) }),
+			Fuzz.example({ name: "zero-count", revision: "1", make: || { start: 0, count: 0 } }),
+		],
 	}),
 	Fuzz.target_with({
 		name: "editing-words",
@@ -166,13 +169,16 @@ target = Star.suite([
 
 ])
 
-valid = |window| {
-	word = ListWords.window_word(window)
-	ListWords.window_of(word) == Ok(window)
+valid = |{ start, count }| {
+	positive_window = { start, count: if (count == 0) 1 else count }
+	word = ListWords.window_word(positive_window)
+	ListWords.window_of(word) == Ok(positive_window)
+		and ListWords.window_of("${start.to_str()} 0") == Err(BadWindow)
 		and ["", "40", "40 0", "-1 10", "40 12 0", " 40 12", "4x 12", "40 1\t", "40 １２", "${word}x"].all(|bad| ListWords.window_of(bad) == Err(BadWindow))
 }
 
 expect valid(ListWords.opening_window(100)) and ListWords.opening_window(64) == { start: 0, count: 64 }
+expect valid({ start: 0, count: 0 })
 
 ## Check the exact native spellings, including unrecognised event payloads.
 valid_split = |word| {
