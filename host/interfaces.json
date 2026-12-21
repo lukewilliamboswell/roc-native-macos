@@ -3463,6 +3463,14 @@
           "evidence": "NSViewNoIntrinsicMetric (https://developer.apple.com/documentation/appkit/nsview/nointrinsicmetric)"
         },
         {
+          "name": "_NSToolbarSpaceItemIdentifier",
+          "evidence": "The fixed gap in a toolbar uses AppKit's standard space identifier. See https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/space."
+        },
+        {
+          "name": "_NSToolbarFlexibleSpaceItemIdentifier",
+          "evidence": "The expanding gap uses AppKit's flexibleSpace identifier. See https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/flexiblespace."
+        },
+        {
           "name": "_NSWindowWillCloseNotification",
           "evidence": "AppKit NSWindowWillCloseNotification, which Swift imports as NSWindow.willCloseNotification (https://developer.apple.com/documentation/appkit/nswindow/willclosenotification?language=objc)"
         },
@@ -3623,6 +3631,10 @@
           "evidence": "the Objective-C class NSMenu (https://developer.apple.com/documentation/appkit/nsmenu)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSMenuToolbarItem",
+          "evidence": "ToolbarDelegate builds pull-down menus with NSMenuToolbarItem. See https://developer.apple.com/documentation/appkit/nsmenutoolbaritem."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSMenuItem",
           "evidence": "the Objective-C class NSMenuItem (https://developer.apple.com/documentation/appkit/nsmenuitem)"
         },
@@ -3729,6 +3741,14 @@
         {
           "name": "_OBJC_CLASS_$_NSView",
           "evidence": "the Objective-C class NSView (https://developer.apple.com/documentation/appkit/nsview)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSToolbar",
+          "evidence": "A WindowHost installs an NSToolbar on its window. See https://developer.apple.com/documentation/appkit/nstoolbar."
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSToolbarItem",
+          "evidence": "ToolbarDelegate supplies an NSToolbarItem for each command. See https://developer.apple.com/documentation/appkit/nstoolbaritem."
         },
         {
           "name": "_OBJC_CLASS_$_NSVisualEffectView",

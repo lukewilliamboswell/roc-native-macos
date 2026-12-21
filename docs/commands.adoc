@@ -35,3 +35,39 @@ the App menu's name to follow the project the user created.
 
 See xref:ui.adoc#menus[Menus] for slot placement and key equivalents, and
 xref:specs.adoc#menu-bar-dumps[Menu bars] for the specification grammar.
+
+[#share-a-command]
+== Share a command with the toolbar
+
+// spec: tests/apps/menus/tests/specs/toolbar.scm
+
+Give a frequently used command a symbol and put the shortcut on the
+command. In the Menus example, pinning a note changes the title, and
+the Enable button changes whether the command is available.
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=shared-command]
+----
+
+Pass `add` to `Ui.menu_action` in the File menu.
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=shared-menu]
+----
+
+Pass `add` to the toolbar button as well. Keep its key stable when the
+title changes. Insert `button()` in the item list for `Ui.toolbar`.
+Both controls follow the same signals and run the same handler.
+Command-N still works when the toolbar is hidden.
+
+[source,roc]
+----
+include::../tests/apps/menus/src/main.roc[tag=shared-button]
+----
+
+In a spec, enable the command, then use
+`(click (toolbar-item "New Note"))`. Pin the note and choose
+`(menu "File" "New Pinned Note")` to check the same command by its new
+title. See xref:ui.adoc#toolbars[Toolbars] for pull-down menus and gaps.

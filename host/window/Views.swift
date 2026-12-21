@@ -805,7 +805,7 @@ extension Host {
             view = Picture()  // Assets.swift
         case "ui-progress", "ui-spinner":
             view = ProgressIndicator(style: name == "ui-spinner" ? .spinning : .bar)
-        case let name where Menus.elementNames.contains(name):
+        case let name where Menus.elementNames.contains(name) || ToolbarDelegate.elementNames.contains(name):
             return
         case "ui-alert", "ui-alert-button", "ui-dock-tile":
             return
@@ -864,6 +864,10 @@ extension Host {
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
         if let element = n.name, Menus.elementNames.contains(element) {
             menuMirror.attribute(n, name)
+            return
+        }
+        if let element = n.name, ToolbarDelegate.elementNames.contains(element) {
+            if record { window(of: n).toolbar.mark(n) }
             return
         }
         if (n.name == "ui-row" && ListBox.rowStateAttributes.contains(name)) || (n.name == "ui-tile" && name == "selected") {

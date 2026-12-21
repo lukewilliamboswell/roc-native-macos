@@ -103,7 +103,7 @@ final class Node {
     /// chrome and declarations stay in the engine tree for updates.
     var layoutName: String? {
         guard let name, name != "ui-status-bar", name != "ui-dock-tile", name != "ui-announce",
-              !Menus.elementNames.contains(name) else { return nil }
+              !Menus.elementNames.contains(name), !ToolbarDelegate.elementNames.contains(name) else { return nil }
         return name
     }
 

@@ -244,6 +244,16 @@ term	api	Announcement	Ui/#Ui.Announcement	Ui.Announcement
 term	api	StatusTextProps	Ui/#Ui.StatusTextProps	Ui.StatusTextProps
 term	api	Politeness	Ui/#Ui.Politeness	Ui.Politeness
 term	api	AnnouncementEvent	Ui/#Ui.AnnouncementEvent	Ui.AnnouncementEvent
+term	api	toolbar	Ui/#Ui.toolbar	Ui.toolbar
+term	api	toolbar_button	Ui/#Ui.toolbar_button	Ui.toolbar_button
+term	api	toolbar_menu	Ui/#Ui.toolbar_menu	Ui.toolbar_menu
+term	api	toolbar_space	Ui/#Ui.toolbar_space	Ui.toolbar_space
+term	api	toolbar_flexible_space	Ui/#Ui.toolbar_flexible_space	Ui.toolbar_flexible_space
+term	api	ToolbarStyle	Ui/#Ui.ToolbarStyle	Ui.ToolbarStyle
+term	api	ToolbarDisplay	Ui/#Ui.ToolbarDisplay	Ui.ToolbarDisplay
+term	api	ToolbarProps	Ui/#Ui.ToolbarProps	Ui.ToolbarProps
+term	api	ToolbarMenuProps	Ui/#Ui.ToolbarMenuProps	Ui.ToolbarMenuProps
+term	api	ToolbarButtonProps	Ui/#Ui.ToolbarButtonProps	Ui.ToolbarButtonProps
 term	api	menu_bar	Ui/#Ui.menu_bar	Ui.menu_bar
 term	api	menu	Ui/#Ui.menu	Ui.menu
 term	api	menu_action	Ui/#Ui.menu_action	Ui.menu_action

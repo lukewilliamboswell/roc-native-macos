@@ -195,6 +195,50 @@ UiWords :: [].{
 	## The opening size in points of content.
 	WindowSize : [FitContent, Size({ width : U32, height : U32 })]
 
+	## How the toolbar sits against the title.
+	ToolbarStyle : [Automatic, Unified, UnifiedCompact, Expanded]
+
+	## The wire word for a toolbar's style.
+	encode_toolbar_style : ToolbarStyle -> Str
+	encode_toolbar_style = |value| match value {
+		Automatic => "automatic"
+		Unified => "unified"
+		UnifiedCompact => "unified-compact"
+		Expanded => "expanded"
+	}
+
+	## Parse a toolbar's style without losing an unrecognized word.
+	decode_toolbar_style : Str -> Try(ToolbarStyle, [UnknownToolbarStyle(Str)])
+	decode_toolbar_style = |word| match word {
+		"automatic" => Ok(Automatic)
+		"unified" => Ok(Unified)
+		"unified-compact" => Ok(UnifiedCompact)
+		"expanded" => Ok(Expanded)
+		_ => Err(UnknownToolbarStyle(word))
+	}
+
+	## How toolbar items show their icons and labels.
+	ToolbarDisplay : [Standard, IconOnly, IconAndLabel, LabelOnly]
+
+	## The wire word for a toolbar's display.
+	encode_toolbar_display : ToolbarDisplay -> Str
+	encode_toolbar_display = |value| match value {
+		Standard => "standard"
+		IconOnly => "icon-only"
+		IconAndLabel => "icon-and-label"
+		LabelOnly => "label-only"
+	}
+
+	## Parse a toolbar's display without losing an unrecognized word.
+	decode_toolbar_display : Str -> Try(ToolbarDisplay, [UnknownToolbarDisplay(Str)])
+	decode_toolbar_display = |word| match word {
+		"standard" => Ok(Standard)
+		"icon-only" => Ok(IconOnly)
+		"icon-and-label" => Ok(IconAndLabel)
+		"label-only" => Ok(LabelOnly)
+		_ => Err(UnknownToolbarDisplay(word))
+	}
+
 	## AppKit chooses colors and contrast for the material's role.
 	Material : [UnderWindowBackground, WindowBackground, ContentBackground, UnderPageBackground, Sidebar, HeaderView, Titlebar, Menu, Popover, Sheet, HudWindow, FullScreenUi, ToolTip, Selection]
 
@@ -952,3 +996,17 @@ expect UiWords.token_lines(["  work ", "  \r\n ", "one\ntwo\rthree", "a,b", "wor
 ## The empty list has an empty wire word. Blank payload lines never become tokens.
 expect UiWords.token_lines([]) == "" and UiWords.parse_token_lines("") == []
 	and UiWords.parse_token_lines("\n one \n \t \n two\r\n") == ["one", "two"]
+
+## Every toolbar style has its own word and round-trips.
+expect [Automatic, Unified, UnifiedCompact, Expanded].map(UiWords.encode_toolbar_style) == ["automatic", "unified", "unified-compact", "expanded"]
+	and [Automatic, Unified, UnifiedCompact, Expanded].all(|tag| UiWords.decode_toolbar_style(UiWords.encode_toolbar_style(tag)) == Ok(tag))
+
+## Reject missing, unrecognized and noncanonical toolbar style words.
+expect ["", "other", "UNIFIED", "automatic "].all(|word| UiWords.decode_toolbar_style(word) == Err(UnknownToolbarStyle(word)))
+
+## Every toolbar display has its own word and round-trips.
+expect [Standard, IconOnly, IconAndLabel, LabelOnly].map(UiWords.encode_toolbar_display) == ["standard", "icon-only", "icon-and-label", "label-only"]
+	and [Standard, IconOnly, IconAndLabel, LabelOnly].all(|tag| UiWords.decode_toolbar_display(UiWords.encode_toolbar_display(tag)) == Ok(tag))
+
+## Reject missing, unrecognized and noncanonical toolbar display words.
+expect ["", "other", "ICON-ONLY", "standard "].all(|word| UiWords.decode_toolbar_display(word) == Err(UnknownToolbarDisplay(word)))

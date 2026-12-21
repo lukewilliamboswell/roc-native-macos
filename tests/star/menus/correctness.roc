@@ -16,6 +16,16 @@ Input : { items : List(Item), custom : U8 }
 
 target = Star.suite([
 	Fuzz.target_with({
+		name: "toolbar",
+		generator: { items: Fuzz.list({ title: Fuzz.str, style: Fuzz.u8 }.Fuzz, 20), custom: Fuzz.u8 }.Fuzz,
+		test: |sample| if (toolbar_preserved(sample)) Fuzz.keep else crash "Toolbar order, command attributes, key equivalents or display words changed.",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "empty toolbar", revision: "1", make: || { items: [], custom: 0 } }),
+			Fuzz.example({ name: "commands and spaces", revision: "1", make: || { items: [{ title: "New", style: 0 }, { title: "", style: 2 }, { title: "", style: 3 }, { title: "By City", style: 5 }, { title: "開く", style: 4 }], custom: 14 } }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "menu tree",
 		generator: { items: Fuzz.list({ title: Fuzz.str, style: Fuzz.u8 }.Fuzz, 20), custom: Fuzz.u8 }.Fuzz,
 		test: |sample| if (preserved(sample)) Fuzz.keep else crash "A menu mount changed the declared tree or key equivalents.",
@@ -70,23 +80,23 @@ preserved = |sample| {
 	decode(commands) == expected(sample)
 }
 
-Node : { depth : U64, name : Str, slot : Str, title : Str, key : Str, checked : Str }
+Node : { depth : U64, name : Str, slot : Str, title : Str, key : Str, checked : Str, identity : Str, icon : Str, enabled : Str, style : Str, display : Str, listener : Str }
 
 node : U64, Str -> Node
-node = |depth, name| { depth, name, slot: "", title: "", key: "", checked: "" }
+node = |depth, name| { depth, name, slot: "", title: "", key: "", checked: "", identity: "", icon: "", enabled: "", style: "", display: "", listener: "" }
 
 expected : Input -> List(Node)
 expected = |sample| {
 	items = sample.items.fold(
 		[],
 		|nodes, { title, style }| {
-			action = { ..node(2, "ui-menu-item"), title }
+			action = { ..node(2, "ui-menu-item"), title, enabled: "true", icon: "none", listener: "select" }
 			menu = { ..node(2, "ui-menu"), title }
 			added = match style % 7 {
 				0 => [action]
 				1 => [{ ..action, key: "pa----P1:n" }]
-				2 => [{ ..action, checked: "true" }]
-				3 => [{ ..action, checked: "false", key: "pa-----3:F12" }]
+				2 => [{ ..action, checked: "true", icon: "", listener: "change" }]
+				3 => [{ ..action, checked: "false", icon: "", listener: "change", key: "pa-----3:F12" }]
 				4 => [node(2, "ui-menu-separator")]
 				5 => [menu, node(3, "ui-menu-separator")]
 				_ => [menu, { ..node(3, "ui-menu"), title: "Inner" }, { ..node(4, "ui-menu"), title: "Deep" }, { ..action, depth: 5 }]
@@ -97,6 +107,70 @@ expected = |sample| {
 	slots = ["app", "file", "edit", "view", "window", "help"].map(|slot| { ..node(1, "ui-menu"), slot })
 	custom = List.repeat({ ..node(1, "ui-menu"), title: "Tools" }, sample.custom.to_u64() % 5)
 	slots.concat(custom).fold([node(0, "ui-menu-bar")], |nodes, menu| nodes.append(menu).concat(items))
+}
+
+toolbar_command : Item -> Ui.Command(Engine.Root)
+toolbar_command = |item| {
+	title: Engine.const(item.title),
+	enabled: Engine.const(item.style % 8 < 4),
+	icon: Symbol("plus"),
+	on_run: Engine.handle(|_| []),
+	key: Key(Ui.command_key("n")),
+}
+
+toolbar_element : Item, U64 -> Engine.Elem(Engine.Root)
+toolbar_element = |item, index| {
+	key = "${index.to_str()}:${item.title}"
+	command = toolbar_command(item)
+	match item.style % 4 {
+		0 => Ui.toolbar_button(command, { key: key })
+		1 => Ui.toolbar_menu(command.title, { key, enabled: command.enabled, icon: command.icon, items: [Ui.menu_action(command)] })
+		2 => Ui.toolbar_space()
+		_ => Ui.toolbar_flexible_space()
+	}
+}
+
+toolbar_preserved : Input -> Bool
+toolbar_preserved = |sample| {
+	style = match sample.custom % 4 {
+		0 => Automatic
+		1 => Unified
+		2 => UnifiedCompact
+		_ => Expanded
+	}
+	display = match (sample.custom // 4) % 4 {
+		0 => Standard
+		1 => IconOnly
+		2 => IconAndLabel
+		_ => LabelOnly
+	}
+	style_word = Ui.encode_toolbar_style(style)
+	display_word = Ui.encode_toolbar_display(display)
+	if Ui.decode_toolbar_style(style_word) != Ok(style) or Ui.decode_toolbar_display(display_word) != Ok(display) or Ui.decode_toolbar_style(display_word) != Err(UnknownToolbarStyle(display_word)) or Ui.decode_toolbar_display(style_word) != Err(UnknownToolbarDisplay(style_word)) {
+		return Bool.False
+	}
+	(_, batch, _) = (ProgramCore.driver(Engine.program(|| Ui.toolbar({ style, display }, sample.items.map_with_index(toolbar_element)))).init)([])
+	var $wanted = [{ ..node(0, "ui-toolbar"), style: style_word, display: display_word }]
+	var $index = 0.U64
+	for item in sample.items {
+		identity = "${$index.to_str()}:${item.title}"
+		title = item.title
+		enabled = if (item.style % 8 < 4) "true" else "false"
+		command = { ..node(1, "ui-toolbar-item"), identity, title, enabled, icon: "symbol:plus", listener: "select" }
+		added = match item.style % 4 {
+			0 => [command]
+			1 => [
+				{ ..command, name: "ui-toolbar-menu", listener: "" },
+				{ ..node(2, "ui-menu"), title },
+				{ ..command, depth: 3, name: "ui-menu-item", identity: "", key: "pa----P1:n" },
+			]
+			2 => [node(1, "ui-toolbar-space")]
+			_ => [node(1, "ui-toolbar-flexible-space")]
+		}
+		$wanted = $wanted.concat(added)
+		$index = $index + 1
+	}
+	decode(batch) == $wanted
 }
 
 # The static menu builders use ELEM, ATTR, LISTEN, and PROP records. Read
@@ -130,13 +204,23 @@ decode = |bytes| {
 						"title" => { ..old, title: value.word }
 						"slot" => { ..old, slot: value.word }
 						"checked" => { ..old, checked: value.word }
+						"enabled" => { ..old, enabled: value.word }
+						"icon" => { ..old, icon: value.word }
+						"key" => { ..old, identity: value.word }
+						"style" => { ..old, style: value.word }
+						"display" => { ..old, display: value.word }
 						_ => old
 					},
 				)
 				$at = value.next
 			}
 			11 => {
+				id = u32(bytes, $at)
 				listener = str_at(bytes, $at + 8)
+				if listener.word == "select" or listener.word == "change" {
+					old = $nodes.get(id) ?? crash "Unknown command target."
+					$nodes = $nodes.insert(id, { ..old, listener: listener.word })
+				}
 				$at = listener.next + 5
 			}
 			21 => {

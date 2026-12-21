@@ -50,6 +50,8 @@ enum Menus {
         if let reloadMode = delegate.reloadMode {
             view.addItem(withTitle: reloadMode.title, action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
         }
+        add(to: view, title: "Show Toolbar", action: #selector(NSWindow.toggleToolbarShown(_:)), key: "t",
+            modifiers: NSEvent.ModifierFlags.command.rawValue | NSEvent.ModifierFlags.option.rawValue)
         add(to: view, title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", modifiers: NSEvent.ModifierFlags.command.rawValue | NSEvent.ModifierFlags.control.rawValue)
 
         let window = addMenu(to: bar, title: "Window")
@@ -253,6 +255,7 @@ extension Menus {
     final class Mirror: NSObject, NSMenuItemValidation, NSMenuDelegate {
         private let standard: StandardBar?
         private let blocked: (Node) -> Bool
+        private let toolbarMenuAvailable: (Node) -> Bool
         private let dispatch: (Node, String, String) -> Bool
         private var bars: [Node] = []
         var activeBar: Node? { bars.last }
@@ -265,9 +268,11 @@ extension Menus {
         private var retired = false
 
         init(standard: StandardBar?, blocked: @escaping (Node) -> Bool,
+             toolbarMenuAvailable: @escaping (Node) -> Bool = { _ in false },
              dispatch: @escaping (Node, String, String) -> Bool) {
             self.standard = standard
             self.blocked = blocked
+            self.toolbarMenuAvailable = toolbarMenuAvailable
             self.dispatch = dispatch
             super.init()
         }
@@ -285,7 +290,7 @@ extension Menus {
             let valid: Bool
             switch name {
             case "ui-menu-bar": valid = !elementNames.contains(context)
-            case "ui-menu": valid = isMenu || isBar
+            case "ui-menu": valid = isMenu || isBar || context == "ui-toolbar-menu"
             case "ui-menu-item", "ui-menu-separator": valid = isMenu
             default: valid = !elementNames.contains(context)
             }
@@ -293,6 +298,20 @@ extension Menus {
         }
 
         func item(_ node: Node) -> NSMenuItem? { items[ObjectIdentifier(node)] }
+
+        // AppKit copies the submenu for the toolbar's overflow menu. Its
+        // represented object tracks the original sender without retaining it.
+        @MainActor
+        private final class ToolbarSource {
+            weak var item: AppMenuItem?
+            init(_ item: AppMenuItem) { self.item = item }
+        }
+
+        private func inToolbar(_ node: Node) -> Bool {
+            var parent = node.parent
+            while let menu = parent, menu.name == "ui-menu" { parent = menu.parent }
+            return parent?.name == "ui-toolbar-menu"
+        }
 
         func mount(_ node: Node) {
             Self.validatePlacement(node)
@@ -315,6 +334,7 @@ extension Menus {
                 let action = AppMenuItem(title: "", action: #selector(runItem(_:)), keyEquivalent: "")
                 action.node = node
                 action.mirror = self
+                if inToolbar(node) { action.representedObject = ToolbarSource(action) }
                 action.target = self
                 native = action
             default: native = .separator()
@@ -368,6 +388,7 @@ extension Menus {
                 }
             case "keymap-down":
                 guard let action = item as? AppMenuItem else { return }
+                if inToolbar(node) { return }
                 guard let word = node.attrs[name] else {
                     item.keyEquivalent = ""
                     action.declaredEquivalent = nil
@@ -456,22 +477,25 @@ extension Menus {
         func menuWillOpen(_ menu: NSMenu) { tracking.insert(ObjectIdentifier(menu)) }
         func menuDidClose(_ menu: NSMenu) { tracking.remove(ObjectIdentifier(menu)) }
 
-        func validateMenuItem(_ item: NSMenuItem) -> Bool {
-            guard !retired, let node = (item as? AppMenuItem)?.node,
-                  self.item(node) === item, node.attrs["enabled"] != "false",
-                  let activeBar, !blocked(node) else { return false }
+        private func availableCommand(_ item: NSMenuItem) -> Node? {
+            let original = (item.representedObject as? ToolbarSource)?.item ?? (item as? AppMenuItem)
+            guard !retired, let original, let node = original.node,
+                  self.item(node) === original, node.attrs["enabled"] != "false" else { return nil }
             var parent = node.parent
             while let ancestor = parent {
-                if ancestor === activeBar { return true }
+                if ancestor === activeBar { return original === item && !blocked(node) ? node : nil }
+                if ancestor.name == "ui-toolbar-menu" { return toolbarMenuAvailable(ancestor) ? node : nil }
                 parent = ancestor.parent
             }
-            return false
+            return nil
         }
+
+        func validateMenuItem(_ item: NSMenuItem) -> Bool { availableCommand(item) != nil }
 
         @objc private func runItem(_ sender: NSMenuItem) { _ = choose(sender) }
 
         func choose(_ sender: NSMenuItem) -> Bool {
-            guard validateMenuItem(sender), let node = (sender as? AppMenuItem)?.node else { return false }
+            guard let node = availableCommand(sender) else { return false }
             if let word = node.attrs["checked"] {
                 return dispatch(node, "change", word == "true" ? "false" : "true")
             }

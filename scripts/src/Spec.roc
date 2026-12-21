@@ -283,6 +283,7 @@ Spec := [].{
 		Choose(Loc, Str),
 		Press({ key : SpecChord, heard : [Any, Heard(Bool)] }),
 		MenuAction(List(Str)),
+		ToolbarMenu(Loc, Str),
 		Focus(Loc),
 		Files(Loc, List(Str)),
 		Drop(Loc, List(Str)),
@@ -971,7 +972,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1098,7 +1099,7 @@ Spec := [].{
 
 	## The locator kinds.
 	locator_names : List(Str)
-	locator_names = ["button", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
+	locator_names = ["button", "toolbar-item", "link", "checkbox", "disclosure", "group-box", "text", "editable-text", "text-field", "secure-field", "search-field", "combo-box", "token-field", "text-area", "list-row", "outline-row", "tile", "hover-target", "split", "dropdown", "segmented", "switch", "radio-group", "slider", "stepper", "level", "progress", "spinner", "image", "file-button", "drop-zone", "list", "outline", "tiles", "scroll", "surface", "alert", "sheet", "status-bar", "popover", "color-well", "date-picker", "time-picker", "within"]
 }
 
 # ------------------------------------------------------------------ reader
@@ -1525,6 +1526,8 @@ step_form = |form, number, source_bytes| {
 		("choose", [l, Text(s, _)]) => Choose(loc(l)?, s)
 		("choose", _) => return usage("(choose \"choice\") or (choose LOCATOR \"choice\")")
 		("focus", _) => parse_focus_step(args, pos)?
+		("toolbar-menu", [l, Text(title, _)]) => ToolbarMenu(loc(l)?, title)
+		("toolbar-menu", _) => return usage("(toolbar-menu LOCATOR \"item title\")")
 		("menu", [Text(menu, _), Text(item, _), .. as tail]) => {
 			var $path = [menu, item]
 			for part in tail {
@@ -2074,7 +2077,7 @@ locator_target = |kind, args, pos| {
 		[] if control or field or kind == "sheet" or kind == "status-bar" => Ok(Only)
 		[Text(text, p)] if named_control =>
 			if (text.is_empty()) Err({ pos: p, message: "${kind} takes non-empty text; omit the text and write (${kind}), or use ${shape()}" }) else Ok(Named(text))
-		[Text(text, _)] if text_nth or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" =>
+		[Text(text, _)] if text_nth or kind == "toolbar-item" or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "surface" or kind == "alert" or kind == "sheet" =>
 			Ok(Named(text))
 		[Text(_, p)] if control => Err({ pos: p, message: "${kind} is written ${shape()}" })
 		[arg] if control or kind == "list-row" or kind == "outline-row" or kind == "tile" or kind == "hover-target" or kind == "split" =>
@@ -2112,6 +2115,7 @@ locator_shape = |kind, control, named_control, labelled, text_nth|
 			"alert" => "(alert \"message\")"
 			"sheet" => "(sheet) or (sheet \"label\")"
 			"status-bar" => "(status-bar)"
+			"toolbar-item" => "(toolbar-item \"title\")"
 			_ => "(surface \"label\")"
 		}
 	}
@@ -2531,6 +2535,7 @@ lowered = |op|
 		Choose(l, s) => ["choose-at"].concat(loc_fields(l)).append(s)
 		Focus(l) => ["focus"].concat(loc_fields(l))
 		MenuAction(path) => ["menu"].concat(path)
+		ToolbarMenu(l, title) => ["toolbar-menu"].concat(loc_fields(l)).append(title)
 		Press({ key, heard }) => ["press", key.to_str(), if (heard == Any) "" else "observe"]
 		Files([], paths) => ["files"].concat(paths)
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
@@ -4702,3 +4707,15 @@ expect Spec.parse("(test \"move\" (steps (move-window -15 0) (move-window 214748
 
 ## Both coordinates must be integers within the startup position's range.
 expect ["", "5", "a 1", "1.5 4", "0 0 1", "-2147483649 0", "0 2147483648"].all(|args| Spec.parse("(test \"move\" (steps (move-window ${args})))").is_err())
+
+## A command and a pull-down both use the toolbar item's title.
+expect {
+	source = "(test \"tools\" (steps (click (toolbar-item \"New Note\")) (toolbar-menu (toolbar-item \"Sort\") \"By City\") (expect-visible (toolbar-item \"Sort\"))))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t1\ttoolbar-item\tNew Note\n2\ttoolbar-menu\t1\ttoolbar-item\tSort\tBy City\n3\tfind\t1\ttoolbar-item\tSort\n")
+}
+
+## A toolbar locator and a menu choice both require quoted titles.
+expect Spec.parse("(test \"tools\" (steps (click (toolbar-item))))").is_err()
+	and Spec.parse("(test \"tools\" (steps (click (toolbar-item 1))))").is_err()
+	and Spec.parse("(test \"tools\" (steps (toolbar-menu (toolbar-item \"Sort\") city)))").is_err()
+	and Spec.parse("(test \"tools\" (steps (toolbar-menu (toolbar-item \"Sort\"))))").is_err()

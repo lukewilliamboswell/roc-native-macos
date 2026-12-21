@@ -30,6 +30,7 @@
           (item "Forward" :key "cmd+Delete"))
         (menu "View"
           (item "Reload" :key "cmd+r")
+          (item "Show Toolbar" :key "opt+cmd+t")
           (item "Pinned" :checked #f)
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
         (menu "Tools" (item "Unavailable" :enabled #f) (separator)
@@ -74,6 +75,7 @@
           (item "Forward" :key "cmd+Delete"))
         (menu "View"
           (item "Reload" :key "cmd+r")
+          (item "Show Toolbar" :key "opt+cmd+t")
           (item "Pinned" :checked #t)
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
         (menu "Tools" (item "Ready") (separator) (item "Conditional")
@@ -123,6 +125,7 @@
           (item "Select All" :key "cmd+a"))
         (menu "View"
           (item "Reload" :key "cmd+r")
+          (item "Show Toolbar" :key "opt+cmd+t")
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
         (menu "Alternate" (item "Choose"))
         (menu "Window"
@@ -163,6 +166,7 @@
           (item "Forward" :key "cmd+Delete"))
         (menu "View"
           (item "Reload" :key "cmd+r")
+          (item "Show Toolbar" :key "opt+cmd+t")
           (item "Pinned" :checked #t)
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
         (menu "Tools" (item "Ready") (separator) (item "Conditional")
@@ -182,4 +186,4 @@
     (expect-menu-bar :contains
       (menu-bar
         (menu "File" (item "Close Window" :key "cmd+w"))
-        (menu "View" (item "Reload" :key "cmd+r") (item "Enter Full Screen" :key "cmd+ctrl+f"))))))
+        (menu "View" (item "Reload" :key "cmd+r") (item "Show Toolbar" :key "opt+cmd+t") (item "Enter Full Screen" :key "cmd+ctrl+f"))))))

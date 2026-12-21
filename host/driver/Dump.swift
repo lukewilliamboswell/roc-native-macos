@@ -37,6 +37,7 @@ extension WindowHost {
         }
         var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(appearanceAttrs)\(wider)\(taller)\(title)\(subtitle)\(edited)\(position)"]
         tree(root, 1, &out)
+        if let toolbar = toolbar.node { tree(toolbar, 1, &out) }
         if let statusBar { tree(statusBar, 1, &out) }
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
         if let entry = drivenSheet { entry.content.tree(entry.node, 1, &out) }
@@ -81,6 +82,23 @@ extension WindowHost {
     func form(_ n: Node) -> (String, [DumpItem]) {
         var name = n.name ?? "text"
         if name.hasPrefix("ui-") { name = String(name.dropFirst(3)) }
+        switch n.name {
+        case "ui-toolbar":
+            let style = n.attrs["style"] ?? "automatic"
+            let display = n.attrs["display"] ?? "standard"
+            let mode = display == "standard" ? "" : " :display \(display)"
+            return ("toolbar :style \(style)\(mode)", n.children.filter { $0.name != nil }.map(DumpItem.node))
+        case "ui-toolbar-space": return ("space", [])
+        case "ui-toolbar-flexible-space": return ("flexible-space", [])
+        case "ui-toolbar-item":
+            return ("item \(Host.quote(n.attrs["title"] ?? ""))", [])
+        case "ui-toolbar-menu":
+            let title = Host.quote(n.attrs["title"] ?? "")
+            let items = n.children.first { $0.name == "ui-menu" }?.children ?? []
+            let titles = items.compactMap { $0.attrs["title"].map(Host.quote) }
+            return ("menu \(title) :items (\(titles.joined(separator: " ")))", [])
+        default: break
+        }
         if n.name == "ui-editable-text" {
             let field = n.view as? EditableLabel
             let text = field?.editor?.string ?? n.attrs["value"] ?? ""
@@ -95,8 +113,10 @@ extension WindowHost {
             let label = n.attrs["label"] ?? ""
             let name = label.isEmpty ? "sheet" : "sheet \(Host.quote(label))"
             let size = window.contentView?.frame.size ?? .zero
-            return ("\(name) :width \(Int(size.width)) :height \(Int(size.height))",
-                    named + alerts.ordered.map { .node($0.node) })
+            var items = named
+            if let toolbar = toolbar.node { items.append(.node(toolbar)) }
+            items.append(contentsOf: alerts.ordered.map { .node($0.node) })
+            return ("\(name) :width \(Int(size.width)) :height \(Int(size.height))", items)
         }
         if n.name == "ui-alert" {
             return ("alert \(Host.quote(n.alertMessage)) :style \(n.attrs["style"] ?? "informational")", named)

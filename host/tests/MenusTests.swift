@@ -19,6 +19,12 @@ enum MenusTests {
             try check(warnings.map(String.init) == [warning, warning],
                       "Expected one Quit warning per mount.\n\(child.errorText)")
         },
+        Case("MenusTests.nativeToolbarVisibility") {
+            let child = try ChildRun.run(["--case", nativeToolbarVisibilityChild.name])
+            try check(!child.timedOut && child.reason == .exit && child.status == 0,
+                      "The View toolbar command test failed.\n\(child.errorText)")
+        },
+        Case("MenusTests.nativeToolbarOverflow") { try verifyNativeToolbarOverflow() },
         Case("Menus reject a command outside a menu", fatalMessage: "ui-menu-item cannot be mounted inside ui-vstack") {
             try AlertTests.withHost { host in
                 host.apply([0] + AlertTests.elem("ui-menu-item", 1, in: 0))
@@ -75,9 +81,152 @@ enum MenusTests {
         try verifyNativeKeyDispatch()
     }
 
-    static let childCases = startupCases + [nativeDispatchChild]
+    private static let nativeToolbarVisibilityChild = Case("MenusTests.nativeToolbarVisibilityChild") {
+        try verifyNativeToolbarVisibility()
+    }
+
+    static let childCases = startupCases + [nativeDispatchChild, nativeToolbarVisibilityChild]
 
     private static var receivedKeys: [UInt32] = []
+
+    private static func verifyNativeToolbarVisibility() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        Menus.buildStandardBar(delegate: delegate)
+        let view = try require(app.mainMenu?.item(withTitle: "View")?.submenu, "Missing View menu.")
+        let command = try require(view.item(withTitle: "Show Toolbar"), "Missing Show Toolbar command.")
+        let action = try require(command.action, "Missing toolbar toggle action.")
+
+        try AlertTests.withHost(deferredWindow: false) { host in
+            let window = host.primaryWindow.window
+            let other = NSWindow(contentRect: window.frame, styleMask: [.titled], backing: .buffered, defer: true)
+            app.editingWindow = window
+            defer { app.editingWindow = nil }
+
+            view.update()
+            try check(!command.isEnabled, "The View command is enabled before the key window has a toolbar.")
+
+            host.apply([0] + AlertTests.elem("ui-toolbar", 1, in: 0))
+            let toolbar = try require(window.toolbar, "The host did not attach the toolbar.")
+            try check(toolbar.isVisible, "The toolbar should start visible.")
+
+            app.editingWindow = other
+            view.update()
+            try check(!command.isEnabled, "The View command is enabled for a different key window without a toolbar.")
+            app.editingWindow = window
+
+            view.update()
+            try check(command.isEnabled && command.target == nil
+                      && app.target(forAction: action, to: nil, from: command) as? NSWindow === window,
+                      "The View command did not resolve to the key window with the toolbar.")
+            view.performActionForItem(at: view.index(of: command))
+            try check(!toolbar.isVisible, "Selecting the View command did not hide the toolbar.")
+
+            view.update()
+            try check(command.isEnabled, "The View command is disabled while the key window's toolbar is hidden.")
+            view.performActionForItem(at: view.index(of: command))
+            try check(toolbar.isVisible, "Selecting the View command did not show the toolbar again.")
+
+            host.apply([0] + AlertTests.remove(1))
+            view.update()
+            try check(window.toolbar == nil && !command.isEnabled, "The View command is enabled after toolbar removal.")
+        }
+    }
+
+    private static func verifyNativeToolbarOverflow() throws {
+        try AlertTests.withHost(deferredWindow: false) { host in
+            let window = host.primaryWindow.window
+            let toolbarID: UInt32 = 1
+            let lastID: UInt32 = 9
+            let title = "Toolbar Command \(lastID)"
+            @MainActor func button(_ id: UInt32) -> [UInt8] {
+                AlertTests.elem("ui-toolbar-item", id, in: toolbarID)
+                    + AlertTests.attr("key", String(id), at: id)
+                    + AlertTests.attr("title", "Toolbar Command \(id)", at: id)
+                    + listen(at: id, handler: id + 100, event: "select", kind: 0, policies: 0)
+            }
+            var batch = [UInt8(0)] + AlertTests.elem("ui-toolbar", toolbarID, in: 0)
+                + AlertTests.attr("style", "expanded", at: toolbarID)
+                + AlertTests.attr("display", "label-only", at: toolbarID)
+            for id in 2...lastID { batch += button(id) }
+            host.apply(batch)
+            window.setContentSize(NSSize(width: 300, height: 200))
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil) }
+            window.displayIfNeeded()
+
+            let toolbar = try require(window.toolbar, "Missing native toolbar.")
+            let item = try require(toolbar.items.last, "Missing the last toolbar item.")
+            let visible = try require(toolbar.visibleItems, "AppKit has not laid out the toolbar.")
+            try check(window.isVisible && !visible.isEmpty && item.label == title && !visible.contains(where: { $0 === item }),
+                      "The shown, constrained toolbar did not overflow its last item.")
+
+            for control in visible {
+                let fact = try AccessibilityProbe.toolbarItem(control, in: window).get()
+                try check(fact.hasPrefix("(button \"\(control.label)\""),
+                          "The overflow control displaced an accessible toolbar button.")
+            }
+            if case .success = AccessibilityProbe.toolbarItem(item, in: window) {
+                throw ItfProblem("An overflowed item was exposed as a visible toolbar button.")
+            }
+            let representation = try require(item.menuFormRepresentation, "Missing the overflowed item's menu representation.")
+            let choice = try require(representation.copy() as? NSMenuItem, "The menu representation could not be copied.")
+            let action = try require(choice.action, "Missing overflow action.")
+            let menu = NSMenu()
+            menu.addItem(choice)
+            menu.update()
+            try check(choice.title == title && choice.isEnabled, "The overflow menu lost the command label or enabled state.")
+            menu.performActionForItem(at: 0)
+            let expected = [QueuedEvent(node: lastID, handler: lastID + 100, payload: [])]
+            try check(AlertTests.events == expected, "Selecting the overflow item did not send its command once.")
+
+            host.apply([0] + AlertTests.attr("enabled", "false", at: lastID))
+            menu.update()
+            try check(!choice.isEnabled, "AppKit validated a disabled toolbar command in the menu.")
+            try check(NSApp.sendAction(action, to: choice.target, from: choice) && AlertTests.events == expected,
+                      "A direct action from the disabled overflow item sent a command.")
+
+            host.apply([0] + AlertTests.remove(lastID) + button(lastID))
+            menu.update()
+            try check(!choice.isEnabled, "AppKit validated the old overflow item after a same-key replacement.")
+            try check(NSApp.sendAction(action, to: choice.target, from: choice) && AlertTests.events == expected,
+                      "The old overflow item sent a command to its same-key replacement.")
+
+            var more = [UInt8(0)] + AlertTests.elem("ui-toolbar-menu", 10, in: toolbarID)
+            more += AlertTests.attr("key", "sort", at: 10)
+            more += AlertTests.attr("title", "Sort", at: 10)
+            more += AlertTests.elem("ui-menu", 11, in: 10)
+            more += AlertTests.attr("title", "Sort", at: 11)
+            more += AlertTests.elem("ui-menu-item", 12, in: 11)
+            more += AlertTests.attr("title", "By City", at: 12)
+            more += listen(at: 12, handler: 112, event: "select", kind: 0, policies: 0)
+            host.apply(more)
+            window.setContentSize(NSSize(width: 300, height: 200))
+            window.displayIfNeeded()
+            let pull = try require(toolbar.items.last as? NSMenuToolbarItem, "Missing overflowed pull-down.")
+            let after = try require(toolbar.visibleItems, "AppKit has not laid out the pull-down.")
+            try check(!after.contains(where: { $0 === pull }), "The last pull-down did not overflow.")
+            let menuRep = try require(pull.menuFormRepresentation, "The overflowed pull-down had no menu representation.")
+            let copy = try require(menuRep.copy() as? NSMenuItem, "The pull-down representation could not be copied.")
+            let submenu = try require(copy.submenu, "The overflowed pull-down lost its submenu.")
+            let city = try require(submenu.items.first, "The overflowed pull-down lost its entry.")
+            submenu.update()
+            try check(city.title == "By City" && city.isEnabled, "The overflowed pull-down lost its enabled entry.")
+            submenu.performActionForItem(at: 0)
+            let selected = expected + [QueuedEvent(node: 12, handler: 112, payload: [])]
+            try check(AlertTests.events == selected,
+                      "Selecting the overflowed pull-down entry did not send exactly one action.")
+            let select = try require(city.action, "Missing copied pull-down action.")
+            host.apply([0] + AlertTests.attr("enabled", "false", at: 10))
+            submenu.update()
+            try check(!city.isEnabled && NSApp.sendAction(select, to: city.target, from: city)
+                      && AlertTests.events == selected, "A copied command ignored its disabled pull-down.")
+            host.apply([0] + AlertTests.remove(10) + Array(more.dropFirst()))
+            submenu.update()
+            try check(!city.isEnabled && NSApp.sendAction(select, to: city.target, from: city)
+                      && AlertTests.events == selected, "A copied command reached a replacement pull-down.")
+        }
+    }
 
     private static func verifyNativeKeyDispatch() throws {
         let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
@@ -239,7 +388,11 @@ enum MenusTests {
         }
         let view = try require(items[3].submenu, "missing View menu")
         let reloadTitles = mode.map { [$0.title] } ?? []
-        try check(view.items.map(\.title) == reloadTitles + ["Enter Full Screen"], "wrong View menu items")
+        try check(view.items.map(\.title) == reloadTitles + ["Show Toolbar", "Enter Full Screen"], "wrong View menu items")
+        let toolbar = try require(view.item(withTitle: "Show Toolbar"), "missing Show Toolbar")
+        try check(toolbar.action == #selector(NSWindow.toggleToolbarShown(_:))
+                  && toolbar.keyEquivalent == "t" && toolbar.keyEquivalentModifierMask == [.command, .option],
+                  "wrong Show Toolbar action or shortcut")
         if let mode {
             let reload = try require(view.item(withTitle: mode.title), "missing View reload item")
             try check(reload.target === delegate && reload.keyEquivalent == "r" && reload.keyEquivalentModifierMask == .command,

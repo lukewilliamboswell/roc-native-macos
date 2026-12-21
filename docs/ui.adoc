@@ -122,6 +122,11 @@ Follow a builder's name to its exact Roc type in the API reference.
 | `menu_action` | `Command(ctx) -> Elem(ctx)` | `NSMenuItem`
 | `menu_toggle` | `Signal(ctx, Str), MenuToggleProps(ctx) -> Elem(ctx)` | checkable `NSMenuItem`
 | `menu_separator` | `() -> Elem(ctx)` | menu separator
+| `toolbar` | `ToolbarProps, List(Elem(ctx)) -> Elem(ctx)` | `NSToolbar`
+| `toolbar_button` | `Command(ctx), ToolbarButtonProps -> Elem(ctx)` | `NSToolbarItem`
+| `toolbar_menu` | `Signal(ctx, Str), ToolbarMenuProps(ctx) -> Elem(ctx)` | `NSMenuToolbarItem`
+| `toolbar_space` | `() -> Elem(ctx)` | fixed toolbar gap
+| `toolbar_flexible_space` | `() -> Elem(ctx)` | flexible toolbar gap
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.shortcut[`shortcut`] | `List(Engine.Chord), ShortcutProps(ctx) -> Elem(ctx)` | none: a document key handler
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.command_key[`command_key`] | `Str -> Engine.Chord` | the chord of Command and a key
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.plain_key[`plain_key`] | `Str -> Engine.Chord` | a key with no modifiers, such as `"Escape"`
@@ -388,6 +393,9 @@ the table gives a different default. Sizes are in points.
 | `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
 | `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, width : Length ?? FillAtLeast(160)`
 | `ProgressSpinnerProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular`
+| `ToolbarProps` | `style : ToolbarStyle ?? Automatic`, `display : ToolbarDisplay ?? Standard`
+| `ToolbarButtonProps` | `key : Str` (required)
+| `ToolbarMenuProps(ctx)` | `key : Str` and `items : List(Elem(ctx))` (required), `icon : Icon ?? NoIcon`, `enabled : Signal(ctx, Bool)` (defaults to true)
 | `MenuBarProps(ctx)` | `application`, `file`, `edit`, `view`, `window`, `help` each default to an empty `List(Elem(ctx))`
 | `Command(ctx)` | `title : Signal(ctx, Str), on_run : Handler(ctx)`, `key : KeyEquivalent ?? NoKey, icon : Icon ?? NoIcon, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
 | `MenuToggleProps(ctx)` | `checked : Signal(ctx, Bool), on_toggle : HandlerOf(ctx, Bool)`, `key : KeyEquivalent ?? NoKey, enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True)`
@@ -1723,9 +1731,56 @@ those in menu bar windows and popovers.
 | Edit | Select All | Command-A
 | View | Reload (bare development program) | Command-R
 | View | Rebuild and Reload (development bundle) | Command-R
+| View | Show Toolbar | Option-Command-T
 | View | Enter Full Screen | Control-Command-F
 | Window | Minimize | Command-M
 | Window | Zoom |
 | Window | Bring All to Front |
 | Help | Search |
 |===
+
+[#toolbars]
+== Toolbars
+
+`Ui.toolbar(props, items)` declares the native toolbar for the window.
+It can occur anywhere in the window's tree and takes no space in the
+page. Mount at most one toolbar per window. Use these direct children
+in display order.
+
+[cols="1,3",options="header"]
+|===
+| Child | Behaviour
+
+| `Ui.toolbar_button(command, { key: "add" })` | Shares the `Ui.Command` title, icon, enabled signal and handler with its menu item. Only the menu bar installs the key equivalent.
+| `Ui.toolbar_menu(title, props)` | Pulls down a menu of actions, toggles, separators and submenus. The title and enabled state follow their signals.
+| `Ui.toolbar_space()` | Leaves a fixed gap.
+| `Ui.toolbar_flexible_space()` | Shares spare width with the other flexible gaps. Put one before the group that belongs on the trailing edge.
+|===
+
+Each button and menu needs a nonempty `key` unique within the toolbar.
+Use a stable identifier such as `"add"` across launches and changes of
+title. Spaces can repeat. An empty key, duplicate key or misplaced item
+stops the app.
+
+`ToolbarStyle` places the toolbar. `Automatic` lets AppKit choose.
+`Unified` puts the items beside the title, `UnifiedCompact` tightens
+the spacing and `Expanded` places the items below the title.
+`ToolbarDisplay` chooses `Standard` (the system default), `IconOnly`,
+`IconAndLabel` or `LabelOnly`. Supply a symbol for icon-only commands.
+
+AppKit exposes a toolbar command to VoiceOver as a button and a pull-down
+as a menu button. Both use the current title as their name, even in
+`IconOnly` mode, and report when they are disabled. Spaces have no action.
+The toolbar has its own keyboard navigation. Use
+https://support.apple.com/en-us/102650[Control-F5 or Fn-Control-F5]
+to move focus to the toolbar. The page's Tab order stays the same.
+For a command that should also work while the toolbar is hidden, give
+the same `Ui.Command` to `Ui.menu_action` and set its key equivalent.
+The Notes fixture uses Command-N to create a note.
+
+People can hide or show the key window's toolbar with View > Show Toolbar
+or Option-Command-T. The app controls the item order and contents.
+Customization is off. When space runs out, AppKit moves items into its
+overflow menu, keeping their labels and actions.
+
+See xref:commands.adoc#share-a-command[Share a command with the toolbar].

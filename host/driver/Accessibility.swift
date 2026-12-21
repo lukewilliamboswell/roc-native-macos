@@ -104,6 +104,28 @@ struct AccessibilityProbe {
         return .success("(\(head(exposed)))")
     }
 
+    /// NSToolbarItem is the action source. AppKit exposes the visible controls
+    /// as direct children of the window's accessibility toolbar, in item order.
+    static func toolbarItem(_ item: NSToolbarItem, in window: NSWindow) -> Result<String, Failure> {
+        guard let toolbar = window.toolbar, toolbar.isVisible, let visible = toolbar.visibleItems else {
+            return .failure(.ignored)
+        }
+        let items = visible.filter { $0.itemIdentifier != .space && $0.itemIdentifier != .flexibleSpace }
+        guard let index = items.firstIndex(where: { $0 === item }) else { return .failure(.ignored) }
+        let children = (window.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+        guard let bar = children.first(where: { $0.accessibilityRole()?.rawValue == "AXToolbar" }) else {
+            return .failure(.ignored)
+        }
+        let buttons = (bar.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityProtocol }
+        // When items overflow AppKit appends a pop-up button for the
+        // remaining commands. It has no corresponding visible item.
+        let overflow = buttons.count == items.count + 1
+            && buttons.last?.accessibilityRole()?.rawValue == "AXPopUpButton"
+            && toolbar.items.filter { $0.itemIdentifier != .space && $0.itemIdentifier != .flexibleSpace }.count > items.count
+        guard buttons.count == items.count || overflow else { return .failure(.ignored) }
+        return .success("(\(head(buttons[index])))")
+    }
+
     /// Query the real window's title and the content's AppKit hierarchy.
     static func window(_ window: NSWindow) throws -> [String] {
         let children = window.contentView?.accessibilityChildren() ?? []

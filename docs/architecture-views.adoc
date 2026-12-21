@@ -69,6 +69,7 @@ and native wrappers.
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
+| `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
 | `ui-drop-zone` | `Surface` draws a dashed outline and registers for dragged file URLs
 | `ui-hover` | Occupies its child's view and uses one window-level `NSTrackingArea` in `Hover.swift`
@@ -1077,3 +1078,34 @@ sequenceDiagram
     A->>M: Attempt selection from the tracked menu
     M-->>A: Refuse the removed item
 ----
+
+[#toolbar-delegate]
+== Toolbars
+
+Each `WindowHost` owns a `ToolbarDelegate`. The declaration supplies
+`style` and `display`, and keyed buttons and menus supply `key`,
+`title`, `icon` and `enabled`. A button has a `select` listener.
+A toolbar menu owns one `ui-menu`. The menu mirror builds its entries
+without installing their key equivalents.
+
+An insert, move, removal or clear marks the toolbar for reconciliation.
+At the end of the batch the delegate validates the children and maps
+their keys to AppKit item identifiers. Fixed and flexible spaces use
+AppKit's repeatable identifiers. The delegate leaves the unchanged ends
+in place and replaces the changed items in order. Customization and
+configuration autosave are off. Toggling visibility keeps the declaration
+mounted. Retirement detaches the toolbar from its window.
+
+The delegate rechecks the native sender, mounted node, enabled state
+and owner before sending a command. A sheet or alert blocks the command.
+Overflow menu items refer back to the native item. Menu choices pass
+through the same validation as menu-bar actions. The host uses
+`contentRect(forFrameRect:)` to account for the toolbar when measuring
+the window's available room. A sheet starts with the owner's available
+room and subtracts its own visible toolbar. The sheet's dump lists its
+toolbar after the content and before its alerts.
+
+For a targeted accessibility check, the driver pairs AppKit's visible
+items, excluding spaces, with the native controls exposed under the
+window's accessibility toolbar. A title change or a move therefore reads
+the current role, label and state from the control itself.

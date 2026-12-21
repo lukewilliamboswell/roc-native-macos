@@ -127,6 +127,17 @@ and `swift_getKeyPath`. On the linked host test runner `nm -um` assigns
 the first four to Foundation, the key-path operation to `libswiftCore`
 and the two window classes above to AppKit.
 
+For each window the host can install an AppKit
+[NSToolbar](https://developer.apple.com/documentation/appkit/nstoolbar).
+The delegate creates [NSToolbarItem](https://developer.apple.com/documentation/appkit/nstoolbaritem)
+for a command and [NSMenuToolbarItem](https://developer.apple.com/documentation/appkit/nsmenutoolbaritem)
+for a pull-down menu. AppKit's standard identifiers for
+[space](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/space)
+and [flexibleSpace](https://developer.apple.com/documentation/appkit/nstoolbaritem/identifier/flexiblespace)
+supply the two kinds of gap. The catalog lists the three class references
+and two identifier constants under AppKit. On the linked host test runner,
+`nm -um` reports AppKit as the provider of all five references.
+
 ## What is never read
 
 The producer reads no Apple SDK headers, `.tbd` files, framework binaries,

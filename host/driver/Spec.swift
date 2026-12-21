@@ -17,12 +17,11 @@ enum SpecScreen {
     }
 
     static func frame(for window: NSWindow) -> NSRect {
-        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: room))
-        // Full-size content includes the title bar. Keep the same virtual
-        // screen by including the height AppKit reserves under its title.
-        if window.styleMask.contains(.fullSizeContentView), let content = window.contentView {
-            frame.size.height += max(0, content.frame.height - window.contentLayoutRect.height)
-        }
+        let rect = NSRect(origin: .zero, size: room)
+        // The same virtual screen has the same frame with or without full-size content.
+        let frame = window.styleMask.contains(.fullSizeContentView) || window.toolbar != nil
+            ? NSWindow.frameRect(forContentRect: rect, styleMask: window.styleMask.subtracting(.fullSizeContentView))
+            : window.frameRect(forContentRect: rect)
         return NSRect(origin: .zero, size: frame.size)
     }
 }
@@ -393,6 +392,10 @@ extension Host {
             let (n, miss) = one("button")
             guard let n else { return miss }
             if let blocked = blockedInteraction(at: n) { return blocked }
+            if n.name == "ui-toolbar-item" {
+                guard window(of: n).toolbar.press(n) else { return .failed("the toolbar item is unavailable", nil) }
+                return .next
+            }
             if n.name == "ui-alert-button", let alert = n.parent {
                 let owner = window(of: alert)
                 guard let entry = owner.drivenAlert, entry.node === alert,
@@ -839,6 +842,13 @@ extension Host {
             for l in primaryWindow.dumpWindow() { emit("|" + l) }
         case "menu":
             if let failure = menuMirror.choose(path: f) { return .failed(failure, nil) }
+        case "toolbar-menu":
+            let (parts, rest) = Host.locator(f)
+            let (node, miss) = locateOne(parts, as: "toolbar menu")
+            guard let node else { return miss }
+            if let blocked = blockedInteraction(at: node) { return blocked }
+            guard rest.count == 1, let title = rest.first else { return .failed("toolbar-menu needs one item title", nil) }
+            if let failure = window(of: node).toolbar.choose(node, title: title) { return .failed(failure, nil) }
         case "menu-bar":
             emit("@\(line.k) obs")
             for row in menuMirror.dump() { emit("|" + row) }
@@ -864,6 +874,8 @@ extension Host {
             let fact: Result<String, AccessibilityProbe.Failure>
             if let holder = window(of: node).popover(node)?.holder {
                 fact = AccessibilityProbe.element(holder)
+            } else if ToolbarDelegate.isCommand(node), let item = window(of: node).toolbar.item(node) {
+                fact = AccessibilityProbe.toolbarItem(item, in: window(of: node).window)
             } else if let alert = WindowHost.accessibleAlert(node) {
                 fact = alert
             } else if node.name == "ui-sheet" {
@@ -941,6 +953,7 @@ extension Host {
                 if let list = rowContainer(containing: n) { emit("|selected \(list.isSelected(n))") }
                 if Host.controls.contains(n.name ?? ""), let c = n.view as? NSControl { emit("|disabled \(!c.isEnabled)") }
                 if n.view is RadioGroup { emit("|disabled \(n.attrs["enabled"] == "false")") }
+                if let item = window(of: n).toolbar.item(n) { emit("|disabled \(!item.isEnabled)") }
                 if let split = n.view as? SplitBox {
                     emit("|primary \(split.primaryPoints)")
                     emit("|collapsed \(split.actual.rawValue)")
@@ -1363,6 +1376,13 @@ extension Host {
                 let value = n.attrs["value"] ?? ""
                 if value.utf8.elementsEqual(text.utf8) { nodes.append(n) } else { note(value) }
             }
+        case "toolbar-item":
+            walkSpecTree(scope) { n in
+                guard ToolbarDelegate.isCommand(n) else { return }
+                let toolbar = window(of: n).toolbar
+                guard toolbar.isShown, let item = toolbar.item(n) else { return }
+                if item.label == text { nodes.append(n) } else { note(item.label) }
+            }
         case "button", "checkbox":
             let name = "ui-\(kind)"
             walkSpecTree(scope) { n in
@@ -1521,6 +1541,7 @@ extension Host {
     func shown(_ n: Node) -> String {
         if n.name == "ui-alert" { return n.alertMessage }
         if n.name == "ui-popover" { return n.popoverLabel }
+        if ToolbarDelegate.isCommand(n) { return n.attrs["title"] ?? "" }
         switch n.view {
         case let popup as NSPopUpButton: return popup.titleOfSelectedItem ?? ""
         case let group as RadioGroup: return group.selectedButton?.title ?? ""

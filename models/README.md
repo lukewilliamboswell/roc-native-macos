@@ -13,6 +13,11 @@ equivalents and app items that can be mounted, removed, or retargeted.
 `menu_mirror` replays menu order, stacked bars, toggles, and stale actions
 during tracking on the main actor. Run both with
 `blueprint run test-models -- key_dispatch menu_mirror`.
+
+`toolbar_items` replays native toolbar order, repeated spaces, visibility,
+and stale actions on an unshown AppKit window. Run
+`blueprint run test-models -- toolbar_items`.
+
 `window_frame` replays saved-frame restoration, screen and size clamping,
 content fitting, and presentation changes through the main actor's turn queue. Run it with
 `blueprint run test-models -- window_frame`.

@@ -12,6 +12,20 @@ sizes = [64, 128, 256, 512, 1024, 2048]
 
 target = Star.suite([
 	Bench.workload({
+		name: "toolbar mount",
+		cases: [16, 32, 64, 128, 256, 512],
+		setup: |size| List.repeat("Item", size).map_with_index(|title, index| { title, key: index.to_str() }),
+		run: |items| Engine.mounts(
+			Engine.program(
+				|| Ui.toolbar(
+					{ style: Unified },
+					items.map(|item| Ui.toolbar_button({ title: Engine.const(item.title), enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| []) }, { key: item.key })),
+				),
+			),
+		),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "static menu mount",
 		cases: sizes,
 		setup: |size| List.repeat("Item", size),

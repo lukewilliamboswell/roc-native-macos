@@ -32,6 +32,7 @@ final class WindowHost {
     var focusSheetCount = 0
     let alerts = AlertPresentations()
     let sheets = SheetPresentations()
+    lazy var toolbar = ToolbarDelegate(owner: self)
     weak var sheetOwner: WindowHost?
     var sheetID: UInt64?
     private(set) var popovers: [PopoverHost] = []
@@ -525,11 +526,23 @@ final class WindowHost {
         if widened != maximum { window.contentMaxSize = maximum }
     }
 
+    func toolbarGeometryChanged(previousSize: NSSize) {
+        if presentation.canFit, appearanceSize == nil { appearanceSize = previousSize }
+        invalidateRoom()
+    }
+
+    private func invalidateRoom() {
+        relayout = true
+        // Each open sheet uses its parent's room as its own upper bound.
+        for entry in sheets.ordered { entry.content.relayout = true }
+    }
+
     func detach() {
         detachFrameName()
         // A new page can declare a window after the old page used a plain root.
         // Keep the old content size through the new page's first measurement.
         reloadSize = usableContentSize
+        toolbar.detach()
         presentation.resetReport()
         retirePopovers()
         content?.windowHost = nil
@@ -574,9 +587,16 @@ final class WindowHost {
     /// is on a virtual screen instead (`SpecScreen`), so the same steps size
     /// the window the same way on any display.
     func windowRoom() -> NSSize {
-        if let sheetOwner { return sheetOwner.windowRoom() }
+        if let sheetOwner {
+            let room = sheetOwner.windowRoom()
+            guard room != WindowFrame.unbounded, window.toolbar?.isVisible == true else { return room }
+            // Keep the owner's limit on the sheet's frame, including its toolbar.
+            let plainFrame = NSWindow.frameRect(forContentRect: NSRect(origin: .zero, size: room),
+                                                styleMask: window.styleMask)
+            return usableSize(window.contentRect(forFrameRect: plainFrame).size)
+        }
         if simulatesPresentation {
-            if appearance.titleBar == .standard { return SpecScreen.room }
+            if appearance.titleBar == .standard, window.toolbar == nil { return SpecScreen.room }
             return usableSize(window.contentRect(forFrameRect: SpecScreen.frame(for: window)).size)
         }
         guard let screen = window.screen else { return WindowFrame.unbounded }
@@ -586,8 +606,7 @@ final class WindowHost {
     /// Size the window again for the room it has now: after it moves to
     /// another screen, or a screen's arrangement or resolution changes.
     func refit() {
-        relayout = true
-        for entry in sheets.ordered { entry.content.relayout = true }
+        invalidateRoom()
         guard let host else { return }
         let standalone = host.observation?.isInCurrentRunLoop != true && Observe.current != nil
         let previous = standalone ? host.observeTick(self) : nil
@@ -700,7 +719,7 @@ final class WindowHost {
 
     private func sizePresentedSpecWindow() {
         guard simulatesPresentation, state == .zoomed || state == .fullScreen else { return }
-        let room = appearance.titleBar == .standard
+        let room = appearance.titleBar == .standard && window.toolbar == nil
             ? SpecScreen.room : window.contentRect(forFrameRect: SpecScreen.frame(for: window)).size
         let maximum = window.contentMaxSize
         window.contentMaxSize = NSSize(width: max(maximum.width, room.width), height: max(maximum.height, room.height))

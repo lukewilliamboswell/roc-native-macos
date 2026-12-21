@@ -142,6 +142,10 @@ when you expose a module or rename an entry.
 | Menu order, active bar, and item validation and selection during tracking.
 | Replay only, with tracking and selection tests
 
+| `models/toolbar_items.qnt` for `ToolbarDelegate` in `host/window/Toolbar.swift`
+| Native item order follows the live children. Keyed items are unique, spaces can repeat, hiding keeps items, and removed items or a retired window send no actions.
+| Replay only, with a seeded walk and native AppKit checks
+
 | `models/window_ownership.qnt` for `AlertPresentations` and `SheetPresentations` in `host/window/`
 | Each window shows one alert at a time and queues the others in order. Every alert has a live owner. Each presentation delivers at most one answer. Unmounting or retiring the alert drops a pending answer. At rest, the mounted tree agrees with the submitted alerts. Five runs cover normal transitions and races. Two more show that a stalled first presentation or reopening would violate that agreement. Five sheet runs cover cancellation, queue order, owner removal, stale delivery and key-window routing.
 | Replay only

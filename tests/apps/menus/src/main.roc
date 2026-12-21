@@ -15,6 +15,8 @@ store = Engine.store(
 		override: Engine.cell(Bool.False),
 		checked: Engine.cell(Bool.False),
 		names: Engine.cell(["First", "Second"]),
+		toolbar_layout: Engine.cell(0.U8),
+		trailing: Engine.cell(Bool.False),
 		last: Engine.cell("No command"),
 	}.Engine.Cells,
 )
@@ -24,38 +26,110 @@ cells = store.cells()
 ## Native controls for checking the app's standard editing commands.
 main : Engine.Program(_)
 main = Engine.program_store(
-	{},
+	{ storage_keys: ["menu-page"] },
 	|_boot| store,
-	|_boot| Ui.vstack(
-		{ spacing: 12, padding: All(16), width: AtLeast(360) },
-		[
-			Ui.button("Show Commands", { on_press: Engine.handle(|_| [cells.shown.set(Bool.True)]) }),
-			Ui.button("Switch Menu Bar", { on_press: Engine.handle(|_| [cells.override.update(|on| !on)]) }),
-			Ui.button("Reverse Items", { on_press: Engine.handle(|_| [cells.names.update(|names| if (names.first() == Ok("First")) ["Second", "First"] else ["First", "Second"])]) }),
-			Ui.text(cells.last.signal(), {}),
-			Engine.when(cells.shown.signal(), primary_bar, Ui.empty),
-			Engine.when(cells.override.signal(), alternate_bar, Ui.empty),
-			Ui.shortcut([Ui.command_key("Backspace")], { on_key: Engine.handle(|_| [cells.last.set("Shortcut")]) }),
-			Ui.text_field(
-				cells.title.signal(),
-				{
-					label: "Document title",
-					on_input: Engine.handle(|title| [cells.title.set(title)]),
-					width: Fill,
-					bezel: Rounded,
-				},
-			),
-			Ui.text_area(
-				cells.notes.signal(),
-				{
-					label: "Document notes",
-					on_input: Engine.handle(|notes| [cells.notes.set(notes)]),
-					height: AtLeast(120),
-				},
-			),
-		],
-	),
+	|boot| if Engine.boot_storage(boot, "menu-page") == Ok("toolbar") {
+		toolbar_page()
+	} else {
+		menu_page()
+	},
 )
+
+menu_page : () -> Engine.Elem(Engine.StoreRoot(_))
+menu_page = || Ui.vstack(
+	{ spacing: 12, padding: All(16), width: AtLeast(360) },
+	[
+		Ui.button("Show Commands", { on_press: Engine.handle(|_| [cells.shown.set(Bool.True)]) }),
+		Ui.button("Switch Menu Bar", { on_press: Engine.handle(|_| [cells.override.update(|on| !on)]) }),
+		Ui.button("Reverse Items", { on_press: Engine.handle(|_| [cells.names.update(|names| if (names.first() == Ok("First")) ["Second", "First"] else ["First", "Second"])]) }),
+		Ui.text(cells.last.signal(), {}),
+		Engine.when(cells.shown.signal(), primary_bar, Ui.empty),
+		Engine.when(cells.override.signal(), alternate_bar, Ui.empty),
+		Ui.shortcut([Ui.command_key("Backspace")], { on_key: Engine.handle(|_| [cells.last.set("Shortcut")]) }),
+		Ui.text_field(
+			cells.title.signal(),
+			{
+				label: "Document title",
+				on_input: Engine.handle(|title| [cells.title.set(title)]),
+				width: Fill,
+				bezel: Rounded,
+			},
+		),
+		Ui.text_area(
+			cells.notes.signal(),
+			{
+				label: "Document notes",
+				on_input: Engine.handle(|notes| [cells.notes.set(notes)]),
+				height: AtLeast(120),
+			},
+		),
+	],
+)
+
+## A command can be run from the menu bar or the toolbar.
+toolbar_page : () -> Engine.Elem(Engine.StoreRoot(_))
+toolbar_page = || {
+	# tag::shared-command[]
+	add : Ui.Command(Engine.StoreRoot(_))
+	add = {
+		title: cells.checked.signal().map(|pinned| if (pinned) "New Pinned Note" else "New Note"),
+		icon: Symbol("plus"),
+		key: Key(Ui.command_key("n")),
+		enabled: cells.shown.signal(),
+		on_run: Engine.handle(|_| [cells.last.set("Added")]),
+	}
+	# end::shared-command[]
+	Ui.window(
+		{ title: Engine.const(Title("Notes")), startup: { size: Size({ width: 780, height: 300 }) } },
+		Ui.vstack(
+			{ spacing: 12 },
+			[
+				# tag::shared-menu[]
+				Ui.menu_bar({ file: [Ui.menu_action(add)] }, []),
+				# end::shared-menu[]
+				Engine.switch(cells.toolbar_layout.signal(), [0, 1, 2, 3, 4], |index| toolbar_for(index, add)),
+				Ui.button("Enable", { on_press: Engine.handle(|_| [cells.shown.update(|enabled| !enabled)]) }),
+				Ui.button("Pin", { on_press: Engine.handle(|_| [cells.checked.update(|on| !on)]) }),
+				Ui.button("Move", { on_press: Engine.handle(|_| [cells.trailing.update(|on| !on)]) }),
+				Ui.button("Next toolbar", { on_press: Engine.handle(|_| [cells.toolbar_layout.update(|n| (n + 1) % 5)]) }),
+				Ui.text(cells.last.signal(), {}),
+			],
+		),
+	)
+}
+
+toolbar_for : U8, Ui.Command(Engine.StoreRoot(_)) -> Engine.Elem(Engine.StoreRoot(_))
+toolbar_for = |index, add| {
+	props = match index {
+		0 => Ui.ToolbarProps.{ style: Unified }
+		1 => Ui.ToolbarProps.{ style: UnifiedCompact, display: IconOnly }
+		2 => Ui.ToolbarProps.{ style: Expanded, display: IconAndLabel }
+		3 => Ui.ToolbarProps.{ style: Automatic, display: LabelOnly }
+		_ => return Ui.empty()
+	}
+	# tag::shared-button[]
+	button = || Ui.toolbar_button(add, { key: "add" })
+	# end::shared-button[]
+	Ui.toolbar(
+		props,
+		[
+			Engine.when(cells.trailing.signal(), Ui.empty, button),
+			Ui.toolbar_space(),
+			Ui.toolbar_space(),
+			Ui.toolbar_flexible_space(),
+			Ui.toolbar_menu(
+				"Sort",
+				{
+					key: "sort",
+					icon: Symbol("arrow.up.arrow.down"),
+					enabled: cells.shown.signal(),
+					items: [action("By Name", "Sorted by name"), Ui.menu_separator(), action("By City", "Sorted by city")],
+				},
+			),
+			Engine.when(cells.trailing.signal(), button, Ui.empty),
+		],
+	)
+}
 
 primary_bar : () -> Engine.Elem(Engine.StoreRoot(_))
 primary_bar = ||
@@ -110,3 +184,9 @@ alternate_bar = || Ui.menu_bar({}, [Ui.menu("Alternate", [action("Choose", "Alte
 
 action : Str, Str -> Engine.Elem(Engine.StoreRoot(_))
 action = |title, result| Ui.menu_action({ title: Engine.const(title), enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| [cells.last.set(result)]) })
+
+## The compact toolbar uses icons alone.
+expect Ui.encode_toolbar_style(UnifiedCompact) == "unified-compact"
+	and Ui.decode_toolbar_style("unified-compact") == Ok(UnifiedCompact)
+	and Ui.encode_toolbar_display(IconOnly) == "icon-only"
+	and Ui.decode_toolbar_display("icon-only") == Ok(IconOnly)

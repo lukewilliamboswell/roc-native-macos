@@ -28,6 +28,7 @@
           (item "Select All" :key "cmd+a"))
         (menu "View"
           (item "Reload" :key "cmd+r")
+          (item "Show Toolbar" :key "opt+cmd+t")
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
         (menu "Window"
           (item "Minimize" :key "cmd+m")

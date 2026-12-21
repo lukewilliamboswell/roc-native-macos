@@ -198,6 +198,15 @@ menus in order while allowing other top-level menus. A menu matches by its
 title and all its contents, so an earlier menu with the same title can be
 skipped. Updating a spec leaves these partial checks as written.
 
+[#toolbar-dumps]
+=== Toolbars
+
+A window with a toolbar includes its style and ordered children.
+For example, `(toolbar :style unified (item "New Note") (flexible-space)
+(menu "Sort" :items ("By Name" "By City")))` shows a button, flexible gap
+and menu. A fixed gap is `(space)`. A nonstandard display adds
+`:display icon-only`, `:display icon-and-label` or `:display label-only`.
+
 [#accessibility-dumps]
 === Accessibility trees
 
@@ -241,6 +250,7 @@ or use position where `K` is supported.
 |===
 | Locator | Finds
 
+| `(toolbar-item "New Note")` | a toolbar button or menu with this title. Use `expect-visible` and `expect-disabled` to check it. Use `within` to scope an item to a sheet.
 | `(button "Save")` | the button with that title, including a help button
 | `(popover "Details"), (popover), (popover K)` | a presented popover by accessible label, the single presented popover, or the K-th presented popover
 | `(alert "Clear the queue?")` | a mounted alert with that message
@@ -369,7 +379,8 @@ Check the question with the alert locator and each answer by its title.
 | Step | Does
 
 | `(dismiss (sheet)), (dismiss (sheet "New Contact"))` | sends the cancel event to the sheet. The step requires exactly one match.
-| `(click LOC)` | clicks the button or link, or toggles a checkbox. A disabled control fails the step
+| `(toolbar-menu LOC "By City")` | chooses a direct entry by title, for example `(toolbar-menu (toolbar-item "Sort") "By City")`. A disabled or missing choice fails the step
+| `(click LOC)` | clicks the button, toolbar button or link, or toggles a checkbox. A disabled control fails the step
 | `(fill LOC "text")` | focuses a text field, secure field, search field, combo box or text area and replaces its text through the editor. For an editable label, first use `focus` or Return to open the editor. Then `fill` changes only the draft
 | `(type LOC "text")` | focuses the control and inserts text at the caret or replaces the selection. In a token field this edits the draft and requests completions
 | `(edit LOC "text")` | opens an editable label, replaces its draft and presses Return. Use `(edit LOC "text" :cancel)` to press Escape instead
@@ -486,6 +497,13 @@ scroll area.
 
 A driven run records what the host would post for VoiceOver, numbered
 from 1 in the order posted. Use `expect-announcements 0` to check silence.
+`(expect-accessible (toolbar-item "New Note") :role button :label "New Note")`
+reads the control in AppKit's toolbar. A pull-down has role `menu-button`.
+Only visible controls have a position in that accessibility group. The
+page's `expect-tab-order` excludes window chrome, including the toolbar.
+Use `expect-focused` on a page control to check focus across toolbar
+changes and `press` to test a shortcut installed by the menu bar.
+
 `Ui.status_text` is static text to `expect-accessible` and appears as
 `(status-text "…")` in a dump.
 

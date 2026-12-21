@@ -42,6 +42,16 @@ explicitly. This is the same class of omitted signal default described in
 the explicit defaults, build the suites, Menu fixture, Music and To-Do
 and rerun the menu campaign and mount workloads.
 
+The same debug build stopped in `post-check lir_gen` with SIGSEGV
+when the new toolbar workload omitted `enabled` on its button command.
+Keep `enabled: Engine.const(Bool.True)` there and repeat the build
+and all three mount measurements before removing the workaround.
+
+With those signals omitted from the toolbar builder `expect` in
+`platform/Ui.roc`, `roc glue glue/SwiftGlue.roc build/glue platform/main.roc`
+also stopped in `post-check lambda_solve`. Before restoring the defaults,
+repeat `blueprint run check -- glue` and the platform tests.
+
 ## Hosted task callbacks survive an empty worker catalogue
 
 Roc 0.1.0 on Apple silicon emits calls to the hosted task functions for

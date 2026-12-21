@@ -50,6 +50,8 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         let owner = self.window(of: node)
         return owner.sheetOwner != nil || owner.window.attachedSheet != nil
             || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
+    }, toolbarMenuAvailable: { [weak self] node in
+        self?.window(of: node).toolbar.isAvailable(node) == true
     }, dispatch: { [weak self] node, type, payload in
         guard let self, self.canTurn(), let id = self.route(node), let listener = node.listeners[type] else { return false }
         self.send(id, listener.handler, Array(payload.utf8), sheetID: self.window(of: node).sheetID)
@@ -634,6 +636,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                     let target = row.holes[hole].node
                     target.text = r.str()
                     Menus.Mirror.validatePlacement(target)
+                    ToolbarDelegate.validatePlacement(target)
                     recordNodeWrite(target)
                     markText(target)
                 }
@@ -658,6 +661,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 n.detach()
                 parent.insert(n, before: before == 0 ? nil : node(before))
                 if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
+                window(of: parent).toolbar.mark(parent)
                 (parent.view as? RowContainer)?.rowModel.moved(n, in: parent)
                 recordNodeWrite(n)
                 markChildren(parent, structure: true)
@@ -669,6 +673,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                 for child in children { forget(child) }
                 parent.removeAllChildren()
                 if let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
+                window(of: parent).toolbar.mark(parent)
                 (parent.view as? RowContainer)?.rowModel.cleared()
                 markChildren(parent, structure: !children.isEmpty)
             case 7: // TEMPLATE tpl len bytes
@@ -709,11 +714,14 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
                     n.removeAllChildren()
                     let t2 = Node(.text); t2.text = t; n.append(t2)
                     Menus.Mirror.validatePlacement(t2)
+                    ToolbarDelegate.validatePlacement(t2)
+                    window(of: n).toolbar.mark(n)
                     recordNodeWrite(t2)
                     markChildren(n, structure: true)
                 } else {
                     n.text = t
                     Menus.Mirror.validatePlacement(n)
+                    ToolbarDelegate.validatePlacement(n)
                     markText(n)
                 }
                 recordNodeWrite(n)
@@ -791,6 +799,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         if !turnQueue.retired {
             menuMirror.rebuildMarked()
             updateWindowDeclaration()
+            for window in windows { window.toolbar.reconcile() }
             reconcileText()
         }
         let accessibilityChanges = reconcileSurfaceAccessibility()
@@ -909,6 +918,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         if let b, let bp = b.parent { p = bp } else { p = node(parent) }
         p.insert(n, before: b)
         Menus.Mirror.validatePlacement(n)
+        ToolbarDelegate.validatePlacement(n)
         if let template {
             if template.hasPresentationNodes { n.walk(mountPresentationNode) }
             // A list row gets views when first shown. Its independently
@@ -942,8 +952,15 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
     }
 
     private func mountPresentationNode(_ node: Node) {
+        ToolbarDelegate.validatePlacement(node)
+        if let name = node.name, ToolbarDelegate.elementNames.contains(name) {
+            Menus.Mirror.validatePlacement(node)
+            window(of: node).toolbar.mount(node)
+            return
+        }
         if let name = node.name, Menus.elementNames.contains(name) {
             menuMirror.mount(node)
+            if node.parent?.name == "ui-toolbar-menu" { window(of: node).toolbar.mark(node.parent) }
             return
         }
         Menus.Mirror.validatePlacement(node)
@@ -981,6 +998,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
         if trackingWork { window.syncChanges.addPath(to: n) }
         (parent?.view as? RowContainer)?.rowModel.removed(n)
         if let parent, let name = parent.name, Menus.elementNames.contains(name) { menuMirror.mark(parent) }
+        window.toolbar.mark(parent)
         n.detach()
         forget(n, in: window)
         if let parent { markChildren(parent, structure: true) }
@@ -1107,6 +1125,7 @@ final class Host: NSObject, NSComboBoxDelegate, NSSearchFieldDelegate {
             if d.name == "ui-alert" { window.alerts.unmount(d) }
             if d.name == "ui-dock-tile" { dockTile.unmount(d) }
             if let name = d.name, Menus.elementNames.contains(name) { menuMirror.forget(d) }
+            if let name = d.name, ToolbarDelegate.elementNames.contains(name) { window.toolbar.forget(d) }
             if d.name == "ui-popover" { window.forgetPopover(d) }
             if d === window.statusBar { window.setStatusBar(nil) }
             if let id = d.announcementID {

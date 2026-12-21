@@ -145,6 +145,10 @@ live in `tests/apps/worker-resources`.
 The examples archive carries `spec.json`, the suite the daily nightly-compatibility
 run replays.
 
+`Ui.toolbar` puts commands and pull-down menus in the window toolbar.
+Pass the same `Ui.Command` to `Ui.menu_action` and `Ui.toolbar_button`
+to share its action, title, icon and enabled state.
+
 Every app has the standard App, File, Edit, View, Window and Help menus,
 so Cut, Copy, Paste, Select All and Undo work in text. Reload moved to the
 View menu.

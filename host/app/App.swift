@@ -20,6 +20,16 @@ final class HostWindow: NSWindow {
     private var hasMarkedText: Bool { (firstResponder as? NSTextView)?.hasMarkedText() == true }
     private var composingKey: Bool { dispatchingKey?.composing == true || hasMarkedText }
 
+    // The View menu changes AppKit's chrome without an engine mutation.
+    // Recompute the native frame limits before the next user resize.
+    override func toggleToolbarShown(_ sender: Any?) {
+        let wasVisible = toolbar?.isVisible
+        super.toggleToolbarShown(sender)
+        guard toolbar?.isVisible != wasVisible, let owner = windowHost,
+              owner.host?.canTurn() == true else { return }
+        owner.refit()
+    }
+
     override func sendEvent(_ event: NSEvent) {
         let previous = dispatchingKey
         dispatchingKey = event.type == .keyDown ? (event, hasMarkedText) : nil

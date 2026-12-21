@@ -76,6 +76,10 @@ import time.GregorianDate
 ## | `menu` | `ui-menu` | native menu or submenu |
 ## | `menu_action`, `menu_toggle` | `ui-menu-item` | native command |
 ## | `menu_separator` | `ui-menu-separator` | native menu separator |
+## | `toolbar` | `ui-toolbar` | window toolbar |
+## | `toolbar_button` | `ui-toolbar-item` | shared command |
+## | `toolbar_menu` | `ui-toolbar-menu` | toolbar pull-down |
+## | `toolbar_space`, `toolbar_flexible_space` | `ui-toolbar-space`, `ui-toolbar-flexible-space` | fixed and flexible gaps |
 ## | `shortcut` | `ui-shortcut` | none: a document key handler |
 ## | `file_button` | `ui-file-button` | `NSButton` opening an `NSOpenPanel` |
 ## | `drop_zone` | `ui-drop-zone` | a dashed drop target around one child |
@@ -2247,12 +2251,7 @@ Ui := [].{
 	menu_action = |command|
 		Engine.element(
 			"ui-menu-item",
-			[
-				Engine.attr_s("title", command.title),
-				Engine.attr_s("enabled", command.enabled.map(bool_word)),
-				Engine.attr("icon", icon_word(command.icon)),
-				Engine.on("select", command.on_run),
-			].concat(menu_key_attrs(command.key)),
+			command_attrs(command).concat(menu_key_attrs(command.key)),
 			[],
 		)
 
@@ -2313,6 +2312,79 @@ Ui := [].{
 				menu_slot("help", props.help),
 			].concat(menus),
 		)
+
+	## How the toolbar sits against the title.
+	ToolbarStyle : UiWords.ToolbarStyle
+
+	## The wire word for a toolbar's style.
+	encode_toolbar_style = UiWords.encode_toolbar_style
+
+	## Parse the style or return the unrecognized word.
+	decode_toolbar_style = UiWords.decode_toolbar_style
+
+	## How toolbar items show their icons and labels.
+	ToolbarDisplay : UiWords.ToolbarDisplay
+
+	## The wire word for a toolbar's display.
+	encode_toolbar_display = UiWords.encode_toolbar_display
+
+	## Parse the display or return the unrecognized word.
+	decode_toolbar_display = UiWords.decode_toolbar_display
+
+	## The window toolbar's placement and item display.
+	ToolbarProps := {
+		style : ToolbarStyle ?? Automatic,
+		display : ToolbarDisplay ?? Standard,
+	}
+
+	## Declare one viewless toolbar in the window, with items in display order.
+	toolbar : ToolbarProps, List(Elem(ctx)) -> Elem(ctx)
+	toolbar = |props, items| Engine.element(
+		"ui-toolbar",
+		[
+			Engine.attr("style", UiWords.encode_toolbar_style(props.style)),
+			Engine.attr("display", UiWords.encode_toolbar_display(props.display)),
+		],
+		items,
+	)
+
+	## A stable, nonempty key unique among buttons and menus in this toolbar.
+	ToolbarButtonProps := { key : Str }
+
+	## Run a command from the toolbar. Its shortcut belongs to the menu bar.
+	toolbar_button : Command(ctx), ToolbarButtonProps -> Elem(ctx)
+		where [ctx.store : () -> Engine.Reach(ctx, st)]
+	toolbar_button = |command, props|
+		Engine.element("ui-toolbar-item", [Engine.attr("key", props.key)].concat(command_attrs(command)), [])
+
+	## A pull-down menu with a stable key, menu items and an optional symbol.
+	ToolbarMenuProps(ctx) := {
+		key : Str,
+		items : List(Elem(ctx)),
+		icon : Icon ?? NoIcon,
+		enabled : Signal(ctx, Bool) ?? Engine.const(Bool.True),
+	}
+
+	## Pull down a menu of actions, toggles, separators and submenus.
+	toolbar_menu : Signal(ctx, Str), ToolbarMenuProps(ctx) -> Elem(ctx)
+	toolbar_menu = |title, props| Engine.element(
+		"ui-toolbar-menu",
+		[
+			Engine.attr("key", props.key),
+			Engine.attr_s("title", title),
+			Engine.attr("icon", icon_word(props.icon)),
+			Engine.attr_s("enabled", props.enabled.map(bool_word)),
+		],
+		[menu(title, props.items)],
+	)
+
+	## A fixed gap between items. A toolbar can have several.
+	toolbar_space : () -> Elem(ctx)
+	toolbar_space = || Engine.element("ui-toolbar-space", [], [])
+
+	## A gap that shares the remaining toolbar width with other flexible gaps.
+	toolbar_flexible_space : () -> Elem(ctx)
+	toolbar_flexible_space = || Engine.element("ui-toolbar-flexible-space", [], [])
 
 	## A button that opens an open panel (several files may be chosen).
 	FileButtonProps(ctx) := {
@@ -3897,6 +3969,15 @@ expect {
 menu_slot : Str, List(Elem(ctx)) -> Elem(ctx)
 menu_slot = |slot, items| Engine.element("ui-menu", [Engine.attr("slot", slot)], items)
 
+command_attrs : Ui.Command(ctx) -> List(Engine.Attr(ctx))
+	where [ctx.store : () -> Engine.Reach(ctx, st)]
+command_attrs = |command| [
+	Engine.attr_s("title", command.title),
+	Engine.attr_s("enabled", command.enabled.map(bool_word)),
+	Engine.attr("icon", icon_word(command.icon)),
+	Engine.on("select", command.on_run),
+]
+
 menu_key_attrs : Ui.KeyEquivalent -> List(Engine.Attr(ctx))
 	where [ctx.store : () -> Engine.Reach(ctx, st)]
 menu_key_attrs = |key| match key {
@@ -4007,4 +4088,38 @@ expect {
 	plain = Str.from_utf8_lossy(ordinary)
 	custom = Str.from_utf8_lossy(handled)
 	!plain.contains("close-request") and plain.contains("false") and custom.contains("close-request") and custom.contains("true")
+}
+
+## Every toolbar style has its own word and round-trips.
+expect [Automatic, Unified, UnifiedCompact, Expanded].map(Ui.encode_toolbar_style) == ["automatic", "unified", "unified-compact", "expanded"]
+	and [Automatic, Unified, UnifiedCompact, Expanded].all(|tag| Ui.decode_toolbar_style(Ui.encode_toolbar_style(tag)) == Ok(tag))
+
+## Reject missing, unrecognized and noncanonical toolbar style words.
+expect ["", "other", "UNIFIED", "automatic "].all(|word| Ui.decode_toolbar_style(word) == Err(UnknownToolbarStyle(word)))
+
+## Every toolbar display has its own word and round-trips.
+expect [Standard, IconOnly, IconAndLabel, LabelOnly].map(Ui.encode_toolbar_display) == ["standard", "icon-only", "icon-and-label", "label-only"]
+	and [Standard, IconOnly, IconAndLabel, LabelOnly].all(|tag| Ui.decode_toolbar_display(Ui.encode_toolbar_display(tag)) == Ok(tag))
+
+## Reject missing, unrecognized and noncanonical toolbar display words.
+expect ["", "other", "ICON-ONLY", "standard "].all(|word| Ui.decode_toolbar_display(word) == Err(UnknownToolbarDisplay(word)))
+
+## All toolbar items mount in the window. Sharing a menu command adds
+## the action and its symbol without installing a second key equivalent.
+expect {
+	program = Engine.program(
+		|| Ui.toolbar(
+			{ style: UnifiedCompact, display: IconAndLabel },
+			[
+				Ui.toolbar_button({ title: "New Note", enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| []), icon: Symbol("plus"), key: Key(Ui.command_key("n")) }, { key: "create" }),
+				Ui.toolbar_space(),
+				Ui.toolbar_flexible_space(),
+				Ui.toolbar_menu("Group", { key: "group", enabled: Engine.const(Bool.True), items: [Ui.menu_action({ title: "By City", enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| []) })] }),
+			],
+		),
+	)
+	(_, commands, _) = (ProgramCore.driver(program).init)([])
+	batch = Str.from_utf8_lossy(commands)
+	["ui-toolbar-item", "ui-toolbar-menu", "ui-toolbar-space", "ui-toolbar-flexible-space", "unified-compact", "icon-and-label", "create", "New Note", "symbol:plus", "select", "By City"].all(|word| batch.contains(word))
+		and !batch.contains("pa----P1:n")
 }
