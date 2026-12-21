@@ -195,6 +195,93 @@ UiWords :: [].{
 	## The opening size in points of content.
 	WindowSize : [FitContent, Size({ width : U32, height : U32 })]
 
+	## AppKit chooses colors and contrast for the material's role.
+	Material : [UnderWindowBackground, WindowBackground, ContentBackground, UnderPageBackground, Sidebar, HeaderView, Titlebar, Menu, Popover, Sheet, HudWindow, FullScreenUi, ToolTip, Selection]
+
+	## The preferred color scheme.
+	WindowScheme : [FollowSystem, Light, Dark]
+
+	## Encode the preferred color scheme for AppKit.
+	encode_window_scheme : WindowScheme -> Str
+	encode_window_scheme = |value| match value {
+		FollowSystem => "system"
+		Light => "light"
+		Dark => "dark"
+	}
+
+	## Parse the preferred color scheme without changing unknown words.
+	decode_window_scheme : Str -> Try(WindowScheme, [UnknownWindowScheme(Str)])
+	decode_window_scheme = |word| match word {
+		"system" => Ok(FollowSystem)
+		"light" => Ok(Light)
+		"dark" => Ok(Dark)
+		_ => Err(UnknownWindowScheme(word))
+	}
+
+	## The window fill or semantic material.
+	WindowBackground : [Opaque, Material(Material)]
+
+	## Encode the window fill or semantic material for AppKit.
+	encode_window_background : WindowBackground -> Str
+	encode_window_background = |value| match value {
+		Opaque => "opaque"
+		Material(UnderWindowBackground) => "under-window-background"
+		Material(WindowBackground) => "window-background"
+		Material(ContentBackground) => "content-background"
+		Material(UnderPageBackground) => "under-page-background"
+		Material(Sidebar) => "sidebar"
+		Material(HeaderView) => "header-view"
+		Material(Titlebar) => "titlebar"
+		Material(Menu) => "menu"
+		Material(Popover) => "popover"
+		Material(Sheet) => "sheet"
+		Material(HudWindow) => "hud-window"
+		Material(FullScreenUi) => "full-screen-ui"
+		Material(ToolTip) => "tool-tip"
+		Material(Selection) => "selection"
+	}
+
+	## Parse the window fill or semantic material without changing unknown words.
+	decode_window_background : Str -> Try(WindowBackground, [UnknownWindowBackground(Str)])
+	decode_window_background = |word| match word {
+		"opaque" => Ok(Opaque)
+		"under-window-background" => Ok(Material(UnderWindowBackground))
+		"window-background" => Ok(Material(WindowBackground))
+		"content-background" => Ok(Material(ContentBackground))
+		"under-page-background" => Ok(Material(UnderPageBackground))
+		"sidebar" => Ok(Material(Sidebar))
+		"header-view" => Ok(Material(HeaderView))
+		"titlebar" => Ok(Material(Titlebar))
+		"menu" => Ok(Material(Menu))
+		"popover" => Ok(Material(Popover))
+		"sheet" => Ok(Material(Sheet))
+		"hud-window" => Ok(Material(HudWindow))
+		"full-screen-ui" => Ok(Material(FullScreenUi))
+		"tool-tip" => Ok(Material(ToolTip))
+		"selection" => Ok(Material(Selection))
+		_ => Err(UnknownWindowBackground(word))
+	}
+
+	## The title bar style.
+	WindowTitleBar : [Standard, Transparent, OverContent]
+
+	## Encode the title bar style for AppKit.
+	encode_window_title_bar : WindowTitleBar -> Str
+	encode_window_title_bar = |value| match value {
+		Standard => "standard"
+		Transparent => "transparent"
+		OverContent => "over-content"
+	}
+
+	## Parse the title bar style without changing unknown words.
+	decode_window_title_bar : Str -> Try(WindowTitleBar, [UnknownWindowTitleBar(Str)])
+	decode_window_title_bar = |word| match word {
+		"standard" => Ok(Standard)
+		"transparent" => Ok(Transparent)
+		"over-content" => Ok(OverContent)
+		_ => Err(UnknownWindowTitleBar(word))
+	}
+
 	## A name lets AppKit remember one window's position and size.
 	WindowFrame : [Forget, Remember(Str)]
 
@@ -718,6 +805,27 @@ bound = |word| {
 	}
 	U32.from_str(word).map_ok(|n| Points(n)).map_err(|_| BadBound)
 }
+
+## Round-trip the preferred color scheme with stable wire words.
+expect [FollowSystem, Light, Dark].map(UiWords.encode_window_scheme) == ["system", "light", "dark"]
+	and [FollowSystem, Light, Dark].all(|value| UiWords.decode_window_scheme(UiWords.encode_window_scheme(value)) == Ok(value))
+
+## Reject unknown scheme words and preserve the input for diagnostics.
+expect ["", "unknown", "DARK", "system "].all(|word| UiWords.decode_window_scheme(word) == Err(UnknownWindowScheme(word)))
+
+## Round-trip the window fill or semantic material with stable wire words.
+expect [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Material(ContentBackground), Material(UnderPageBackground), Material(Sidebar), Material(HeaderView), Material(Titlebar), Material(Menu), Material(Popover), Material(Sheet), Material(HudWindow), Material(FullScreenUi), Material(ToolTip), Material(Selection)].map(UiWords.encode_window_background) == ["opaque", "under-window-background", "window-background", "content-background", "under-page-background", "sidebar", "header-view", "titlebar", "menu", "popover", "sheet", "hud-window", "full-screen-ui", "tool-tip", "selection"]
+	and [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Material(ContentBackground), Material(UnderPageBackground), Material(Sidebar), Material(HeaderView), Material(Titlebar), Material(Menu), Material(Popover), Material(Sheet), Material(HudWindow), Material(FullScreenUi), Material(ToolTip), Material(Selection)].all(|value| UiWords.decode_window_background(UiWords.encode_window_background(value)) == Ok(value))
+
+## Reject unknown background words and preserve the input for diagnostics.
+expect ["", "unknown", "SELECTION", "opaque "].all(|word| UiWords.decode_window_background(word) == Err(UnknownWindowBackground(word)))
+
+## Round-trip the title bar style with stable wire words.
+expect [Standard, Transparent, OverContent].map(UiWords.encode_window_title_bar) == ["standard", "transparent", "over-content"]
+	and [Standard, Transparent, OverContent].all(|value| UiWords.decode_window_title_bar(UiWords.encode_window_title_bar(value)) == Ok(value))
+
+## Reject unknown title bar words and preserve the input for diagnostics.
+expect ["", "unknown", "OVER-CONTENT", "standard "].all(|word| UiWords.decode_window_title_bar(word) == Err(UnknownWindowTitleBar(word)))
 
 ## Forget leaves out the attribute. Valid names preserve whitespace and Unicode.
 expect UiWords.encode_frame_name(Forget) == Ok(Absent)

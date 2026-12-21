@@ -61,6 +61,38 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "window-appearance",
+		generator: Fuzz.str,
+		test: |word| if (appearance_ok(word)) Fuzz.keep else crash "A window appearance word changed or a codec accepted an unknown spelling",
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "system", revision: "1", make: || "system" }),
+			Fuzz.example({ name: "light", revision: "1", make: || "light" }),
+			Fuzz.example({ name: "dark", revision: "1", make: || "dark" }),
+			Fuzz.example({ name: "opaque", revision: "1", make: || "opaque" }),
+			Fuzz.example({ name: "under-window-background", revision: "1", make: || "under-window-background" }),
+			Fuzz.example({ name: "window-background", revision: "1", make: || "window-background" }),
+			Fuzz.example({ name: "content-background", revision: "1", make: || "content-background" }),
+			Fuzz.example({ name: "under-page-background", revision: "1", make: || "under-page-background" }),
+			Fuzz.example({ name: "sidebar", revision: "1", make: || "sidebar" }),
+			Fuzz.example({ name: "header-view", revision: "1", make: || "header-view" }),
+			Fuzz.example({ name: "titlebar", revision: "1", make: || "titlebar" }),
+			Fuzz.example({ name: "menu", revision: "1", make: || "menu" }),
+			Fuzz.example({ name: "popover", revision: "1", make: || "popover" }),
+			Fuzz.example({ name: "sheet", revision: "1", make: || "sheet" }),
+			Fuzz.example({ name: "hud-window", revision: "1", make: || "hud-window" }),
+			Fuzz.example({ name: "full-screen-ui", revision: "1", make: || "full-screen-ui" }),
+			Fuzz.example({ name: "tool-tip", revision: "1", make: || "tool-tip" }),
+			Fuzz.example({ name: "selection", revision: "1", make: || "selection" }),
+			Fuzz.example({ name: "standard", revision: "1", make: || "standard" }),
+			Fuzz.example({ name: "transparent", revision: "1", make: || "transparent" }),
+			Fuzz.example({ name: "over-content", revision: "1", make: || "over-content" }),
+			Fuzz.example({ name: "empty", revision: "1", make: || "" }),
+			Fuzz.example({ name: "wrong-case", revision: "1", make: || "Dark" }),
+			Fuzz.example({ name: "space", revision: "1", make: || "tool-tip " }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "window-frame",
 		generator: Fuzz.str,
 		test: |name| if (frame_name_ok(name)) Fuzz.keep else crash "A window frame name changed or an invalid name was accepted",
@@ -139,6 +171,56 @@ target = Star.suite([
 		examples: [],
 	}),
 ])
+
+## Check every mapping and compare the three independent parsers on arbitrary input.
+appearance_ok : Str -> Bool
+appearance_ok = |word| {
+	scheme_words = ["system", "light", "dark"]
+	scheme_values = [FollowSystem, Light, Dark]
+	scheme = match word {
+		"system" => Ok(FollowSystem)
+		"light" => Ok(Light)
+		"dark" => Ok(Dark)
+		_ => Err(UnknownWindowScheme(word))
+	}
+	background_words = ["opaque", "under-window-background", "window-background", "content-background", "under-page-background", "sidebar", "header-view", "titlebar", "menu", "popover", "sheet", "hud-window", "full-screen-ui", "tool-tip", "selection"]
+	background_values = [Opaque, Material(UnderWindowBackground), Material(WindowBackground), Material(ContentBackground), Material(UnderPageBackground), Material(Sidebar), Material(HeaderView), Material(Titlebar), Material(Menu), Material(Popover), Material(Sheet), Material(HudWindow), Material(FullScreenUi), Material(ToolTip), Material(Selection)]
+	background = match word {
+		"opaque" => Ok(Opaque)
+		"under-window-background" => Ok(Material(UnderWindowBackground))
+		"window-background" => Ok(Material(WindowBackground))
+		"content-background" => Ok(Material(ContentBackground))
+		"under-page-background" => Ok(Material(UnderPageBackground))
+		"sidebar" => Ok(Material(Sidebar))
+		"header-view" => Ok(Material(HeaderView))
+		"titlebar" => Ok(Material(Titlebar))
+		"menu" => Ok(Material(Menu))
+		"popover" => Ok(Material(Popover))
+		"sheet" => Ok(Material(Sheet))
+		"hud-window" => Ok(Material(HudWindow))
+		"full-screen-ui" => Ok(Material(FullScreenUi))
+		"tool-tip" => Ok(Material(ToolTip))
+		"selection" => Ok(Material(Selection))
+		_ => Err(UnknownWindowBackground(word))
+	}
+	title_bar_words = ["standard", "transparent", "over-content"]
+	title_bar_values = [Standard, Transparent, OverContent]
+	title_bar = match word {
+		"standard" => Ok(Standard)
+		"transparent" => Ok(Transparent)
+		"over-content" => Ok(OverContent)
+		_ => Err(UnknownWindowTitleBar(word))
+	}
+	scheme_values.map(Ui.encode_window_scheme) == scheme_words
+		and scheme_values.all(|value| Ui.decode_window_scheme(Ui.encode_window_scheme(value)) == Ok(value))
+		and Ui.decode_window_scheme(word) == scheme
+		and background_values.map(Ui.encode_window_background) == background_words
+		and background_values.all(|value| Ui.decode_window_background(Ui.encode_window_background(value)) == Ok(value))
+		and Ui.decode_window_background(word) == background
+		and title_bar_values.map(Ui.encode_window_title_bar) == title_bar_words
+		and title_bar_values.all(|value| Ui.decode_window_title_bar(Ui.encode_window_title_bar(value)) == Ok(value))
+		and Ui.decode_window_title_bar(word) == title_bar
+}
 
 ## A valid name survives byte for byte. Forget sends no name.
 frame_name_ok : Str -> Bool

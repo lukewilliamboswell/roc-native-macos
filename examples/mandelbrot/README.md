@@ -20,3 +20,6 @@ roc run macos star
 
 Enter full screen to hide the control strip. The keyboard shortcuts still work.
 See [Change the layout in full screen](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#full-screen-layout).
+
+The plot reaches behind the title bar. The controls sit below the picture.
+See [Run a picture under the title bar](https://lukewilliamboswell.github.io/roc-native-macos/windows.html#picture-under-title-bar).

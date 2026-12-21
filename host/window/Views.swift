@@ -532,6 +532,8 @@ final class StatusBarView: NSView {
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.distribution = .fill
+        // Keep the bar at its natural height when the page has room to grow.
+        stack.setHuggingPriority(.defaultHigh, for: .vertical)
         stack.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
         separatorBand.translatesAutoresizingMaskIntoConstraints = false
         separator.translatesAutoresizingMaskIntoConstraints = false

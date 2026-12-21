@@ -1280,7 +1280,7 @@ final class DrawingSurface: NSView {
 
     /// The surface's head in a spec's dump: its label, size, pacing and
     /// trail (`:trail held` once its trail has a bitmap, `empty` before).
-    var dumpHead: String {
+    func dumpHead(topOffset: CGFloat?) -> String {
         let pacing = displayPaced ? "display" : "on-demand"
         // `if case`, not `current != nil`: Swift 6.3 resolves `!=` on an
         // optional CF type to `Equatable`'s, through the CoreFoundation
@@ -1290,7 +1290,8 @@ final class DrawingSurface: NSView {
         let held = metal.map { $0.target?.hasHistory ?? false } ?? hasImage
         let history = trail == nil ? "" : " :trail \(held ? "held" : "empty")"
         let shading = shaderWord.map { " :shader \($0)" } ?? ""
-        return "\(Host.quote(label)) :width \(Int(bounds.width)) :height \(Int(bounds.height)) :pacing \(pacing)\(displayPaced ? " :ticking \(ticking ? "#t" : "#f")" : "")\(history)\(shading)"
+        let top = topOffset.map { " :top-offset \(Int($0.rounded()))" } ?? ""
+        return "\(Host.quote(label)) :width \(Int(bounds.width)) :height \(Int(bounds.height))\(top) :pacing \(pacing)\(displayPaced ? " :ticking \(ticking ? "#t" : "#f")" : "")\(history)\(shading)"
     }
 
     /// The last frame's scene, one form a line, for a spec's dump: the

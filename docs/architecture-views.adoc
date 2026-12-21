@@ -351,6 +351,17 @@ The words come from one pure
 function per type in `Ui.roc`, each with `expect`s. The host parses each
 value into its AppKit setting; a word outside the grammar is a fatal error.
 
+The appearance signal on `ui-window` writes three attributes.
+
+[cols="1,3",options="header"]
+|===
+| Attribute | Words and defaults
+
+| `scheme` | `system` (default), `light` or `dark`. The window inherits the app appearance for `system` or when `ROC_APPEARANCE` forces an app appearance. Otherwise it selects Aqua or Dark Aqua. Sheets follow the owner.
+| `background` | `opaque` (default) or a material word, such as `under-window-background` or `hud-window`. Each word names one `NSVisualEffectView.Material`.
+| `title-bar` | `standard` (default), `transparent` or `over-content`. The latter two use a transparent title bar and a full-size content view.
+|===
+
 `label` (controls)::
 With `Hidden`, the control’s accessibility name as a string. The builders use Roc’s
 `Str.trim` to detect blank labels and send an empty string to clear the
@@ -571,7 +582,8 @@ the system's, to check both looks.
 == Layout
 
 The app’s root stack keeps 20 points of padding around the view tree
-except in full screen. App-supplied padding stays in place.
+except in full screen or with `over-content`. App-supplied padding stays
+in place.
 A `ui-window` wrapper occupies the sole outermost element slot and the
 stack arranges its page child directly. The host validates its attributes
 while applying the batch and measures the content in `sync`. Each
@@ -581,6 +593,20 @@ The effective maximum is at least that minimum and at most the room.
 The page scrolls when its natural size exceeds the effective maximum.
 Both native resizing and spec resizing use those limits. The main host
 window and sheets set `isReleasedWhenClosed = false` on construction.
+
+For a material the host pins one `NSVisualEffectView` to all four
+edges of the content view behind the page and status bar. It blends
+behind the window and follows its active state. A new material updates
+that view. Returning to `opaque` removes it.
+
+With `standard` the content view begins below the title bar. With
+`transparent` the page starts at the top of `contentLayoutGuide`.
+The extra height is the content view's height less
+`window.contentLayoutRect.height`, clamped at zero. Sizing adds this
+inset to the requested page height and deducts it when computing the
+available room. With `over-content` the page starts at the top of the
+full-size content view and the inset is zero. Switching modes replaces
+the page's top constraint and leaves its bottom connection intact.
 
 The optional status bar attaches to the bottom, leading and trailing
 edges of the window's content view as a sibling of the page scroll view.

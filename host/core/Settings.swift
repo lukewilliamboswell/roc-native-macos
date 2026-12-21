@@ -2,7 +2,7 @@ import Foundation
 
 /// The launch configuration shared by the page and its workers.
 struct Settings: Sendable {
-    enum Appearance: Sendable { case system, dark, light }
+    enum Appearance: String, Sendable { case system, dark, light }
     enum Screen: Sendable { case live, virtual }
     enum Storage: Equatable, Sendable { case standard, suite(String), ephemeral }
     enum Scale: Equatable, Sendable { case window, fixed(Int) }
@@ -94,11 +94,7 @@ struct Settings: Sendable {
         poisonAllocations = environment["ROC_POISON"] != nil
         countAllocations = spec || observing
         assetsDir = environment["ROC_ASSETS"]
-        switch environment["ROC_APPEARANCE"] {
-        case "dark": appearance = .dark
-        case "light": appearance = .light
-        default: appearance = .system
-        }
+        appearance = environment["ROC_APPEARANCE"].flatMap(Appearance.init(rawValue:)) ?? .system
         storageFallback = spec ? .ephemeral : .standard
         storage = environment["ROC_STORAGE_SUITE"].map(Storage.suite) ?? storageFallback
         saves = environment["ROC_SAVE_DIR"].map(Saves.directory) ?? (spec ? .skipped : .panel)

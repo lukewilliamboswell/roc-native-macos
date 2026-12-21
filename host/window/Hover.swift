@@ -42,11 +42,6 @@ class ContentView: NSView {
 
     required init?(coder: NSCoder) { fatal("ContentView is not archived") }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        windowHost?.host?.mediaService?.settingsDidChange()
-    }
-
     // A spec run is driven by its steps alone (`move`, `hover`, `leave`),
     // never by wherever the person's pointer happens to be.
     private var live: Bool { Settings.current.pointer == .live }

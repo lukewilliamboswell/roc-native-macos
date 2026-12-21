@@ -97,6 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         grants.seal()
+        // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
+        // whatever the system's, to check both looks.
+        if let appearance = Settings.current.appearance.appearanceName {
+            NSApp.appearance = NSAppearance(named: appearance)
+        }
         let window = HostWindow(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -104,13 +109,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             defer: false)
         window.isReleasedWhenClosed = false
         window.title = spec == nil ? Menus.appName : "Roc"
-        // `ROC_APPEARANCE=dark` (or `light`) draws the app in that appearance
-        // whatever the system's, to check both looks.
-        switch Settings.current.appearance {
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .system: break
-        }
         let host = Host(window: window, services: grants.services, probes: probes)
         attach(host)
         window.delegate = self

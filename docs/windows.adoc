@@ -36,6 +36,30 @@ For a document window, map the document name signal to `Title(name)`.
 Set `max_size` to limit how large the content can get, or set
 `resizing: FixedSize` to disable resizing from the edges.
 
+[#picture-under-title-bar]
+== Run a picture under the title bar
+
+// spec: examples/mandelbrot/tests/specs/title-bar.scm
+
+Put the picture first in a stack that fills the window. Give the stack
+no top padding. In Mandelbrot the plot touches the top edge and the zoom
+buttons sit below the picture, clear of the title and window controls.
+
+[source,roc]
+----
+include::../examples/mandelbrot/src/main.roc[tag=picture-appearance]
+----
+
+Set `title_bar: OverContent` to draw behind the title and remove the
+window's usual outer margin. Add padding to the controls themselves.
+Try resizing the window. The top of the picture stays against the top
+edge, leaving the title bar available for dragging.
+
+To carry a material behind the title while keeping the page below it,
+use `title_bar: Transparent` with `background: Material(UnderWindowBackground)`.
+The xref:ui.adoc#window-appearance[window appearance reference] lists
+the available materials.
+
 [#full-screen-layout]
 == Change the layout in full screen
 

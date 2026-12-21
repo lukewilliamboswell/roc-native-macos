@@ -107,13 +107,15 @@ enum MediaServiceTests {
                 let dark = ServiceTableTests.Frame(id: 4, bytes: Wire.serviceAnswer(tag: 22, [0], handleCount: 0, last: false))
                 try check(ServiceTableTests.received == [dark], "A light-to-dark change before subscription was lost.")
 
+                let window = host.primaryWindow.window
+                window.appearance = NSAppearance(named: .darkAqua)
                 NSApp.appearance = NSAppearance(named: .aqua)
-                let view = try require(host.primaryWindow.window.contentView as? ContentView, "Missing the appearance observer.")
-                view.viewDidChangeEffectiveAppearance()
-                view.viewDidChangeEffectiveAppearance()
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try ServiceTableTests.wait { ServiceTableTests.received.count >= 2 && host.pending.posted == 0 }
                 let bright = ServiceTableTests.Frame(id: 4, bytes: Wire.serviceAnswer(tag: 22, [1], handleCount: 0, last: false))
-                try check(ServiceTableTests.received == [dark, bright], "Appearance callbacks did not produce one update.")
+                try check(ServiceTableTests.received == [dark, bright],
+                          "An application appearance change should update a subscription even when its window stays dark.")
+                try check(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
+                          "The app's media fact and the explicitly dark window should remain independent.")
             }
         },
         Case("MediaServiceTests.unknownQueryWithNUL", fatalMessage: "unsupported media query \"bad\\0query\", supported queries are (prefers-color-scheme: dark)") {

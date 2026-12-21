@@ -46,6 +46,15 @@ A window that is minimized, zoomed or in full screen shows
 `:state minimized`, `:state zoomed` or `:state full-screen` immediately
 after `:height`. A normal window omits `:state`.
 
+Window appearance follows the size and optional state. Dumps include
+the requested `:scheme light` or `:scheme dark`, a material such as
+`:material hud-window`, and `:title-bar transparent` or
+`:title-bar over-content`. They omit the defaults `FollowSystem`,
+`Opaque` and `Standard`. A transparent title bar preserves the usable
+`:height` of a standard one. With `OverContent` a surface in the window
+also shows its distance in points from the window's top edge. A picture
+flush with that edge has `:top-offset 0`.
+
 An edited window includes `:edited #t` on its `(window …)` line.
 A clean window omits the attribute.
 

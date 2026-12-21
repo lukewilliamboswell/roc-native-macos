@@ -107,6 +107,25 @@ Ui := [].{
 	## Whether the user can drag the edges to resize the window.
 	WindowResizing : UiWords.WindowResizing
 
+	## The semantic role of an AppKit visual effect.
+	Material : UiWords.Material
+
+	## The preferred color scheme.
+	WindowScheme : UiWords.WindowScheme
+
+	## The window fill or semantic material.
+	WindowBackground : UiWords.WindowBackground
+
+	## The title bar style.
+	WindowTitleBar : UiWords.WindowTitleBar
+
+	## The look of the entire window. The defaults follow the system.
+	WindowAppearance := {
+		scheme : WindowScheme ?? FollowSystem,
+		background : WindowBackground ?? Opaque,
+		title_bar : WindowTitleBar ?? Standard,
+	}
+
 	## Remember a window's position and size under a name unique among open windows.
 	## A saved frame takes precedence over the startup size and position.
 	WindowFrame : UiWords.WindowFrame
@@ -138,6 +157,7 @@ Ui := [].{
 		subtitle : Signal(ctx, Str) ?? Engine.const(""),
 		startup : WindowStartup ?? {},
 		frame : WindowFrame ?? Forget,
+		appearance : Signal(ctx, WindowAppearance) ?? Engine.const({}),
 		min_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		max_size : Signal(ctx, WindowBounds) ?? Engine.const(Unbounded),
 		resizing : WindowResizing ?? Resizable,
@@ -171,6 +191,24 @@ Ui := [].{
 	## Parse an encoded opening content size.
 	decode_window_startup_size = UiWords.decode_window_startup_size
 
+	## Encode the preferred color scheme.
+	encode_window_scheme = UiWords.encode_window_scheme
+
+	## Parse the preferred color scheme.
+	decode_window_scheme = UiWords.decode_window_scheme
+
+	## Encode the window fill or semantic material.
+	encode_window_background = UiWords.encode_window_background
+
+	## Parse the window fill or semantic material.
+	decode_window_background = UiWords.decode_window_background
+
+	## Encode the title bar style.
+	encode_window_title_bar = UiWords.encode_window_title_bar
+
+	## Parse the title bar style.
+	decode_window_title_bar = UiWords.decode_window_title_bar
+
 	## Check a frame name before passing it to AppKit.
 	encode_frame_name = UiWords.encode_frame_name
 
@@ -182,12 +220,15 @@ Ui := [].{
 
 	## Configure the app's native window. Use it as the outermost element.
 	window : WindowProps(ctx), Elem(ctx) -> Elem(ctx)
-	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, min_size, max_size, resizing, close, on_state_change, edited, status_bar }), content|
+	window = |WindowProps.({ title, subtitle, startup: WindowStartup.({ position, size, state }), frame, appearance, min_size, max_size, resizing, close, on_state_change, edited, status_bar }), content|
 		Engine.element(
 			"ui-window",
 			[
 				Engine.attr_s("window-title", title.map(UiWords.encode_window_title)),
 				Engine.attr_s("subtitle", subtitle),
+				Engine.attr_s("scheme", appearance.map(|look| UiWords.encode_window_scheme(look.scheme))),
+				Engine.attr_s("background", appearance.map(|look| UiWords.encode_window_background(look.background))),
+				Engine.attr_s("title-bar", appearance.map(|look| UiWords.encode_window_title_bar(look.title_bar))),
 				Engine.attr_s("min-size", min_size.map(UiWords.encode_window_bounds)),
 				Engine.attr_s("max-size", max_size.map(UiWords.encode_window_bounds)),
 				Engine.attr("startup-position", UiWords.encode_window_startup_pos(position)),
@@ -3877,6 +3918,38 @@ expect {
 	batch.contains("ui-menu-bar") and batch.contains("ui-menu-separator")
 		and batch.contains("select") and batch.contains("change") and batch.contains("checked")
 		and batch.contains("pa----P1:n")
+}
+
+## Round-trip the preferred color scheme with stable wire words.
+expect [FollowSystem, Dark].map(Ui.encode_window_scheme) == ["system", "dark"]
+	and [FollowSystem, Dark].all(|value| Ui.decode_window_scheme(Ui.encode_window_scheme(value)) == Ok(value))
+
+## Reject unknown scheme words and preserve the input for diagnostics.
+expect ["", "unknown", "DARK", "system "].all(|word| Ui.decode_window_scheme(word) == Err(UnknownWindowScheme(word)))
+
+## Round-trip the window fill or semantic material with stable wire words.
+expect [Opaque, Material(Selection)].map(Ui.encode_window_background) == ["opaque", "selection"]
+	and [Opaque, Material(Selection)].all(|value| Ui.decode_window_background(Ui.encode_window_background(value)) == Ok(value))
+
+## Reject unknown background words and preserve the input for diagnostics.
+expect ["", "unknown", "SELECTION", "opaque "].all(|word| Ui.decode_window_background(word) == Err(UnknownWindowBackground(word)))
+
+## Round-trip the title bar style with stable wire words.
+expect [Standard, OverContent].map(Ui.encode_window_title_bar) == ["standard", "over-content"]
+	and [Standard, OverContent].all(|value| Ui.decode_window_title_bar(Ui.encode_window_title_bar(value)) == Ok(value))
+
+## Reject unknown title bar words and preserve the input for diagnostics.
+expect ["", "unknown", "OVER-CONTENT", "standard "].all(|word| Ui.decode_window_title_bar(word) == Err(UnknownWindowTitleBar(word)))
+
+## A material window sends all three attributes, including a nonstandard title bar.
+expect {
+	(_, commands, _) = (
+		ProgramCore.driver(
+			Engine.program(|| Ui.window({ appearance: Engine.const({ scheme: Dark, background: Material(HudWindow), title_bar: OverContent }) }, Ui.empty())),
+		).init
+	)([])
+	batch = Str.from_utf8_lossy(commands)
+	["scheme", "dark", "background", "hud-window", "title-bar", "over-content"].all(|word| batch.contains(word))
 }
 
 window_frame_attrs : Ui.WindowFrame -> List(Engine.Attr(ctx))

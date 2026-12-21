@@ -17,7 +17,13 @@ enum SpecScreen {
     }
 
     static func frame(for window: NSWindow) -> NSRect {
-        NSRect(origin: .zero, size: window.frameRect(forContentRect: NSRect(origin: .zero, size: room)).size)
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: room))
+        // Full-size content includes the title bar. Keep the same virtual
+        // screen by including the height AppKit reserves under its title.
+        if window.styleMask.contains(.fullSizeContentView), let content = window.contentView {
+            frame.size.height += max(0, content.frame.height - window.contentLayoutRect.height)
+        }
+        return NSRect(origin: .zero, size: frame.size)
     }
 }
 

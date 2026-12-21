@@ -15,8 +15,12 @@ extension WindowHost {
     /// (cli/Spec.roc): `(window :width 360 :height 237 (vstack :views 1 …))`.
     func dumpWindow() -> [String] {
         guard let root else { return [] }
-        let size = window.contentView?.frame.size ?? .zero
+        let size = usableContentSize
         let state = state == .normal ? "" : " :state \(state.rawValue)"
+        let scheme = appearance.scheme == .system ? "" : " :scheme \(appearance.scheme.rawValue)"
+        let material = appearance.material.map { " :material \($0.rawValue)" } ?? ""
+        let titleBar = appearance.titleBar == .standard ? "" : " :title-bar \(appearance.titleBar.rawValue)"
+        let appearanceAttrs = scheme + material + titleBar
         // A window too small for its content scrolls it: the content's own
         // size follows the window's, in whichever dimension it scrolls.
         let whole = document.frame.size
@@ -31,7 +35,7 @@ extension WindowHost {
         } else {
             position = ""
         }
-        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(wider)\(taller)\(title)\(subtitle)\(edited)\(position)"]
+        var out = ["(window :width \(Int(size.width)) :height \(Int(size.height))\(state)\(appearanceAttrs)\(wider)\(taller)\(title)\(subtitle)\(edited)\(position)"]
         tree(root, 1, &out)
         if let statusBar { tree(statusBar, 1, &out) }
         for entry in alerts.ordered { tree(entry.node, 1, &out) }
@@ -46,7 +50,7 @@ extension WindowHost {
         // The absolute path shown by a view can affect its natural size.
         // Preserve measurements for dumps whose size does not depend on it.
         if let specSteps = host?.specSteps, out.contains(where: { specSteps.normalize($0) != $0 }) {
-            out[0] = "(window :width _ :height _\(state)\(wider)\(taller)\(title)\(subtitle)\(position)"
+            out[0] = "(window :width _ :height _\(state)\(appearanceAttrs)\(wider)\(taller)\(title)\(subtitle)\(position)"
         }
         out[out.count - 1] += ")"
         return out
@@ -283,7 +287,14 @@ extension WindowHost {
             // A drawing surface, and its last frame's scene (Drawing.swift).
             surface.produceIfDue()
             let regions = surface.regionCount > 0 ? " :regions \(surface.regionCount)" : ""
-            return ("\(name) \(surface.dumpHead)\(regions)", surface.sceneForms().map { DumpItem.form($0) })
+            let topOffset: CGFloat?
+            if appearance.titleBar == .overContent, surface.window === window {
+                let frame = surface.convert(surface.bounds, to: nil)
+                topOffset = window.frame.height - frame.maxY
+            } else {
+                topOffset = nil
+            }
+            return ("\(name) \(surface.dumpHead(topOffset: topOffset))\(regions)", surface.sceneForms().map { DumpItem.form($0) })
         case is Overlay:
             return ("\(name)\(looks(n, ["horizontal": "fill", "vertical": "bottom"]))", named)
         case let box as GroupBox:

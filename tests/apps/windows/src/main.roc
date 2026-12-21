@@ -11,6 +11,7 @@ main = Engine.program_store(
 	{ storage_keys: ["window-start"] },
 	|_boot| store,
 	|boot| match Engine.boot_storage(boot, "window-start") {
+		Ok("appearance") => appearance_window()
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
 		Ok("fit") => state_window(Zoomed, Bool.True)
@@ -22,6 +23,7 @@ main = Engine.program_store(
 store = Engine.store(
 	Windows,
 	{
+		look: Engine.cell(0.U64),
 		tall: Engine.cell(Bool.False),
 		reports: Engine.cell(""),
 		show_status_bar: Engine.cell(Bool.False),
@@ -40,6 +42,42 @@ cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || Engine.when(cells.show_status_bar.signal(), status_window, default_window)
+
+## Cycle through every material while the same native window stays open.
+appearance_window : () -> Elem(Engine.StoreRoot(_))
+appearance_window = ||
+	Ui.window(
+		{
+			title: Engine.const(Title("Appearance")),
+			startup: { size: Size({ width: 520, height: 320 }) },
+			appearance: cells.look.signal().map(look_at),
+			status_bar: StatusBar(Ui.text("Ready", {})),
+		},
+		Ui.vstack(
+			{ padding: Each({ top: 48 }) },
+			[Ui.button("Next look", { on_press: Engine.handle(|_| [cells.look.update(|index| (index + 1) % 15)]) })],
+		),
+	)
+
+## Include a standard title bar with material behind the page, too.
+look_at : U64 -> Ui.WindowAppearance
+look_at = |index| match index {
+	1 => Ui.WindowAppearance.{ scheme: Dark, background: Material(UnderWindowBackground), title_bar: Transparent }
+	2 => Ui.WindowAppearance.{ scheme: Light, background: Material(WindowBackground), title_bar: OverContent }
+	3 => Ui.WindowAppearance.{ scheme: Dark, background: Material(ContentBackground), title_bar: Standard }
+	4 => Ui.WindowAppearance.{ scheme: Light, background: Material(UnderPageBackground), title_bar: Transparent }
+	5 => Ui.WindowAppearance.{ scheme: Dark, background: Material(Sidebar), title_bar: OverContent }
+	6 => Ui.WindowAppearance.{ scheme: Light, background: Material(HeaderView), title_bar: Standard }
+	7 => Ui.WindowAppearance.{ scheme: Dark, background: Material(Titlebar), title_bar: Transparent }
+	8 => Ui.WindowAppearance.{ scheme: Light, background: Material(Menu), title_bar: OverContent }
+	9 => Ui.WindowAppearance.{ scheme: Dark, background: Material(Popover), title_bar: Standard }
+	10 => Ui.WindowAppearance.{ scheme: Light, background: Material(Sheet), title_bar: Transparent }
+	11 => Ui.WindowAppearance.{ scheme: Dark, background: Material(HudWindow), title_bar: OverContent }
+	12 => Ui.WindowAppearance.{ scheme: Light, background: Material(FullScreenUi), title_bar: Standard }
+	13 => Ui.WindowAppearance.{ scheme: Dark, background: Material(ToolTip), title_bar: Transparent }
+	14 => Ui.WindowAppearance.{ scheme: Light, background: Material(Selection), title_bar: OverContent }
+	_ => Ui.WindowAppearance.{}
+}
 
 ## A saved frame wins over At and the natural size. The limits still apply.
 remembered : Ui.WindowState -> Elem(Engine.StoreRoot(_))
@@ -271,3 +309,11 @@ expect {
 ## A saved frame is keyed by its exact name.
 expect Ui.encode_frame_name(Remember("main")) == Ok(Name("main"))
 	and Ui.encode_frame_name(Remember("main\u(0000)other")) == Err(InvalidFrameNameCharacter)
+
+## The three appearance settings can change independently.
+expect Ui.encode_window_scheme(Dark) == "dark"
+	and Ui.decode_window_scheme("dark") == Ok(Dark)
+	and Ui.encode_window_background(Material(Sidebar)) == "sidebar"
+	and Ui.decode_window_background("sidebar") == Ok(Material(Sidebar))
+	and Ui.encode_window_title_bar(OverContent) == "over-content"
+	and Ui.decode_window_title_bar("over-content") == Ok(OverContent)

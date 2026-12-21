@@ -69,18 +69,24 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.caret_field` | `tests/apps/builders` | The phone field updates its displayed text and selection together.
 | `Ui.control` | `tests/apps/builders` | The keyboard fixture checks that a field keeps its Control bindings while a focused button leaves them available.
 | `Ui.decode_packaged_font` | `tests/apps/windows` | The windows fixture recovers the face, path and family of its packaged font.
+| `Ui.decode_window_background` | `tests/apps/windows` | The windows fixture recovers the sidebar material from its native word.
 | `Ui.decode_window_bounds` | `tests/apps/windows` | The windows fixture reads its axis limits back from the native attribute grammar.
+| `Ui.decode_window_scheme` | `tests/apps/windows` | The windows fixture reads the dark colour scheme back from its native word.
 | `Ui.decode_window_startup_pos` | `tests/apps/windows` | The windows fixture reads its signed startup coordinates back from the native attribute grammar.
 | `Ui.decode_window_startup_size` | `tests/apps/windows` | The windows fixture reads its requested opening size back from the native attribute grammar.
 | `Ui.decode_window_state` | `tests/apps/windows` | The windows fixture opens in the presentation state named by a test.
 | `Ui.decode_window_title` | `tests/apps/windows` | The windows fixture checks that a literal title remains distinct from AppTitle.
+| `Ui.decode_window_title_bar` | `tests/apps/windows` | The windows fixture distinguishes a title bar over the content from one above it.
 | `Ui.encode_frame_name` | `tests/apps/windows` | The windows fixture checks the name used to restore its frame and rejects an embedded NUL.
 | `Ui.encode_packaged_font` | `tests/apps/windows` | The windows fixture checks the native word for its bold italic font.
+| `Ui.encode_window_background` | `tests/apps/windows` | The windows fixture checks the native word for a sidebar background.
 | `Ui.encode_window_bounds` | `tests/apps/windows` | The windows fixture checks the encoding of its one-axis size limit.
+| `Ui.encode_window_scheme` | `tests/apps/windows` | The windows fixture checks the native word for a dark window.
 | `Ui.encode_window_startup_pos` | `tests/apps/windows` | The windows fixture checks the encoding of its signed startup coordinates.
 | `Ui.encode_window_startup_size` | `tests/apps/windows` | The windows fixture checks the encoding of its requested opening size.
 | `Ui.encode_window_state` | `tests/apps/windows` | The windows fixture records the order of presentation changes reported by the host.
 | `Ui.encode_window_title` | `tests/apps/windows` | The windows fixture checks the encoding of a literal title.
+| `Ui.encode_window_title_bar` | `tests/apps/windows` | The windows fixture checks the word for content that extends behind the title bar.
 | `Ui.grid` | `tests/apps/builders` | The gallery checks column counts, card positions and keyboard order as the window narrows.
 | `Ui.hover` | `tests/apps/builders` | The swatches isolate pointer entry and exit from app actions.
 | `Ui.hstack_s` | `tests/apps/builders` | The shortcut counter varies horizontal spacing as its count changes.

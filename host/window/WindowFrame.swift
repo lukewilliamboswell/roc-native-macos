@@ -124,6 +124,7 @@ struct WindowDeclaration {
     let size: NSSize?
     let resizable: Bool
     let state: WindowState
+    let appearance: WindowAppearance
 
     @MainActor
     init(_ attrs: [String: String]) {
@@ -172,6 +173,7 @@ struct WindowDeclaration {
             fatal("ui-window: invalid startup-state \(Host.quote(word))")
         }
         self.state = state
+        appearance = WindowAppearance(attrs)
     }
 
     @MainActor

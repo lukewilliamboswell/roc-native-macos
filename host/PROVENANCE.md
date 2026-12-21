@@ -109,6 +109,24 @@ supplies `libswift_Concurrency`, `stdlib/public/core` supplies
 concurrency runtime's C entry points name their library explicitly in
 `SWIFT_EXPORT_FROM` declarations in `include/swift/Runtime/Concurrency.h`.
 
+Window materials use AppKit's
+[NSVisualEffectView](https://developer.apple.com/documentation/appkit/nsvisualeffectview)
+behind the page. For a transparent title bar, the host casts the window's
+[content layout guide](https://developer.apple.com/documentation/appkit/nswindow/contentlayoutguide)
+to AppKit's [NSLayoutGuide](https://developer.apple.com/documentation/appkit/nslayoutguide)
+to keep controls below the title bar. These public class declarations
+supply the two Objective-C class names in the AppKit catalog.
+
+To track the app's [effective appearance](https://developer.apple.com/documentation/appkit/nsappearancecustomization/effectiveappearance)
+even when a window requests its own colour scheme, `MediaService`
+keeps a Foundation [NSKeyValueObservation](https://developer.apple.com/documentation/foundation/nskeyvalueobservation)
+on the application's appearance [key path](https://developer.apple.com/documentation/swift/keypath).
+Both pinned `Media.o` builds import the observation function, NSObject's
+conformance, the observation type descriptor and invalidation thunk,
+and `swift_getKeyPath`. On the linked host test runner `nm -um` assigns
+the first four to Foundation, the key-path operation to `libswiftCore`
+and the two window classes above to AppKit.
+
 ## What is never read
 
 The producer reads no Apple SDK headers, `.tbd` files, framework binaries,

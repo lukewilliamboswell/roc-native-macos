@@ -8,6 +8,7 @@ final class MediaService: ServiceHandler {
     private var initial: [String: Bool] = [:]
     private var live = false
     private var observer: NSObjectProtocol?
+    private var appearanceObserver: NSKeyValueObservation?
 
     init(_ context: ServiceContext) { self.context = context }
 
@@ -23,6 +24,11 @@ final class MediaService: ServiceHandler {
 
         live = !driven && !declared.isEmpty
         if live {
+            // A fixed window appearance won't change with the system.
+            // Observe the application independently of any window.
+            appearanceObserver = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+                MainActorHop.post { [weak self] in self?.settingsDidChange() }
+            }
             observer = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
             ) { [weak self] _ in
@@ -107,6 +113,8 @@ final class MediaService: ServiceHandler {
     func cancel(_ id: UInt32) -> Bool { media.cancelEffect(id) }
 
     func teardown() {
+        appearanceObserver?.invalidate()
+        appearanceObserver = nil
         if let observer {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             self.observer = nil

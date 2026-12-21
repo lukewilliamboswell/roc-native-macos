@@ -80,6 +80,11 @@ term	api	WindowClose	Ui/#Ui.WindowClose	Ui.WindowClose
 term	api	cancel quit	App/#App.cancel_quit	App.cancel_quit
 term	api	quit	App/#App.quit	App.quit
 term	api	quit immediately	App/#App.quit_now	App.quit_now
+term	api	WindowAppearance	Ui/#Ui.WindowAppearance	Ui.WindowAppearance
+term	api	WindowScheme	Ui/#Ui.WindowScheme	Ui.WindowScheme
+term	api	WindowTitleBar	Ui/#Ui.WindowTitleBar	Ui.WindowTitleBar
+term	api	WindowBackground	Ui/#Ui.WindowBackground	Ui.WindowBackground
+term	api	Material	Ui/#Ui.Material	Ui.Material
 term	api	WindowFrame	Ui/#Ui.WindowFrame	Ui.WindowFrame
 term	api	WindowState	Ui/#Ui.WindowState	Ui.WindowState
 term	api	WindowStateChange	Ui/#Ui.WindowStateChange	Ui.WindowStateChange

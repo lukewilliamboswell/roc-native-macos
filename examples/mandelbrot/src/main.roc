@@ -48,7 +48,18 @@ main =
 	Engine.program_store(
 		{ storage_keys: [storage_key] },
 		start,
-		|_boot| Ui.window({ title: Engine.const(Title("Mandelbrot")), on_state_change: Handle(Engine.handle(|reported| [cells.presented.set(reported)])) }, page()),
+		|_boot| Ui.window(
+			{
+				title: Engine.const(Title("Mandelbrot")),
+				# tag::picture-appearance[]
+				# A dark surround keeps the plot's contrast steady. Leave out
+				# scheme to follow the system. Only the picture goes under the title.
+				appearance: Engine.const({ scheme: Dark, title_bar: OverContent }),
+				# end::picture-appearance[]
+				on_state_change: Handle(Engine.handle(|reported| [cells.presented.set(reported)])),
+			},
+			page(),
+		),
 	)
 		.with_workers([band.registration()])
 
@@ -276,13 +287,14 @@ page = || {
 	progress = { job: cells.job.signal(), failed: cells.band_failed.signal() }.Signal
 	working = cells.job.signal().map(|job| job != Idle)
 	Ui.vstack(
-		{ align: Fill, spacing: 10, padding: All(12), width: AtLeast(664), height: Fill },
+		{ align: Fill, spacing: 10, padding: Each({ bottom: 12 }), width: AtLeast(640), height: Fill },
 		[
+			plot(),
 			# A zoomed window still needs controls. Only a full-screen Space hides the strip.
 			Engine.when(
 				cells.presented.signal().map(|reported| reported != FullScreen),
 				|| Ui.hstack(
-					{ spacing: 8 },
+					{ spacing: 8, padding: Axes({ horizontal: 12, vertical: 0 }) },
 					[
 						Ui.button("Zoom In", { enabled: view.map(|v| zoom(v, 2).is_ok()), on_press: Engine.handle_by(at, |a, _| apply(a.view, a.serial, zoom(a.view, 2))) }),
 						Ui.button("Zoom Out", { enabled: view.map(|v| zoom(v, 0.5).is_ok()), on_press: Engine.handle_by(at, |a, _| apply(a.view, a.serial, zoom(a.view, 0.5))) }),
@@ -312,9 +324,8 @@ page = || {
 				),
 				|| Ui.empty(),
 			),
-			plot(),
 			Ui.hstack(
-				{ spacing: 12 },
+				{ spacing: 12, padding: Axes({ horizontal: 12, vertical: 0 }) },
 				[
 					Ui.text(view.map(coordinates), { style: Caption1, color: SecondaryLabel, design: MonospacedDigits, squeeze: Yield }),
 					Ui.spacer(),

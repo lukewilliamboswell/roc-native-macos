@@ -800,6 +800,45 @@ borders. AppKit draws controls to match the system. There is no cascade: a
 text inside a box does not inherit anything from the box, so one call site
 says everything about its element.
 
+[#window-appearance]
+=== Window appearance
+
+Pass `appearance` to `Ui.window` as a signal of `WindowAppearance`.
+The window and its sheets follow changes to the scheme. Each field
+has a default, so `Engine.const({})` keeps the system look.
+
+[cols="1,1,3",options="header"]
+|===
+| Field | Type | Choices
+
+| `scheme` | `WindowScheme` | `FollowSystem` (default), `Light` or `Dark`. Semantic and `Adaptive` colours resolve in the window's appearance.
+| `background` | `WindowBackground` | `Opaque` (default) or `Material(material)`. A single material fills the window behind the page and status bar.
+| `title_bar` | `WindowTitleBar` | `Standard` (default) keeps the native title bar. `Transparent` extends the background behind the title and keeps the page below it. `OverContent` extends the page as well and removes the host's outer padding.
+|===
+
+Choose a `Material` by the purpose of the window. For example,
+`Material(Sidebar)` gives a navigation window a sidebar backdrop.
+AppKit adapts the effect to the system settings and the active window.
+The available materials are `UnderWindowBackground`, `WindowBackground`,
+`ContentBackground`, `UnderPageBackground`, `Sidebar`, `HeaderView`,
+`Titlebar`, `Menu`, `Popover`, `Sheet`, `HudWindow`, `FullScreenUi`,
+`ToolTip` and `Selection`. Opaque list backgrounds, filled boxes, inputs
+and drawing surfaces can cover the material.
+
+With `OverContent`, leave space at the top to drag the window and keep
+controls clear of the title and traffic lights. See
+xref:windows.adoc#picture-under-title-bar[Run a picture under the title bar].
+
+`ROC_APPEARANCE` overrides the scheme for the whole app. Changing one
+window's scheme leaves the app's `(prefers-color-scheme: dark)` match
+alone. AppKit supplies the accent, palette, caption, border, corners
+and control spacing. `WindowAppearance` has no fields for these.
+
+The `Ui.encode_window_scheme`, `Ui.encode_window_background` and
+`Ui.encode_window_title_bar` functions return the attribute words.
+The corresponding `decode_window_scheme`, `decode_window_background`
+and `decode_window_title_bar` functions return `Err` for an unknown word.
+
 [#announcements]
 === Announcements
 
@@ -969,6 +1008,7 @@ described below.
 | Field | Values
 
 | `title` | A `Signal(ctx, WindowTitle)`. `AppTitle` (the default) reads the bundle’s display name or the process name when run bare. `Title(text)` sets a literal title. The native window exposes this name to accessibility.
+| `appearance` | A signal of <<window-appearance,`WindowAppearance`>>. Set a colour scheme, material or title bar style. The default is `Engine.const({})`.
 | `subtitle` | A text signal. An empty string (the default) clears the subtitle.
 | `startup` | A `WindowStartup` record with `position`, `size` and `state`. The host applies placement and size before showing the window, then applies the opening state once. Reload keeps the user's placement and size within the current limits.
 | `frame` | A `WindowFrame`. The default, `Forget`, starts each launch with the app's placement. `Remember(name)` saves the window's position and size between launches.

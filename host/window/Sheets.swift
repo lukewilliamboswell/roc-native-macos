@@ -95,6 +95,7 @@ extension Host {
         guard owner.sheetOwner == nil else { fatal("Ui.sheet cannot contain another Ui.sheet") }
         let native = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         native.isReleasedWhenClosed = false
+        native.appearance = owner.window.appearance
         let content = WindowHost(native, probes: probes)
         content.sheetOwner = owner
         node.sheetWindow = content

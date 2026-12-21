@@ -2231,6 +2231,10 @@
           "evidence": "`swift_getForeignTypeMetadata`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_swift_getKeyPath",
+          "evidence": "Swift constructs the key path to NSApp.effectiveAppearance for MediaService (https://developer.apple.com/documentation/swift/keypath). Both pinned Media.o builds import this symbol. The linked host test runner resolves it to libswiftCore."
+        },
+        {
           "name": "_swift_getObjCClassFromMetadata",
           "evidence": "`swift_getObjCClassFromMetadata`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
@@ -3611,6 +3615,10 @@
           "evidence": "the Objective-C class NSLayoutConstraint (https://developer.apple.com/documentation/appkit/nslayoutconstraint)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSLayoutGuide",
+          "evidence": "The AppKit class NSLayoutGuide (https://developer.apple.com/documentation/appkit/nslayoutguide). WindowHost pins the page to the content layout guide when the material extends behind the title bar."
+        },
+        {
           "name": "_OBJC_CLASS_$_NSMenu",
           "evidence": "the Objective-C class NSMenu (https://developer.apple.com/documentation/appkit/nsmenu)"
         },
@@ -3721,6 +3729,10 @@
         {
           "name": "_OBJC_CLASS_$_NSView",
           "evidence": "the Objective-C class NSView (https://developer.apple.com/documentation/appkit/nsview)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSVisualEffectView",
+          "evidence": "The AppKit class NSVisualEffectView (https://developer.apple.com/documentation/appkit/nsvisualeffectview). WindowHost places the window material behind the page and status bar."
         },
         {
           "name": "_OBJC_CLASS_$_NSWindow",
@@ -3842,6 +3854,22 @@
       "install_name": "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
       "evidence": "Foundation, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (https://developer.apple.com/documentation/foundation).",
       "symbols": [
+        {
+          "name": "_$s10Foundation21NSKeyValueObservationC10invalidateyyFTj",
+          "evidence": "The dispatch thunk for NSKeyValueObservation.invalidate() stops observing app appearance when MediaService shuts down. See https://developer.apple.com/documentation/foundation/nskeyvalueobservation. Both pinned Media.o builds import this symbol. The linked host test runner resolves it to Foundation."
+        },
+        {
+          "name": "_$s10Foundation21NSKeyValueObservationCMn",
+          "evidence": "The type descriptor for NSKeyValueObservation stores MediaService's app appearance observer. See https://developer.apple.com/documentation/foundation/nskeyvalueobservation. Both pinned Media.o builds import this symbol. The linked host test runner resolves it to Foundation."
+        },
+        {
+          "name": "_$s10Foundation27_KeyValueCodingAndObservingPAAE7observe_7options13changeHandlerAA05NSKeyC11ObservationCs0B4PathCyxqd__G_So0kcF7OptionsVyx_AA0kC14ObservedChangeVyqd__GtctlF",
+          "evidence": "Foundation's observe(_:options:changeHandler:) registers MediaService for application appearance changes. See https://developer.apple.com/documentation/foundation/nskeyvalueobservation. Both pinned Media.o builds import this symbol. The linked host test runner resolves it to Foundation."
+        },
+        {
+          "name": "_$sSo8NSObjectC10Foundation27_KeyValueCodingAndObservingACWP",
+          "evidence": "Foundation's NSObject conformance to _KeyValueCodingAndObserving lets MediaService observe NSApp.effectiveAppearance. See https://developer.apple.com/documentation/foundation/nskeyvalueobservation. Both pinned Media.o builds import this symbol. The linked host test runner resolves it to Foundation."
+        },
         {
           "name": "_$s10Foundation10NSNotFoundSivg",
           "evidence": "The NSNotFound getter (https://developer.apple.com/documentation/foundation/nsnotfound) identifies an absent marked range when moving a cell. Swift demangling identifies the getter in EditableText.o and nm -um on our linked host tests names Foundation."
