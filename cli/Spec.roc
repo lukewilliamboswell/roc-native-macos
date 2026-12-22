@@ -142,8 +142,9 @@ Spec := [].{
 		key : Str,
 	}.{
 
+		# TODO: Rename this to `parse` when a nested function can share a name
+		# with `Spec.parse`. https://github.com/roc-lang/roc/issues/14152
 		## Read modifiers in any order, accepting alt as opt.
-		## Named from_str because Roc 0.1.0 flags nested parse as a duplicate.
 		from_str : Str -> Try(SpecChord, [EmptyChord, UnknownModifier(Str), MissingKeyName])
 		from_str = |chord| {
 			if chord.is_empty() {

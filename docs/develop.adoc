@@ -276,8 +276,13 @@ release workflow.
 == Recover from common mistakes
 // stage: test
 
+// TODO: Drop this item, and the comment on the starter's store, when a store
+// can have one cell. "Record builder with one field is not implemented"
 * A store needs at least two cells. `roc check` rejects a single-field record
   builder, `{ a: Engine.cell(0) }.Engine.Cells`.
+// TODO: Drop this item, the type annotation on `cells` in each example and the
+// comment above it with the first Roc release after 0.1.0, which should build
+// an open store once. See the last section of UPSTREAM_COMPILER_BUGS.md.
 * Annotate `cells = store.cells()` with a record that names each cell's type,
   such as `cells : { draft : Engine.Cell(_, Str) }` with every cell listed.
   An empty list, an outbox or a tag alone leaves the store's type open, and

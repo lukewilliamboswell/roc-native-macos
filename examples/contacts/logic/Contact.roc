@@ -35,6 +35,10 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 	draft : Contact -> Draft
 	draft = |contact| { name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note }
 
+	# TODO: Send a plain `List(Contact)` and remove `Batch` when the derived
+	# codec of a list is linear without specialization.
+	# "`--specialize=no`: a derived list encoder still copies its output for
+	# every item after the fix for #13667"
 	## A worker transfers all the cards as one wire string, avoiding the
 	## per-field copying cost of the derived list of records on Roc 0.1.0.
 	## Byte lengths preserve every field, including any embedded separators.

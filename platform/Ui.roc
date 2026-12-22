@@ -6,6 +6,14 @@ import UiWords
 import time.ClockTime
 import time.GregorianDate
 
+# TODO(omitted-signals): Remove the explicit default signals here, in the
+# examples and in the tests when the compiler accepts a call that omits them.
+# They look like `enabled: Engine.const(Bool.True)`, `sort: Engine.const(Unsorted)`,
+# `kind: Engine.const(Item)` and `detail: Engine.const("")`.
+# UPSTREAM_COMPILER_BUGS.md lists the commands to repeat first.
+# https://github.com/roc-lang/roc/issues/13835
+# https://github.com/roc-lang/roc/issues/13898
+
 ## Native macOS controls for the roc-signals engine.
 ##
 ## Control builders use `Engine.element` with native element names.
@@ -2129,14 +2137,12 @@ Ui := [].{
 			[],
 		)
 
-	# Declare these tag unions directly where the signal defaults use them.
-	# Roc 0.1.0 can miscompile defaulted signals that use the UiWords aliases.
 	## A task at rest, working toward an unknown total, or counting completed units.
 	## A zero total draws as 0/1 and completed units stop at the total.
-	Progress : [Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]
+	Progress : UiWords.Progress
 
 	## Short text displayed beside the app's Dock icon, or no badge.
-	DockBadge : [NoBadge, Badge(Str)]
+	DockBadge : UiWords.DockBadge
 
 	## What the Dock icon shows beside the app icon itself.
 	DockTileProps(ctx) := {

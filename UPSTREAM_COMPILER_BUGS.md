@@ -4,214 +4,67 @@ Keep the failing command, compiler version, smallest known trigger and
 removal check here when a compiler problem affects the platform. Run the
 checks in a disposable checkout with the workaround removed.
 
-## Counter can crash when the compiler specializes the default button signal
+## Omitted signal defaults crash lambda-set solving
 
-With Roc 0.1.0 on Apple silicon and the platform built, remove
-`enabled: Engine.const(Bool.True)` from Counter's Plus and Reset buttons. Run from
-the checkout root.
-
-```sh
-roc build examples/counter/src/main.roc --no-cache --output=build/counter
-```
-
-The compiler can stop in `post-check lambda_solve` with `SIGSEGV` before
-linking. This also happens when the app has an empty worker catalogue
-and `Grants.none`. The explicit signals in the example and its README
-snippet preserve the default value. The minus button takes its enabled
-state from the count signal. Retry the command and all three
-profiles with `--specialize=yes` before dropping them. See the Rows
-and Workers cases below for related defaults.
-
-## Menu mount suites can crash when the enabled signal is defaulted
-
-On Apple silicon with Roc 0.1.0, omit the explicit always-enabled
-signals from the menu actions and toggles in
-`tests/star/menus/{correctness,perf}.roc` and prepare the pure test platform.
-Run from the checkout root.
-
-```sh
-roc build --fuzz tests/star/menus/correctness.roc --output=build/menu-campaign
-roc build --debug tests/star/menus/perf.roc --output=build/menu-measure
-```
-
-Both builds stopped with SIGSEGV in `post-check lambda_solve`. The call
-sites in the suites, menu fixture and examples supply the default signal
-explicitly. This is the same class of omitted signal default described in
+A record field with a signal as its default can crash the compiler when a
+caller omits the field. We assume that the cases below share one cause,
+because each builds once the signals are explicit or specialization is off.
+That is not proven. Related reports, both open:
 [roc#13835](https://github.com/roc-lang/roc/issues/13835) and
-[roc#13898](https://github.com/roc-lang/roc/issues/13898). Before removing
-the explicit defaults, build the suites, Menu fixture, Music and To-Do
-and rerun the menu campaign and mount workloads.
+[roc#13898](https://github.com/roc-lang/roc/issues/13898).
 
-The same debug build stopped in `post-check lir_gen` with SIGSEGV
-when the new toolbar workload omitted `enabled` on its button command.
-Keep `enabled: Engine.const(Bool.True)` there and repeat the build
-and all three mount measurements before removing the workaround.
+All of them are with Roc 0.1.0 on Apple silicon and the platform built. The
+compiler exits 139 with `SIGSEGV` in `post-check lambda_solve` before linking,
+except where the table names another phase.
 
-With those signals omitted from the toolbar builder `expect` in
-`platform/Ui.roc`, `roc glue glue/SwiftGlue.roc build/glue platform/main.roc`
-also stopped in `post-check lambda_solve`. Before restoring the defaults,
-repeat `blueprint run check -- glue` and the platform tests.
+There are two workarounds. The first passes the default explicitly, such as
+`enabled: Engine.const(Bool.True)`, `sort: Engine.const(Unsorted)`,
+`kind: Engine.const(Item)` or `detail: Engine.const("")`. `TODO(omitted-signals)`
+in `platform/Ui.roc` marks it. The second is `--specialize=no` in the tool's
+Speed profile, which is also there for its build time (see the next section).
 
-## Hosted task callbacks survive an empty worker catalogue
+Run each command from the checkout root, unless it changes directory. To
+reproduce a case in the first group, first remove the signals it names.
 
-Roc 0.1.0 on Apple silicon emits calls to the hosted task functions for
-the platform's worker entry points even in Counter, which exports
-`Grants.none`. With the platform built, inspect the linked executable.
+| Remove | Failing command |
+|---|---|
+| `enabled` from Counter's Reset and Plus buttons | `roc build examples/counter/src/main.roc --no-cache --output=build/counter` |
+| `enabled` from the menu actions and toggles in `tests/star/menus/correctness.roc` | `roc build --fuzz tests/star/menus/correctness.roc --output=build/menu-campaign` |
+| `enabled` from the menu actions in `tests/star/menus/perf.roc` | `roc build --debug tests/star/menus/perf.roc --output=build/menu-measure` |
+| `enabled` from the toolbar button in `tests/star/menus/perf.roc` | The same command, in `post-check lir_gen` |
+| `enabled` from the toolbar `expect` in `platform/Ui.roc` | `roc glue glue/SwiftGlue.roc build/glue platform/main.roc` |
+| `enabled` from Stop in `tests/apps/grants/stops/audio.roc` | `roc build tests/apps/grants/stops/audio.roc --output=build/check-grants-audio` |
+| `enabled` from the text field and checkbox in `bench/rows/src/main.roc` | `cd bench/rows && roc build src/main.roc --opt=speed --specialize=yes --jobs=1 --output=rows`, and with `--opt=size --specialize=yes` |
+| `enabled` from "Rewrite rows", or `kind` from both row builders, in the same file | `cd bench/rows && roc build src/main.roc --output=rows` |
+| `sort` from the unsorted lists in Rows | `roc build bench/rows/src/main.roc --output=build/rows` |
+| `sort` from the list in Packages | `roc build tests/apps/packages/src/main.roc --output=build/packages` |
+| `sort` from the column-count stop | `roc build tests/apps/builders/stops/list-column-count.roc --output=build/column-count` |
+| `enabled` from the controls in Workers, or from the segmented control in `Ui.tabs` | `cd tests/apps/workers && roc build src/main.roc --target=arm64mac --opt=speed --specialize=yes`, and with `--opt=size` |
+| `badge` or `progress` from the tile in `tests/apps/windows/stops/duplicate-dock-tile.roc` | `roc build tests/apps/windows/stops/duplicate-dock-tile.roc --opt=speed --output=build/dock-tile` |
+| `detail` from the alert in `tests/star/window/perf.roc` | `roc build --debug tests/star/window/perf.roc --output=build/alert-measure` |
 
-```sh
-roc build examples/counter/src/main.roc --opt=speed --specialize=no --output=build/counter
-nm -U build/counter | grep -E ' _roc_task_| _roc_engine_work| _zl_'
-```
+Run `blueprint run prepare-star` before the commands under `tests/star/`.
 
-The seven `_roc_task_*` exports remain. Moving `Effects.job` behind
-a grant, attaching it to the task catalogue, supplying inactive effect
-functions, and capturing it in the worker dispatcher all retained those
-exports in both Dev and Speed. Keeping just the ABI callbacks and
-protocol in `RocGlueHosted.swift` lets the worker procedures, pool,
-coroutine runtime and concrete file implementation drop. Each callback
-uses the hooks installed by the workers grant.
+These fail as they are, and build with `--opt=speed --specialize=no`:
 
-Before simplifying the hooks, repeat the symbol check in Dev, Speed
-and Size. Check that Workers still runs the file and preparation specs
-and that Counter still contains the spec driver.
+| App | Failing command |
+|---|---|
+| Audio fixture | `cd tests/apps/audio && roc build src/main.roc --output=audio` |
+| HTTP fixture | `roc build --no-cache --opt=speed --specialize=yes tests/apps/effects/src/main.roc --output=build/http-specialized` |
+| Worker resources fixture | `cd tests/apps/worker-resources && roc build src/main.roc --output=workers` |
+| Windows font stop, in `post-check lir_gen` | `roc build tests/apps/windows/stops/font.roc --output=build/check-windows-font` |
+| Contacts | `roc build --no-cache --jobs=2 examples/contacts/src/main.roc --output=build/contacts` |
+| Builders fixture | `roc build tests/apps/builders/src/main.roc --output=build/selection-actions` |
 
-## Building the audio app with the default profile
+Rows needs its explicit signals even though `--specialize=no` builds it.
+Without specialization a write costs more as the table grows: five ticks
+allocate about 1.5 MB at 2,000 rows and 153 MB at 200,000.
 
-On Apple silicon, Roc 0.1.0 stopped in `post-check lambda_solve` with
-`SIGSEGV` before linking the audio fixture. With the platform built,
-run these commands from the checkout root.
-
-```sh
-cd tests/apps/audio
-roc build src/main.roc --output=audio
-```
-
-The gate already builds this app with `--opt=speed --specialize=no`.
-Adding those flags to the same command produced a working binary.
-Recheck the default command and the audio specs on a newer compiler
-before relying on specialization for this fixture.
-
-## The audio refusal fixture can crash lambda-set solving
-
-On Apple silicon with Roc 0.1.0, remove `enabled: Engine.const(Bool.True)`
-from the Stop button in `tests/apps/grants/stops/audio.roc`, leaving its
-handler and `on_post` unchanged. From the repository root run
-
-```sh
-roc check tests/apps/grants/stops/audio.roc
-roc build tests/apps/grants/stops/audio.roc --output=build/check-grants-audio
-```
-
-The check passed and the default build exited 139 in `post-check
-lambda_solve`. Related signal default cases are recorded below. Supplying
-the default explicitly built successfully. Only remove it when the
-ordinary build works and the one-step spec in `scripts/check_all.roc`
-still stops with the `Grants.audio` diagnostic.
-
-## Specialized builds of Rows crash during lambda-set solving
-
-On Apple silicon with Roc 0.1.0 and roc-signals 0.10.0, omit the explicit
-`enabled: Engine.const(Bool.True)` on the text field and checkbox in
-`bench/rows/src/main.roc`. With the platform built, run these commands
-from `bench/rows`.
-
-```sh
-roc check src/main.roc
-roc build src/main.roc --opt=speed --specialize=yes --jobs=1 --output=rows
-roc build src/main.roc --opt=size --specialize=yes --output=rows
-```
-
-The check passes. Compilation can stop with `SIGSEGV` during
-`post-check lambda_solve`, before linking. This also happens with the
-native host inputs removed. Related reports cover omitted defaults that
-produce signals or closures in [roc#13835](https://github.com/roc-lang/roc/issues/13835)
-and [roc#13898](https://github.com/roc-lang/roc/issues/13898).
-
-The same failure occurs in the budget fixture with both signals present
-if `Ui.button("Rewrite rows", ...)` uses the default for `enabled`.
-After removing only that button's explicit signal, `roc build src/main.roc
---output=rows` stops in `lambda_solve`. Retry the default build as well
-as the two specialized builds above before removing this workaround.
-
-Supplying all three signals keeps the default optimized build. The interval
-reuses its update list so the table write stays within the allocation
-budget. Disabling specialization for this benchmark makes the write cost
-grow with the table. Before removing the explicit defaults, build in both
-modes and run `blueprint run check -- bench`. Five ticks should still
-update 15 rows with the same allocation bounds at 2,000 and 200,000 rows.
-
-The `kind` signal on `Ui.row` has the same failure mode. With Roc
-0.1.0 on Apple silicon, remove `kind: Engine.const(Item)` from the two
-row builders in `bench/rows/src/main.roc`, build the platform, then run
-`roc build src/main.roc --output=rows` in `bench/rows`. The compiler can
-stop in `post-check lambda_solve` before linking.
-
-Keep both explicit `kind` signals. With `--opt=speed --specialize=no`
-the benchmark builds, but five ticks allocate about 1.5 MB at 2,000
-rows and 153 MB at 200,000 rows. The specialized build passes both
-original allocation budgets. Recheck the raw build and `blueprint run
-check -- bench` before removing the signals.
-
-## An omitted list sort signal also crashes lambda-set solving
-
-On the same Roc 0.1.0 build on Apple silicon, remove only the explicit
-`sort: Engine.const(Unsorted)` arguments from the two unsorted lists in
-Rows, the Packages fixture and the column-count stop fixture. Leave the
-explicit `enabled` arguments in place. From the repository root, after
-building the platform, run each command separately.
-
-```sh
-roc build bench/rows/src/main.roc --output=build/rows
-roc build tests/apps/packages/src/main.roc --output=build/packages
-roc build tests/apps/builders/stops/list-column-count.roc --output=build/column-count
-```
-
-The default specialized builds can stop with `SIGSEGV` in
-`post-check lambda_solve`. Explicit sort signals let all three build.
-See the related default-argument reports
-[roc#13835](https://github.com/roc-lang/roc/issues/13835) and
-[roc#13898](https://github.com/roc-lang/roc/issues/13898). Larger apps
-such as Builders and Contacts can still hit that compiler phase on a
-direct specialized build. Keep the tool's `--specialize=no` speed profile
-for those apps. The Rows allocation checks require specialization.
-
-Before removing the explicit signals, repeat all three builds with
-the defaults omitted and run `blueprint run check -- bench fixtures`.
-Check that Packages displays both dates and that the malformed row still
-stops with the expected two-column diagnostic.
-
-## Workers crashes in two specialized matrix builds
-
-The same Roc 0.1.0 compiler also stops in `post-check lambda_solve` on
-the Workers fixture. To reproduce on Apple silicon, remove the explicit
-always-enabled signals from the fixture and from the segmented control
-inside `Ui.tabs`. Leave conditional signals in place. Run from
-`tests/apps/workers` with the platform built.
-
-```sh
-roc build src/main.roc --target=arm64mac --opt=speed --specialize=yes
-roc build src/main.roc --target=arm64mac --opt=size --specialize=yes
-```
-
-Both builds succeed with explicit signals at the call sites and inside
-`Ui.tabs`. Changing only one of those two sets still left a failing
-build. Before removing this workaround, run `blueprint run check -- matrix`
-and exercise the file preparation spec on both specialized binaries.
-
-## The HTTP fixture crashes with speed specialization enabled
-
-On Apple silicon, Roc 0.1.0 can fail in `post-check lambda_solve` with
-`SIGSEGV` on the HTTP fixture. The fixture source from the staged baseline
-also reproduces the crash against the updated platform. With the platform
-built, run from the checkout root.
-
-```sh
-roc build --no-cache --opt=speed --specialize=yes tests/apps/effects/src/main.roc --output=build/http-specialized
-```
-
-Use the repository's speed profile (`--opt=speed --specialize=no`) for
-this fixture. Before re-enabling specialization, build both ways and run
-the HTTP fixture specs against each binary.
+Before removing a workaround, repeat every command with a newer compiler and
+the signals omitted. Then run the specs of those apps, `blueprint run check --
+star bench fixtures matrix` and `blueprint run check -- glue`. Five ticks of
+Rows must keep the same allocation bounds at both sizes, and the stop
+fixtures must still stop with their own diagnostics.
 
 ## Large stores compile slowly with specialization
 
@@ -237,31 +90,9 @@ The roc-star campaigns use `--specialize=no` for the same reason. Compare
 without the option.
 Compare the timings on a released compiler before changing the profile,
 then check the current starter and record allocation bounds again.
-See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
+Both issues were closed after 0.1.0, so repeat this with the first release
+after it. See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
 [roc#13413](https://github.com/roc-lang/roc/issues/13413).
-
-## Raw builds of the worker-resources fixture crash during lambda-set solving
-
-On Apple silicon with Roc 0.1.0 and the native platform built, run these
-commands from the checkout root.
-
-```sh
-cd tests/apps/worker-resources
-roc build src/main.roc --output=workers
-```
-
-The compiler exits with `SIGSEGV` in `post-check lambda_solve`, before
-linking. The repository's build stage already selects the working Speed
-profile for fixtures. The matrix tests the separate `tests/apps/workers`
-app and its profiles.
-
-```sh
-roc build src/main.roc --opt=speed --specialize=no --output=workers
-```
-
-The fixture builds with that profile and can run its specs. Retry the
-raw build on the next compiler pin to check whether the compiler fix
-has landed.
 
 ## Formatting can move a rigid requirement into a parser ambiguity
 
@@ -290,43 +121,8 @@ disposable checkout, format and check the platform, and run
 `blueprint run build -- glue --check` and
 `roc check examples/starter/src/main.roc`.
 
-## A derived list of Mandelbrot band drawings crashes at mount
-
-On Apple silicon, Roc 0.1.0 checks and builds the Mandelbrot app when a
-surface derives a `List(Drawing)`, then the app crashes at mount with
-`roc-native-macos: Roc crashed: dispatch on a value that can never exist`.
-
-The reproduced source was `examples/mandelbrot/src/groupplot.roc`. To
-recreate it, copy the app's `src/main.roc` to `src/groupplot.roc`, set
-`bands_per_layer` to four and remove the named `Layer` type. In
-`layer_view`, derive a list from the band table and flatten it in the
-scene signal. Leave the surface's properties and the rest of the app
-in place.
-
-```roc
-drawing = cells.bands.signal().map(
-    |bands| first.until(first + bands_per_layer)
-        .map(|key| bands.get(key) ?? blank_drawing)
-        .collect(),
-)
-# Pass this result to Ui.surface inside Engine.derive(drawing, ...).
-scene.map(|layer| layer.fold([], |marks, d| marks.concat(d.marks)))
-```
-
-With the native platform built, run from the checkout root.
-
-```sh
-roc check examples/mandelbrot/src/groupplot.roc
-roc build --opt=speed --specialize=no examples/mandelbrot/src/groupplot.roc --output=build/plot-group
-printf 'roc-spec 1\n0\ttime\t0\n1\tawait-work\n' |
-  (cd examples/mandelbrot && ../../build/plot-group --spec .)
-```
-
-A named `Layer` record with one `Drawing` field per band and explicit
-equality allows the dev and speed builds to mount and paint. The
-app gives each layer four fields, one for every fifth band.
-Keep the record until the list variant passes the native `home` and `places` specs
-on the pinned compiler.
+No issue yet. Its title will be "`roc fmt` sorts `requires` into an order that
+does not parse".
 
 ## Boxed derived record lists can copy the growing wire buffer
 
@@ -386,104 +182,11 @@ the six fields. Retry both modes on the next compiler and remove the
 extra representation once the derived list is linear and the native
 `import` spec still meets its allocation bound.
 
-## Omitting the alert detail can crash specialization in a benchmark
-
-Roc 0.1.0 on Apple silicon stopped with `SIGSEGV` in `post-check lambda_solve`
-when compiling the alert message benchmark. The same workload passed
-`roc test`. To retry, remove `detail: Engine.const("")` in
-`tests/star/window/perf.roc`, keep its other props and run these commands.
-
-```sh
-blueprint run prepare-star
-roc build --debug tests/star/window/perf.roc --output=build/alert-measure
-build/alert-measure bench --time=1
-```
-
-The explicit signal has the default value. Remove it when the omitted
-detail builds and the mount workload stays linear through 65,536 bytes.
-
-## Aliased Dock signal types can break optimized builds
-
-On Apple silicon with Roc 0.1.0, spell `Ui.DockBadge` and `Ui.Progress`
-as aliases of `UiWords.DockBadge` and `UiWords.Progress` in `Ui.roc`.
-Use this body in an app's `main`, with the usual platform imports and
-`Grants.none`.
-
-```roc
-main = Engine.program(|| Ui.vstack({}, [Ui.text("Dock probe", {}), Ui.dock_tile({ progress: Engine.const(Indeterminate) })]))
-```
-
-Build and start the app with the pinned compiler and a built platform.
-
-```sh
-roc build src/main.roc --opt=speed --specialize=no --output=build/dock-probe
-printf 'roc-spec 1\n1\tdump\n' | build/dock-probe --spec .
-```
-
-The app can stop at startup with `Roc crashed: runtime error`. The
-specialized build can also stop in `post-check lambda_solve`, including
-for a tile with both signals omitted. Naming default signal constructors
-did not resolve the specialization failure. Typed top-level signal
-constants are rejected because their context must be polymorphic.
-
-Declaring the structural tag unions directly in `Ui` preserves the props
-API and lets the app tool's speed profile build and run with either or both
-signals omitted. Keep the declarations in sync with `UiWords`. Before
-forwarding them again, check each combination of omitted and explicit
-signals in an optimized native build, then run the timer and badge specs.
-
-Specialized speed builds can still fail in `lambda_solve` when a Dock
-signal is omitted, even with the direct declarations. Use both explicit
-signals in specialized builds. The app tool uses `--specialize=no` for
-its speed profile, and the dev profile also accepts all four call shapes.
-
-## Building the Windows font fixture can crash during lowering
-
-With Roc 0.1.0 on Apple silicon and the platform built, run from the checkout root.
-
-```sh
-roc build tests/apps/windows/stops/font.roc --output=build/check-windows-font
-```
-
-The fixture passes `roc check` but the default build can exit 139 in
-`post-check lir_gen` when a stateful `Ui.text_s` receives font props from
-button handlers. The stop-spec harness builds using `--opt=speed --specialize=no`.
-On a newer compiler, retry the default command and verify all four
-font stop specs before removing the flags.
-
-## Raw specialized builds of Contacts can fail during lambda-set solving
-
-With Roc 0.1.0 on Apple silicon and the platform built, the following
-command uses Roc's default optimized build with specialization. It
-exited 139 in `post-check lambda_solve` before linking.
-
-```sh
-roc build --no-cache --jobs=2 examples/contacts/src/main.roc --output=build/contacts
-```
-
-The app tool's Dev profile uses `--opt=dev`, and its Speed profile uses
-`--opt=speed --specialize=no`. Both profiles build Contacts. Run the
-app's specs in both profiles from the checkout root.
-
-```sh
-cd examples/contacts
-roc ../../cli/main.roc test
-roc ../../cli/main.roc test --profile speed
-```
-
-Retry the raw build when updating the compiler, then run the Contacts
-specs on the resulting binary.
-
-The builders fixture can hit the same phase on Roc 0.1.0 on Apple
-silicon. With the grouped-list gallery in place, the first command
-stopped with `SIGSEGV` in `post-check lambda_solve`. The fixture gate
-uses the Speed profile flags shown in the second command. The Dev
-profile also runs the grouped-list spec.
-
-```sh
-roc build tests/apps/builders/src/main.roc --output=build/selection-actions
-roc build tests/apps/builders/src/main.roc --opt=speed --specialize=no --output=build/selection-actions
-```
+[roc#13667](https://github.com/roc-lang/roc/issues/13667) was closed after
+0.1.0 and removes part of this cost. A nightly build after it still copied
+the output for every item. No issue yet for the rest. Its title will be
+"`--specialize=no`: a derived list encoder still copies its output for every
+item after the fix for #13667".
 
 ## A nested opaque parser triggers a duplicate definition diagnostic
 
@@ -510,21 +213,92 @@ The expect passes, but the diagnostic makes the command exit with status
 2. The spec parser keeps `Spec.parse` and names its chord decoder
 `Spec.SpecChord.from_str`. Recheck the standalone expect and both
 `Spec.roc` copies before renaming the chord decoder.
+This is [roc#14152](https://github.com/roc-lang/roc/issues/14152), which is open.
 
-## Direct tests of the copied Ui module crash during lowering
+## A cached test run crashes on a type that is not declared
 
-In the #111 candidate on `f1f30db` with staged tree
-`8c4f2ce6abba3946e7801de950f77c78fcf9daa0`, run
-`blueprint run prepare-star`, then `roc test build/star/platform/Ui.roc`.
-Roc 0.1.0 segfaults at `0x101010101010101` during
-`post-check boxy_lowering`. The same crash occurs with the staged versions
-of `Ui.roc` and `UiWords.roc` in a separate copy of that prepared platform.
+With Roc 0.1.0, `roc test` can crash when an imported module has a record
+field with a default and the field's type is not declared. Save these two
+files in one directory.
 
-Run `roc test platform/Ui.roc` for the production module's expects and
-`roc test tests/star/ui/correctness.roc` for the prepared test platform.
-Both pass. The prepared platform substitutes the hosted stub for
-`Hosted.roc`, so testing the copied module directly exercises a different
-import tree.
+```roc
+# Store.roc
+Store := [].{
+	Props := { start : [Empty, From(Missing)] ?? Empty }
+}
+```
+
+```roc
+# Page.roc
+import Store
+
+Page := [].{}
+
+expect 1.U64 == 1
+```
+
+```sh
+roc test Page.roc
+roc test --no-cache Page.roc
+```
+
+The first command exits 139 with `SIGSEGV` in `post-check boxy_lowering`. The
+second reports the missing type. `roc test build/star/platform/Ui.roc` crashes
+this way too, because the prepared copy cannot resolve its packages without
+the platform's header. Test it with `roc test platform/Ui.roc` and
+`roc test tests/star/ui/correctness.roc`. Both pass, so nothing in the code
+works around this.
+
+No issue yet. Its title will be "`roc test` segfaults in boxy_lowering when an
+imported module has a defaulted field with an undeclared type".
+
+## Derived codecs do not support the empty tag union
+
+With Roc 0.1.0, a type that contains `[]`, or a named type over it, has no
+derived codec. Save this as `main.roc` and run `roc check main.roc`.
+
+```roc
+Never := [].{
+	encoder_for : _
+}
+
+Outcome : [Good(U64), Bad(Never)]
+
+outcome : Outcome
+outcome = Good(3)
+
+main! = |_args| {
+	echo!(Json.to_str(outcome))
+	Ok({})
+}
+```
+
+It reports that `[Bad(Never), Good(U64)]` has no `encoder_for`.
+`Worker.Never` therefore has handwritten codecs. Remove them when
+`encoder_for : _` and `parser_for : _` check there, then run the Workers specs.
+
+No issue yet. Its title will be "Derived codecs do not support the empty tag
+union `[]`".
+
+## A record builder needs two fields
+
+With Roc 0.1.0, `roc check` rejects a record builder with one field, such as
+`{ a: Engine.cell(0) }.Engine.Cells`, with "This feature is not yet
+implemented: single-field record builder". A store therefore needs at least
+two cells, which `docs/develop.adoc` tells authors. Remove that advice, and the
+comment on the starter's store, when a store with one cell checks and runs.
+
+No issue yet. Its title will be "Record builder with one field is not
+implemented".
+
+## The watcher writes its cache where it runs
+
+`roc src/main.roc` in Roc 0.1.0 makes a `.zig-cache/` directory in the
+directory it runs in. `macos.roc dev` runs it from `.macos/` to keep the app's
+directory clean (`App.dev_run`).
+[roc#13420](https://github.com/roc-lang/roc/issues/13420) was closed after 0.1.0. With the
+next release, run `roc src/main.roc` in `examples/counter`. If no `.zig-cache/`
+appears, run `dev` from the app's directory.
 
 ## A top-level value with an open type is evaluated at every reference
 
@@ -569,3 +343,6 @@ the annotation on `cells` in each example, which names every cell's type.
 A new cell missing from the annotation is a type error. Before removing
 an annotation, compare the `allocations` that `roc run macos test --metrics`
 reports for a spec of that app.
+A nightly build from December 2026 evaluates both values once, so remove the
+annotations with the first release after 0.1.0. We found no issue for it.
+`docs/develop.adoc` holds the `TODO`.

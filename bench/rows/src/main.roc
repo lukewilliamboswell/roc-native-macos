@@ -94,9 +94,8 @@ view = |every, with_columns| {
 				{ spacing: 8 },
 				[
 					Ui.image("magnifyingglass", { color: SecondaryLabel }),
-					# Roc 0.1.0 needs explicit enabled, sort and row kind signals
-					# during lambda-set solving (https://github.com/roc-lang/roc/issues/13835
-					# and https://github.com/roc-lang/roc/issues/13898).
+					# The explicit default signals in this file are a workaround.
+					# See TODO(omitted-signals) in platform/Ui.roc.
 					Ui.text_field(cells.search.signal(), { label: "Filter rows", enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
 					Ui.checkbox("Tick", { enabled: Engine.const(Bool.True), checked: ticking, on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
 				],

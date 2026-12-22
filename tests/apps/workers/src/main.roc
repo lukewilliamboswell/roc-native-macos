@@ -141,8 +141,8 @@ cells = store.cells()
 
 # ------------------------------------------------------------------ view
 
-# Supply the enabled signals explicitly for Roc 0.1.0's lambda-set solver.
-# See https://github.com/roc-lang/roc/issues/13835 and https://github.com/roc-lang/roc/issues/13898.
+# The explicit enabled signals are a workaround.
+# See TODO(omitted-signals) in platform/Ui.roc.
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = ||
