@@ -42,6 +42,75 @@ def check_turns(db, allocation_measured):
             assert "allocation totals were not recorded" in turn["evidence_reason"], turn
 
 
+
+def check_mounts(db, allocation_measured):
+    turns = {}
+    for turn in db.execute("SELECT id, tick_id, start_ns, end_ns, alloc_calls, alloc_bytes, command_bytes FROM turns ORDER BY start_ns, id"):
+        turns.setdefault(turn["tick_id"], []).append(turn)
+    expected = {}
+    for sync in db.execute("SELECT id, tick_id, start_ns, end_ns FROM syncs").fetchall():
+        views = {op: count for op, count in db.execute("SELECT op, count FROM sync_work WHERE sync_id = ?", (sync["id"],))}
+        if not views.keys() & {"view-create", "view-remove"}:
+            continue
+        tick = turns.get(sync["tick_id"], [])
+        turn = next((turn for turn in reversed(tick) if turn["start_ns"] <= sync["start_ns"]), None)
+        if turn and sync["end_ns"] > turn["end_ns"]:
+            turn = None
+        key = sync["tick_id"], turn["id"] if turn else None
+        made, removed = expected[key][:2] if key in expected else (0, 0)
+        owner = "turn" if turn else "not divided" if tick else "no turn"
+        expected[key] = made + views.get("view-create", 0), removed + views.get("view-remove", 0), owner, turn
+    expected = {key: row for key, row in expected.items() if row[0]}
+    families = [row[0] for row in db.execute("SELECT status FROM measurement_status WHERE family IN ('turns', 'syncs', 'sync_work')")]
+    evidence = "complete" if families == ["complete"] * 3 else "not known"
+    (mounts,) = reports(db, "mounts")
+    assert expected and len(mounts) == min(40, len(expected)), mounts
+    for row in mounts:
+        made, removed, owner, turn = expected[row["tick_id"], row["turn_id"]]
+        assert (row["views_made"], row["views_removed"], row["owner"], row["evidence_status"]) == (made, removed, owner, evidence), row
+        assert row["command_bytes"] == (turn["command_bytes"] if turn else None), row
+        rates = (row["alloc_calls"], row["alloc_bytes"], row["allocs_per_view"], row["bytes_per_view"], row["bytes_per_command_byte"])
+        if turn and allocation_measured:
+            calls, size, commands = turn["alloc_calls"], turn["alloc_bytes"], turn["command_bytes"]
+            wanted = calls, size, calls / (made + removed), size / (made + removed), size / commands
+            assert all(abs(got - want) <= 0.5 for got, want in zip(rates, wanted)), (row, wanted)
+        else:
+            assert rates == (None,) * 5, row
+        assert allocation_measured or "allocation totals were not recorded" in row["evidence_reason"], row
+    return mounts
+
+
+def check_mount_owners(capture, path):
+    """A tick with two turns, one with an update after its turns, and one that ran no turn."""
+    controlled_capture(capture, path, 6000, "complete")
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("UPDATE measurement_status SET status = 'complete' WHERE family = 'sync_work'")
+
+        def copy(table, source, **changes):
+            row = dict(db.execute(f"SELECT * FROM {table} WHERE id = (SELECT min(id) FROM {table} WHERE {source})").fetchone()) | changes
+            db.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+
+        base = 10**15
+        for tick, turns, updates in [
+            (900001, [(0, 10), (20, 40)], [(5, 8, 3), (25, 35, 7)]),
+            (900002, [(0, 10), (20, 40)], [(45, 50, 11)]),
+            (900003, [], [(5, 8, 13)]),
+        ]:
+            copy("ticks", "1", id=tick, start_ns=base, end_ns=base + 60, turns=len(turns))
+            for index, (start, end) in enumerate(turns):
+                copy("turns", "kind = 'event'", id=tick * 10 + index, tick_id=tick, start_ns=base + start, end_ns=base + end, alloc_calls=100 + index, alloc_bytes=1000 * (index + 1))
+            for index, (start, end, views) in enumerate(updates):
+                copy("syncs", "1", id=tick * 10 + index, tick_id=tick, start_ns=base + start, end_ns=base + end, is_mount=0)
+                db.execute("INSERT INTO sync_work (sync_id, op, count) VALUES (?, 'view-create', ?)", (tick * 10 + index, views))
+            base += 1000
+        added = {(row["tick_id"], row["turn_id"], row["owner"], row["views_made"], row["alloc_calls"]) for row in check_mounts(db, True) if row["tick_id"] > 900000}
+        assert added == {
+            (900001, 9000010, "turn", 3, 100), (900001, 9000011, "turn", 7, 101),
+            (900002, None, "not divided", 11, None), (900003, None, "no turn", 13, None),
+        }, added
+
+
 def check_resources(db):
     (trend,) = reports(db, "resources")
     expected = list(db.execute(
@@ -389,6 +458,7 @@ def check_capture(db):
         "WHERE family = 'alloc_totals' AND status IN ('complete', 'partial'))"
     ).fetchone()[0]
     check_turns(db, measured)
+    check_mounts(db, measured)
     if not measured:
         assert rates["alloc_bytes_per_s"] is None, rates
         assert all(tick["alloc_bytes"] is None for tick in slow), slow
@@ -773,9 +843,11 @@ def check_comparison(capture, directory):
     with closing(sqlite3.connect(after)) as measured:
         measured.row_factory = sqlite3.Row
         check_turns(measured, True)
+        check_mounts(measured, True)
     with closing(sqlite3.connect(before)) as db:
         db.row_factory = sqlite3.Row
         check_turns(db, False)
+        check_mounts(db, False)
         db.execute("ATTACH DATABASE ? AS other", (str(after),))
         distributions, totals, _handlers = reports(db, "compare")
     distribution = {(row["metric"], row["stat"]): row for row in distributions}
@@ -846,6 +918,7 @@ if __name__ == "__main__":
         check_findings(db, Path(tmp))
         check_rises(db, Path(tmp))
         check_query_growth(db, Path(tmp))
+        check_mount_owners(db, Path(tmp) / "mounts.db")
         check_comparison(db, Path(tmp))
         check_old_spec_steps(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

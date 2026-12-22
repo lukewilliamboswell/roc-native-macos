@@ -134,6 +134,7 @@ Each report uses its query name as the SQL filename in
 | `slow_ticks` | Where the slowest ticks spent time, including the time outside host ticks in each run loop pass
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | Which native updates and view operations cost the most
+| `mounts` | What each turn that made views allocated, for each view it made or removed and for each byte of commands. A rate includes the fixed cost of the turn, so compare turns that made about as many views
 | `idle_work` | The most layout work AppKit did in a window between updates
 | `effects` | Queue, run and delivery times for effects and their outcomes
 | `workers` | Work on other threads and queue depth over time
