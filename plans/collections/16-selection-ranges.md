@@ -21,6 +21,7 @@ A selection is a set of rows, not of positions. This decides the design, because
 | Insert between the ends | The new row is not selected |
 | Edit, also one that moves the row | The row keeps the state it had |
 | Delete | The row leaves the selection, for good. If its key is added again in a later turn, the row is not selected |
+| Edit that makes a row a heading | The row leaves the selection, as if it were deleted |
 | Replace the whole table | Rows whose keys are still there keep their state. The others leave |
 
 One rule covers them: **a row that leaves the table is no longer selected, and a row that a query hides stays selected.** What counts is the end of a turn, so a turn that takes a row out and puts it back has only edited it. Replacing the table ends the turn so far in this sense.
@@ -40,20 +41,20 @@ The set is bits, in chunks of 4,096 serials. A chunk without a member holds noth
 | Click, Command-click | One bit |
 | A range | The rows between the two ends in the order on screen |
 | Select All | The rows shown, in whatever order their serials are |
-| Sort, search | None for the set. The number of selected rows shown is counted in the pass that the view makes anyway, and kept by the view |
+| Sort, search | None for the set. The number of selected rows shown is counted for each view that the app asks about, in one pass when its query or the table's rows change |
 | A turn that writes some rows | The rows it wrote |
 | A turn that replaces the table | One lookup by key for each row of the new table, and none if nothing is selected |
 
 A gesture names positions and the order's version, as today. The engine turns them into serials through the view's sequence. A gesture for another version is refused. An `OrderedTable`'s sequence holds keys without serials, so there a range costs a lookup for each row.
 
-**The list says which rows can be selected,** with `selectable : k, v -> Bool`. A heading is known today only by its template's `kind`, which the engine can't read for a row that was never built. Ranges, Select All and the counts use the function.
+**The selection says which rows can be selected,** with `selectable : k, v -> Bool`. A heading is known today only by its template's `kind`, which the engine can't read for a row that was never built. Every way into the selection uses the function: gestures, Select All and keys that the app sets. A written row that can't be selected any more leaves at the end of the turn. After `update_all` or a replacement that takes one pass over the rows, and only while something is selected.
 
-**At the end of a turn the engine settles the selection**, whether a list shows the table or not. The table's change record can't serve for it: `update_all` empties it and records nothing after, and an ordered table drops it after many moves. The table therefore keeps a record of its own: the key and serial of each row that was there when the turn began and has been taken out since. Nothing clears it before the turn is settled. If the key is not there at the end, the bit is cleared. If it is there under a new serial, the bit moves to it.
+**At the end of a turn the engine settles the selection**, whether a list shows the table or not. The table's change record can't serve for it: `update_all` empties it and records nothing after, and an ordered table drops it after many moves. A table with a selection therefore keeps a record of its own, and no other table pays for one: the key and serial of each row that was there when the turn began and has been taken out since. Nothing clears it before the turn is settled. If the key is not there at the end, the bit is cleared. If it is there under a new serial, the bit moves to it.
 
-**A replaced table** starts its serials at 0 again. The engine settles the turn so far, makes the set again from the keys that are in both tables, and records later writes of the turn against the new one. That needs the old rows, so there are three ways to replace a table that has a selection:
+**A replaced table** starts its serials at 0 again. Inside a write the table can't see the selection, so each old table waits for the end of the turn with its own record of rows that left. There the engine takes them in order: it settles the first, makes the set again from the keys that the next one has too, settles that, and so on. One turn can thus replace a table several times. That needs the old rows, so there are three ways to replace a table that has a selection:
 
 - `set` on the cell, and a reset of the store, keep the old rows until the turn is settled. Today both go the way of `update`, where the old rows are gone when the engine learns of the replacement. They get a way of their own.
-- `replace_all(entries)`, a new operation of the table, for use inside `update`. It owns the old rows and moves them into a field of the new table. `set` uses the same field.
+- `replace_all(entries)`, a new operation of the table, for use inside `update`. It owns the old rows and moves them into the new table's list of old ones. `set` uses the same list.
 - An `update` whose function returns an unrelated table stops with a message that names both. It does so also when nothing is selected, so that an author meets it in the first test and not after a release.
 
 **A selection knows its cell and epoch,** and the engine stops with a message if either differs, such as for a list that was given another table's selection. The epoch rises with every replacement, also while the set is empty.
@@ -62,9 +63,13 @@ A gesture names positions and the order's version, as today. The engine turns th
 
 ### What was tried
 
-A small module of these rules agrees with a model of plain lists of keys over random walks of up to 60 turns: inserts, deletes, keys taken out and put back, `update_all`, replaced tables and resets, also mixed in one turn, and between them sorts, searches, ranges, Select All and keys set by the app. Eight faults put in on purpose were all found. The module has no view, no store and no host, and an ordered table's bounded record is not in it.
+A small module of these rules agrees with a model of plain lists of keys over random walks of up to 60 turns: inserts, deletes, keys taken out and put back, `update_all`, replaced tables and resets, rows that become headings, all also mixed in one turn, and between them sorts, searches, ranges, Select All and keys set by the app. Eleven faults put in on purpose were all found, among them a second replacement that overwrites the first. The table is the engine's own, but there is no view, store or host, and an ordered table's bounded record is not in it.
 
-Counted in the build we ship, Select All, a range and a replaced table allocate about one list of what they cover and never once for each row, also when the serials are scattered. A click copies one chunk and the list of chunks, about 2 kB for 200,000 rows. After 300,000 rows had come and gone in a table of 2,000, all selected, the set was still about a thousand bytes.
+Counted in the build we ship, Select All, a range and a replaced table allocate about one list of what they cover and never once for each row, also when the serials are scattered. A click copies one chunk and the list of chunks, about 2 kB for 200,000 rows. The record of rows that left and `replace_all` were counted in a copy of the engine's table at 2,000, 20,000 and 200,000 rows, in four kinds of build. The record costs the rows that left and nothing for the size of the table, also when 1,000 rows leave in one turn. Moving the old rows copies nothing: `replace_all` allocates the new table and a few small things, also when a turn does it three times. A table without a selection costs what it does today.
+
+Settling a turn costs the rows that it wrote and nothing for the table's size, in every kind of build. That took care: without specialization, a closure that captures a table and looks up a key in it copied every row of the table, 21 MB for one deleted row of 200,000, and every result was right. The rules therefore look keys up in loops that fill a list. `fuzz/settle-scaling` in roc-signals holds it, and the engine's own steps need the same care.
+
+After 300,000 rows had come and gone in a table of 2,000, all selected, the set was still about a thousand bytes.
 
 An earlier form kept runs of positions together with the order they were made in. It can't hold a selection made in two searches, because neither order has all the rows, and it kept a second sequence alive.
 
@@ -86,13 +91,15 @@ With the selection in the engine, the list has nothing to believe: it asks the e
 ## The selected rows of one table cell.
 Selection(ctx, k)
 
-Engine.selection : Cell(st, Table(k, a)) -> Selection(st, k)
+## The cell holds a `Table` or an `OrderedTable`.
+Engine.selection : Cell(st, Table(k, a)), (k, a -> Bool) -> Selection(st, k)
 
 ## Every selected row, those that a search hides included.
 selection.len_with_hidden : () -> Signal(ctx, U64)
 
-## How many of the selected rows the list shows. The mounted list keeps it.
-selection.len_shown : () -> Signal(ctx, U64)
+## How many of the selected rows a view of the table keeps. The app names the
+## view by the query and plan that it also gives to a list.
+selection.len_in : { query : Signal(ctx, q), plan : QueryPlan(k, a, q) } -> Signal(ctx, U64)
 
 ## For a handler only: the keys of the selected rows that a view shows, in
 ## its order, worked out when the handler runs.
@@ -107,9 +114,10 @@ selection.remove : List(k) -> Write(st)
 The names are settled with the engine. What they must allow is this:
 
 - **A list takes the selection** in place of `on_select_range`, `on_select_all` and `count`, and the engine applies each gesture to it. The rows' `selected` signal reads it too.
-- **A command acts on the rows shown.** It names the same query and plan as the list, so a button outside the list works, also when the list isn't mounted. The view's sequence is out of its reach, so the engine makes one pass over the table, tests the bit first and the query second, and sorts only what is left. A signal can't read the keys, because a label would then repeat that at each change. A name says so where hidden rows are included. This is a rule of the API and not of an app.
+- **A command acts on the rows shown.** It names the same query and plan as the list, so a button outside the list works, also when the list isn't mounted. The view's sequence is out of its reach, so the engine makes one pass over the table, tests the bit first and the query second, and sorts only what is left. The keys exist only for a handler, because a label that read them would repeat that at each change.
+- **A number belongs to a view, not to a list.** Two lists with different queries have two numbers, and with no list on screen the number is still right, so a button may depend on it. It is a signal like any other, so a label placed before the list has it in the same turn. A name says so where hidden rows are included. This is a rule of the API and not of an app.
 - **An app can select rows itself,** such as for "Select Next". The keys are looked up at the end of the turn, so a handler can insert a row and select it in either order.
-- **An app can refuse.** An optional handler on the list runs in the same turn, after the gesture is applied and before any command goes to the host. It reads the selected keys shown and calls `select` with the rows it allows. A refused row is then never drawn as selected.
+- **An app can refuse.** An optional handler on the list runs in the same turn, after the gesture is applied and before any command goes to the host. It gets the number of selected rows first and the keys only if it asks for them, and calls `select` with the rows it allows. A refused row is then never drawn as selected.
 - **An app that deletes does nothing more.** The rows leave the selection with the table.
 
 A single selection is the same value with at most one row. Accessibility and typing to select send the same gestures.
@@ -138,11 +146,14 @@ roc-native-windows has no answer to take over. Its collections keep `selected : 
 
 ## Order of work
 
+The bytes of the table's part are counted, as above. What is left:
+
 1. The set and the rules as pure modules with their roc-star properties, in roc-signals on a branch after roc-signals#341.
 2. The comparison of orders, as a commit of its own.
-3. The record of rows that left, `replace_all`, and `set` and a reset with a way of their own, with their bytes counted first.
-4. The selection of a table cell, gestures and the handler in the engine.
-5. The platform, Contacts, the paged fixture and the manual here. `models/list_selection.qnt` goes when the host keeps no belief about the selection.
+3. The record of rows that left, `replace_all`, and `set` and a reset with a way of their own, with their bytes counted again in the engine.
+4. A small page in the engine's tests that proves the number of selected rows reaches a label before the list in the same turn. Nothing is built on `len_in` before it passes.
+5. The selection of a table cell, gestures and the handler in the engine.
+6. The platform, Contacts, the paged fixture and the manual here. `models/list_selection.qnt` goes when the host keeps no belief about the selection.
 
 ## Tests
 
@@ -155,6 +166,9 @@ roc-native-windows has no answer to take over. Its collections keep `selected : 
 - **A list that is taken away, its table changed, and shown again**, in the builders fixture: insert a row above the selected ones and delete one of them meanwhile. The others are selected, the new row isn't, and a Shift-click has no anchor. It runs once with writes to the same table and once with a replaced one.
 - **A key that comes back**, in Contacts: delete a selected contact and add it again with the same key in a later turn, with no call by the app. It isn't selected. The builders fixture does the same with replaced tables.
 - **Replaced tables**, in the builders fixture: `set`, `replace_all` and a reset each keep the selected keys that survive, rows hidden by a search included. An `update` that returns another table stops, with and without a selection. So does a list that is given another table's selection.
+- **Several replacements in one turn**, in the builders fixture: `replace_all` twice, and a reset followed by `set`, with writes between them.
+- **Headings:** an app can't select one, and a selected row that an edit makes a heading leaves the selection and every number.
+- **The number before its list:** a page with a label, then a list, then a second list with another query. The label has the new number in the turn of the click, and still has the right one when the lists are gone.
 - **An ordered table with a long turn:** delete 50,000 selected rows of 200,000 in one turn. Nothing stays selected and the count is 0.
 - **What a selection costs a table:** a keyed write copies no more bytes than in a table without a selection, and neither does `replace_all` beyond the new table.
 - **Select Next:** a command selects a row outside the window, and a Shift-click starts from it.
