@@ -59,7 +59,7 @@ A gesture names positions and the order's version, as today. The engine turns th
 
 **A selection knows its cell and epoch,** and the engine stops with a message if either differs, such as for a list that was given another table's selection. The epoch rises with every replacement, also while the set is empty.
 
-**No work is spread over several turns.** Each step above is at most one pass over the rows, in a turn that already sorts, filters or hashes them or was asked for all of them. `bench/app` compares each with the same turn without a selection. Where a turn is too long, the list belongs in a `paged_list`.
+**No work is spread over several turns.** Each step above is at most one pass over the rows, in a turn that already sorts, filters or hashes them or was asked for all of them. `bench/app` compares each with the same turn without a selection. Where a turn is too long, the list belongs in a `paged_list`. At 200,000 rows Select All and a replaced table are both past the 10 ms of a turn in the build we ship, although each is linear. That build is unspecialized because of `specialized-crashes` and `specialized-wrong-write` in `UPSTREAM_COMPILER_BUGS.md`. Specialized, each took a small part of that time.
 
 ### What was tried
 
@@ -146,18 +146,20 @@ roc-native-windows has no answer to take over. Its collections keep `selected : 
 
 ## Order of work
 
-The bytes of the table's part are counted, as above. What is left:
+The bytes of the table's part are counted, as above. The engine's part comes after roc-signals keeps its open requests in ordered lists, because both change `Core.roc`. What is left:
 
 1. The set and the rules as pure modules with their roc-star properties, in roc-signals on a branch after roc-signals#341.
 2. The comparison of orders, as a commit of its own.
 3. The record of rows that left, `replace_all`, and `set` and a reset with a way of their own, with their bytes counted again in the engine.
 4. A small page in the engine's tests that proves the number of selected rows reaches a label before the list in the same turn. Nothing is built on `len_in` before it passes.
 5. The selection of a table cell, gestures and the handler in the engine.
-6. The platform, Contacts, the paged fixture and the manual here. `models/list_selection.qnt` goes when the host keeps no belief about the selection.
+6. The platform, Contacts, the paged fixture and the manual here. `models/list_selection.qnt` goes when the host keeps no belief about the selection. The same commit does two more things:
+   - It removes the cutoff that Contacts and the bench's `table` scenario use when they mark a range (`Book.apply_range` in `examples/contacts/logic/Book.roc` and `Bench.with_range` in `bench/app/src/Bench.roc`).
+   - It moves `page_row` in the bench's `paged` scenario (`bench/app/src/main.roc`) to the way that paged lists select. Today each of its rows looks through every chosen range.
 
 ## Tests
 
-- `bench/app`: the range specs and Select All at 3,000, 50,000 and 1,000,000 rows, each followed by a sort, a filter, an insert between the ends and a delete of the selection.
+- `bench/app`: the range specs and Select All of the `table` scenario at 3,000, 50,000 and 1,000,000 rows, each followed by a sort, a filter, an insert between the ends and a delete of the selection.
 - `tests/apps/paged`: Select All over 1,000,000 rows the page never holds, then a sort, then a delete in the worker.
 - Host tests: one announcement for a range of 50,000, the selected state of a row that scrolls into sight, and the length of `NSAccessibilitySelectedRows`. A person listens with VoiceOver before the plan is accepted.
 - `examples/contacts`: select a range, sort by city, and see the same people selected.
