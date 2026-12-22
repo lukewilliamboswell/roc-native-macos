@@ -116,6 +116,37 @@ counts with your recording after importing the large directory. The
 xref:captures.adoc#capture-sync-work[native work reference] describes each
 counter.
 
+[#find-what-was-slow]
+== Find what was slow
+// spec: examples/contacts/tests/specs/search-select.scm
+
+Record a session, repeat the action that felt slow and quit the app. Then
+ask for the findings, with the path the exit summary printed.
+
+[source,shell]
+----
+roc run macos observe CAPTURE findings
+----
+
+Start with a `freeze` row, where the app looked stuck, then read the
+largest `times_target`. `place` says which turn it was, such as the third
+event, and `mostly` says where its time went:
+
+* `engine and Roc` is your handler and the view it recomputes. Move slow
+  work to xref:services.adoc[a worker], and check `detail` for a high
+  allocation count.
+* `applying commands`, `layout` and `arranging views` are the window's
+  update. `detail` counts the nodes that changed. Change fewer of them, or
+  show a long list with a windowed one.
+* `AppKit and system` is time between the app's own work.
+
+An empty report is a good result. A `miss` just over its target can come
+from a busy Mac, so record it again before you change the app. The
+xref:captures.adoc#time-targets[time targets] explain each limit.
+
+To check that a change helped, or that it did not make something else
+worse, xref:observatory.adoc#compare-two-captures[compare the two captures].
+
 [#read-budget-findings]
 == Read the sentry's findings
 // spec: examples/contacts/tests/specs/search-select.scm
@@ -341,6 +372,24 @@ counts moved. Check `evidence_reason` for the families available on
 each side. The last table groups changes by kind, node and handler.
 Use `turns` on each capture to read the groups separately if a source
 change moved the handler to a different node or handler number.
+
+The report ends with the turns that rose. `more work` is a count, such as
+allocations or views created, that grew by more than a tenth. Counts hardly
+vary between runs, so look for the cause in your change. Allocations depend on
+the build profile, so build both versions with the same one. `new miss` and
+`slower` are times, and `still slow` is a turn that took over twice its target
+before and still does. `other order` means that effects of different kinds
+finished in another order, so all their answers are compared as one group. The
+jobs of each worker task are compared too, unless another number of them ran.
+
+A row whose `verdict` is `fails` needs its cause found, unless you meant the
+count to rise. `known` is a turn that was as slow before. `findings` judges a
+freeze, whether it is new or not. If the two sessions did not take the same
+steps, the report says `not comparable` and gives the reason.
+
+You can also record one version of the app twice, with a little data and
+with a lot. Every row then names a turn whose work grows with the data. A
+search that shows ten rows should not be among them.
 
 [#find-allocating-handlers]
 == Find which handler allocates

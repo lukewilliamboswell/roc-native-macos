@@ -29,7 +29,7 @@ Repo := [].{
 		{ stage: "host-tests", part: Part, what: "Thread Sanitizer and Address Sanitizer builds" },
 		{ stage: "test", part: Part, what: "speed builds of the programs that must stop with a message" },
 		{ stage: "star", part: Part, what: "10,000 inputs a property (500 here) and growth ceilings" },
-		{ stage: "examples", part: Part, what: "speed builds, judged allocation bounds and the recorder, symbol, query and run-mode checks" },
+		{ stage: "examples", part: Part, what: "speed builds, judged allocation bounds and the recorder, symbol and run-mode checks" },
 		{ stage: "fixtures", part: Part, what: "speed builds and judged allocation bounds" },
 		{ stage: "bench", part: Part, what: "speed builds, judged allocation bounds, timed sessions and scaling checks" },
 		{ stage: "models", part: Part, what: "2,000 simulations a model and 100 replays of 40 steps (20 and 10 of 20 here), and validation of real captures" },

@@ -1,10 +1,9 @@
-; capture: cancelled 1
-; capture: timeout 1
 ; A cancelled slow job runs to the end and its answer is dropped; a timed
 ; job past its timeout is stopped and answered Timeout.
 (test "policies"
   (setup
     (worker-pool 2))
+  (expect-jobs :cancelled 1 :timeout 1)
   (steps
     (choose "Lab")
     (click (button "Slow job"))

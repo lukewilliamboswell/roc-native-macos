@@ -1,9 +1,9 @@
-; capture: lost-crash 1
 ; A crash loses one job. The worker starts a fresh Roc instance for
 ; later jobs.
 (test "crash"
   (setup
     (worker-pool 1))
+  (expect-jobs :lost-crash 1)
   (steps
     (choose "Lab")
     (click (button "Crash a job"))

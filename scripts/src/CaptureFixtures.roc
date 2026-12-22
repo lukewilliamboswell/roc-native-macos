@@ -39,35 +39,40 @@ CaptureFixtures := [].{
 			return Ok(["The capture query must diagnose exactly quick_check for an invalid tick."])
 		}
 		cases = [
-			("", "", ""),
-			("quick_check", "", ""),
-			("foreign_key_check", "PRAGMA foreign_keys=OFF; UPDATE turns SET tick_id=2;", ""),
-			("final_state", "UPDATE metadata SET value='open' WHERE key='final_state';", ""),
-			("clean_shutdown", "DELETE FROM metadata WHERE key='clean_shutdown';", ""),
-			("pressure", "UPDATE metadata SET value='drop' WHERE key='pressure';", ""),
-			("recorder_health", "DELETE FROM recorder_health;", ""),
-			("recorder_health", "UPDATE recorder_health SET writer_failed=1;", ""),
-			("recorder_health", "UPDATE recorder_health SET output_limited=1;", ""),
-			("recorder_health", "UPDATE recorder_health SET omitted_events=1;", ""),
-			("gaps", "INSERT INTO gaps VALUES (1,2,'turns',1,1,1,1,0,1);", ""),
-			("family", "DELETE FROM measurement_status WHERE family='logs';", ""),
-			("family", "UPDATE measurement_status SET status='partial' WHERE family='syncs';", ""),
-			("partial", "UPDATE measurement_status SET status='partial' WHERE family='effects';", ""),
-			("mount_turn", "UPDATE turns SET kind='event';", ""),
-			("mount_sync", "UPDATE syncs SET is_mount=0;", ""),
-			("logs", "UPDATE logs SET kind='crashed';", ""),
-			("logs", "UPDATE logs SET kind='expect_failed';", ""),
-			("per-node", "UPDATE findings SET kind='per-node';", ""),
-			("worker", "UPDATE worker_jobs SET outcome='lost-crash';", ""),
-			("worker", "", "; capture: failed 1"),
-			("", "UPDATE worker_jobs SET outcome='lost-crash'; UPDATE logs SET kind='crashed',thread_id=2;", "; capture: lost-crash 1"),
-			("logs", "UPDATE worker_jobs SET outcome='lost-crash'; UPDATE logs SET kind='crashed';", "; capture: lost-crash 1"),
+			("", ""),
+			("quick_check", ""),
+			("foreign_key_check", "PRAGMA foreign_keys=OFF; UPDATE turns SET tick_id=2;"),
+			("final_state", "UPDATE metadata SET value='open' WHERE key='final_state';"),
+			("clean_shutdown", "DELETE FROM metadata WHERE key='clean_shutdown';"),
+			("pressure", "UPDATE metadata SET value='drop' WHERE key='pressure';"),
+			("recorder_health", "DELETE FROM recorder_health;"),
+			("recorder_health", "UPDATE recorder_health SET writer_failed=1;"),
+			("recorder_health", "UPDATE recorder_health SET output_limited=1;"),
+			("recorder_health", "UPDATE recorder_health SET omitted_events=1;"),
+			("gaps", "INSERT INTO gaps VALUES (1,2,'turns',1,1,1,1,0,1);"),
+			("family", "DELETE FROM measurement_status WHERE family='logs';"),
+			("family", "UPDATE measurement_status SET status='partial' WHERE family='syncs';"),
+			("family", "UPDATE measurement_status SET status='partial' WHERE family='sync_work';"),
+			("family", "DELETE FROM measurement_status WHERE family='alloc_totals';"),
+			("partial", "UPDATE measurement_status SET status='partial' WHERE family='effects';"),
+			("mount_turn", "UPDATE turns SET kind='event';"),
+			("mount_sync", "UPDATE syncs SET is_mount=0;"),
+			("logs", "UPDATE logs SET kind='crashed';"),
+			("logs", "UPDATE logs SET kind='expect_failed';"),
+			("per-node", "UPDATE findings SET kind='per-node';"),
+			("worker", "UPDATE worker_jobs SET outcome='lost-crash';"),
+			("worker", "INSERT INTO spec_rules VALUES (1,'jobs','','failed',1,'');"),
+			("worker", "UPDATE worker_jobs SET outcome='failed'; INSERT INTO spec_rules VALUES (1,'jobs','','failed',2,'');"),
+			("", "UPDATE worker_jobs SET outcome='failed'; INSERT INTO spec_rules VALUES (1,'jobs','','failed',1,'');"),
+			("family", "DELETE FROM measurement_status WHERE family='spec_rules';"),
+			("", "UPDATE worker_jobs SET outcome='lost-crash'; UPDATE logs SET kind='crashed',thread_id=2; INSERT INTO spec_rules VALUES (1,'jobs','','lost-crash',1,'');"),
+			("logs", "UPDATE worker_jobs SET outcome='lost-crash'; UPDATE logs SET kind='crashed'; INSERT INTO spec_rules VALUES (1,'jobs','','lost-crash',1,'');"),
 		]
 		output = "build/capture-check-${Random.seed_u64!()?.to_str()}"
 		Path.create_all!(Path.utf8(output))?
 		var $problems = []
 		var $number = 0.U64
-		for (rule, change, annotation) in cases {
+		for (rule, change) in cases {
 			$number = $number + 1
 			path = "${output}/${$number.to_str()}.db"
 			sql = Str.join_with([schema, healthy, change], "\n")
@@ -86,7 +91,6 @@ CaptureFixtures := [].{
 			if rule == "final_state" {
 				# A missing exit summary must not interrupt the sweep. Both a
 				# missing file and the incomplete recording need diagnostics.
-				Path.write_bytes!(Path.utf8("${output}/app.scm"), "".to_utf8())?
 				incomplete = { example: output, spec: "app.scm", capture_path: path }
 				missing = { ..incomplete, capture_path: "${output}/missing.db" }
 				for run in [missing, incomplete] {
@@ -102,7 +106,7 @@ CaptureFixtures := [].{
 					}
 				}
 			}
-			judged = match CaptureRun.check_one!(meta, annotation, query) {
+			judged = match CaptureRun.check_one!(meta, query) {
 				Err(message) => [message]
 				Ok(report) => report.problems
 			}

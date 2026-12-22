@@ -6,6 +6,8 @@
   (setup
     (local-storage "grid-n" "60")
     (local-storage "grid-layout" "flow"))
+  (limits
+    (mount 1 :mount-or-window 30 :fix "plans/foundation/15-cost-of-a-new-view.md"))
   (steps
     ; The grid mounts one container for its cells. Nested stacks also
     ; arrange one container per row and exceed this bound.

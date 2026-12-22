@@ -10,6 +10,8 @@ touches: [platform/Sqlite.roc, host/effects/Sqlite.swift, host/workers/Workers.s
 
 A job can answer with the `Db` it opened, the page can keep it in a cell, and a later job can take it and run the next statement on the same connection. An app that searches its database as a person types then opens it once, and a temporary table or a prepared cache made by one job is there for the next. After "Query SQLite databases from a worker job with `Sqlite`" a `Db` lives in one job: the handles issue it builds on refuses a handle that moves in a job's answer with a contract fault, so every search reopens the database.
 
+Contacts has a second cost that this change removes. Its import answers with the whole book, so the page takes all 10,000 contacts in one turn, which is a freeze. The spec `import` accepts it with a limit that names this plan.
+
 ## Proposed API
 
 `Db` gains the three derived/codec members a value needs to travel in a job's request and answer, matching `roc-native-windows/platform/Sqlite.roc` (handle kind `84`):
@@ -127,7 +129,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `Sqlite.Db` exposes derived `is_eq : _`, `encoder_for`, and `parser_for` matching `HandleWire` for handle kind `84` (`Sending.moves`).
 - [ ] `host/effects/Sqlite.swift` and `host/workers/Workers.swift` reject moving a `Db` with an active transaction (`sqlite3_get_autocommit == 0`) with `Lost(Contract)`, enforce the 4-per-job / 16-per-app caps on move, rely on `sqlite3_progress_handler` with `nil` `userData` reading `zl_current()` so moved handles hold no dangling pointer to the opening job, return `Closed` on use-after-move and `WrongContext` (`254`) on page calls, and close on page drop via `roc-native-macos.sqlite-close`.
 - [ ] `models/sqlite_db.qnt` passes `quint test` and `quint run --mbt` (all 5 new invariants and 5 witnesses); `host/tests/SqliteDbModelTests.swift` and `host/tests/SqliteTests.swift` (including stopping a moved `Db` mid-query after the opening job has ended) pass under plain/ASan/TSan; capture validation passes on `examples/contacts` and `tests/apps/sqlite`.
-- [ ] Contacts keeps its book in SQLite, with one connection for the session and a paged list over `shown`.
+- [ ] Contacts keeps its book in SQLite, with one connection for the session and a paged list over `shown`. Its `import` spec has no limit.
 - [ ] `tests/star/sqlite/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Spec.roc` / `scripts/src/Spec.roc` (`expect-databases`), `examples/contacts`, and `tests/apps/sqlite` specs pass; `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

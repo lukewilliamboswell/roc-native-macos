@@ -2,6 +2,8 @@
 ; The page allocation bound includes decoding names and saving the row IDs.
 (test "import"
   (setup (worker-pool 1))
+  (limits
+    (effect-answer 1 :engine-and-roc 40 :fix "plans/network/05-sqlite-between-jobs.md"))
   (steps
     (mark-metrics)
     (drop "tests/fixtures/directory.vcf")

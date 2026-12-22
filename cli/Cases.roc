@@ -8,6 +8,7 @@ import cli.System
 import App
 import BuildProfile
 import Command
+import ObserveRun
 import Observing
 import Spec
 import SpecRun
@@ -101,13 +102,33 @@ Cases := [].{
 			spec = path.display()
 			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env }
 			{ capture, result: { outcome, reported, shots, stderr } } = run_one!(run, path, observing)?
+			(finished, measurements) = match outcome {
+				Passed => (Bool.True, [])
+				Measured(lines) => (Bool.True, lines)
+				_ => (Bool.False, [])
+			}
+			judged = if !capture.is_empty() and finished {
+				ObserveRun.findings!(capture) ? |problem| ObserveFailed(problem)
+			} else {
+				{ froze: Bool.False, lines: [] }
+			}
+			# A CI Mac is shared, so there a time only warns.
+			froze = judged.froze and (Env.var_str!(OsStr.from_str("CI")) ?? "").is_empty()
 			for line in budget_lines(observing, stderr) {
 				Stderr.line!(line)?
 			}
 			match outcome {
-				Measured(lines) => {
+				Passed | Measured(_) if froze => {
+					Stdout.line!("FAIL ${spec}")?
+					Stdout.line!("  It froze. Fix the cause, or give the turn a limit that names its fix.")?
+					for line in measurements {
+						Stdout.line!("  ${line}")?
+					}
+					$failed = $failed.append(spec)
+				}
+				Measured(_) => {
 					Stdout.line!("MEASURE ${spec}")?
-					for line in lines {
+					for line in measurements {
 						Stdout.line!("  ${line}")?
 					}
 				}
@@ -123,6 +144,9 @@ Cases := [].{
 			}
 			if !capture.is_empty() {
 				Stdout.line!("  Observatory: ${capture}")?
+				for line in judged.lines {
+					Stdout.line!("  ${line}")?
+				}
 			}
 			for shot in shots {
 				Stdout.line!("  Screenshot: ${shot.path}")?

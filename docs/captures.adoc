@@ -2,7 +2,7 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 6. SQLite 3.8.2 or
+A macOS observatory file uses SQLite schema version 7. SQLite 3.8.2 or
 later can read the file, regardless of which macOS version wrote it.
 During recording, read the database in place so SQLite can see its
 write-ahead log. Close the app before copying the file. See
@@ -30,13 +30,13 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version, platform` | `6` and `macos`
+| `schema_version, platform` | `7` and `macos`
 | `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
 | `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
-| `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks,idle_work`
+| `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks,idle_work,spec_rules`
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -115,13 +115,13 @@ final message.
 == The query pack
 
 Use `roc run macos observe CAPTURE QUERY` to run a report. With no
-query, the tool shows `health` followed by `summary`. Use
+query, the tool shows `health`, `summary` and `findings`. Use
 `roc run macos observe --list` for the available reports.
 
 Each report uses its query name as the SQL filename in
 `observatory/queries/`, with a `.sql` extension. The sequence lookup
-(`--seq SEQ`) uses `transition_at.sql`. Pass the other capture path as
-`OTHER` when running `compare`.
+(`--seq SEQ`) uses `transition_at.sql`, and `compare` also runs
+`rises.sql`. Pass the other capture path as `OTHER` when running `compare`.
 
 [cols="1,3",options="header"]
 |===
@@ -129,6 +129,7 @@ Each report uses its query name as the SQL filename in
 
 | `health` | How the session ended, recording pressure and losses by family, and what the recorder cost
 | `summary` | Duration percentiles for ticks, turns, syncs and paints, and rates for the session
+| `findings` | Which turns, ticks and run loop passes took longer than a person would accept, what took the time, and which updates did too much work
 | `slow_ticks` | Where the slowest ticks spent time, including the time outside host ticks in each run loop pass
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | Which native updates and view operations cost the most
@@ -141,7 +142,7 @@ Each report uses its query name as the SQL filename in
 | `allocations` | Allocator calls and live heap size where measured
 | `spec_steps` | Native counters, timings and peak resident memory for each measured spec step
 | `transitions` | Actions observed per model and instance, counts, first and last sequences, and snapshot counts
-| `compare OTHER` | How timing percentiles, work and handler totals changed from the first capture to the second
+| `compare OTHER` | How timing percentiles, work and handler totals changed from the first capture to the second, then which turns do more work or have become slow
 | `--seq SEQ` | The ten transitions before a positive sequence number in ascending order, across threads, with turn, tick and handler where available
 |===
 
@@ -431,6 +432,60 @@ also accepts `whole-redraw` and `paint-in-sync` for Windows captures.
 The macOS host emits neither. A lost sync loses all its findings.
 `measurement_status.rows_recorded` counts finding rows, and `dropped`
 counts lost syncs. With the sentry off the status is `not_recorded`.
+
+The `findings` query lists the `per-node` rows as `work`. It judges time
+itself, from the turns and ticks, so it needs no sentry and also covers
+mounts and the time AppKit spends outside the app's own work.
+
+[#time-targets]
+=== Time targets
+
+`findings` compares each turn with what a person notices. A turn has one
+row, for the measure furthest over its target.
+
+[cols="1,1,3",options="header"]
+|===
+| Measured | Target | What it covers
+| engine and Roc | 10 ms | The app's handlers and the engine, before the window changes
+| whole turn | 16 ms | One frame at 60 Hz, with commands applied and views laid out
+| mount or window | 100 ms | A mount or reload, or a turn that opens a window
+| main thread | 100 ms | A tick, less a slow turn already listed for it
+| outside the app | 1,000 ms | A run loop pass, less its host ticks
+|===
+
+A `miss` is over its target. A `freeze` is over ten times its target, or
+over the target itself outside the app. The targets are the same on every
+Mac, so a slower or busier one has more misses.
+
+`verdict` says what to do. A freeze `fails`, unless a
+xref:specs.adoc#limits[limit] in the recording's spec accepts it. A miss is worth a
+`look`. Native work out of proportion to its change `fails` too.
+
+`compare` counts the answers of each kind of effect together, and when effects
+finished in another order it takes all the answers as one group, which fails
+when the count of the middle answer rose by over a tenth or the group's sum
+more than doubled.
+
+`place` names a turn by its kind and order, such as `event 3` for the
+app's third event. It stays the same when you repeat the same actions,
+although `turn_id` can change.
+
+[#spec-rules]
+== What the spec accepts
+
+`spec_rules` holds what the recording's spec declares about it, so that the
+recording can be judged without the spec's file. Another recording has no rows.
+
+[cols="1,3",options="header"]
+|===
+| Column | Meaning
+| `rule` | `limit` for a xref:specs.adoc#limits[limit], or `jobs` for
+  xref:specs.adoc#expect-jobs[expected jobs]
+| `place` | The turn that a limit covers, such as `event 4`, and empty for jobs
+| `measure` | What a limit accepts there, or the outcome of the jobs
+| `most` | The ceiling of a limit, or the number of jobs
+| `fix` | What will remove the limit, and empty for jobs
+|===
 
 [#capture-spec-work]
 == Measured spec steps

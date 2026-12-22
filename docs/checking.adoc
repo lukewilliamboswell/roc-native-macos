@@ -63,9 +63,29 @@ roc run macos observe "$db" syncs
 
 For a `per-node` finding, look up the sync number and compare the named
 operation with the number of changed nodes. For a `worker` row, check the
-job's outcome against the spec's `; capture:` comments. The raw SQL
-lists every unsuccessful job before the gate accounts for the expected
-ones. Timing figures, including `slow` findings, are diagnostic.
+job's outcome against the spec's xref:specs.adoc#expect-jobs[`expect-jobs`].
+
+A failure that names a freeze, a new miss, a slower turn or more work comes
+from the `findings` query and from `compare`, which an app author uses too.
+
+// cli: observe
+[source,sh]
+----
+roc run macos observe "$db" findings
+roc run macos observe EARLIER compare "$db"
+----
+
+`EARLIER` is the recording of the same name in the directory the run printed.
+The rows whose `verdict` is `fails` are the ones to look at. Find the cause and
+fix it.
+
+* When a freeze waits for work that is already planned, or for a fix in another
+  project, accept it with a xref:specs.adoc#limits[limit] that names the fix.
+  "It is a stress test" is no reason: find what makes it slow and plan that.
+* When you meant a count to rise,
+  xref:conventions.adoc#one-system-for-recordings[keep the set] of your commit.
+* When a query failed or its evidence is not complete, the recording says
+  nothing. Look at `health` and record it again.
 
 To repeat just the Counter checks after a fix, run this from the checkout.
 

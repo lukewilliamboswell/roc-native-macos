@@ -13,7 +13,7 @@ WITH evidence AS (
                 WHEN status = 'partial' THEN 'partial: ' || omitted_events || ' omitted'
                 ELSE 'not known' END AS evidence_status,
            CASE WHEN status = 'partial' THEN reason
-                WHEN status = 'complete' THEN ''
+                WHEN status = 'complete' THEN 'every count is recorded'
                 ELSE COALESCE(reason, 'No idle work status in this capture.') END AS evidence_reason
     FROM (SELECT 1) AS session
     LEFT JOIN measurement_status ON family = 'idle_work'

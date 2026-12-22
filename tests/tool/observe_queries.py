@@ -7,7 +7,10 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-def reports(db, name):
+def reports(db, name, limits=None):
+    if limits is not None:
+        db.execute("DELETE FROM spec_rules")
+        db.executemany("INSERT INTO spec_rules (rule, place, measure, most, fix) VALUES ('limit', ?, ?, ?, 'a.md')", limits)
     source = Path(f"observatory/queries/{name}.sql").read_text(encoding="utf-8")
     statement = ""
     result = []
@@ -436,6 +439,282 @@ def check_sync_omissions(before, after):
             assert row["evidence_status"] == f"partial: {omitted} omitted", row
 
 
+MS = 1_000_000
+
+
+def first_event(db):
+    return db.execute("SELECT id, tick_id, start_ns FROM turns WHERE kind='event' ORDER BY start_ns, id LIMIT 1").fetchone()
+
+
+def set_turn(db, turn, milliseconds, engine=0, schema="main"):
+    """Give the turn its time and its tick no other work."""
+    end = turn["start_ns"] + round(milliseconds * MS)
+    db.execute(f"UPDATE {schema}.turns SET end_ns=?, engine_ns=? WHERE id=?", (end, round(engine * MS), turn["id"]))
+    db.execute(
+        f"UPDATE {schema}.ticks SET start_ns=?, end_ns=?, suspended_ns=0, turns=1 WHERE id=?",
+        (turn["start_ns"], end, turn["tick_id"]),
+    )
+
+
+def comparable_capture(capture, path):
+    controlled_capture(capture, path, 6000, "complete")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("UPDATE measurement_status SET status='complete' WHERE family IN ('sync_work', 'findings')")
+        db.commit()
+
+
+def check_findings(capture, directory):
+    path = directory / "findings.db"
+    comparable_capture(capture, path)
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory = sqlite3.Row
+        turn = first_event(db)
+
+        def found(milliseconds, engine=0, limits=()):
+            set_turn(db, turn, milliseconds, engine)
+            (rows,) = reports(db, "findings", limits)
+            assert {row["evidence_status"] for row in rows} == {"complete"}, rows
+            return [(row["verdict"], row["finding"], row["measured"]) for row in rows if row["place"] == "event 1"]
+
+        assert found(16) == [], "a turn on its target is not a finding"
+        assert found(17) == [("look", "miss", "whole turn")]
+        assert found(160) == [("look", "miss", "whole turn")]
+        assert found(161) == [("fails", "freeze", "whole turn")]
+        assert found(101, 101) == [("fails", "freeze", "engine and Roc")]
+
+        limit = [("event 1", "whole-turn", 20)]
+        assert found(300, limits=limit) == [("accepted", "freeze", "whole turn")]
+        assert found(321, limits=limit) == [("fails", "freeze", "whole turn")], "a limit has a ceiling"
+        assert found(100, limits=limit) == [("look", "miss", "whole turn")], "a near freeze still needs its limit"
+        assert found(70, limits=limit)[-1] == ("unneeded", "limit", "whole turn")
+        assert found(300, limits=[("event 11", "whole-turn", 20)])[0] == ("fails", "freeze", "whole turn")
+
+        # The rest of a turn's tick is judged on its own, and its limit covers it.
+        def rest(limits=()):
+            set_turn(db, turn, 6)
+            db.execute("UPDATE ticks SET end_ns=start_ns+? WHERE id=?", (1100 * MS, turn["tick_id"]))
+            (rows,) = reports(db, "findings", limits)
+            return [(row["verdict"], row["finding"], row["turn_id"]) for row in rows if row["measured"] == "main thread"]
+
+        assert rest() == [("fails", "freeze", turn["id"])]
+        assert rest(limit) == [("fails", "freeze", turn["id"])], "a limit covers only the measure it names"
+        tick = [("event 1", "main-thread", 20)]
+        assert rest(tick) == [("accepted", "freeze", turn["id"])]
+        set_turn(db, turn, 6)
+        assert found(300, 280, tick)[0] == ("fails", "freeze", "engine and Roc"), "a tick's limit accepts no freeze of a turn"
+        assert found(300, 280, limit)[0] == ("fails", "freeze", "engine and Roc")
+        set_turn(db, turn, 6)
+
+        poll = db.execute("SELECT id, start_ns, end_ns FROM ticks WHERE kind='poll' ORDER BY start_ns DESC LIMIT 1").fetchone()
+        db.execute("UPDATE ticks SET end_ns=start_ns+? WHERE id=?", (1100 * MS, poll["id"]))
+        (rows,) = reports(db, "findings")
+        assert [(r["verdict"], r["finding"]) for r in rows if r["measured"] == "outside the app"] == [("fails", "freeze")], rows
+        every = [(place, count, 1000)
+                 for place in {row["place"].removeprefix("run loop after ") for row in rows if row["place"]}
+                 for count in ("engine-and-roc", "whole-turn", "mount-or-window", "main-thread", "outside-the-app")]
+        (rows,) = reports(db, "findings", every)
+        assert [r["verdict"] for r in rows if r["measured"] == "outside the app" and r["finding"] == "freeze"] == ["fails"], "no limit accepts a wait outside the app"
+        db.execute("UPDATE ticks SET end_ns=? WHERE id=?", (poll["end_ns"], poll["id"]))
+
+        sync = db.execute("SELECT id FROM syncs ORDER BY id LIMIT 1").fetchone()["id"]
+        db.execute("INSERT INTO findings (id, sync_id, kind, op, value, per_node) VALUES (1000000, ?, 'per-node', 'attr-apply', 300, 256)", (sync,))
+        (rows,) = reports(db, "findings")
+        assert [(r["verdict"], r["sync_id"]) for r in rows if r["finding"] == "work"] == [("fails", sync)], rows
+
+        for family, status, expected in [("findings", "not_recorded", "complete"), ("turns", "partial", "partial: 0 omitted"), ("ticks", "unavailable", "not known")]:
+            db.execute("UPDATE measurement_status SET status='complete' WHERE family IN ('findings', 'turns', 'ticks')")
+            db.execute("UPDATE measurement_status SET status=? WHERE family=?", (status, family))
+            (rows,) = reports(db, "findings")
+            assert {row["evidence_status"] for row in rows} == {expected}, (family, rows)
+
+
+def check_rises(capture, directory):
+    before, after = directory / "earlier.db", directory / "later.db"
+    for path in (before, after):
+        comparable_capture(capture, path)
+    with closing(sqlite3.connect(before)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("ATTACH DATABASE ? AS other", (str(after),))
+        turn = first_event(db)
+
+        def rows(place="event 1"):
+            (found,) = reports(db, "rises")
+            assert {row["evidence_status"] for row in found} == {"complete"}, found
+            return {(row["verdict"], row["change"], row["what"]) for row in found if place in (None, row["place"])}
+
+        def took(a, b):
+            set_turn(db, turn, a, schema="main")
+            set_turn(db, turn, b, schema="other")
+            return rows()
+
+        assert rows(None) == {(None, None, None)}, "a recording does not rise against its copy"
+        assert took(16, 31) == set(), "a miss under twice its target can be a busy Mac"
+        assert took(16, 32) == {("fails", "new miss", "whole turn")}
+        assert took(20, 40) == set()
+        assert took(20, 41) == {("fails", "slower", "whole turn")}
+        assert took(100, 125) == {("known", "still slow", "whole turn")}
+        assert took(100, 126) == set(), "a turn that is over a quarter slower is not known"
+        assert took(31, 32) == set() and took(32, 32) == {("known", "still slow", "whole turn")}
+        assert took(160, 160) == {("known", "still slow", "whole turn")}
+        assert took(160, 161) == took(164, 164) == set(), "a freeze is never known"
+        assert took(121, 319) == {("fails", "slower", "whole turn")}
+        assert took(200, 160) == {("known", "still slow", "whole turn")}
+        assert took(200, 161) == set(), "a shorter freeze is still a freeze"
+        took(6, 6)
+
+        def counted(a, b, column="alloc_calls"):
+            db.execute(f"UPDATE main.turns SET {column}=? WHERE id=?", (a, turn["id"]))
+            db.execute(f"UPDATE other.turns SET {column}=? WHERE id=?", (b, turn["id"]))
+            return rows()
+
+        assert counted(100, 110) == set()
+        assert counted(100, 111) == {("fails", "more work", "allocations")}
+        assert counted(4, 13) == set(), "a few allocations more do not matter"
+        assert counted(4, 14) == {("fails", "more work", "allocations")}
+        assert counted(4, 4) == set()
+        assert counted(100, 200, "command_bytes") == {("fails", "more work", "command-bytes")}
+        counted(0, 0, "command_bytes")
+
+        # Two answers of one kind and one of another, in the same order.
+        answers = [row["id"] for row in db.execute("SELECT id FROM main.turns WHERE kind='event' ORDER BY start_ns, id LIMIT 3 OFFSET 1")]
+        assert len(answers) == 3, "Counter must have recorded four events"
+        for schema in ("main", "other"):
+            db.execute(f"DELETE FROM {schema}.effects")
+            for effect, (answer, kind) in enumerate(zip(answers, (11, 13, 13))):
+                db.execute(f"UPDATE {schema}.turns SET kind='effect-answer', alloc_calls=100 WHERE id=?", (answer,))
+                db.execute(
+                    f"INSERT INTO {schema}.effects (thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
+                    f"SELECT thread_id, ?, ?, 'delivered', start_ns, 0, id FROM {schema}.turns WHERE id=?",
+                    (1000000 + effect, kind, answer),
+                )
+
+        def answered(*calls):
+            for answer, count in zip(answers, calls):
+                db.execute("UPDATE other.turns SET alloc_calls=? WHERE id=?", (count, answer))
+            return {(row["verdict"], row["change"], row["place"]) for row in reports(db, "rises")[0]} - {(None, None, None)}
+
+        assert answered(100, 150, 50) == set(), "answers of one kind are counted together"
+        assert answered(150, 100, 100) == {("fails", "more work", "effect-answers of kind 11")}
+        order = ("look", "other order", "all effect-answers")
+        db.execute("UPDATE other.effects SET kind=CASE turn_id WHEN ? THEN 13 WHEN ? THEN 11 ELSE kind END", answers[:2])
+        assert answered(100, 100, 100) == {order}
+        assert answered(100, 150, 100) == {order}, "another order can change an answer's work"
+        assert answered(300, 100, 100) == {order}, "one answer can gain what another order moves to it"
+        assert answered(100, 10000, 100) == {order, ("fails", "more work", "all effect-answers")}
+        assert answered(120, 120, 120) == {order, ("fails", "more work", "the middle effect-answer")}, "work that every answer gained fails in any order"
+
+        db.execute("UPDATE other.measurement_status SET status='partial', omitted_events=2 WHERE family='alloc_totals'")
+        (found,) = reports(db, "rises")
+        assert {row["evidence_status"] for row in found} == {"partial: 2 omitted"}, found
+        assert "after alloc_totals=partial" in found[0]["evidence_reason"], found
+        db.execute("UPDATE other.measurement_status SET status='complete' WHERE family='alloc_totals'")
+        db.execute("DELETE FROM other.turns WHERE id=?", (turn["id"],))
+        assert {(verdict, change) for verdict, change, _ in rows(None)} == {("not comparable", None)}
+
+
+def check_query_growth(capture, directory):
+    """Both reports take work in proportion to the turns, as every step of an app should."""
+    path = directory / "many.db"
+
+    def steps(turns, name, one_tick):
+        path.unlink(missing_ok=True)
+        comparable_capture(capture, path)
+        with closing(sqlite3.connect(path)) as db:
+            db.row_factory = sqlite3.Row
+            tick = first_event(db)["tick_id"]
+            db.execute("DELETE FROM findings")
+            columns = {table: [row[1] for row in db.execute(f"PRAGMA table_info({table})")] for table in ("turns", "syncs", "ticks")}
+
+            def copies(table, source, changes):
+                values = ", ".join(changes.get(column, column) for column in columns[table])
+                db.execute(
+                    f"WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?) "
+                    f"INSERT INTO {table} ({', '.join(columns[table])}) SELECT {values} FROM {table}, n WHERE id=?",
+                    (turns, source),
+                )
+
+            # Every turn is slow and has an update. Every pass is long. The turns
+            # share one tick, or each has a slow tick of its own.
+            start = f"{1000 * MS}*i"
+            owner = str(tick) if one_tick else "2000000+i"
+            if not one_tick:
+                copies("ticks", tick, {"id": owner, "start_ns": start, "end_ns": f"{start}+{200 * MS}"})
+            copies("turns", first_event(db)["id"], {"id": "1000000+i", "tick_id": owner, "start_ns": start, "end_ns": f"{start}+{20 * MS}", "engine_ns": "0"})
+            sync = db.execute("SELECT id FROM syncs ORDER BY id DESC LIMIT 1").fetchone()["id"]
+            copies("syncs", sync, {"id": "1000000+i", "tick_id": owner, "start_ns": f"{start}+1", "end_ns": f"{start}+2"})
+            poll = db.execute("SELECT id FROM ticks WHERE kind='poll' LIMIT 1").fetchone()["id"]
+            copies("ticks", poll, {"id": "1000000+i", "start_ns": f"{2000 * MS}*i", "end_ns": f"{2000 * MS}*i+{1500 * MS}"})
+            db.execute("INSERT INTO findings (sync_id, kind, op, value, per_node) SELECT id, 'per-node', 'attr-apply', 300, 256 FROM syncs")
+            db.commit()
+            db.execute("ATTACH DATABASE ? AS other", (str(path),))
+            count = 0
+
+            def tick_of_work():
+                nonlocal count
+                count += 1
+
+            db.set_progress_handler(tick_of_work, 100)
+            (rows,) = reports(db, name)
+            db.set_progress_handler(None, 0)
+            if name == "findings":
+                assert len(rows) >= 3 * turns, (turns, len(rows))
+            return count
+
+    for name in ("findings", "rises"):
+        for one_tick in (True, False):
+            small, large = steps(1000, name, one_tick), steps(4000, name, one_tick)
+            assert large < 5 * small, f"{name}.sql took {small} units of work for 1,000 turns and {large} for 4,000, in one tick: {one_tick}"
+
+
+def check_worker_capture(path):
+    """Work on another thread is not the page's, and its answers are compared by kind."""
+    with TemporaryDirectory(dir="build") as tmp, closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source:
+        later = Path(tmp) / "later.db"
+        with closing(sqlite3.connect(later)) as db:
+            source.backup(db)
+            db.row_factory = sqlite3.Row
+            jobs = db.execute("SELECT COUNT(*) FROM worker_jobs AS j JOIN threads AS t ON t.id=j.thread_id WHERE t.role='worker'").fetchone()[0]
+            assert jobs > 0, "the capture must have worker jobs"
+            earlier = [row["place"] for row in reports(db, "findings")[0]]
+            db.execute("UPDATE worker_jobs SET ended_ns=started_ns+?, run_ns=?", (5000 * MS, 5000 * MS))
+            db.commit()
+            assert [row["place"] for row in reports(db, "findings")[0]] == earlier, "a long job is no freeze"
+        source.row_factory = sqlite3.Row
+        source.execute("ATTACH DATABASE ? AS other", (later.as_uri(),))
+
+        def rises():
+            (found,) = reports(source, "rises")
+            assert {row["evidence_status"] for row in found} == {"complete"}, found
+            return {(row["verdict"], row["change"], row["place"]) for row in found} - {(None, None, None)}
+
+        assert not {row for row in rises() if row[0] == "fails"}
+        with closing(sqlite3.connect(later)) as db:
+            kind, turn = db.execute(
+                "SELECT MIN(e.kind), t.id FROM turns AS t JOIN effects AS e ON e.turn_id=t.id AND e.event='delivered' "
+                "WHERE t.kind='effect-answer' GROUP BY t.id ORDER BY t.id LIMIT 1"
+            ).fetchone()
+            db.execute("UPDATE turns SET alloc_calls=100000 WHERE id=?", (turn,))
+            db.commit()
+            task = db.execute("SELECT task FROM worker_jobs WHERE outcome='ok' ORDER BY id LIMIT 1").fetchone()
+            assert task, "the capture must have a job that ended well"
+            (task,) = task
+        assert ("fails", "more work", f"effect-answers of kind {kind}") in rises()
+
+        def job(sql):
+            with closing(sqlite3.connect(later)) as db:
+                source.backup(db)
+                db.execute(sql, (task,))
+                db.commit()
+            return {row for row in rises() if row[1] != "other order"}
+
+        place = f"jobs of {task}"
+        one = "(SELECT MIN(id) FROM worker_jobs WHERE task=? AND outcome='ok')"
+        assert job(f"UPDATE worker_jobs SET alloc_calls=alloc_calls+100000 WHERE id={one}") == {("fails", "more work", place)}
+        assert job(f"UPDATE worker_jobs SET outcome='cancelled', cancel_requested_ns=1, cancel_done_ns=2 WHERE id={one}") <= {("look", "other jobs", place)}
+        assert job(f"DELETE FROM worker_jobs WHERE id={one}") == {("look", "other jobs", place)}
+        assert job("UPDATE worker_jobs SET alloc_calls=alloc_calls*1000+100000 WHERE task=? AND outcome<>'ok'") == set()
+
+
 def check_comparison(capture, directory):
     before, after = directory / "before.db", directory / "after.db"
     controlled_capture(capture, before, 6000, "not_recorded")
@@ -501,6 +780,10 @@ def check_old_spec_steps(db, directory):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--workers":
+        check_worker_capture(Path(sys.argv[2]).resolve())
+        print("Findings and rises keep worker jobs apart from the page.")
+        sys.exit()
     capture = Path(sys.argv[1]).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(capture, uri=True)) as db, TemporaryDirectory(dir="build") as tmp:
         db.row_factory = sqlite3.Row
@@ -509,6 +792,9 @@ if __name__ == "__main__":
         check_run_loop(db)
         check_frames(db)
         check_allocations(db)
+        check_findings(db, Path(tmp))
+        check_rises(db, Path(tmp))
+        check_query_growth(db, Path(tmp))
         check_comparison(db, Path(tmp))
         check_old_spec_steps(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

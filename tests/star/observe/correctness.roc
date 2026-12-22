@@ -93,7 +93,7 @@ valid_path = |original, actual|
 
 pack_matches : () -> Bool
 pack_matches = || {
-	names = Observe.queries.map(Observe.query_name).concat(["compare", "transition_at"])
+	names = Observe.queries.map(Observe.query_name).concat(["compare", "rises", "transition_at"])
 	entries = Queries.all
 	entries.len() == names.len()
 		and names.all(|name| entries.keep_if(|entry| entry.name == name and entry.filename == "${name}.sql" and !entry.sql.is_empty()).len() == 1)

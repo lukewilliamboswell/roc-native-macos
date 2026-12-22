@@ -441,6 +441,16 @@ enum ObserveSchema {
         );
         CREATE INDEX arena_released_by_job ON arena_released (job_id);
 
+        CREATE TABLE spec_rules (
+            id INTEGER PRIMARY KEY,
+            rule TEXT NOT NULL CHECK (rule IN ('limit', 'jobs')),
+            place TEXT NOT NULL,
+            measure TEXT NOT NULL,
+            most REAL NOT NULL CHECK (most > 0),
+            fix TEXT NOT NULL,
+            UNIQUE (rule, place, measure)
+        );
+
         CREATE TABLE spec_steps (
             id INTEGER PRIMARY KEY,
             spec_file TEXT NOT NULL,

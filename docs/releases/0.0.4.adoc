@@ -260,6 +260,11 @@ when the writer needs time to keep up.
 keep working and share the recorder's measurements.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
+`roc run macos test --observe` fails a spec whose recording has a freeze. A
+spec accepts one until its cause is fixed with `(limits …)`. A test that ends
+worker jobs badly declares them with `(expect-jobs …)`. A `; capture:` comment
+in a spec is an error. Capture schema 7 keeps both in `spec_rules`.
+
 `Ui.secure_field` masks typed characters, `Ui.search_field` sends an
 empty query when cleared, and `Ui.combo_box` offers suggestions while
 accepting free text. Specs can clear a search field and check whether

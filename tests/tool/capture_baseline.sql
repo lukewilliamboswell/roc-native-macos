@@ -15,7 +15,7 @@ INSERT INTO findings VALUES (1,1,'slow','sync',300,256);
 INSERT INTO logs VALUES (1,1,1,0,'notice','',0,'','');
 INSERT INTO recorder_health (key,value,id,waits,wait_ns,writer_failed,output_limited,omitted_events,writer_active_ns)
 VALUES ('health','',1,0,0,0,0,0,5);
-WITH names(family) AS (VALUES ('ticks'),('turns'),('syncs'),('findings'),('logs'),('effects'))
+WITH names(family) AS (VALUES ('ticks'),('turns'),('syncs'),('findings'),('logs'),('sync_work'),('alloc_totals'),('effects'),('spec_rules'))
 INSERT INTO measurement_status SELECT family,'complete',0,'','',0,0 FROM names;
 INSERT INTO worker_jobs (id,thread_id,effect_id,task,queued_ns,started_ns,ended_ns,wait,
     declared_bytes,reserved_bytes,peak_bytes,retained_bytes,outcome,run_ns,host_ns,paused_cpu_ns,

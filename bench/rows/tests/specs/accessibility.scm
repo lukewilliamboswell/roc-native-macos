@@ -2,6 +2,8 @@
 (test "accessibility"
   (setup
     (local-storage "rows-n" "1000000"))
+  (limits
+    (mount 1 :mount-or-window 80 :fix "plans/collections/14-bench-a-million-records.md"))
   (steps
     (expect-dump (window :width 560 :height 519
                    (vstack :views 1

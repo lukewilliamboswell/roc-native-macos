@@ -1,6 +1,6 @@
-; capture: failed 3
 (test "internal"
   (setup (worker-pool 1))
+  (expect-jobs :failed 3)
   (steps
     (await-work)
     (fill (text-field) "internal:")

@@ -1,9 +1,11 @@
 -- The check gate reads these two fields with sqlite3 -tabs. A healthy
--- recording with no expected worker outcomes returns no rows.
+-- recording returns no rows. Time and
+-- rises are judged by findings.sql and rises.sql, which need the last two
+-- families as well.
 WITH
-required(family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('findings'), ('logs')),
+required(family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('findings'), ('logs'), ('sync_work'), ('alloc_totals'), ('spec_rules')),
 -- A worker fault produces both a log and a terminal job row. Judge it
--- once through the job, which must have its own expectation in the spec.
+-- once through the job, which the spec must expect in expect-jobs.
 -- An unrelated page crash, a second crash or a failed expect always fails.
 logged_fault AS (
     SELECT min(l.id) AS id
@@ -53,4 +55,9 @@ UNION ALL
 SELECT 'per-node', 'sync ' || sync_id || ' ' || op || ' ' || value || ' exceeds ' || per_node
 FROM findings WHERE kind = 'per-node'
 UNION ALL
-SELECT 'worker', outcome FROM worker_jobs WHERE outcome <> 'ok';
+-- expect-jobs names every outcome but ok, with its number of jobs.
+SELECT 'worker', outcome || ': ' || SUM(jobs) || ' jobs, and the spec expects ' || SUM(expected)
+FROM (
+    SELECT outcome, 1 AS jobs, 0 AS expected FROM worker_jobs WHERE outcome <> 'ok'
+    UNION ALL SELECT measure, 0, CAST(most AS INTEGER) FROM spec_rules WHERE rule = 'jobs'
+) GROUP BY outcome HAVING SUM(jobs) <> SUM(expected);

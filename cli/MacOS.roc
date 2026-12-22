@@ -312,7 +312,10 @@ MacOS :: [].{
 				\\the profile and each spec's measurements. Use --profile speed --metrics
 				\\to set allocation bounds.
 				\\Use --observe to record one capture per spec under .macos/specs/.
+				\\A spec then fails when a turn freezes and no limit in the spec
+				\\accepts it, unless CI is set.
 				\\It combines with --metrics and chooses the destination for each spec.
+				\\It also prints where the app froze.
 				\\Use --observe=signposts to include Instruments intervals, or --observe=signposts,to=none for intervals alone.
 				\\
 				\\On any system, --check type-checks the source, runs the expect tests (unless
@@ -335,7 +338,8 @@ MacOS :: [].{
 				\\       ${Command.tool_name} observe --list
 				\\
 				\\Read a finished observatory capture with sqlite3 on PATH.
-				\\With no query, print recording health followed by timing percentiles.
+				\\With no query, print recording health, timing percentiles and what was slow.
+				\\The recording of a spec holds the limits of that spec, and findings applies them.
 				\\Use --seq SEQ to see the ten transitions before a sequence number.
 				\\The SQL files are written to .macos/observatory/queries/.
 			"star" =>

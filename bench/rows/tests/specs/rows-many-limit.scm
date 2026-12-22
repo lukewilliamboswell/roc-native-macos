@@ -4,6 +4,9 @@
   (setup
     (local-storage "rows-n" "200000")
     (local-storage "rows-list" "many"))
+  (limits
+    (event 3 :engine-and-roc 80 :fix "plans/collections/13-select-a-range-in-one-turn.md")
+    (event 4 :main-thread 400 :fix "plans/collections/13-select-a-range-in-one-turn.md"))
   (steps
     (select (list-row 1))
     (select (list-row 1) :command)

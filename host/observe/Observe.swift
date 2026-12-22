@@ -81,6 +81,13 @@ final class Observe: Sendable {
         writer.record(.audioClicks, row.bytes, mayWait: mayWait)
     }
 
+    /// What the spec accepts in this recording: a limit of a turn,
+    /// or how many jobs end in `measure`.
+    @MainActor func specRule(_ rule: String, place: String, measure: String, most: String, fix: String) {
+        let row = ObserveRecord([ui, now(), nextID()], [rule, place, measure, most, ObserveRecord.message(fix)])
+        writer.record(.specRules, row.bytes)
+    }
+
     @MainActor private var tracksSpecPhases = false
     @MainActor private var specEngineNs: Int64 = 0
     @MainActor private var specApplyNs: Int64 = 0

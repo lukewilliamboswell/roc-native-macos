@@ -69,6 +69,8 @@ enum ObserveTests {
                 let tick = ObserveTick(recording, window: recording.nextID())
                 let turn = tick.beginTurn()
                 recording.log("dbg", "hi\0世界")
+                recording.specRule("limit", place: "event 4", measure: "whole-turn", most: "25.5", fix: "plans/a.md")
+                recording.specRule("jobs", place: "", measure: "cancelled", most: "8", fix: "")
                 recording.step("handles", "page", "", [1, -1, 2])
                 recording.step("handles", "page", "release", [2])
                 let effect = ObservedEffect(recording, id: 42, kind: 8)
@@ -102,20 +104,22 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "wal"),
-                    ("SELECT value FROM metadata WHERE key='schema_version'", "6"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", "7"),
                     ("SELECT value FROM metadata WHERE key='platform'", "macos"),
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
                     ("SELECT value FROM metadata WHERE key='pressure'", "wait"),
                     ("SELECT value FROM metadata WHERE key='detail'", "full"),
                     ("SELECT COUNT(*) FROM gaps", "0"),
+                    ("SELECT most FROM spec_rules WHERE rule='limit' AND place='event 4' AND measure='whole-turn' AND fix='plans/a.md'", "25.5"),
+                    ("SELECT COUNT(*) FROM spec_rules WHERE rule='jobs' AND measure='cancelled' AND most=8", "1"),
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "20"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "21"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT status FROM measurement_status WHERE family='findings'", "not_recorded"),
-                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks,idle_work"),
+                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks,idle_work,spec_rules"),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
                     ("SELECT command_bytes FROM syncs WHERE window_id=22 AND full_sync=1 AND changed_paths='ui-vstack/ui-button' AND arrange_ns=5 AND layout_ns=16 AND changed=2 AND structure=1 AND removed=1", "17"),
                     ("SELECT arrange_ns FROM ticks", "5"),

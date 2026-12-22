@@ -396,12 +396,33 @@ Spec := [].{
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
-	Parsed : { name : Str, demo : Bool, setup : Setup, steps : List(Step) }
+	Parsed : { name : Str, demo : Bool, setup : Setup, limits : List(Limit), jobs : List(ExpectedJobs), steps : List(Step) }
+
+	## What a spec accepts in its recording until `fix` lands. `place` is a
+	## turn, such as `event 4`, `measure` is what it accepts there, and `most`
+	## the largest multiple of the time's target.
+	Limit : { place : Str, measure : Str, most : Dec, fix : Str, pos : Pos }
+
+	## How many worker jobs of the recording end in another way than well.
+	ExpectedJobs : { outcome : Str, count : I64 }
+
+	## Turns by their kind in a recording.
+	limit_places : List(Str)
+	limit_places = ["mount", "event", "handles", "effect-answer", "opportunity", "private"]
+
+	## What findings.sql measures of a turn. A wait outside the app belongs to
+	## no turn, so no limit accepts it.
+	limit_measures : List(Str)
+	limit_measures = ["engine-and-roc", "whole-turn", "mount-or-window", "main-thread"]
+
+	job_outcomes : List(Str)
+	job_outcomes = ["lost-crash", "lost-memory", "failed", "timeout", "cancelled"]
 
 	## Parse a spec file's text.
 	parse : Str -> Try(Parsed, Problem)
 	parse = |text| {
 		root = read_one(text, 0)?
+		no_capture_comment(text)?
 		bytes = text.to_utf8()
 		(items, pos) = match root {
 			List(xs, { pos: root_pos, .. }) => (xs, root_pos)
@@ -417,6 +438,8 @@ Spec := [].{
 			[Text(name, _), .. as sections] => {
 				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen }
 				var $steps = []
+				var $limits = []
+				var $jobs = []
 				var $saw_setup = Bool.False
 				var $saw_steps = Bool.False
 				for section in sections {
@@ -429,6 +452,28 @@ Spec := [].{
 							for form in forms {
 								$setup = setup_form($setup, form)?
 							}
+						}
+						List([Sym("limits", spos), .. as forms], _) => {
+							if demo or $saw_steps or !$limits.is_empty() {
+								return Err({ pos: spos, message: "limits comes once in a test, before steps" })
+							}
+							if forms.is_empty() {
+								return Err({ pos: spos, message: "limits holds at least one limit, such as ${limit_example}" })
+							}
+							for form in forms {
+								for limit in limit_form(form)? {
+									if $limits.any(|known| known.place == limit.place and known.measure == limit.measure) {
+										return Err({ pos: limit.pos, message: "${limit.place} already has a limit for ${limit.measure}" })
+									}
+									$limits = $limits.append(limit)
+								}
+							}
+						}
+						List([Sym("expect-jobs", spos), .. as forms], _) => {
+							if demo or $saw_steps or !$jobs.is_empty() {
+								return Err({ pos: spos, message: "expect-jobs comes once in a test, before steps" })
+							}
+							$jobs = expected_jobs(forms, spos)?
 						}
 						List([Sym("steps", spos), .. as forms], _) => {
 							if $saw_steps {
@@ -457,13 +502,13 @@ Spec := [].{
 								$steps = $steps.append(step)
 							}
 						}
-						other => return Err({ pos: pos_of(other), message: "expected a (setup …) or (steps …) section" })
+						other => return Err({ pos: pos_of(other), message: "expected a (setup …), (limits …), (expect-jobs …) or (steps …) section" })
 					}
 				}
 				if !$saw_steps {
 					return Err({ pos, message: "the ${kind} has no (steps …) section" })
 				}
-				Ok({ name, demo, setup: $setup, steps: $steps })
+				Ok({ name, demo, setup: $setup, limits: $limits, jobs: $jobs, steps: $steps })
 			}
 			[other, ..] => Err({ pos: pos_of(other), message: "the ${kind}'s name is a string" })
 			[] => Err({ pos, message: "the ${kind} has no name: (${kind} \"name\" (steps …))" })
@@ -537,7 +582,7 @@ Spec := [].{
 	WorkDetail : [FullSource, Positions, Identity, Measurements]
 
 	lower_options : Parsed, LowerOptions, [NoCapture, Capture({ file : Str, detail : WorkDetail })] -> Str
-	lower_options = |{ name, setup, steps, .. }, { out, failure_shot, metrics, recording }, capture| {
+	lower_options = |{ name, setup, limits, jobs, steps, .. }, { out, failure_shot, metrics, recording }, capture| {
 		live = match setup.live {
 			None => []
 			All => ["0\tlive"]
@@ -571,7 +616,14 @@ Spec := [].{
 				["0\tspec-source\t${escape(bounded_source(file, 16_384))}\t${escape(bounded_source(name, 128))}"]
 			_ => []
 		}
-		var $lines = head.concat(source)
+		# The recording keeps what the spec accepts, so it can be judged alone.
+		accepted = match capture {
+			NoCapture => []
+			Capture(_) =>
+				limits.map(|limit| "0\tlimit\t${limit.place}\t${limit.measure}\t${limit.most.to_str()}\t${escape(limit.fix)}")
+					.concat(jobs.map(|{ outcome, count }| "0\texpect-jobs\t${outcome}\t${count.to_str()}"))
+		}
+		var $lines = head.concat(source).concat(accepted)
 		var $acting = mount_source
 		var $sent_source = Bool.False
 		for step in steps {
@@ -1403,6 +1455,124 @@ shot_key = |name| {
 }
 
 # ------------------------------------------------------------------ grammar
+
+limit_example = "(event 4 :whole-turn 25 :fix \"OWNER/REPO#12\")"
+
+limit_form : Spec.Sx -> Try(List(Spec.Limit), Spec.Problem)
+limit_form = |form|
+	match form {
+		List([Sym(kind, pos), Int(number, _), .. as fields], _) if Spec.limit_places.contains(kind) and number >= 1 => {
+			var $fix = ""
+			var $most = []
+			var $rest = fields
+			while !$rest.is_empty() {
+				match $rest {
+					[Sym(":fix", _), Text(fix, fix_pos), .. as after] => {
+						if !$fix.is_empty() or !names_fix(fix) {
+							return Err({ pos: fix_pos, message: ":fix names one fix: \"OWNER/REPO#N\", a .md file, or \"FILE.md#section\"" })
+						}
+						$fix = fix
+						$rest = after
+					}
+					[Sym(key, key_pos), ceiling, .. as after] if key.starts_with(":") and key != ":fix" => {
+						measure = key.drop_prefix(":")
+						if !Spec.limit_measures.contains(measure) {
+							return Err({ pos: key_pos, message: "unknown measure ${key}; a limit of a turn takes ${Str.join_with(Spec.limit_measures.map(|name| ":${name}"), ", ")}" })
+						}
+						most = match ceiling {
+							Int(n, _) => Dec.from_str(n.to_str()) ?? 0
+							Sym(text, _) if text.to_utf8().all(|b| (b >= '0' and b <= '9') or b == '.') => Dec.from_str(text) ?? 0
+							_ => 0
+						}
+						if most <= 10 {
+							return Err({ pos: pos_of(ceiling), message: "a ceiling is a multiple of the time target over 10, because that is where a freeze starts" })
+						}
+						if $most.any(|known| known.measure == measure) {
+							return Err({ pos: key_pos, message: "${key} is given twice" })
+						}
+						$most = $most.append({ measure, most })
+						$rest = after
+					}
+					[other, ..] => return Err({ pos: pos_of(other), message: "a limit takes a measure with its ceiling and a :fix, as in ${limit_example}" })
+					[] => {}
+				}
+			}
+			if $fix.is_empty() or $most.is_empty() {
+				return Err({ pos, message: "a limit needs a measure with its ceiling and a :fix, as in ${limit_example}" })
+			}
+			fix = $fix
+			Ok($most.map(|{ measure, most }| { place: "${kind} ${number.to_str()}", measure, most, fix, pos }))
+		}
+		other => Err({ pos: pos_of(other), message: "a limit starts with a turn and its number, as in ${limit_example}; they are ${Str.join_with(Spec.limit_places, ", ")}" })
+	}
+
+names_fix : Str -> Bool
+names_fix = |word| {
+	(file, section) = match word.split_first("#") {
+		Ok({ before, after }) => (before, after)
+		Err(_) => (word, "whole")
+	}
+	if word.contains(" ") or word.contains("\n") {
+		return Bool.False
+	}
+	if file.ends_with(".md") {
+		return file != ".md" and !section.is_empty()
+	}
+	match file.split_on("/") {
+		[owner, repo] => !owner.is_empty() and !repo.is_empty() and (U64.from_str(section) ?? 0) > 0
+		_ => Bool.False
+	}
+}
+
+expected_jobs : List(Spec.Sx), Spec.Pos -> Try(List(Spec.ExpectedJobs), Spec.Problem)
+expected_jobs = |fields, pos| {
+	var $jobs = []
+	var $rest = fields
+	while !$rest.is_empty() {
+		match $rest {
+			[Sym(key, key_pos), Int(count, _), .. as after] if key.starts_with(":") and count >= 1 => {
+				outcome = key.drop_prefix(":")
+				if !Spec.job_outcomes.contains(outcome) or $jobs.any(|known| known.outcome == outcome) {
+					return Err({ pos: key_pos, message: "expect-jobs takes each of ${Str.join_with(Spec.job_outcomes.map(|name| ":${name}"), ", ")} at most once" })
+				}
+				$jobs = $jobs.append({ outcome, count })
+				$rest = after
+			}
+			[other, ..] => return Err({ pos: pos_of(other), message: "expect-jobs takes :outcome COUNT pairs with a count of at least 1, such as :cancelled 8" })
+			[] => {}
+		}
+	}
+	if ($jobs.is_empty()) Err({ pos, message: "expect-jobs names at least one outcome, as in (expect-jobs :cancelled 8)" }) else Ok($jobs)
+}
+
+## A comment explains and never decides. Refuse one that once did.
+no_capture_comment : Str -> Try({}, Spec.Problem)
+no_capture_comment = |source| {
+	var $r = { bytes: source.to_utf8(), at: 0, line: 1, column: 1 }
+	var $quoted = Bool.False
+	while $r.at < $r.bytes.len() {
+		b = peek($r) ?? ' '
+		if $quoted and b == '\\' {
+			$r = advance($r)
+		} else if b == '"' {
+			$quoted = !$quoted
+		} else if !$quoted and b == ';' {
+			pos = here($r)
+			start = $r.at + 1
+			while $r.at < $r.bytes.len() and peek($r) != Ok('\n') {
+				$r = advance($r)
+			}
+			comment = $r.bytes.sublist({ start, len: $r.at - start }).drop_if(|c| c == ';' or c == ' ' or c == '\t')
+			if comment.take_first(8) == "capture:".to_utf8() {
+				return Err({ pos, message: "a comment decides nothing. Before steps, write (limits ${limit_example}) for a limit, or (expect-jobs :cancelled 8) for worker outcomes" })
+			}
+		}
+		if $r.at < $r.bytes.len() {
+			$r = advance($r)
+		}
+	}
+	Ok({})
+}
 
 setup_form : Spec.Setup, Spec.Sx -> Try(Spec.Setup, Spec.Problem)
 setup_form = |setup, form|
@@ -4759,3 +4929,45 @@ expect Spec.parse("(test \"tools\" (steps (click (toolbar-item))))").is_err()
 	and Spec.parse("(test \"tools\" (steps (click (toolbar-item 1))))").is_err()
 	and Spec.parse("(test \"tools\" (steps (toolbar-menu (toolbar-item \"Sort\") city)))").is_err()
 	and Spec.parse("(test \"tools\" (steps (toolbar-menu (toolbar-item \"Sort\"))))").is_err()
+
+## Limits and expected jobs reach the host only for a recording.
+expect {
+	source = "(test \"x\" (setup (worker-pool 2)) (limits (event 04 :whole-turn 25 :main-thread 30 :fix \"plans/a/01-b.md\")) (expect-jobs :timeout 1 :cancelled 8) (steps (wait 1)))"
+	lines = "0\tlimit\tevent 4\twhole-turn\t25.0\tplans/a/01-b.md\n0\tlimit\tevent 4\tmain-thread\t30.0\tplans/a/01-b.md\n0\texpect-jobs\ttimeout\t1\n0\texpect-jobs\tcancelled\t8\n"
+	match Spec.parse(source) {
+		Ok(parsed) => Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x.scm" }).contains(lines) and !Spec.lower(parsed).contains("limit")
+		Err(_) => Bool.False
+	}
+}
+expect ["o/r#1", "a.md", "BUGS.md#a-heading"].all(names_fix) and !["", "why", "#1", "o/r", "o/r#", "o/r#x", "/r#1", "o/#1", ".md", "a.md#", "a/b/c#1", "because a.md"].any(names_fix)
+expect [
+	"(limits)",
+	"(limits (event 7 :whole-turn 40))",
+	"(limits (event 7 :fix \"a.md\"))",
+	"(limits (event 7 :whole-turn 40 :fix \"because\"))",
+	"(limits (event 7 :whole-turn 40 :fix a.md))",
+	"(limits (event 7 :whole-turn 10 :fix \"a.md\"))",
+	"(limits (event 7 :whole-turn -40 :fix \"a.md\"))",
+	"(limits (event 7 :whole-turn 1.2.3 :fix \"a.md\"))",
+	"(limits (event 7 :outside-the-app 40 :fix \"a.md\"))",
+	"(limits (event 7 :whole-turn 40 :whole-turn 50 :fix \"a.md\"))",
+	"(limits (event 7 :whole-turn 40 :fix \"a.md\" :fix \"b.md\"))",
+	"(limits (event 7 :whole-turn 40 :fix \"a.md\") (event 07 :whole-turn 50 :fix \"a.md\"))",
+	"(limits (event 7 :whole-turn 40 :fix \"a.md\")) (limits (event 8 :whole-turn 40 :fix \"a.md\"))",
+	"(limits (event 0 :whole-turn 40 :fix \"a.md\"))",
+	"(limits (evnt 7 :whole-turn 40 :fix \"a.md\"))",
+	"(limits (growth 2 :allocations 20 :fix \"a.md\"))",
+	"(expect-jobs)",
+	"(expect-jobs :timeout 0)",
+	"(expect-jobs :ok 1)",
+	"(expect-jobs :timeout 1 :timeout 2)",
+	"(expect-jobs timeout 1)",
+].keep_if(|section| Spec.parse("(test \"x\" ${section} (steps (wait 1)))").is_ok()) == []
+expect Spec.parse("(test \"x\" (steps (wait 1)) (expect-jobs :timeout 1))").is_err() and Spec.parse("(demo \"x\" (expect-jobs :timeout 1) (steps (wait 1)))").is_err()
+
+## A comment that once set a limit is an error at its own place.
+expect {
+	old = |text| Spec.parse(text).map_err(|{ pos, .. }| (pos.line, pos.column))
+	[";", ";;", "; ;;\t", ";;;   "].all(|mark| old("; why\n(test \"x\" ${mark} capture : timeout 1\n (steps (wait 1)))") == Err((2, 11)))
+		and old("(test \"x; capture: y\" (steps (wait 1))) ; captured: well").is_ok()
+}

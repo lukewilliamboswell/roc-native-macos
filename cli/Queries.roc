@@ -7,11 +7,13 @@ Queries := [].{
 		{ name: "allocations", filename: "allocations.sql", sql: sql_allocations },
 		{ name: "compare", filename: "compare.sql", sql: sql_compare },
 		{ name: "effects", filename: "effects.sql", sql: sql_effects },
+		{ name: "findings", filename: "findings.sql", sql: sql_findings },
 		{ name: "frames", filename: "frames.sql", sql: sql_frames },
 		{ name: "health", filename: "health.sql", sql: sql_health },
 		{ name: "idle_work", filename: "idle_work.sql", sql: sql_idle_work },
 		{ name: "input_latency", filename: "input_latency.sql", sql: sql_input_latency },
 		{ name: "resources", filename: "resources.sql", sql: sql_resources },
+		{ name: "rises", filename: "rises.sql", sql: sql_rises },
 		{ name: "slow_ticks", filename: "slow_ticks.sql", sql: sql_slow_ticks },
 		{ name: "spec_steps", filename: "spec_steps.sql", sql: sql_spec_steps },
 		{ name: "summary", filename: "summary.sql", sql: sql_summary },
@@ -854,6 +856,201 @@ sql_effects =
 	\\ORDER BY r.total_ms DESC;
 	\\
 
+sql_findings =
+	\\-- findings.sql: what would a person notice as slow, and which updates did
+	\\-- more work than their change needed?
+	\\--
+	\\--   sqlite3 -readonly -header -column cap.db < observatory/queries/findings.sql
+	\\--
+	\\-- verdict   fails     a freeze, or native work out of proportion to its
+	\\--                     change. Find the cause and fix it.
+	\\--           accepted  a freeze within a limit of its spec
+	\\--           look      worth a look, but nothing fails
+	\\--           unneeded  a limit whose freeze is gone, so remove it
+	\\-- finding   freeze  over ten times the target: the app looks stuck
+	\\--           miss    over the target: a person may notice the delay
+	\\--           work    native operations out of proportion to the change
+	\\--           limit   a limit that nothing needs
+	\\-- place     The turn, in the order the app ran them: 'event 3' is its third
+	\\--           event and 'mount 2' its first reload. Look turn_id up in turns.
+	\\-- measured  What took the time, against its target:
+	\\--             engine and Roc     10 ms, one turn before the window changes
+	\\--             whole turn         16 ms, a frame at 60 Hz with its update
+	\\--             mount or window   100 ms, a mount, or a turn opening a window
+	\\--             main thread       100 ms, a tick, less a turn listed above
+	\\--             outside the app  1000 ms, a run loop pass without its ticks
+	\\-- mostly    The part that took longest, and part_ms its time.
+	\\--
+	\\-- An empty report with complete evidence is a good result. A busy Mac makes
+	\\-- every time longer, so record a freeze or a miss again before you act on
+	\\-- it. A lost or partial family can hide a finding. Work is judged only in a
+	\\-- recording made with the sentry.
+	\\--
+	\\-- The recording of a spec holds the limits that the spec accepts, in
+	\\-- spec_rules. A limit covers one measure of one turn, and nothing outside the
+	\\-- app. most is the largest multiple of the target it accepts.
+	\\
+	\\WITH
+	\\wanted (family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('findings'), ('spec_rules')),
+	\\evidence AS (
+	\\    SELECT
+	\\        -- Without the sentry there are no work rows, and times are still known.
+	\\        CASE
+	\\            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial') AND w.family <> 'findings') > 0 THEN 'not known'
+	\\            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+	\\            ELSE 'complete'
+	\\        END AS evidence_status,
+	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\    FROM wanted AS w
+	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
+	\\),
+	\\limits (place, measure, most) AS (
+	\\    SELECT place, measure, most FROM spec_rules WHERE rule = 'limit'
+	\\),
+	\\-- A nested run loop suspends the tick that started it.
+	\\named AS MATERIALIZED (
+	\\    SELECT t.id, t.tick_id, t.kind, t.start_ns, t.end_ns, t.engine_ns, t.apply_ns, t.alloc_calls, t.command_bytes,
+	\\        t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id) AS place,
+	\\        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0) AS total,
+	\\        ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id) AS nth_in_tick,
+	\\        ROW_NUMBER() OVER (ORDER BY t.start_ns, t.id) AS nth
+	\\    FROM turns AS t JOIN ticks AS k ON k.id = t.tick_id
+	\\),
+	\\-- An update belongs to the last turn of its tick that started before it.
+	\\-- One pass in time order finds that turn even in a tick of many thousands.
+	\\timeline (tick_id, start_ns, is_sync, id, nth) AS (
+	\\    SELECT tick_id, start_ns, 0, id, nth FROM named
+	\\    UNION ALL SELECT tick_id, start_ns, 1, id, NULL FROM syncs
+	\\),
+	\\owners AS MATERIALIZED (
+	\\    SELECT id AS sync_id, is_sync,
+	\\        MAX(nth) OVER (PARTITION BY tick_id ORDER BY start_ns, is_sync, id ROWS UNBOUNDED PRECEDING) AS nth
+	\\    FROM timeline
+	\\),
+	\\updates AS MATERIALIZED (
+	\\    SELECT o.nth, s.id, s.layout_ns, s.arrange_ns, s.end_ns,
+	\\        MIN(s.id) OVER (PARTITION BY s.window_id) = s.id AS opens,
+	\\        ROW_NUMBER() OVER (PARTITION BY o.nth ORDER BY s.end_ns - s.start_ns DESC, s.id) AS longest
+	\\    FROM owners AS o JOIN syncs AS s ON s.id = o.sync_id WHERE o.is_sync = 1
+	\\),
+	\\updated AS MATERIALIZED (
+	\\    SELECT n.nth, SUM(u.layout_ns) AS layout, SUM(u.arrange_ns) AS arrange, MAX(u.opens) AS opens,
+	\\        MIN(CASE u.longest WHEN 1 THEN u.id END) AS sync_id
+	\\    FROM updates AS u JOIN named AS n ON n.nth = u.nth WHERE u.end_ns <= n.end_ns GROUP BY n.nth
+	\\),
+	\\long_turns AS (
+	\\    SELECT n.*, COALESCE(u.layout, 0) AS layout, COALESCE(u.arrange, 0) AS arrange, u.sync_id,
+	\\        n.kind = 'mount' OR COALESCE(u.opens, 0) AS opens
+	\\    FROM named AS n LEFT JOIN updated AS u ON u.nth = n.nth WHERE n.total > 10000000
+	\\),
+	\\-- One row a turn: the measure furthest over its own target.
+	\\judged_turns AS MATERIALIZED (
+	\\    SELECT *,
+	\\        CASE WHEN opens THEN 'mount or window' WHEN engine_ns * 16 > total * 10 THEN 'engine and Roc' ELSE 'whole turn' END AS measured,
+	\\        CASE WHEN opens THEN total WHEN engine_ns * 16 > total * 10 THEN engine_ns ELSE total END AS took,
+	\\        CASE WHEN opens THEN 100000000 WHEN engine_ns * 16 > total * 10 THEN 10000000 ELSE 16000000 END AS target
+	\\    FROM long_turns
+	\\),
+	\\parts (id, part, ns) AS (
+	\\    SELECT id, 'engine and Roc', engine_ns FROM judged_turns
+	\\    UNION ALL SELECT id, 'applying commands', apply_ns FROM judged_turns
+	\\    UNION ALL SELECT id, 'layout', layout FROM judged_turns
+	\\    UNION ALL SELECT id, 'arranging views', arrange FROM judged_turns
+	\\    UNION ALL SELECT id, 'the rest of the turn', total - engine_ns - apply_ns - layout - arrange FROM judged_turns
+	\\),
+	\\largest AS MATERIALIZED (
+	\\    SELECT id, part, ns FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY ns DESC, part) AS rn FROM parts) WHERE rn = 1
+	\\),
+	\\-- A slow turn is judged above, so a tick answers only for the rest.
+	\\judged_ticks AS MATERIALIZED (
+	\\    SELECT tick_id, MAX(total) AS total FROM judged_turns WHERE took > target GROUP BY tick_id
+	\\),
+	\\long_ticks AS MATERIALIZED (
+	\\    SELECT * FROM (
+	\\        SELECT k.*, k.end_ns - k.start_ns - k.suspended_ns - COALESCE(j.total, 0) AS took,
+	\\            n.place AS first_place, n.id AS first_turn,
+	\\            ROW_NUMBER() OVER (PARTITION BY k.kind ORDER BY k.start_ns, k.id) AS nth
+	\\        FROM ticks AS k
+	\\        LEFT JOIN judged_ticks AS j ON j.tick_id = k.id
+	\\        LEFT JOIN named AS n ON n.tick_id = k.id AND n.nth_in_tick = 1
+	\\        WHERE k.kind <> 'poll'
+	\\    ) WHERE took > 100000000
+	\\),
+	\\tick_parts (id, part, ns) AS (
+	\\    SELECT id, 'engine and Roc', turn_ns FROM long_ticks
+	\\    UNION ALL SELECT id, 'applying commands', apply_ns FROM long_ticks
+	\\    UNION ALL SELECT id, 'updating windows', sync_ns FROM long_ticks
+	\\    UNION ALL SELECT id, 'drawing', paint_ns FROM long_ticks
+	\\),
+	\\largest_tick AS MATERIALIZED (
+	\\    SELECT id, part, ns FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY ns DESC, part) AS rn FROM tick_parts) WHERE rn = 1
+	\\),
+	\\-- The longest tick bounds how far back one that overlaps a pass can start.
+	\\longest (ns) AS (SELECT MAX(end_ns - start_ns) FROM ticks WHERE kind <> 'poll'),
+	\\long_passes AS MATERIALIZED (
+	\\    SELECT p.id, p.end_ns, p.end_ns - p.start_ns - COALESCE((
+	\\        SELECT SUM(MIN(t.end_ns, p.end_ns) - MAX(t.start_ns, p.start_ns)) FROM ticks AS t
+	\\        WHERE t.start_ns < p.end_ns AND t.start_ns >= p.start_ns - (SELECT ns FROM longest) AND t.end_ns > p.start_ns
+	\\          AND t.kind <> 'poll' AND t.thread_id = p.thread_id AND t.run_loop_id = p.run_loop_id), 0) AS took
+	\\    FROM ticks AS p WHERE p.kind = 'poll' AND p.end_ns - p.start_ns > 1000000000
+	\\),
+	\\before_passes (pass_id, nth) AS MATERIALIZED (
+	\\    SELECT pass_id, MAX(nth) OVER (ORDER BY at_ns, pass_id IS NULL ROWS UNBOUNDED PRECEDING) FROM (
+	\\        SELECT NULL AS pass_id, nth, start_ns AS at_ns FROM named
+	\\        UNION ALL SELECT id, NULL, end_ns FROM long_passes
+	\\    )
+	\\),
+	\\timed (at_place, place, turn_id, sync_id, measured, took, target, mostly, part_ns, detail) AS MATERIALIZED (
+	\\    SELECT j.place, j.place, j.id, j.sync_id, j.measured, j.took, j.target, l.part, l.ns,
+	\\        j.alloc_calls || ' allocations, ' || j.command_bytes || ' command bytes'
+	\\            || COALESCE((SELECT ', ' || s.changed || ' changed nodes, first '
+	\\                || CASE WHEN instr(s.changed_paths, char(10)) > 0 THEN substr(s.changed_paths, 1, instr(s.changed_paths, char(10)) - 1) ELSE s.changed_paths END
+	\\                FROM syncs AS s WHERE s.id = j.sync_id), '')
+	\\    FROM judged_turns AS j JOIN largest AS l USING (id) WHERE j.took > j.target
+	\\    UNION ALL
+	\\    SELECT first_place, kind || COALESCE(' tick at ' || first_place, ' tick ' || nth), first_turn, NULL, 'main thread', took, 100000000, l.part, l.ns,
+	\\        turns || ' turns, ' || alloc_calls || ' allocations, ' || command_bytes || ' command bytes'
+	\\    FROM long_ticks JOIN largest_tick AS l USING (id)
+	\\    UNION ALL
+	\\    -- No place, so that a limit of the turn before cannot accept it.
+	\\    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, 'outside the app', p.took, 1000000000, 'AppKit and system', p.took, 'run loop pass ' || p.id
+	\\    FROM long_passes AS p JOIN before_passes AS b ON b.pass_id = p.id LEFT JOIN named AS n ON n.nth = b.nth WHERE p.took > 1000000000
+	\\),
+	\\-- A person waits as long for a second outside the app as for one within it.
+	\\judged AS (
+	\\    SELECT t.*, l.most, t.took > t.target * CASE t.measured WHEN 'outside the app' THEN 1 ELSE 10 END AS froze
+	\\    FROM timed AS t LEFT JOIN limits AS l ON l.place = t.at_place AND l.measure = replace(lower(t.measured), ' ', '-')
+	\\),
+	\\report (verdict, finding, place, turn_id, sync_id, measured, value, target, times_target, mostly, part_ms, detail, rank) AS (
+	\\    SELECT CASE WHEN NOT froze THEN 'look' WHEN took <= most * target THEN 'accepted' ELSE 'fails' END,
+	\\        CASE WHEN froze THEN 'freeze' ELSE 'miss' END, place, turn_id, sync_id, measured,
+	\\        ROUND(took / 1000000.0, 1) || ' ms', target / 1000000 || ' ms', ROUND(1.0 * took / target, 1), mostly, ROUND(part_ns / 1000000.0, 1),
+	\\        CASE WHEN froze AND took > most * target THEN 'over its limit of ' || most || ' times the target, ' ELSE '' END || replace(detail, char(9), ' '),
+	\\        CASE WHEN NOT froze THEN 3 WHEN took <= most * target THEN 2 ELSE 0 END
+	\\    FROM judged
+	\\    UNION ALL
+	\\    SELECT CASE f.kind WHEN 'per-node' THEN 'fails' ELSE 'look' END, 'work', COALESCE(n.place, 'sync ' || s.id), n.id, s.id,
+	\\        f.op, f.value, f.per_node, ROUND(1.0 * f.value / NULLIF(f.per_node, 0), 1), f.kind, NULL,
+	\\        s.changed || ' changed nodes, first '
+	\\            || replace(CASE WHEN instr(s.changed_paths, char(10)) > 0 THEN substr(s.changed_paths, 1, instr(s.changed_paths, char(10)) - 1) ELSE s.changed_paths END, char(9), ' '), 1
+	\\    FROM findings AS f JOIN syncs AS s ON s.id = f.sync_id
+	\\    LEFT JOIN updates AS u ON u.id = s.id LEFT JOIN named AS n ON n.nth = u.nth
+	\\    WHERE f.kind <> 'slow'
+	\\    UNION ALL
+	\\    -- Half a freeze leaves room for a faster Mac or a quiet moment.
+	\\    SELECT 'unneeded', 'limit', l.place, NULL, NULL, replace(l.measure, '-', ' '), NULL, NULL, NULL, NULL, NULL, 'no longer near a freeze, so remove its limit', 4
+	\\    FROM limits AS l WHERE NOT EXISTS (
+	\\        SELECT 1 FROM judged AS j WHERE j.at_place = l.place AND replace(lower(j.measured), ' ', '-') = l.measure AND (j.froze OR j.took > 5 * j.target))
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, r.verdict, r.finding, r.place, r.turn_id, r.sync_id, r.measured, r.value, r.target,
+	\\    r.times_target, r.mostly, r.part_ms, r.detail
+	\\FROM evidence AS e
+	\\LEFT JOIN report AS r ON 1
+	\\ORDER BY r.rank, r.times_target DESC, r.turn_id;
+	\\
+
 sql_frames =
 	\\-- Frame pacing by surface and renderer. Durations are milliseconds.
 	\\-- Read clocks in draw order. Metal callbacks can finish out of order.
@@ -1105,7 +1302,7 @@ sql_idle_work =
 	\\                WHEN status = 'partial' THEN 'partial: ' || omitted_events || ' omitted'
 	\\                ELSE 'not known' END AS evidence_status,
 	\\           CASE WHEN status = 'partial' THEN reason
-	\\                WHEN status = 'complete' THEN ''
+	\\                WHEN status = 'complete' THEN 'every count is recorded'
 	\\                ELSE COALESCE(reason, 'No idle work status in this capture.') END AS evidence_reason
 	\\    FROM (SELECT 1) AS session
 	\\    LEFT JOIN measurement_status ON family = 'idle_work'
@@ -1173,7 +1370,7 @@ sql_resources =
 	\\                WHEN status = 'partial' THEN 'partial: ' || omitted_events || ' omitted'
 	\\                ELSE 'not known' END AS evidence_status,
 	\\           CASE WHEN status = 'partial' THEN reason
-	\\                WHEN status = 'complete' THEN ''
+	\\                WHEN status = 'complete' THEN 'every sample is recorded'
 	\\                ELSE COALESCE(reason, 'No sample status in this capture.') END AS evidence_reason
 	\\    FROM (SELECT 1) AS session
 	\\    LEFT JOIN measurement_status ON family = 'samples'
@@ -1192,6 +1389,210 @@ sql_resources =
 	\\FROM evidence
 	\\LEFT JOIN trend ON 1
 	\\ORDER BY trend.at_ms, trend.id;
+	\\
+
+sql_rises =
+	\\-- rises.sql: which turns do more work, or take longer, than they did before?
+	\\--
+	\\--   sqlite3 -readonly -header -column -cmd "ATTACH 'after.db' AS other" before.db < observatory/queries/rises.sql
+	\\--
+	\\-- Compares two recordings of the same steps, turn by turn: the third event
+	\\-- of one with the third event of the other. Counts of effect answers are
+	\\-- summed for each kind of effect, because answers arrive in any order.
+	\\-- `compare` runs it after compare.sql. Record both with the same build
+	\\-- profile.
+	\\--
+	\\-- verdict   fails           find the cause, or accept a rise you intended
+	\\--           known           a turn that was as slow before. It still needs
+	\\--                           a fix. findings.sql judges a freeze.
+	\\--           look            worth a look, but nothing fails
+	\\--           not comparable  the recordings do not have the same turns, so
+	\\--                           no other row is given. what names the reason.
+	\\-- change    more work     a count rose by over a tenth, and by enough to
+	\\--                         matter: 10 allocations, 64 command bytes or one
+	\\--                         native operation. Repeated runs of the same code
+	\\--                         agree on counts, so look at the change you made.
+	\\--           new miss      time was within its target (see findings.sql) and
+	\\--                         is now at least twice it.
+	\\--           slower        time was over its target and has more than doubled.
+	\\--           still slow    at least twice its target before and after, not
+	\\--                         a freeze, and at most a quarter longer now.
+	\\--           other order   effects of different kinds finished in another
+	\\--                         order. The work of one answer can depend on which
+	\\--                         came before it, so all the answers are compared as
+	\\--                         one group: by the count of the answer in the middle,
+	\\--                         and by their sum, which fails when it more than
+	\\--                         doubles.
+	\\--           other jobs    a worker task ran another number of jobs, or
+	\\--                         prepared its state another number of times, so
+	\\--                         that work is not compared.
+	\\-- place     a turn as in findings.sql, the answers of one kind of effect, all
+	\\--           of them or the middle one, or the jobs of one worker task. A job's preparation is counted apart
+	\\--           from its call, and only jobs that ended well are counted.
+	\\-- before and after are counts, or milliseconds for a time.
+	\\--
+	\\-- Two recordings of one build with different amounts of data show how its
+	\\-- work grows: a count that rises with the data is listed here.
+	\\
+	\\WITH
+	\\wanted (family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('sync_work'), ('alloc_totals'), ('worker_jobs')),
+	\\statuses AS (
+	\\    SELECT w.family, m.status, m.omitted_events, 'before' AS side FROM wanted AS w LEFT JOIN main.measurement_status AS m USING (family)
+	\\    UNION ALL
+	\\    SELECT w.family, m.status, m.omitted_events, 'after' FROM wanted AS w LEFT JOIN other.measurement_status AS m USING (family)
+	\\),
+	\\evidence AS (
+	\\    SELECT
+	\\        CASE
+	\\            WHEN SUM(status IS NULL OR status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+	\\            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(omitted_events) || ' omitted'
+	\\            ELSE 'complete'
+	\\        END AS evidence_status,
+	\\        COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
+	\\    FROM statuses
+	\\),
+	\\turned (side, id, kind, place, total, engine, rest, allocs, bytes, tick_id, start_ns, end_ns, answers) AS MATERIALIZED (
+	\\    SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
+	\\        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0), t.engine_ns,
+	\\        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
+	\\            WHEN 1 THEN k.end_ns - k.start_ns - k.suspended_ns - MAX(t.end_ns - t.start_ns) OVER (PARTITION BY t.tick_id) END,
+	\\        t.alloc_calls, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+	\\        CASE t.kind WHEN 'effect-answer' THEN 'effect-answers of kind ' || COALESCE(e.kind, 'unknown') END
+	\\    FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
+	\\    LEFT JOIN (SELECT turn_id, MIN(kind) AS kind FROM main.effects WHERE event = 'delivered' GROUP BY turn_id) AS e ON e.turn_id = t.id
+	\\    UNION ALL
+	\\    SELECT 'b', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
+	\\        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0), t.engine_ns,
+	\\        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
+	\\            WHEN 1 THEN k.end_ns - k.start_ns - k.suspended_ns - MAX(t.end_ns - t.start_ns) OVER (PARTITION BY t.tick_id) END,
+	\\        t.alloc_calls, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+	\\        CASE t.kind WHEN 'effect-answer' THEN 'effect-answers of kind ' || COALESCE(e.kind, 'unknown') END
+	\\    FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
+	\\    LEFT JOIN (SELECT turn_id, MIN(kind) AS kind FROM other.effects WHERE event = 'delivered' GROUP BY turn_id) AS e ON e.turn_id = t.id
+	\\),
+	\\-- An update belongs to the last turn of its tick that started before it.
+	\\-- One pass in time order finds that turn even in a tick of many thousands.
+	\\timeline (side, tick_id, start_ns, end_ns, is_sync, id, place, turn_end, opens, changed) AS (
+	\\    SELECT side, tick_id, start_ns, end_ns, 0, id, place, end_ns, 0, 0 FROM turned
+	\\    UNION ALL
+	\\    SELECT 'a', tick_id, start_ns, end_ns, 1, id, NULL, 0, MIN(id) OVER (PARTITION BY window_id) = id, changed FROM main.syncs WHERE tick_id IS NOT NULL
+	\\    UNION ALL
+	\\    SELECT 'b', tick_id, start_ns, end_ns, 1, id, NULL, 0, MIN(id) OVER (PARTITION BY window_id) = id, changed FROM other.syncs WHERE tick_id IS NOT NULL
+	\\),
+	\\grouped AS (
+	\\    SELECT *, SUM(is_sync = 0) OVER (PARTITION BY side, tick_id ORDER BY start_ns, is_sync, id) AS turn FROM timeline
+	\\),
+	\\owned AS (
+	\\    SELECT *, MAX(place) OVER (PARTITION BY side, tick_id, turn) AS turn_place,
+	\\        MAX(turn_end) OVER (PARTITION BY side, tick_id, turn) AS until
+	\\    FROM grouped
+	\\),
+	\\updates (side, place, sync_id, changed, opens) AS MATERIALIZED (
+	\\    SELECT side, turn_place, id, changed, opens FROM owned WHERE is_sync = 1 AND turn_place IS NOT NULL AND end_ns <= until
+	\\),
+	\\kinds AS (
+	\\    SELECT kind, SUM(side = 'a') AS a, SUM(side = 'b') AS b FROM turned GROUP BY kind
+	\\),
+	\\unlike (reason) AS (
+	\\    SELECT kind || ' turns: ' || a || ' before, ' || b || ' after' FROM kinds WHERE a <> b
+	\\),
+	\\arrivals AS (
+	\\    SELECT (SELECT group_concat(kind) FROM (SELECT kind FROM main.effects WHERE event = 'delivered' ORDER BY turn_id, id))
+	\\        IS NOT (SELECT group_concat(kind) FROM (SELECT kind FROM other.effects WHERE event = 'delivered' ORDER BY turn_id, id)) AS differ
+	\\),
+	\\operations (side, place, what, value, floor) AS (
+	\\    SELECT side, place, 'allocations', allocs, 10 FROM turned
+	\\    UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
+	\\    UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
+	\\    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
+	\\        WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn')
+	\\    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN other.sync_work AS w ON w.sync_id = u.sync_id
+	\\        WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn')
+	\\),
+	\\-- Effects finish in any order, so the answers of one kind are counted
+	\\-- together. Another order of kinds moves work from one kind to another.
+	\\counts (place, what, floor, room, a, b) AS (
+	\\    SELECT CASE WHEN t.answers IS NOT NULL AND (SELECT differ FROM arrivals) THEN 'all effect-answers' ELSE COALESCE(t.answers, o.place) END AS shown,
+	\\        o.what, o.floor, CASE WHEN t.answers IS NOT NULL AND (SELECT differ FROM arrivals) THEN 20 ELSE 11 END,
+	\\        SUM(CASE o.side WHEN 'a' THEN o.value ELSE 0 END), SUM(CASE o.side WHEN 'b' THEN o.value ELSE 0 END)
+	\\    FROM operations AS o JOIN turned AS t ON t.place = o.place AND t.side = o.side GROUP BY shown, o.what, o.floor
+	\\),
+	\\answer_counts AS (
+	\\    SELECT t.side, w.what, w.floor, COALESCE(SUM(o.value), 0) AS value
+	\\    FROM turned AS t
+	\\    JOIN (SELECT DISTINCT what, floor FROM operations) AS w
+	\\    LEFT JOIN operations AS o ON o.side = t.side AND o.place = t.place AND o.what = w.what
+	\\    WHERE t.answers IS NOT NULL AND (SELECT differ FROM arrivals)
+	\\    GROUP BY t.side, t.place, w.what, w.floor
+	\\),
+	\\-- Work that every answer gained raises the middle one in any order. An even
+	\\-- number of answers has two in the middle, and both must rise.
+	\\middles (what, floor, a, b, a_high, b_high) AS (
+	\\    SELECT what, floor, MIN(CASE side WHEN 'a' THEN value END), MIN(CASE side WHEN 'b' THEN value END),
+	\\        MAX(CASE side WHEN 'a' THEN value END), MAX(CASE side WHEN 'b' THEN value END)
+	\\    FROM (
+	\\        SELECT *, ROW_NUMBER() OVER (PARTITION BY side, what ORDER BY value) AS nth, COUNT(*) OVER (PARTITION BY side, what) AS n FROM answer_counts
+	\\    ) WHERE nth * 2 BETWEEN n AND n + 2 GROUP BY what, floor
+	\\),
+	\\-- Jobs run beside each other, so those of one task are counted together.
+	\\jobs (task, what, a_jobs, b_jobs, a, b) AS (
+	\\    SELECT task, what, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
+	\\    FROM (
+	\\        SELECT 'a' AS side, task, 'allocations' AS what, 1 AS ran, alloc_calls AS calls FROM main.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'b', task, 'allocations', 1, alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'a', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM main.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'b', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+	\\    ) GROUP BY task, what
+	\\),
+	\\openings AS (
+	\\    SELECT DISTINCT place FROM updates WHERE side = 'b' AND opens
+	\\),
+	\\pairs AS MATERIALIZED (
+	\\    SELECT place, MAX(CASE side WHEN 'b' THEN id END) AS b_id,
+	\\        SUM(CASE side WHEN 'a' THEN total ELSE 0 END) AS a_total, SUM(CASE side WHEN 'b' THEN total ELSE 0 END) AS b_total,
+	\\        SUM(CASE side WHEN 'a' THEN engine ELSE 0 END) AS a_engine, SUM(CASE side WHEN 'b' THEN engine ELSE 0 END) AS b_engine,
+	\\        MAX(CASE side WHEN 'a' THEN rest END) AS a_rest, MAX(CASE side WHEN 'b' THEN rest END) AS b_rest,
+	\\        MAX(kind = 'mount' OR (place IN openings)) AS opens
+	\\    FROM turned GROUP BY place HAVING COUNT(*) = 2
+	\\),
+	\\-- A mount or a turn that opens a window has 100 ms, another turn 16 ms with
+	\\-- 10 ms of it for the engine. The rest of a turn's tick has 100 ms.
+	\\times (place, turn_id, what, a, b, target) AS (
+	\\    SELECT place, b_id, CASE WHEN opens THEN 'mount or window' ELSE 'whole turn' END, a_total, b_total, CASE WHEN opens THEN 100000000 ELSE 16000000 END FROM pairs
+	\\    UNION ALL
+	\\    SELECT place, b_id, 'engine and Roc', a_engine, b_engine, 10000000 FROM pairs WHERE NOT opens
+	\\    UNION ALL
+	\\    SELECT place, b_id, 'main thread', a_rest, b_rest, 100000000 FROM pairs WHERE a_rest IS NOT NULL AND b_rest IS NOT NULL
+	\\),
+	\\report (verdict, change, place, turn_id, what, before, after, rank, ratio) AS (
+	\\    SELECT 'not comparable', NULL, NULL, NULL, reason, NULL, NULL, 0, NULL FROM unlike
+	\\    UNION ALL
+	\\    SELECT 'fails', 'more work', c.place, p.b_id, c.what, c.a, c.b, 1, 1.0 * c.b / MAX(c.a, c.floor)
+	\\    FROM counts AS c LEFT JOIN pairs AS p ON p.place = c.place
+	\\    WHERE c.b * 10 > CASE c.room WHEN 20 THEN MAX(c.a, c.floor) ELSE c.a END * c.room AND c.b - c.a >= c.floor AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'fails', 'more work', 'the middle effect-answer', NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
+	\\    FROM middles WHERE b * 10 > a * 11 AND b - a >= floor AND b_high * 10 > a_high * 11 AND b_high - a_high >= floor AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'fails', 'more work', 'jobs of ' || task, NULL, what, a, b, 1, 1.0 * b / MAX(a, 10)
+	\\    FROM jobs WHERE a_jobs = b_jobs AND b * 10 > a * 11 AND b - a >= 10 AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'look', 'other jobs', 'jobs of ' || task, NULL, what || ', by number of jobs', a_jobs, b_jobs, 4, NULL
+	\\    FROM jobs WHERE a_jobs <> b_jobs AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'fails', CASE WHEN a <= target THEN 'new miss' ELSE 'slower' END, place, turn_id, what, ROUND(a / 1000000.0, 1), ROUND(b / 1000000.0, 1), 2, 1.0 * b / MAX(a, 1)
+	\\    FROM times WHERE b >= 2 * target AND (a <= target OR b > 2 * a) AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'known', 'still slow', place, turn_id, what, ROUND(a / 1000000.0, 1), ROUND(b / 1000000.0, 1), 3, 1.0 * b / a
+	\\    FROM times WHERE a >= 2 * target AND b >= 2 * target AND b <= 10 * target AND b * 4 <= a * 5 AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'look', 'other order', 'all effect-answers', NULL, 'compared as one group', NULL, NULL, 4, NULL
+	\\    FROM arrivals WHERE differ AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, r.verdict, r.change, r.place, r.turn_id, r.what, r.before, r.after
+	\\FROM evidence AS e
+	\\LEFT JOIN report AS r ON 1
+	\\ORDER BY r.rank, r.ratio DESC, r.turn_id, r.what;
 	\\
 
 sql_slow_ticks =

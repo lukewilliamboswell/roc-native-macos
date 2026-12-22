@@ -119,6 +119,8 @@ config = [
 	# bundle with its consumer test.
 	# `check -- STAGE...` runs only the named stages, in order.
 	Task("check", [Use("dev"), Run(["scripts/check_all.roc", "--"])]),
+	# The last whole check's recordings: `-- keep` or `-- compare [COMMIT]`.
+	Task("captures", [Use("dev"), Run(["scripts/captures.roc", "--"])]),
 	# The host, linker inputs, examples and fixture apps (scripts/build.roc):
 	# `-- --platform`, `-- NAME...`, `-- --link-inputs DIR`, `-- glue [--check]`
 	# and `-- host [--fingerprint | --reproduce]`.

@@ -27,6 +27,8 @@ Each figure is the cost of one more view on a page, counted by roc-star in a `--
 
 A stack costs the same with one prop set as with none, because it sends all seven either way. The cost follows the number of attributes, not the number of views.
 
+The grid bench shows the same cost at size. `grid-60` mounts 3,600 cells, each with its own view, and that mount is a freeze. Its spec accepts it with a limit that names this plan.
+
 ## The causes
 
 They are in order of size. Each was tried in a copy of the engine and of `Ui.roc`, and the figures below come from those trials.
@@ -104,6 +106,7 @@ Write the gates first, and see them fail on today's figures.
 
 ## Tests
 
+- `grid-60` in the grid bench loses its limit.
 - Every existing engine test, fuzz example and spec passes. The commands change only where a default is no longer sent.
 - A name given in capitals still becomes lower case on an HTML element and stays as written on an SVG one. Two attributes that differ only in case are still refused where they are today.
 - Each construction error keeps its text and its place.

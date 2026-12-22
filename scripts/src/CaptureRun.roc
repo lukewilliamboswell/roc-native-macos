@@ -18,11 +18,10 @@ CaptureRun := [].{
 	## same inputs. The checks judge both. `passes` holds what to record once
 	## the stage and the run's recordings have passed.
 	Stage : { problems : List(Str), ran : List(SpecCase.Recording), reused : List(SpecCase.Recording), passes : List(Reuse.Pass) }
-	Pass : { ns : U64, id : U64, spec : Str }
-	Report : { problems : List(Str), slow : U64, longest : List(Pass), writer_ns : U64, check_ms : U64 }
+	Report : { problems : List(Str), writer_ns : U64, check_ms : U64 }
 
 	empty : Report
-	empty = { problems: [], slow: 0, longest: [], writer_ns: 0, check_ms: 0 }
+	empty = { problems: [], writer_ns: 0, check_ms: 0 }
 
 	none : List(Str) -> Stage
 	none = |problems| { problems, ran: [], reused: [], passes: [] }
@@ -40,6 +39,12 @@ CaptureRun := [].{
 		if keep == Rerun and Path.exists!(dir)? {
 			Path.delete_all!(dir)?
 		}
+		if Path.exists!(Path.utf8("build/observatory.run"))? {
+			Path.delete!(Path.utf8("build/observatory.run"))?
+		}
+		if Path.exists!(Path.utf8(CaptureRun.first_directory))? {
+			Path.delete_all!(Path.utf8(CaptureRun.first_directory))?
+		}
 		Path.create_all!(dir)?
 		var $kept = []
 		for path in Path.list!(dir)? {
@@ -52,6 +57,20 @@ CaptureRun := [].{
 			}
 		}
 		Ok($kept)
+	}
+
+	## Where the recording of a spec that failed on time stays when the spec
+	## runs again.
+	first_directory : Str
+	first_directory = "build/observatory-first"
+
+	## Keep a recording there, and give its path.
+	keep_first! : SpecCase.Recording => Try(Str, _)
+	keep_first! = |run| {
+		Path.create_all!(Path.utf8(CaptureRun.first_directory))?
+		path = "${CaptureRun.first_directory}/${SpecCase.capture(run.example, run.spec)}"
+		CaptureRun.copy_closed!(Path.utf8(run.capture_path), path)?
+		Ok(path)
 	}
 
 	## Remove a spec's recording before it runs again, so that an old one
@@ -105,8 +124,6 @@ CaptureRun := [].{
 	merge : Report, Report -> Report
 	merge = |total, item| {
 		problems: total.problems.concat(item.problems),
-		slow: total.slow + item.slow,
-		longest: total.longest.concat(item.longest).sort_with(|a, b| if (a.ns > b.ns) Before else if (a.ns < b.ns) After else Same).take_first(5),
 		writer_ns: total.writer_ns + item.writer_ns,
 		check_ms: total.check_ms + item.check_ms,
 	}
@@ -118,18 +135,10 @@ CaptureRun := [].{
 		}
 		started = Monotonic.now!()
 		sql = Path.read_utf8!(Path.utf8("observatory/queries/gate.sql"))?
-		query = Str.join_with(
-			[
-				sql,
-				"SELECT 'stats', (SELECT count(*) FROM findings WHERE kind='slow'), coalesce(writer_active_ns,0) FROM recorder_health;",
-				"SELECT 'sync', id, end_ns-start_ns FROM syncs ORDER BY end_ns-start_ns DESC, id LIMIT 5;",
-			],
-			"\n",
-		)
+		query = "${sql}\nSELECT 'writer', coalesce(writer_active_ns,0), '' FROM recorder_health;"
 		var $summary = CaptureRun.empty
 		for run in runs {
-			source = Path.read_utf8!(Path.utf8("${run.example}/${run.spec}"))?
-			result = match CaptureRun.check_one!(run, source, query) {
+			result = match CaptureRun.check_one!(run, query) {
 				Ok(checked) => checked
 				Err(problem) => { ..CaptureRun.empty, problems: [CaptureCheck.problem(run, { rule: "capture", detail: problem })] }
 			}
@@ -138,9 +147,8 @@ CaptureRun := [].{
 		Ok({ ..$summary, check_ms: Monotonic.elapsed!(started).to_millis() })
 	}
 
-	check_one! : SpecCase.Recording, Str, Str => Try(Report, Str)
-	check_one! = |meta, source, sql| {
-		expected = CaptureCheck.parse_expectations(source) ? |BadCaptureComment({ line, .. })| "invalid capture comment on line ${line.to_str()}"
+	check_one! : SpecCase.Recording, Str => Try(Report, Str)
+	check_one! = |meta, sql| {
 		path = meta.capture_path
 		exists = Cmd.new("test").args(["-s", OsStr.from_str(path)]).run!() ? |_| "could not check the recording"
 		if exists.status != Exited(0) {
@@ -160,29 +168,20 @@ CaptureRun := [].{
 				}
 			}
 		}
-		var $violations = []
-		var $longest = []
-		var $slow = 0
+		var $problems = []
 		var $writer = 0
 		for row in rows {
 			match row.split_on("\t") {
-				["stats", count, active] => {
-					$slow = U64.from_str(count) ? |_| "invalid finding count"
+				["writer", active, _] => {
 					$writer = U64.from_str(active) ? |_| "invalid writer time"
 				}
-				["sync", id, duration] => {
-					ns = U64.from_str(duration) ? |_| "invalid sync time"
-					number = U64.from_str(id) ? |_| "invalid sync id"
-					$longest = $longest.append({ ns, id: number, spec: "${meta.example}/${meta.spec}" })
-				}
 				[rule, detail] => {
-					$violations = $violations.append({ rule, detail })
+					$problems = $problems.append(CaptureCheck.problem(meta, { rule, detail }))
 				}
 				_ => return Err("invalid gate query row")
 			}
 		}
-		problems = CaptureCheck.judge_capture({ meta, expected, violations: $violations })
-		Ok({ problems, slow: $slow, longest: $longest, writer_ns: $writer, check_ms: 0 })
+		Ok({ problems: $problems, writer_ns: $writer, check_ms: 0 })
 	}
 
 	## Music reads the very same clicks.lrc bytes as the first lrc parse
@@ -217,16 +216,6 @@ CaptureRun := [].{
 				}
 			}
 		}
-	}
-
-	print! : Report, U64 => Try({}, _)
-	print! = |report, count| {
-		Stdout.line!("Observatory: ${count.to_str()} specs, ${report.slow.to_str()} slow findings, ${(report.writer_ns // 1_000_000).to_str()} ms of writer work, ${report.check_ms.to_str()} ms checking captures.")?
-		Stdout.line!("Slowest syncs (diagnostic only)")?
-		for item in report.longest {
-			Stdout.line!("  ${(item.ns // 1000).to_str()} us  ${item.spec}  sync ${item.id.to_str()}")?
-		}
-		Ok({})
 	}
 }
 

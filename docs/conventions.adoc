@@ -61,23 +61,79 @@ none.
 The gate records with `lossless,sentry`. It checks SQLite integrity and
 foreign keys, final state `complete`, a clean shutdown and pressure mode
 `wait`. It rejects writer failures, output limits, gaps, omitted events and
-partial families. Ticks, turns, syncs, findings and logs must be complete.
+partial families. Ticks, turns, syncs, their native work, findings, logs and
+allocation totals must be complete.
 There must be a mount turn and a mount sync. A per-node budget finding, a
 crash or a failed expectation fails the check.
 
 A test that deliberately ends worker jobs unsuccessfully declares each
-outcome and its exact count, for example `; capture: cancelled 8`. The
-other accepted outcomes are `failed, timeout, lost-crash` and
-`lost-memory`. Write one comment per outcome, with a positive count.
+outcome and its exact count with xref:specs.adoc#expect-jobs[`expect-jobs`].
 An expected worker crash covers a single crash log on that job's thread
 and turn. An unexpected outcome or an unmet expectation fails.
 
 `models` reads these same recordings. Run alone, it records its required
-fixtures. Slow findings, the five longest syncs, recorder work and check
-time are diagnostics. When `star` measured Music, the gate also compares
-the allocation count of the lyrics parser with the whole turn that reads
-the same file. No timing or difference in allocation counts fails the
-gate. See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
+fixtures. Recorder work and check time are diagnostics. When `star` measured
+Music, the gate also compares the allocation count of the lyrics parser with
+the whole turn that reads the same file, and prints both.
+
+Every run, a smoke run too, tries each of the observatory's queries on the
+recordings of Counter and of a worker, also when it reuses them. A query that
+fails, writes a message or leaves its evidence empty fails the check.
+
+The gate also judges every recording with two of these queries.
+`findings` reports what is over its xref:captures.adoc#time-targets[time target],
+and `rises` compares the recording with one of an earlier commit. The
+`verdict` column of each decides:
+
+[cols="1,3",options="header"]
+|===
+| Fails | When
+
+| A freeze | It is over ten times its target, unless a
+  xref:specs.adoc#limits[limit] in the spec accepts it. An old freeze needs one
+  as a new one does.
+| More work | A count of a turn rose by over a tenth. The answers of each
+  kind of effect are counted together. When effects finished in another order,
+  all the answers are one group, which fails when the count of the middle
+  answer rose by over a tenth or the group's sum more than doubled.
+| A new miss | A turn that was within its target takes at least twice it.
+| A slower turn | A turn over its target takes more than twice as long as
+  before.
+| No evidence | A query failed, or either recording lost what it needs.
+|===
+
+A miss that is not new is only printed. A limit names the plan, the issue or
+the section of `UPSTREAM_COMPILER_BUGS.md` that will fix its cause, and the
+`specs` stage fails when that does not exist. The run tells you when a freeze
+is gone, so that you can remove its limit.
+
+When a time fails, the spec runs again on its own, twice at most, and passes
+when the failure does not repeat, because a busy Mac makes any turn slower. The
+first recording stays in `build/observatory-first/`. The run prints what failed
+in it and runs that spec again next time. A freeze that comes and goes is still
+a freeze.
+
+CI has no earlier recordings and shares its Macs, so times there only print. The
+bounds in specs are its guard.
+
+Whoever lands a change keeps the recordings of a whole run with
+`blueprint run captures -- keep`, after the commit. All worktrees share the
+sets, in `observatory-sets/` in the Git directory. Each has the name of its
+commit and build profile, such as `29c7adc1-dev`. `check` uses the set of the
+nearest earlier commit. In a checkout without changes, that is the one before
+`HEAD`. `keep` refuses a run that failed and one whose files are not the
+commit's.
+
+When you mean a count to rise, the check fails for that alone. Commit the change
+and keep its set, which accepts the rise. `keep` lists what it accepts. Compare
+with an older set now and then, with `captures -- compare COMMIT`, to see small
+rises add up. Delete the sets you no longer need.
+
+The run lists a spec with no earlier recording as new and one that no longer
+exists as gone. It lists one whose steps, turns or capture schema changed as
+not comparable, with the reason.
+
+See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
 
 `check -- STAGE...` runs only the named stages. `check -- --smoke` is a
 quick run for work in flight, optionally followed by stage names. It builds
@@ -109,6 +165,21 @@ Use xref:conventions.adoc#what-a-builder-must-meet[What a builder must meet]
 when checking a builder change and xref:conventions.adoc#example-accessibility[Example accessibility]
 when checking an example or scaffold.
 
+[#bound-growth]
+=== Bound how one step grows
+
+The xref:conventions.adoc#stress-benches[stress benches] check how the
+platform's work grows. To keep one step of an app from growing, write its spec
+at two sizes with the same bounds, as `files-4.scm` and `files-32.scm` do for
+Checksum. Bring the app to its size first and bound only the next step, so that
+the fixed cost of the mount cannot hide the growth.
+
+Use `expect-work` with `command-bytes`, `refresh`, `attr-apply` or
+`view-create`. They count the same in every build profile, so a smoke run
+judges them. A handler that scans a list sends no more work, so only its
+allocations or time show it. The full gate judges allocation bounds with a
+speed build, and a smoke run compares allocations with the earlier recording.
+
 [#blueprint-tasks]
 == Blueprint tasks
 
@@ -117,6 +188,7 @@ when checking an example or scaffold.
 | Task | Does
 
 | `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages and `check -- --smoke` a quick subset
+| `blueprint run captures` | the last whole check's recordings: `-- keep` keeps them as the set of this commit, `-- compare [COMMIT]` compares them with an earlier set
 | `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for this Mac's host alone, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), after building the platform's inputs for this Mac where they are missing or out of date
@@ -489,7 +561,7 @@ Before you add a check on performance or behaviour, find its place here:
 | A comparison with an earlier run | `compare`, with the earlier capture
 | A limit for one step | A bound in the spec, such as `expect-work`
 | How work grows with the data | Bounds in specs at two or more sizes
-| A known defect | A comment in the spec it concerns, with the plan or issue that fixes it
+| A known defect | A xref:specs.adoc#limits[limit] in the spec it concerns, whose `:fix` names the plan or issue
 | How the work of a pure value grows, at a size that no spec can reach | A host unit test that counts its operations at two sizes, such as `WorkerPoolModelTests.waitingJobsCostNothing`
 |===
 

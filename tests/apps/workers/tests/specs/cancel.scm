@@ -1,9 +1,9 @@
-; capture: cancelled 8
 ; Cancelling a drawing stops its jobs: the running one is stopped with its
 ; worker, the queued ones never start.
 (test "cancel"
   (setup
     (worker-pool 1))
+  (expect-jobs :cancelled 8)
   (steps
     (choose "Fast")
     (click (button "Zoom In"))

@@ -19,6 +19,7 @@ import src/BuildProfile
 import src/CaptureCheck
 import src/CaptureFixtures
 import src/CaptureRun
+import src/CaptureTimes
 import src/HostTestLock
 import src/Icon
 import src/Jobs
@@ -136,6 +137,8 @@ main! = |raw_args| {
 	var $problems = []
 	var $recorded = []
 	var $summary = CaptureRun.empty
+	var $judged = []
+	var $rises = []
 	var $measured = Bool.False
 	var $spent = []
 	var $unbuilt = Bool.False
@@ -148,6 +151,9 @@ main! = |raw_args| {
 		}
 	}
 	kept = if (record) CaptureRun.prepare!(keep(chosen.tier))? else []
+	profile = BuildProfile.name(Repo.profile(chosen.tier))
+	set = CaptureTimes.nearest!(profile) ? |message| NoSets(message)
+	tree = if (record) CaptureTimes.tree!() ? |message| NoTree(message) else ""
 	for stage in chosen.stages {
 		note!("== ${stage}")
 		start = Monotonic.now!()
@@ -179,7 +185,15 @@ main! = |raw_args| {
 		} else {
 			[]
 		}
-		found = batch.problems.concat(checked.problems).concat(extra)
+		# A spec that failed stopped early, so its times say nothing more.
+		finished = recorded.drop_if(|run| batch.problems.any(|problem| problem.contains("${run.example.split_on("/").last() ?? ""}/${run.spec}: ")))
+		judged = if (chosen.update) [] else judge_times!(chosen.tier, set, finished)?
+		$judged = $judged.concat(judged)
+		each = |texts| judged.map(|item| texts(item).map(|text| "${CaptureTimes.shown(item.run)}: ${text}")).join()
+		rises = if (set.accepted) [] else each(CaptureTimes.work)
+		$rises = $rises.concat(rises)
+		late = if (CaptureTimes.warns_only!()) [] else each(CaptureTimes.times)
+		found = batch.problems.concat(checked.problems).concat(extra).concat(each(|item| item.broken)).concat(late).concat(rises)
 		$summary = CaptureRun.merge($summary, checked)
 		$recorded = $recorded.concat(recorded)
 		result = Repo.paint(if (skipped) "SKIPPED" else if (found.is_empty()) "passed" else "failed", colour.out)
@@ -188,11 +202,14 @@ main! = |raw_args| {
 		note!("== ${stage}: ${result} in ${Repo.millis(ms)}")
 		$problems = $problems.concat(found.map(|problem| "${stage}: ${problem}"))
 		if found.is_empty() {
-			$passes = $passes.concat(batch.passes)
+			# A freeze that comes and goes is reported again on the next run.
+			unsteady = judged.keep_if(|item| !item.first.is_empty()).map(|item| CaptureRun.result_name(item.run.example, item.run.spec))
+			$passes = $passes.concat(batch.passes.drop_if(|pass| unsteady.contains(pass.plan.name)))
 		}
 	}
 	if record {
-		CaptureRun.print!($summary, $recorded.len())?
+		note!("Observatory: ${$recorded.len().to_str()} specs, ${($summary.writer_ns // 1_000_000).to_str()} ms of writer work, ${$summary.check_ms.to_str()} ms checking captures.")
+		CaptureTimes.print!(set, $judged)?
 		misplaced = CaptureRun.inventory!($recorded, kept)?
 		$problems = $problems.concat(misplaced)
 		if misplaced.is_empty() {
@@ -201,6 +218,14 @@ main! = |raw_args| {
 		if $measured {
 			$problems = $problems.concat(CaptureRun.allocations!($recorded)?)
 		}
+	}
+	# `captures` keeps only a whole run.
+	filtered = (Env.var_str!("EXAMPLES") ?? "") != "" or (Env.var_str!("FIXTURES") ?? "") != ""
+	if !filtered and !chosen.update and ["examples", "fixtures", "bench"].all(|stage| chosen.stages.contains(stage)) {
+		same = CaptureTimes.tree!() == Ok(tree)
+		ended = if ($problems.is_empty()) Passed else if ($problems.len() == $rises.len()) Rose else Failed
+		text = CaptureTimes.run_text({ profile, tree: if (same) tree else "", ended, rises: $rises, runs: $recorded })
+		Path.write_utf8!(Path.utf8("build/observatory.run"), text)?
 	}
 	print_times!($spent)
 	name = if (chosen.tier == Smoke) "smoke check" else "check"
@@ -218,6 +243,53 @@ main! = |raw_args| {
 		warn!("${name}: ${Repo.paint("failed", colour.err)} with ${$problems.len().to_str()} problems")
 		Err(Exit(1))
 	}
+}
+
+## Judge each recording. A time that fails must repeat when the spec runs on
+## its own, twice at most, because a busy Mac makes any turn slower. The first
+## recording is kept and its failures are printed even when a later one
+## passes. Counts repeat, so a rise in work alone runs nothing again.
+judge_times! : Repo.Tier, CaptureTimes.Kept, List(SpecCase.Recording) => Try(List(CaptureTimes.Judged), _)
+judge_times! = |tier, set, runs| {
+	var $all = []
+	for run in runs {
+		first = CaptureTimes.judge!(set, run)?
+		failed = CaptureTimes.times(first)
+		var $judged = first
+		if !failed.is_empty() and !CaptureTimes.warns_only!() {
+			path = CaptureRun.keep_first!(run)?
+			var $left = 2
+			while $left > 0 and $judged.broken.is_empty() and !CaptureTimes.times($judged).is_empty() {
+				$left = $left - 1
+				again = record_again!(tier, run)?
+				$judged = match again {
+					Ok({}) => CaptureTimes.judge!(set, run)?
+					Err(problem) => { ..$judged, broken: ["it failed when it ran again: ${problem}"] }
+				}
+			}
+			if CaptureTimes.times($judged).is_empty() {
+				$judged = { ..$judged, first: failed.map(|text| "${text}, in ${path}") }
+			}
+		}
+		$all = $all.append($judged)
+	}
+	Ok($all)
+}
+
+record_again! : Repo.Tier, SpecCase.Recording => Try(Try({}, Str), _)
+record_again! = |tier, run| {
+	note!("Recording ${CaptureTimes.shown(run)} again")
+	CaptureRun.clear!(run.example, run.spec)?
+	problems = if run.spec.contains("/config-") {
+		builder_variants!(tier, Bool.False)?.problems
+	} else {
+		match run_spec!(run.example, run.spec, tier, Built)? {
+			Ok(_) => []
+			Err(problem) => [problem]
+		}
+	}
+	all = problems.concat(CaptureRun.check!([run])?.problems)
+	Ok(if (all.is_empty()) Ok({}) else Err(Str.join_with(all, "\n  ")))
 }
 
 ## Each stage's time, then the slowest host suites when they ran. The
@@ -428,10 +500,9 @@ specs! = || {
 		match SpecRun.check!(".", path) {
 			Ok({}) => {
 				source = Path.read_utf8!(Path.utf8(path))?
-				match CaptureCheck.parse_expectations(source) {
-					Ok(_) => {}
-					Err(BadCaptureComment({ line, .. })) => {
-						$problems = $problems.append("${path} has an invalid capture comment on line ${line.to_str()}.")
+				for { fix, pos, .. } in Spec.parse(source).map_ok(|parsed| parsed.limits) ?? [] {
+					if !fix_exists!(fix)? {
+						$problems = $problems.append("${path}:${pos.line.to_str()}: the limit names ${fix}, which is not an issue, a file in plans/ or a section of UPSTREAM_COMPILER_BUGS.md here. Remove the limit if its fix has landed.")
 					}
 				}
 			}
@@ -468,6 +539,18 @@ render_manual! = |tier| {
 	}
 	Programs.run!(keep(tier), 1, [work]).map_err(|problem| ManualStopped(problem))
 }
+
+## Whether what a limit waits for is still to be done. A plan leaves with the
+## change that carries it out, and so must the limits that name it.
+fix_exists! : Str => Try(Bool, _)
+fix_exists! = |fix|
+	match fix.split_first("#") {
+		Ok({ before: "UPSTREAM_COMPILER_BUGS.md", after }) => {
+			Ok(CaptureCheck.has_section(Path.read_utf8!(Path.utf8("UPSTREAM_COMPILER_BUGS.md"))?, after))
+		}
+		Ok({ before, .. }) => Ok(!before.ends_with(".md"))
+		Err(_) => Ok(fix.starts_with("plans/") and !fix.contains("..") and Path.is_file!(Path.utf8(fix)) ?? Bool.False)
+	}
 
 ## Check the manual using repository text and the same view of files as fmt.
 manual! : Bool => Try(List(Str), _)
@@ -839,12 +922,23 @@ check_workloads! = |runs| {
 	}
 	cwd = Env.cwd!()?.display()
 	var $problems = []
+	# A query can break while every capture stays good, so read them on every
+	# run, whether the spec ran now or its capture was reused.
+	if runs.any(|run| run.example == "examples/counter") {
+		capture = SpecCase.metadata(cwd, "examples/counter", "tests/specs/increment.scm").capture_path
+		$problems = $problems.concat(check_capture_queries!(capture)?)
+		$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", capture])?)
+		$problems = $problems.concat(check_tool_queries!(capture)?)
+	}
 	if runs.any(|run| run.example == "tests/apps/http") {
 		$problems = $problems.concat(capture_http_answer!(cwd)?)
 	}
 	if runs.any(|run| run.example == "tests/apps/workers") {
 		$problems = $problems.concat(capture_worker_allocations!(cwd)?)
 		$problems = $problems.concat(capture_worker_samples!(cwd)?)
+		capture = SpecCase.metadata(cwd, "tests/apps/workers", "tests/specs/cancel.scm").capture_path
+		$problems = $problems.concat(check_capture_queries!(capture)?)
+		$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", "--workers", capture])?)
 	}
 	if runs.any(|run| run.example == "bench/rows") {
 		$problems = $problems.concat(capture_rows_allocations!(cwd)?)
@@ -1444,7 +1538,6 @@ capture_counter! = || {
 	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n1\n1\n0\n0\n${count}\ncomplete\n2\n4\n0\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
-	$problems = $problems.concat(check_capture_queries!(path, count)?)
 	$problems = $problems.concat(check_signposts!(dir, steps, "${root}/build/signposts-${nonce}")?)
 	if $problems.is_empty() {
 		for suffix in ["-shm", "-wal", ""] {
@@ -1484,64 +1577,116 @@ check_signposts! = |dir, steps, scratch| {
 	Ok([])
 }
 
-## Check the first row of the report itself. Neither a data value nor a
-## header from a later statement can supply a missing evidence column.
-has_evidence_columns : Str -> Bool
-has_evidence_columns = |report| {
-	header = report.split_on("\n").first() ?? ""
-	columns = header.trim().split_on("|")
-	columns.contains("evidence_status") and columns.contains("evidence_reason")
+## Why a report does not say how complete its evidence is. Every statement
+## begins with a header that has both evidence columns, and every row fills
+## them. The report is in sqlite3's -ascii form, so that a value with a line
+## break or a bar stays one cell.
+evidence_problem : Str -> Try(Str, [Fine])
+evidence_problem = |report| {
+	var $status = Err(NoHeader)
+	var $reason = Err(NoHeader)
+	for row in report.split_on("\u(1e)").drop_if(Str.is_empty) {
+		cells = row.split_on("\u(1f)")
+		if cells.contains("evidence_status") or cells.contains("evidence_reason") {
+			$status = cells.find_first_index(|cell| cell == "evidence_status")
+			$reason = cells.find_first_index(|cell| cell == "evidence_reason")
+		} else {
+			match ($status, $reason) {
+				(Ok(a), Ok(b)) => {
+					if (cells.get(a) ?? "").is_empty() or (cells.get(b) ?? "").is_empty() {
+						return Ok("a row with empty evidence_status or evidence_reason")
+					}
+				}
+				_ => return Ok("no evidence_status and evidence_reason columns")
+			}
+		}
+	}
+	match ($status, $reason) {
+		(Ok(_), Ok(_)) => Err(Fine)
+		_ => Ok("no evidence_status and evidence_reason columns")
+	}
 }
 
 expect {
-	header = "metric|stat|evidence_status|evidence_reason|a|b|change|change_pct\n"
-	has_evidence_columns(header)
-		and has_evidence_columns("evidence_status|evidence_reason\r\ncomplete|ok\r\n")
-		and !has_evidence_columns("evidence_status|count\nevidence_reason|count\n")
-		and !has_evidence_columns("metric|stat|no_evidence_status|evidence_reason\n")
-		and !has_evidence_columns("metric|stat\n".concat(header))
-		and !has_evidence_columns("")
+	report = |rows| Str.join_with(rows.map(|cells| Str.join_with(cells, "\u(1f)")), "\u(1e)")
+	header = ["metric", "evidence_status", "evidence_reason"]
+	evidence_problem(report([header, ["a", "complete", "one\ntwo|three"], ["evidence_status", "evidence_reason"], ["complete", "ok"]])) == Err(Fine)
+		and evidence_problem(report([header])) == Err(Fine)
+		and [
+			[],
+			[["metric", "stat"], header],
+			[["evidence_status", "count"], ["complete", "1"]],
+			[["metric", "no_evidence_status", "evidence_reason"], ["a", "b", "c"]],
+			[header, ["a", "", "ok"]],
+			[header, ["a", "complete", ""]],
+		].all(|rows| evidence_problem(report(rows)) != Err(Fine))
 }
 
-## Read the driven capture with each SQL file. Even a silent failure must
-## name the process status and say whether the required columns appeared.
-check_capture_queries! : Str, Str => Try(List(Str), _)
-check_capture_queries! = |capture, turn_count| {
+## Run every query of the pack on a capture, with the capture as the other
+## side where a query compares two. Any message on stderr fails, because a
+## report that stops part way can look complete.
+check_capture_queries! : Str => Try(List(Str), _)
+check_capture_queries! = |capture| {
 	files = query_sources!()?
+	counted = SpecCase.query!(capture, "SELECT COUNT(*) FROM turns;")
+	turn_count = match counted {
+		Ok([count]) => count
+		_ => return Ok(["could not count the turns of ${capture}: ${Str.inspect(counted)}"])
+	}
 	var $problems = []
 	for { filename, sql } in files {
 		setup = match filename {
-			"compare.sql" => "ATTACH '${capture.replace_each("'", "''")}' AS other;\n"
+			"compare.sql" | "rises.sql" => "ATTACH '${capture.replace_each("'", "''")}' AS other;\n"
 			"transition_at.sql" => ".parameter set @seq 10\n"
 			_ => ""
 		}
 		# Read the setup and report in one batch. Discard the settings
 		# messages so the report begins with its own header.
 		script = ".output /dev/null\n.dbconfig dqs_dml off\n.dbconfig dqs_ddl off\n.output\n${setup}${sql}"
-		args = ["-init", "/dev/null", "-batch", "-bail", "-readonly", "-header", "-list", capture]
+		args = ["-init", "/dev/null", "-batch", "-bail", "-readonly", "-header", "-ascii", capture]
 		output = Cmd.new("sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(script.to_utf8())).run!()?
 		report = Str.from_utf8_lossy(output.stdout_bytes)
-		has_evidence = has_evidence_columns(report)
-		if output.status != Exited(0) or !output.stderr_bytes.is_empty() or !has_evidence {
-			status = Str.inspect(output.status)
-			header = if (has_evidence) "read the evidence columns" else "missing evidence_status and evidence_reason columns in ${report.to_utf8().len().to_str()} bytes"
-			detail = Str.from_utf8_lossy(output.stderr_bytes).trim()
-			suffix = if (detail.is_empty()) "" else ": ${detail}"
-			$problems = $problems.append("observatory query ${filename} failed against ${capture} (sqlite3 ${status}, ${header})${suffix}")
-		} else if filename == "compare.sql" and !report.split_on("\n").any(|line| line.starts_with("turn|count|complete|") and line.trim().ends_with("|${turn_count}|${turn_count}|0.0|0.0")) {
+		detail = Str.from_utf8_lossy(output.stderr_bytes).trim()
+		if output.status != Exited(0) or !detail.is_empty() {
+			$problems = $problems.append("observatory query ${filename} failed against ${capture} (sqlite3 ${Str.inspect(output.status)}): ${detail}")
+		}
+		match evidence_problem(report) {
+			Ok(problem) => {
+				$problems = $problems.append("observatory query ${filename} gave ${problem} against ${capture}")
+			}
+			Err(Fine) => {}
+		}
+		same_turns = |row| match row.split_on("\u(1f)") {
+			["turn", "count", "complete", .. as rest] => rest.take_last(4) == [turn_count, turn_count, "0.0", "0.0"]
+			_ => Bool.False
+		}
+		if filename == "compare.sql" and !report.split_on("\u(1e)").any(same_turns) {
 			$problems = $problems.append("observatory query ${filename} did not report ${turn_count} turns on each side with zero change against ${capture}")
 		}
 	}
-	$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", capture])?)
-	# The strict reads above exercise the SQL sources. The app tool exercises
-	# the generated Roc strings and verifies that it wrote the same bytes.
+	if $problems.is_empty() {
+		note!("PASS ${files.len().to_str()} observatory queries on ${capture.split_on("/").last() ?? capture}, with double-quoted string literals disabled")
+	}
+	Ok($problems)
+}
+
+## `check_capture_queries!` reads the SQL sources. The app tool reads the
+## copies embedded in it, and must write the same bytes.
+check_tool_queries! : Str => Try(List(Str), _)
+check_tool_queries! = |capture| {
+	files = query_sources!()?
+	var $problems = []
 	root = Env.cwd!()?.display()
 	work = Path.utf8("${root}/build/query-pack")
 	Path.create_all!(work)?
 	listing = Cmd.new("roc").cwd(work).args(["${root}/cli/main.roc", "--", "observe", "--list"].map(OsStr.from_str)).run!()?
 	listed = Str.from_utf8_lossy(listing.stdout_bytes).split_on("\n").map(|line| line.split_on(" ").first() ?? "")
 	for { filename, .. } in files {
-		name = if (filename == "transition_at.sql") "--seq" else filename.drop_suffix(".sql")
+		name = match filename {
+			"transition_at.sql" => "--seq"
+			"rises.sql" => "compare"
+			_ => filename.drop_suffix(".sql")
+		}
 		if listing.status != Exited(0) or !listed.contains(name) {
 			$problems = $problems.append("observe --list did not include ${name}")
 		}
@@ -1556,9 +1701,6 @@ check_capture_queries! = |capture, turn_count| {
 		if Path.read_utf8!(work.join(".macos/observatory/queries/${filename}")) != Ok(sql) {
 			$problems = $problems.append("the app tool materialized different SQL for ${filename}")
 		}
-	}
-	if $problems.is_empty() {
-		note!("PASS ${files.len().to_str()} observatory queries with double-quoted string literals disabled")
 	}
 	Ok($problems)
 }

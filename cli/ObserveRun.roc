@@ -5,6 +5,7 @@ import cli.Random
 import cli.Stdout
 import Observe
 import Queries
+import SpecRun
 
 ## Materialize the standard SQL files and read a capture with sqlite3.
 ObserveRun := [].{
@@ -28,11 +29,34 @@ ObserveRun := [].{
 				Ok({})
 			}
 		}
+
+	## What a spec's recording says that `test --observe` should tell, one
+	## line each: the freezes, what the spec's limits accept, and the limits
+	## that can go. `froze` is whether a freeze has no limit. A recording that
+	## lost events says that it was not judged.
+	findings! : Str => Try({ froze : Bool, lines : List(Str) }, Observe.Error)
+	findings! = |capture| {
+		write_queries!([check_file!(capture, CaptureNotFound(capture))?])?
+		verify_capture!(capture, One(Findings))?
+		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs", Observe.file_arg(capture), ".read ${Observe.queries_dir}/findings.sql"]
+		output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "findings")?
+		rows = Str.from_utf8_lossy(output.stdout_bytes).drop_suffix("\n").split_on("\n")
+		Ok(
+			match SpecRun.findings(rows) {
+				Ok(found) => {
+					froze: !SpecRun.frozen(found).is_empty(),
+					lines: found.keep_if(|item| item.verdict != "look").map(|item| "${item.verdict}: ${item.text}"),
+				}
+				Err(problem) => { froze: Bool.False, lines: ["Its times were not judged, because ${problem}."] }
+			},
+		)
+	}
 }
 
 query_list =
 	\\health         Is the capture complete, and what did recording cost?
 	\\summary        How long did ticks, turns, syncs and paints take?
+	\\findings       What would a person notice as slow, and what did too much work?
 	\\slow_ticks     Which ticks were slow, and where did they spend time?
 	\\turns          Which handlers took the most time in total?
 	\\syncs          Which window updates did the most work?
@@ -94,7 +118,7 @@ publish_query! = |temp, path, sql| {
 	Path.rename!(temp, path)
 }
 
-capture_schema = "6"
+capture_schema = "7"
 
 ## Check both schema versions before presenting any report. Missing metadata
 ## and unreadable databases produce sqlite3's own error.

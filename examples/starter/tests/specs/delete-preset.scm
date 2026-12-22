@@ -1,5 +1,7 @@
 ; Ask about the saved preset even when the name field holds an unsaved edit.
 (test "delete-preset"
+  (limits
+    (event 11 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
     (click (button "New"))
     (fill (text-field "Preset name") "Aurora")

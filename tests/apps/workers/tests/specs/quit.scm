@@ -1,9 +1,9 @@
-; capture: cancelled 8
 ; Quitting while jobs run stops them through teardown: the spec ends with
 ; a drawing under way, and the app must still exit normally.
 (test "quit"
   (setup
     (worker-pool 1))
+  (expect-jobs :cancelled 8)
   (steps
     (choose "Fast")
     (click (button "Zoom In"))

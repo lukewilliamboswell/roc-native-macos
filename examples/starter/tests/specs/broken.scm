@@ -3,6 +3,8 @@
 ; name the stage, the line and the compiler's message, and the picture
 ; keeps drawing with the last good warp. Mending it runs it again.
 (test "broken"
+  (limits
+    (event 4 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
     (require-metal)
     (renderer metal)

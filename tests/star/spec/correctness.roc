@@ -7,7 +7,7 @@ import star.Fuzz
 import star.Star
 import tool.Spec
 
-target = Star.suite([chord_words, parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms, announcement_forms])
+target = Star.suite([chord_words, parse_text, locator_forms, effect_setup, read_output, lower_fields, update_from_run, report_bounds, portable_projection, screenshot_names, accessibility_forms, menu_bar_expectation, focus_forms, media_forms, announcement_forms, accepted_rules])
 
 ## Chord identity is independent of modifier order, aliases and ASCII letter case.
 chord_words = Fuzz.target_with({
@@ -773,4 +773,35 @@ announcement_forms = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "quoted-multiline-utf8", revision: "1", make: || { text: "🎵 \"Prêt\"\r\n\t\\", urgent: Bool.True } }),
 	],
+})
+
+## Only a recording is told what the spec accepts, and it is told all of it.
+accepted_rules = Fuzz.target_with({
+	name: "accepted-rules",
+	generator: Fuzz.map2(Fuzz.u8, Fuzz.u64, |raw, count| { raw, count }),
+	test: |{ raw, count }| {
+		pick = |names| names.get(raw.to_u64() % names.len()) ?? ""
+		(place, measure, outcome) = (pick(Spec.limit_places), pick(Spec.limit_measures), pick(Spec.job_outcomes))
+		(turn, most) = (1 + count % 1000, 11 + count % 500)
+		source = |ceiling, comment| "(test \"rules\"\n${comment}(limits (${place} ${turn.to_str()} :${measure} ${ceiling} :fix \"plans/a/b.md\")) (expect-jobs :${outcome} ${turn.to_str()}) (steps (wait 1)))"
+		match Spec.parse(source(most.to_str(), "")) {
+			Ok(parsed) => {
+				sent = Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rules.scm" })
+				rules = "0\tlimit\t${place} ${turn.to_str()}\t${measure}\t${most.to_str()}.0\tplans/a/b.md\n0\texpect-jobs\t${outcome}\t${turn.to_str()}\n"
+				if !sent.contains(rules) or sent.replace_each(rules, "") != Spec.lower(parsed) {
+					crash "a recording lost what its spec accepts"
+				}
+			}
+			Err({ message, .. }) => crash message
+		}
+		if Spec.parse(source("0", "")).is_ok() {
+			crash "accepted a ceiling that accepts nothing"
+		}
+		match Spec.parse(source(most.to_str(), "; capture: ${outcome} 1\n")) {
+			Err({ pos, .. }) if pos.line == 2 => Fuzz.keep
+			_ => crash "a comment still decides what a recording may hold"
+		}
+	},
+	show: Str.inspect,
+	examples: [Fuzz.example({ name: "first-of-each", revision: "1", make: || { raw: 0, count: 0 } })],
 })

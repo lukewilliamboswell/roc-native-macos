@@ -3,6 +3,8 @@
   (setup
     (local-storage "rows-n" "200000")
     (local-storage "rows-list" "many"))
+  (limits
+    (event 3 :main-thread 50 :fix "plans/collections/13-select-a-range-in-one-turn.md"))
   (steps
     (expect-metric-delta-at-most rows_created 150)
     (select (list-row 1))

@@ -1,7 +1,7 @@
-; capture: cancelled 20
 ; With a single worker, a new place stops a running band and drops its queue.
 (test "supersede"
   (setup (worker-pool 1))
+  (expect-jobs :cancelled 20)
   (steps
     (await-work)
     (hold-worker-replies)

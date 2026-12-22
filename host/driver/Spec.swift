@@ -160,6 +160,20 @@ extension Host {
                     guard steps.workSource == nil else { fatal("spec input: duplicate spec-source setup") }
                     steps.workSource = (line.fields[0], line.fields[1])
                 }
+            case "limit":
+                guard line.fields.count == 4, let most = Double(line.fields[2]), most > 0 else {
+                    fatal("spec input: limit expects a place, a measure, a ceiling and a fix")
+                }
+                if !reloading {
+                    Observe.current?.specRule("limit", place: line.fields[0], measure: line.fields[1], most: line.fields[2], fix: line.fields[3])
+                }
+            case "expect-jobs":
+                guard line.fields.count == 2, let count = Int(line.fields[1]), count > 0 else {
+                    fatal("spec input: expect-jobs expects an outcome and a count")
+                }
+                if !reloading {
+                    Observe.current?.specRule("jobs", place: "", measure: line.fields[0], most: line.fields[1], fix: "")
+                }
             case "failure-shot":
                 guard line.fields.isEmpty else { fatal("spec input: failure-shot takes no arguments") }
                 steps.captureFailure = true

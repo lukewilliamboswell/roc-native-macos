@@ -9,20 +9,19 @@ import star.Star
 
 target = Star.suite([
 	Bench.workload({
-		name: "judge capture rows",
+		name: "match captures with specs",
 		cases: [64, 128, 256, 512, 1024, 2048],
-		setup: rows,
-		run: CaptureCheck.judge_capture,
-		measure: Bench.input(|value| { rows: value.violations.len() }),
+		setup: files,
+		run: CaptureCheck.verify_capture_set,
+		measure: Bench.input(|value| { files: value.ran.len() }),
 		max_growth: Linear,
 	}),
 ])
 
-rows : U64 -> { meta : CaptureCheck.SpecMetadata, violations : List(CaptureCheck.RuleViolation), expected : List(CaptureCheck.ExpectedOutcome) }
-rows = |size| {
-	meta: { example: "tests/apps/workers", spec: "test.scm", capture_path: "test.db" },
-	violations: List.repeat({ rule: "worker", detail: "timeout" }, size),
-	expected: [{ outcome: Timeout, count: size // 2 }],
+files : U64 -> { ran : List(Str), found : List(Str) }
+files = |size| {
+	ran = List.repeat("", size).map_with_index(|_, i| "spec-${i.to_str()}.db")
+	{ ran, found: ran.drop_first(size // 2).concat(ran.take_first(size // 2)) }
 }
 
-expect CaptureCheck.judge_capture(rows(16)).len() == 8
+expect CaptureCheck.verify_capture_set(files(16)) == []

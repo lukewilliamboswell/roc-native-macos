@@ -19,6 +19,39 @@ SpecRun := [].{
 	## line per step that expects a metric and one for the whole run.
 	Outcome : [Passed, Updated, Failed(List(Str)), Measured(List(Str))]
 
+	## A row of findings.sql, read with sqlite3 -tabs. `text` says all of it
+	## in one line.
+	Finding : { verdict : Str, kind : Str, place : Str, turn_id : Str, measured : Str, times : Str, text : Str }
+
+	## The rows of findings.sql, or why they cannot be trusted. A recording
+	## with incomplete evidence can hide a freeze.
+	findings : List(Str) -> Try(List(Finding), Str)
+	findings = |rows| {
+		var $found = []
+		if rows.is_empty() {
+			return Err("findings.sql returned nothing")
+		}
+		for row in rows {
+			match row.split_on("\t") {
+				[status, reason, ..] if status != "complete" => return Err("its evidence is ${status} (${reason})")
+				[_, _, "", ..] => {}
+				[_, _, verdict, "limit", place, _, _, measured, _, _, _, _, _, detail] => {
+					$found = $found.append({ verdict, kind: "limit", place, turn_id: "", measured, times: "0", text: "${place}, ${measured}: ${detail}" })
+				}
+				[_, _, verdict, finding, place, turn_id, _, measured, value, target, times, mostly, _, detail] => {
+					short = detail.split_on(", first ").first() ?? detail
+					$found = $found.append({ verdict, kind: finding, place, turn_id, measured, times, text: "${finding} at ${place}: ${measured} ${value} of ${target}, mostly ${mostly} (${short})" })
+				}
+				_ => return Err("findings.sql returned the row ${Str.inspect(row)}")
+			}
+		}
+		Ok($found)
+	}
+
+	## The freezes that no limit accepts.
+	frozen : List(Finding) -> List(Finding)
+	frozen = |found| found.keep_if(|item| item.kind == "freeze" and item.verdict == "fails")
+
 	## How to run it: the program, the app's directory it runs from, the
 	## spec's path relative to that directory, whether to rewrite its dumps
 	## and bounds, which bounds are judged, and whether to only measure.
@@ -473,4 +506,12 @@ expect {
 expect {
 	["(expand)", "(collapse (outline-row 0))", "(expand (outline-row))", "(expect-expanded (outline-row 1) 1)", "(expand (within (outline \"\") (outline-row 1)))"].all(|bad|
 		Spec.parse("(test \"bad\" (steps ${bad}))").is_err())
+}
+
+expect {
+	freeze = "complete\tok\tfails\tfreeze\tevent 7\t9\t\twhole turn\t200.0 ms\t16 ms\t12.5\tlayout\t9.0\t4 allocations, first a, b"
+	SpecRun.findings(["complete\tok${Str.repeat("\t", 12)}"]) == Ok([])
+		and SpecRun.findings([freeze]) == Ok([{ verdict: "fails", kind: "freeze", place: "event 7", turn_id: "9", measured: "whole turn", times: "12.5", text: "freeze at event 7: whole turn 200.0 ms of 16 ms, mostly layout (4 allocations)" }])
+		and [("freeze", "fails"), ("freeze", "accepted"), ("miss", "look"), ("work", "fails")].map(|(kind, verdict)| SpecRun.frozen([{ verdict, kind, place: "", turn_id: "", measured: "", times: "", text: "" }]).len()) == [1, 0, 0, 0]
+		and [["partial: 3 omitted\twhy${Str.repeat("\t", 12)}"], [freeze, "other"], []].all(|rows| SpecRun.findings(rows).is_err())
 }

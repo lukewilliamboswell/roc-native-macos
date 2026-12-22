@@ -1,6 +1,8 @@
 ; The report file must not take one of the next selection's 64 slots.
 (test "handle-limit"
   (setup (worker-pool 1))
+  (limits
+    (handles 3 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md"))
   (steps
     (drop "tests/fixtures/Guide.txt")
     (await-work)

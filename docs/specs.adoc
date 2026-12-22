@@ -798,6 +798,61 @@ from setup, including after reload.
 A reload keeps app changes to local and session storage. Boot facts keep
 using the virtual clock. Live timers and intervals report real wall time.
 
+[#limits]
+== Limits
+
+A limit accepts a freeze in the spec's recording until its cause is fixed.
+`roc run macos test --observe` prints the freezes of each recording and fails a
+spec that has one without a limit. With the variable `CI` set it only prints
+them, because CI Macs are shared. The recording keeps the limits, so
+`observe CAPTURE findings` applies them too.
+
+`limits` comes once in a test, before `steps`:
+
+----
+(test "select a range"
+  (limits
+    (event 4 :whole-turn 40 :fix "OWNER/REPO#12"))
+  (steps …))
+----
+
+[cols="1,3",options="header"]
+|===
+| Part | Meaning
+
+| `event 4` | The turn, as `findings` names it in `place`. The kinds are
+  `mount`, `event`, `handles`, `effect-answer`, `opportunity` and `private`.
+| `:whole-turn 40` | What it accepts, as `findings` names it in `measured`,
+  and the ceiling. The measures are `:engine-and-roc`, `:whole-turn`,
+  `:mount-or-window`, and `:main-thread` for the rest of the turn's tick. The
+  ceiling is the most it may take, as a multiple of its
+  xref:captures.adoc#time-targets[time target]. It must be over 10, where a
+  freeze starts. Leave room for a busy Mac. One turn can have several measures,
+  each with its ceiling.
+| `:fix "OWNER/REPO#12"` | What will fix it: an issue, a Markdown file, or a
+  section of one, such as `"BUGS.md#slow-rows"`. The cause and the reason to
+  accept it belong there.
+|===
+
+A limit accepts only the measure it names, and none accepts a wait `outside the
+app`. A freeze over its ceiling still has the verdict `fails`.
+A limit that no turn needs any more is `unneeded`, so remove it.
+
+[#expect-jobs]
+== Worker jobs that end badly
+
+A test that ends worker jobs in another way than well says how many, once and
+before `steps`:
+
+----
+(expect-jobs :cancelled 1 :timeout 1)
+----
+
+The outcomes are `:lost-crash`, `:lost-memory`, `:failed`, `:timeout` and
+`:cancelled`. The recording keeps the counts in `spec_rules`, and the
+xref:conventions.adoc#the-check-gate[check gate] of the platform compares them
+with the jobs that ran.
+
 [#surfaces-and-audio]
 == Drawing surfaces and audio
 

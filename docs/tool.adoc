@@ -323,6 +323,8 @@ as one argument if a destination contains spaces.
   With `to=none`, it leaves any earlier capture in place and prints no path.
   The name is the filename without `.scm`. It accepts `--metrics` alongside
   `--observe` and exits with an error if the recording cannot complete.
+  A spec fails when its recording has a freeze that no
+  xref:specs.adoc#limits[limit] accepts, unless `CI` is set.
   Use `--check` and `--update` in separate invocations. With no `--observe`,
   `test` clears
   `ROC_HOST_OBSERVE` before starting the app.

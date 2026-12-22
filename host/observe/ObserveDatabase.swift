@@ -33,8 +33,8 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "6"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
-                ("platform_tables", "surface_frames,audio_clicks,idle_work"),
+                ("schema_version", "7"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules"),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
                 ("clean_shutdown", "0"),
@@ -310,6 +310,9 @@ final class ObserveDatabase: ObserveSink {
         case .idleWork:
             try insert("INSERT INTO idle_work(thread_id,end_ns,id,window_id,count,op) VALUES(?1,?2,?3,?4,?5,?6)",
                        [thread, at, record.integer(), record.integer(), record.integer()], [record.text()])
+        case .specRules:
+            try insert("INSERT INTO spec_rules(id,rule,place,measure,most,fix) VALUES(?1,?2,?3,?4,CAST(?5 AS REAL),?6)",
+                       [try record.integer()], [try record.text(), try record.text(), try record.text(), try record.text(), try record.text()])
         case .specSteps:
             let id = try record.integer()
             let line = try record.integer()
