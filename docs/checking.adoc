@@ -11,7 +11,8 @@ its specs and demos, check pure Roc and test the Swift host.
 
 From the checkout, use Node.js 18 or later and npm to install the
 model checker pinned by `models/package-lock.json`. Repeat the install
-when the lock changes. Then run the same gate as CI.
+when the lock changes. Then run the full gate, which CI runs when the pull
+request has the `deep` label (xref:conventions.adoc#the-check-gate[The check gate]).
 
 [source,sh]
 ----
@@ -430,7 +431,7 @@ The gate uses seed 1, 2,000 simulations of up to 40 steps and 100 saved
 outputs per model. Each invocation replaces `build/quint-traces/`.
 The test scripts use macOS `lockf` to keep another run in this checkout
 from replacing traces or the Swift executable during replay.
-The daily workflow prints its seed so you can repeat the larger search.
+The *Deep check* workflow prints its seed so you can repeat its larger search.
 Use `--quint PATH` to select an executable. The runner uses the
 TypeScript backend for witnesses and simulation.
 
@@ -504,6 +505,6 @@ xref:conventions.adoc#the-models[The models] for the machines that
 currently produce capture traces.
 
 The `models` gate validates at most 2,000 transitions per model, taking
-whole windows and reporting how many steps it skipped. The daily workflow
+whole windows and reporting how many steps it skipped. The *Deep check* workflow
 validates the full spec and threaded captures along with captures from the
 Grid and Rows harnesses. Use the uninstrumented runs to measure bench timings.

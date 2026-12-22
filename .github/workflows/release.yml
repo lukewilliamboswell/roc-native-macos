@@ -5,8 +5,8 @@ name: Release
 #
 # A maintainer dispatches it from the default branch with a version, such as
 # 0.0.1 or 0.1.0-rc1; the publisher creates the tag, which is the bare version.
-# A pull request that changes what a release is made of runs the same build
-# and tests as a dry run, under 0.0.1-dryrun, and publishes nothing.
+# Run for a pull request, it would do the same build and tests as a dry run,
+# under 0.0.1-dryrun, and publish nothing.
 #
 #   validate   the version, the default branch, an unused tag, the notes,
 #              the pinned compiler, the latest final release (workflow -- validate)
@@ -37,22 +37,8 @@ on:
         description: Release version without a v prefix, such as 0.0.1 or 0.1.0-rc1; docs/releases/VERSION.adoc must exist
         type: string
         required: true
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .github/actions/**
-      - Blueprint.roc
-      - Blueprint.lock
-      - cli/**
-      - docs/releases/**
-      - examples/**
-      - host/**
-      - platform/**
-      - sbom/**
-      - scripts/**
-      - tests/apps/**
-      - tests/release/**
-      - tests/star/release/**
+  # The pull_request trigger, a dry run of the whole release on changes to what
+  # it is made of, returns when the roadmap is complete.
 
 permissions: {}
 

@@ -14,9 +14,9 @@ pin, check repository settings and run release checks by hand.
 those exact bytes, and publishes them once, as roc-automation's platform
 release workflow prescribes. A maintainer dispatches it from `main` with a
 version such as `0.0.1` or `0.1.0-rc1`; the tag it creates is the bare
-version, with no `v`. A pull request that touches the platform, the host, the
-examples, the scripts, the notes or the workflow runs it as a dry run under
-`0.0.1-dryrun`, which publishes nothing.
+version, with no `v`. Until the roadmap is complete the workflow runs on
+dispatch only. Its `pull_request` trigger, when it returns, runs it as a dry
+run under `0.0.1-dryrun`, which publishes nothing.
 
 [cols="1,3",options="header"]
 |===
@@ -69,7 +69,7 @@ To cut a release:
 
 . Write `docs/releases/<version>.adoc`, opening with
   `= roc-native-macos <version>` and naming the platform as
-  `{platform-url}`, and merge it. The pull request's dry run renders it.
+  `{platform-url}`, and merge it.
 . Run *Release* from the Actions tab on `main` with the version, or
   `gh workflow run release.yml --ref main -f version=<version>`.
 . Approve the `release` environment's deployment when the tests pass.
@@ -111,7 +111,7 @@ most 100 MB. The check rejects paths that differ only in case, including
 parent directories implied by file entries.
 
 The recorded examples ZIP stays fixed through replay, signing of its
-provenance, and publication. The pull request dry run also corrupts a
+provenance, and publication. A pull request dry run also corrupts a
 single expected output byte in a scratch copy and requires the runner
 to report that case's mismatch.
 
@@ -153,8 +153,7 @@ roc-automation's "Repository settings" chapter, do:
 * Actions: the default workflow token is read-only, and Actions may not
   create or approve pull requests.
 * A ruleset on `main`: require a pull request, require the status checks
-  `Check` and `Check on an Intel Mac` (`ci.yml`), `Release dry run`
-  (`release.yml`) and `Build the manual`
+  `Check` (`ci.yml`) and `Build the manual`
   (`docs.yml`) on the current commit with the branch up to date, require
   signed commits, and give no bot a bypass. Merge commits stay allowed: the
   linker-input publisher binds its evidence to the exact commits of a pull

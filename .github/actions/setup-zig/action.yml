@@ -16,6 +16,13 @@ inputs:
 runs:
   using: composite
   steps:
+    # Saved as soon as it is verified, so a failed job still leaves it.
+    - id: archive
+      name: Restore the Zig archive
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ runner.temp }}/zig-archive
+        key: zig-archive-${{ inputs.version }}-${{ runner.arch == 'ARM64' && inputs.arm64-sha256 || inputs.x64-sha256 }}
     - name: Download and verify Zig
       shell: bash
       env:
@@ -30,13 +37,20 @@ runs:
           *) echo "::error::Zig requires an Apple silicon or Intel Mac."; exit 1 ;;
         esac
         name="zig-$arch-macos-$VERSION"
+        archive="$RUNNER_TEMP/zig-archive/zig.tar.xz"
+        mkdir -p "$RUNNER_TEMP/zig-archive"
+        test -f "$archive" || curl --fail --location --retry 3 --output "$archive" "https://ziglang.org/download/$VERSION/$name.tar.xz"
+        printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
         dir=$(mktemp -d "$RUNNER_TEMP/host-zig.XXXXXXXX")
         cd "$dir"
-        curl --fail --location --retry 3 --output zig.tar.xz "https://ziglang.org/download/$VERSION/$name.tar.xz"
-        printf '%s  zig.tar.xz\n' "$digest" | shasum -a 256 --check
-        tar -xJf zig.tar.xz
+        tar -xJf "$archive"
         test "$("$dir/$name/zig" version)" = "$VERSION"
         echo "$dir/$name" >> "$GITHUB_PATH"
+    - if: steps.archive.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+      with:
+        path: ${{ runner.temp }}/zig-archive
+        key: ${{ steps.archive.outputs.cache-primary-key }}
     # Cache only content-addressed package downloads. Each target compiles
     # in its own local cache and Zig verifies the hash from build.zig.zon.
     - name: Cache Zig package downloads

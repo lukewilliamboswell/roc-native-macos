@@ -2,8 +2,8 @@ name: Linker inputs
 
 # The producer of the platform's external linker inputs: the macOS TAPI stubs
 # generated from host/interfaces.json alone (host/PROVENANCE.md). It runs PR
-# code with read-only access and no publication authority. A pull request
-# that changes the catalog or the producer runs it to check the candidate;
+# code with read-only access and no publication authority. Dispatch it on a
+# pull request's branch to check a candidate;
 # publish-link-inputs.yml, dispatched from main, dispatches it on that pull
 # request's branch with release_candidate set, verifies this run and its
 # attestations, publishes the archive and commits link-inputs.lock.json.
@@ -32,15 +32,8 @@ on:
         description: Exact branch commit the trusted publisher requested
         type: string
         required: false
-  pull_request:
-    paths:
-      - .github/workflows/link-inputs.yml
-      - host/interfaces.json
-      - LICENSE
-      - host/PROVENANCE.md
-      - scripts/link_inputs.roc
-      - scripts/src/LinkInputs.roc
-      - scripts/src/Tar.roc
+  # The pull_request trigger, for changes to the catalog or the producer,
+  # returns when the roadmap is complete.
 
 permissions: {}
 

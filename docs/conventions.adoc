@@ -8,9 +8,14 @@ layout and rules for changes to the platform and its manual.
 [#the-check-gate]
 == The check gate
 
-`blueprint run check` (`scripts/check_all.roc`) is the pull-request gate, the
-same one CI runs on `macos-15`, and in part on `macos-15-intel`
-(xref:contributing.adoc#intel-macs[Intel Macs]). Put the pinned
+`blueprint run check` (`scripts/check_all.roc`) is the full gate. CI's quick
+check of pull requests and of pushes to `integration` and `main` (`ci.yml`)
+runs its smoke tier, `check -- --smoke`, on `macos-15`. The *Deep check*
+workflow (`deep.yml`) runs the full gate there and in part on `macos-15-intel`
+(xref:contributing.adoc#intel-macs[Intel Macs]), builds each host twice and
+searches the Quint models at length. It runs when a pull request is given the
+`deep` label (add the label again to check newer commits), or when it is
+dispatched. Releases run the full gate too. Put the pinned
 xref:contributing.adoc#the-pinned-zig[`zig` compiler] on `PATH` alongside
 the Xcode tools. The stages run in the order shown.
 

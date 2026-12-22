@@ -14,7 +14,7 @@ an app from a release.
 Building the platform itself (not an app: an app needs only Roc, on any
 system) needs Apple silicon macOS, exactly Xcode 26.3 (build 17C529, Swift
 6.2.4), xref:contributing.adoc#the-pinned-zig[Zig 0.17.1], `python3` and Node.js 18 or later with npm. Blueprint provides Roc 0.1.0. An Apple silicon
-Mac cross-compiles the Intel host as well. CI also builds and runs the
+Mac cross-compiles the Intel host as well. The deep check also builds and runs the
 examples on an Intel Mac
 (xref:contributing.adoc#intel-macs[Intel Macs]). The repository follows
 https://github.com/lukewilliamboswell/roc-automation[roc-automation], and
@@ -284,11 +284,11 @@ baseline Intel target, which a machine whose CPU does not report x86-64-v3
 (Rosetta, and some virtual machines) builds for natively. Nobody needs an
 Intel Mac to work on it: an Apple silicon Mac cross-compiles the Intel host,
 and the linker stubs serve both. CI runs what depends on the CPU on GitHub's
-Intel runner, `macos-15-intel`, with the hosts the `host` job
-cross-compiled:
+Intel runner, `macos-15-intel`:
 
-* `ci.yml`'s `Check on an Intel Mac` job runs `scripts/check_all.roc --
-  scripts manual glue build tool host-tests test star examples fixtures models matrix bundle`: the glue the Intel `roc`
+* `deep.yml`'s `Full gate on an Intel Mac` job runs `scripts/check_all.roc --
+  glue build test star examples fixtures models matrix bundle` with the hosts the `host` job
+  cross-compiled, then the plain host tests: the glue the Intel `roc`
   generates (identical to Apple silicon's), the stub audit of both hosts and
   of the Intel `roc`'s own run shims, the examples' and fixture apps'
   `expect`s, native builds and specs, the counter's through
@@ -298,7 +298,7 @@ cross-compiled:
   starter app and where the installed tool builds a universal app and runs its
   Intel half. On Intel, the `star` stage and the consumer test's
   `roc run macos star --check` run `roc check` and `roc test` on the suite
-  sources. The Apple silicon `Check` job also runs campaigns and benches.
+  sources. The Apple silicon `Full gate` job also runs campaigns and benches.
 * `link-inputs.yml`'s `intel` job links and runs every example and fixture app against a
   linker-input candidate before it can be published.
 * `release.yml`'s `Intel` job tests the candidate's files natively, and
@@ -308,8 +308,9 @@ Blueprint's dev environment is Apple silicon only: roc-policy and roc-docs,
 which it locks, have no `x86_64-darwin` build. So the Intel jobs install the
 pinned release as both `roc` and `roc-stable` with
 `.github/actions/setup-roc-tooling` and run the scripts with
-`roc-stable`, leaving out the `pins`, `engine`, `fmt` and `bench` stages,
-whose results do not depend on the CPU.
+`roc-stable`, leaving out the `pins`, `engine`, `fmt`, `scripts`, `specs`,
+`manual`, `tool` and `bench` stages, whose results do not depend on the CPU,
+and the sanitizer builds of the host tests.
 
 To try the Intel side on an Apple silicon Mac, put the Intel release
 of Roc first on PATH as `roc`; Rosetta runs it, and

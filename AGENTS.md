@@ -8,8 +8,10 @@ are the rules for anyone changing it, a person or an agent. The manual in
 
 ## The gate
 
-`blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, is the
-gate CI runs on `macos-15`: compiler pins, generated files, formatting, the manual,
+CI runs `blueprint run check -- --smoke` on `macos-15` for every pull
+request, and a green Check means only that. The full gate is
+`blueprint run check`, with Roc 0.1.0 pinned in `Blueprint.roc`, which CI
+runs in the Deep workflow on the `deep` label or on request: compiler pins, generated files, formatting, the manual,
 `expect` tests, the build, Zig and Swift tests and Quint model replays,
 specs for examples, fixture apps and bench harnesses,
 the build matrix, and the platform bundle driven through `macos.roc` as an

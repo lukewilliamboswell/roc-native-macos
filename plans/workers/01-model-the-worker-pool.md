@@ -141,7 +141,7 @@ The specs of `tests/apps/workers/` and `examples/mandelbrot/` pass
 unchanged, confirming the move of transitions into `WorkPool` changed
 nothing an app observes. Capture validation on those specs runs in
 `blueprint run check -- models` (capped at 2,000 transitions) and full
-captures run in `.github/workflows/models.yml`.
+captures run in `.github/workflows/deep.yml`, on request.
 
 ## Documentation
 
