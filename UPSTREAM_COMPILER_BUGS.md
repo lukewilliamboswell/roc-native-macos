@@ -803,11 +803,90 @@ All three should write in place. Only `two` does in every build, so a worker
 that keeps a state for edits holds it in that form (see
 `plans/workers/17-update-a-prepared-state.md`).
 
-Nothing in this repository works around it, and no gate of roc-signals shows
-it. Two of its cases, `cell-turn-scaling row-item` and `row-cell`, were taken
-for it, but they pass with `nightly-2026-12-21-7b8f42a`, which still copies in
-the first program here. To see whether a new compiler has the fix, run the two
-programs above.
+A third case reads and writes nothing. A closure that holds a table and looks
+one key up in it copies all the rows of the table. It happens when the values
+of the table hold a reference, such as a `Str`, and the call that makes the
+closure is the last use of the table. The same lookup in a loop copies nothing.
+We have not shown that it is the same defect. Save this as `main.roc` in a
+directory of its own, and build and check it with the two commands above.
+
+```roc
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.9.0/H3eSzfPVYWLuu72sYBELu47Au5orUA34FBPBfeW88qaX.tar.zst",
+}
+
+import star.Fuzz
+import star.Star
+
+Table(k, v) := { rows : Dict(k, { row : v, serial : U64 }) }
+
+serial_of : Table(k, v), k -> U64
+	where [k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher]
+serial_of = |table, key| match table.rows.get(key) {
+	Ok({ serial, .. }) => serial
+	Err(_) => 0
+}
+
+## The function given to `fold` holds the table.
+folded : Table(k, v), List(k) -> U64
+	where [k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher]
+folded = |table, keys| keys.fold(0, |sum, key| sum + serial_of(table, key))
+
+looped : Table(k, v), List(k) -> U64
+	where [k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher]
+looped = |table, keys| {
+	var $sum = 0
+	for key in keys {
+		$sum = $sum + serial_of(table, key)
+	}
+	$sum
+}
+
+made : U64 -> Table(U64, Str)
+made = |n| { rows: List.repeat({}, n).map_with_index(|_, i| i).fold(Dict.empty(), |rows, i| rows.insert(i, { row: "a", serial: i })) }
+
+How : [Fold, Loop]
+
+bytes! : U64, How => U64
+bytes! = |n, how| {
+	table = made(n)
+	m = Star.start_measure!("look")
+	sum = match how {
+		Fold => folded(table, [1])
+		Loop => looped(table, [1])
+	}
+	stats = m.finish!()
+	if (sum == 1) stats.requested_bytes else crash "wrong sum"
+}
+
+target = Fuzz.target_with!({
+	name: "look",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!: |_| crash "\nfold: ${bytes!(1000, Fold).to_str()} at 1000, ${bytes!(4000, Fold).to_str()} at 4000\nloop: ${bytes!(1000, Loop).to_str()} at 1000, ${bytes!(4000, Loop).to_str()} at 4000",
+	show: |n| n.to_str(),
+})
+```
+
+It crashes on purpose, to print the figures. Bytes requested by one lookup with
+0.1.0 on Apple silicon, at 1,000 and at 4,000 rows, the same with `--opt=dev`,
+`--opt=size` and `--opt=speed`:
+
+| `--specialize` | `fold` | `loop` |
+|---|---|---|
+| `no` | 79,360, 325,120 | 112, 112 |
+| `yes` | 0, 0 | 0, 0 |
+
+Both should copy nothing. We have not run it with a nightly. The rules of a
+selection in roc-signals (`SelectionCore`) look keys up in loops for this
+reason, and its `fuzz/settle-scaling` fails when they are folds. Try folds there
+again with a new compiler.
+
+Nothing in this repository works around the first two cases, and no gate of
+roc-signals shows them. Two of its cases, `cell-turn-scaling row-item` and
+`row-cell`, were taken for it, but they pass with `nightly-2026-12-21-7b8f42a`,
+which still copies in the first program here. To see whether a new compiler has
+the fix, run the three programs above.
 
 ## An unspecialized loop over a range allocates for each number
 
