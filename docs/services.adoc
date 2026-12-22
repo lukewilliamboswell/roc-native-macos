@@ -117,12 +117,20 @@ Session storage:: Declare `session_keys` at boot, read with
 Files:: A file the user gives the app reaches it as a `File` handle, never as
 bytes. `file_button` (several files may be chosen) and `drop_zone` deliver
 `Received`, `{ files : List(File), refused : U64 }`. Folders and unreadable
-paths are left out, and no files means no event. The app may hold 64 files
-at once; more in one event are counted in `refused`. A handle is released
-when the last `File` holding it goes. On a file: `sha256` streams a digest;
+paths are left out, and no files means no event. The page may hold 4,096
+files at once, and a worker job 64. More in one event are counted in
+`refused`. The files open off the main thread, so the event arrives a
+moment after the user's action. A handle is released
+when the last `File` holding it goes. A `File` is the file the user gave,
+as it was then. It still reads after the file is renamed, moved, put in
+the Trash or replaced by a new one. If the file is changed in place, a read
+answers `Err(Unreadable)`, so an answer never mixes two versions. Ask the
+user for the file again to read it as it is now. The app keeps each file
+open, so a disk cannot be ejected while the app holds one of its files. On a file: `sha256` streams a digest;
 `read_bytes` and `read_utf8` read it, up to 256 MiB (`TooLarge`
 past that); `slice` narrows it to a range; `object_url` gives a `file://` URL
-of the whole file (`Unavailable` for a range); and `File.save`
+of the whole file where it is now (`Unavailable` for a range, or when the
+file was deleted, replaced or changed); and `File.save`
 opens a save panel with a suggested name. A file button opens its panel on
 its own window. A save requested by an input in a sheet opens its panel on
 the sheet. A save whose panel has yet to open moves to the owner window if

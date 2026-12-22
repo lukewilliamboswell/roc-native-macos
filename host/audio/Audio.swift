@@ -155,12 +155,12 @@ final class AudioService: ServiceHandler, TimingAudio {
             if start != 0 || length != entry.size {
                 refuse(track: t, "a byte range of a file; give the whole file")
             } else {
-                load(track: t, path: entry.path, entry: entry)
+                load(track: t, entry: entry) { entry.currentPath() }
             }
         case 1: // LoadAsset
             let t = r.u64()
             switch Assets.lookup(r.str()) {
-            case .found(let path): load(track: t, path: path, entry: nil)
+            case .found(let path): load(track: t, entry: nil) { path }
             case .missing(let why): refuse(track: t, why)
             }
         case 2: play()
@@ -232,8 +232,9 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     /// Open the file at `path` as the new source: a file the app was given
-    /// (`e`, held while it is the source), or an asset (no entry).
-    private func load(track t: UInt64, path: String, entry e: FileEntry?) {
+    /// (`e`, held while it is the source), or an asset (no entry). `path`
+    /// runs on the file queue. It is nil when the file has gone.
+    private func load(track t: UInt64, entry e: FileEntry?, path: @escaping @Sendable () -> String?) {
         newGeneration()
         player.stop()
         track = t
@@ -247,19 +248,24 @@ final class AudioService: ServiceHandler, TimingAudio {
         entry = e
         anchor()
         publishStatus()
-        guard let url = URL(string: "file://" + AudioService.percentEncoded(path)) else { fatal("audio: no file URL for \(path)") }
-        // Opening reads the header: off the main thread on the file queue.
-        guard let queue = context.fileService()?.queue else { fatal("audio needs the file service") }
+        // Opening reads the header, off the main thread.
+        guard let reads = context.fileService()?.reads else { fatal("audio needs the file service") }
         let claim = context.requests.claimWork()
         loadingRequest = claim
-        queue.async { [weak self] in
+        reads.add { [weak self] _ in
             let result: (AVAudioFile?, (tag: AudioFailure, why: String))
-            do {
-                result = (try AVAudioFile(forReading: url), (.corrupt, "the file holds no audio"))
-            } catch {
-                result = (nil, AudioService.openFailure(error))
+            if let path = path() {
+                guard let url = URL(string: "file://" + AudioService.percentEncoded(path)) else { fatal("audio: no file URL for \(path)") }
+                do {
+                    result = (try AVAudioFile(forReading: url), (.corrupt, "the file holds no audio"))
+                } catch {
+                    result = (nil, AudioService.openFailure(error))
+                }
+            } else {
+                result = (nil, (.corrupt, "the file changed or was deleted after it was given to the app"))
             }
-            MainActorHop.post {
+            // Behind the status that the page has yet to hear.
+            MainActorFIFO.shared.post {
                 defer { claim.finish() }
                 guard let self, self.generation == gen else { return }
                 self.loadingRequest = nil
@@ -449,9 +455,10 @@ final class AudioService: ServiceHandler, TimingAudio {
         guard frames > 0 else { return }
         let gen = generation
         player.scheduleSegment(f, startingFrame: start, frameCount: AVAudioFrameCount(frames), at: nil, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
-            // On an AVAudioEngine thread: hop to the main thread, where the
-            // generation decides whether this completion still counts.
-            MainActorHop.post { [weak self] in
+            // On an AVAudioEngine thread: return to the main thread behind
+            // the "playing" status. The generation decides there whether
+            // this completion still counts.
+            MainActorFIFO.shared.post { [weak self] in
                 guard let self, self.context.canTurn() else { return }
                 self.finish(gen)
             }
@@ -997,7 +1004,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     /// A path as a `file://` URL's path: every byte but the unreserved ones
     /// and `/` percent-encoded.
-    static func percentEncoded(_ path: String) -> String {
+    nonisolated static func percentEncoded(_ path: String) -> String {
         let digits = Array("0123456789ABCDEF")
         var out = ""
         for b in path.utf8 {

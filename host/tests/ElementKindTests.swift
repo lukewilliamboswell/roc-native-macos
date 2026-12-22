@@ -46,6 +46,8 @@ enum ElementKindTests {
         var cases = fixtures.map { fixture in
             Case("ElementKindTests." + fixture.name) { try exercise(fixture) }
         }
+        cases.append(Case("ElementKindTests.stackKeepsReadingOrder") { try stackKeepsReadingOrder() })
+        cases.append(Case("ElementKindTests.stackReorderKeepsTheFieldBeingEdited") { try stackReorderKeepsTheFieldBeingEdited() })
         cases.append(Case("ElementKindTests.registryCoversUiBuilders") {
             let host = HostSplitTests.makeHost()
             let secondHost = HostSplitTests.makeHost()
@@ -141,6 +143,83 @@ enum ElementKindTests {
 
     private static let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
+
+    /// VoiceOver reads subviews in order, so a view that arrives or moves
+    /// later must take its place among them, in both kinds of stack.
+    private static func stackKeepsReadingOrder() throws {
+        for fixed in [false, true] {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let stack = insert(host, "ui-vstack")
+            func add() -> Node {
+                guard fixed else { return text(host, "Text", in: stack) }
+                let box = insert(host, "ui-box", in: stack)
+                box.attrs["width"] = "fixed:20"
+                box.attrs["height"] = "fixed:20"
+                host.refresh(box)
+                return box
+            }
+            let nodes = [add(), add(), add()]
+            host.refresh(stack)
+            let view = try require(stack.view as? Stack, "Expected a stack.")
+            try check(view.framed == fixed, "The stack placed its children the other way.")
+            for order in [[0, 1, 2], [0, 2], [0, 1, 2], [2, 0, 1]] {
+                for node in nodes { node.detach() }
+                for index in order { stack.append(nodes[index]) }
+                host.refresh(stack)
+                try check(view.subviews == order.compactMap { nodes[$0].view },
+                          "VoiceOver would not read the children in the order \(order).")
+            }
+        }
+    }
+
+    private static func stackReorderKeepsTheFieldBeingEdited() throws {
+        for fixed in [false, true] {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let stack = insert(host, "ui-vstack")
+            let entry = insert(host, "ui-text-field", in: stack)
+            entry.attrs["value"] = "Margaret"
+            if fixed {
+                entry.attrs["width"] = "fixed:200"
+                entry.attrs["height"] = "fixed:24"
+            }
+            host.refresh(entry)
+            func add() -> Node {
+                let box = insert(host, "ui-box", in: stack)
+                box.attrs["width"] = "fixed:20"
+                box.attrs["height"] = "fixed:20"
+                host.refresh(box)
+                return box
+            }
+            let nodes = [entry, add(), add()]
+            host.refresh(stack)
+            host.sync()
+            let window = host.primaryWindow
+            let field = try require(entry.view as? NSTextField, "Expected a text field.")
+            try check(window.setFocus(field), "The field did not take focus.")
+            let editor = try require(field.currentEditor() as? NSTextView, "Expected a field editor.")
+            // The field has no listener, so it returns to its declared value
+            // after an edit. Declare the edited one, as an app's answer would.
+            entry.attrs["value"] = "Margaret draft"
+            editor.insertText(" draft", replacementRange: NSRange(location: 8, length: 0))
+            try check(editor.string == "Margaret draft", "The field did not keep the edit.")
+            let selection = NSRange(location: 2, length: 3)
+            editor.setSelectedRange(selection)
+            for order in [[1, 0, 2], [1, 2, 0], [0, 2, 1]] {
+                for node in nodes { node.detach() }
+                for index in order { stack.append(nodes[index]) }
+                host.refresh(stack)
+                host.sync()
+                try check(stack.view?.subviews == order.compactMap { nodes[$0].view }, "The stack is not in the order \(order).")
+                let kind = fixed ? "framed" : "native"
+                try check(field.currentEditor() === editor && window.window.firstResponder === editor,
+                          "Moving a field in a \(kind) stack to \(order) lost its focus.")
+                try check(editor.string == "Margaret draft", "Moving a field in a \(kind) stack to \(order) changed its text to \(editor.string).")
+                try check(editor.selectedRange() == selection, "Moving a field in a \(kind) stack to \(order) changed its selection to \(editor.selectedRange()).")
+            }
+        }
+    }
 
     private static func exercise(_ fixture: Fixture) throws {
         let assetPath: String?

@@ -133,8 +133,8 @@ enum WorkerRecordingTests {
 
             let path = directory.appendingPathComponent("empty.txt")
             try Data().write(to: path)
-            let file = FileEntry(path: path.path, size: 0, name: path.lastPathComponent, mime: "text/plain")
-            let boxes = try (0..<handleCapacity).map { _ in
+            let file = try require(FileEntry.open(path.path).file, "Could not open the empty file.")
+            let boxes = try (0..<pageHandleCapacity).map { _ in
                 try require(host.pageHandles.mint(file, as: .file), "Could not fill the page's file table.")
             }
             host.apply([0] + effect(9, file: RocBoxU64.value(of: boxes[0])), layout: false)
@@ -142,7 +142,7 @@ enum WorkerRecordingTests {
             let fault = Wire.serviceAnswer(tag: 11, [WorkFault.resourceLimit.rawValue], handleCount: 0, last: true)
             try check(ServiceTableTests.received.last == .init(id: 9, bytes: fault),
                       "A worker file rejected by the page must answer with ResourceLimit.")
-            try check(host.pageHandles.liveCount(of: .file) == handleCapacity,
+            try check(host.pageHandles.liveCount(of: .file) == pageHandleCapacity,
                       "The worker reply changed the full file table.")
             for box in boxes { host.pageHandles.releaseUnsent(box) }
 

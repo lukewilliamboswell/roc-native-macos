@@ -266,6 +266,7 @@ extension Host {
             (view as? Stack)?.inFrame = true
             if view.superview !== stack { stack.addSubview(view) }
         }
+        stack.orderSubviews(as: plan.views)
         if stack.frame(plan.views, widths: plan.widths, heights: plan.heights), let parent = owner.parent {
             // The parent places this stack by its size: arrange it again.
             markChildren(parent)

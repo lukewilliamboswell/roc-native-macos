@@ -469,7 +469,7 @@ appears, run `dev` from the app's directory.
 
 - Name: `open-top-level`
 - Seen with: 0.1.0
-- Marked in: `bench/rows/src/main.roc`, `docs/develop.adoc`,
+- Marked in: `bench/files/src/main.roc`, `bench/rows/src/main.roc`, `docs/develop.adoc`,
   `docs/first-app.adoc`, `examples/checksum/src/main.roc`,
   `examples/contacts/src/main.roc`, `examples/mandelbrot/src/main.roc`,
   `examples/releases/src/main.roc`, `examples/stopwatch/src/main.roc`,

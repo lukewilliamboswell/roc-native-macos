@@ -463,6 +463,8 @@ operands. `Load` sends its file handle separately in the envelope.
 `SERVICE_FX` opens subscriptions for playback events (341), status (342)
 and analysis (343). Each reply has its subscription's tag and `terminal`
 set to zero. `MainActorFIFO` delivers the pending data after the batch.
+An opened file and the end of playback use the same queue, so the page
+hears that a source is loading or playing before it hears the result.
 Each event subscriber keeps up to 64 events in order. A full queue
 refuses the next event and reports it on stderr. Status and analysis keep
 only the newest unsent value. Cancellation discards that subscription's

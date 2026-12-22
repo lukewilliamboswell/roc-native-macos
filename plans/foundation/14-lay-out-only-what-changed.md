@@ -107,7 +107,7 @@ Nothing is cut off in silence.
 ## Performance
 
 - **What can grow:** the views of a page, how deep they are nested, the text in a label that wraps, and the frames of a resize. The cost of a change may depend on what moves, never on the views that stay.
-- **Record:** `breadth`, `churn`, `form`, `popover` and `depth` in `bench/app` at their three sizes, and the `resize` scenario this plan adds. For ordinary use, the specs of Music and Contacts, which hold the most kinds of container.
+- **Record:** `breadth`, `churn`, `form`, `popover` and `depth` in `bench/app` at their three sizes, and the `resize` scenario this plan adds. For ordinary use, the specs of Music and Contacts, which hold the most kinds of container, and Checksum's `files-32` and `files-1000`, whose drop draws 12 new list rows.
 - **Expected cost:** changing one text is `constant` in `view-measure`, `size-request`, `constraint-pass`, `arrange` and `allocations`. Mounting is `linear` in each, with at most two answers for a view in a pass. A page at rest measures nothing. No turn in these scenarios is a freeze at any size.
 - **Look for:** an answer forgotten that is still true, a question that goes further up than the first container whose size stays the same, a control that AppKit measures again with nothing changed, and a frame set to the value it had.
 - **Queries:** `growth`, `syncs`, `idle_work` and `findings`, and `compare` with a capture from before each of the two steps.
@@ -120,6 +120,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] Mounting grows by at most the slope the bench allows, from 256 to 4,096 rows.
 - [ ] `churn` in `bench/app` runs at 32, 128 and 512 rows again. It was made smaller only because its middle size froze as well, in mounting and in changing one row.
 - [ ] No spec of `breadth`, `churn`, `form` or `popover` has a `mount` or `event` limit left.
+- [ ] The drops in Checksum's `files-32` and `files-1000` do the same layout work, and drawing their 12 rows takes less than one frame. Today that layout asks for 1,500 sizes and is most of the turn.
 - [ ] No use of `NSStackView`, `NSGridView` or `Frames.swift` is left in the host.
 - [ ] No page, sheet or popover cuts content off without scrolling or a message.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

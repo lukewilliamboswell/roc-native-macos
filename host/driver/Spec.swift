@@ -104,6 +104,7 @@ extension Host {
 
     private func endSpec(_ status: Int32) -> Never {
         stopForExit()
+        specSteps?.scratch.remove()
         Observe.current?.stop()
         fflush(__stdoutp)
         exit(status)
@@ -791,6 +792,16 @@ extension Host {
                     emit("|heard \(heard)")
                 }
             }
+        case "scratch-file", "rename-scratch", "rewrite-scratch":
+            guard let steps = specSteps, f.count == (line.verb == "scratch-file" ? 1 : 2) else {
+                return .failed("\(line.verb) has the wrong number of values", nil)
+            }
+            let problem = switch line.verb {
+            case "scratch-file": steps.scratch.copy(f[0])
+            case "rename-scratch": steps.scratch.rename(f[0], to: f[1])
+            default: steps.scratch.rewrite(f[0], f[1])
+            }
+            if let problem { return .failed(problem, nil) }
         case "files", "drop", "files-at", "drop-at":
             return specFiles(f, picking: line.verb.hasPrefix("files"), located: line.verb.hasSuffix("-at"))
         case "set-date", "set-time", "observe-date", "observe-time":
@@ -1217,6 +1228,8 @@ extension Host {
         return .next
     }
 
+    private func scratched(_ path: String) -> String { specSteps?.scratch.resolve(path) ?? path }
+
     private func specFiles(_ f: [String], picking: Bool, located: Bool) -> Performed {
         if located {
             let (parts, paths) = Host.locator(f)
@@ -1232,7 +1245,7 @@ extension Host {
                     return .failed("\(Host.describe(parts)) is not an enabled file button", nil)
                 }
             }
-            deliverFiles(paths, type: picking ? "change" : "drop", at: node)
+            deliverFiles(paths.map(scratched), type: picking ? "change" : "drop", at: node)
         } else {
             // `files` picks on the one file button, or on the one drop zone
             // if there are no buttons. `drop` uses the one drop zone.
@@ -1247,7 +1260,7 @@ extension Host {
                 return .failed("found \(controls.count) \(usesButton ? "file buttons" : "drop zones"); \(picking ? "files" : "drop") needs exactly one", nil)
             }
             if let blocked = blockedInteraction(at: node) { return blocked }
-            deliverFiles(f, type: usesButton ? "change" : "drop", at: node)
+            deliverFiles(f.map(scratched), type: usesButton ? "change" : "drop", at: node)
         }
         return .next
     }

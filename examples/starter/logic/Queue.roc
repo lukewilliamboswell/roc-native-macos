@@ -10,9 +10,8 @@
 ## the listener chose another) and is ignored, so it can never skip the new
 ## song.
 ##
-## The platform holds at most 64 files at once for the app. The queue
-## takes at most `Queue.most` songs, leaving room for lyric and preset
-## files while they are read, and counts the songs it had no room for.
+## The panel draws a row for every song, so the queue takes at most
+## `Queue.most` songs and counts the ones it had no room for.
 ## Change queue rules here and see `src/Store.roc` for their playback effects.
 Queue(t) := { held : List({ id : U64, track : t }), on : [Nowhere, At(U64)], turn : U64, fresh_id : U64 }.{
 
@@ -27,8 +26,7 @@ Queue(t) := { held : List({ id : U64, track : t }), on : [Nowhere, At(U64)], tur
 		Confirm => { next: Idle, clear: state == Asking }
 	}
 
-	## The most songs the queue holds: 64 files, less 4 kept for reading
-	## lyric and preset files.
+	## The most songs the queue holds.
 	most : U64
 	most = 60
 

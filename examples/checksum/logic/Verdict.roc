@@ -44,22 +44,30 @@ Verdict := [].{
 		Unreadable(message) => message
 	}
 
-	## Counts are disjoint, including files waiting for a read or an expectation.
-	Counts : { matches : U64, different : U64, absent : U64, waiting : U64, failed : U64 }
+	## Counts are disjoint. The host is still reading a file under `reading`,
+	## and one under `waiting` has a digest and nothing to compare it with.
+	Counts : { matches : U64, different : U64, absent : U64, reading : U64, waiting : U64, failed : U64 }
 
-	## Count every row once, even when names repeat.
-	summary : List(MatchState) -> Counts
-	summary = |states|
-		states.fold(
-			{ matches: 0, different: 0, absent: 0, waiting: 0, failed: 0 },
-			|counts, state| match state {
-				Matches => { ..counts, matches: counts.matches + 1 }
-				Mismatch(_) => { ..counts, different: counts.different + 1 }
-				NotInList => { ..counts, absent: counts.absent + 1 }
-				WaitingForExpected => { ..counts, waiting: counts.waiting + 1 }
-				Unreadable(_) => { ..counts, failed: counts.failed + 1 }
-			},
-		)
+	no_files : Counts
+	no_files = { matches: 0, different: 0, absent: 0, reading: 0, waiting: 0, failed: 0 }
+
+	## Add one file, so that a caller can go through its own collection.
+	count : Counts, Row, Expected -> Counts
+	count = |counts, row, source| match Verdict.evaluate(row, source) {
+		Matches => { ..counts, matches: counts.matches + 1 }
+		Mismatch(_) => { ..counts, different: counts.different + 1 }
+		NotInList => { ..counts, absent: counts.absent + 1 }
+		WaitingForExpected => if (row.outcome == Pending) { ..counts, reading: counts.reading + 1 } else { ..counts, waiting: counts.waiting + 1 }
+		Unreadable(_) => { ..counts, failed: counts.failed + 1 }
+	}
+
+	## One file that the host was reading has its outcome.
+	settled : Counts, Row, Expected -> Counts
+	settled = |counts, row, source| Verdict.count({ ..counts, reading: counts.reading - 1 }, row, source)
+
+	## How many files were counted, even when names repeat.
+	files : Counts -> U64
+	files = |counts| counts.matches + counts.different + counts.absent + counts.reading + counts.waiting + counts.failed
 
 	## Quote spreadsheet formulas before the CSV package handles separators,
 	## newlines and quotes. Apply this rule to every column.
@@ -104,16 +112,29 @@ expect {
 	other = Digest.from_str("b${Str.repeat("a", 63)}")?
 	row = { name: "notes", size: 9, outcome: Hashed(digest) }
 	source = Listed(Dict.empty().insert("notes", digest))
-	states = [
-		Verdict.evaluate(row, source),
-		Verdict.evaluate(row, Pasted(other)),
-		Verdict.evaluate(row, NoDigest),
-		Verdict.evaluate({ ..row, outcome: Pending }, source),
-		Verdict.evaluate({ ..row, outcome: ReadError("Could not be read") }, source),
-		Verdict.evaluate({ ..row, name: "another" }, source),
+	cases = [
+		(row, source, Matches),
+		(row, Pasted(other), Mismatch({ actual: digest, expected: other, diff_at: 0 })),
+		(row, NoDigest, WaitingForExpected),
+		({ ..row, outcome: Pending }, source, WaitingForExpected),
+		({ ..row, outcome: ReadError("Could not be read") }, source, Unreadable("Could not be read")),
+		({ ..row, name: "another" }, source, NotInList),
 	]
-	states == [Matches, Mismatch({ actual: digest, expected: other, diff_at: 0 }), WaitingForExpected, WaitingForExpected, Unreadable("Could not be read"), NotInList] and
-		Verdict.summary(states) == { matches: 1, different: 1, absent: 1, waiting: 2, failed: 1 }
+	counts = cases.fold(Verdict.no_files, |all, (entry, expected, _)| Verdict.count(all, entry, expected))
+	cases.all(|(entry, expected, state)| Verdict.evaluate(entry, expected) == state) and
+		counts == { matches: 1, different: 1, absent: 1, reading: 1, waiting: 1, failed: 1 } and Verdict.files(counts) == 6
+}
+
+## Files that finish one at a time give the count that counting them all does.
+expect {
+	digest = Digest.from_str(Str.repeat("a", 64))?
+	other = Digest.from_str("b${Str.repeat("a", 63)}")?
+	row = { name: "notes", size: 9, outcome: Hashed(digest) }
+	rows = [row, { ..row, name: "absent" }, { ..row, outcome: Hashed(other) }, { ..row, outcome: ExceedsLimit }]
+	[NoDigest, Pasted(digest), Listed(Dict.empty().insert("notes", digest))].all(
+		|source| rows.fold({ ..Verdict.no_files, reading: rows.len() }, |counts, one| Verdict.settled(counts, one, source)) ==
+			rows.fold(Verdict.no_files, |counts, one| Verdict.count(counts, one, source)),
+	)
 }
 
 ## Each potentially active prefix is quoted before CSV encoding.

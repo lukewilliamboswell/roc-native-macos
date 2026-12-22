@@ -82,6 +82,8 @@ A spec has no external app to drag from. `(drop "tests/fixtures/photo.jpg" :prom
 
 Checksum (`examples/checksum`) adds a spec verifying a promised file against a pasted digest. `tests/apps/files` adds specs for a mixed URL + promise drop, a failed promise counted in `refused`, temp-file deletion after releasing the `File` handle, and unmounting the drop zone before promise completion.
 
+A spec gives the host a path, so no test covers what `DropZoneView` reads from the pasteboard, for file URLs or for promises. A host test covers it: it writes two file URLs and a promise to a private `NSPasteboard`, and gives `performDragOperation(_:)` an `NSDraggingInfo` of its own that holds it. The files arrive in the pasteboard's order, a URL that names no file is refused, and a file whose name needs escaping keeps its name.
+
 ## Documentation
 
 - `docs/services.adoc` ("Files", reference): document that `Ui.drop_zone` accepts promised drags as temporary copies owned by the app, and that promises that fail or miss the 60-second cutoff increment `refused`.
@@ -108,6 +110,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `DropZoneView` (`host/elements/DropZoneKind.swift`) registers for `[.fileURL] + NSFilePromiseReceiver.readableDraggedTypes` and routes promised drags through `FileService` and `Host.deliverFiles(_:refusedOffset:type:at:)` on `@MainActor` (delivering `{ files: [], refused: N }` when all promises fail or time out per `invOneEventPerDrop`, and gating on `Grants.files` once `security/02-grants-files.md` lands).
 - [ ] Promises fulfill via `receivePromisedFiles(atDestination:options:operationQueue:reader:)` on a bounded host `OperationQueue` into a private `0700` per-drop directory under `NSTemporaryDirectory()`, hopping back to `@MainActor` via `Task { @MainActor in ... }`, preserving pasteboard order (URLs then promises), wrapping arrived regular files in `TempFile` + `DropDirectory` cleanup, enforcing the 60-second cutoff, and deleting unmounted/late/surplus files cleanly.
+- [ ] The host test that drops a private pasteboard passes, for file URLs alone and with a promise.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `_OBJC_CLASS_$_NSFilePromiseReceiver`, `_OBJC_CLASS_$_NSFileManager`, `_NSTemporaryDirectory`, `_open`, `_fstat`, and `_fstat$INODE64` (`"only": ["x86_64-macos"]`) with Apple/POSIX provenance.
 - [ ] `models/file_drops.qnt` (`invOneEventPerDrop`, `invRefusedCounted`, `invTemporaryOwnedOrDeleted`, `invLateArrivalDiscarded`), `host/tests/FileDropsModelTests.swift` (plain/ASan/TSan), and capture validation pass.
 - [ ] `:promised` and `(promised … :fails)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.

@@ -46,6 +46,7 @@ package final class SpecSteps {
     package var next = 0
     package var captureDirectory: String?
     package var captureFailure = false
+    package let scratch = SpecScratch()
     package var nativeInteractionFailure: String?
     package var announcements: [(text: String, politeness: Announcer.Politeness)] = []
     /// The virtual clock, in milliseconds since 1970: what a timer's tick

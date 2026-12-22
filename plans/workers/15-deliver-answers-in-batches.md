@@ -5,7 +5,7 @@ kind: refactor
 size: M
 depends_on: ["Model the worker pool's placement, cancel and timeout in Quint", "Let a worker job wait without holding a pool slot", "Stream updates from a worker task to the page", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/effects/WorkService.swift, host/app/Host.swift, host/core/TurnQueue.swift, host/core/Requests.swift, host/window/WindowHost.swift, models/worker_pool.qnt, host/core/StreamPacer.swift, host/tests/WorkerPoolModelTests.swift, bench/app/, tests/apps/workers/, examples/mandelbrot/, docs/architecture-services.adoc, docs/services.adoc, docs/checking.adoc, docs/conventions.adoc]
+touches: [host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/effects/WorkService.swift, host/effects/FileService.swift, observatory/queries/findings.sql, host/app/Host.swift, host/core/TurnQueue.swift, host/core/Requests.swift, host/window/WindowHost.swift, models/worker_pool.qnt, host/core/StreamPacer.swift, host/tests/WorkerPoolModelTests.swift, bench/app/, tests/apps/workers/, examples/mandelbrot/, examples/checksum/, docs/architecture-services.adoc, docs/services.adoc, docs/checking.adoc, docs/conventions.adoc]
 ---
 
 Once this lands, thousands of answers that arrive together never hold up a
@@ -20,6 +20,19 @@ with its own layout pass (`host/app/Host.swift`, `host/core/TurnQueue.swift`,
 "Stream updates from a worker task to the page" already gives the page one
 pass that takes what waits and lays out once. Answers join that pass. There is
 one queue to the page and one place that bounds it.
+
+A file's digest or text freezes the page in the same way. Each request's
+main-actor task in `host/core/Requests.swift` answers the page on its own.
+Checksum's spec `report-frees-its-file` drops 4,096 small files at once, and
+its capture shows two passes of the run loop, one with 2,213 answers and one
+with 1,883, with no chance for input in either. Most of a turn lays out one
+changed row, and the rest runs the app's handler. File answers join the same
+queue, so they have the same bound.
+
+`findings` does not report this wait. It judges each turn, and it leaves the
+host's own ticks out of a run loop pass, so many short turns in one pass look
+fine. The query learns to judge such a pass first, so that the wait is a
+freeze until the queue fixes it.
 
 This issue has no author-facing API.
 
@@ -144,7 +157,7 @@ issue. One Mandelbrot spec zooms at the finest tile size and bounds the layout p
 ## Performance
 
 - **What can grow:** Answers arriving together, their size and the handles they carry. The work for one answer must not grow with the answers still queued.
-- **Record:** The specs of `tests/apps/workers`, Mandelbrot's zoom spec, and the scenario `jobs` in `bench/app` with 64, 512 and 4,096 answers.
+- **Record:** The specs of `tests/apps/workers`, Mandelbrot's zoom spec, Checksum's `report-frees-its-file`, and the scenario `jobs` in `bench/app` with 64, 512 and 4,096 answers.
 - **Expected cost:** One main-actor task when the queue stops being empty, not one a reply. One layout pass a batch of at most 256 answers or 8 ms. One turn and one command batch an answer, as the engine takes one event. The bench bounds layout passes and the largest batch by count.
 - **Look for:** Removing from the front of the queue by moving the rest. A sync inside each turn of a batch. A drain task scheduled for every append.
 - **Queries:** `growth`, `turns`, `syncs`, `effects` (delivery), `slow_ticks` and `transitions` (`postAnswer`, `deliverBatch`).
@@ -156,6 +169,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `ReplyQueue` batches replies under `Synchronization.Mutex<State>` outside `WorkerThread.swift` (keeping `WorkerThread.o` clean under `Build.park_check`), drains at most `8 ms` or `256` answers per `@MainActor` pass, preserves `Requests` generation checks, handles uncommitted handle cleanup on cancel, and runs one `WindowHost` layout pass per batch.
 - [ ] `models/worker_pool.qnt` (with `ReplyQueue`, `deliverBatch`, all 6 invariants, and 5 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
 - [ ] The `jobs` scenario of `bench/app` at 4,096 answers with no freeze in any step, `examples/mandelbrot/` zoom spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] `findings` reports a run loop pass whose turns together keep input waiting, a capture made before this change fails with it, and `tests/tool/observe_queries.py` covers it.
+- [ ] In the capture of Checksum's `report-frees-its-file`, no pass of the run loop keeps input waiting longer than the `8 ms` bound and one turn, and the layout passes stay under the number of answers divided by eight.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

@@ -1,3 +1,4 @@
+import Foundation
 @testable import HostCore
 @testable import HostTestSupport
 
@@ -25,6 +26,23 @@ enum SpecStepsTests {
                       "Expected observations to escape both separators before their combining marks.")
             try check(SpecSteps.quote(newline + tab) == "\"" + encodedNewline + encodedTab + "\"",
                       "Expected quoted dumps to escape both separators before their combining marks.")
+        },
+        Case("SpecStepsTests.scratchCopyRefusesALink") {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let file = folder.appendingPathComponent("file"), link = folder.appendingPathComponent("link")
+            try Data("kept".utf8).write(to: file)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+            // What a run that failed left behind.
+            let left = TemporaryPath.of("spec")
+            try FileManager.default.createDirectory(atPath: left + "/0", withIntermediateDirectories: true)
+            let scratch = SpecScratch()
+            defer { scratch.remove() }
+            try check(scratch.copy(link.path)?.contains("not a symbolic link") == true, "A link was copied.")
+            try check(scratch.rewrite(link.path, "new") != nil, "A link was rewritten.")
+            try check(scratch.copy(file.path) == nil && scratch.rewrite(file.path, "new") == nil, "A file could not be copied and rewritten.")
+            try check(try Data(contentsOf: file) == Data("kept".utf8), "The fixture changed.")
         },
         Case("SpecStepsTests.splitsSeparatorsAsBytes") {
             let spec = SpecSteps("roc-spec 1\n0\tout\t.macos/specs/photo\r\n1\tchoose\t\u{301}Choice\n")

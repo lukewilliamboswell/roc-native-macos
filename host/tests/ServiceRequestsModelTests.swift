@@ -184,7 +184,7 @@ enum ServiceRequestsModelTests {
             var body: [UInt8] = []
             Wire.putU64(&body, UInt64(frame.serial))
             let boxes = (0..<frame.handles).map { index in
-                let entry = FileEntry(path: "/fixture/\(index)", size: 0, name: "\(index)", mime: "application/octet-stream")
+                let entry = FileEntry(testSize: 0, name: "\(index)", mime: "application/octet-stream")
                 return pageHandles.mint(entry, as: .file)!
             }
             let delivery = ServiceDelivery(request: frame.request, last: frame.terminal, handles: boxes, timer: frame.tag == 5)
@@ -480,7 +480,7 @@ enum ServiceRequestsModelTests {
             return Int(seed >> 32) % bound
         }
         var expected: [ItfValue] = []
-        let ids = (1...UInt32(handleCapacity / 2)).map { $0 }
+        let ids = (1...UInt32(workerHandleCapacity / 2)).map { $0 }
         for _ in 0..<8 {
             var frames: [Frame] = []
             for id in ids {
@@ -489,7 +489,7 @@ enum ServiceRequestsModelTests {
                 frames.append(frame)
                 fixture.submit(frame)
             }
-            try check(fixture.pageHandles.liveCount == handleCapacity, "The full job queue did not own every handle slot.")
+            try check(fixture.pageHandles.liveCount == workerHandleCapacity, "The full job queue did not own every handle slot.")
             let reused = ids[choose(ids.count)]
             var dropped: Set<UInt32> = [reused]
             for id in ids where id != reused && choose(3) == 0 {

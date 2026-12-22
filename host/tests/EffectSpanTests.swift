@@ -87,7 +87,7 @@ enum EffectSpanTests {
         for name in ["exported", "missing/failed"] {
             try ServiceTableTests.recording(.core) { host in
                 let fileService = try require(host.fileService, "Missing file service.")
-                let file = try require(host.fileEntry(input.path), "Missing save fixture.")
+                let file = try require(FileEntry.open(input.path).file, "Missing save fixture.")
                 let box = try require(host.pageHandles.mint(file, as: .file), "Missing save handle.")
                 defer { host.pageHandles.releaseUnsent(box) }
                 var body: [UInt8] = []
@@ -158,7 +158,7 @@ enum EffectSpanTests {
             http.expireHttp(id: 2)
             try MainLoop.wait { finished == 2 }
 
-            let entry = try require(host.fileEntry(source.path), "Missing file fixture.")
+            let entry = try require(FileEntry.open(source.path).file, "Missing file fixture.")
             let box = try require(host.pageHandles.mint(entry, as: .file), "Could not mint the file.")
             let token = RocBoxU64.value(of: box)
             var range: [UInt8] = []

@@ -67,15 +67,20 @@ enum JobFilesTests {
             try check(job.files.open(unopened, "b", "", file, 3, 2) == 2, "A builder opened from a range past the end.")
             try check(job.files.size(0) == 0 && job.files.read(0, 0, 0) == nil, "An unknown token had a file.")
         },
-        Case("JobFilesTests.missingFile") {
+        Case("JobFilesTests.changedFile") {
             let job = Job()
             defer { job.table.discard() }
-            let gone = FileEntry(path: NSTemporaryDirectory() + "roc-no-such-file", size: 4, name: "gone", mime: "")
-            let token = RocBoxU64.value(of: try require(job.table.mint(gone, as: .file), "The table is full."))
-            try check(job.text(token, 0, 4) == nil, "A missing file was read.")
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+            defer { unlink(path) }
+            try Data("four".utf8).write(to: URL(fileURLWithPath: path))
+            let entry = try require(FileEntry.open(path).file, "Could not open the file.")
+            let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
+            try check(job.text(token, 0, 4) == "four", "The file was not read.")
+            try check(truncate(path, 2) == 0, "Could not change the file.")
+            try check(job.text(token, 0, 4) == nil, "A changed file was read.")
             let builder = try job.mint()
             try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
-            try check(job.files.appendFile(builder, token, 0, 4) == nil, "A missing file was copied.")
+            try check(job.files.appendFile(builder, token, 0, 4) == nil, "A changed file was copied.")
         },
         Case("JobFilesTests.callEnds") {
             let job = Job()

@@ -232,7 +232,7 @@ enum ObserveTests {
                                                      destination: directory + "/\(detail.rawValue).db"))
                     defer { recording.writer.stop() }
                     let table = HandleTable(record: recording.handleTable("page"))
-                    let file = FileEntry(path: "/example.txt", size: 1, name: "example.txt", mime: "text/plain")
+                    let file = FileEntry(testSize: 1, name: "example.txt", mime: "text/plain")
                     _ = try require(table.mint(file, as: .file), "Could not mint a handle.")
                     try check(recording.writer.stop() == .complete, "Recording failed.")
                     let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)

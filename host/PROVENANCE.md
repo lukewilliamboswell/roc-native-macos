@@ -221,6 +221,15 @@ ownership. For the 64-bit-inode ABI, the public XNU declarations and
 `__DARWIN_INODE64` macro record that Intel macOS uses `fstat$INODE64` and
 `fstatat$INODE64` where Apple silicon macOS uses the unsuffixed names.
 
+## Files the app holds
+
+The host keeps an open descriptor for each file the user gives the app. It
+raises the process's limit on open files at launch with `getrlimit` and
+`setrlimit`, and asks where a file is now with `fcntl` and `F_GETPATH`. All
+are in libSystem's libsystem_kernel and documented in section 2 of the
+manual (`man 2 getrlimit`, `man 2 fcntl`). The compiled Swift host imports
+them.
+
 ## Capture sampler
 
 The observatory registers each recording thread with `pthread_self` and

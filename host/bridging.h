@@ -16,9 +16,16 @@ static inline int roc_observe_create(const char *path) {
 }
 
 // Use the same fixed-arity bridge for a reader. O_NONBLOCK lets the reader
-// reject a path replaced with a FIFO without waiting for a writer.
+// reject a path replaced with a FIFO without waiting for a writer. The
+// caller has resolved the path, so a symbolic link at its end is a
+// replacement and is refused.
 static inline int roc_file_open_read(const char *path) {
-    return openat(AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    return openat(AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+}
+
+// The current path of an open file, in a buffer of MAXPATHLEN bytes.
+static inline int roc_file_path(int descriptor, char *path) {
+    return fcntl(descriptor, F_GETPATH, path);
 }
 
 #if __has_feature(address_sanitizer)

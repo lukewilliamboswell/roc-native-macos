@@ -147,16 +147,17 @@ enum HandleTableModelTests {
         }
 
         let table: HandleTable
-        private(set) var slots: [Slot]
-        private(set) var freeSlots: [Int]
+        let capacity: Int
+        private(set) var slots: [Slot] = []
+        private(set) var fresh = 0
+        private(set) var freeSlots: [Int] = []
         private(set) var retired: [Token] = []
         private var resources: [Resource] = []
         private(set) var reply: ItfValue = .variant("Initialized", .tuple([]))
 
         init(capacity: Int = simulationCapacity) {
             table = HandleTable(capacity: capacity)
-            slots = Array(repeating: Slot(), count: capacity)
-            freeSlots = Array((0..<capacity).reversed())
+            self.capacity = capacity
         }
 
         private var state: ItfValue {
@@ -169,6 +170,7 @@ enum HandleTableModelTests {
                         "value": .int(slot.resource.map { resources[$0].value } ?? 0),
                     ])
                 }),
+                "fresh": .int(fresh),
                 "freeSlots": .list(freeSlots.map(ItfValue.int)),
                 "retired": .list(retired.map(\.itf)),
                 "liveCount": .int(table.liveCount),
@@ -180,6 +182,7 @@ enum HandleTableModelTests {
         }
 
         func token(at index: Int) -> Token? {
+            guard slots.indices.contains(index) else { return nil }
             let slot = slots[index]
             return slot.kind.map { Token(index, slot.generation, $0) }
         }
@@ -192,7 +195,7 @@ enum HandleTableModelTests {
                 expected = .variant("Initialized", .tuple([]))
             case .mint(let kind, let value):
                 let occupied = slots.count { $0.kind == kind }
-                let available = occupied < kind.cap ? freeSlots.last : nil
+                let available = occupied < kind.cap(in: capacity) ? freeSlots.last ?? (fresh < capacity ? fresh : nil) : nil
                 expected = .variant("Minted", .int(available ?? -1))
                 let resource = Resource(value)
                 let box = table.mint(resource, as: kind)
@@ -202,8 +205,10 @@ enum HandleTableModelTests {
                     let offset = RocBoxU64.allocation(of: box) - table.slots
                     index = token.index
                     try check(offset == index * RocBoxU64.stride && token.kind == kind &&
-                              token.generation == slots[index].generation + 1,
+                              token.generation == (index < slots.count ? slots[index].generation : 0) + 1,
                               "Minted token has the wrong slot, kind, or generation.")
+                    if index == slots.count { slots.append(Slot()) }
+                    if freeSlots.last != index { fresh += 1 }
                     slots[index] = Slot(generation: token.generation, kind: kind, resource: resources.count)
                     freeSlots.removeAll { $0 == index }
                     resources.append(resource)
@@ -217,7 +222,7 @@ enum HandleTableModelTests {
                 expected = .variant("Routed", .bool(false))
                 reply = .variant("Routed", .bool(accepted))
             case .route(let index):
-                try check(slots.indices.contains(index), "Invalid route slot \(index).")
+                try check((0..<capacity).contains(index), "Invalid route slot \(index).")
                 let accepted = table.route(table.slots + index * RocBoxU64.stride)
                 if accepted {
                     retired.append(try require(token(at: index), "Routed slot has no token."))
@@ -249,7 +254,8 @@ enum HandleTableModelTests {
             case .discard:
                 table.discard()
                 for index in slots.indices { clear(index) }
-                freeSlots = Array(slots.indices.reversed())
+                freeSlots.removeAll()
+                fresh = 0
                 retired.removeAll()
                 expected = .variant("Discarded", .tuple([]))
                 reply = expected
@@ -265,8 +271,9 @@ enum HandleTableModelTests {
         }
 
         private func validate(_ token: Token) throws {
-            try check(slots.indices.contains(token.index) &&
-                      (0...slots[token.index].generation).contains(token.generation),
+            // A slot the table has yet to use has had no generation.
+            let latest = slots.indices.contains(token.index) ? slots[token.index].generation : 0
+            try check((0..<capacity).contains(token.index) && (0...latest).contains(token.generation),
                       "Invalid slot or generation in token \(token).")
         }
 
@@ -275,7 +282,7 @@ enum HandleTableModelTests {
             let generation = Int(raw >> 24)
             let kind = try require(HandleKind.of(raw), "Invalid kind in token \(raw).")
             let token = Token(index, generation, kind)
-            try check(slots.indices.contains(index) && generation > 0 && token.raw == raw, "Invalid handle token \(raw).")
+            try check((0..<capacity).contains(index) && generation > 0 && token.raw == raw, "Invalid handle token \(raw).")
             return token
         }
 
@@ -287,12 +294,12 @@ enum HandleTableModelTests {
 
         private func verifyOwnership() throws {
             let occupied = Set(slots.compactMap(\.resource))
-            try check(table.liveCount == occupied.count && occupied.count + freeSlots.count == slots.count,
+            try check(table.liveCount == occupied.count && occupied.count + freeSlots.count == fresh,
                       "Slot occupancy differs from the handle count.")
             for kind in [HandleKind.file, .testOnly] {
                 let count = slots.count { $0.kind == kind }
                 try check(table.liveCount(of: kind) == count &&
-                          table.free(of: kind) == min(freeSlots.count, kind.cap - count),
+                          table.free(of: kind) == min(capacity - occupied.count, kind.cap(in: capacity) - count),
                           "Wrong live or free count for kind \(kind).")
             }
             for (id, resource) in resources.enumerated() {
@@ -369,21 +376,21 @@ enum HandleTableModelTests {
     }
 
     private static func capacity64Walk() throws {
-        try check(handleCapacity == 64, "The walk must exercise the actual capacity.")
-        let driver = Driver(capacity: handleCapacity)
+        try check(workerHandleCapacity == 64, "The walk must exercise the actual capacity.")
+        let driver = Driver(capacity: workerHandleCapacity)
         var seed: UInt64 = 1
         func draw(_ bound: Int) -> Int {
             seed = 6364136223846793005 &* seed &+ 1
             return Int((seed >> 32) % UInt64(bound))
         }
 
-        for _ in 0...handleCapacity { try driver.perform(.mint(.file, 1 + draw(3))) }
-        try check(driver.table.liveCount == handleCapacity, "The walk did not reach full capacity.")
+        for _ in 0...workerHandleCapacity { try driver.perform(.mint(.file, 1 + draw(3))) }
+        try check(driver.table.liveCount == workerHandleCapacity, "The walk did not reach full capacity.")
         try driver.perform(.discard)
 
         for _ in 0..<512 {
-            let index = draw(handleCapacity)
-            let generation = draw(driver.slots[index].generation + 1)
+            let index = draw(workerHandleCapacity)
+            let generation = index < driver.slots.count ? draw(driver.slots[index].generation + 1) : 0
             let token = Token(index, generation, draw(2) == 0 ? .file : .testOnly)
             let kind: HandleKind = draw(2) == 0 ? .file : .testOnly
             let live = driver.slots.indices.filter { index in
@@ -404,21 +411,19 @@ enum HandleTableModelTests {
     }
 
     private static func corruptedTraceFailsAtStep3() throws {
-        let initial = Array(repeating: ["generation": 0, "value": 0, "kind": 0, "resource": 0], count: simulationCapacity)
-        var occupied = initial
-        occupied[0] = ["generation": 1, "value": 1, "kind": 1, "resource": 1]
+        let occupied = [["generation": 1, "value": 1, "kind": 1, "resource": 1]]
         func state(_ index: Int, _ action: String, _ picks: [String: Any], _ slots: [[String: Int]],
                    _ count: Int, _ tag: String, _ reply: Any) -> [String: Any] {
             return [
                 "#meta": ["index": index], "handle_table::slots": slots, "liveCount": count,
-                "retired": [], "freeSlots": count == 0 ? [2, 1, 0] : [2, 1],
+                "retired": [], "freeSlots": [Int](), "fresh": count,
                 "releases": ["#map": count == 0 ? [] : [[1, 0]]],
                 "reply": ["tag": tag, "value": reply], "mbt::actionTaken": action,
                 "mbt::nondetPicks": picks.mapValues { ["tag": "Some", "value": $0] },
             ]
         }
         let states = [
-            state(0, "init", [:], initial, 0, "Initialized", ["#tup": []]),
+            state(0, "init", [:], [], 0, "Initialized", ["#tup": []]),
             state(1, "mint", ["value": 1, "kind": 1], occupied, 1, "Minted", 0),
             state(2, "held", ["token": ["#tup": [0, 1, 1]], "kind": 1], occupied, 1, "Resolved", 1),
             state(3, "route", ["index": 1], occupied, 1, "Routed", true),

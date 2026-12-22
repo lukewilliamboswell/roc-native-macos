@@ -36,6 +36,16 @@ target = Star.suite([
 		max_growth: NLogN,
 	}),
 	Bench.workload({
+		name: "finish one more download",
+		cases: sizes,
+		setup: |count| {
+			{ files, source } = batch(count, count)
+			{ row: files.last() ?? crash "No download.", source, counts: { ..Verdict.no_files, matches: count - 1, reading: 1 } }
+		},
+		run: |{ row, source, counts }| Verdict.settled(counts, row, source),
+		max_growth: Logarithmic,
+	}),
+	Bench.workload({
 		name: "rows in sight",
 		cases: tree_sizes,
 		setup: tree_input,
@@ -85,7 +95,7 @@ batch = |index_size, count| {
 ## Include the decisions in the measured output.
 match_rows : Inputs -> Verdict.Counts
 match_rows = |{ files, source }|
-	Verdict.summary(files.map(|row| Verdict.evaluate(row, source)))
+	files.fold(Verdict.no_files, |counts, row| Verdict.count(counts, row, source))
 
 ## Both lookup workloads must find every download at either end of the range.
 expect [250, 16000].all(

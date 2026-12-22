@@ -182,7 +182,7 @@ extension Host {
     }
 
     func endPresentations(_ owner: WindowHost) {
-        fileService?.cancelPanels(in: owner)
+        fileService?.cancelWork(in: owner)
         owner.retirePopovers()
         owner.alerts.retire()
         unmountSheets(owner.sheets.ordered, from: owner)

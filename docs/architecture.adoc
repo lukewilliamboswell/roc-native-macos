@@ -754,6 +754,7 @@ flowchart LR
 . *Ordered callbacks share a queue.* Separate tasks can inherit different
   priorities. Their creation order does not guarantee delivery order.
   `MainActorFIFO` appends startup opportunities, service answers,
+  opened audio files, the end of playback,
   list and shader events and Metal timing callbacks under a mutex. One scheduled task takes the
   pending batch and releases the mutex before invoking any callback. Jobs
   posted during delivery wait for a later batch, even if a callback runs

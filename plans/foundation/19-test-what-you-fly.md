@@ -88,6 +88,7 @@ The Quint models of sheets, popovers and lifecycle describe native callbacks. Ch
 ## Tests
 
 - Specs for a popover's dismissal, two sheets in a row, quitting with an edited window, a refused token, and combo box arrow keys.
+- A Checksum spec that holds the file service's work at its edge, edits a dropped file with `rewrite-scratch`, then lets the digest run. Today the digest starts as the file arrives, so such a spec would depend on timing.
 - A host test for each live source.
 - `BootEnvironmentTests.appCannotTellASpec` covers languages, the clock and the usual variables.
 
@@ -114,4 +115,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] An app cannot tell a spec from a launch by its boot facts.
 - [ ] A shortcut in a popover is judged by the popover's own window, and a spec shows it with the key of Close Window.
 - [ ] The key model covers Reload, which hears a key after every command of the app, and its replay passes.
+- [ ] A Checksum spec shows "Changed or unreadable" for a file that `rewrite-scratch` edited before its digest was read, the same on every run.
 - [ ] Each bug found on the way has a spec that fails without its fix.

@@ -8,6 +8,37 @@ final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+extension NSView {
+    /// Put `views` in this order among the subviews, which is the order
+    /// VoiceOver reads them in. Each stays attached, so a field being edited
+    /// keeps its editor.
+    func orderSubviews(as views: [NSView]) {
+        var next = 0
+        for view in subviews where next < views.count && view === views[next] { next += 1 }
+        guard next < views.count else { return }
+        let places = SubviewPlaces(views)
+        withExtendedLifetime(places) {
+            sortSubviews({ first, second, context in
+                guard let context else { return .orderedSame }
+                let places = Unmanaged<SubviewPlaces>.fromOpaque(context).takeUnretainedValue()
+                let a = places[first], b = places[second]
+                return a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+            }, context: Unmanaged.passUnretained(places).toOpaque())
+        }
+    }
+}
+
+/// A view that AppKit added to the parent itself goes first.
+private final class SubviewPlaces {
+    private var places: [ObjectIdentifier: Int] = [:]
+
+    init(_ views: [NSView]) {
+        for (index, view) in views.enumerated() { places[ObjectIdentifier(view)] = index }
+    }
+
+    subscript(view: NSView) -> Int { places[ObjectIdentifier(view)] ?? -1 }
+}
+
 /// A scroll view that takes the window's slack. Once the window has been
 /// sized for its opening preferences (`settled`), the window sizes it
 /// within its frame bounds.
@@ -292,6 +323,7 @@ extension Host {
                 if v.superview === stack { stack.removeArrangedSubview(v) }
                 stack.insertArrangedSubview(v, at: i)
             }
+            stack.orderSubviews(as: views)
         }
         for v in views { setFill(v, in: stack, fillAcross && (fills[ObjectIdentifier(v)] ?? all)) }
         // Spacers in one stack share its spare room equally, so two of them

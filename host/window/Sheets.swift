@@ -124,7 +124,7 @@ extension Host {
         let field = editingTokenField
         let fieldOwner = field.flatMap { window(for: $0.window) }
         for entry in entries.reversed() {
-            fileService?.cancelPanels(in: entry.content)
+            fileService?.cancelWork(in: entry.content)
             entry.content.retirePopovers()
             entry.content.alerts.retire()
         }

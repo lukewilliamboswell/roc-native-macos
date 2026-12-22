@@ -287,6 +287,9 @@ Spec := [].{
 		Focus(Loc),
 		Files(Loc, List(Str)),
 		Drop(Loc, List(Str)),
+		ScratchFile(Str),
+		RenameScratch(Str, Str),
+		RewriteScratch(Str, Str),
 		Move(I64, I64),
 		Leave,
 		Sweep(List(I64)),
@@ -1025,7 +1028,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1718,12 +1721,18 @@ step_form = |form, number, source_bytes| {
 		("press", [Text(key, p)]) => Press({ key: spec_chord(key, p, "press")?, heard: Any })
 		("press", [Text(key, p), Sym(":heard", _), Sym(b, bp)]) => Press({ key: spec_chord(key, p, "press")?, heard: Heard(boolean(b, bp)?) })
 		("press", _) => return usage("(press \"cmd+n\"), optionally with :heard true or false")
-		("files", [List(_, _) as l, _, ..]) => Files(loc(l)?, texts(args.drop_first(1), "(files LOCATOR \"path\" …)")?)
-		("files", [Text(_, _), ..]) => Files([], texts(args, "(files \"path\" …)")?)
+		("files", [List(_, _) as l, _, ..]) => Files(loc(l)?, file_paths(args.drop_first(1), "(files LOCATOR \"path\" …)")?)
+		("files", [Text(_, _), ..]) => Files([], file_paths(args, "(files \"path\" …)")?)
 		("files", _) => return usage("(files \"path\" …) or (files LOCATOR \"path\" …)")
-		("drop", [List(_, _) as l, _, ..]) => Drop(loc(l)?, texts(args.drop_first(1), "(drop LOCATOR \"path\" …)")?)
-		("drop", [Text(_, _), ..]) => Drop([], texts(args, "(drop \"path\" …)")?)
+		("drop", [List(_, _) as l, _, ..]) => Drop(loc(l)?, file_paths(args.drop_first(1), "(drop LOCATOR \"path\" …)")?)
+		("drop", [Text(_, _), ..]) => Drop([], file_paths(args, "(drop \"path\" …)")?)
 		("drop", _) => return usage("(drop \"path\" …) or (drop LOCATOR \"path\" …)")
+		("scratch-file", [Text(path, _)]) => ScratchFile(path)
+		("scratch-file", _) => return usage("(scratch-file \"path\")")
+		("rename-scratch", [Text(path, _), Text(name, _)]) => RenameScratch(path, name)
+		("rename-scratch", _) => return usage("(rename-scratch \"path\" \"new name\")")
+		("rewrite-scratch", [Text(path, _), Text(text, _)]) => RewriteScratch(path, text)
+		("rewrite-scratch", _) => return usage("(rewrite-scratch \"path\" \"text\")")
 		("move", [Int(x, _), Int(y, _)]) => Move(x, y)
 		("move", _) => return usage("(move X Y), points from the window's top-left corner")
 		("leave", []) => Leave
@@ -2030,6 +2039,19 @@ texts = |args, shape| {
 		}
 	}
 	Ok($out)
+}
+
+## Paths, all of them given `:times` over when the step ends with it.
+file_paths : List(Spec.Sx), Str -> Try(List(Str), Spec.Problem)
+file_paths = |args, shape| match args {
+	[.. as given, Sym(":times", pos), count] => match count {
+		Int(n, _) if n >= 1 and n <= 10_000 => {
+			once = texts(given, shape)?
+			Ok(List.repeat(once, n.to_u64_wrap()).join_map(|again| again))
+		}
+		_ => Err({ pos, message: ":times takes a count from 1 to 10000: ${shape}" })
+	}
+	_ => texts(args, shape)
 }
 
 ints : List(Spec.Sx), Str -> Try(List(I64), Spec.Problem)
@@ -2731,6 +2753,9 @@ lowered = |op|
 		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
 		Drop([], paths) => ["drop"].concat(paths)
 		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(paths)
+		ScratchFile(path) => ["scratch-file", path]
+		RenameScratch(path, name) => ["rename-scratch", path, name]
+		RewriteScratch(path, text) => ["rewrite-scratch", path, text]
 		Move(x, y) => ["move", x.to_str(), y.to_str()]
 		Leave => ["leave"]
 		Sweep(values) => ["sweep"].concat(values.map(|v| v.to_str()))
@@ -3775,6 +3800,19 @@ expect {
 expect {
 	source = "(test \"x\" (steps (toggle (switch \"Wi-Fi\")) (choose (radio-group \"Method\") \"HEAD\") (expect-checked (checkbox \"All\") mixed)))"
 	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\ttoggle\t1\tswitch\tWi-Fi\n2\tchoose-at\t1\tradio-group\tMethod\tHEAD\n3\tfind\t1\tcheckbox\tAll\n")
+}
+
+## A large selection repeats a few fixtures.
+expect {
+	wire = |steps| Spec.parse("(test \"x\" (steps ${steps}))").map_ok(Spec.lower)
+	wire("(files (file-button) \"a\" \"b\" :times 2) (drop \"a\" :times 3)") == wire("(files (file-button) \"a\" \"b\" \"a\" \"b\") (drop \"a\" \"a\" \"a\")") and
+		["0", "10001", "\"2\""].all(|count| wire("(drop \"a\" :times ${count})").is_err())
+}
+
+## A spec changes a copy of a fixture, named by the fixture's path.
+expect {
+	source = "(test \"x\" (steps (scratch-file \"a/b.txt\") (files \"a/b.txt\") (rename-scratch \"a/b.txt\" \"c.txt\") (rewrite-scratch \"a/b.txt\" \"new\")))"
+	Spec.parse(source).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tscratch-file\ta/b.txt\n2\tfiles\ta/b.txt\n3\trename-scratch\ta/b.txt\tc.txt\n4\trewrite-scratch\ta/b.txt\tnew\n")
 }
 
 ## Only located actions introduce locator fields on the wire.

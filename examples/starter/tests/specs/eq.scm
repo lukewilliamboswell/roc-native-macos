@@ -111,7 +111,6 @@
                                 (radio-button "Queue" :value 0)
                                 (radio-button "EQ" :value 1)
                                 (radio-button "Editor" :value 0))
-                              (static-text :value "Added 1 song.")
                               (scroll-area :enabled #f
                                 (group "Equalizer" :enabled #f
                                   (check-box "Bypass" :value 0)
@@ -162,7 +161,8 @@
                                   (button :enabled #f)
                                   (button :enabled #f)
                                   (button :enabled #f)
-                                  (button :enabled #f))))))
+                                  (button :enabled #f)))
+                              (static-text :value "Added 1 song."))))
     (expect-dump (window :width 760 :height 840 :title _
                    (vstack :views 1
                      (vstack :views 8

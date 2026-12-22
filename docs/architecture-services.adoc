@@ -215,11 +215,18 @@ command through a weak window lookup.
 == File jobs
 
 `FileService` owns the page's open and save panels and its dedicated concurrent
-file queue at user-initiated quality of service. Reads (`SERVICE_FX` 11)
+file queue at user-initiated quality of service. `FileJobs` runs
+at most four reads and four digests there at once, however many the page asked
+for, and the rest wait without a thread or a buffer. macOS cannot interrupt a
+call that waits for a volume that is gone. So a job that takes no step for one
+to two seconds gives its place to the next one, and keeps one of eight spares
+until its call returns. With twelve stuck, later jobs of that kind
+wait. Reads (`SERVICE_FX` 11)
 and digests (13) run there in 64 KiB chunks using `pread`. They check the
-host's byte limit before starting and close their descriptors when finished.
-Cancelling the main-actor request task sets an atomic flag the blocking loop
-checks between chunks. The resumed task checks cancellation and the request
+host's byte limit before starting. Selections are opened one after another, and closed
+files are closed the same way, each with eight spares of its own.
+Cancelling the main-actor request task answers it at once, even while a call
+is stuck, and sets an atomic flag the blocking loop checks between chunks. The resumed task checks cancellation and the request
 ticket before answering. The handle table stays on the main thread.
 
 == Audio
@@ -241,7 +248,16 @@ dragged file URLs and delivers `drop`. Both take an `Engine.FilesHandler`,
 whose payload is `Received` (`{ files : List(File), refused : U64 }`).
 Folders and unreadable paths are left out; no files means no event.
 
-Handles:: The host keeps each file as a `FileEntry` (absolute path, size,
+Opening:: `deliverFiles` opens the files on their own serial queue, so a
+large selection or a slow volume never holds the main thread. They open one
+selection at a time, in the order they were made. A selection on a volume that
+has stopped answering gives up its place, so a later one can arrive first. The path of a dragged file is looked up
+there too. Closing the window or the page stops the opening and closes what is
+open. `FileEntry.open` resolves symbolic links
+and opens the result with `O_NOFOLLOW` and `O_NONBLOCK`, so a path replaced
+in between by a link or a FIFO is refused. The page's posted work counts the
+opening, so a spec's next step sees the files.
+Handles:: The host keeps each file as a `FileEntry` (open descriptor, size,
 name and a media type from a short extension table, `""` when unknown) under
 a token, and mints a `Box(U64)` holding the token in the page's handle table.
 The event carries the file record `minted:u32 refused:u32 (size:u64 name:str
@@ -254,30 +270,48 @@ the table retires the slot. The host can still resolve a file named by a
 `SERVICE_FX` or `SERVICE_CMD` in the same turn. After applying the batch
 and resolving its effects, the host drains the retired slots. It calls
 each resource's `released()` on the main thread and makes its slot
-available again. A request holds the same immutable `FileEntry` until it
-is answered. At shutdown the host drains any final releases after
+available again. A request, a worker and the audio player hold the same
+immutable `FileEntry` until they finish with it. The descriptor closes when
+the last of them lets go. The main thread hands that to a queue, because
+closing a file on a network volume can wait for its server. At shutdown the host drains any final releases after
 `roc_engine_drop` returns.
-Bound:: The file kind allows 64 occupied slots, including slots waiting to
-be drained. A mint also needs space in the instance's 64-slot table. An
+Bound:: The page's table has 4,096 slots and a worker's has 64, including
+slots waiting to be drained. The table keeps a free list and grows with the
+slots used, so holding many files makes no operation slower. An
 event with more files than free slots delivers the ones that fit and counts
-the rest in `refused`. See xref:#handle-kind-numbers[Handle token layout]
+the rest in `refused`. macOS starts an app with room for 256 open files, so
+`Main` raises that limit to 10,240 at launch. A file that finds no free
+descriptor counts as refused. See xref:#handle-kind-numbers[Handle token layout]
 for the token layout.
 Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
 `max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
 `ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread. `FileInternal` validates
-UTF-8 for text answers. A file that went away or shrank is `Unreadable`.
+UTF-8 for text answers.
+Versions:: The entry records the file's device, inode, size and modification
+time when it opens. A read compares them before its first chunk and after its
+last, and a difference is `Unreadable`. A rename, a move or a file put in its
+place leaves the open file as it was, so those reads succeed. Holding a
+descriptor has two costs. A volume cannot be ejected while the app holds a
+file on it, and reading a file that iCloud Drive has yet to download takes
+a place in `FileJobs` until it arrives
+(link:https://developer.apple.com/documentation/technotes/tn3150-getting-ready-for-data-less-files[TN3150]).
 Digests:: `sha256` is streamed through CommonCrypto (`CC_SHA256_Init`,
 `_Update`, `_Final`, in libcommonCrypto, which libSystem re-exports), so the
 range is never held whole. CommonCrypto rather than CryptoKit: three C
 symbols in a library already linked, against a new Swift framework.
 URLs:: `object_url` is a `file://` URL of the file, which an AppKit view can
 load directly. A range other than the whole file has no URL of its own
-natively and answers `Unavailable`; the browser's limit of 16
+natively and answers `Unavailable`, as does a file that has no path any
+more. `FileEntry.currentPath` asks the open file where it is with `F_GETPATH`
+on the file queue, and the audio player opens a loaded file in the same
+places as a read; the browser's limit of 16
 ranges per handle does not apply.
 Saves:: For `File.save`, the handle is resolved while the batch is
 applied, then after it an `NSSavePanel` sheet opens with the suggested name
 (one at a time), and the range is copied off the main thread. As in the
-browser, Roc learns nothing of the outcome; it is reported on stderr.
+browser, Roc learns nothing of the outcome; it is reported on stderr. A save
+does not go through `FileJobs`, so on a volume that stops answering it holds a
+thread, and the app stays open after Quit until macOS gives up.
 
 Each read, digest, URL request or save carries one handle in the service
 envelope. The body describes the byte range and any parameters such as a
@@ -349,8 +383,8 @@ allocation carries a 32-byte link before what Roc sees (previous, next,
 size, header size), so the instance's live allocations form one list that
 can be freed at once.
 Its handle table:: One contiguous block of 64 `Box(U64)` slots laid out as
-the glue reports. Each resource kind has its own cap within the table's
-total capacity. Minting takes a slot from a free list and charges that
+the glue reports. Files can fill the table, and another resource kind can
+have a lower cap. Minting takes a slot from a free list and charges that
 kind's cap until the slot is freed. Lookup and update require a live
 slot with the requested kind and matching generation. A worker resolves
 files emitted in its answer before draining the retired slots.

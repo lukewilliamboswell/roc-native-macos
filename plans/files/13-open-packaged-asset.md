@@ -61,7 +61,7 @@ The opened `FileEntry` works anywhere a picked `File` works (`Files.chunks`, `Sh
 
 ## Modelling
 
-Quint. None: the request runs synchronously on `@MainActor` in one turn to mint a single file handle, which `models/handle_table.qnt` (`FileHandleModel`) and `models/service_requests.qnt` (`Requests`) already cover.
+Quint. None: the request runs synchronously on `@MainActor` in one turn to mint a single file handle, which `models/handle_table.qnt` and `models/service_requests.qnt` (`Requests`) already cover.
 
 roc-star. The `files` family gains:
 

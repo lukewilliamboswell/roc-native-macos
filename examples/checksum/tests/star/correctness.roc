@@ -100,9 +100,10 @@ compare = Fuzz.target_with({
 		different = Digest.from_str(text) ?? crash "Invalid sample."
 		source = Listed(Dict.empty().insert("file", zero))
 		row = { name: "file", size: 10, outcome: Hashed(zero) }
-		states = [row, { ..row, outcome: Hashed(different) }, { ..row, name: "missing" }, { ..row, outcome: Pending }, { ..row, outcome: ReadError("Read error") }].map(|entry| Verdict.evaluate(entry, source))
-		counts = Verdict.summary(states)
-		if counts.matches + counts.different + counts.waiting + counts.absent + counts.failed != states.len() {
+		rows = [row, { ..row, outcome: Hashed(different) }, { ..row, name: "missing" }, { ..row, outcome: Pending }, { ..row, outcome: ReadError("Read error") }]
+		states = rows.map(|entry| Verdict.evaluate(entry, source))
+		counts = rows.fold(Verdict.no_files, |all, entry| Verdict.count(all, entry, source))
+		if Verdict.files(counts) != rows.len() {
 			crash "The summary lost a file."
 		}
 		if (states == [Matches, Mismatch({ actual: different, expected: zero, diff_at: index }), NotInList, WaitingForExpected, Unreadable("Read error")]) Fuzz.keep else crash "Wrong verdict or first differing digit."

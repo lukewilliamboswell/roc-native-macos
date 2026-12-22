@@ -285,7 +285,7 @@ CaptureChecks := [].{
 		snap = Validate.sqlite!(source, "SELECT seq FROM transitions WHERE ${page} AND kind='snapshot' ORDER BY seq LIMIT 1 OFFSET 1;")?
 		snap_seq = U64.from_str(snap.drop_suffix("\n")) ? |_| "The plain fixture did not close a page window."
 		snap_path = "${dir}/bad-snapshot.db"
-		CaptureChecks.change!(source, snap_path, "UPDATE transitions SET args=substr(args,1,2)||'999'||substr(args,2+instr(substr(args,3),' ')) WHERE seq=${snap_seq.to_str()};")?
+		CaptureChecks.change!(source, snap_path, "UPDATE transitions SET args=substr(args,1,4)||'999'||substr(args,4+instr(substr(args,5),' ')) WHERE seq=${snap_seq.to_str()};")?
 		CaptureChecks.refused!(snap_path, ["snapshot failed at seq ${snap_seq.to_str()},", "the recorded snapshot differs from the model"])?
 
 		gap = "INSERT INTO gaps(seq_start,seq_end,family,dropped,id,thread_id,lost) VALUES"

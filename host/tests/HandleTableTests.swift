@@ -15,7 +15,7 @@ enum HandleTableTests {
         func released() { calls += 1 }
     }
 
-    private static let file = FileEntry(path: "/example.txt", size: 17, name: "example.txt", mime: "text/plain")
+    private static let file = FileEntry(testSize: 17, name: "example.txt", mime: "text/plain")
 
     nonisolated private static func churn(_ table: HandleTable) {
         for _ in 0..<40 {
@@ -156,7 +156,7 @@ enum HandleTableTests {
             table.flushRouteTraces(mayWait: false)
             let recorded = rows.dropFirst(before)
             try check(recorded.map(\.action) == ["route", "", "route"], "Routes and their checkpoint were reordered.")
-            try check(recorded.map(\.args) == [[1, 1, 1], [2, 1, 1, 1, 1, 0, 1], [0, 1, 1]],
+            try check(recorded.map(\.args) == [[1, 1, 1], [2, 2, 1, 1, 1, 1, 2, 0, 1], [0, 1, 1]],
                       "The checkpoint should only include the retirement before it.")
             try check(recorded.allSatisfy { !$0.mayWait }, "The crash flush allowed recorder back-pressure.")
 
@@ -168,8 +168,7 @@ enum HandleTableTests {
             let table = HandleTable()
             let box = try require(table.mint(file, as: .file), "Failed to mint a handle.")
             let entry = try require(table.held(RocBoxU64.value(of: box), as: .file) as? FileEntry, "The token did not resolve.")
-            try check(entry.path == file.path && entry.size == file.size &&
-                      entry.name == file.name && entry.mime == file.mime, "The token resolved to the wrong file.")
+            try check(entry === file, "The token resolved to the wrong file.")
         },
         Case("HandleTableTests.reusedSlotRejectsOldToken") {
             let table = HandleTable()
@@ -184,12 +183,46 @@ enum HandleTableTests {
             try check(table.batchFile(stale) == nil, "A batch accepted a stale file token.")
             try check(table.held(RocBoxU64.value(of: next), as: .file) != nil, "The replacement token did not resolve.")
         },
-        Case("HandleTableTests.fullAt64") {
-            let table = HandleTable()
-            for slot in 1...64 {
-                try check(table.mint(file, as: .file) != nil, "Failed to mint handle \(slot) of 64.")
+        Case("HandleTableTests.fullAtCapacity") {
+            for capacity in [workerHandleCapacity, pageHandleCapacity] {
+                let table = HandleTable(capacity: capacity)
+                for slot in 1...capacity {
+                    try check(table.mint(file, as: .file) != nil, "Failed to mint handle \(slot) of \(capacity).")
+                }
+                try check(table.mint(file, as: .file) == nil, "The table minted more than \(capacity) handles.")
             }
-            try check(table.mint(file, as: .file) == nil, "The table minted a 65th handle.")
+        },
+        Case("HandleTableTests.anOperationLooksAtTheSameSlotsHoweverManyAreHeld") {
+            @MainActor func visits(holding held: Int) throws -> [Int] {
+                let table = HandleTable(capacity: pageHandleCapacity)
+                for _ in 0..<held { _ = try require(table.mint(file, as: .file), "Could not mint a handle.") }
+                var counts: [Int] = [], before = table.slotVisits
+                func count() {
+                    counts.append(table.slotVisits - before)
+                    before = table.slotVisits
+                }
+                // The first takes a new slot, and the second the one it left.
+                for _ in 0..<2 {
+                    let box = try require(table.mint(file, as: .file), "Could not mint a handle.")
+                    count()
+                    try check(table.held(RocBoxU64.value(of: box), as: .file) != nil, "The handle does not resolve.")
+                    count()
+                    try check(table.route(RocBoxU64.allocation(of: box)), "The handle was not retired.")
+                    count()
+                    try check(table.drainReleased().count == 1, "The handle was not released.")
+                    count()
+                }
+                return counts
+            }
+            let few = try visits(holding: 16), many = try visits(holding: 4_000)
+            try check(few == many && few.allSatisfy { $0 > 0 }, "Holding 16 handles: \(few). Holding 4,000: \(many).")
+        },
+        Case("HandleTableTests.snapshotGrowsWithUseNotCapacity") {
+            var rows: [[Int64]] = []
+            let table = HandleTable(capacity: pageHandleCapacity) { action, args, _ in if action.isEmpty { rows.append(args) } }
+            _ = try require(table.mint(file, as: .file), "Could not mint the handle.")
+            table.discard()
+            try check(rows == [[4096, 0, 0, 0], [4096, 1, 1, 0, 0, 0]], "A snapshot recorded slots that were never used: \(rows).")
         },
         Case("HandleTableTests.routeOutside") {
             let table = HandleTable()
@@ -308,7 +341,7 @@ enum HandleTableTests {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try Data([1, 2, 3]).write(to: url)
             defer { try? FileManager.default.removeItem(at: url) }
-            let expectedFile = FileEntry(path: url.path, size: 3, name: "input", mime: "")
+            let expectedFile = try require(FileEntry.open(url.path).file, "Could not open the worker file.")
             let result = Mutex((deliveredFile: false, copied: false, drained: false))
             WorkerRuntime.start(limit: 1)
             let worker = WorkerThread(seq: 0) { worker, reply in

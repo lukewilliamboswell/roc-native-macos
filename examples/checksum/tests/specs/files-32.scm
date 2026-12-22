@@ -16,6 +16,5 @@
     (await-work)
     (expect-visible (text "0 of 32 match"))
     (drop "tests/fixtures/Map.txt")
-    (expect-work (command-bytes <= 212) (refresh <= 11) (view-create <= 9) (attr-apply <= 43))
     (await-work)
-    (expect-work (command-bytes <= 376) (refresh <= 14) (view-create <= 9) (attr-apply <= 44))))
+    (expect-work (command-bytes <= 380) (refresh <= 19) (view-create <= 10) (attr-apply <= 54))))

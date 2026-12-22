@@ -209,8 +209,9 @@ visible verdicts. Listen to the spoken names and values by hand.
   Listen for meaningful names and for the role, value and state of each
   control where they apply.
 . Use VO-Space to activate Choose Files. Select `Guide.txt` and
-  `SHA256SUMS` from `examples/checksum/tests/fixtures`. Find the name,
-  size and digest, then listen for the verdict and summary.
+  `SHA256SUMS` from `examples/checksum/tests/fixtures`. Enter the Results
+  list and find the name, size and digest of its row. Listen for the verdict,
+  then leave the list and find the summary.
 . Choose `revised/Guide.txt` as well. Check that both results are
   distinguishable and the changed file's mismatch is clear without colour.
 . Press Command-F5 again when you are done.

@@ -34,9 +34,9 @@
                               (color-well "Minimal ink" :value "rgb 0 0 1 1")
                               (color-well "Disabled ink" :value "rgb 0 0 1 1" :enabled #f)
                               (check-box "Show expanded well" :value 1)
-                              (static-text :value "RGB: 255")
                               (color-well "Expanded ink" :value "rgb 0 0 1 1"
-                                (button "color picker" :focused #t)))))
+                                (button "color picker" :focused #t))
+                              (static-text :value "RGB: 255"))))
     (press "Tab")
     (expect-focused (color-well "Standard ink"))
     (focus (color-well "Expanded ink"))

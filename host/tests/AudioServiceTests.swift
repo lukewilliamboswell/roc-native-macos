@@ -232,6 +232,36 @@ enum AudioServiceTests {
                 try check(Services.received == frames && host.request(8) == nil, "Cancellation delivered a queued event.")
             }
         },
+        // The file is read before the turn that loads it returns to the
+        // queue, as a small file on a fast disk is.
+        Case("AudioServiceTests.aLoadIsAnsweredAfterItsStatus") {
+            try Services.recording { host in
+                let files = try require(host.fileService, "Missing file service.")
+                host.apply([0] + Services.effect(1, kind: 341) + Services.effect(2, kind: 342, body: period), layout: false)
+                try flush()
+                let before = Services.received.count
+                let entry = try require(FileEntry.open("tests/apps/audio/tests/fixtures/invalid.wav").file, "Missing audio fixture.")
+                let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file token.")
+                defer { host.pageHandles.releaseUnsent(box) }
+                var body: [UInt8] = [0]
+                for value in [7, 0, entry.size] { Wire.putU64(&body, value) }
+                let load = Services.command(340, handles: [RocBoxU64.value(of: box)], body: body)
+                var read = false
+                host.post {
+                    host.apply([0] + load, layout: false)
+                    let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+                    while files.reads.load.running != 0, ContinuousClock.now < deadline { usleep(1_000) }
+                    read = files.reads.load.running == 0
+                }
+                try MainLoop.wait { host.pending.posted == 0 && host.pending.requests == 0 && read }
+                try flush()
+                let answers = Services.received.dropFirst(before)
+                // A status holds its state after the header, track and generation.
+                let states = answers.filter { $0.id == 2 }.map { $0.bytes[12 + 16] }
+                try check(answers.map(\.id) == [2, 1, 2] && states == [1, 0],
+                          "The page did not hear of the load before its result: \(answers.map(\.id)), states \(states).")
+            }
+        },
         Case("AudioServiceTests.teardownDropsQueuedData") {
             try Services.recording { host in
                 host.apply([0] + Services.effect(1, kind: 342, body: period), layout: false)

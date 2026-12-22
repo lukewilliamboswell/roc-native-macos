@@ -207,8 +207,8 @@ the picture keeps the last valid draft. The picture's sync offset belongs to
 the audio output: the EQ panel's Picture sync sets it for the output
 playing, and Sync Test plays `assets/sync-test.wav` under a ring that
 flashes on each click, to set it by (a flash before its click wants a
-positive offset). The queue holds at most 60 songs, leaving 4 of the
-platform's 64 file handles for lyric and preset files being read.
+positive offset). The queue holds at most 60 songs, because the panel draws a
+row for each.
 
 [specs="examples/starter/tests/specs/presets.scm"]
 [#edit-a-preset]

@@ -155,8 +155,7 @@ final class JobFiles {
     func finish(_ token: UInt64, _ file: UInt64) -> UInt8? {
         if let status = refusal(token) { return status }
         guard let b = table.held(token, as: .file) as? Builder, table.held(file, as: .file) is EmptyFileHandle else { return 2 }
-        guard b.finish() else { return nil }
-        let entry = FileEntry(path: b.temp.path, size: b.size, name: b.name, mime: b.mime, backing: b.temp)
+        guard b.finish(), let entry = FileEntry.open(b.temp, name: b.name, mime: b.mime) else { return nil }
         table.update(file, with: entry, as: .file)
         table.update(token, with: FinishedBuilderHandle(), as: .file)
         return 0

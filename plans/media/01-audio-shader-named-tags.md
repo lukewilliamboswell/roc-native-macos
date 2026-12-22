@@ -67,6 +67,8 @@ The shader attributes on the wire do not change. `shader-warp`, `shader-composit
 
 Nothing runs on a new thread and no symbol joins `host/interfaces.json`.
 
+A file that was edited or deleted after the user chose it fails to load as `Corrupt` today, which tells the listener that the file is damaged. `Audio.Error` gains `Unreadable(Str)` for it, the word that `Files` uses, and Music says to choose the file again.
+
 ## Modelling
 
 *Quint.* This issue adds no state machine. It renames types and wire bytes on the main thread, and the playback session's transitions stay as they are; "Let an app list the audio outputs and choose one" adds the session's model.
@@ -118,6 +120,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `platform/Ui.roc` uses `Stage : [NoStage, Stage(Str)]`, `ShaderParam : { name : Str, value : Number }`, `ShaderProps := { ... }`, and `Shader : [NoShader, Shaders(ShaderProps)]`.
 - [ ] `host/audio/Audio.swift` enforces `Processing` tag bytes (`0`/`1`, `fatal` on invalid byte) and the 16-subscription limit per audio kind (`TooManyWatches` terminal frame, freed on cancel).
 - [ ] `tests/star/audio/{correctness,perf}.roc` and `tests/star/surface/{correctness,perf}.roc` pass all round-trip, malformed-input, and `max_growth: Linear` checks.
+- [ ] A file that was edited or deleted before `Load` answers `Failed(Unreadable(…))` and not `Corrupt`, in a host test and in Music's message.
 - [ ] `examples/starter` (with regenerated `cli/Bundle.roc`), `tests/apps/audio`, `tests/apps/surface`, `docs/services.adoc`, `docs/ui.adoc`, `docs/architecture-media.adoc`, and `docs/specs.adoc` are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

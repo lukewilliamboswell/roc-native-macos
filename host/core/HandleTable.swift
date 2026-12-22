@@ -1,7 +1,9 @@
 import Foundation
 
-/// The total number of slots in one instance, across all kinds.
-package let handleCapacity = 64
+/// The slots in one instance's table, across all kinds: the page's, and
+/// each worker's.
+package let pageHandleCapacity = 4096
+let workerHandleCapacity = 64
 
 package enum HandleKind: UInt8 {
     case file = 1
@@ -18,9 +20,10 @@ package enum HandleKind: UInt8 {
         }
     }
 
-    var cap: Int {
+    /// The most live handles of this kind in a table of `capacity` slots.
+    func cap(in capacity: Int) -> Int {
         switch self {
-        case .file: return 64
+        case .file: return capacity
         #if HOST_TEST
         case .testOnly: return 2
         #endif
@@ -53,10 +56,51 @@ package final class HandleTable {
         var retired = false
     }
 
+    /// Every access goes through here, so a test can count the slots that an
+    /// operation looks at.
+    private struct Slots {
+        private var stored: [Slot] = []
+        #if HOST_TEST
+        private(set) var visits = 0
+        #endif
+
+        var count: Int { stored.count }
+        var indices: Range<Int> { stored.indices }
+
+        mutating func append(_ slot: Slot) { stored.append(slot) }
+
+        subscript(index: Int) -> Slot {
+            mutating get {
+                visit()
+                return stored[index]
+            }
+            _modify {
+                visit()
+                yield &stored[index]
+            }
+        }
+
+        private mutating func visit() {
+            #if HOST_TEST
+            visits += 1
+            #endif
+        }
+    }
+
+    #if HOST_TEST
+    /// How many times an operation has looked at a slot.
+    var slotVisits: Int { entries.visits }
+    #endif
+
     private let table: UnsafeMutableRawPointer
     private let capacity: Int
-    private var entries: [Slot]
-    private var freeSlots: [Int]
+    /// The slots minted so far. The first `fresh` of them are in use or in
+    /// `freeSlots`. A discard starts again at the first slot, and keeps the
+    /// generation of each. So the work of a table follows the handles it
+    /// has held, whatever its capacity.
+    private var entries = Slots()
+    private var fresh = 0
+    private var freeSlots: [Int] = []
     private var retiredSlots: [Int] = []
     private var counts = Array(repeating: 0, count: 256)
 
@@ -65,17 +109,14 @@ package final class HandleTable {
     private var stepsSinceSnapshot: Int?
     private var tracedRetirements = 0
 
-    package init(capacity: Int = handleCapacity, record: Record? = nil) {
-        precondition((1...handleCapacity).contains(capacity))
+    package init(capacity: Int = workerHandleCapacity, record: Record? = nil) {
+        precondition((1...pageHandleCapacity).contains(capacity))
         self.capacity = capacity
         self.record = record
-        entries = Array(repeating: Slot(), count: capacity)
-        freeSlots = Array((0..<capacity).reversed())
         retiredSlots.reserveCapacity(capacity)
         var raw: UnsafeMutableRawPointer? = nil
         let bytes = RocBoxU64.stride * capacity
         if posix_memalign(&raw, max(RocBoxU64.alignment, 16), bytes) != 0 || raw == nil { fatal("cannot allocate a handle table") }
-        memset(raw!, 0, bytes)
         table = raw!
     }
 
@@ -84,12 +125,12 @@ package final class HandleTable {
         Darwin.free(table)
     }
 
-    var liveCount: Int { capacity - freeSlots.count }
+    var liveCount: Int { fresh - freeSlots.count }
 
     package func liveCount(of kind: HandleKind) -> Int { counts[Int(kind.rawValue)] }
 
     package func free(of kind: HandleKind) -> Int {
-        min(freeSlots.count, kind.cap - liveCount(of: kind))
+        min(capacity - liveCount, kind.cap(in: capacity) - liveCount(of: kind))
     }
 
     package var slots: UnsafeMutableRawPointer { table }
@@ -98,9 +139,17 @@ package final class HandleTable {
     /// Mint a unique box Roc will own, if both the kind and table have room.
     package func mint(_ value: HeldResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
         flushRouteTraces()
-        guard liveCount(of: kind) < kind.cap, let index = freeSlots.popLast() else {
+        guard free(of: kind) > 0 else {
             trace("mint", [Int64(kind.rawValue), -1, 0])
             return nil
+        }
+        let index: Int
+        if let free = freeSlots.popLast() {
+            index = free
+        } else {
+            index = fresh
+            fresh += 1
+            if index == entries.count { entries.append(Slot()) }
         }
         let generation = entries[index].generation + 1
         guard generation < 1 << 40 else { fatal("handle slot \(index) ran out of generations") }
@@ -124,9 +173,9 @@ package final class HandleTable {
         guard contains(ptr) else { return false }
         let offset = ptr - table
         let index = offset / RocBoxU64.stride
-        let slot = entries[index]
-        guard offset % RocBoxU64.stride == 0, slot.resource != nil, !slot.retired,
-              RocBoxU64.value(of: ptr + RocBoxU64.headerBytes) == slot.token
+        guard index < entries.count, offset % RocBoxU64.stride == 0,
+              entries[index].resource != nil, !entries[index].retired,
+              RocBoxU64.value(of: ptr + RocBoxU64.headerBytes) == entries[index].token
         else { fatal("roc_dealloc of a handle that is not live (offset \(offset))") }
         entries[index].retired = true
         // This queue is preallocated at table capacity. The allocator only
@@ -148,7 +197,7 @@ package final class HandleTable {
 
     private func slot(_ token: UInt64, as kind: HandleKind) -> Int? {
         let index = Int(token & 0xffff) - 1
-        guard token != 0, index >= 0, index < capacity, HandleKind.of(token) == kind,
+        guard token != 0, index >= 0, index < entries.count, HandleKind.of(token) == kind,
               entries[index].token == token else { return nil }
         return index
     }
@@ -178,7 +227,7 @@ package final class HandleTable {
         flushRouteTraces()
         let ptr = RocBoxU64.allocation(of: box)
         let offset = ptr - table
-        guard contains(ptr), offset % RocBoxU64.stride == 0 else { fatal("cannot release an unsent handle outside the page table") }
+        guard contains(ptr), offset % RocBoxU64.stride == 0, offset / RocBoxU64.stride < entries.count else { fatal("cannot release an unsent handle outside the page table") }
         let index = offset / RocBoxU64.stride
         let slot = entries[index]
         guard slot.resource != nil, !slot.retired, RocBoxU64.value(of: box) == slot.token else {
@@ -234,28 +283,31 @@ package final class HandleTable {
         }
         retiredSlots.removeAll(keepingCapacity: true)
         tracedRetirements = 0
-        freeSlots = Array((0..<capacity).reversed())
+        freeSlots.removeAll(keepingCapacity: true)
+        fresh = 0
         trace("discard", [], checkpoint: true)
     }
 
-    // Snapshots encode capacity, every slot's generation and kind, then the
-    // free stack length and entries, followed by the ordered retirement queue.
+    // Snapshots encode the capacity, the number of slots minted so far and
+    // each one's generation and kind, then the first fresh slot, the free
+    // stack's length and entries, and the ordered retirement queue.
     private func trace(_ action: String, _ args: @autoclosure () -> [Int64], checkpoint: Bool = false, mayWait: Bool = true) {
         guard let record else { return }
         let steps = stepsSinceSnapshot ?? 0
         if stepsSinceSnapshot == nil {
             // The hook was installed at construction. This instance was empty
             // before its first action, which may already have mutated the table.
-            record("", [Int64(capacity)] + Array(repeating: 0, count: 2 * capacity)
-                   + [Int64(capacity)] + (0..<capacity).reversed().map(Int64.init), mayWait)
+            record("", [Int64(capacity), 0, 0, 0], mayWait)
         }
         record(action, args(), mayWait)
         if steps + 1 == 200 || checkpoint {
-            var state = [Int64(capacity)]
-            for slot in entries {
+            var state = [Int64(capacity), Int64(entries.count)]
+            for index in entries.indices {
+                let slot = entries[index]
                 state.append(Int64(slot.generation))
                 state.append(Int64(HandleKind.of(slot.token)?.rawValue ?? 0))
             }
+            state.append(Int64(fresh))
             state.append(Int64(freeSlots.count))
             state.append(contentsOf: freeSlots.map(Int64.init))
             // The snapshot belongs to this trace step. Later retirements

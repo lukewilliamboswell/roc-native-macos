@@ -222,7 +222,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Files.Folder` (`is_eq : _`, `to_hash : _`, `to_inspect : Folder -> Str`, `rest : [Complete, More(Listing)]`), `Ui.folder_button`, `DropZoneProps.on_folders`, `pick_folder : () -> ...`, `validate_relative_path`, and `limit` clamping (`1..256`) match the Roc style guide.
-- [ ] `host/effects/Folders.swift`, `host/elements/FolderButtonKind.swift`, and `host/effects/FileService.swift` enforce `Authority.grant(.files, denied: .answer([253]))`, `dup`/`fdopendir`/`closedir`, one scan and sort for a listing, `fstatat(AT_SYMLINK_NOFOLLOW)`, per-component `openat(O_NOFOLLOW)` traversal, lazy child strong ref to parent `HeldDescriptor`, atomic page handle minting (`TooManyHandles`), and `10 s` `TimedOut`.
+- [ ] `host/effects/Folders.swift`, `host/elements/FolderButtonKind.swift`, and `host/effects/FileService.swift` enforce `Authority.grant(.files, denied: .answer([253]))`, `dup`/`fdopendir`/`closedir`, one scan and sort for a listing, `fstatat(AT_SYMLINK_NOFOLLOW)`, per-component `openat(O_NOFOLLOW)` traversal, lazy child strong ref to the parent's open folder, atomic page handle minting (`TooManyHandles`), and `10 s` `TimedOut`.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `fdopendir`, `readdir`, `closedir`, `fstatat`, `dup`, and `x86_64-macos` `$INODE64` entries with POSIX evidence.
 - [ ] `models/file_capabilities.qnt`, `host/tests/FileCapabilitiesModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` + `examples/checksum/tests/star/correctness.roc` pass.
 - [ ] Specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.

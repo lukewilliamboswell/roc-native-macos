@@ -1,0 +1,141 @@
+import Dispatch
+import Synchronization
+
+/// A piece of blocking file work, and whether it still moves.
+package final class FileJob: Sendable {
+    private static let made = Atomic<UInt64>(0)
+
+    /// Jobs are told apart by this. An address can be used again.
+    fileprivate let serial = FileJob.made.add(1, ordering: .relaxed).newValue
+    private let cancelled = Atomic(false)
+    private let steps = Atomic<UInt64>(0)
+
+    func cancel() { cancelled.store(true, ordering: .relaxed) }
+
+    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
+
+    /// The work calls this before each step that can block. False when it
+    /// must stop.
+    func next() -> Bool {
+        steps.add(1, ordering: .relaxed)
+        return !isCancelled
+    }
+
+    fileprivate var progress: UInt64 { steps.load(ordering: .relaxed) }
+}
+
+/// Runs file work on a concurrent queue, a few jobs at a time and in the
+/// order given. The system can't interrupt a call that waits for a volume
+/// that is gone, so a job that has stopped moving gives its place to the next
+/// one and keeps a spare until its call returns.
+package final class FileJobs: Sendable {
+    package typealias Work = @Sendable (FileJob) -> Void
+
+    private struct Running {
+        let job: FileJob
+        var progress: UInt64?
+        var stalled = false
+    }
+
+    private struct State {
+        var running: [UInt64: Running] = [:]
+        var stalled = 0
+        var waiting: [UInt64: (job: FileJob, work: Work)] = [:]
+        /// The order of `waiting`. A withdrawn job leaves its place here.
+        var order: [UInt64] = []
+        var first = 0
+        var watching = false
+    }
+
+    private let queue: DispatchQueue
+    private let places: Int, spares: Int
+    /// Calls back when it is time to look for stalled jobs.
+    private let later: @Sendable (@escaping @Sendable () -> Void) -> Void
+    private let state = Mutex(State())
+
+    init(on queue: DispatchQueue, places: Int, spares: Int = 8, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil) {
+        self.queue = queue
+        self.places = places
+        self.spares = spares
+        self.later = later ?? { queue.asyncAfter(deadline: .now() + 1.0, execute: $0) }
+    }
+
+    package func add(_ job: FileJob = FileJob(), _ work: @escaping Work) {
+        state.withLock {
+            $0.waiting[job.serial] = (job, work)
+            $0.order.append(job.serial)
+        }
+        advance()
+    }
+
+    /// Cancel `job`. True when it had not started, and now never will.
+    func cancel(_ job: FileJob) -> Bool {
+        job.cancel()
+        return state.withLock { $0.waiting.removeValue(forKey: job.serial) != nil }
+    }
+
+    #if HOST_TEST
+    var load: (running: Int, stalled: Int, waiting: Int) {
+        state.withLock { ($0.running.count, $0.stalled, $0.waiting.count) }
+    }
+    #endif
+
+    private func advance() {
+        let (started, watch) = state.withLock { state in
+            var started: [(job: FileJob, work: Work)] = []
+            while state.running.count - state.stalled < places, state.running.count < places + spares, let next = Self.pop(&state) {
+                state.running[next.job.serial] = Running(job: next.job)
+                started.append(next)
+            }
+            let watch = !state.watching && !state.waiting.isEmpty && state.running.count > state.stalled
+            if watch { state.watching = true }
+            return (started, watch)
+        }
+        for (job, work) in started {
+            queue.async { [self] in
+                work(job)
+                finish(job)
+            }
+        }
+        if watch { later { [weak self] in self?.look() } }
+    }
+
+    private static func pop(_ state: inout State) -> (job: FileJob, work: Work)? {
+        while state.first < state.order.count {
+            let id = state.order[state.first]
+            state.first += 1
+            if state.first > 1024, state.first > state.order.count / 2 {
+                state.order.removeFirst(state.first)
+                state.first = 0
+            }
+            if let next = state.waiting.removeValue(forKey: id) { return next }
+        }
+        state.order.removeAll()
+        state.first = 0
+        return nil
+    }
+
+    private func finish(_ job: FileJob) {
+        state.withLock {
+            if $0.running.removeValue(forKey: job.serial)?.stalled == true { $0.stalled -= 1 }
+        }
+        advance()
+    }
+
+    /// A job that took no step since the last look has stalled.
+    private func look() {
+        state.withLock { state in
+            state.watching = false
+            for (id, running) in state.running where !running.stalled {
+                let progress = running.job.progress
+                if running.progress == progress {
+                    state.running[id]?.stalled = true
+                    state.stalled += 1
+                } else {
+                    state.running[id]?.progress = progress
+                }
+            }
+        }
+        advance()
+    }
+}

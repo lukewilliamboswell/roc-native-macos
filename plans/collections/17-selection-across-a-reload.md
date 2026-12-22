@@ -12,9 +12,11 @@ A list can gain or lose rows, or go to the top for a new search, without telling
 
 The reload has a second cost. AppKit forgets every row height it measured, so the list has to find the row at the top again and scroll back to it.
 
+It also lays out every row in sight again, although one row arrived. In the `sums-file` spec of `examples/checksum`, dropping a fifth file takes 70 constraint passes and 248 size requests. In a stack, which built only the new row, the same drop took 20 and 109.
+
 ## The change
 
-When only the length and the rows of the window changed, `applyRowChange` tells AppKit the new number of rows with `noteNumberOfRowsChanged` and asks again for the rows it has prepared with `reloadData(forRowIndexes:columnIndexes:)`. In a small AppKit program both calls kept the selection and posted no change.
+When only the length and the rows of the window changed, `applyRowChange` tells AppKit the new number of rows with `noteNumberOfRowsChanged` and asks again only for the prepared rows that show something else now, which `isDisplayedRowStale` finds, with `reloadData(forRowIndexes:columnIndexes:)`. A row that stays as it was is not asked for or laid out again. In a small AppKit program both calls kept the selection and posted no change.
 
 A whole reload stays for the cases that need one:
 
@@ -43,7 +45,7 @@ The code that keeps the row at the top stays for these.
 ## Performance
 
 - **What can grow:** Rows in the list, and rows in sight.
-- **Record:** `bench/rows` with a filter typed a letter at a time over 2,000, 20,000 and 200,000 rows, and the `paged-questions` spec of `tests/apps/paged`.
+- **Record:** `bench/rows` with a filter typed a letter at a time over 2,000, 20,000 and 200,000 rows, the `paged-questions` spec of `tests/apps/paged`, and the second drop of the `sums-file` spec of `examples/checksum`.
 - **Expected cost:** No `list-reload` for a change of length. Rows refreshed and views created stay at the prepared rows, equal at the three sizes, and no more than today.
 - **Look for:** A height asked for every row, and a refresh of rows that did not change.
 - **Queries:** `syncs` (`list-reload`, `list-row-reload`, `row-materialize`, `view-create`) and `idle_work`.
@@ -55,4 +57,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] A change of length posts no selection change when the selected row stays, in the host tests above.
 - [ ] A person listens with VoiceOver while they type a search with a row selected, and hears no announcement of the selection.
 - [ ] `list-reload` is 0 for a change of length in the recordings above.
+- [ ] Adding one row to a list lays out only that row. The second drop of `sums-file` shows it: its constraint passes and size requests come down to about what one row takes, and a bound in the spec holds them there.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

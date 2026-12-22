@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: []
 needs_roc_signals_release: no
-touches: [host/core/Work.swift, host/observe/ObserveSchema.swift, host/observe/ObserveRecords.swift, host/observe/EffectRecords.swift, host/observe/ObserveWork.swift, host/driver/Spec.swift, host/effects/, host/tests/ObserveTests.swift, observatory/queries/, cli/Queries.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/tool/observe_queries.py, tests/apps/files, bench/app, docs/captures.adoc, docs/observatory.adoc, docs/specs.adoc]
+touches: [models/effect_records.qnt, models/parsed/, host/effects/FileService.swift, host/core/Work.swift, host/observe/ObserveSchema.swift, host/observe/ObserveRecords.swift, host/observe/EffectRecords.swift, host/observe/ObserveWork.swift, host/driver/Spec.swift, host/effects/, host/tests/ObserveTests.swift, observatory/queries/, cli/Queries.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/tool/observe_queries.py, tests/apps/files, bench/app, docs/captures.adoc, docs/observatory.adoc, docs/specs.adoc]
 ---
 
 An author can see what a request did, and not only how long it took: how many directory entries it scanned, how many database steps it ran, how many bytes it copied. A spec can bound those counts at two sizes, so work that grows faster than its result fails the gate on any machine. Today `sync_work` counts the work of a window update, but a request to a service has a duration and an answer size alone, and `idle_work` counts AppKit's layout between updates, but the work of a request or of a timer is not counted at all.
@@ -15,6 +15,12 @@ Several plans add a service whose cost must be bounded. Each would otherwise add
 ## What a capture gains
 
 **`request_work`.** One row for each `(request, op)` with a positive `count`, in the way that `sync_work` has them for a window update. `request` is the capture's own key for one use of a request, which the `effects` table gains as `request`, because `effect_id` is used again. A worker job has the same key. The rows are written with the row that ends the request, so they are kept or dropped together. A request that is cancelled has the counts of the work it did.
+
+**The time a request really ran.** Today the main thread writes `started` when it submits a file request, and `completed` when it accepts the answer. A drop of 300 files looks like 300 digests that all start at once and then run for as long as the page is busy, although at most four ran together and each took microseconds. The job itself writes `started` when it gets its place and `completed` when its work ends, each with the time on its own thread. The wait for a place becomes the queue wait in `effects`, and the wait for the main thread becomes the delivery. A request that is cancelled before it gets a place has no `started`.
+
+**What starting a request costs the turn.** A drop of 1,000 files in Checksum adds 1,000 rows and starts 1,000 digests in one turn. Part of that turn grows with the files, and today's capture can't say how much of it is the row and how much is the request. `turns` gains the number of requests that a turn started and the time the host took to start them. The engine's share is then compared between a drop that starts its requests and the same drop in `bench/files`, which starts none.
+
+If starting the requests is the larger part, look first at whether the host needs all of them at once, because at most four digests run together. Otherwise the cost belongs to adding a row to a table.
 
 **More names in `idle_work`.** The table has one row for each window and stretch between updates, with AppKit's layout work. It takes the other work that the main thread does outside a turn, an update and a request: a timer that finds nothing to do, or a question AppKit asks. Work that belongs to no window has `window_id` 0.
 
@@ -60,13 +66,14 @@ The `effects` query gains a section with each kind's counts for one request, at 
 
 ## Modelling
 
-Quint: none. A count is a total that travels with a result, and `models/effect_records.qnt` already checks that a result is recorded once.
+Quint: `models/effect_records.qnt` ties `started` to the main thread's `post` and `completed` to the accepted answer. Give both to the producer: `started` comes after `queued` or not at all, `completed` comes at most once, and neither follows `cancelled`. A count needs no model. It is a total that travels with a result, which the model already records once.
 
 roc-star: none. The tool's parser takes a counter's name from one list, which its `expect`s cover.
 
 ## Tests
 
 - `host/tests/ObserveTests.swift`: the counts of a request end with it, a cancelled request keeps what it did, an id that is used again starts at zero, and a dropped request drops its counts.
+- `host/tests/FileServiceTests.swift`: with every place taken, a waiting request has `queued` and no `started`, and cancelling it leaves none.
 - `tests/apps/files`: reading one file is one `file-open`, whatever the number of files held.
 - `tests/tool/observe_queries.py`: each query on a capture that has the new tables, and on one with none of their rows.
 - A bench scenario that wastes work on purpose, such as a file opened twice for one read, fails its bound.
@@ -91,6 +98,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `request_work` is in the capture and `idle_work` has the new names, with this plan's counted, and every query of the pack runs on a fresh capture and on one without their rows.
+- [ ] In a capture of Checksum's `many-files`, no more digests overlap between `started` and `completed` than the file service has places.
+- [ ] A capture of Checksum's `files-1000` splits the cost of each file in its delivery turn between adding the row and starting the request. The larger part is fixed here, or the plan that owns it is named in this change with an acceptance line of its own.
 - [ ] `expect-work` bounds a request's counts, and a spec that wastes an open on purpose fails with one sentence that names the count.
 - [ ] `docs/captures.adoc`, `docs/specs.adoc` and `docs/observatory.adoc` describe them, and `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

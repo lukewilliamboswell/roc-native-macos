@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-132 plans: 27 small, 67 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+133 plans: 27 small, 68 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -36,8 +36,8 @@ a row that the app no longer has selected.
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
-| 4. Apps and native UI | 17 | 5 | 7 | 5 |
-| 5. Files, desktop and security | 34 | 7 | 23 | 4 |
+| 4. Apps and native UI | 18 | 5 | 7 | 6 |
+| 5. Files, desktop and security | 35 | 7 | 24 | 4 |
 | 6. Workers, network and media | 41 | 6 | 21 | 14 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 
@@ -101,7 +101,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 21 |
 | 140 | [Add accepted file types and a selection mode to `Ui.file_button`](files/02-file-button-types-and-selection.md) | files | S | 3 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
@@ -130,6 +129,8 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
+| 278 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
+| 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 261 | [Read a file's contents in jobs only](files/15-read-contents-in-jobs.md) | files | M | 1 |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |

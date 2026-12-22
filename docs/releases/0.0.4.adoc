@@ -413,6 +413,21 @@ the user left it. Specs can move a window with `(move-window X Y)`.
 The manual's PDF is now two: `roc-native-macos.pdf` for app authors, and
 `roc-native-macos-contributors.pdf` for people who change the platform.
 
+The page can hold 4,096 files, up from 64. A held file still reads after it is
+moved, renamed or replaced, and one changed in place answers `Unreadable`.
+A disk can't be ejected while the app holds one of its files.
+The files of a selection open off the main thread. The host reads four files
+and hashes four at a time, and a file on a volume that stops answering no
+longer holds back the others. Reads stop only when twelve of them are stuck at
+once, and so do digests, until one of those volumes answers or is
+disconnected. A save of a file that was edited after it was chosen fails and
+leaves the old file as it was. Specs gain
+`scratch-file`, `rename-scratch` and `rewrite-scratch`, and `:times N` for
+`files` and `drop`.
+
+VoiceOver reads a view that appears later in its place in the stack. Before, it
+came after everything that was already there.
+
 The budget of `--observe=sentry` allows 8 attribute writes for each changed
 node, not 16, and counts the rows that a list builds while an update lays
 it out.

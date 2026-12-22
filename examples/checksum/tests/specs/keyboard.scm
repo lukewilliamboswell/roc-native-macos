@@ -9,7 +9,7 @@
     (press "cmd+l" :heard true)
     (expect-focused (text-field "Expected SHA-256"))
     (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
-    (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (button "Clear") (button "Save Report…"))
+    (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (list "Results") (button "Clear") (button "Save Report…"))
     (expect-accessibility (window "checksum" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Checksum")
@@ -19,11 +19,13 @@
                               (static-text :value "Expected")
                               (text-field "Expected SHA-256" :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c" :focused #t)
                               (scroll-area :enabled #f
-                                (static-text :value "Guide.txt")
-                                (static-text :value "43 bytes")
-                                (static-text :value "✓")
-                                (static-text :value "Matches")
-                                (static-text :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))
+                                (table "Results" :rows 1
+                                  (unknown :enabled #f
+                                    (static-text :value "Guide.txt")
+                                    (static-text :value "43 bytes")
+                                    (static-text :value "✓")
+                                    (static-text :value "Matches")
+                                    (static-text :value "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))))
                               (static-text :value "1 of 1 match")
                               (button "Clear")
                               (button "Save Report…"))))

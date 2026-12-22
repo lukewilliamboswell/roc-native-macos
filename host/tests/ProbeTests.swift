@@ -218,12 +218,13 @@ enum ProbeTests {
             defer { stub.keys.releaseBytes() }
             roc_test_engine_set_results(stub)
             let recorder = Recorder()
-            let host = makeHost(Probes([recorder]))
+            let host = makeHost(Probes([recorder]), services: .builtIn)
             defer { host.stop() }
             host.start()
             host.root.listeners["change"] = (handler: 7, kind: 2, policies: 0)
             recorder.reports.removeAll()
             host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "change", at: host.root)
+            try MainLoop.wait { host.pending.posted == 0 }
             var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 8)
             let count = roc_test_engine_calls(&calls, calls.count)
             try check(Array(calls.prefix(count)).last == ROC_TEST_HANDLES, "The file input did not call the engine.")

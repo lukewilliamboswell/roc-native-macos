@@ -246,7 +246,7 @@ when you expose a module or rename an entry.
 | Model and Swift type | Invariants | Coverage
 
 | `handle_table` for `HandleTable` in `host/core/HandleTable.swift`
-| The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity.
+| The live count agrees with occupied slots. A stale token never resolves. A released entry stays available until the drain. The slot cannot be reused before that drain. Occupancy stays within capacity, and the free list never names an occupied or unused slot.
 | Validated from captures and replayed
 
 | `turn_queue` for `TurnQueue` in `host/core/TurnQueue.swift`

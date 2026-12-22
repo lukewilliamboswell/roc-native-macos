@@ -171,7 +171,7 @@ enum HostSplitTests {
             let oldPage = owner.page
             let oldContent = try require(owner.window.contentView as? ContentView, "The window has no content.")
             let resource = ReleaseProbe()
-            for _ in 0..<64 {
+            while old.pageHandles.free(of: .file) > 0 {
                 _ = try require(old.pageHandles.mint(resource, as: .file), "Could not fill the old handle table.")
             }
             try check(old.pageHandles.free(of: .file) == 0, "The old handle table was not full.")
@@ -183,9 +183,9 @@ enum HostSplitTests {
                       fresh.primaryWindow === owner && owner.page !== oldPage &&
                       owner.window.contentView !== oldContent,
                       "Reload did not attach fresh views to the same window.")
-            try check(old.pageHandles !== fresh.pageHandles && fresh.pageHandles.free(of: .file) == 64 &&
-                      old.pageHandles.liveCount == 0 && resource.releases == 64,
-                      "Reload failed to release old resources and start with 64 free slots.")
+            try check(old.pageHandles !== fresh.pageHandles && fresh.pageHandles.free(of: .file) == pageHandleCapacity &&
+                      old.pageHandles.liveCount == 0 && resource.releases == pageHandleCapacity,
+                      "Reload failed to release old resources and start with an empty table.")
             let box = try require(fresh.pageHandles.mint(resource, as: .file), "The fresh page could not mint a handle.")
             let token = RocBoxU64.value(of: box)
             rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)

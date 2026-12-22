@@ -800,7 +800,7 @@ enum WindowOwnershipModelTests {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing save service.")
                 let window = host.primaryWindow.window
-                let entry = try require(host.fileEntry("host/tests/corpus/todos-declarations.bin"), "Missing save fixture.")
+                let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing save fixture.")
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save token.")
                 defer { host.pageHandles.releaseUnsent(box) }
                 var body: [UInt8] = []

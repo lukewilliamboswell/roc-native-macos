@@ -1,0 +1,69 @@
+import Foundation
+import RocABI
+
+/// Copies of fixtures that a spec changes while the app holds them, in a
+/// directory of this run. A spec names a copy by the fixture's path.
+@MainActor
+package final class SpecScratch {
+    private var directory: String?
+    private var copies: [String: (place: String, name: String)] = [:]
+
+    /// The copy that stands for `path`, or `path` itself.
+    package func resolve(_ path: String) -> String { copy(of: path) ?? path }
+
+    private func copy(of path: String) -> String? { copies[path].map { $0.place + "/" + $0.name } }
+
+    /// Copy a fixture. Returns what went wrong.
+    package func copy(_ path: String) -> String? {
+        guard copies[path] == nil else { return "\(SpecSteps.quote(path)) already has a scratch copy" }
+        // A copy of a link is a link, and a rewrite would follow it out.
+        let source = roc_file_open_read(path)
+        guard source >= 0 else { return "could not open \(SpecSteps.quote(path)), which must be a file and not a symbolic link" }
+        close(source)
+        if directory == nil {
+            let made = TemporaryPath.of("spec")
+            // A run that ended in a fatal error had this process id before.
+            try? FileManager.default.removeItem(atPath: made)
+            guard mkdir(made, 0o700) == 0 else { return "could not make a scratch directory" }
+            directory = made
+        }
+        // Two fixtures can share a name, so each copy has its own directory.
+        let place = directory! + "/\(copies.count)"
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        guard mkdir(place, 0o700) == 0, (try? FileManager.default.copyItem(atPath: path, toPath: place + "/" + name)) != nil else {
+            return "could not copy \(SpecSteps.quote(path))"
+        }
+        copies[path] = (place, name)
+        return nil
+    }
+
+    /// Give the copy another name, as Finder does.
+    package func rename(_ path: String, to name: String) -> String? {
+        guard let place = copies[path]?.place, let copy = copy(of: path) else { return Self.missing(path) }
+        guard !name.isEmpty, !name.utf8.contains(UInt8(ascii: "/")) else { return "rename-scratch needs a file name without a directory" }
+        guard (try? FileManager.default.moveItem(atPath: copy, toPath: place + "/" + name)) != nil else { return "could not rename the copy of \(SpecSteps.quote(path))" }
+        copies[path] = (place, name)
+        return nil
+    }
+
+    /// Replace the copy's bytes in place, as an editor that keeps the file does.
+    package func rewrite(_ path: String, _ text: String) -> String? {
+        guard let copy = copy(of: path) else { return Self.missing(path) }
+        return Self.write(Array(text.utf8), to: copy) ? nil : "could not write the copy of \(SpecSteps.quote(path))"
+    }
+
+    /// The run is over.
+    package func remove() {
+        if let directory { try? FileManager.default.removeItem(atPath: directory) }
+        directory = nil
+        copies = [:]
+    }
+
+    private static func write(_ bytes: [UInt8], to path: String) -> Bool {
+        guard let stream = fopen(path, "wb") else { return false }
+        let count = bytes.withUnsafeBytes { fwrite($0.baseAddress, 1, $0.count, stream) }
+        return fclose(stream) == 0 && count == bytes.count
+    }
+
+    private static func missing(_ path: String) -> String { "\(SpecSteps.quote(path)) has no scratch copy, so use scratch-file first" }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import HostCore
 import Synchronization
 
 /// A file a job's builder wrote, in the temporary directory. Every
@@ -6,7 +7,7 @@ import Synchronization
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.
 package final class TempFile: Sendable {
-    package let path: String
+    let path: String
 
     private struct Registry {
         var serial = 0
@@ -21,8 +22,7 @@ package final class TempFile: Sendable {
             state.serial += 1
             return state.serial
         }
-        let dir = getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp/"
-        let path = (dir.hasSuffix("/") ? dir : dir + "/") + "roc-native-macos-\(getpid())-\(n)"
+        let path = TemporaryPath.of("\(n)")
         // "x": exclusive creation (ISO C 7.21.5.3), so another file is never
         // overwritten.
         guard let stream = fopen(path, "wbx") else { return nil }

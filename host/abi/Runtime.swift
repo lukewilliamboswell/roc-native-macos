@@ -44,7 +44,7 @@ private final class PageRangeSlot: Sendable {
     }
 }
 
-private let pageHandleRanges = PageRangeSlot(bytes: RocBoxU64.stride * handleCapacity)
+private let pageHandleRanges = PageRangeSlot(bytes: RocBoxU64.stride * pageHandleCapacity)
 
 final class PageHandleRange {
     // Clear the address before Swift can release the backing allocation.

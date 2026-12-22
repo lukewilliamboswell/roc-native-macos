@@ -279,7 +279,7 @@
         },
         {
           "name": "_fcntl",
-          "evidence": "fcntl (POSIX.1, man 2 fcntl; apple-oss-distributions/xnu, libsyscall/wrappers/cancelable/fcntl-base.c), in libSystem's libsystem_kernel, called by zio (src/os/posix.zig:166)"
+          "evidence": "fcntl (POSIX.1, man 2 fcntl; apple-oss-distributions/xnu, libsyscall/wrappers/cancelable/fcntl-base.c), in libSystem's libsystem_kernel, called by zio (src/os/posix.zig:166), and with F_GETPATH for the place where a held file is now (host/bridging.h)"
         },
         {
           "name": "_fdatasync",
@@ -366,6 +366,10 @@
         {
           "name": "_getpid",
           "evidence": "getpid (POSIX.1, man 2 getpid), in libSystem's libsystem_kernel, for the names of temporary files, the number of threads in a capture and the memory that holds Roc's generated code (host/zig/src/stop.zig)"
+        },
+        {
+          "name": "_getrlimit",
+          "evidence": "getrlimit (POSIX.1-2008; man 2 getrlimit), to read how many files the process may hold open, in libSystem's libsystem_kernel"
         },
         {
           "name": "_getrusage",
@@ -662,6 +666,10 @@
         {
           "name": "_sendto",
           "evidence": "sendto (POSIX.1, man 2 send; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/os/net.zig:1452)"
+        },
+        {
+          "name": "_setrlimit",
+          "evidence": "setrlimit (POSIX.1-2008; man 2 setrlimit), to raise that limit at launch, in libSystem's libsystem_kernel"
         },
         {
           "name": "_shutdown",

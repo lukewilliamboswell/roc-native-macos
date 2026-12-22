@@ -2,19 +2,9 @@ import AppKit
 import CommonCrypto
 import HostCore
 import HostObserve
-import RocABI
 import Synchronization
 
 // MARK: - Jobs off the main thread
-
-/// The blocking loop checks this flag between chunks.
-package final class FileJob: Sendable {
-    private let cancelled = Atomic(false)
-
-    func cancel() { cancelled.store(true, ordering: .relaxed) }
-
-    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
-}
 
 /// What a job hands back to the main thread: plain bytes, never Roc memory.
 enum FileOutcome: Sendable {
@@ -22,12 +12,33 @@ enum FileOutcome: Sendable {
     case failed(UInt8)
 }
 
+/// Who waits for a job's outcome: answered once, by the job or by a cancel.
+private final class FileCaller: Sendable {
+    typealias Answer = (FileOutcome?, EffectJob.Result?)
+
+    private struct State {
+        var resume: (@Sendable (sending Answer) -> Void)?
+    }
+
+    private let state = Mutex(State())
+
+    func wait(_ next: CheckedContinuation<Answer, Never>) { state.withLock { $0.resume = { next.resume(returning: $0) } } }
+
+    func answer(_ outcome: FileOutcome?, _ timing: EffectJob.Result?) {
+        state.withLock { $0.resume.take() }?((outcome, timing))
+    }
+}
+
 @MainActor
 package final class FileService: ServiceHandler {
     package let kinds: [UInt16] = [11, 13, 14, 107]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
-    package let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
+    let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
+    /// A short read never waits for a hash.
+    package let reads: FileJobs, digests: FileJobs
+    /// Opens the files of each selection, one selection after another.
+    let opening: FileJobs
 
     private struct Save {
         let entry: FileEntry
@@ -41,6 +52,8 @@ package final class FileService: ServiceHandler {
     private let context: ServiceContext
     private let window: ServiceWindow
     private var activeReads: Set<UInt32> = []
+    /// Selections being opened, each with the window it goes to.
+    private var selections: [(job: FileJob, owner: ObjectIdentifier, end: () -> Void)] = []
     private var saves: [Save] = []
     private var activeWrites = 0
     var hasSaveWork: Bool { !saves.isEmpty || activeWrites != 0 || savePanel != nil }
@@ -61,6 +74,9 @@ package final class FileService: ServiceHandler {
     init(_ context: ServiceContext, _ window: ServiceWindow) {
         self.context = context
         self.window = window
+        reads = FileJobs(on: queue, places: 4)
+        digests = FileJobs(on: queue, places: 4)
+        opening = FileJobs(on: queue, places: 1)
     }
 
     package var jobsInFlight: Int { activeReads.count }
@@ -75,33 +91,43 @@ package final class FileService: ServiceHandler {
             let mode = r.u8(), start = r.u64(), len = r.u64(), maxBytes = r.u64()
             guard mode == 1 || mode == 2 else { fatal("read mode \(mode) is not 1 (bytes) or 2 (text)") }
             if len > maxBytes || len > Settings.current.maxFileBytes { return replyLater(request, .failed(Self.tooLarge)) }
-            run(request) { job in Self.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
+            run(request, in: reads) { job in Self.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
         case 13:
             let algorithm = r.u8(), start = r.u64(), len = r.u64()
             guard algorithm == 1 else { fatal("digest algorithm \(algorithm) is not 1 (SHA-256)") }
             if len > Settings.current.maxFileBytes { return replyLater(request, .failed(Self.tooLarge)) }
-            run(request) { job in Self.sha256(entry, start, len, job) }
+            run(request, in: digests) { job in Self.sha256(entry, start, len, job) }
         case 14:
             let start = r.u64(), len = r.u64()
             if start != 0 || len != entry.size { return replyLater(request, .failed(Self.unavailable)) }
-            let url = NSURL(fileURLWithPath: entry.path).absoluteString ?? ""
-            replyLater(request, .bytes([19] + Array(url.utf8)))
+            run(request, in: reads) { _ in
+                guard let path = entry.currentPath(), let url = NSURL(fileURLWithPath: path).absoluteString else {
+                    return .failed(Self.unavailable)
+                }
+                return .bytes([19] + Array(url.utf8))
+            }
         default:
             fatal("effect kind \(Int(kind)) is not supported by this host")
         }
     }
 
-    private func run(_ request: ServiceRequest, _ work: @escaping @Sendable (FileJob) -> FileOutcome?) {
+    /// Run `work` when its turn comes in `jobs`. A cancel answers at once,
+    /// even when a call to the system has yet to return.
+    private func run(_ request: ServiceRequest, in jobs: FileJobs, _ work: @escaping @Sendable (FileJob) -> FileOutcome?) {
         activeReads.insert(request.id)
         let observation = context.observe(request.id)
         observation?.step(.startWork)
         let token = observation?.token
         observation?.step(.post)
-        context.requests.start(request, awaitingWork: true) { [weak self, queue] in
+        context.requests.start(request, awaitingWork: true) { [weak self] in
             let job = FileJob()
+            let caller = FileCaller()
             let (outcome, timing): (FileOutcome?, EffectJob.Result?) = await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
-                    queue.async {
+                    caller.wait(continuation)
+                    // A cancel that came first found nobody to answer.
+                    if Task.isCancelled { return caller.answer(nil, nil) }
+                    jobs.add(job) { job in
                         let measurement = token.map(EffectJob.init)
                         let outcome = work(job)
                         let status: ObserveOutcome
@@ -110,14 +136,15 @@ package final class FileService: ServiceHandler {
                         case .failed: status = .failed
                         case nil: status = .cancelled
                         }
-                        continuation.resume(returning: (outcome, measurement?.finish(status)))
+                        caller.answer(outcome, measurement?.finish(status))
                     }
                     #if HOST_TEST
                     self?.didSubmitRead?(request)
                     #endif
                 }
             } onCancel: {
-                job.cancel()
+                _ = jobs.cancel(job)
+                caller.answer(nil, nil)
             }
             guard !Task.isCancelled, let self, let outcome,
                   self.context.requests.contains(request) else { return }
@@ -142,7 +169,30 @@ package final class FileService: ServiceHandler {
 
     package func cancel(_ id: UInt32) -> Bool { activeReads.remove(id) != nil }
 
-    func pickFiles(in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([String]) -> Void) {
+    /// `end` runs once: when the files arrive, or at once when the window or
+    /// the page goes.
+    func beginSelection(for owner: WindowHost, end: @escaping () -> Void) -> FileJob {
+        let job = FileJob()
+        selections.append((job, ObjectIdentifier(owner), end))
+        return job
+    }
+
+    /// The end of a selection that nobody cancelled.
+    func takeSelection(_ job: FileJob) -> (() -> Void)? {
+        guard let index = selections.firstIndex(where: { $0.job === job }) else { return nil }
+        return selections.remove(at: index).end
+    }
+
+    private func cancelSelections(of owner: ObjectIdentifier? = nil) {
+        let cancelled = selections.filter { owner == nil || $0.owner == owner }
+        selections.removeAll { owner == nil || $0.owner == owner }
+        for selection in cancelled {
+            _ = opening.cancel(selection.job)
+            selection.end()
+        }
+    }
+
+    func pickFiles(in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([NSURL]) -> Void) {
         guard !closed, openPanel == nil, savePanel == nil, let owner = window.owner else { return }
         if let steps = owner.host?.specSteps {
             steps.nativeInteractionFailure = "use (files …) to give a file button its files in a spec"
@@ -163,7 +213,7 @@ package final class FileService: ServiceHandler {
             self.openPanel = nil
             self.panelOwner = nil
             owner?.endFocusSheet()
-            if response == .OK { deliver(panel.urls.compactMap { ($0 as NSURL).path }) }
+            if response == .OK { deliver(panel.urls.map { $0 as NSURL }) }
             // A sheet may be ending as part of this turn. AppKit can
             // drop a new panel queued before that sheet has ended.
             self.context.post { [weak self] in self?.nextSave() }
@@ -242,7 +292,8 @@ package final class FileService: ServiceHandler {
         activeWrites += 1
         queue.async { [weak self] in
             let timing = token.map(EffectJob.init)
-            let outcome: ObserveOutcome = Self.copy(entry, start, length, to: destination) ? .ok : .failed
+            let problem = Self.copy(entry, start, length, to: destination)
+            let outcome: ObserveOutcome = problem == nil ? .ok : .failed
             let result = timing?.finish(outcome)
             MainActorHop.post {
                 defer { claim.finish() }
@@ -255,12 +306,15 @@ package final class FileService: ServiceHandler {
                     if let result { command.accept(result) }
                     command.step(.complete, outcome: outcome)
                 }
-                self.context.say(outcome == .ok ? "saved \(destination) (\(length) bytes)" : "save to \(destination) failed")
+                self.context.say(problem.map { "save to \(destination) failed: \($0)" } ?? "saved \(destination) (\(length) bytes)")
             }
         }
     }
 
-    func cancelPanels(in owner: WindowHost) {
+    /// Stop what only this window was waiting for: its panels, and the
+    /// opening of files it was given.
+    func cancelWork(in owner: WindowHost) {
+        cancelSelections(of: ObjectIdentifier(owner))
         // A completion can start the next save immediately. Reparent
         // pending saves before AppKit completes the current panel.
         for save in saves where save.owner.owner === owner { save.owner.owner = nil }
@@ -273,6 +327,7 @@ package final class FileService: ServiceHandler {
     package func teardown() {
         closed = true
         activeReads.removeAll()
+        cancelSelections()
         for save in saveObservations.values { save.step(.teardownEffects, outcome: .cancelled) }
         saveObservations.removeAll()
         saves.removeAll()
@@ -301,33 +356,28 @@ extension FileService {
     }
 
     /// Visit `len` bytes of the file from `start`, a chunk at a time
-    /// (POSIX `pread`), stopping when `job` is
-    /// cancelled. A file that cannot be opened, or that now holds fewer
-    /// bytes than the range, is unreadable.
+    /// (POSIX `pread`), stopping when `job` is cancelled. A file that
+    /// changed since it was opened is unreadable. It is checked before the
+    /// first chunk and after the last, so a caller uses what it visited only
+    /// when the whole range is done.
     package nonisolated static func chunks(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob?, _ visit: (UnsafeRawBufferPointer) -> Void) -> Progress {
-        if job?.isCancelled == true { return .cancelled }
-        guard let offset = off_t(exactly: start) else { return .unreadable }
-        let fd = roc_file_open_read(entry.path)
-        guard fd >= 0 else { return .unreadable }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & 0o170000 == 0o100000 else { return .unreadable }
+        if job?.next() == false { return .cancelled }
+        guard start <= entry.size, len <= entry.size - start, entry.isUnchanged else { return .unreadable }
         if len == 0 { return .done }
-        guard offset <= info.st_size, len <= UInt64(info.st_size - offset) else { return .unreadable }
         var buffer = [UInt8](repeating: 0, count: chunk)
         var left = len
-        var position = offset
+        var position = off_t(start)
         while left > 0 {
-            if job?.isCancelled == true { return .cancelled }
+            if job?.next() == false { return .cancelled }
             let want = Int(min(left, UInt64(chunk)))
-            let got = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress, want, position) }
+            let got = buffer.withUnsafeMutableBytes { entry.read(into: UnsafeMutableRawBufferPointer(rebasing: $0[0..<want]), at: position) }
             if got < 0 && __error().pointee == EINTR { continue }
             if got <= 0 { return .unreadable }
             buffer.withUnsafeBytes { visit(UnsafeRawBufferPointer(rebasing: $0[0..<got])) }
             left -= UInt64(got)
             position += off_t(got)
         }
-        return .done
+        return entry.isUnchanged ? .done : .unreadable
     }
 
     /// The range's bytes after the result tag (16 bytes, 17 text; the
@@ -358,14 +408,22 @@ extension FileService {
         }
     }
 
-    /// Write the range to `destination`, replacing it.
-    nonisolated static func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) -> Bool {
-        guard let out = fopen(destination, "wb") else { return false }
+    /// Write the range to `destination`, replacing it, and return why it was
+    /// not written. A source that has changed leaves the destination as it
+    /// was. Opening the source's own file for writing would empty it, so the
+    /// whole file is already saved there and a part of it is refused.
+    nonisolated static func copy(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, to destination: String) -> String? {
+        guard start <= entry.size, len <= entry.size - start, entry.isUnchanged else { return "the file changed or cannot be read" }
+        if entry.isFile(at: destination) {
+            return start == 0 && len == entry.size ? nil : "a part of a file cannot replace that file"
+        }
+        guard let out = fopen(destination, "wb") else { return "the destination cannot be written" }
         var failed = false
         let progress = chunks(entry, start, len, nil) { bytes in
             if !failed, fwrite(bytes.baseAddress, 1, bytes.count, out) != bytes.count { failed = true }
         }
         if fclose(out) != 0 { failed = true }
-        return progress.isDone && !failed
+        if failed { return "the destination cannot be written" }
+        return progress.isDone ? nil : "the file changed or cannot be read"
     }
 }

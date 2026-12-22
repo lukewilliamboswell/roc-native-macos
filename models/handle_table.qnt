@@ -1,8 +1,10 @@
 // HandleTable in host/core/HandleTable.swift. Tokens are (index, generation, kind).
+// `slots` holds the slots minted so far. The table hands out `freeSlots`,
+// last in first out, before the next unused one, `fresh`.
 // Each successful mint or replacement gives the slot a new resource identity.
 module handle_table_rules {
   const CAPACITY: int
-  val LIMITS = Map(1 -> 64, 2 -> 2)
+  val LIMITS = Map(1 -> CAPACITY, 2 -> 2)
   val VALUES = Set(1, 2, 3)
 
   type Slot = { generation: int, kind: int, value: int, resource: int }
@@ -17,17 +19,17 @@ module handle_table_rules {
     | Discarded
 
   var slots: List[Slot]
+  var fresh: int
   var freeSlots: List[int]
   var retired: List[Token]
   var liveCount: int
   var releases: int -> int
   var reply: Reply
 
-  val indexes = 0.to(CAPACITY - 1)
+  val indexes = slots.indices()
   val kinds = LIMITS.keys()
   val occupied = indexes.filter(index => slots[index].resource != 0)
   val pending = retired.indices().map(i => retired[i]._1)
-  val vacant = 0.range(CAPACITY).foldl(List(), (list, i) => list.append(CAPACITY - 1 - i))
 
   pure def empty(generation) = { generation: generation, kind: 0, value: 0, resource: 0 }
   def tokenAt(index) = (index, slots[index].generation, slots[index].kind)
@@ -38,8 +40,9 @@ module handle_table_rules {
     else 0
 
   action init = all {
-    slots' = 0.range(CAPACITY).foldl(List(), (list, _) => list.append(empty(0))),
-    freeSlots' = vacant,
+    slots' = List(),
+    fresh' = 0,
+    freeSlots' = List(),
     retired' = List(),
     liveCount' = 0,
     releases' = Map(),
@@ -47,19 +50,25 @@ module handle_table_rules {
   }
 
   def mintIndex(kind) =
-    if (kind.in(kinds) and freeSlots.length() > 0 and count(kind) < LIMITS.get(kind)) freeSlots[freeSlots.length() - 1] else -1
+    if (not(kind.in(kinds)) or count(kind) >= LIMITS.get(kind)) -1
+    else if (freeSlots.length() > 0) freeSlots[freeSlots.length() - 1]
+    else if (fresh < CAPACITY) fresh else -1
+  def generationAt(index) = if (index < slots.length()) slots[index].generation else 0
 
   action mint(kind, value) = {
     val index = mintIndex(kind)
     val fits = index != -1
+    val reused = fits and freeSlots.length() > 0
     all {
       kind.in(kinds),
       value.in(VALUES),
       slots' = if (fits)
-        slots.replaceAt(index, { generation: slots[index].generation + 1,
-                                 kind: kind, value: value, resource: releases.keys().size() + 1 })
+        (if (index < slots.length()) slots else slots.append(empty(0)))
+          .replaceAt(index, { generation: generationAt(index) + 1,
+                              kind: kind, value: value, resource: releases.keys().size() + 1 })
         else slots,
-      freeSlots' = if (fits) freeSlots.slice(0, freeSlots.length() - 1) else freeSlots,
+      fresh' = if (fits and not(reused)) fresh + 1 else fresh,
+      freeSlots' = if (reused) freeSlots.slice(0, freeSlots.length() - 1) else freeSlots,
       retired' = retired,
       liveCount' = if (fits) liveCount + 1 else liveCount,
       releases' = if (fits) releases.put(releases.keys().size() + 1, 0) else releases,
@@ -71,6 +80,7 @@ module handle_table_rules {
   action route(index) = all {
     index == -1 or (index.in(occupied) and not(index.in(pending))),
     slots' = slots,
+    fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = if (index == -1) retired else retired.append(tokenAt(index)),
     liveCount' = liveCount,
@@ -80,6 +90,7 @@ module handle_table_rules {
 
   action held(token, kind) = all {
     slots' = slots,
+    fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = retired,
     liveCount' = liveCount,
@@ -94,6 +105,7 @@ module handle_table_rules {
       value.in(VALUES),
       slots' = if (found) slots.replaceAt(index, { ...slots[index], value: value,
                                                     resource: releases.keys().size() + 1 }) else slots,
+      fresh' = fresh,
       freeSlots' = freeSlots,
       retired' = retired,
       liveCount' = liveCount,
@@ -112,6 +124,7 @@ module handle_table_rules {
 
   action drainReleased = all {
     slots' = clear(pending),
+    fresh' = fresh,
     freeSlots' = retired.foldl(freeSlots, (free, token) => free.append(token._1)),
     retired' = List(),
     liveCount' = liveCount - retired.length(),
@@ -121,7 +134,8 @@ module handle_table_rules {
 
   action discard = all {
     slots' = clear(occupied),
-    freeSlots' = vacant,
+    fresh' = 0,
+    freeSlots' = List(),
     retired' = List(),
     liveCount' = 0,
     releases' = markReleased(occupied),
@@ -137,7 +151,7 @@ module handle_table_rules {
     val kind = args[0]
     val index = mintIndex(kind)
     all {
-      args == List(kind, index, if (index == -1) 0 else slots[index].generation + 1),
+      args == List(kind, index, if (index == -1) 0 else generationAt(index) + 1),
       mint(kind, 1),
     }
   }
@@ -167,7 +181,7 @@ module handle_table_rules {
       args[3].in(kinds),
       args[4] == bit(found),
       if (args[5] == 1) all { found, update(token, args[3], 1) }
-      else all { args[5] == 0, slots' = slots, freeSlots' = freeSlots, retired' = retired,
+      else all { args[5] == 0, slots' = slots, fresh' = fresh, freeSlots' = freeSlots, retired' = retired,
                  liveCount' = liveCount, releases' = releases, reply' = Updated(found) },
     }
   }
@@ -183,6 +197,7 @@ module handle_table_rules {
       index.in(occupied) and not(index.in(pending)),
       args == (if (index.in(occupied)) ints(tokenAt(index)) else List()),
       slots' = clear(Set(index)),
+      fresh' = fresh,
       freeSlots' = freeSlots.append(index),
       retired' = retired,
       liveCount' = liveCount - 1,
@@ -197,6 +212,7 @@ module handle_table_rules {
   // unclosed window still reports a disabled action at its own source line.
   action checkpoint = all {
     slots' = slots,
+    fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = retired,
     liveCount' = liveCount,
@@ -204,38 +220,45 @@ module handle_table_rules {
     reply' = reply,
   }
 
-  def matches(state) = state == slots.foldl(List(CAPACITY), (flat, slot) =>
+  def matches(state) = state == slots.foldl(List(CAPACITY, slots.length()), (flat, slot) =>
     flat.append(slot.generation).append(slot.kind))
-    .append(freeSlots.length()).concat(freeSlots).concat(retired.foldl(List(), (list, token) => list.append(token._1)))
+    .append(fresh).append(freeSlots.length()).concat(freeSlots)
+    .concat(retired.foldl(List(), (list, token) => list.append(token._1)))
 
   action restore(state) = {
-    val dataStart = 2 * CAPACITY + 2
+    val used = state[1]
+    val dataStart = 2 * used + 4
+    val minted = state[dataStart - 2]
     val nFree = state[dataStart - 1]
     val free = state.slice(dataStart, dataStart + nFree)
     val queued = state.slice(dataStart + nFree, state.length())
-    val restored = 0.range(CAPACITY).foldl(List(), (list, i) => {
-      val generation = state[2 * i + 1]
-      val kind = state[2 * i + 2]
+    val restored = 0.range(used).foldl(List(), (list, i) => {
+      val generation = state[2 * i + 2]
+      val kind = state[2 * i + 3]
       list.append(if (kind == 0) empty(generation)
                   else { generation: generation, kind: kind, value: 1, resource: i + 1 })
     })
+    val known = restored.indices()
     val freeSet = free.indices().map(i => free[i])
+    val vacantSet = freeSet.union(known.filter(i => i >= minted))
     val queuedSet = queued.indices().map(i => queued[i])
     all {
       state[0] == CAPACITY,
+      0 <= minted and minted <= used and used <= CAPACITY,
       freeSet.size() == nFree and queuedSet.size() == queued.length(),
-      freeSet.subseteq(indexes) and queuedSet.subseteq(indexes.exclude(freeSet)),
-      indexes.forall(i =>
-        0 <= restored[i].generation and restored[i].generation < 1099511627776 and
-        (if (i.in(freeSet)) restored[i].kind == 0
-         else restored[i].generation > 0 and restored[i].kind.in(kinds))),
-      kinds.forall(kind => indexes.filter(i => restored[i].kind == kind).size() <= LIMITS.get(kind)),
+      freeSet.forall(i => 0 <= i and i < minted),
+      queuedSet.subseteq(known.exclude(vacantSet)),
+      known.forall(i =>
+        0 < restored[i].generation and restored[i].generation < 1099511627776 and
+        (if (i.in(vacantSet)) restored[i].kind == 0 else restored[i].kind.in(kinds))),
+      kinds.forall(kind => known.filter(i => restored[i].kind == kind).size() <= LIMITS.get(kind)),
       slots' = restored,
+      fresh' = minted,
       freeSlots' = free,
       retired' = queued.foldl(List(), (list, i) =>
         list.append((i, restored[i].generation, restored[i].kind))),
-      liveCount' = CAPACITY - nFree,
-      releases' = 1.to(CAPACITY).mapBy(id => bit((id - 1).in(freeSet))),
+      liveCount' = minted - nFree,
+      releases' = known.fold(Map(), (calls, i) => calls.put(i + 1, bit(i.in(vacantSet)))),
       reply' = Initialized,
     }
   }
@@ -276,8 +299,14 @@ module handle_table_rules {
   val invReleasedOnce = releases.keys().forall(resource =>
     releases.get(resource) == (if (occupied.exists(index => slots[index].resource == resource)) 0 else 1))
   val invKindLimitRespected = kinds.forall(kind => count(kind) <= LIMITS.get(kind))
-  val invCapacityRespected = slots.length() == CAPACITY and
-    0 <= liveCount and liveCount <= CAPACITY and liveCount + freeSlots.length() == CAPACITY
+  val invCapacityRespected =
+    fresh <= slots.length() and slots.length() <= CAPACITY and
+    0 <= liveCount and liveCount + freeSlots.length() == fresh
+  val invFreeListConsistent =
+    freeSlots.indices().map(i => freeSlots[i]).size() == freeSlots.length() and
+    freeSlots.indices().forall(i =>
+      0 <= freeSlots[i] and freeSlots[i] < fresh and not(freeSlots[i].in(occupied))) and
+    occupied.forall(index => index < fresh)
 
   val allInvariants = and {
     invLiveCountMatches,
@@ -288,6 +317,7 @@ module handle_table_rules {
     invReleasedOnce,
     invKindLimitRespected,
     invCapacityRespected,
+    invFreeListConsistent,
   }
 }
 

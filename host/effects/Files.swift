@@ -3,7 +3,7 @@
 //
 // A file the user gives the app (picked in an open panel or dropped on a
 // drop zone) reaches Roc as a handle, never as bytes: the host keeps the
-// file's URL, size, name and type under a token, mints a `Box(U64)` holding
+// file open, with its size, name and type, under a token, mints a `Box(U64)` holding
 // that token in its handle table, and the engine pairs each handle with the
 // file record into a `File`. Roc's reference count decides when the app is
 // done with a file: Roc frees the box through `roc_dealloc`, the table
@@ -15,36 +15,188 @@
 
 import AppKit
 import HostCore
+import RocABI
 
 // MARK: - Files and handles
 
-/// A file the host holds for a handle: plain Swift data, safe to hand to a
-/// background job or to another instance's table.
+/// A file the app holds, by an open descriptor. Reads follow the file when
+/// it is renamed, moved or put in the Trash, and still see the file that was
+/// opened after another replaces it. A file changed in place since then
+/// is unreadable, so a read never mixes two versions.
+///
+/// The page, workers and jobs share an entry. The descriptor closes when
+/// the last of them lets go, on whichever thread that is.
 package final class FileEntry: HeldResource, Sendable {
-    /// The file's absolute path. A non-sandboxed app needs no
-    /// security-scoped bookmark to read it again later.
-    package let path: String
     package let size: UInt64
     package let name: String
     package let mime: String
-    /// Entries naming the same temporary file keep it alive together.
-    let backing: TempFile?
+    /// The temporary file behind an entry a job built. It is removed with
+    /// the entry.
+    private let backing: TempFile?
+    private let descriptor: Int32
+    private let stamp: Stamp
 
-    package init(path: String, size: UInt64, name: String, mime: String, backing: TempFile? = nil) {
-        self.path = path
-        self.size = size
+    /// What tells one version of a file from another.
+    private struct Stamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let seconds: Int
+        let nanoseconds: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+        }
+    }
+
+    /// Whether `path` names this file, under any of its names or by a link.
+    func isFile(at path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) == 0 && info.st_dev == stamp.device && info.st_ino == stamp.inode
+    }
+
+    enum Opening {
+        case opened(FileEntry)
+        /// A folder, a device, or a file that cannot be read.
+        case notAFile
+        /// The process has no descriptor left.
+        case noDescriptor
+
+        var file: FileEntry? {
+            if case .opened(let entry) = self { return entry }
+            return nil
+        }
+    }
+
+    /// Open the regular file at `given`. Blocks, so it runs off the main
+    /// thread.
+    static func open(_ given: String) -> Opening {
+        guard let resolved = realpath(given, nil) else { return .notAFile }
+        let path = String(cString: resolved)
+        free(resolved)
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
+        return open(resolved: path, name: name, mime: mimeType(ext), backing: nil)
+    }
+
+    /// Open the finished temporary file a job built.
+    package static func open(_ temp: TempFile, name: String, mime: String) -> FileEntry? {
+        open(resolved: temp.path, name: name, mime: mime, backing: temp).file
+    }
+
+    private static func open(resolved path: String, name: String, mime: String, backing: TempFile?) -> Opening {
+        let descriptor = roc_file_open_read(path)
+        guard descriptor >= 0 else {
+            let error = __error().pointee
+            return error == EMFILE || error == ENFILE ? .noDescriptor : .notAFile
+        }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, isRegular(info) else {
+            close(descriptor)
+            return .notAFile
+        }
+        return .opened(FileEntry(descriptor, Stamp(info), name: name, mime: mime, backing: backing))
+    }
+
+    private init(_ descriptor: Int32, _ stamp: Stamp, name: String, mime: String, backing: TempFile?) {
+        self.descriptor = descriptor
+        self.stamp = stamp
+        self.size = UInt64(stamp.size)
         self.name = name
         self.mime = mime
         self.backing = backing
     }
 
+    #if HOST_TEST
+    /// An entry with no file behind it, for tests that never read it.
+    init(testSize size: UInt64, name: String, mime: String = "") {
+        descriptor = -1
+        stamp = Stamp(stat())
+        self.size = size
+        self.name = name
+        self.mime = mime
+        backing = nil
+    }
+    #endif
+
+    /// Closes what the main thread lets go. On a network volume, closing a
+    /// file can wait for the server.
+    static let closing = FileJobs(on: DispatchQueue(label: "roc-native-macos.files.closing", qos: .userInitiated, attributes: .concurrent), places: 1)
+
+    deinit {
+        guard descriptor >= 0 else { return }
+        if Thread.isMainThread {
+            Self.closing.add { [descriptor] _ in close(descriptor) }
+        } else {
+            close(descriptor)
+        }
+    }
+
     /// A file job or another instance may still hold this entry.
     package func released() {}
+
+    /// Whether the file is still the version that was opened.
+    var isUnchanged: Bool {
+        var info = stat()
+        return fstat(descriptor, &info) == 0 && Stamp(info) == stamp
+    }
+
+    /// Read into `buffer` at `offset`, as `pread` does.
+    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t) -> Int {
+        pread(descriptor, buffer.baseAddress, buffer.count, offset)
+    }
+
+    /// Where the file is now, for a service that opens it by path, or nil
+    /// when it was deleted or replaced. Blocks, so it runs off the main thread.
+    package func currentPath() -> String? {
+        guard isUnchanged else { return nil }
+        return withUnsafeTemporaryAllocation(byteCount: Int(MAXPATHLEN), alignment: 1) { buffer in
+            let path = buffer.baseAddress!.assumingMemoryBound(to: CChar.self)
+            guard roc_file_path(descriptor, path) == 0 else { return nil }
+            // The system can remember the path of a file that has gone.
+            var info = stat()
+            guard stat(path, &info) == 0, Stamp(info) == stamp else { return nil }
+            return String(cString: path)
+        }
+    }
+
+    // S_IFMT and S_IFREG (POSIX <sys/stat.h>): not a folder or a device.
+    private static func isRegular(_ info: stat) -> Bool { info.st_mode & 0o170000 == 0o100000 }
 }
 
 extension HandleTable {
     package func batchFile(_ token: UInt64) -> FileEntry? {
         batchFileResource(token) as? FileEntry
+    }
+}
+
+/// The files of one selection, opened off the main thread.
+private struct OpenedFiles: Sendable {
+    /// The files there was room for, in order.
+    private(set) var entries: [FileEntry] = []
+    /// How many of the paths were files. The app learns how many it did
+    /// not get.
+    private(set) var count = 0
+
+    /// Holds at most `room` descriptors at once. None when `job` is cancelled.
+    init(_ paths: [String], room: Int, _ job: FileJob) {
+        for path in paths {
+            if !job.next() {
+                (entries, count) = ([], 0)
+                return
+            }
+            switch FileEntry.open(path) {
+            case .opened(let entry):
+                count += 1
+                if entries.count < room { entries.append(entry) }
+            case .noDescriptor: count += 1
+            case .notAFile: break
+            }
+        }
     }
 }
 
@@ -54,22 +206,53 @@ extension Host {
     // MARK: Files-kind events
 
     /// Deliver files the user picked or dropped as a files-kind `type` event
-    /// (`change` or `drop`) at `target`: mint a handle for each file that
-    /// fits, and send the file record and the handles as one turn.
+    /// (`change` or `drop`) at `target`. The files open on their own serial
+    /// queue, so a selection of any size or a slow volume never holds the
+    /// main thread, and deliveries keep their order. The page settles its
+    /// posted work only after they arrive. Closing the window stops the
+    /// opening and closes what is open.
+    ///
+    /// `paths` runs on that queue too: a dragged file can be named by its
+    /// identity, and the system then looks its path up on the disk.
+    func deliverFiles(_ paths: @escaping @Sendable () -> [String], type: String, at target: Node) {
+        guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner),
+              let files = fileService else { return }
+        let room = pageHandles.free(of: .file)
+        pending.begin(.posted)
+        let job = files.beginSelection(for: owner) { [pending] in pending.end(.posted) }
+        files.opening.add(job) { [weak self, weak files, weak target, weak owner] job in
+            let opened = OpenedFiles(job.next() ? paths() : [], room: room, job)
+            MainActorHop.post {
+                // The next job is counted before this one ends.
+                guard let end = files?.takeSelection(job) else { return }
+                defer { end() }
+                self?.post { [weak self, weak target, weak owner] in
+                    guard let self, let target, let owner else { return }
+                    self.deliver(opened, type: type, at: target, in: owner)
+                }
+            }
+        }
+    }
+
     func deliverFiles(_ paths: [String], type: String, at target: Node) {
-        guard let owner = window(of: target), filesTargetIsMounted(target, in: owner) else { return }
+        deliverFiles({ paths }, type: type, at: target)
+    }
+
+    /// Mint a handle for each opened file that fits, and send the file
+    /// record and the handles as one turn.
+    private func deliver(_ files: OpenedFiles, type: String, at target: Node, in owner: WindowHost) {
+        guard filesTargetIsMounted(target, in: owner) else { return }
         switch directTurn() {
         case .run: break
         case .deferred:
             post { [weak self, weak target, weak owner] in
-                guard let self, let target, let owner, self.filesTargetIsMounted(target, in: owner) else { return }
-                self.deliverFiles(paths, type: type, at: target)
+                guard let self, let target, let owner else { return }
+                self.deliver(files, type: type, at: target, in: owner)
             }
             return
         default: return
         }
-        let entries = paths.compactMap(fileEntry)
-        guard !entries.isEmpty else { return }  // no files: no dispatch
+        guard files.count > 0 else { return }  // no files: no dispatch
         var cursor: Node? = target
         while let node = cursor, window(of: node) === owner, node.listeners[type]?.kind != 2 { cursor = node.parent }
         guard let listener = cursor, window(of: listener) === owner, let handler = listener.listeners[type]?.handler else { return }
@@ -78,14 +261,14 @@ extension Host {
         guard let id = route?.id else { return }
         var boxes: [UnsafeMutableRawPointer] = []
         var record: [UInt8] = []
-        for entry in entries {
+        for entry in files.entries {
             guard let box = pageHandles.mint(entry, as: .file) else { break }
             boxes.append(box)
             Wire.putU64(&record, entry.size); Wire.putStr(&record, entry.name); Wire.putStr(&record, entry.mime)
         }
         var head: [UInt8] = []
-        Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(entries.count - boxes.count))
-        trace("files \(type): \(boxes.count) minted, \(entries.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
+        Wire.putU32(&head, UInt32(boxes.count)); Wire.putU32(&head, UInt32(files.count - boxes.count))
+        trace("files \(type): \(boxes.count) minted, \(files.count - boxes.count) refused, \(pageHandles.liveCount(of: .file)) live")
         let previous = observeTick(owner)
         defer { endTick(previous) }
         let event = QueuedEvent(node: id, handler: handler, payload: head + record, sheetID: owner.sheetID)
@@ -99,20 +282,6 @@ extension Host {
         if node === root { return true }
         guard let view = node.view else { return false }
         return byView[ObjectIdentifier(view)] === node
-    }
-
-    /// A regular file's entry, or nil (a folder, or a file that cannot be read).
-    func fileEntry(_ given: String) -> FileEntry? {
-        guard let resolved = realpath(given, nil) else { return nil }
-        let path = String(cString: resolved)
-        free(resolved)
-        var info = stat()
-        // S_IFMT and S_IFREG (POSIX <sys/stat.h>): a regular file, not a
-        // folder or device.
-        guard stat(path, &info) == 0, info.st_mode & 0o170000 == 0o100000 else { return nil }
-        let name = path.split(separator: "/").last.map(String.init) ?? path
-        let ext = name.lastIndex(of: ".").map { String(name[name.index(after: $0)...]) } ?? ""
-        return FileEntry(path: path, size: UInt64(info.st_size), name: name, mime: mimeType(ext))
     }
 
     /// Drop the entries of handles Roc released, once the batch that may
@@ -149,14 +318,8 @@ final class DropZoneView: Surface {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// The paths of the file URLs being dragged.
-    private func filePaths(_ info: NSDraggingInfo) -> [String] {
-        let objects = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: nil) ?? []
-        return objects.compactMap { ($0 as? NSURL).flatMap { $0.isFileURL ? $0.path : nil } }
-    }
-
     override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
-        targeted = !filePaths(info).isEmpty
+        targeted = info.draggingPasteboard.canReadItem(withDataConformingToTypes: [NSPasteboard.PasteboardType.fileURL.rawValue])
         return targeted ? .copy : []
     }
 
@@ -164,9 +327,10 @@ final class DropZoneView: Surface {
 
     override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
         targeted = false
-        let paths = filePaths(info)
-        guard let host, !paths.isEmpty, let n = host.byView[ObjectIdentifier(self)] else { return false }
-        host.deliverFiles(paths, type: "drop", at: n)
+        let read = info.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [NSURL] ?? []
+        let urls = read.filter(\.isFileURL)
+        guard let host, !urls.isEmpty, let n = host.byView[ObjectIdentifier(self)] else { return false }
+        host.deliverFiles({ urls.compactMap(\.path) }, type: "drop", at: n)
         return true
     }
 }

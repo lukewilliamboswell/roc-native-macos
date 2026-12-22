@@ -23,6 +23,8 @@ endif::[]
 Connect both ways of giving the app files to the same handler. Each event
 carries the accepted files and a count of refused files. Checksum uses
 `next` to give each download its own row, even when two names coincide.
+A drop can bring thousands of files, so show them in a `Ui.table_list`, which
+draws only the rows near those in sight. See xref:lists.adoc#show-rows-in-a-table[Show rows in a table].
 
 [source,roc]
 ----
@@ -43,8 +45,28 @@ include::../examples/checksum/src/main.roc[tag=file-hash]
 For a checksum list the page needs the text. Set an explicit read limit
 and handle invalid text and oversized input before replacing the index.
 `file.read_utf8` and `file.sha256` call the corresponding `Engine` functions.
-Release handles once you have the answers so another selection can use
-the slots.
+The page can hold 4,096 files. Release handles once you have the answers,
+because each one keeps a file open.
+A handle is released when nothing holds it any more. A shorter list
+from a function such as `drop_last` can share the memory of the longer one, and
+then the files that you cut off stay open. Keep files in a table and
+remove their rows, or build a new list from the ones you keep.
+
+A `File` stays the file the user chose, even after it is moved, renamed or
+replaced. If its contents change in place, a read answers `Unreadable`.
+Checksum then says so in the row, and choosing the file again checks it as
+it is now.
+
+Ask about as many files as the page holds, and set the program's `max_inflight`
+to at least that many, because the engine answers `Refused` to requests past
+it. Its default is 32. The host reads four files and hashes four at a time, and
+the rest wait their turn. A file on a network volume that stops answering holds
+its place for one to two seconds, and then the next file goes ahead. A request
+that is cancelled, or whose element goes away, ends at once. If twelve files
+are stuck at the same time, later requests of the same kind wait until one
+returns, which macOS decides. Loading a file as audio counts as a read. A save
+to such a volume does not hold back other files, but the app cannot quit until
+macOS gives up on it.
 
 [source,roc]
 ----

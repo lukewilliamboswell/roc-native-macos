@@ -11,7 +11,7 @@ app [grants, main] {
 import logic.Digest
 import logic.Sums
 import logic.Verdict
-import pf.Engine exposing [Elem, File, Signal]
+import pf.Engine exposing [Elem, File, Signal, State, Table]
 import pf.Files
 import pf.Grants
 import pf.Ui
@@ -24,26 +24,33 @@ grants = Grants.use([Grants.workers])
 ## A report is the only job registered by the app.
 expect Grants.check(grants) == Ok({})
 
-## Allow a whole selection of up to 64 handles to be checked at once.
+## Check every file the page can hold at once, and one report. A request past
+## `max_inflight` is refused.
 main : Engine.Program(_)
-main = Engine.program_store({ max_inflight: 65 }, |_| store, |_| view()).with_workers([report.registration()])
+main = Engine.program_store({ max_inflight: 4_097 }, |_| store, |_| view()).with_workers([report.registration()])
 
 ## A fresh ID distinguishes two files with the same name. Completed rows
 ## retain only the name, size and outcome, so Clear can discard them all.
-Entry : { id : U64, row : Verdict.Row }
+Entries : Table(U64, Verdict.Row)
 
 Job : { id : U64, file : File }
 
 ## A fresh edit replaces the list, and a fresh list replaces a paste.
 Input : [Typed(Str), Reading(File), Loaded({ name : Str, index : Dict(Str, Digest) }), Broken(Str)]
 
+## The result the user has clicked, or moved to with the arrow keys.
+Chosen : [Nothing, Chosen(U64)]
+
 Comparison : { source : Verdict.Expected, note : Str }
 
 store = Engine.store(
 	Checksum,
 	{
-		entries: Engine.cell([]),
+		entries: Engine.table(Table.empty({})),
+		chosen: Engine.cell(Nothing),
 		next: Engine.cell(0.U64),
+		first: Engine.cell(0.U64),
+		tally: Engine.cell(Verdict.no_files),
 		input: Engine.cell(Typed("")),
 		refused: Engine.cell(0.U64),
 		hashing: Engine.cell(Engine.outbox({})),
@@ -60,8 +67,11 @@ store = Engine.store(
 ## type open, and Roc then builds the whole store again at each reference
 ## to `cells` instead of once at compile time.
 cells : {
-	entries : Engine.Cell(_, List(Entry)),
+	entries : Engine.Cell(_, Entries),
+	chosen : Engine.Cell(_, Chosen),
 	next : Engine.Cell(_, U64),
+	first : Engine.Cell(_, U64),
+	tally : Engine.Cell(_, Verdict.Counts),
 	input : Engine.Cell(_, Input),
 	refused : Engine.Cell(_, U64),
 	hashing : Engine.Cell(_, Engine.Outbox(List(Job))),
@@ -79,15 +89,13 @@ view = || {
 	input = cells.input.signal()
 	check = input.map(comparison)
 	source = check.map(|decision| decision.source)
-	rows = entries.map(|items| items.map(|item| item.row))
-	snapshot = rows.map2(source, |all, current| { all, current })
-	ready = snapshot.map(|value| can_save(value.all, value.current))
-	next = cells.next.signal()
-	results = entries.map2(source, shown_rows)
-	summary = results.map(summary_text)
+	tally = cells.tally.signal()
+	ready = tally.map2(source, can_save)
+	board = { all: entries, source }.Signal
+	selection = { next: cells.next.signal(), board }.Signal
 	Ui.form(
 		{
-			on_submit: Engine.handle_by(snapshot, |value, _| request_report(value.all, value.current)),
+			on_submit: Engine.handle_by({ board, counts: tally }.Signal, |held, _| request_report(held)),
 			spacing: 12,
 			align: Fill,
 			padding: All(16),
@@ -101,11 +109,11 @@ view = || {
 					Ui.image("checkmark.seal.fill", { style: Title1, color: Accent }),
 					Ui.text("Checksum", { style: Title1, weight: Semibold }),
 					Ui.spacer(),
-					Ui.file_button("Choose Files…", { focus_name: Named("open"), on_files: Engine.handle_by(next, receive), icon: Symbol("doc.badge.plus") }),
+					Ui.file_button("Choose Files…", { focus_name: Named("open"), on_files: Engine.handle_by(selection, receive), icon: Symbol("doc.badge.plus") }),
 				],
 			),
 			Ui.drop_zone(
-				{ on_drop: Engine.handle_by(next, receive), padding: All(14), width: Fill },
+				{ on_drop: Engine.handle_by(selection, receive), padding: All(14), width: Fill },
 				Ui.vstack(
 					{ align: Center, spacing: 4 },
 					[
@@ -126,33 +134,31 @@ view = || {
 								_ => ""
 							},
 						),
-						{ label: "Expected SHA-256", placeholder: "Expected SHA-256", focus_name: Named("expected"), width: Fill, on_input: Engine.handle(|text| [cells.input.set(Typed(text)), cells.message.set("")]) },
+						{ label: "Expected SHA-256", placeholder: "Expected SHA-256", focus_name: Named("expected"), width: Fill, on_input: Engine.handle_by(board, |held, text| compare_with(held, Typed(text)).append(cells.message.set(""))) },
 					),
 				],
 			),
 			notice(check.map(|result| result.note)),
 			notice(cells.refused.signal().map(refusal)),
-			Ui.box(
-				{ width: Fill, height: Fill, radius: 10, fill: TextBackground, border: Line({ width: 1, color: Separator }) },
-				Ui.scroll(
-					{ opening_height: 295, padding: All(14), spacing: 10 },
-					Engine.when(
-						entries.map(List.is_empty),
-						|| Ui.text("Choose a file to see its SHA-256 digest.", { color: SecondaryLabel }),
-						|| Engine.each(results.map(|items| Engine.Rows.from_list(items, |item| item.id.to_str()) ?? crash "Download identifiers must be unique."), |row| result_card(row.item())),
-					),
+			Engine.when(
+				entries.map(|all| all.len() == 0),
+				|| Ui.box(
+					{ width: Fill, height: Fill, fill: TextBackground, border: Line({ width: 1, color: Separator }) },
+					# The scroll view gives way to a message below it, so the window keeps its size.
+					Ui.scroll({ opening_height: 295, padding: All(14) }, Ui.text("Choose a file to see its SHA-256 digest.", { color: SecondaryLabel })),
 				),
+				|| results(source),
 			),
 			Ui.hstack(
 				{ align: Center, spacing: 10 },
 				[
-					Ui.text(summary, { weight: Semibold, design: MonospacedDigits }),
+					Ui.text(tally.map(|counts| "${counts.matches.to_str()} of ${Verdict.files(counts).to_str()} match"), { weight: Semibold, design: MonospacedDigits }),
 					Ui.progress_spinner(
-						rows.map(|all| if (all.any(|row| row.outcome == Pending)) Indeterminate else Idle),
+						tally.map(|counts| if (counts.reading > 0) Indeterminate else Idle),
 						{ label: "Computing digests", size: Small },
 					),
 					Ui.spacer(),
-					Ui.button("Clear", { on_press: Engine.handle(|_| clear()) }),
+					Ui.button("Clear", { on_press: Engine.handle_by(cells.next.signal(), |next, _| clear(next)) }),
 					Ui.submit_button("Save Report…", { enabled: ready, icon: Symbol("square.and.arrow.up") }),
 				],
 			),
@@ -169,8 +175,8 @@ view = || {
 				},
 			),
 			Engine.on_post(cells.focus.signal(), |command| [Engine.command(command)], Engine.ignore({})),
-			Engine.on_post(cells.hashing.signal(), |jobs| jobs.map(hash), Engine.react(|_, result| hash_done(result))),
-			Engine.watch_latest(input, read_list, Engine.react(|_, result| [cells.input.set(list_done(result))])),
+			Engine.on_post(cells.hashing.signal(), |jobs| jobs.map(hash), Engine.react_by({ first: cells.first.signal(), source }.Signal, |held, _, result| hash_done(held, result))),
+			Engine.watch_latest(input, read_list, Engine.react_by(board, |held, _, result| compare_with(held, list_done(result)))),
 			Engine.on_post(
 				cells.reporting.signal(),
 				|bytes| [report.ask(bytes)],
@@ -201,17 +207,50 @@ view = || {
 notice : Signal(ctx, Str) -> Elem(ctx)
 notice = |value| Engine.when(value.map(Str.is_empty), || Ui.empty(), || Ui.text(value, { width: Fill, style: Caption1, overflow: Wrap }))
 
-## Keep one view per ID and compute a decision from the same index for each row.
-Shown : { id : U64, row : Verdict.Row, state : Verdict.MatchState }
+## The list draws only the files near those in sight, so a drop of
+## thousands mounts no more views than a drop of ten.
+results : Signal(ctx, Verdict.Expected) -> Elem(ctx)
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+results = |source| {
+	chosen = Engine.keyed_maybe(
+		cells.chosen.signal().map(
+			|choice| match choice {
+				Nothing => Unselected
+				Chosen(id) => Selected(id)
+			},
+		),
+		Selected,
+		Unselected,
+	)
+	Ui.table_list(
+		{ label: "Results", opening_height: 295, width: Fill, height: Fill },
+		cells.entries,
+		{ query: Engine.const({}), plan: by_arrival, initial_rows: 16 },
+		|key, entry| Ui.row(
+			{ selected: chosen.lift().select(), on_select: Engine.handle_by(key, |id, _| [cells.chosen.set(Chosen(id))]) },
+			[result_card(entry.signal().map2(source.lift().lift_row(), |row, expected| { row, state: Verdict.evaluate(row, expected) }))],
+		),
+	)
+}
 
-shown_rows : List(Entry), Verdict.Expected -> List(Shown)
-shown_rows = |rows, source| rows.map(|entry| { id: entry.id, row: entry.row, state: Verdict.evaluate(entry.row, source) })
+## Every file is shown. IDs count up, so they keep the order of arrival.
+by_arrival : {} -> Engine.QueryPlan(U64, Verdict.Row, U64)
+by_arrival = |_| { keep: |_, _| Bool.True, sort: |_, _| 0 }
 
-## A compact status is still meaningful with the colours turned off.
-summary_text : List(Shown) -> Str
-summary_text = |rows| {
-	counts = Verdict.summary(rows.map(|item| item.state))
-	"${counts.matches.to_str()} of ${rows.len().to_str()} match"
+## A row and its verdict, computed only while the row is drawn.
+Shown : { row : Verdict.Row, state : Verdict.MatchState }
+
+## The files, and what they are compared with now.
+Board : { all : Entries, source : Verdict.Expected }
+
+## Compare the files with something else. This is the one place that counts
+## them all. A file that arrives or finishes changes the count by one, so a
+## batch of thousands costs no more for each file than a batch of ten.
+compare_with : Board, Input -> List(Engine.Write(_))
+compare_with = |{ all, source }, input| {
+	changed = comparison(input).source
+	counted = if (changed == source) [] else [cells.tally.set(all.fold(Verdict.no_files, |counts, _, row| Verdict.count(counts, row, changed)))]
+	[cells.input.set(input)].concat(counted)
 }
 
 ## Name and size identify the file. A symbol accompanies each verdict.
@@ -285,66 +324,88 @@ is_list = |name| {
 
 ## Assign each accepted download an identity before the requests start.
 ## Only one publisher list can set the current expectations at a time.
-receive : U64, Engine.Received -> List(Engine.Write(_))
-receive = |next, { files, refused }| {
+receive : { next : U64, board : Board }, Engine.Received -> List(Engine.Write(_))
+receive = |{ next, board }, { files, refused }| {
 	lists = files.keep_if(|file| is_list(file.name()))
 	jobs = files.drop_if(|file| is_list(file.name())).map_with_index(|file, offset| { id: next + offset, file })
-	entries = jobs.map(|job| { id: job.id, row: { name: job.file.name(), size: job.file.size(), outcome: Pending } })
-	writes = [
-		cells.entries.update(|old| old.concat(entries)),
-		cells.next.set(next + jobs.len()),
-		cells.hashing.update(|box| box.post(jobs)),
-		cells.refused.set(refused),
-		cells.message.set(""),
-	]
-	match lists {
-		[] => writes
-		[file] => writes.append(cells.input.set(if (file.size() > limit) Broken(too_large) else Reading(file)))
-		_ => writes.append(cells.input.set(Broken("Choose one checksum list at a time.")))
-	}
+	take_list(board, lists).concat(take_downloads(next, jobs)).concat([cells.refused.set(refused), cells.message.set("")])
 }
 
-## Release pending list reads. A late hash can only update its original
-## ID, so clearing never reuses that ID for a different download.
-clear : () -> List(Engine.Write(_))
-clear = || [cells.entries.set([]), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
+## A drop of a list alone leaves the files as they are.
+take_downloads : U64, List(Job) -> List(Engine.Write(_))
+take_downloads = |next, jobs| if (jobs.is_empty()) [] else [
+	cells.tally.update(|counts| { ..counts, reading: counts.reading + jobs.len() }),
+	cells.entries.update(|held| added(held, jobs)),
+	cells.next.set(next + jobs.len()),
+	cells.hashing.update(|box| box.post(jobs)),
+]
+
+## A new list takes the place of the old one before it is read.
+take_list : Board, List(File) -> List(Engine.Write(_))
+take_list = |board, lists| match lists {
+	[] => []
+	[file] => compare_with(board, if (file.size() > limit) Broken(too_large) else Reading(file))
+	_ => compare_with(board, Broken("Choose one checksum list at a time."))
+}
+
+## Insert each file, so that the list keeps the rows it has already drawn. A
+## new table in the cell would make it start again.
+added : Entries, List(Job) -> Entries
+added = |held, jobs| jobs.fold(held, |all, { id, file }| all.insert(id, { name: file.name(), size: file.size(), outcome: Pending }))
+
+## Release pending list reads. The next ID becomes the first one that counts,
+## so a late digest of a file that was cleared changes nothing.
+clear : U64 -> List(Engine.Write(_))
+clear = |next| [cells.entries.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.chosen.set(Nothing), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
 
 refusal : U64 -> Str
 refusal = |count| match count {
 	0 => ""
-	1 => "Could not open one file because at most 64 files can be held at once."
-	_ => "Could not open ${count.to_str()} files because at most 64 files can be held at once."
+	1 => "Could not open one file because at most 4,096 files can be held at once."
+	_ => "Could not open ${count.to_str()} files because at most 4,096 files can be held at once."
 }
 
-## Keep the ID on both paths. The host can finish the files in any order.
+## Keep the ID and the name on both paths. The host can finish the files in
+## any order.
 # tag::file-hash[]
-HashFailure : { id : U64, problem : Engine.FileError }
+HashFailure : { id : U64, name : Str, problem : Engine.FileError }
 
-hash : Job -> Engine.Ask({ id : U64, bytes : List(U8) }, HashFailure)
-hash = |{ id, file }| file.sha256().map_ok(|bytes| { id, bytes }).map_err(|problem| { id, problem })
+hash : Job -> Engine.Ask({ id : U64, name : Str, bytes : List(U8) }, HashFailure)
+hash = |{ id, file }| {
+	name = file.name()
+	file.sha256().map_ok(|bytes| { id, name, bytes }).map_err(|problem| { id, name, problem })
+}
 
 # end::file-hash[]
 
-hash_done : Try({ id : U64, bytes : List(U8) }, HashFailure) -> List(Engine.Write(_))
-hash_done = |answer| {
+hash_done : { first : U64, source : Verdict.Expected }, Try({ id : U64, name : Str, bytes : List(U8) }, HashFailure) -> List(Engine.Write(_))
+hash_done = |{ first, source }, answer| {
 	failure = ReadError("Could not be read")
-	(id, result) = match answer {
-		Ok({ id: key, bytes }) => (key, Digest.from_bytes(bytes).map_ok(|digest| Hashed(digest)) ?? failure)
-		Err({ id: key, problem: TooLarge }) => (key, ExceedsLimit)
-		Err({ id: key, .. }) => (key, failure)
+	(id, name, result) = match answer {
+		Ok({ id: key, name: file, bytes }) => (key, file, Digest.from_bytes(bytes).map_ok(|digest| Hashed(digest)) ?? failure)
+		Err({ id: key, name: file, problem: TooLarge }) => (key, file, ExceedsLimit)
+		# The host reads the file that was chosen, even when it has moved. It
+		# refuses one that changed, because the digest would describe neither
+		# version. Choosing the file again takes it as it is now.
+		Err({ id: key, name: file, problem: Unreadable }) => (key, file, ReadError("Changed or unreadable"))
+		Err({ id: key, name: file, .. }) => (key, file, failure)
 	}
-	[
+	# on_post has already issued the entire batch. Release the state's
+	# last copy of the handles even when no further files are dropped.
+	released = [cells.hashing.set(Engine.outbox({}))]
+	if id < first {
+		return released
+	}
+	released.concat([
 		cells.entries.update(|rows| completed(rows, id, result)),
-		# on_post has already issued the entire batch. Release the state's
-		# last copy of the handles even when no further files are dropped.
-		cells.hashing.set(Engine.outbox({})),
-	]
+		cells.tally.update(|counts| Verdict.settled(counts, { name, size: 0, outcome: result }, source)),
+	])
 }
 
 ## Apply an answer by ID, never by filename or current screen position.
-completed : List(Entry), U64, Verdict.FileOutcome -> List(Entry)
-completed = |rows, id, result|
-	rows.map(|entry| if (entry.id == id) { ..entry, row: { ..entry.row, outcome: result } } else entry)
+## An answer for a file that Clear removed changes nothing.
+completed : Entries, U64, Verdict.FileOutcome -> Entries
+completed = |entries, id, outcome| entries.update(id, |row| { ..row, outcome })
 
 ## The host bounds the actual read too, even if a file changed since selection.
 # tag::file-sums[]
@@ -401,15 +462,16 @@ comparison = |value| match value {
 }
 
 ## Return and the Save button share this guard, including while a list loads.
-can_save : List(Verdict.Row), Verdict.Expected -> Bool
-can_save = |rows, source| source != NoDigest and !rows.is_empty() and rows.all(|row| row.outcome != Pending)
+can_save : Verdict.Counts, Verdict.Expected -> Bool
+can_save = |tally, source| source != NoDigest and Verdict.files(tally) > 0 and tally.reading == 0
 
 ## Pass a snapshot to the worker. A subsequent edit cannot change it.
-request_report : List(Verdict.Row), Verdict.Expected -> List(Engine.Write(_))
-request_report = |rows, source| {
-	if !can_save(rows, source) {
+request_report : { board : Board, counts : Verdict.Counts } -> List(Engine.Write(_))
+request_report = |{ board: { all, source }, counts }| {
+	if !can_save(counts, source) {
 		return []
 	}
+	rows = all.to_list().sort_with(|a, b| a.key.order_relative_to(b.key)).map(|entry| entry.row)
 	match Verdict.format_report(rows, source) {
 		Ok(bytes) => [cells.reporting.update(|box| box.post(bytes)), cells.message.set("Preparing Checksums.csv…")]
 		Err(_) => [cells.message.set("Could not encode the report as CSV.")]
@@ -431,16 +493,17 @@ build_report! = |bytes| {
 expect {
 	row = { name: "Archive.zip", size: 268435457, outcome: ExceedsLimit }
 	state = Verdict.evaluate(row, NoDigest)
-	state == Unreadable("File too large") and digest_lines({ id: 3, row, state }).contains("smaller file")
+	state == Unreadable("File too large") and digest_lines({ row, state }).contains("smaller file")
 }
 
 ## Two different downloads may arrive with the very same filename.
 expect {
 	row = { name: "Archive.zip", size: 568, outcome: Pending }
-	one = { id: 4, row }
-	two = { id: 5, row }
 	failed = ReadError("Could not be read")
-	completed([one, two], 5, failed) == [one, { id: 5, row: { ..row, outcome: failed } }] and completed([two], 4, failed) == [two]
+	both = Table.from_list([{ key: 4.U64, row }, { key: 5, row }]) ?? Table.empty({})
+	one = Table.from_list([{ key: 5.U64, row }]) ?? Table.empty({})
+	after = completed(both, 5, failed)
+	after.get(4) == Ok(row) and after.get(5) == Ok({ ..row, outcome: failed }) and completed(one, 4, failed).to_list() == one.to_list()
 }
 
 ## A failed list cannot keep a previous expectation alive.
@@ -452,7 +515,7 @@ expect {
 ## Finder sizes, common list names and a useful refusal message.
 expect [1, 999, 1000, 1_500_000, 4_294_967_296].map(size) == ["1 byte", "999 bytes", "1.0 KB", "1.5 MB", "4.2 GB"]
 expect ["SHA256SUMS", "App.sha256", "App.SHA256SUM"].all(is_list) and !is_list("App.sha256.zip")
-expect refusal(0).is_empty() and refusal(2).contains("2 files") and refusal(2).contains("64 files")
+expect refusal(0).is_empty() and refusal(2).contains("2 files") and refusal(2).contains("4,096 files")
 
 ## The visual marker can point at the first or last digit.
 expect {

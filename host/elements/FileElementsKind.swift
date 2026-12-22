@@ -49,9 +49,9 @@ final class FileElementsKind: ElementHandler, ElementKind {
         guard let host else { return }
         guard !host.turnQueue.retired, let n = host.byView[ObjectIdentifier(sender)] else { return }
         let owner = host.window(of: n)
-        host.fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak host, weak n, weak owner] paths in
+        host.fileService?.pickFiles(in: ServiceWindow(owner), opener: sender) { [weak host, weak n, weak owner] urls in
             guard let host, let n, let owner, host.filesTargetIsMounted(n, in: owner) else { return }
-            host.deliverFiles(paths, type: "change", at: n)
+            host.deliverFiles({ urls.compactMap(\.path) }, type: "change", at: n)
         }
     }
 }

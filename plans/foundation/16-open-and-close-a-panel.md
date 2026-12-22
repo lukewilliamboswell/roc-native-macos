@@ -35,8 +35,6 @@ Nothing is done twice as far as the counts show. The cost is in what each new vi
 
 The cost of a view is the same in panels of 82, 144, 268 and 516 views. The host takes the panel's root out of the window first, which is about two thirds of the removal. It then takes each view out of its parent, outside the window, which is the other third.
 
-Checksum's `handle-limit` spec has the same cost in a list: dropping its files adds 65 rows in one turn, and nearly all of that turn is the first layout of their views.
-
 ## What other plans change
 
 - "Lay out only what one change moves" lets the host measure and place every container itself, new views too. The layout share should fall there. A container that the host places needs no constraints, so closing should lose most of its largest part too.
@@ -64,7 +62,7 @@ If the capture cannot answer one of them, add the count to the capture, where an
 ## Tests
 
 - A bench scenario in `bench/app` opens and closes a panel at 64, 256 and 1,024 views of mixed kinds, and declares linear growth for both steps. Extend `churn` or `sheet` if one of them already shows both.
-- The four starter specs and Checksum's `handle-limit` lose their limits.
+- The four starter specs lose their limits.
 - Host tests show that closing a panel still releases its views, handlers, tracking areas and focus.
 
 ## Performance
@@ -80,6 +78,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance criteria
 
 - [ ] Opening and closing the starter's editor are both within the time target, and its four specs have no limit.
-- [ ] Adding the 65 rows of Checksum's `handle-limit` is within ten times the target, and the spec has no limit.
 - [ ] The bench scenario opens and closes a panel at three sizes with linear growth.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
