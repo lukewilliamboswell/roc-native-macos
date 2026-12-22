@@ -175,7 +175,7 @@ main! = |raw_args| {
 			_ if skipped => Ok(CaptureRun.none(["SKIPPED because build failed"]))
 			"examples" => examples!(chosen.tier, chosen.update, colour.out)
 			"fixtures" => app_specs!(Fixtures, chosen.tier, chosen.update, colour.out)
-			"bench" => bench!(chosen.tier, chosen.update)
+			"bench" => bench!(chosen.tier, chosen.update, colour.out)
 			_ => run_stage!(stage, chosen.tier, chosen.update, colour.out, if ($unbuilt) Err(BuildFailed) else Ok($recorded.map(|item| item.capture_path))).map_ok(CaptureRun.none)
 		}
 		# A stage that cannot run is a failed stage, and the rest still run.
@@ -845,8 +845,8 @@ check_workloads! = |runs| {
 ## The benches under `bench/`: build each one, then run its specs. A spec
 ## with `sizes` runs once at each, and `CaptureRun.growth!` judges how its
 ## counts grow from one recording to the next.
-bench! : Repo.Tier, Bool => Try(CaptureRun.Stage, _)
-bench! = |tier, update| {
+bench! : Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
+bench! = |tier, update, colour| {
 	dirs = tracked!(["bench"])?.keep_if(|path| path.ends_with("/src/main.roc")).map(|path| path.drop_suffix("/src/main.roc"))
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 	unbuilt = programs!(dirs.map(|dir| Repo.app_program(tier, dir, "src/main.roc")))?
@@ -859,26 +859,15 @@ bench! = |tier, update| {
 		$specs = $specs.concat(SpecRun.tests!(dir, names!(dir)).map(|spec| { dir, spec }))
 	}
 	var $problems = []
-	var $ran = []
 	metrics = measuring!()
-	verdicts = SpecCase.run_all!(Jobs.machine!().light, $specs.map(|{ dir, spec }| spec_case(dir, spec, tier, if (update) Update else Built, metrics)))?
-	for ({ dir, spec, .. }, verdict) in verdicts {
-		$ran = $ran.append(SpecCase.metadata(root, dir, spec))
-		match verdict {
-			Ok(Passed) => note!("PASS ${dir}/${spec}")
-			Ok(Recorded) => note!("SAVE ${dir}/${spec}")
-			Err(problem) => {
-				note!("FAIL ${dir}/${spec}")
-				$problems = $problems.append("${dir}/${spec}: ${problem}")
-			}
-		}
-	}
+	runs = $specs.map(|{ dir, spec }| spec_case(dir, spec, tier, if (update) Update else Built, metrics))
+	$problems = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
 	if tier == Full and !update {
 		$problems = $problems.concat(check_sentry!("bench/app", "app", "sentry/wasteful", Bool.True)?)
 		$problems = $problems.concat(allocation_rates!()?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--bench"])?)
 	}
-	Ok({ problems: $problems, ran: $ran })
+	Ok({ problems: $problems, ran: $specs.map(|{ dir, spec }| SpecCase.metadata(root, dir, spec)) })
 }
 
 ## Eight jobs, each on a worker of its own, at each rate the recorder can
@@ -1015,33 +1004,10 @@ app_specs! = |kind, tier, update, colour| {
 		$cases = $cases.concat(specs.drop_if(|case| case.example == "builders" and case.name == "tests/specs/config-release.scm"))
 	}
 	note!("Running ${$cases.len().to_str()} specs${if (update) ", rewriting their dumps and allocation bounds" else ""}")
-	start = Monotonic.now!()
-	var $index = 0
-	var $passed = 0
-	for case in $cases {
-		$index = $index + 1
-		case_start = Monotonic.now!()
-		shown = "${case.example}/${case.name}"
-		dir = "${case.parent}/${case.example}"
-		$ran = $ran.append(SpecCase.metadata(cwd, dir, case.name))
-		outcome = run_spec!(dir, case.name, tier, if (update) Update else Built)?
-		ms = Monotonic.elapsed!(case_start).to_millis()
-		label = match outcome {
-			Ok(Passed) => "PASS"
-			Ok(Recorded) => "SAVE"
-			Err(_) => "FAIL"
-		}
-		note!(Repo.progress({ index: $index, total: $cases.len(), name: shown, outcome: Repo.paint(label, colour), ms }))
-		match outcome {
-			Ok(_) => {
-				$passed = $passed + 1
-			}
-			Err(problem) => {
-				$problems = $problems.append("${shown}: ${problem}")
-			}
-		}
-	}
-	note!("Summary: ${$passed.to_str()} passed, ${($cases.len() - $passed).to_str()} failed in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}")
+	metrics = measuring!()
+	runs = $cases.map(|{ example, name, .. }| spec_case("${parent}/${example}", name, tier, if (update) Update else Built, metrics))
+	$ran = runs.map(|{ dir, spec, .. }| SpecCase.metadata(cwd, dir, spec))
+	$problems = $problems.concat(SpecCase.run_all!(Jobs.machine!().light, runs, colour)?)
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("counter")) {

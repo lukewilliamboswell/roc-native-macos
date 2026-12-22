@@ -50,6 +50,8 @@ Jobs := [].{
 		}
 	}
 
+	## Print each step with its time and output when it ends.
+	##
 	## Run jobs in the given order, at most `limit` at once, and return them
 	## in the order they ended. After a failure the running jobs finish and
 	## no more start, so a job missing from the result did not run.
@@ -65,7 +67,7 @@ Jobs := [].{
 					[{ name, steps: [first, .. as later] }, .. as rest] => {
 						$waiting = rest
 						child = start!(first)?
-						$running = $running.append({ name, child, shown: first.shown, later, started: Monotonic.now!() })
+						$running = $running.append({ name, child, shown: first.shown, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
 					}
 					[{ name, steps: [] }, .. as rest] => {
 						$waiting = rest
@@ -95,14 +97,15 @@ Jobs := [].{
 					Finished(output) => {
 						ms = Monotonic.elapsed!(active.started).to_millis()
 						text = Str.from_utf8_lossy(output.stdout_bytes).concat(Str.from_utf8_lossy(output.stderr_bytes))
-						Stdout.line!("RUN ${active.shown}\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
+						spent = Monotonic.elapsed!(active.step_started).to_millis()
+						Stdout.line!("RUN ${active.shown} (${spent.to_str()} ms)\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
 						if output.status != Exited(0) {
 							$failed = Bool.True
 							$done = $done.append({ name: active.name, problem: "${active.shown} failed with ${Str.inspect(output.status)}.", ms })
 						} else {
 							match active.later {
 								[next, .. as later] => {
-									$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, later })
+									$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, later, step_started: Monotonic.now!() })
 								}
 								[] => {
 									$done = $done.append({ name: active.name, problem: "", ms })

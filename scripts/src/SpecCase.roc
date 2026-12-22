@@ -1,12 +1,14 @@
 import cli.Cmd
 import cli.Duration
 import cli.Env
+import cli.Monotonic
 import cli.OsStr
 import cli.Path
 import cli.Sleep
 import cli.Stdout
 import Icon
 import Jobs
+import Repo
 import Spec
 import SpecRun
 
@@ -75,26 +77,45 @@ SpecCase := [].{
 		SpecCase.end!(run, started)
 	}
 
-	## Run specs that share nothing but their program, at most `limit` at
-	## once. Give the verdicts in the order the runs ended.
-	run_all! : U64, List(Run) => Try(List((Run, Verdict)), _)
-	run_all! = |limit, runs| {
-		var $ended = []
+	## Run specs at most `limit` at once. They share only their program,
+	## because a spec supplies the storage and files that its app sees. Print
+	## each result as its run ends, and give the problems.
+	run_all! : U64, List(Run), Bool => Try(List(Str), _)
+	run_all! = |limit, runs, colour| {
+		began = Monotonic.now!()
+		var $problems = []
+		var $ended = 0
 		var $waiting = runs
 		var $running = []
 		while !$waiting.is_empty() or !$running.is_empty() {
 			while $running.len() < limit and !$waiting.is_empty() {
 				for run in $waiting.take_first(1) {
-					$running = $running.append((run, SpecCase.start!(run)?))
+					started = Monotonic.now!()
+					$running = $running.append((run, SpecCase.start!(run)?, started))
 				}
 				$waiting = $waiting.drop_first(1)
 			}
 			var $still = []
-			for (run, started) in $running {
-				if SpecCase.is_running!(started) {
-					$still = $still.append((run, started))
+			for (run, child, started) in $running {
+				if SpecCase.is_running!(child) {
+					$still = $still.append((run, child, started))
 				} else {
-					$ended = $ended.append((run, SpecCase.end!(run, started)?))
+					ms = Monotonic.elapsed!(started).to_millis()
+					verdict = SpecCase.end!(run, child)?
+					$ended = $ended + 1
+					name = "${run.dir}/${run.spec}"
+					label = match verdict {
+						Ok(Passed) => "PASS"
+						Ok(Recorded) => "SAVE"
+						Err(_) => "FAIL"
+					}
+					Stdout.line!(Repo.progress({ index: $ended, total: runs.len(), name, outcome: Repo.paint(label, colour), ms }))?
+					match verdict {
+						Ok(_) => {}
+						Err(problem) => {
+							$problems = $problems.append("${name}: ${problem}")
+						}
+					}
 				}
 			}
 			$running = $still
@@ -102,7 +123,8 @@ SpecCase := [].{
 				Sleep.millis!(5)?
 			}
 		}
-		Ok($ended)
+		Stdout.line!("Summary: ${(runs.len() - $problems.len()).to_str()} passed, ${$problems.len().to_str()} failed in ${Repo.millis(Monotonic.elapsed!(began).to_millis())}")?
+		Ok($problems)
 	}
 
 	is_running! : [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Bool
