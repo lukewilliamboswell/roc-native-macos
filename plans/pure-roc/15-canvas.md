@@ -3,12 +3,14 @@ title: Add Canvas for layered, zoomable, pickable drawings in world coordinates
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Compose a surface from layers that each have a view transform", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Draw text on a drawing surface", "Deliver pointer events on a drawing surface", "Report scroll and pinch gestures on a drawing surface", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Port the Viz plan model, ChartCore and SVG export", "Build a large drawing in a worker job"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Draw text on a drawing surface", "Deliver pointer events on a drawing surface", "Report scroll and pinch gestures on a drawing surface", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Port the Viz plan model, ChartCore and SVG export", "Find and highlight the marks of a large drawing"]
 needs_roc_signals_release: no
 touches: [platform/Canvas.roc, platform/main.roc, platform/test.roc, tests/star/canvas, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/architecture-media.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
 
 An app can draw data in its own coordinates, in columns, and let the user pan, zoom, brush a rectangle, or lasso a region: a scatter of ten thousand points in dollars and days, or a map in longitude and latitude. `Canvas` is the module `Charts` and `GeoMap` are written against in `roc-native-windows`, where it is a facade over a retained scene in the host (`roc-native-windows/platform/Canvas.roc:31-53`). Here it is pure Roc over `Ui.layered_surface`. In a job, it turns columns into marks and a drawing. On the page, it turns world coordinates into a view transform and gestures into a viewport. The columns never reach the page. No Swift is added by this issue.
+
+**What is taken over, and what is new.** The names of the layers, the columns and their channels, and the arithmetic of viewports, fits and zoom limits come from `roc-native-windows`. New here are the lowering of columns to an `Iter` of marks in a job, the viewport that the app owns, the gestures of a trackpad, and the brush and lasso as layers of the page's own. The Windows module hands all four to its host, so its code for them has nothing to give.
 
 ## Proposed API
 
@@ -181,7 +183,7 @@ For any layer, the active mark count is the `min` length across all geometry col
 
 If `WorldRect` has `w <= 0`, `h <= 0`, or non-finite fields (`NaN`, `Inf`), `Canvas` clamps to `{ x: finite_or_0(x), y: finite_or_0(y), w: max(1, w), h: max(1, h) }` before computing `Geometry.viewport_for_bounds` or `to_world` so neither divides by zero. Non-finite coordinates, sizes, or stroke widths in mark columns skip the individual mark. Non-finite `dx`/`dy` or non-positive/non-finite `factor` in `pan_by`/`zoom_about` are ignored, and `ZoomLimits` clamps `min` to `> 0` and `max >= min`.
 
-`Ui.layered_surface` allows at most `16` layers per surface (`Canvas` reserves `1` `OnSurface` layer whenever brush or lasso interaction is enabled, leaving up to `15` user layers, or `16` when drag brush/lasso is disabled; exceeding `16` triggers the host's fatal scene error), `65,536` points for the page's own marks and `1,048,576` in each drawing from a job, and `1,024` named marks for VoiceOver (exceeding `1,024` drops per-mark VoiceOver children and exposes the surface as one image).
+`Ui.layered_surface` allows at most `16` layers per surface (`Canvas` reserves `1` `OnSurface` layer whenever brush or lasso interaction is enabled, leaving up to `15` user layers, or `16` when drag brush/lasso is disabled; exceeding `16` triggers the host's fatal scene error), and `65,536` points for the page's own marks and `1,048,576` in each drawing from a job. Named marks have no limit of their own: VoiceOver and the keyboard reach all of them.
 
 ## Host work
 
@@ -228,7 +230,7 @@ roc-star: a new family `tests/star/canvas/`. The gesture logic is a state machin
 
 ## Documentation
 
-- `docs/data.adoc`, a new section "Canvas" (reference): world coordinates and fit, layer kinds and channels, column mismatch rules, interaction props, `scale_bar`, `hud`, and the `16`-layer / `65,536`-point / `1,024`-named-mark limits.
+- `docs/data.adoc`, a new section "Canvas" (reference): world coordinates and fit, layer kinds and channels, column mismatch rules, interaction props, `scale_bar`, `hud`, and the limits of `16` layers and `65,536` points of the page's own.
 - `docs/visualize.adoc` (how-to): `[#choose-surface-viz-canvas]` "Choose between a surface, `Viz.view` and `Canvas.view`", and `[#canvas-viewport-state]` "Keep a canvas's viewport in the app's state", with brush and lasso (`// spec:` and `include::` from Harbourline once Harbourline lands).
 - `docs/architecture-media.adoc`, "Drawing surfaces" (explanation): why the viewport is Roc state and the host previews nothing, with a Mermaid state diagram of one drag: idle, panning, brushing, lassoing.
 - `docs/ui.adoc`, "Drawing" (reference): a link to `Canvas`.
@@ -239,7 +241,7 @@ roc-star: a new family `tests/star/canvas/`. The gesture logic is a state machin
 
 This ships with a fixture and no example screen of its own. `tests/apps/viz` gains a scatter with zoom, pan, and brush that prints the viewport and the last event.
 
-Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Finance screen arrives with "Port Charts on Canvas" and its Territories screen with "Port GeoMap on Canvas". Each writes the chart code of its screen into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds.
+Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Finance screen arrives with "Declare bar and line charts with Charts.chart" and its Territories screen with "Show a thematic map with GeoMap". Each writes the chart code of its screen into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds.
 
 ## Decisions
 
@@ -261,7 +263,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `platform/Canvas.roc` is exposed from `platform/main.roc` and `platform/test.roc` with all referenced types (`PenStyle`, `Columns`, `LayerData`, `SymbolMarks`, `LabelMarks`, `PointerEvent`, `AxisLock`, `PanBounds`, `ZoomLimits`, `BrushAxis`, `BrushPhase`, `BrushEvent`, `LassoEvent`, `MarkEvent`, `ViewState`, `ScaleBarProps`, `HudProps`) explicitly defined and `hud` taking `{ content, overlay }`.
-- [ ] Mismatched `PerMark`/`Ids`/`Named` column lengths draw the common prefix cleanly; non-positive `WorldRect`s and non-finite coordinates/deltas clamp or skip without dividing by zero; surface caps (`16` layers incl. reserved brush/lasso layer, `65,536` points, `1,024` named VoiceOver marks) are enforced.
+- [ ] Mismatched `PerMark`/`Ids`/`Named` column lengths draw the common prefix cleanly; non-positive `WorldRect`s and non-finite coordinates/deltas clamp or skip without dividing by zero; surface caps (`16` layers incl. reserved brush/lasso layer, `65,536` points) are enforced.
 - [ ] `models/surface_layers.qnt` includes `panRedrawsInSceneLayersTest` and passes `quint test` + `host/tests/SurfaceLayersModelTests.swift`.
 - [ ] `tests/star/canvas/{correctness,perf}.roc` pass under `macos.roc star`, including viewport/drag `Model` machines, `to_world`/`zoom_about` invariants, column mismatch checks, `Linear` lowering, and `Constant` viewport-update cost.
 - [ ] `tests/apps/viz` specs, `docs/data.adoc`, `docs/visualize.adoc`, `docs/architecture-media.adoc`, `docs/ui.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.

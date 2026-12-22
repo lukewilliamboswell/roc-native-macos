@@ -3,14 +3,26 @@ title: Build a large drawing in a worker job
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Compose a surface from layers that each have a view transform", "Give a job's handles kinds, caps and a close when the job ends", "Count the work of each request in the capture", "Validate logs of real host runs against the Quint models"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Give a job's handles kinds, caps and a close when the job ends", "Move a handle between the page and a job", "Count the work of each request in the capture", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [platform/Drawing.roc (new), platform/Ui.roc, platform/Hosted.roc, platform/main.roc, platform/test.roc, glue/SwiftGlue.roc, host/drawing/BuiltDrawing.swift (new), host/drawing/SurfaceLayers.swift, host/drawing/SurfacePick.swift, host/drawing/SurfaceText.swift, host/drawing/SurfaceExport.swift, host/elements/SurfaceKind.swift, host/workers/Workers.swift, host/core/HandleTable.swift, models/surface_layers.qnt, models/handle_table.qnt, host/tests/, tests/star/ui, tests/apps/surface, bench/app, docs/ui.adoc, docs/media.adoc, docs/background.adoc, docs/architecture-media.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
+touches: [platform/Drawing.roc (new), platform/Ui.roc, platform/Hosted.roc, platform/main.roc, platform/test.roc, glue/SwiftGlue.roc, host/drawing/BuiltDrawing.swift (new), host/drawing/SurfaceLayers.swift, host/drawing/SurfaceText.swift, host/drawing/SurfaceExport.swift, host/elements/SurfaceKind.swift, host/workers/Workers.swift, host/core/HandleTable.swift, models/surface_layers.qnt, models/handle_table.qnt, host/tests/, tests/star/ui, tests/apps/surface, bench/app, docs/ui.adoc, docs/media.adoc, docs/background.adoc, docs/architecture-media.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
 A chart of a hundred thousand points, a map or a graph never costs the main thread its size. A job plans it and writes its marks into the host. The page gets a handle, puts it in a layer and moves it with a transform. The host draws the layer's picture off the main thread.
 
 A scene that the page writes is right for a crosshair, a selection or a small dial. Its marks have keys, so a changed mark costs that mark ("Send a surface only the marks that changed"). But the first scene still has to be built, encoded and parsed, and a pan draws every mark again. With data of the user's own size, that work does not belong on the page. This plan is the one place where it moves off, and `Viz`, `Canvas`, `Charts` and `GeoMap` all draw through it.
+
+## First step: measure Core Graphics off the main thread
+
+Everything here assumes that Core Graphics draws a large picture on a queue soon enough for the moved picture to be a short stand-in. Nobody has measured it. So the first pull request has only that: a queue in the host that draws 10,000, 100,000 and 1,000,000 marks into a bitmap at the size and scale of a full window, for boxes, symbols, one long line and texts, and in a fourth case all of them mixed. It records `mark-draw` and the length of each draw in the capture, on the slowest Mac that the project supports.
+
+It is good enough when the exact picture of 10,000 marks in view follows within two frames of the end of a pan, and that of 100,000 within a tenth of a second. A drawing of 1,000,000 has only to finish, be stopped when it is no longer wanted, and never delay the main thread. When it misses, take these in order, and measure after each:
+
+1. Neighbouring marks with one ink and one pen go into one `CGPath`, as far as the paint order allows.
+2. The picture is cut into tiles, drawn on as many queues as there are performance cores. The marks never change, so the queues share them. A pan then also keeps the tiles still in view and draws only the new ones.
+3. Boxes, symbols and lines are drawn by Metal as instances from one buffer that the job fills, and only texts by Core Graphics. The host has a Metal renderer for shaders already. This is a plan of its own, and it comes before this one is finished.
+
+The API and the model are the same in all four cases, since the page only ever has a handle. What the step settles is written into "Host work" before the rest is built. A smaller limit for a drawing is not one of the answers.
 
 ## Proposed API
 
@@ -25,8 +37,9 @@ Drawing :: { handle : EngineHost.HostHandle }.{
 }
 
 ## `ReadsSource`: a mark reads a native source, which changes each frame.
-## Draw it in a layer of the page's own marks.
-DrawingError : [WrongContext, BadMark({ at : U64, why : Str }), ReadsSource({ at : U64 }), TooLarge({ limit : U64 }), TooManyDrawings({ limit : U64 })]
+## Draw it in a layer of the page's own marks. `PickGroup` goes when a
+## drawing's marks can be found.
+DrawingError : [WrongContext, BadMark({ at : U64, why : Str }), PickGroup({ at : U64 }), ReadsSource({ at : U64 }), TooLarge({ limit : U64 }), TooManyDrawings({ limit : U64 })]
 
 ## What a layer shows: marks that the page wrote, or a drawing from a job.
 Scene : [Marks(List(Mark)), Built(Drawing)]
@@ -37,13 +50,6 @@ Layer(ctx) := {
 	view : Signal(ctx, Transform) ?? Engine.const(Ui.identity),
 	visibility : Signal(ctx, [Shown, Hidden]) ?? Engine.const(Shown),
 	space : LayerSpace ?? InScene,
-	## Pick groups the host outlines over the layer, by their id or key.
-	highlight : Signal(ctx, Highlight) ?? Engine.const({}),
-}
-
-Highlight := {
-	groups : [Ids(List(U32)), Keys(List(Str))] ?? Ids([]),
-	pen : Pen ?? { color: Label, width: Value(2.5), scaling: Constant },
 }
 ```
 
@@ -61,7 +67,7 @@ draw = Worker.task({
 
 `from_marks!` takes an `Iter`, so a job never holds the scene beside its data. The platform pulls marks, encodes them into one buffer of 256 KiB, and hands it to the host each time it fills. A planner that makes its marks one after another uses a fixed amount of memory.
 
-`Highlight` is there so that a selection needs no geometry on the page. A table that selects a row names its key, and the host already has the outline. `Highlight` works over the page's own marks too.
+This plan draws and nothing more. Finding the mark under the pointer, reading marks to VoiceOver and outlining a selection need an index of the drawing, and "Find and highlight the marks of a large drawing" adds it. Until then a `Pick` group in a drawing answers `PickGroup`, so no app ships a chart that ignores a click. No plan for `Viz` or `Canvas` starts between the two.
 
 A drawing is immutable. When its data changes, a job builds another one, and that costs its size, in the worker. A part that changes often is a layer of its own. A drawing that takes edits was the other choice. It would need a second scene language, and what it saves is work that nobody waits for on the main thread.
 
@@ -70,14 +76,13 @@ A drawing is immutable. When its data changes, a job builds another one, and tha
 **In the job.** Three hosted calls open a builder, add a buffer and finish it. `Scene.parse` runs in the job for each buffer, so an error is an answer that names the mark and never the fatal scene error of the page's marks. Finishing makes, once:
 
 - paths as `CGPath`, colours as names, and texts laid out with Core Text;
-- each pick group's outline box, name and key;
-- a grid over the boxes of marks and groups, so that a draw and a hit test visit only what is near.
+- each mark's box.
 
-A job that stops frees its builder. The drawing's bytes count in `handles_live` with its kind, which takes the next free number in `docs/wire-numbers.adoc`. An app holds at most 64 drawings, and each at most 1,048,576 points and 256 MiB. The bound of 65,536 points a frame is there for the main thread, so it counts the page's marks alone.
+A job that stops frees its builder. The drawing's bytes count in `handles_live` with its kind, which takes the next free number in `docs/wire-numbers.adoc`. An app holds at most 1,024 drawings, which take at most 1 GiB together. Each has at most 1,048,576 points and 256 MiB. The bound of 65,536 points a frame is there for the main thread, so it counts the page's marks alone.
 
-**On the main thread.** A turn that sets `Built(drawing)` sends a handle. The layer asks for a picture and returns.
+**On the main thread.** The drawing's handle crosses by the path of "Move a handle between the page and a job", as a kind that copies access. A turn that sets `Built(drawing)` sends it. The layer asks for a picture and returns.
 
-**On the drawing queue.** One serial queue for each surface draws pictures into bitmap contexts, at the size, scale and view the layer asked for. It visits the grid's cells in view, so a map zoomed to one town draws one town. The main thread resolves the few colours the drawing names for the current appearance and passes the values, because AppKit's colours are resolved there.
+**On the drawing queue.** One serial queue for each surface draws pictures into bitmap contexts, at the size, scale and view the layer asked for. It skips a mark whose box is out of view, and the index that comes next spares it the look. The main thread resolves the few colours the drawing names for the current appearance and passes the values, because AppKit's colours are resolved there.
 
 - One picture is drawn for a layer at a time. While it runs, only the newest wish waits. A draw that is no longer wanted stops within 1,024 marks.
 - Until the new picture arrives, the layer shows the last one, moved by the difference between the two views. A pan therefore moves at once and becomes exact when the queue is done. The strip that came into view is empty until then.
@@ -86,7 +91,7 @@ A job that stops frees its builder. The drawing's bytes count in `handles_live` 
 
 A display-paced surface shows a built layer's picture under its other layers with Core Graphics, and says `Fallback` through `on_shader`, as it does for text.
 
-`SurfacePick` asks the grid for the groups near the pointer, and tests those outlines. VoiceOver's children come from the groups' names, up to the shared limit of 1,024. `SurfaceExport` draws from the drawing itself at the asked scale and not from the picture.
+`SurfaceExport` draws from the drawing itself at the asked scale and not from the picture.
 
 **Specs.** A step waits until each picture that is wanted has been drawn, so a probe never sees one that is on its way. `(hold-drawing)` and `(release-drawing)` stop the queue for a spec that tests the time between.
 
@@ -106,19 +111,18 @@ roc-star: `tests/star/ui/correctness.roc` checks that a generated `Iter` of mark
 
 ## Tests
 
-- `tests/apps/surface`: the same marks as `Marks` and as `Built` give the same pixels, the same hit tests and the same accessible children.
+- `tests/apps/surface`: the same marks as `Marks` and as `Built` give the same pixels.
 - With the queue held, a pan moves a probed pixel by the pan. After the release the pixel is exact.
 - With the queue held, a second drawing is set and the first stays on screen.
-- A highlight on one key outlines that group alone. A key that is not in the drawing does nothing.
-- A mark with a native source answers `ReadsSource`, and a bad path answers `BadMark` with its number.
+- A mark with a native source answers `ReadsSource`, a pick group answers `PickGroup`, and a bad path answers `BadMark` with its number.
 - A stopped job leaves no builder, and a dropped drawing leaves no bytes: `(expect-handles …)` is 0.
 - Dark appearance draws the picture again with no new job.
-- `host/tests/SurfaceLayersTests.swift` compares random sets of marks drawn through the grid with all of them drawn, and hit tests through the grid with a walk over all groups.
-- `bench/app`: a scenario `drawing` with 1,000, 10,000 and 100,000 marks that builds, shows, pans, hovers, highlights and replaces.
+- `host/tests/SurfaceLayersTests.swift` compares random sets of marks drawn on the queue with the same marks drawn as the page's own.
+- `bench/app`: a scenario `drawing` with 1,000, 10,000 and 100,000 marks that builds, shows, pans and replaces.
 
 ## Documentation
 
-- `docs/ui.adoc`, "Drawing" > "Layers" (reference): `Drawing`, `Scene`, `Highlight` and the limits.
+- `docs/ui.adoc`, "Drawing" > "Layers" (reference): `Drawing`, `Scene` and the limits.
 - `docs/media.adoc` (how-to): "Draw a lot of data", with a job that builds a drawing. It says when the page's own marks are enough.
 - `docs/background.adoc`: a link beside "Keep the data in the worker".
 - `docs/architecture-media.adoc`, "Layers and their pictures" (explanation): which thread does what, with a sequence diagram of a pan.
@@ -130,18 +134,19 @@ roc-star: `tests/star/ui/correctness.roc` checks that a generated `Iter` of mark
 
 ## Performance
 
-- **What can grow:** marks in a drawing, drawings held, pixels in a picture, and pan, hover and highlight steps a second. No step on the main thread may depend on the marks.
+- **What can grow:** marks in a drawing, drawings held, pixels in a picture, and pan steps a second. No step on the main thread may depend on the marks.
 - **Record:** the scenario `drawing` in `bench/app` at its three sizes, and the specs of `tests/apps/surface`.
-- **Expected cost:** showing a drawing, a pan step, a move inside a group and a highlight of one group each have the same command bytes, page allocations and main thread counts at all three sizes, and `mark-decode` on the page is 0. The build is one `mark-decode` for each mark in the job. A picture's `mark-draw` is the marks in view. `pick-test` for a move is the groups in the cells near the pointer.
-- **Look for:** a picture drawn for each of many pan steps that nobody saw, a picture larger than the surface, the text laid out again for each picture, colours resolved for each mark, a whole drawing built to move a selection, and drawings that stay alive in an old state value.
+- **Expected cost:** showing a drawing and a pan step each have the same command bytes, page allocations and main thread counts at all three sizes, and `mark-decode` on the page is 0. The build is one `mark-decode` for each mark in the job. A picture's `mark-draw` is the marks in view.
+- **Look for:** a picture drawn for each of many pan steps that nobody saw, a picture larger than the surface, the text laid out again for each picture, colours resolved for each mark, and drawings that stay alive in an old state value.
 - **Queries:** `growth`, `turns`, `effects`, `workers`, `idle_work`, `input_latency` and `resources`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
-- [ ] `Drawing.from_marks!`, `Ui.Scene`, `Ui.Layer.highlight` and `Ui.Highlight` are exposed, and `from_marks!` holds one buffer of marks at a time.
-- [ ] Parsing, text layout, the grid and every draw of a built drawing happen off the main thread, and `bench/app` shows each step on the page `constant` in marks.
+- [ ] "First step" was measured in captures at its three sizes and four cases, the way of drawing follows from it, and the pull request says which was taken.
+- [ ] `Drawing.from_marks!` and `Ui.Scene` are exposed, and `from_marks!` holds one buffer of marks at a time.
+- [ ] Parsing, text layout and every draw of a built drawing happen off the main thread, and `bench/app` shows each step on the page `constant` in marks.
 - [ ] The model, its captures, the roc-star suites, `host/tests/` under plain, ASan and TSan, and the specs above pass.
 - [ ] The documentation above is in place, and `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

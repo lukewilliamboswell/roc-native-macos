@@ -50,7 +50,7 @@ What grants protect against:
 - The grant table is sealed once at launch; Developer ID bundles ignore `ROC_*` development variables (`Settings.current`), and no config file overrides `grants` at launch.
 - `Grants.Grant` and `Grants.Config` are opaque (`::`), verified by `tests/apps/grants/forged/`.
 - `Assets.lookup` (`host/elements/Assets.swift`) rejects names escaping `assets/`, and user files use descriptor handles rather than raw paths.
-- Host bounds cap resource exhaustion: 64 origins per grant, 4,096 file handles on the page (`64` per worker instance in `host/core/HandleTable.swift`), 16 MiB HTTP response body and 600 s timeout caps (`host/effects/Http.swift`), 256 MiB page file read cap (`Settings.current.maxFileBytes`) and 256 MiB worker output cap (`host/workers/Workers.swift`), and at most 8 worker threads by default (capped at 64 via `ROC_WORKERS`). A crashing worker job tears down only its own worker instance.
+- Host bounds cap resource exhaustion: 64 origins per grant, 4,096 file handles on the page (`64` per worker instance in `host/core/HandleTable.swift`), the HTTP body and timeout caps (`host/effects/Http.swift`), the worker output cap (`host/workers/Workers.swift`), and at most 8 worker threads by default (capped at 64 via `ROC_WORKERS`). Each number is copied from its constant when the chapter is written, since other plans change some of them. A crashing worker job tears down only its own worker instance.
 
 What still depends on the author and macOS:
 
@@ -90,7 +90,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `docs/security.adoc` (`:form: explanation`, `:audience: author`) completes the chapter with `"Trust boundaries and threat model"` (accurately documenting Mach-O dead-stripping of ungranted services, retained core spec driver, and upstream `-dead_strip_dylibs` status for `otool -L`), `"What each grant lets an app learn"`, accurate post-M1/M2/M3 symbol names and bounds (`4,096` page / `64` worker handles, `64` origins, `16 MiB` HTTP, `256 MiB` read/worker, `8..64` workers), Mermaid boundary diagram, and the invariant/suite/`nm -U` verification table.
+- [ ] `docs/security.adoc` (`:form: explanation`, `:audience: author`) completes the chapter with `"Trust boundaries and threat model"` (accurately documenting Mach-O dead-stripping of ungranted services, retained core spec driver, and upstream `-dead_strip_dylibs` status for `otool -L`), `"What each grant lets an app learn"`, accurate post-M1/M2/M3 symbol names and bounds (`4,096` page / `64` worker handles, `64` origins, HTTP and worker output, `8..64` workers), Mermaid boundary diagram, and the invariant/suite/`nm -U` verification table.
 - [ ] `SECURITY.md`, `AGENTS.md`, `docs/index.adoc`, `docs/grants.adoc`, `docs/services.adoc`, and `docs/extending.adoc` ("Review a feature's authority") link cleanly with zero broken `xref:` targets or stale `docs/apps.adoc`/`docs/ui.adoc` Grant references.
 - [ ] `blueprint run check` and `blueprint run docs` pass cleanly.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

@@ -3,9 +3,9 @@ title: Show a Viz.Plan on a surface with Viz.view
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw text on a drawing surface", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port the Viz plan model, ChartCore and SVG export", "Describe a drawing surface and its regions to VoiceOver", "Build a large drawing in a worker job", "Compose a surface from layers that each have a view transform"]
+depends_on: ["Draw text on a drawing surface", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port the Viz plan model, ChartCore and SVG export", "Describe a drawing surface and its regions to VoiceOver", "Find and highlight the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
 needs_roc_signals_release: no
-touches: [platform/Viz.roc, platform/Column.roc (new), platform/Worker.roc, docs/background.adoc, bench/app, platform/main.roc, platform/test.roc, tests/star/viz, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
+touches: [platform/Declared.roc, platform/Viz.roc, platform/Column.roc (new), platform/Worker.roc, docs/background.adoc, bench/app, platform/main.roc, platform/test.roc, tests/star/viz, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
 ---
 
 An app can put any `Viz.Plan` on screen with one call, and the user can click a bar, or reach it by keyboard or VoiceOver, to select the row behind it. Today a plan can be tested and written as SVG and nothing shows it. A plan is a flat list of boxes, dots, lines, polygons, and texts, so it needs a surface with text, dashes, and picking and none of a canvas's layers or zoom. `Viz.view` therefore shows a plan on `Ui.layered_surface` and does not wait for `Canvas`. A job always makes the plan and draws it, because both cost what the data does. The author of a small plot writes no job: one declaration names the plot and the pure function that plans it, and the platform does the rest.
@@ -142,9 +142,15 @@ Viz.view(cells.bridge.signal(), { selection: Controlled({ value: picked, on_chan
 - `test_id` is dropped. A spec finds a surface by its label (`docs/specs.adoc`, "Locators"), which is the plan's `title`.
 - `palette` is new and belongs to `plot` and `draw!`. A mark carries an ink role, and the palette says which `Ui.Color` draws it; in `roc-native-windows` a mark carries a Fluent token the theme resolves. `Palette` and `default_palette` are defined in "Port the Viz plan model, ChartCore and SVG export".
 
+## First step: compile the forms
+
+Before anything else, the two complete apps, one with `Viz.plot` and one with a task of its own and `Viz.draw!`, compile and run against stubs with the pinned Roc. The stubs have the types above and draw one box. They answer what no plan can: whether `Plot(data, error)` keeps a function and a worker's registration in one value, whether the `where` clause finds `error.explain` and `data.is_eq` for an error and a record that the app defines, and whether an app's own type for `data` crosses with no codec of the author's.
+
+If a type does not work with Roc 0.1.0, the form changes here, before a plan is drawn with it, and "Declare bar and line charts with Charts.chart", "Show a thematic map with GeoMap" and "Offer matches as a person types with Forms.suggestions" take the changed form. A likely change is `explain` as a field of `plot`'s record and not a method that the compiler looks up. A compiler defect gets an issue with a reproducer and a `TODO`, as every workaround does.
+
 ## Host work
 
-None beyond the surface issues this depends on. `Viz.plot` is a `Worker.task` with `on_cancel: Finish`, so a change of data never stops a worker, over a site that follows its answers. The view has two layers. `data` is the drawing from the job. `readout` is the page's own marks, a box and a text, or nothing. The lowering is pure Roc, gives an `Iter` of marks, and runs inside `draw!`:
+None beyond the surface issues this depends on. `Viz.plot` is a `Worker.task` with `on_cancel: Finish`, so a change of data never stops a worker, over a site that follows its answers. That site is one internal module, `platform/Declared.roc`, which `Charts`, `GeoMap` and `Forms.suggestions` use too. The plan that lands first writes it. The view has two layers. `data` is the drawing from the job. `readout` is the page's own marks, a box and a text, or nothing. The lowering is pure Roc, gives an `Iter` of marks, and runs inside `draw!`:
 
 - The surface's space is `Fit({ width, height })` of the plan, clamping non-positive or non-finite `plan.width` and `plan.height` to `1` so a plan scales to its view without distortion and never crashes on degenerate bounds. An author who wants text at a fixed size reflows the plan to the view's width with `Viz.reflow`.
 - Marks are emitted in paint order (`roc-native-windows/platform/Viz.roc:752-782`): guide boxes and lines, then data boxes, polygons, lines, and dots, then text, with `InFront` marks last.
@@ -154,7 +160,7 @@ None beyond the surface issues this depends on. `Viz.plot` is a `Worker.task` wi
 - `Clicked` on a group, from the pointer, the keyboard, or VoiceOver, gives the key in its event, which becomes a `Pick` and goes to `on_change` (or updates local `Engine.state`). Clicking the frame's margin or empty space leaves the selection unchanged. A `Group` pick whose `revision` differs from the current picture's is invalidated when the picture changes. A selected key that the new picture lacks highlights nothing.
 - With `Local`, the selection is held with `Engine.state`, targeting `roc-signals` engine `0.10.0`.
 
-A plan with more than 1,024 keyed marks exposes no per-mark children to VoiceOver and remains one image (`08-surface-marks-keyboard-voiceover.md`). The plan's `rows` are the accessible alternative, shown via `Viz.table` in "Pair a canvas with a data table, and copy or export it".
+Every keyed mark is reached by keyboard and VoiceOver, however many there are ("Reach a surface's pickable marks from the keyboard and VoiceOver"). A dense plan is quicker to read as its `rows`, shown via `Viz.table` in "Pair a canvas with a data table, and copy or export it".
 
 ## Modelling
 
@@ -185,7 +191,7 @@ A second `Model` machine is the declared plot's: events `dataChanged(v)`, `answe
 - A pointer press and release on the second bar changes the text to that row's key; a click on the frame's margin leaves it unchanged.
 - Moving the pointer onto a bar shows its hover readout in the dump; moving off clears it.
 - Three right-arrow keys and Return select the third bar.
-- `(expect-accessible (surface "Revenue bridge") :role group :children 6)`.
+- `(expect-accessible (surface "Revenue bridge") :role group :children 6)`. In Harbourline, each bar's name and value agree with the table beside it after a week change.
 - With `Controlled`, a button that sets the selection moves the emphasis: a probe on the selected bar's outline finds the `Title` ink, and `mark-decode` and `layer-draw` are 0.
 - A changed row asks the job again, and the last picture stays until the next is drawn.
 - The complete app above is a fixture, so it compiles and its spec finds three bars.
@@ -197,7 +203,7 @@ A second `Model` machine is the declared plot's: events `dataChanged(v)`, `answe
 
 ## Documentation
 
-- `docs/data.adoc`, "Viz" (reference): `Viz.plot`, `Viz.view` and their props, `Column`, the 64 KiB of a declared plot, selection, hover readout, non-positive dimension clamping, and the 1,024-mark VoiceOver rule.
+- `docs/data.adoc`, "Viz" (reference): `Viz.plot`, `Viz.view` and their props, `Column`, the 64 KiB of a declared plot, selection, hover readout, and non-positive dimension clamping.
 - `docs/visualize.adoc` (how-to): `[#show-plan-in-window]` "Show a plot in a window", which starts from the complete app, `[#plot-loaded-data]` "Plot data that a job loads", `[#share-selection-table]` "Share a selection between a plot and a table", and `[#fit-long-labels]` "Fit long labels", each with `// spec:` and `include::` from Harbourline (`examples/business-dashboard`). The chapter opens with the walkthrough of Harbourline, a quarter played week by week.
 - `examples/business-dashboard/README.md` stays a front door (under 40 lines): what the app is for, a picture, how to run it, and a link to `docs/visualize.adoc`.
 - `docs/ui.adoc`, "Drawing" (reference): a link to `Viz.view` for an author who wants a chart rather than raw marks.
@@ -211,7 +217,7 @@ Harbourline (`examples/business-dashboard`) gets its weekly plots with this issu
 
 The `roc-native-windows` app is 3,701 lines over `Viz`, `Plots`, `Diagrams`, `Reports`, and `Format`, with eight specs. The quarter's data is in the store and small, so each screen declares its plots with `Viz.plot` and passes them a signal. The reader learns that shape, and the comments say when a plot needs a task of its own. This issue adds `Grants.workers` to its `grants`. Each screen's comments say what to change to show a different measure.
 
-Two parts are outside this issue. The depot bar chart waits for "Port Charts on Canvas", and the shell around the pages, which is Fluent on Windows, belongs to the Harbourline issue. The Excel, Word, and PDF exports use `roc-xlsx`, `roc-docx`, and `roc-pdf`, which the app names as the Windows app does.
+Two parts are outside this issue. The depot bar chart waits for "Declare bar and line charts with Charts.chart", and the shell around the pages, which is Fluent on Windows, belongs to the Harbourline issue. The Excel, Word, and PDF exports use `roc-xlsx`, `roc-docx`, and `roc-pdf`, which the app names as the Windows app does.
 
 The specs' own screen, a bar plan beside a line of text naming the selection, goes to `tests/apps/viz`.
 
@@ -233,10 +239,11 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
+- [ ] Both complete apps compiled against stubs before the rest was written, and this plan's API is the form that compiled.
 - [ ] `Viz.plot` declares a plot, and the complete app at the top of this plan runs as written: it waits, keeps the last picture, drops stale answers and shows a failure with no code of the author's.
 - [ ] `Column` crosses as one byte string, and its cost in the shipped profile is linear.
 - [ ] `Viz.draw!`, `Viz.Picture`, `Viz.view`, `Viz.Pick` and `Viz.Props` are exposed and implemented over `Ui.layered_surface`, clamping non-positive/non-finite plan dimensions and dropping outdated `Group` revisions. No plan or list of marks reaches the page.
-- [ ] Selection (`Local` and `Controlled`), keyboard/VoiceOver navigation (`Clicked`, `Focused`, `Unfocused`), in-scene hover/focus readout (`Entered`/`Left`), and selection outline emphasis (`2.5` pt `Title` outline) behave per spec, with the `1,024` named-mark VoiceOver cutoff enforced.
+- [ ] Selection (`Local` and `Controlled`), keyboard/VoiceOver navigation (`Clicked`, `Focused`, `Unfocused`), in-scene hover/focus readout (`Entered`/`Left`), and selection outline emphasis (`2.5` pt `Title` outline) behave per spec, for any number of keyed marks.
 - [ ] `tests/star/viz/{correctness,perf}.roc` pass under `macos.roc star`, including the `Model` selection machine (`model` invariants + `planReplaced`), `4n + 8` mark-count bound, and `Linear` lowering workload (64 to 8,192 marks).
 - [ ] `tests/apps/viz` specs (pointer selection, margin click, hover readout, keyboard arrow+Return, `expect-accessible`, `Controlled` probe, dark appearance, empty plan) pass under `blueprint run check -- specs`.
 - [ ] `docs/data.adoc`, `docs/visualize.adoc`, `docs/ui.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.

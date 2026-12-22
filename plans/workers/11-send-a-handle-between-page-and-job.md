@@ -40,7 +40,9 @@ between page and job moves"):
 - A process or connection moves when a request or an answer carries it.
   The receiver holds it and the sender's copy answers `Closed` from then
   on. Two holders never use one at once.
-- A file is different: sending it copies access, as today.
+- A kind that never changes copies access when it is sent, as a file does today.
+  The host carries it by the same path. A drawing from a job is the next such
+  kind.
 - One message carries at most 64 handles (`TooManyHandles` / contract
   refusal beyond 64).
 - A moving handle cannot be sent to a preparation, whose state outlives
@@ -95,7 +97,8 @@ increments on receive into a job.
 This updates the standing rule in `AGENTS.md` ("Roc runs on the main
 thread, or in a worker instance that is in one place at a time") and
 `docs/architecture-services.adoc` ("Workers") to state: "Only bytes,
-`FileEntry` values and moved resources cross between instances." A
+`FileEntry` values, unchanging resources that are shared, and moved resources
+cross between instances." A
 moved resource is safe because its ownership is exclusive and the
 sender's slot is retired before the message is posted; nothing Roc owns
 crosses.
@@ -158,7 +161,9 @@ resource of "Give a job's handles kinds, caps and a close when the job ends":
 - the page's own copy is dead after sending;
 - sending it to a preparation answers `ExclusiveInPreparation`;
 - the page drops it, or a request that carries it is cancelled while queued,
-  and it closes once.
+  and it closes once;
+- a resource of a second kind that copies access is sent and answered, both
+  sides use it at once, and it closes with the last of them.
 
 The plan of each kind adds the same cases as specs of its own fixture.
 

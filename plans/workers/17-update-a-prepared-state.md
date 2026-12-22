@@ -32,6 +32,27 @@ edits applied, and it can be built again at any time:
 So no job owns the only copy of an edit. A worker that is replaced, stopped
 or timed out loses work and never an edit.
 
+## First step: prove the in-place `apply`
+
+The API rests on one claim: an edit applied to a boxed state allocates the same
+at every size of data. Prove it before anything else is built.
+
+- Write the worker entry alone. It takes the box and the edits, unboxes the
+  state, applies them and boxes the result. A state is a list of records, and
+  in a second case the balanced tree of `ui/text-edits`. An edit changes one
+  item.
+- Capture it at 1,000, 10,000 and 100,000 items with the scenario `edits` in
+  `bench/app`. `alloc_calls` and `alloc_bytes` for one edit must be the same at
+  all three.
+- Do it with `--specialize=no` and `--specialize=yes`, in the profile an app
+  ships with. Unspecialized builds with Roc 0.1.0 copy a list on some writes.
+
+If a flat list is copied and a tree is not, the plan goes on for states that
+are trees, `apply`'s contract says so and `ui/text-edits` is unaffected. If a
+tree's edit grows too, stop here: this plan and `ui/text-edits` wait for a
+compiler that updates in place, and nothing of either is built. The pull
+request of this step shows the counts, and the API follows in the next one.
+
 ## Proposed API
 
 ```roc
@@ -81,10 +102,7 @@ ask : EditableTask(..), Question(..) -> Engine.Ask({ version : U64, value : outp
   missing edits, and returns a new box. Today's entry keeps the state to box
   it again after the call, and the task's closure captures it, so `apply`
   would have to copy. The state must live in one place for Roc to update it
-  in place. Prove this first, with the capture's allocation counts for one
-  edit at three sizes of data, because the API rests on it. Compare
-  `--specialize=no` and `--specialize=yes`, since unspecialized builds with Roc
-  0.1.0 copy a list on some writes.
+  in place, which "First step" proves.
 - The state's key is the `Kept` handle alone. The host holds the input's
   files for it, so an app that drops the old `File` after a save does not
   lose the state.
@@ -210,6 +228,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance criteria
 
+- [ ] The counts of "First step" were shown before the API was built.
 - [ ] An edit, a question and a rebase cost the page the same bytes at 1,000
   and at 100,000 records, and with 16 and 1,024 edits in the log.
 - [ ] An edit whose worker is replaced, stopped or timed out is in the next

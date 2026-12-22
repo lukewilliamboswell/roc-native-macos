@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-117 plans: 20 small, 62 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+125 plans: 25 small, 65 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -37,7 +37,7 @@ New work on views and other features waits for the first two groups.
 | 4. Apps and native UI | 10 | 3 | 4 | 3 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 44 | 6 | 23 | 15 |
-| 7. Visualization and Harbourline | 23 | 2 | 9 | 12 |
+| 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -146,11 +146,11 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 190 | [Let a worker job wait without holding a pool slot](workers/03-wait-without-holding-a-pool-slot.md) | workers | L | 13 |
-| 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 1 |
+| 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 9 |
 | 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
-| 205 | [Move a handle between the page and a job](workers/11-send-a-handle-between-page-and-job.md) | workers | M | 6 |
+| 205 | [Move a handle between the page and a job](workers/11-send-a-handle-between-page-and-job.md) | workers | M | 7 |
 | 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 194 | [Stop a worker job that never allocates or calls the host](workers/02-stop-a-job-that-never-yields.md) | workers | M | 1 |
@@ -186,21 +186,29 @@ The surface work has no dependency on the ports and can run beside them; the fir
 | 217 | [Port Format with its locale presets](pure-roc/02-format.md) | pure-roc | M | 4 |
 | 218 | [Port the Viz plan model, ChartCore and SVG export](pure-roc/11-viz-plan-chartcore.md) | pure-roc | L | 7 |
 | 219 | [Add dashes, joins, caps, even-odd fills and clips to surface marks](pure-roc/05-surface-stroke-fill-clip.md) | pure-roc | M | 2 |
-| 220 | [Port the pure half of Forms: checks, masks, numbers, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 1 |
-| 221 | [Report which mark of a surface the pointer is over](pure-roc/06-surface-mark-picking.md) | pure-roc | M | 4 |
-| 222 | [Port the plot, comparison and scorecard planners](pure-roc/12-plot-planners.md) | pure-roc | L | 2 |
+| 220 | [Port the pure half of Forms: checks, masks, numbers, date ranges and undo](pure-roc/19-forms-logic.md) | pure-roc | L | 5 |
+| 221 | [Report which mark of a surface the pointer is over](pure-roc/06-surface-mark-picking.md) | pure-roc | M | 5 |
+| 222 | [Port the plot, comparison and scorecard planners](pure-roc/12-plot-planners.md) | pure-roc | L | 1 |
 | 223 | [Export a drawing surface as a PNG or PDF file](pure-roc/09-surface-export.md) | pure-roc | M | 1 |
 | 224 | [Port Diagrams and add the roc-graph-layout package](pure-roc/13-diagrams.md) | pure-roc | L | 1 |
 | 225 | [Measure label widths in a worker job](pure-roc/10-measure-labels.md) | pure-roc | S | 1 |
-| 226 | [Reach a surface's pickable marks from the keyboard and VoiceOver](pure-roc/08-surface-marks-keyboard-voiceover.md) | pure-roc | M | 2 |
+| 226 | [Reach a surface's pickable marks from the keyboard and VoiceOver](pure-roc/08-surface-marks-keyboard-voiceover.md) | pure-roc | M | 3 |
 | 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 3 |
 | 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |
-| 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 2 |
-| 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | L | 3 |
+| 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 1 |
+| 263 | [Find and highlight the marks of a large drawing](pure-roc/24-find-marks-in-a-drawing.md) | pure-roc | M | 2 |
+| 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | L | 4 |
 | 230 | [Add Canvas for layered, zoomable, pickable drawings in world coordinates](pure-roc/15-canvas.md) | pure-roc | L | 3 |
-| 231 | [Port Charts on Canvas](pure-roc/16-charts.md) | pure-roc | L | 1 |
-| 232 | [Port GeoMap on Canvas](pure-roc/17-geomap.md) | pure-roc | L |  |
+| 231 | [Declare bar and line charts with Charts.chart](pure-roc/16-charts.md) | pure-roc | L | 2 |
+| 264 | [Add the other charts and the micro charts to Charts](pure-roc/25-more-charts.md) | pure-roc | L |  |
+| 232 | [Show a thematic map with GeoMap](pure-roc/17-geomap.md) | pure-roc | L |  |
 | 233 | [Check that unused visualization modules add nothing to an app](pure-roc/21-visualization-cost.md) | pure-roc | M |  |
 | 234 | [Pair a canvas with a data table, and copy or export it](pure-roc/18-canvas-data-table.md) | pure-roc | M |  |
 | 235 | [Report the user's number and currency conventions to Format](pure-roc/03-locale-conventions.md) | pure-roc | S | 1 |
-| 236 | [Build Forms fields, masked input and wizards on AppKit controls](pure-roc/20-forms-fields.md) | pure-roc | L |  |
+| 236 | [Label a form's fields, show their messages and guard unsaved work](pure-roc/20-forms-fields.md) | pure-roc | M | 1 |
+| 265 | [Add a number field to Forms](pure-roc/26-forms-number-field.md) | pure-roc | S |  |
+| 266 | [Add a masked text field to Forms](pure-roc/27-forms-masked-text-field.md) | pure-roc | S |  |
+| 267 | [Add date range and date and time fields to Forms](pure-roc/28-forms-date-fields.md) | pure-roc | S |  |
+| 268 | [Offer matches as a person types with Forms.suggestions](pure-roc/29-forms-suggestions.md) | pure-roc | M |  |
+| 269 | [Add a token field to Forms](pure-roc/30-forms-token-field.md) | pure-roc | S |  |
+| 270 | [Lead a person through steps with Forms.wizard](pure-roc/31-forms-wizard.md) | pure-roc | S |  |

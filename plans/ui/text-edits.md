@@ -14,7 +14,12 @@ whole text for each character. Roc also sent the whole text back, until the
 echo was removed. That change lands before this one and sets the rule this
 plan builds on: a handler that accepts what was typed sends no reply.
 
-This plan also waits for range selection for tables, which changes the same
+This plan starts only when the first step of "Update a prepared state without
+preparing it again" has shown that `apply` changes a tree in place. If it
+does not, each character would copy the text in the worker, and `Text` would
+need another way to follow the page. Nothing here is built before that.
+
+It also waits for range selection for tables, which changes the same
 engine files.
 
 A `Str` cannot meet the bound. It is one contiguous buffer of UTF-8, so an

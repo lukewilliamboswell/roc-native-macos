@@ -8,7 +8,7 @@ needs_roc_signals_release: no
 touches: [platform/Forms.roc, platform/FormsValidation.roc, platform/FormsMask.roc, platform/FormsNumber.roc, platform/FormsDateRange.roc, platform/FormsChoice.roc, platform/FormsHistory.roc, platform/main.roc, platform/test.roc, tests/star/forms, docs/data.adoc, examples/contacts, docs/controls.adoc, docs/search-config.tsv]
 ---
 
-An app can validate a whole form and get every error at once, format a phone number as it is typed, parse `1.234,50` or `2*(40+2.5)` into an exact decimal, resolve "last quarter" to two dates, rank options against what the user typed, and keep a bounded undo history. All of that is decision logic that needs no control. Today an author writes each by hand: `examples/contacts` matches its search with a lowercase substring test (`examples/contacts/src/main.roc`, `plan`). In `roc-native-windows`, the seven `Forms` modules total 8,109 lines mixing this logic with Fluent controls. This issue copies the pure logic from `roc-native-windows`; sharing it between the two platforms is later work. "Build Forms fields, masked input and wizards on AppKit controls" adds the controls. A date here is `roc-time`'s `GregorianDate`: the platform defines no date type.
+An app can validate a whole form and get every error at once, format a phone number as it is typed, parse `1.234,50` or `2*(40+2.5)` into an exact decimal, resolve "last quarter" to two dates, rank options against what the user typed, and keep a bounded undo history. All of that is decision logic that needs no control. Today an author writes each by hand: `examples/contacts` matches its search with a lowercase substring test (`examples/contacts/src/main.roc`, `plan`). In `roc-native-windows`, the seven `Forms` modules total 8,109 lines mixing this logic with Fluent controls. This issue copies the pure logic from `roc-native-windows`; sharing it between the two platforms is later work. The plans from "Label a form's fields, show their messages and guard unsaved work" on add the controls, one kind of field each. A date here is `roc-time`'s `GregorianDate`: the platform defines no date type.
 
 ## Proposed API
 
@@ -154,7 +154,7 @@ The pure halves' `expect`s come with them (with `##` doc comments) and run in th
 
 Contacts (`examples/contacts`) ranks its search with `Forms.fuzzy_score` in the job that reads its book, over the names alone, so typing "jsm" finds "Jane Smith" and the best matches come first. The job fills `shown` in the order of the scores, and the page asks for rows as before. The matching moves to `examples/contacts/logic/` with a `tests/star/correctness.roc`. The reader learns how a score orders matches and where the cut-off sits. This fits "Polish contacts into an address book".
 
-Contacts' editor checks, phone mask, and undo arrive with "Build Forms fields, masked input and wizards on AppKit controls", along with Harbourline's investment form.
+Contacts' editor checks, phone mask, and undo arrive with "Label a form's fields, show their messages and guard unsaved work" and "Add a masked text field to Forms", and Harbourline's investment form with the number field and the suggestions.
 
 ## Decisions
 
@@ -166,7 +166,7 @@ Contacts' editor checks, phone mask, and undo arrive with "Build Forms fields, m
 
 - **What can grow:** Fields in a check, characters typed, options searched (to 16,384) and undo entries. A keystroke must not depend on the undo history, and scoring one option must not depend on the others.
 - **Record:** `tests/star/forms/perf.roc` as the plan says, and a capture of Contacts typing in its search with 100, 1,000 and 10,000 contacts, as a scenario in `bench/app`.
-- **Expected cost:** "Build Forms fields, masked input and wizards on AppKit controls" declares the job for a field in one line, and Contacts ranks in the job it has. A search keystroke is one question to a job that holds the options, and one answer of at most `limit` rows, so the page's part is `constant` in options. The job scores each option once and keeps the best `limit` in a heap. The options are folded to lower case once, when the state is prepared. While a job runs, only the newest query waits, and an answer to an older one is dropped. `UndoStack.push` at `max_depth` allocates a fixed amount.
+- **Expected cost:** "Offer matches as a person types with Forms.suggestions" declares the job for a field in one line, and Contacts ranks in the job it has. A search keystroke is one question to a job that holds the options, and one answer of at most `limit` rows, so the page's part is `constant` in options. The job scores each option once and keeps the best `limit` in a heap. The options are folded to lower case once, when the state is prepared. While a job runs, only the newest query waits, and an answer to an older one is dropped. `UndoStack.push` at `max_depth` allocates a fixed amount.
 - **Look for:** Every match sorted to keep a few. The options sent with each keystroke. Eviction that copies the whole history on each push. A check of the whole record run again for a field that did not change.
 - **Queries:** `turns` and `allocations` per keystroke, `input_latency` for typing, `workers` for the ranking.
 

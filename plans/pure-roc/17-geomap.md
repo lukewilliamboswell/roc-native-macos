@@ -1,18 +1,20 @@
 ---
-title: Port GeoMap on Canvas
+title: Show a thematic map with GeoMap
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Port the Viz plan model, ChartCore and SVG export", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Measure label widths in a worker job", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Port the Viz plan model, ChartCore and SVG export", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Measure label widths in a worker job", "Show a Viz.Plan on a surface with Viz.view", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/GeoMap.roc, platform/Viz.roc, platform/main.roc, platform/test.roc, tests/star/geomap, docs/data.adoc, bench/atlas, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
 ---
 
-An app can show a thematic map: regions shaded by a classified value, symbols sized by a quantity, flows between places, coverage zones, and place labels, on a map the user pans, zooms, and selects from. The module also checks a palette for contrast and colour-vision deficiency before the map ships. Today nothing in the platform draws a map. `GeoMap` is copied from `roc-native-windows` (`roc-native-windows/platform/GeoMap.roc`, 2,785 lines over `Canvas`); sharing it between the two platforms is later work. Its classification, palette, and flow geometry (`roc-native-windows/platform/GeoMap.roc:364-774`) are pure and port directly; its layers and controls are written against the macOS `Canvas` and AppKit.
+An app can show a thematic map: regions shaded by a classified value, symbols sized by a quantity, flows between places, coverage zones, and place labels, on a map the user pans, zooms, and selects from. The module also checks a palette for contrast and colour-vision deficiency before the map ships. Today nothing in the platform draws a map.
+
+**What is taken over, and what is new.** About 400 of the 2,785 lines of `roc-native-windows/platform/GeoMap.roc` are copied: the classification, the palettes with their audits, and the flow geometry (`:364-774`). They are pure. The names of the layers and the order in which they are drawn come from there too. New here are the declared form with its jobs, the drawing of each layer, the culling of labels for each zoom step, the lasso and the AppKit controls. Sharing the pure part between the two platforms is later work.
 
 ## Proposed API
 
-A map of the app's own figures is a declaration, as a chart is ("Port Charts on Canvas"). The values cross to the job, and the geometry is already there:
+A map of the app's own figures is a declaration, as a chart is ("Declare bar and line charts with Charts.chart"). The values cross to the job, and the geometry is already there:
 
 ```roc
 sales = GeoMap.thematic({
@@ -146,7 +148,11 @@ Rings with fewer than 3 vertices, zero area, unclosed endpoints, or `NaN`/`Inf` 
 
 Non-finite (`NaN`/`Inf`) values in `classify` are treated as `Missing`. Empty or all-`Missing` inputs yield an empty or no-data classification, zero-variance (`min == max`) inputs place all finite values in class `0`, `k == 0` clamps to `1`, `k > unique_count` clamps to `unique_count`, and unsorted `CustomBreaks` are sorted before binning. `proportional_diameters` clamps negative or non-finite values to `0`, swaps `min_diameter`/`max_diameter` if inverted, and returns `0` for all-zero inputs. `build_flow_arcs` skips records with non-finite coordinates or non-positive volumes and clamps `segments` to `[2, 64]`.
 
-Maps obey a drawing's limit of `1,048,576` points and the `1,024` named-region VoiceOver ceiling (maps above `1,024` regions expose one image and direct users to the paired `Canvas.data_table`).
+A map obeys a drawing's limit of `1,048,576` points. VoiceOver and the keyboard reach every named region.
+
+## First step: compile the forms
+
+A complete app with `GeoMap.thematic`, and one that draws with `GeoMap.draw!` in its own task, compile and run against stubs with the pinned Roc before the rest is written. "Show a Viz.Plan on a surface with Viz.view" has settled the shared part. What is left is a prepared state made by two functions of the app, `geometry` and `labels`, and one value that registers more than one task. If either does not work with Roc 0.1.0, the form changes first: `registrations` can take the functions, and labels can be a declaration of their own.
 
 ## Host work
 
@@ -186,7 +192,7 @@ roc-star: a new family `tests/star/geomap/`. `roc-native-windows` has no suite f
 
 ## Documentation
 
-- `docs/data.adoc`, a new section "GeoMap" (reference): the layers in drawing order, the classification modes, palette audits, degenerate geometry/polar/antimeridian rules, selection, label culling, and the limits (`1,048,576` points in a drawing, `1,024` named regions for VoiceOver).
+- `docs/data.adoc`, a new section "GeoMap" (reference): the layers in drawing order, the classification modes, palette audits, degenerate geometry/polar/antimeridian rules, selection, label culling, and the limit of `1,048,576` points in a drawing.
 - `docs/visualize.adoc` (how-to): `[#shade-a-map]` "Shade a map and choose its classes", written with `// spec:` and `include::` against Harbourline's Territories screen: when each classification misleads, how to choose and audit a palette, and why a dense map pairs with a table.
 - `docs/search-config.tsv`: `term` rows for `GeoMap` entries.
 - Release note: "New module `GeoMap`: choropleths, symbols, flows and labels on a zoomable map, with palette audits."
@@ -219,9 +225,10 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `platform/GeoMap.roc` is exposed and `platform/Viz.roc` adds the 9 `Viz.Ink` map tags (`MapLand`..`MapScalebarInk`) with light, dark, and print swatches in `Viz.Palette`.
+- [ ] Both complete apps compiled against stubs before the rest was written.
 - [ ] `GeoMap.thematic` shows a map from the page's own values with no task, zoom step or lasso job of the author's.
 - [ ] All referenced types (`Rgb`, `CvdKind`, `PaletteSpec`, `Classification`, `PaletteAudit`, `FlowRecord`, `FlowArcConfig`, `FlowGeometry`, `MapLayer` props, `MapProps`) are defined without `Bool` flags or unlabelled adjacent `F32` arguments (`proportional_diameters` uses `{ min_diameter, max_diameter }`).
-- [ ] Antimeridian crossings, polar latitude clamping (`±85.05112878°`), degenerate/empty polygons, `NaN`/`Inf`/zero-variance/empty `classify` inputs, and negative `proportional_diameters` inputs produce finite, crash-free results within a drawing's limit and the `1,024`-VoiceOver-region limit.
+- [ ] Antimeridian crossings, polar latitude clamping (`±85.05112878°`), degenerate/empty polygons, `NaN`/`Inf`/zero-variance/empty `classify` inputs, and negative `proportional_diameters` inputs produce finite, crash-free results within a drawing's limit.
 - [ ] `tests/star/geomap/{correctness,perf}.roc` pass under `macos.roc star` (`NLogN` for `Quantile`/`NaturalBreaks`/label culling, `Linear` for `EqualInterval`/lowering/`build_flow_arcs`); `bench/atlas` bounds the page's part of a scripted pan.
 - [ ] `tests/apps/viz` map specs, `docs/data.adoc`, `docs/visualize.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
