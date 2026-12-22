@@ -8,7 +8,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-111 plans: 21 small, 61 medium, 29 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+112 plans: 21 small, 61 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -26,7 +26,7 @@ New work on views and other features waits for the first two groups.
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
-| 4. Apps and native UI | 11 | 3 | 5 | 3 |
+| 4. Apps and native UI | 12 | 3 | 5 | 4 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
 | 6. Workers, network and media | 42 | 6 | 24 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
@@ -61,6 +61,7 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
+| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |

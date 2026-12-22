@@ -1,0 +1,212 @@
+---
+title: Send only what changed when a person types
+area: ui
+kind: feature
+size: L
+depends_on: []
+needs_roc_signals_release: yes
+touches: [platform/Text.roc (new), platform/Ui.roc, platform/Engine.roc, platform/main.roc, host/elements/TextEditing.swift, host/elements/TextAreaKind.swift, host/driver/Spec.swift, host/tests/TextEditingTests.swift, models/text_field.qnt, bench/app/, tests/star/text/, tests/apps/builders/, tests/apps/menus/, examples/contacts/, examples/starter/, examples/todos/, cli/Bundle.roc, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/background.adoc, docs/search-config.tsv]
+---
+
+Once this lands, typing a character in a text area costs about the same in a
+text of 128,000 characters as in one of 2,000. Today the host sends Roc the
+whole text for each character. Roc also sent the whole text back, until the
+echo was removed. That change lands before this one and sets the rule this
+plan builds on: a handler that accepts what was typed sends no reply.
+
+This plan also waits for range selection for tables, which changes the same
+engine files.
+
+A `Str` cannot meet the bound. It is one contiguous buffer of UTF-8, so an
+insertion moves every byte after it, even when nothing else holds the text.
+Finding a character by its offset is a scan, and so is comparing two equal
+texts. Sending only the edit would shrink the message and leave that work.
+The app's state therefore needs a type of its own.
+
+## Proposed API
+
+```roc
+## A text that is cheap to edit at any length.
+Text :: { .. }.{
+	empty : Text
+	from_str : Str -> Text
+	to_str : Text -> Str
+	len : Text -> U64
+	line_count : Text -> U64
+	slice : Text, Range -> Str
+	replace : Text, { range : Range, with : Str } -> Try(Text, [OutOfRange])
+
+	## What turns `from` into `to`: nothing, a few edits, or all of it.
+	changes : { from : Text, to : Text } -> [Same, Edits(List(Edit)), Whole]
+	is_eq : Text, Text -> Bool
+}
+
+Ui.text_area : Signal(ctx, Text), TextAreaProps(ctx) -> Elem(ctx)
+# and in TextAreaProps
+on_input : HandlerOf(ctx, Text)
+```
+
+An app stores the `Text` it is handed, as it stores a `Str` today. An app
+that wants the whole text calls `Text.to_str` when it saves or submits, and
+pays for the length there, once. An app that calls it for each key, or shows
+the same text in a label, still pays for the length on each key, and the
+reference says so.
+
+`Ui.text_area` takes only `Text`. With a `Str` form beside it, the slow form
+would be the one that everybody picks. Single-line fields stay on `Str`: they
+hold one line that a person types, and a key costs in proportion to that line.
+The reference says that too.
+
+## Where `Text` lives
+
+`platform/Text.roc` is pure Roc and imports nothing from the platform or the
+engine, so it can move to a package without a change. A search of GitHub and
+the Roc package lists in December 2026 found no Roc package for ropes, piece
+tables or text buffers. Search again before writing it.
+
+It is a tree with a fixed maximum number of children in a node. A leaf holds
+at most about 1 KB of UTF-8, and a leaf ends between two characters, never
+inside one. Each node caches its length in bytes, UTF-16 units, characters
+and lines, so any of the four finds its leaf by going down the tree. An edit
+rebuilds one leaf and the nodes above it. The engine's own `Seq` and `PosSeq`
+do not fit, because each keeps one flat list of chunks.
+
+A `Text` also carries a stamp and a short journal. The stamp is a 128-bit
+digest of how the text came about: of its bytes for `from_str`, and of the
+earlier stamp and the edit for `replace`. The journal holds the last few
+edits with the text they removed, up to a fixed size. `changes` compares
+stamps, then looks for `from`'s stamp in `to`'s journal and for `to`'s in
+`from`'s. It reads the bytes only when the lengths are equal and the stamps
+are unrelated. That happens after an app has replaced the whole text, which
+already cost its length.
+
+Equal stamps count as equal texts. This rests on two different texts not
+sharing a 128-bit digest. So the digest is a published hash with 128 bits of
+output, checked against its test vectors, and not two weaker hashes joined.
+The tests below compare the bytes.
+
+## What the engine needs
+
+The engine does not learn about trees. The edited attribute that the echo
+removal adds takes three functions in place of its use of `Str`:
+
+- `apply`, which gives the value after an edit;
+- `changes`, which says what turns the shown value into the app's value;
+- `whole`, which gives the `Str` to send when there is no shorter way.
+
+It keeps a revision for each such attribute. A `Str` field supplies the same
+functions over a `Str`, so there is one mechanism and no second path.
+
+An edit event carries the revision it was made on, the start, the length
+removed, the replacement, and the total length afterwards. Offsets are UTF-16
+units, as AppKit counts them, and the tree converts them.
+
+| What happens | Revision | Sent back |
+|---|---|---|
+| The handler accepts the edit | goes up by one on both sides | nothing |
+| The handler stores the text with a further change | goes up again | the edits |
+| The handler refuses | goes up again | the edit that reverses it |
+| The app replaces the text | goes up again | the whole text |
+| The base revision or a length does not match | unchanged | a request for the whole text |
+
+The last row is expected in one case. The host holds back an app's write
+while an input method is composing, and then the user commits text made on the
+older revision. The host answers with the whole text, once, as it does for
+each key today. The capture records each request, and specs can bound it.
+
+## Host work
+
+The host takes the edit from `NSTextStorageDelegate`, which reports the
+changed range and the change in length. Several changes before the turn, and
+all those of one composition, join into one range. The host sends that range
+and stops comparing and copying the whole string. `TextEditing.swift` does
+both for each key today.
+
+### Undo
+
+NSTextView keeps its own Undo, and the app's state never holds a history.
+
+- **Undo and Redo** change the text storage, so each reaches Roc as an
+  ordinary edit. The revision goes up. It never returns to an earlier number,
+  so a late message cannot match it by accident.
+- **An accepted edit** leaves the Undo history as it is.
+- **A further change by the app**, sent as edits, goes through
+  `shouldChangeText(in:replacementString:)` and `didChangeText()`, so AppKit
+  registers it and earlier Undo steps still find the right ranges. Undo
+  takes back the app's change first. If the handler makes the same change
+  again, the user cannot undo past it. The reference tells authors to make
+  such changes when the user submits.
+- **A refusal and a whole replacement** clear the Undo history, as now. A
+  refused edit must not come back through Redo.
+
+## Saving, and sending to a worker
+
+- **Saved state and files.** `Text` encodes as a string, so a saved file has
+  the same form as with `Str`, and files saved before this change still open.
+  Encoding writes leaf after leaf into the output, without joining them into
+  a `Str` first. That is one pass over the text for each save.
+- **A job's input.** The same encoding applies, so passing a `Text` to a
+  worker copies it once on the page. Instances have separate heaps, so its
+  leaves cannot be shared between them.
+- **Without that copy for each job.** The page hands the text over once and
+  then sends only the edits since, from `Text.changes`. The worker applies
+  them to its own copy, and saves, searches or parses that. This needs
+  [`Kept`](../workers/16-ask-a-prepared-state-by-handle.md), whose input the
+  host keeps. The journal is short, so an app that does this keeps its own
+  list of edits, and hands the text over again when the list has grown to a
+  set share of the text. The first hand-over still costs one copy. Whichever
+  of the two plans lands second adds the example to `docs/background.adoc`.
+
+## Specs
+
+A spec acts on the control and reads the control, so `fill`, `type`,
+`select-text` and `expect-text` keep their form and their meaning.
+`expect-text` still compares the whole text. At the end of a turn with an
+edit, a spec run also compares the control's text with Roc's, so a
+disagreement fails there and not some keys later. That comparison costs the
+length, so a run that measures leaves it out.
+
+## Modelling
+
+`models/text_field.qnt` gains the revision, an edit made on an older
+revision, the request for the whole text, Undo and Redo. Its invariant is that
+both sides hold the same text whenever no composition is open and no message
+is waiting. The host's model test replays it.
+
+## Tests
+
+- roc-star, `tests/star/text`: arbitrary edits give the same text as the same
+  edits on a `Str`, with characters outside the basic plane, combining marks
+  and line endings. `changes` applied to `from` gives `to`. The three offsets
+  convert there and back.
+- roc-star performance: `replace` at the start, middle and end from 2,000 to
+  1,000,000 characters, with `max_growth: Logarithmic`.
+- The engine's fuzz target: random edits, refusals and app writes against an
+  oracle that holds whole strings.
+- `tests/apps/builders`: a spec each for refusal, a further change, Undo and
+  Redo after each, and an app write during composition.
+- `bench/app/tests/specs/text.scm`: remove its `limit growth 3` comment. The
+  step declares `(expect-growth constant)`. The tree can be a level deeper at
+  the largest size, and that step allows a small rise.
+
+## Documentation
+
+- `docs/ui.adoc`: `Text`, `text_area`, and the cost of a key in each kind of
+  field.
+- `docs/controls.adoc`: keep a long text, and save it.
+- `docs/architecture-views.adoc`: the revision, the table above, and Undo.
+- Release notes: "`Ui.text_area` takes a `Text`. Wrap a `Str` in
+  `Text.from_str`, and call `Text.to_str` where you save it."
+
+## Examples
+
+Contacts, To-Do and the starter use text areas and move to `Text`. The
+starter's preset editor parses its text on each key. That parse grows with
+the text, so it moves to a worker job, or runs when the user stops typing.
+
+## Open questions
+
+- Unspecialized builds with Roc 0.1.0 copy a list on each write. The nodes
+  here are small, so the copy has a fixed bound. Confirm it with the bench.
+- NSTextView lays out text itself, and no count in the capture shows that
+  work. Look at the turn times at the largest size once the counts are flat.
