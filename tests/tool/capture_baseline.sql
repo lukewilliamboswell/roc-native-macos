@@ -20,5 +20,6 @@ INSERT INTO measurement_status SELECT family,'complete',0,'','',0,0 FROM names;
 INSERT INTO worker_jobs (id,thread_id,effect_id,task,queued_ns,started_ns,ended_ns,wait,
     declared_bytes,reserved_bytes,peak_bytes,retained_bytes,outcome,run_ns,host_ns,paused_cpu_ns,
     paused_memory_ns,slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,
-    max_host_gap_ns,arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by)
-VALUES (1,2,1,1,0,1,2,'none',0,0,0,0,'ok',1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,'owner');
+    max_host_gap_ns,arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by,
+    alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes)
+VALUES (1,2,1,1,0,1,2,'none',0,0,0,0,'ok',1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,'owner',0,0,0,0);

@@ -157,7 +157,8 @@ report AS (
            ROUND(j.queued_ns / 1000000.0, 2) AS queued_ms,
            ROUND((j.started_ns - j.queued_ns) / 1000000.0, 2) AS wait_ms,
            ROUND(j.run_ns / 1000000.0, 2) AS run_ms,
-           ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms
+           ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms,
+           j.alloc_calls, j.alloc_bytes, j.prepare_alloc_calls, j.prepare_alloc_bytes
     FROM worker_jobs AS j JOIN threads AS t ON t.id = j.thread_id
 )
 SELECT e.evidence_status, e.evidence_reason, r.*

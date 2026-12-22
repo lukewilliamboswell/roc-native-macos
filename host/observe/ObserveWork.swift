@@ -72,9 +72,11 @@ struct ObservedEffect: Sendable {
 
     @MainActor
     func workerJob(thread: Int64, task: String, queued: Int64, started: Int64, ended: Int64,
-                   waited: Bool, run: Int64, outcome: ObserveOutcome) {
+                   waited: Bool, run: Int64, outcome: ObserveOutcome,
+                   work: AllocationCost = .none, prepare: AllocationCost = .none) {
         let row = ObserveRecord([
             thread, queued, key, id, started, ended, run,
+            work.calls, work.bytes, prepare.calls, prepare.bytes,
         ], [ObserveRecord.label(task), waited ? "cpu" : "none", outcome.name])
         session.writer.record(.workerJobs, row.bytes)
     }

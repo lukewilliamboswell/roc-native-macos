@@ -273,6 +273,10 @@ when you expose a module or rename an entry.
 | Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
 | Requests and denials validated from captures. Model actions replayed
 
+| `worker_pool` for `WorkerSchedule` in `host/core/WorkerSchedule.swift`
+| A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and the pool never exceeds its limit. A stopped worker leaves the pool at once. No job waits while a worker could take it. Nothing is left after teardown.
+| Validated from captures. Generated traces replayed
+
 | `grants` for `GrantSeal` and `GrantTable` in `host/core/`
 | Only the sealing thread can register a declared service. The table cannot widen on reload. A request that needs a missing grant never reaches a handler.
 | Replay only
@@ -485,6 +489,7 @@ Before you add a check on performance or behaviour, find its place here:
 | A limit for one step | A bound in the spec, such as `expect-work`
 | How work grows with the data | Bounds in specs at two or more sizes
 | A known defect | A comment in the spec it concerns, with the plan or issue that fixes it
+| How the work of a pure value grows, at a size that no spec can reach | A host unit test that counts its operations at two sizes, such as `WorkerPoolModelTests.waitingJobsCostNothing`
 |===
 
 The scripts only record, run the queries and print the result. Do not keep

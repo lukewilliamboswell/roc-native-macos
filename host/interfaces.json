@@ -1915,6 +1915,10 @@
           "evidence": "`Swift.Hasher.init(_seed: Swift.Int) -> Swift.Hasher`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },
         {
+          "name": "_$ss6HasherV7combine5bytesySW_tF",
+          "evidence": "`Swift.Hasher.combine(bytes: Swift.UnsafeRawBufferPointer) -> ()`, public API documented for Swift.Hasher and declared in swiftlang/swift, stdlib/public/core/Hasher.swift, named by Swift's ABI mangling (docs/ABI/Mangling.rst); our compiled host/core/PrepKey.swift references it"
+        },
+        {
           "name": "_$ss6HasherV8_combineyySuF",
           "evidence": "`Swift.Hasher._combine(Swift.UInt) -> ()`, a declaration of the Swift standard library (swiftlang/swift, stdlib/public/core), named by Swift's ABI mangling (swiftlang/swift, docs/ABI/Mangling.rst)"
         },

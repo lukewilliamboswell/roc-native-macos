@@ -14,6 +14,11 @@ final class WorkerJobTiming: Sendable {
     let prepare: GuardedCall
     let work: GuardedCall
 
+    /// The job's own allocations, apart from those of the state it prepared.
+    /// Which job prepares a state, or replaces another's, depends on the pool.
+    let workCost = Cost()
+    let prepareCost = Cost()
+
     init(_ token: ObservedEffect, task: String) {
         self.token = token
         self.task = task
@@ -43,7 +48,23 @@ final class WorkerJobTiming: Sendable {
         // A job cancelled while queued or before its worker registers has
         // no recorded worker thread; its terminal event belongs to the UI.
         token.workerJob(thread: thread == 0 ? token.session.ui : thread, task: task,
-                        queued: queued, started: start, ended: end, waited: waited, run: run, outcome: outcome)
+                        queued: queued, started: start, ended: end, waited: waited, run: run, outcome: outcome,
+                        work: actualEnd >= 0 ? workCost.value : .none, prepare: actualEnd >= 0 ? prepareCost.value : .none)
+    }
+
+    /// Written before `markEnded`, and read after it.
+    final class Cost: Sendable {
+        private let calls = Atomic<Int64>(0)
+        private let bytes = Atomic<Int64>(0)
+
+        func set(_ after: AllocTally, since before: AllocTally) {
+            calls.store(after.allocs - before.allocs, ordering: .relaxed)
+            bytes.store(after.allocatedBytes - before.allocatedBytes, ordering: .relaxed)
+        }
+
+        fileprivate var value: AllocationCost {
+            AllocationCost(calls: calls.load(ordering: .relaxed), bytes: bytes.load(ordering: .relaxed))
+        }
     }
 
     final class GuardedCall: Sendable {

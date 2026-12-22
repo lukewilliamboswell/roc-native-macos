@@ -2,7 +2,7 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 4. SQLite 3.8.2 or
+A macOS observatory file uses SQLite schema version 5. SQLite 3.8.2 or
 later can read the file, regardless of which macOS version wrote it.
 During recording, read the database in place so SQLite can see its
 write-ahead log. Close the app before copying the file. See
@@ -30,7 +30,7 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version, platform` | `4` and `macos`
+| `schema_version, platform` | `5` and `macos`
 | `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
@@ -489,6 +489,16 @@ effect immediately. Its job may continue to run. The job row closes when
 work ends or the page retires, whichever comes first, with the outcome
 already chosen for the effect.
 `slices, restarts` and `reserved_bytes` are zero on macOS.
+
+`alloc_calls` and `alloc_bytes` count the Roc allocations of the job's own
+call, as the same columns of `turns` do for a turn. They follow from the job's
+input alone, whichever worker ran it and whatever else ran. The job that
+prepared a state has that cost in `prepare_alloc_calls` and
+`prepare_alloc_bytes`. Compare a task at two sizes with these columns, and
+read only rows whose `outcome` is `ok`, because a stopped job counts what it
+did before it stopped. `alloc_totals` has the whole of the worker's work,
+including the release of a state that the job replaced. The columns are zero for
+a call that was not made, or had not ended when the page retired.
 
 [cols="1,3",options="header"]
 |===

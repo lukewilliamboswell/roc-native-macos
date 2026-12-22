@@ -77,7 +77,7 @@ enum ObserveTests {
                 effect.record(.started)
                 let task = "X\0" + String(repeating: "a", count: 123) + "🐑"
                 effect.workerJob(thread: Int64.max, task: task, queued: 1, started: 2, ended: 3,
-                                 waited: true, run: 1, outcome: .lostCrash)
+                                 waited: true, run: 1, outcome: .lostCrash, work: AllocationCost(calls: 3, bytes: 99))
                 effect.span(.roc, thread: Int64.max, start: 2, end: 3)
                 effect.record(.completed, outcome: .lostCrash)
                 tick.recordSync(window: 22, start: 20, end: 60, turns: 1, bytes: 17,
@@ -102,7 +102,7 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "wal"),
-                    ("SELECT value FROM metadata WHERE key='schema_version'", "4"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", "5"),
                     ("SELECT value FROM metadata WHERE key='platform'", "macos"),
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
@@ -127,6 +127,7 @@ enum ObserveTests {
                     ("SELECT turn_id FROM effects WHERE event='delivered' AND outcome IS NULL", String(next.id)),
                     ("SELECT outcome FROM effects WHERE event='completed'", "lost-crash"),
                     ("SELECT length(task) FROM worker_jobs WHERE substr(task, 1, 3)='X\\0' AND outcome='lost-crash' AND wait='cpu' AND run_ns=1 AND effect_id=42", "126"),
+                    ("SELECT alloc_bytes FROM worker_jobs WHERE alloc_calls=3 AND prepare_alloc_calls=0 AND prepare_alloc_bytes=0", "99"),
                     ("SELECT arg FROM spans WHERE span='roc-work' AND end_ns-start_ns=1", "42"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='handles' AND coalesced=0", "1"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='event' AND handler=42 AND coalesced=1 AND payload_bytes=2", "1"),

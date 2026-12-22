@@ -26,7 +26,7 @@ The spike that settled this held 10,000 jobs waiting in a hosted call in
 the real host on 15 threads, at about 26 KiB each, and all 10,000
 answered. Note that delivering 10,000 simultaneous answers on the page
 side can stall the main thread (7.4 s in the spike) until "Deliver
-worker answers in batches and find a pool slot in constant time" lands.
+worker answers in batches" lands.
 
 ## Proposed API
 

@@ -8,7 +8,7 @@ final class WorkService: ServiceHandler {
 
     init(_ context: ServiceContext) { self.context = context }
 
-    var jobsInFlight: Int { work.jobs.count }
+    var jobsInFlight: Int { work.requested.count }
     var jobSummary: String { work.summary }
     var pageHandles: HandleTable { context.pageHandles }
 
@@ -45,7 +45,7 @@ final class WorkService: ServiceHandler {
         let job: WorkJob
         switch flag {
         case 0:
-            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, finish: cancel == 2, timeoutMs: timeout, token: effect?.token)
+            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, token: effect?.token)
         case 1:
             let prep = r.str()
             let initLen = Int(r.u32()), initFiles = Int(r.u32())
@@ -56,24 +56,14 @@ final class WorkService: ServiceHandler {
             Wire.putStr(&prepPayload, prep)
             prepPayload += initBytes
             job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
-                          prepared: (key, prepPayload, Array(files[..<initFiles])), finish: cancel == 2, timeoutMs: timeout, token: effect?.token)
+                          prepared: (key, prepPayload, Array(files[..<initFiles])), token: effect?.token)
         default:
             fatal("contract: work request flag \(flag) is not 0 or 1")
         }
         context.requests.holdPending(request)
-        work.jobs[id] = job
-        if timeout > 0 {
-            let timer = Timer(timeInterval: Double(timeout) / 1000, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.timedOut(job) }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            job.timer = timer
-        }
-        work.queue.append(job)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.files.count) files\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
-        // After the batch: a CANCEL later in it still wins over a free worker.
-        pumpSoon()
+        submit(job, finish: cancel == 2, timeoutMs: timeout)
     }
 
     /// Deliver a job's output and snapshots. Any boxes minted before a
@@ -108,7 +98,7 @@ final class WorkService: ServiceHandler {
         switch line.verb {
         case "pool" where line.k == 0:
             guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
-            work.limit = n
+            work.schedule.limit = n
         case "hold-worker-replies" where line.k > 0:
             guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }
             if work.heldReplies == nil { work.heldReplies = [] }
@@ -121,9 +111,9 @@ final class WorkService: ServiceHandler {
             work.heldReplies = nil
             return .awaitWork
         case "workers" where line.k > 0:
-            let running = work.slots.filter { $0.job != nil }.count
+            let schedule = work.schedule, counts = schedule.counts
             host.emit("@\(line.k) obs")
-            for (name, count) in [("limit", work.limit), ("live", work.slots.count), ("running", running), ("queued", work.queue.count), ("started", work.spawned), ("answered", work.answered), ("lost", work.lost), ("stopped", work.stopped), ("timed-out", work.timedOut), ("dropped", work.dropped)] {
+            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped)] {
                 host.emit("|\(name) \(count)")
             }
         default:

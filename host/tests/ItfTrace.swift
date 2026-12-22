@@ -201,6 +201,7 @@ enum ReplayModels {
         MediaQueriesModelTests.model: .replay(MediaQueriesModelTests.replay),
         PendingModelTests.model: .replay(PendingModelTests.replay),
         TurnQueueModelTests.model: .replay(TurnQueueModelTests.replay),
+        WorkerPoolModelTests.model: .replay(WorkerPoolModelTests.replay),
     ]
     #if !CORE_TEST
     private static let hostModels: [String: Model] = [

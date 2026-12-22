@@ -1,0 +1,596 @@
+/// Decides which worker runs which job, and when a worker is started, stopped
+/// or asked to release its prepared state (models/worker_pool.qnt). It starts
+/// no thread and answers no request: each transition returns commands, and
+/// `WorkPool` carries them out on the main thread.
+///
+/// The main thread pays for every transition, however many jobs wait. So no
+/// transition looks through the jobs or the workers: each costs the same at
+/// any size, or grows with the logarithm of the number waiting.
+struct WorkerSchedule {
+    /// A job's id is never used again, and a later job has a larger one. The
+    /// engine reuses its request ids, so this is the request's sequence.
+    typealias JobID = UInt64
+    typealias WorkerID = Int
+
+    /// How a worker runs a job: over nothing, over a state it prepares first,
+    /// or over the state it holds.
+    enum Mode: Hashable, Sendable {
+        case work, prepare, ask
+
+        var name: String {
+            switch self {
+            case .work: return "work"
+            case .prepare: return "prepare"
+            case .ask: return "ask"
+            }
+        }
+    }
+
+    enum Command: Hashable {
+        case start(WorkerID)
+        case run(JobID, on: WorkerID, Mode)
+        case forget(WorkerID)
+        case stop(WorkerID, job: JobID?)
+    }
+
+    /// Where a job was when it left the schedule.
+    enum Departure: Equatable { case waiting, running(WorkerID) }
+
+    /// What an answer that reached the main thread is worth.
+    enum Verdict: Equatable {
+        /// The page still wants it.
+        case deliver
+        /// Its job was cancelled, and was left to finish.
+        case drop
+        /// Its worker was stopped first.
+        case stale
+    }
+
+    /// For a spec's `expect-workers` and ROC_TRACE.
+    struct Counts: Equatable {
+        var started = 0, answered = 0, lost = 0, stopped = 0, timedOut = 0, dropped = 0
+    }
+
+    private struct Job {
+        let group: GroupID
+        let finish: Bool
+        /// When it is stopped. A cancelled job that finishes always has one.
+        var deadline: UInt64?
+        let lastEnd: UInt64
+        /// The pumps before it was submitted. A later one left it waiting.
+        let pumps: UInt64
+        var worker: WorkerID?
+        var waited = false
+        var finishing = false
+        var previous: JobID?, next: JobID?
+    }
+
+    private struct Worker {
+        var job: JobID?
+        /// The preparation whose state it holds, or `plain`.
+        var group = WorkerSchedule.plain
+        var forgetting = false
+        var previous: WorkerID?, next: WorkerID?
+    }
+
+    /// The waiting jobs that share a preparation, oldest first. The plain
+    /// group has the jobs without one, and is never held.
+    private struct Group {
+        let key: PrepKey?
+        var first: JobID?, last: JobID?
+        var holder: WorkerID?
+        /// The page released one of the key's files.
+        var revoked = false
+    }
+
+    typealias GroupID = UInt64
+    private static let plain: GroupID = 0
+
+    /// Receives each transition by its name in the model, with its integers.
+    /// An empty name gives the whole state.
+    typealias Record = (_ action: String, _ args: [Int64]) -> Void
+    var record: Record?
+    private var steps: Int?
+
+    /// The most workers at once. A spec sets it before the first job.
+    var limit: Int
+    private(set) var counts = Counts()
+    private(set) var closed = false
+    private(set) var waiting = 0
+    private(set) var pumps: UInt64 = 0
+
+    private var jobs = Table<JobID, Job>()
+    private var workers = Table<WorkerID, Worker>()
+    private var groups = Table<GroupID, Group>()
+    private var groupIDs: [PrepKey: GroupID] = [:]
+    private var groupsOfToken: [UInt64: Set<GroupID>] = [:]
+    private var nextGroup: GroupID = 1
+
+    /// Workers that wait for a job and hold no state.
+    private var idle: [WorkerID] = []
+    /// Workers that wait and hold a state, in the order they became idle.
+    private var firstHolder: WorkerID?, lastHolder: WorkerID?
+    private var forgetting = 0
+    /// Groups whose idle holder can take their first job.
+    private var askable: [GroupID] = []
+    /// The first job of each group no worker holds. An entry goes stale when
+    /// that job leaves its place.
+    private var ready = EarliestFirst()
+    private var deadlines = EarliestFirst()
+
+    init(limit: Int) {
+        self.limit = limit
+        groups[Self.plain] = Group(key: nil)
+    }
+
+    #if HOST_TEST
+    /// The entries read so far. A test compares it at two numbers of waiting
+    /// jobs, so a transition that looks through them all fails there.
+    var reads: Int { jobs.meter.reads + workers.meter.reads + groups.meter.reads + ready.moves + deadlines.moves }
+    #endif
+
+    var live: Int { workers.count }
+    var running: Int { jobs.count - waiting }
+    /// Whether a pump passed the job over before it got a worker.
+    func hasWaited(_ id: JobID) -> Bool {
+        guard let job = jobs[id] else { return false }
+        return job.worker == nil ? job.pumps < pumps : job.waited
+    }
+    func isFinishing(_ id: JobID) -> Bool { jobs[id]?.finishing == true }
+
+    // MARK: Transitions
+
+    /// A job to place at the next `pump`. `deadline` is its timeout, and
+    /// `lastEnd` when it is stopped if it is cancelled and left to finish.
+    mutating func submit(_ id: JobID, key: PrepKey?, finish: Bool, deadline: UInt64? = nil, lastEnd: UInt64 = .max) {
+        precondition(!closed && jobs[id] == nil)
+        if record != nil, steps == nil { save() }
+        let group = key.map { intern($0) } ?? Self.plain
+        defer { note("submit", [Int64(id), Int64(group), finish ? 1 : 0]) }
+        let last = groups[group]!.last
+        jobs[id] = Job(group: group, finish: finish, deadline: deadline, lastEnd: lastEnd, pumps: pumps, previous: last)
+        if let deadline { deadlines.insert(id, at: deadline) }
+        waiting += 1
+        groups[group]!.last = id
+        if let last {
+            jobs[last]!.next = id
+        } else {
+            groups[group]!.first = id
+            offer(group)
+        }
+    }
+
+    /// Hand waiting jobs to workers. A job whose state an idle worker holds
+    /// goes there first. The others follow in order, each to an idle worker
+    /// that holds nothing, to a new worker while there is room, or to the
+    /// holder idle the longest. A job whose state a busy worker holds waits.
+    mutating func pump() -> [Command] {
+        guard !closed else { return [] }
+        var commands: [Command] = []
+        for group in askable {
+            guard let holder = groups[group]?.holder, workers[holder]!.job == nil,
+                  let id = groups[group]!.first else { continue }
+            unlinkHolder(holder)
+            place(id, on: holder, .ask, &commands)
+        }
+        askable.removeAll(keepingCapacity: true)
+        while let (group, id) = nextReady(), let worker = freeWorker(&commands) {
+            ready.removeFirst()
+            if group == Self.plain {
+                place(id, on: worker, .work, &commands)
+                offer(group)
+            } else {
+                abandon(workers[worker]!.group)
+                workers[worker]!.group = group
+                groups[group]!.holder = worker
+                place(id, on: worker, .prepare, &commands)
+            }
+        }
+        pumps += 1
+        note("pump", [])
+        return commands
+    }
+
+    /// A worker's answer to `id`. `held` says whether it still holds a state.
+    mutating func answered(_ id: JobID, by worker: WorkerID, held: Bool, lost: Bool) -> (Verdict, [Command]) {
+        guard !closed, workers[worker]?.job == id, let job = jobs.removeValue(forKey: id) else { return (.stale, []) }
+        defer { note("answered", [Int64(id), Int64(worker), held ? 1 : 0, lost ? 1 : 0]) }
+        trimDeadlines()
+        if lost { counts.lost += 1 } else if !job.finishing { counts.answered += 1 }
+        if job.finishing { counts.dropped += 1 }
+        workers[worker]!.job = nil
+        if !held {
+            abandon(workers[worker]!.group)
+            workers[worker]!.group = Self.plain
+        }
+        var commands: [Command] = []
+        settle(worker, &commands)
+        return (job.finishing ? .drop : .deliver, commands)
+    }
+
+    /// The worker released its state.
+    mutating func forgot(_ worker: WorkerID) {
+        guard !closed, workers[worker]?.forgetting == true else { return }
+        workers[worker]!.forgetting = false
+        forgetting -= 1
+        idle.append(worker)
+        note("forgot", [Int64(worker)])
+    }
+
+    /// `CANCEL`. A running job that may finish keeps its worker.
+    mutating func cancel(_ id: JobID) -> (Departure, [Command])? {
+        guard let job = jobs[id], !job.finishing else { return nil }
+        defer { note("cancel", [Int64(id)]) }
+        guard let worker = job.worker else {
+            return (.waiting, remove(waiting: id))
+        }
+        guard job.finish else { return (.running(worker), [stop(worker)]) }
+        jobs[id]!.finishing = true
+        if job.deadline == nil {
+            jobs[id]!.deadline = job.lastEnd
+            deadlines.insert(id, at: job.lastEnd)
+        }
+        return (.running(worker), [])
+    }
+
+    /// The job's timeout. It is stopped even if it could finish.
+    mutating func timedOut(_ id: JobID) -> (Departure, [Command])? {
+        guard let job = jobs[id], !job.finishing else { return nil }
+        defer { note("timedOut", [Int64(id)]) }
+        counts.timedOut += 1
+        guard let worker = job.worker else {
+            return (.waiting, remove(waiting: id))
+        }
+        return (.running(worker), [stop(worker)])
+    }
+
+    /// A cancelled job was still finishing at its deadline.
+    mutating func overran(_ id: JobID) -> (Departure, [Command])? {
+        guard let job = jobs[id], job.finishing, let worker = job.worker else { return nil }
+        defer { note("overran", [Int64(id)]) }
+        return (.running(worker), [stop(worker)])
+    }
+
+    /// The page released these files. No state that was made from one stays,
+    /// except to answer the jobs that are already here.
+    mutating func release(_ tokens: [UInt64]) -> [Command] {
+        var commands: [Command] = []
+        guard !closed else { return commands }
+        for token in tokens {
+            for group in groupsOfToken[token] ?? [] {
+                groups[group]!.revoked = true
+                commands += letGo(group)
+                note("release", [Int64(group)])
+            }
+        }
+        return commands
+    }
+
+    /// Stop every worker and drop every job.
+    mutating func teardown() -> [Command] {
+        guard !closed else { return [] }
+        let commands = workers.map { Command.stop($0.key, job: $0.value.job) }
+        note("teardown", [])
+        let last = counts
+        self = WorkerSchedule(limit: limit)
+        counts = last
+        closed = true
+        return commands
+    }
+
+    // MARK: Deadlines
+
+    /// When `due` next has a job.
+    var nextDeadline: UInt64? { deadlines.first?.key }
+
+    /// The job with the earliest deadline, once that has passed. The caller
+    /// ends it with `timedOut` or `overran` before it asks again.
+    func due(at now: UInt64) -> JobID? {
+        guard let first = deadlines.first, first.key <= now else { return nil }
+        return first.value
+    }
+
+    /// Keep a live entry in front, so no timer is set for a job that has gone.
+    private mutating func trimDeadlines() {
+        while let first = deadlines.first, jobs[first.value]?.deadline != first.key { deadlines.removeFirst() }
+        if deadlines.count > 2 * jobs.count + 64 { deadlines.keep { jobs[$0.value]?.deadline == $0.key } }
+    }
+
+    // MARK: Workers
+
+    private mutating func freeWorker(_ commands: inout [Command]) -> WorkerID? {
+        if let worker = idle.popLast() { return worker }
+        if workers.count < limit {
+            counts.started += 1
+            workers[counts.started] = Worker()
+            commands.append(.start(counts.started))
+            return counts.started
+        }
+        // One that is letting go is free soon. Do not replace another's state.
+        if forgetting > 0 { return nil }
+        guard let worker = firstHolder else { return nil }
+        unlinkHolder(worker)
+        return worker
+    }
+
+    private mutating func place(_ id: JobID, on worker: WorkerID, _ mode: Mode, _ commands: inout [Command]) {
+        unlink(id)
+        jobs[id]!.waited = jobs[id]!.pumps < pumps
+        jobs[id]!.worker = worker
+        workers[worker]!.job = id
+        commands.append(.run(id, on: worker, mode))
+    }
+
+    /// The worker has no job. Keep what it holds, unless the page let go.
+    private mutating func settle(_ worker: WorkerID, _ commands: inout [Command]) {
+        let id = workers[worker]!.group
+        guard id != Self.plain, let group = groups[id] else { return idle.append(worker) }
+        if group.revoked, group.first == nil { return evict(worker, &commands) }
+        workers[worker]!.previous = lastHolder
+        if let lastHolder { workers[lastHolder]!.next = worker } else { firstHolder = worker }
+        lastHolder = worker
+        offer(id)
+    }
+
+    /// Ask an idle holder to release a state whose file the page released,
+    /// once no job waits for it.
+    private mutating func letGo(_ id: GroupID) -> [Command] {
+        guard let group = groups[id], group.revoked, group.first == nil,
+              let holder = group.holder, workers[holder]!.job == nil else { return [] }
+        var commands: [Command] = []
+        unlinkHolder(holder)
+        evict(holder, &commands)
+        return commands
+    }
+
+    private mutating func evict(_ worker: WorkerID, _ commands: inout [Command]) {
+        abandon(workers[worker]!.group)
+        workers[worker]!.group = Self.plain
+        workers[worker]!.forgetting = true
+        forgetting += 1
+        commands.append(.forget(worker))
+    }
+
+    private mutating func stop(_ worker: WorkerID) -> Command {
+        let gone = workers.removeValue(forKey: worker)!
+        _ = jobs.removeValue(forKey: gone.job!)
+        trimDeadlines()
+        counts.stopped += 1
+        abandon(gone.group)
+        return .stop(worker, job: gone.job)
+    }
+
+    private mutating func unlinkHolder(_ worker: WorkerID) {
+        let (previous, next) = (workers[worker]!.previous, workers[worker]!.next)
+        if let previous { workers[previous]!.next = next } else { firstHolder = next }
+        if let next { workers[next]!.previous = previous } else { lastHolder = previous }
+        workers[worker]!.previous = nil
+        workers[worker]!.next = nil
+    }
+
+    // MARK: Groups
+
+    private mutating func intern(_ key: PrepKey) -> GroupID {
+        if let id = groupIDs[key] { return id }
+        let id = nextGroup
+        nextGroup += 1
+        groupIDs[key] = id
+        groups[id] = Group(key: key)
+        for token in key.tokens { groupsOfToken[token, default: []].insert(id) }
+        return id
+    }
+
+    /// The holder has gone or no longer has the state. Another worker can
+    /// prepare it, if a job still waits for it.
+    private mutating func abandon(_ id: GroupID) {
+        guard id != Self.plain else { return }
+        groups[id]!.holder = nil
+        offer(id)
+        collect(id)
+    }
+
+    /// Drop a group that has no waiting job and no holder.
+    private mutating func collect(_ id: GroupID) {
+        guard let group = groups[id], let key = group.key, group.first == nil, group.holder == nil else { return }
+        _ = groups.removeValue(forKey: id)
+        groupIDs.removeValue(forKey: key)
+        for token in key.tokens {
+            groupsOfToken[token]?.remove(id)
+            if groupsOfToken[token]?.isEmpty == true { groupsOfToken.removeValue(forKey: token) }
+        }
+    }
+
+    /// Let the next pump see the group's first job.
+    private mutating func offer(_ id: GroupID) {
+        guard let group = groups[id], let first = group.first else { return }
+        if let holder = group.holder {
+            if workers[holder]!.job == nil { askable.append(id) }
+        } else {
+            ready.insert(id, at: first)
+        }
+    }
+
+    private func isReady(_ entry: (key: UInt64, value: GroupID)) -> Bool {
+        groups[entry.value]?.first == entry.key && groups[entry.value]?.holder == nil
+    }
+
+    private mutating func nextReady() -> (GroupID, JobID)? {
+        while let first = ready.first {
+            if isReady(first) { return (first.value, first.key) }
+            ready.removeFirst()
+        }
+        return nil
+    }
+
+    private mutating func remove(waiting id: JobID) -> [Command] {
+        let group = jobs[id]!.group
+        let wasFirst = groups[group]!.first == id
+        unlink(id)
+        _ = jobs.removeValue(forKey: id)
+        trimDeadlines()
+        if wasFirst { offer(group) }
+        // The last job that kept a released state is gone.
+        let commands = letGo(group)
+        collect(group)
+        if ready.count > 2 * groups.count + 64 { ready.keep(isReady) }
+        return commands
+    }
+
+    private mutating func unlink(_ id: JobID) {
+        let job = jobs[id]!
+        if let previous = job.previous { jobs[previous]!.next = job.next } else { groups[job.group]!.first = job.next }
+        if let next = job.next { jobs[next]!.previous = job.previous } else { groups[job.group]!.last = job.previous }
+        jobs[id]!.previous = nil
+        jobs[id]!.next = nil
+        waiting -= 1
+    }
+}
+
+// MARK: - The state, for the model and its tests
+
+extension WorkerSchedule {
+    struct View: Equatable {
+        struct Job: Equatable { let id: JobID, group: GroupID, finish: Bool, finishing: Bool, worker: WorkerID? }
+        struct Worker: Equatable { let id: WorkerID, job: JobID?, group: GroupID, forgetting: Bool }
+        /// In order of id, so those without a worker are the queue.
+        let jobs: [Job]
+        let workers: [Worker]
+        let idle: [WorkerID]
+        let holders: [WorkerID]
+        let revoked: [GroupID]
+    }
+
+    /// Reads every job and worker, so a capture takes one now and then.
+    var view: View {
+        var holders: [WorkerID] = []
+        var next = firstHolder
+        while let worker = next {
+            holders.append(worker)
+            next = workers[worker]!.next
+        }
+        return View(
+            jobs: jobs.sorted { $0.key < $1.key }.map { .init(id: $0.key, group: $0.value.group, finish: $0.value.finish, finishing: $0.value.finishing, worker: $0.value.worker) },
+            workers: workers.sorted { $0.key < $1.key }.map { .init(id: $0.key, job: $0.value.job, group: $0.value.group, forgetting: $0.value.forgetting) },
+            idle: idle, holders: holders,
+            revoked: groups.filter { $0.value.revoked }.map(\.key).sorted())
+    }
+
+    func key(of group: GroupID) -> PrepKey? { groups[group]?.key }
+
+    /// The caller has made the transition and not yet published it.
+    private mutating func note(_ action: String, _ args: @autoclosure () -> [Int64]) {
+        guard let record, steps != nil else { return }
+        record(action, args())
+        steps! += 1
+        if steps == 64 { save() }
+    }
+
+    private mutating func save() {
+        let view = view
+        var state = [limit, counts.started, counts.stopped, view.jobs.count].map(Int64.init)
+        for job in view.jobs {
+            state += [Int64(job.id), Int64(job.group), job.finish ? 1 : 0, job.finishing ? 1 : 0, Int64(job.worker ?? 0)]
+        }
+        state.append(Int64(view.workers.count))
+        for worker in view.workers {
+            state += [Int64(worker.id), Int64(worker.job ?? 0), Int64(worker.group), worker.forgetting ? 1 : 0]
+        }
+        for list in [view.idle.map(Int64.init), view.holders.map(Int64.init), view.revoked.map(Int64.init)] {
+            state.append(Int64(list.count))
+            state += list
+        }
+        record?("", state)
+        steps = 0
+    }
+}
+
+#if HOST_TEST
+private final class Meter { var reads = 0 }
+
+/// A dictionary that counts the entries it gives out.
+private struct Table<Key: Hashable, Value>: Sequence {
+    private var entries: [Key: Value] = [:]
+    let meter = Meter()
+
+    var count: Int { entries.count }
+
+    subscript(key: Key) -> Value? {
+        get {
+            meter.reads += 1
+            return entries[key]
+        }
+        _modify {
+            meter.reads += 1
+            yield &entries[key]
+        }
+    }
+
+    mutating func removeValue(forKey key: Key) -> Value? {
+        meter.reads += 1
+        return entries.removeValue(forKey: key)
+    }
+
+    func makeIterator() -> [Key: Value].Iterator {
+        meter.reads += entries.count
+        return entries.makeIterator()
+    }
+}
+#else
+private typealias Table = Dictionary
+#endif
+
+/// A binary heap, the smallest key first. Its owner decides which entries
+/// have gone stale.
+struct EarliestFirst {
+    typealias Entry = (key: UInt64, value: UInt64)
+    private var entries: [Entry] = []
+    #if HOST_TEST
+    private(set) var moves = 0
+    #endif
+
+    var count: Int { entries.count }
+    var first: Entry? { entries.first }
+
+    mutating func insert(_ value: UInt64, at key: UInt64) {
+        entries.append((key, value))
+        var child = entries.count - 1
+        while child > 0, entries[child].key < entries[(child - 1) / 2].key {
+            entries.swapAt(child, (child - 1) / 2)
+            moved(1)
+            child = (child - 1) / 2
+        }
+    }
+
+    @inline(__always)
+    private mutating func moved(_ steps: Int) {
+        #if HOST_TEST
+        moves += steps
+        #endif
+    }
+
+    mutating func removeFirst() {
+        guard let last = entries.popLast(), !entries.isEmpty else { return }
+        entries[0] = last
+        sink(0)
+    }
+
+    mutating func keep(_ wanted: (Entry) -> Bool) {
+        moved(entries.count)
+        entries = entries.filter(wanted)
+        for parent in (0..<(entries.count / 2)).reversed() { sink(parent) }
+    }
+
+    private mutating func sink(_ start: Int) {
+        var parent = start
+        while true {
+            var least = parent
+            for child in [2 * parent + 1, 2 * parent + 2] where child < entries.count && entries[child].key < entries[least].key {
+                least = child
+            }
+            if least == parent { return }
+            entries.swapAt(parent, least)
+            moved(1)
+            parent = least
+        }
+    }
+}

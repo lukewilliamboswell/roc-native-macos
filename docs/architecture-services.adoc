@@ -368,9 +368,42 @@ a secondary thread's default stack is 512 KiB.
 
 === The pool
 
-`WorkService` owns the main-actor `WorkPool`. The pool tracks worker slots,
-waiting jobs and native execution. `Requests` owns the lifetime of each
-job's wire request, including the pending-work claim.
+Two types run the pool on the main thread. `WorkerSchedule`
+(`host/core/WorkerSchedule.swift`) decides: it is a value that starts no
+thread and answers no request. Each of its transitions returns commands
+(`start`, `run`, `forget`, `stop`). `WorkService` carries them out with the
+threads and jobs in `WorkPool`. `Requests` owns the lifetime of each job's
+wire request, including the pending-work claim.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> waiting: submit
+    waiting --> running: pump
+    waiting --> [*]: cancel or timedOut
+    running --> [*]: answered, delivered
+    running --> [*]: cancel (Stop) or timedOut, worker stopped
+    running --> finishing: cancel (Finish)
+    finishing --> [*]: answered, dropped
+    finishing --> [*]: overran, worker stopped
+....
+
+`models/worker_pool.qnt` has the same transitions, with the worker threads
+and the answers on their way. It checks that the engine gets at most one
+answer for a job and none after a cancel, that a stopped worker leaves the
+pool at once, that each job and worker is in one place, and that no job waits
+while a worker could take it.
+`WorkerPoolModelTests` replays its traces, and compares the schedule with one
+that looks through every job and worker. A lossless capture records each
+transition, and `blueprint run test-models -- validate` checks it.
+
+Cost:: The main thread pays for every transition, so its cost must not grow
+with the number of waiting jobs. The schedule finds a job, a worker or a
+preparation by its id. It keeps the waiting jobs of each preparation in a
+list, and the lists that can go next in a heap, so the most a crowd adds is a
+few steps in a heap. In a host test it counts the entries it reads, and
+`WorkerPoolModelTests.waitingJobsCostNothing` compares the count for each
+transition with 1,000 and 8,000 jobs waiting.
 
 Size:: One worker per core but one, from 1 to 8:
 `max(1, min(8, activeProcessorCount - 1))`. The main thread keeps a core for
@@ -381,16 +414,18 @@ sets the size, as does a spec's `(worker-pool N)` setup.
 Placement:: As roc-signals' pool: a job of a preparation's task runs on an
 idle worker that holds its state (`ask`), or waits for a busy one that does;
 any other job takes an idle worker holding nothing, a new worker while the
-pool has room, or the least recently used idle holder, whose state it
+pool has room, or the holder idle the longest, whose state it
 replaces (`prepare`). A state is keyed by the preparation's name, its input
 bytes and the page tokens and ranges of its files; when the page releases
-one of those files every state keyed on it is let go (`forget`).
+one of those files every state keyed on it is let go (`forget`), after the
+last job that waits for it.
 Stale answers:: The main thread decides whether an answer exists. A reply
-counts only from a worker still in the pool, for the job it was given, and
-enters Roc only while the job's id is still tracked by that job; `CANCEL`, a
-timeout and teardown untrack the id first.
+counts only from a worker still in the pool, for the job it was given.
+`CANCEL`, a timeout and teardown end the job first, or leave it finishing. The
+engine uses its request ids again, so the pool knows a job by its request's
+sequence, which it never sees twice.
 Cancellation:: `CANCEL` of a waiting job drops it. A running job with
-`on_cancel: Stop` has its worker stopped: the slot leaves the pool at once
+`on_cancel: Stop` has its worker stopped: the worker leaves the pool at once
 (a new worker takes its place when a job needs one), the thread's stop flag
 is set, and the job unwinds at its next allocation or hosted call. With
 `on_cancel: Finish` the job runs on and holds a pending-work claim
@@ -398,11 +433,58 @@ until it exits, so `await-work` still waits for it. Its answer is dropped, and t
 and its prepared state are kept, until its timeout or ten minutes after it
 was performed, when its worker is stopped. `on_dispose` is the engine's and
 does not reach the host.
-Timeouts:: A main-thread `Timer` per job (`timeout_ms`, capped at 600 s):
-the id is untracked, the job dropped or its worker stopped, a finishing one
-included, and `Timeout` (tag 7) delivered.
+Timeouts:: One main-thread `Timer`, set for the earliest deadline of any job
+(`timeout_ms`, capped at 600 s). A job that passes its deadline is dropped or
+has its worker stopped, and `Timeout` (tag 7) is delivered. A job that was
+finishing has its worker stopped and delivers nothing.
 Teardown:: `Host.stop` stops every worker and drops every job; nothing is
 delivered after it, and the temporary files builders wrote are removed.
+
+[#pool-interfaces]
+==== What builds on the pool
+
+A feature for workers extends one of these places, and leaves the others as
+they are:
+
+[cols="1,2,2"]
+|===
+| Place | What it promises | What belongs there
+
+| `WorkerSchedule`
+| The one place that decides which job has a worker. Its commands are the only
+  way that a worker starts, gets a job or stops.
+| A new state of a job, such as waiting for an event without using a core.
+  Add the transition to the model in the same change.
+
+| `WorkerSchedule.JobID`
+| Names one job on any thread, and is never used again by the same `Requests`.
+  A new page has a new one, which counts from the start.
+| Whatever a job sends while it runs. Look an update up in `WorkPool.jobs`, and
+  drop it if the job is gone or `isFinishing`. `WorkPool.requested` has the
+  engine's ids, which another job can have by then.
+
+| `WorkService.workerReplied`
+| Every message from a worker comes here, on the main thread, in the order
+  that its worker sent it.
+| Delivery in batches, and updates before the answer. Update the schedule
+  before delivering, because a delivery runs Roc, which can cancel or submit
+  other jobs.
+
+| `JobOrder`
+| All that a worker is told of a job. It has bytes and `FileEntry` values and
+  no Roc value.
+| A limit for one job, or its seed and clock.
+
+| `WorkerThread.stop`
+| The one way to end a running job. The caller has already taken the worker
+  out of the pool, so it need not wait.
+| Another way to reach a job that does not allocate or call the host.
+
+| The worker's `HandleTable`
+| Holds every host resource of one instance and releases them when its job
+  ends, however it ends.
+| A new kind of resource, such as a connection or a database.
+|===
 
 [#containment]
 === Containment

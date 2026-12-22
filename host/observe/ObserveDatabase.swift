@@ -33,7 +33,7 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "4"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("schema_version", "5"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
                 ("platform_tables", "surface_frames,audio_clicks"),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
@@ -384,15 +384,16 @@ final class ObserveDatabase: ObserveSink {
                 """, [thread, at, id, effect, end], [try record.text()])
         case .workerJobs:
             var numbers = [thread, at]
-            for _ in 0..<5 { numbers.append(try record.integer()) }
+            for _ in 0..<9 { numbers.append(try record.integer()) }
             // The remaining scheduler and memory ownership fields belong
             // to the Windows runtime. The worker owns its arena here.
             try insert("""
-                INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,task,wait,outcome,
+                INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,
+                    alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,task,wait,outcome,
                     declared_bytes,reserved_bytes,peak_bytes,retained_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
                     slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
                     arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
                 """, numbers, [try record.text(), try record.text(), try record.text()])
         case .allocTotals:
             var numbers = [thread, at]

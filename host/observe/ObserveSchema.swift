@@ -372,7 +372,11 @@ enum ObserveSchema {
             host_peak_bytes INTEGER NOT NULL,
             stack_peak_bytes INTEGER NOT NULL,
             released_bytes INTEGER NOT NULL,
-            released_by TEXT NOT NULL CHECK (released_by IN ('owner', 'claimant'))
+            released_by TEXT NOT NULL CHECK (released_by IN ('owner', 'claimant')),
+            alloc_calls INTEGER NOT NULL,
+            alloc_bytes INTEGER NOT NULL,
+            prepare_alloc_calls INTEGER NOT NULL,
+            prepare_alloc_bytes INTEGER NOT NULL
         );
         CREATE INDEX worker_jobs_by_task ON worker_jobs (task);
 

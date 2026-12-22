@@ -1,5 +1,5 @@
 ---
-title: Deliver worker answers in batches and find a pool slot in constant time
+title: Deliver worker answers in batches
 area: workers
 kind: refactor
 size: M
@@ -11,37 +11,16 @@ touches: [host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/eff
 Once this lands, ten thousand answers arriving together cost the page a
 few milliseconds at a time. In the spike they stalled the main thread for
 7.4 to 8.7 s, and 3,000 stalled it for 1.7 s; sending 10,000 jobs stalled
-it for 1.15 s. The pool (`host/workers/WorkPool.swift`) was written for
-eight workers: `freeSlot` scans every slot, `holder` scans them,
-`workerReplied` scans them to find the worker's slot, each reply schedules
-its own main-actor task, and each answer runs an engine turn with its own
-layout pass (`host/app/Host.swift`, `host/core/TurnQueue.swift`,
-`host/window/WindowHost.swift`). With as many instances as answers that is
-work growing quadratically in the number of jobs.
+it for 1.15 s. The spike's pool looked through every worker for each reply.
+`WorkerSchedule` (`host/core/WorkerSchedule.swift`) no longer does, so the
+cost of a job there stays the same as others wait. What remains is each reply
+scheduling its own main-actor task, and each answer running an engine turn
+with its own layout pass (`host/app/Host.swift`, `host/core/TurnQueue.swift`,
+`host/window/WindowHost.swift`).
 
 This issue has no author-facing API.
 
 ## Host work
-
-Slots found in constant time. `WorkPool` (`host/workers/WorkPool.swift`)
-keeps, beside `slots`:
-
-- each instance's own slot index carried directly in its reply, so
-  `workerReplied` does zero scanning;
-- free slots that hold no prepared state, in a stack array `freeSlots`
-  for `O(1)` pop/push;
-- `holders: [PrepKey: Int]` mapping each `PrepKey` to its slot index in
-  `O(1)`;
-- idle holders in an intrusive doubly-linked list (prev/next indices inside
-  `slots`) ordered by last use, so LRU touch, removal, and eviction are
-  strictly `O(1)` (never `Array.remove(at:)`);
-- a live running counter `runningCount`, replacing `summary`'s slot scan;
-- each queued job's queue index or intrusive queue link (or generation-tagged
-  tombstone), so `cancel` and `timedOut` remove queued jobs in `O(1)`
-  instead of `Array.firstIndex`.
-
-The linear scans stay in `host/tests/WorkerPoolModelTests.swift` as the
-test oracle the `O(1)` indexes are checked against.
 
 Answers in batches. An executor appends its reply to a shared `ReplyQueue`
 in `host/workers/WorkPool.swift` (outside `WorkerThread.swift` so
@@ -76,16 +55,16 @@ event entry in roc-signals; `bench/answers` reports per-answer engine
 time separately so any future engine batching decision rests on real
 numbers.
 
-Sending. `startWork` already coalesces `pump`. With `O(1)` indexes,
-placing a job is constant work, and starting an instance is a call into
-the `zio` runtime (873,000 jobs/s warm in the spike).
+Sending. `startWork` already runs one `pump` for a batch, and placing a job
+is constant work. Starting an instance is a call into the `zio` runtime
+(873,000 jobs/s warm in the spike).
 
 No symbol joins `host/interfaces.json`.
 
 ## Modelling
 
 Quint, validated from captures. `models/worker_pool.qnt` gains the answer
-queue and, as derived state, the `O(1)` indexes.
+queue.
 
 Actions: `postAnswer(j)` on the executor now appends to one queue, and
 `deliverAnswer(j)` becomes `deliverBatch(n)` on `@MainActor`, taking up
@@ -101,14 +80,11 @@ Invariants:
 - `invOneOutcome`, unchanged;
 - `invBatchBounded`: a pass delivers at most `BATCH` answers (unless a
   single turn exceeded `8 ms`, which delivers `1`);
-- `invQueueDrains`: at quiescence the reply queue is empty;
-- `invIndexesAgree`: `freeSlots`, `holders`, the LRU doubly-linked list,
-  and per-instance slots match a full scan of `slots`.
+- `invQueueDrains`: at quiescence the reply queue is empty.
 
 Witness runs: `cancelWhileAnswerQueuedTest`,
-`timeoutWhileAnswerQueuedTest`, `teardownWithAnswersQueuedTest`,
-`batchSplitsAtBoundTest`, and `lruHolderEvictedTest` from the pool's
-model, now through the intrusive LRU order.
+`timeoutWhileAnswerQueuedTest`, `teardownWithAnswersQueuedTest` and
+`batchSplitsAtBoundTest`.
 
 What the host records, through `Observe.transition("worker_pool", ...)`:
 `postAnswer` on the executor that posts it and `deliverBatch` on
@@ -117,10 +93,9 @@ and goes on. `Observe.snapshot` + `scripts/src/Trace.roc`
 (`ROC_HOST_OBSERVE=lossless`) validate captures from the specs of
 `tests/apps/workers/` and from `bench/answers/` at 200 jobs.
 
-Host test. `host/tests/WorkerPoolModelTests.swift` gains the witness runs
-and a property check that the `O(1)` indexes (`freeSlot`, `holder`, LRU
-evict, queued cancel) return the exact results of the oracle scan over
-random pools up to 1,000 slots in plain, ASan, and TSan builds.
+Host test. `host/tests/WorkerPoolModelTests.swift` gains the witness runs, and
+its canary counts the main-actor tasks and layout passes of 1,000 and 8,000
+answers.
 
 roc-star: none. This issue has no Roc.
 
@@ -146,7 +121,7 @@ time, and per-answer engine time for payloads from 1 KiB to 16 MiB.
 ## Documentation
 
 - `docs/architecture-services.adoc`, "Workers" > "The pool" (explanation):
-  the `O(1)` indexes, `ReplyQueue`, the `8 ms` / `256` cap, what stays
+  `ReplyQueue`, the `8 ms` / `256` cap, what stays
   the engine's, and a Mermaid sequence diagram from an executor's reply to
   `WindowHost` layout.
 - `docs/services.adoc`, "Workers" (reference): answers that arrive
@@ -180,7 +155,6 @@ issue. One Mandelbrot spec zooms at the finest tile size, and
 
 ## Acceptance Criteria
 
-- [ ] `WorkPool` (`host/workers/WorkPool.swift`) replaces all linear slot/holder/LRU/queue scans with `O(1)` structures (direct slot index, free-slot stack, `PrepKey` dictionary, intrusive LRU list, indexed queue removal) verified against the scan oracle in `WorkerPoolModelTests.swift`.
 - [ ] `ReplyQueue` batches replies under `Synchronization.Mutex<State>` outside `WorkerThread.swift` (keeping `WorkerThread.o` clean under `Build.park_check`), drains at most `8 ms` or `256` answers per `@MainActor` pass, preserves `Requests` generation checks, handles uncommitted handle cleanup on cancel, and runs one `WindowHost` layout pass per batch.
 - [ ] `models/worker_pool.qnt` (with `ReplyQueue`, `deliverBatch`, all 6 invariants, and 5 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and `bench/answers/`.
 - [ ] `bench/answers/` (`blueprint run check -- bench`, 1,000-job count check, and 10,000-job reporting), `examples/mandelbrot/` zoom spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.

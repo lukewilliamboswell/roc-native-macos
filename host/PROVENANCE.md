@@ -99,6 +99,12 @@ getter of Swift's public `Substring.UTF8View` in
 `nm -m` on an executable compiled from a small Swift probe identifies
 `libswiftCore` as the provider of those three references.
 
+A worker's prepared state is found by a hash of its input's bytes. The
+compiled `PrepKey` calls the public
+[Hasher.combine(bytes:)](https://developer.apple.com/documentation/swift/hasher/combine(bytes:)),
+declared in swiftlang/swift, `stdlib/public/core/Hasher.swift`. On the
+linked host test runner, `nm -m` identifies `libswiftCore` as its provider.
+
 The declaration's source directory and build definition establish its
 library. The Swift ABI mangles `_Concurrency` declarations such as
 `MainActor` and `Actor` under `Swift`, the same namespace as `Error` and

@@ -51,7 +51,7 @@ enum WorkerRecordingTests {
             host.apply([0] + effect(4), layout: false)
             try waitForHeld(1)
             host.apply([0] + ServiceTableTests.cancel(4), layout: false)
-            try check(service.work.stopped == 1 && service.work.heldReplies?.isEmpty == true
+            try check(service.work.schedule.counts.stopped == 1 && service.work.heldReplies?.isEmpty == true
                       && host.pending.requests == 0, "Cancelling a held answer retained its worker or work claim.")
             host.apply([0] + effect(4), layout: false)
             try waitForHeld(1)
@@ -62,7 +62,7 @@ enum WorkerRecordingTests {
             try startHold()
             host.apply([0] + effect(5, timeout: 60_000), layout: false)
             try waitForHeld(1)
-            try require(service.work.jobs[5]?.timer, "The held job had no timeout timer.").fire()
+            try expire(5, service)
             let timeout = Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)
             try check(ServiceTableTests.received.last == .init(id: 5, bytes: timeout)
                       && service.work.heldReplies?.isEmpty == true, "The hold interfered with a worker timeout.")
@@ -95,7 +95,7 @@ enum WorkerRecordingTests {
         var shutdownEnd: Int64 = 0
         try ServiceTableTests.recording(configure: { $0.workCall = workerRecordingStub }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
-            service.work.limit = 1
+            service.work.schedule.limit = 1
             host.apply([0] + effect(1), layout: false)
             try ServiceTableTests.wait { ServiceTableTests.received.count == 1 }
             host.apply([0] + effect(2, finish: true), layout: false)
@@ -111,12 +111,12 @@ enum WorkerRecordingTests {
 
             releasedAt[2] = capture.now()
             workerRecordingRelease.signal()
-            try ServiceTableTests.wait { service.work.dropped == 1 }
+            try ServiceTableTests.wait { service.work.schedule.counts.dropped == 1 }
             try check(host.pending.requests == 0, "The finishing worker leaked its pending-work claim.")
             host.apply([0] + effect(6, timeout: 60_000), layout: false)
             try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 6 }
-            weak let timedWorker = service.work.slots.first?.worker
-            try require(service.work.jobs[6]?.timer, "The running job had no timeout timer.").fire()
+            weak let timedWorker = service.work.workers.values.first
+            try expire(6, service)
             try ServiceTableTests.wait { ServiceTableTests.received.map(\.id) == [1, 4, 6] }
             releasedAt[6] = capture.now()
             workerRecordingRelease.signal()
@@ -141,18 +141,17 @@ enum WorkerRecordingTests {
             // inside their guards. Both must be recorded before either exits.
             host.apply([0] + effect(8), layout: false)
             try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 8 }
-            weak let stoppedWorker = service.work.slots.first?.worker
+            weak let stoppedWorker = service.work.workers.values.first
             host.apply([0] + ServiceTableTests.cancel(8), layout: false)
             host.apply([0] + effect(7, finish: true), layout: false)
             try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 7 }
-            weak let finishingWorker = service.work.slots.first?.worker
-            weak let finishingSlot = service.work.slots.first
-            weak let finishingJob = service.work.slots.first?.job
+            weak let finishingWorker = service.work.workers.values.first
+            weak let finishingJob = service.work.jobs.values.first
             host.apply([0] + ServiceTableTests.cancel(7) + effect(5), layout: false)
             host.stop()
             shutdownEnd = capture.now()
-            try check(finishingSlot == nil && finishingJob == nil && host.pending.requests == 0,
-                      "Teardown retained a worker slot, job, or pending-work claim.")
+            try check(service.work.workers.isEmpty && finishingJob == nil && host.pending.requests == 0,
+                      "Teardown retained a worker, job, or pending-work claim.")
             workerRecordingRelease.signal()
             workerRecordingReleaseStopped.signal()
             try ServiceTableTests.wait { finishingWorker == nil && stoppedWorker == nil }
@@ -164,6 +163,13 @@ enum WorkerRecordingTests {
         try checkActions(db)
         let summary = try ObserveSummary(db: db).render()
         try check(summary.contains("9 jobs, 1 ok,"), "The summary counted the rejected file reply as a success.")
+    }
+
+    /// End a job with a 60 s timeout, as the pool's timer would.
+    private static func expire(_ id: UInt32, _ service: WorkService) throws {
+        let job = try require(service.work.requested[id], "Job \(id) was not in flight.")
+        try check(service.work.schedule.nextDeadline == job.end(after: 60_000), "The pool's timer had another job's deadline.")
+        service.endOverdue(at: job.end(after: 60_000))
     }
 
     private static let task = String(repeating: "a", count: 127) + "é"

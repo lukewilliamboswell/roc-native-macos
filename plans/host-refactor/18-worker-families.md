@@ -49,7 +49,7 @@ This issue moves code and changes no mechanism: `WorkerThread` keeps its thread,
 
 ## Modelling
 
-Quint: a file split changes no state machine and adds no model. The pool's model is `models/worker_pool.qnt`, validated from captures, and this issue lands after the one that writes it so the split does not move code that issue is rewriting. The transitions it records (`submit`, `pump`, `admit`, `finished`, `faulted`, `stopped`, `postAnswer`, `deliverAnswer`, `cancel`, `timedOut`, `overran`, `stopRequest`, `teardown`) keep their names and their threads; the split moves the lines that record them into `WorkPool.swift` and `WorkerThread.swift`.
+Quint: a file split changes no state machine and adds no model. The pool's model is `models/worker_pool.qnt`, validated from captures, and this issue lands after the one that writes it so the split does not move code that issue is rewriting. A capture has the main thread's transitions alone (`submit`, `pump`, `answered`, `forgot`, `cancel`, `timedOut`, `overran`, `release`, `teardown`). `WorkerSchedule` records them, so the split does not touch them.
 
 roc-star: no Roc changes, so no suite.
 

@@ -32,6 +32,10 @@ selection and tree changes against `NSOutlineView`.
 recycled item ownership. Its AppKit witnesses exercise the same row-window
 policies in an offscreen collection view.
 
+`worker_pool` replays how jobs are placed, cancelled, timed out and answered
+against `WorkerSchedule`. Its worker threads exist in the model only. Run
+`blueprint run test-models -- worker_pool`.
+
 Validate a complete host capture with `blueprint run test-models -- validate CAPTURE.db`.
 For manual investigation of a state-only trace, first save its states and use
 `quint run` with the model's nondeterministic `step` and a monitor that advances

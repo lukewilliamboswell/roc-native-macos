@@ -8,12 +8,12 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-114 plans: 21 small, 62 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+113 plans: 21 small, 61 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
-1. The pool: `workers/01`, `host-refactor/18`, `workers/03`, with `workers/13`.
+1. The pool: `host-refactor/18`, `workers/03`, with `workers/13`.
 2. Streams, handles and fairness: `workers/06`, `05`, `02`, `15`, `04`, `14`,
    asking a prepared state by handle, `workers/16`, and updating it,
    `workers/17`.
@@ -29,7 +29,7 @@ New work on views and other features waits for the first two groups.
 | 3. Engine 0.10.0, grants, observatory | 4 | 2 | 2 | 0 |
 | 4. Apps and native UI | 12 | 3 | 5 | 4 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
-| 6. Workers, network and media | 43 | 6 | 24 | 13 |
+| 6. Workers, network and media | 42 | 6 | 23 | 13 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -118,7 +118,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 
 ### 6. Workers, network and media
 
-The worker pool's model and the waiting draft come first; clocks, handles, streams, Cmd, TCP and the media devices all wait at the same two calls.
+The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media devices all wait at the same two calls.
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
@@ -126,7 +126,6 @@ The worker pool's model and the waiting draft come first; clocks, handles, strea
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
 | 177 | [Stop a job that outgrows its `memory_limit`](workers/13-memory-limit-for-a-job.md) | workers | S |  |
-| 178 | [Model the worker pool's placement, cancel and timeout in Quint](workers/01-model-the-worker-pool.md) | workers | M | 4 |
 | 179 | [Give HTTP typed failures and a per-request body bound](network/01-http-typed-failures.md) | network | M | 3 |
 | 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 2 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |
@@ -147,7 +146,7 @@ The worker pool's model and the waiting draft come first; clocks, handles, strea
 | 194 | [Stop a worker job that never allocates or calls the host](workers/02-stop-a-job-that-never-yields.md) | workers | M | 1 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
-| 197 | [Deliver worker answers in batches and find a pool slot in constant time](workers/15-deliver-answers-in-batches.md) | workers | M |  |
+| 197 | [Deliver worker answers in batches](workers/15-deliver-answers-in-batches.md) | workers | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 4 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |
 | 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |

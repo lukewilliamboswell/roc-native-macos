@@ -4,7 +4,43 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool]
+
+	worker_pool : Trace.Schema
+	worker_pool = {
+		model: "worker_pool",
+		constants: ["LIMIT"],
+		valid_snapshot: CaptureModels.pool_snapshot,
+		check_action: CaptureModels.pool_action,
+	}
+
+	## Five integers a job, four a worker, then three lists. Each part has its
+	## count before it.
+	pool_snapshot : List(I64) -> Bool
+	pool_snapshot = |args| match args {
+		[limit, started, stopped, .. as parts] =>
+			limit > 0 and started >= stopped and stopped >= 0 and [5, 4, 1, 1, 1].fold(
+				Ok(parts),
+				|rest, width| match rest {
+					Ok([count, .. as items]) if count >= 0 and count.to_u64_wrap() <= items.len() // width =>
+						Ok(items.drop_first(count.to_u64_wrap() * width))
+					_ => Err({})
+				},
+			) == Ok([])
+		_ => Bool.False
+	}
+
+	pool_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	pool_action = |action, args| {
+		arity = match action {
+			"submit" => 3
+			"answered" => 4
+			"forgot" | "cancel" | "timedOut" | "overran" | "release" => 1
+			"pump" | "teardown" => 0
+			_ => return Unknown
+		}
+		if (args.len() == arity) Valid else Malformed
+	}
 
 	frame_records : Trace.Schema
 	frame_records = {
@@ -202,3 +238,11 @@ expect CaptureModels.frame_action("noDrawable", [7, 4]) == Valid
 expect CaptureModels.frame_action("gpuPosted", [-7, 4]) == Malformed
 expect CaptureModels.frame_action("gpu", [7, 4, 1]) == Malformed
 expect CaptureModels.frame_action("invented", [7, 4]) == Unknown
+
+expect CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0])
+expect CaptureModels.pool_snapshot([2, 1, 0, 1, 7, 0, 0, 0, 1, 1, 1, 7, 0, 0, 0, 0, 0])
+expect !CaptureModels.pool_snapshot([2, 1, 0, 2, 7, 0, 0, 0, 1])
+expect !CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 4])
+expect CaptureModels.pool_action("submit", [7, 0, 1]) == Valid
+expect CaptureModels.pool_action("pump", [1]) == Malformed
+expect CaptureModels.pool_action("admit", [1]) == Unknown

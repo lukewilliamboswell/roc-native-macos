@@ -91,10 +91,10 @@ enum AllocationTallyTests {
             }
             defer { worker.send(.exit) }
             func run(_ id: UInt8) throws -> JobOutcome {
-                worker.send(.run(JobOrder(id: UInt32(id), task: "peak", mode: .work, payload: [id], files: [],
+                worker.send(.run(JobOrder(id: UInt64(id), task: "peak", mode: .work, payload: [id], files: [],
                                           prepare: [], prepareFiles: [], maxOutput: 0)))
                 guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker peak test did not reply") }
-                guard case .answered(let received, let outcome) = reply.withLock({ $0 }), received == UInt32(id) else {
+                guard case .answered(let received, let outcome) = reply.withLock({ $0 }), received == UInt64(id) else {
                     throw CheckFailure(message: "The worker answered the wrong job.", file: #filePath, line: #line)
                 }
                 return outcome

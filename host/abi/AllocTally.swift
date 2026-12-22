@@ -63,6 +63,13 @@ struct AllocTally: Equatable {
     }
 }
 
+/// What one call into a worker instance asked of its heap.
+struct AllocationCost: Equatable {
+    static let none = Self(calls: 0, bytes: 0)
+    let calls: Int64
+    let bytes: Int64
+}
+
 /// The live payload and its high water mark since the last observation.
 struct AllocLive {
     private(set) var bytes = 0
