@@ -14,10 +14,9 @@ whole text for each character. Roc also sent the whole text back, until the
 echo was removed. That change lands before this one and sets the rule this
 plan builds on: a handler that accepts what was typed sends no reply.
 
-This plan starts only when the first step of "Update a prepared state without
-preparing it again" has shown that `apply` changes a tree in place. If it
-does not, each character would copy the text in the worker, and `Text` would
-need another way to follow the page. Nothing here is built before that.
+In a worker, `apply` must change the tree in place, or each character would copy
+the text there. The first step of "Update a prepared state without preparing it
+again" gives the counts that show it, and the form of the box they hold for.
 
 It also waits for range selection for tables, which changes the same
 engine files.

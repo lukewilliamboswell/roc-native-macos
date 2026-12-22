@@ -34,24 +34,49 @@ or timed out loses work and never an edit.
 
 ## First step: prove the in-place `apply`
 
-The API rests on one claim: an edit applied to a boxed state allocates the same
-at every size of data. Prove it before anything else is built.
+The API rests on one claim: an edit applied to a held state allocates the same
+at every size of data. The form of the worker's box decides it.
 
-- Write the worker entry alone. It takes the box and the edits, unboxes the
-  state, applies them and boxes the result. A state is a list of records, and
-  in a second case the balanced tree of `ui/text-edits`. An edit changes one
-  item.
-- Capture it at 1,000, 10,000 and 100,000 items with the scenario `edits` in
-  `bench/app`. `alloc_calls` and `alloc_bytes` for one edit must be the same at
-  all three.
-- Do it with `--specialize=no` and `--specialize=yes`, in the profile an app
-  ships with. Unspecialized builds with Roc 0.1.0 copy a list on some writes.
+**The form.** The box holds two functions made over the state: one takes the
+edits and answers the next pair, and one reads the state for a question. The
+state itself is never in a box of its own, and no one function does both.
 
-If a flat list is copied and a tree is not, the plan goes on for states that
-are trees, `apply`'s contract says so and `ui/text-edits` is unaffected. If a
-tree's edit grows too, stop here: this plan and `ui/text-edits` wait for a
-compiler that updates in place, and nothing of either is built. The pull
-request of this step shows the counts, and the API follows in the next one.
+```roc
+Held := { edit : (List(edit) -> Held), read : ({} -> answer) }
+```
+
+This is a sketch; `answer` stands for what a task makes of the state. The
+worker's entry takes `edit` out of the box, drops the rest and calls it, so
+that function is the only owner of the state when it writes.
+
+**The counts.** One edit after a first one, in a small program with Roc 0.1.0,
+`--opt=dev` and `--specialize=no`, as allocations / bytes. The list holds
+records, and the tree is the text of `ui/text-edits`:
+
+| What the box holds | List of 1,000 | List of 100,000 | Tree of 10 KB | Tree of 1 MB |
+|---|---|---|---|---|
+| Two functions | 3 / 248 | 3 / 248 | 4 / 808 | 4 / 808 |
+| One function that edits and reads | 2 / 136 | 2 / 136 | 3 / 688 | 3 / 688 |
+| The state | 3 / 111,416 | 3 / 13,683,256 | 4 / 1,344 | 6 / 4,800 |
+
+A question before the edit adds nothing to the first row. Sixteen edits in one
+call are 3 / 248 for a list and 19 / 9,328 for a tree, at every size.
+
+Two functions are also constant with `--specialize=yes`, and in both settings
+of nightly-2026-12-21-7b8f42a. One function is not: that nightly copies the
+list in it with `--specialize=no`, 3,200,040 bytes at 100,000 records. So the
+cheaper form would break with a later compiler. `UPSTREAM_COMPILER_BUGS.md` has
+the reproducer, under `generic-closure-write`.
+
+The profile an app ships with, `--opt=speed --specialize=no`, gives the same
+figures as the table in every case.
+
+**What is left of this step.** Build the worker's entry in this form, and
+capture it with the scenario `edits` in `bench/app` at 1,000, 10,000 and
+100,000 items in `--opt=dev`. `alloc_calls` and `alloc_bytes` for one edit must
+be the same at all three, also when a question comes between two edits. If an
+edit grows, find the cause and fix it before anything is built on it. These
+counts are enough to start `ui/text-edits`, and its capture is taken with it.
 
 ## Proposed API
 
@@ -98,11 +123,10 @@ ask : EditableTask(..), Question(..) -> Engine.Ask({ version : U64, value : outp
   version older than its holder's.
 - An edit and a question made in one turn keep that order: the question sees
   the edit. A spec pins it.
-- Applying is a worker entry of its own. It takes the boxed state and all the
-  missing edits, and returns a new box. Today's entry keeps the state to box
-  it again after the call, and the task's closure captures it, so `apply`
-  would have to copy. The state must live in one place for Roc to update it
-  in place, which "First step" proves.
+- Applying is a worker entry of its own. It takes the box and all the missing
+  edits, and returns a new box. Today's entry keeps the state to box it again
+  after the call, and the task's closure captures it, so `apply` would have to
+  copy. The box therefore has the form that "First step" gives.
 - The state's key is the `Kept` handle alone. The host holds the input's
   files for it, so an app that drops the old `File` after a save does not
   lose the state.

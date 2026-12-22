@@ -590,10 +590,21 @@ requests none. With nightly-2026-12-21-7b8f42a both request none, and so does
 either compiler with `--specialize=yes`.
 
 The engine writes a table through such a record, so a write of one row copies
-the table's column. Five ticks of `bench/rows` change three rows each and
-allocate about 153 MB at 200,000 rows. We do not know yet that this defect
-accounts for all of it. Nothing here works around it, so the Rows specs fail
-their bounds in the Speed profile. Judge them again with the next compiler.
+the table's column. One tick of `bench/rows` changes three rows. These are the
+bytes one tick allocates with `--opt=dev`, from a capture of five ticks:
+
+| Compiler | 2,000 rows | 200,000 rows |
+|---|---|---|
+| 0.1.0 | 307,074 | 30,618,754 |
+| nightly-2026-12-21-7b8f42a | 39,884 | 39,884 |
+
+The app and the engine are the same in both rows, and with the nightly nothing
+in a tick follows the number of rows. So the growth comes from the compiler,
+and the engine has no copy of its own to remove. Whether this defect alone
+causes it, or it and others that the nightly also fixes, is not known.
+
+Nothing here works around it, so the Rows specs fail their bounds in the Speed
+profile. Judge them again with the next compiler.
 
 ## A closure returned from a generic function copies the list it holds
 
@@ -686,8 +697,114 @@ It crashes on purpose, to print the figures. Bytes requested by one call, with
 similar, but it needed a callee in another module and did not occur with
 `--opt=dev`.
 
-Nothing in this repository works around it. roc-signals' table views meet this
-shape, so its gates are the ones to run again with a new compiler.
+A second case looks like the same defect, but we have not shown that it is. Here
+the state is held behind an ordinary type, `One`, `Only` or `Two`, that does not
+name it, and the three differ in how many functions hold it and what they do.
+Save this as `main.roc` in a directory of its own, and build and check it with
+the two commands above.
+
+```roc
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.9.0/H3eSzfPVYWLuu72sYBELu47Au5orUA34FBPBfeW88qaX.tar.zst",
+}
+
+import star.Fuzz
+import star.Star
+
+## One function edits the state it holds, or reads it.
+One := { call : ([Edit(U64), Read] -> { next : One, answer : U64 }) }
+
+one : state, (state, U64 -> state), (state -> U64) -> One
+one = |state, apply, read| {
+	call: |ask| match ask {
+		Edit(x) => { next: one(apply(state, x), apply, read), answer: 0 }
+		Read => {
+			answer = read(state)
+			{ next: one(state, apply, read), answer }
+		}
+	},
+}
+
+edit_one : Box(One), U64 -> Box(One)
+edit_one = |boxed, x| {
+	{ call } = Box.unbox(boxed)
+	Box.box(call(Edit(x)).next)
+}
+
+## One function only edits it.
+Only := { edit : (U64 -> Only) }
+
+only : state, (state, U64 -> state) -> Only
+only = |state, apply| { edit: |x| only(apply(state, x), apply) }
+
+edit_only : Box(Only), U64 -> Box(Only)
+edit_only = |boxed, x| {
+	{ edit } = Box.unbox(boxed)
+	Box.box(edit(x))
+}
+
+## One function edits it and another reads it.
+Two := { edit : (U64 -> Two), read : ({} -> U64) }
+
+two : state, (state, U64 -> state), (state -> U64) -> Two
+two = |state, apply, read| { edit: |x| two(apply(state, x), apply, read), read: |_| read(state) }
+
+edit_two : Box(Two), U64 -> Box(Two)
+edit_two = |boxed, x| {
+	{ edit, .. } = Box.unbox(boxed)
+	Box.box(edit(x))
+}
+
+write : List(U64), U64 -> List(U64)
+write = |list, x| list.set(0, x) ?? list
+
+first : List(U64) -> U64
+first = |list| list.get(0) ?? 0
+
+bytes! : a, (a, U64 -> a) => { bytes : U64, after : a }
+bytes! = |start, step| {
+	warm = step(start, 7)
+	m = Star.start_measure!("edit")
+	after = step(warm, 8)
+	stats = m.finish!()
+	{ bytes: stats.requested_bytes, after }
+}
+
+row! : U64 => Str
+row! = |n| {
+	a = bytes!(Box.box(one(List.repeat(1, n), write, first)), edit_one)
+	b = bytes!(Box.box(only(List.repeat(1, n), write)), edit_only)
+	c = bytes!(Box.box(two(List.repeat(1, n), write, first)), edit_two)
+	kept = (Box.unbox(a.after).call)(Read).answer + (Box.unbox(c.after).read)({})
+	_ = edit_only(b.after, 9)
+	"${n.to_str()} items: one ${a.bytes.to_str()}, only ${b.bytes.to_str()}, two ${c.bytes.to_str()} (check ${kept.to_str()})"
+}
+
+target = Fuzz.target_with!({
+	name: "held",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!: |_| crash "\n${row!(1000)}\n${row!(4000)}",
+	show: |n| n.to_str(),
+})
+```
+
+It also crashes on purpose, to print the figures. Bytes requested by one edit
+with `--opt=dev` on Apple silicon, at 1,000 and at 4,000 items:
+
+| Compiler | `--specialize` | `one` | `only` | `two` |
+|---|---|---|---|---|
+| 0.1.0 | `no` | 136, 136 | 128, 128 | 248, 248 |
+| 0.1.0 | `yes` | 128, 128 | 8,032, 32,032 | 240, 240 |
+| nightly-2026-12-21-7b8f42a | `no` | 8,032, 32,032 | 8,032, 32,032 | 248, 248 |
+| nightly-2026-12-21-7b8f42a | `yes` | 24, 24 | 24, 24 | 240, 240 |
+
+All three should write in place. Only `two` does in every build, so a worker
+that keeps a state for edits holds it in that form (see
+`plans/workers/17-update-a-prepared-state.md`).
+
+Nothing in this repository works around it. roc-signals' table views meet the
+first shape, so its gates are the ones to run again with a new compiler.
 
 # Other upstream defects
 
