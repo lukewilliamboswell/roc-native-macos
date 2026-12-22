@@ -150,6 +150,8 @@ main! = |raw_args| {
 	var $rises = []
 	var $measured = Bool.False
 	var $spent = []
+	# Whether this run has built the plain test runner.
+	var $tested = Bool.False
 	var $unbuilt = Bool.False
 	record = chosen.stages.any(|stage| ["examples", "fixtures", "bench"].contains(stage))
 	if Repo.shares_programs(chosen.stages) {
@@ -177,7 +179,8 @@ main! = |raw_args| {
 			"examples" => examples!(chosen.tier, chosen.update, colour.out)
 			"fixtures" => app_specs!(Fixtures, chosen.tier, chosen.update, colour.out)
 			"bench" => bench!(chosen.tier, chosen.update, colour.out)
-			_ => run_stage!(stage, chosen.tier, chosen.update, colour.out, if ($unbuilt) Err(BuildFailed) else Ok($recorded.map(|item| item.capture_path))).map_ok(CaptureRun.none)
+			"models" => models!(chosen.tier, if ($tested) ["--built"] else [], if ($unbuilt) Err(BuildFailed) else Ok($recorded.map(|item| item.capture_path))).map_ok(CaptureRun.none)
+			_ => run_stage!(stage, chosen.tier, chosen.update, colour.out).map_ok(CaptureRun.none)
 		}
 		# A stage that cannot run is a failed stage, and the rest still run.
 		batch = match attempt {
@@ -186,6 +189,9 @@ main! = |raw_args| {
 		}
 		if stage == "build" {
 			$unbuilt = !batch.problems.is_empty()
+		}
+		if stage == "host-tests" {
+			$tested = batch.problems.is_empty() and host_sanitizers(chosen.tier).contains("none")
 		}
 		if stage == "star" and chosen.tier == Full {
 			$measured = batch.problems.is_empty()
@@ -338,8 +344,29 @@ colour! = |fd| {
 	}
 }
 
-run_stage! : Str, Repo.Tier, Bool, Bool, Try(List(Str), [BuildFailed]) => Try(List(Str), _)
-run_stage! = |stage, tier, update, colour, recordings|
+## The host test builds of a run.
+host_sanitizers : Repo.Tier -> List(Str)
+host_sanitizers = |tier| match tier {
+	Smoke => ["none"]
+	Bench => ["thread", "address"]
+	Full => ["none", "thread", "address"]
+}
+
+## Search and replay the models, and in the full gate judge its recordings
+## by them. `runner` says whether this run has built the plain test runner.
+models! : Repo.Tier, List(Str), Try(List(Str), [BuildFailed]) => Try(List(Str), _)
+models! = |tier, runner, recordings| {
+	counts = if (tier == Smoke) ["--max-samples=20", "--n-traces=10", "--max-steps=20"] else []
+	replay = run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"].concat(counts).concat(runner))?
+	match recordings {
+		_ if tier != Full => Ok(replay)
+		Ok(paths) => Ok(replay.concat(run!("roc-stable", ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(paths))?))
+		Err(BuildFailed) => Ok(replay.append("capture validation: SKIPPED because build failed"))
+	}
+}
+
+run_stage! : Str, Repo.Tier, Bool, Bool => Try(List(Str), _)
+run_stage! = |stage, tier, update, colour|
 	match stage {
 		"pins" => pins!()
 		"engine" => {
@@ -368,25 +395,11 @@ run_stage! = |stage, tier, update, colour, recordings|
 		"build" => if (tier == Full) build!() else dev_build!()
 		"host-tests" => {
 			clear_slowest!()?
-			sanitizers = match tier {
-				Smoke => ["none"]
-				Bench => ["thread", "address"]
-				Full => ["none", "thread", "address"]
-			}
 			var $problems = []
-			for sanitizer in sanitizers {
+			for sanitizer in host_sanitizers(tier) {
 				$problems = $problems.concat(run!("roc-stable", ["scripts/host_tests.roc", "--", "--sanitize", sanitizer])?)
 			}
 			Ok($problems)
-		}
-		"models" if tier == Smoke => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1", "--max-samples=20", "--n-traces=10", "--max-steps=20"])
-		"models" => {
-			replay = run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])?
-			match recordings {
-				_ if tier == Bench => Ok(replay)
-				Ok(paths) => Ok(replay.concat(run!("roc-stable", ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(paths))?))
-				Err(BuildFailed) => Ok(replay.append("capture validation: SKIPPED because build failed"))
-			}
 		}
 		"test" => test!(tier)
 		"star" => run!(

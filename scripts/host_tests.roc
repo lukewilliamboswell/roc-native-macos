@@ -53,6 +53,17 @@ run! = |args| {
 		Err(UnknownFlag(flag)) => return Err("Unknown host test option ${Str.inspect(flag)}.")
 		Err(UnexpectedArg(arg)) => return Err("Unexpected host test argument ${Str.inspect(arg)}.")
 	}
+	match mode {
+		BuiltTraceDir(_) => {
+			{ dir, runtime, .. } = Build.host_test_build(Plain)
+			runner = "${dir}/runner"
+			if !(Path.is_file!(Path.utf8(runner)) ?? Bool.False) {
+				return Err("${runner} is not built. Leave out --built.")
+			}
+			return run_tests!(runner, runtime, mode)
+		}
+		_ => {}
+	}
 
 	# A test may not opt out of the pinned compiler check.
 	action = Path.read_utf8!(Path.utf8(Build.toolchain_pin_path)) ? |_| "Could not read ${Build.toolchain_pin_path}."
@@ -252,7 +263,7 @@ run_tests! = |output, runtime, mode| {
 		RunAll => runner
 		ListOnly => runner.args(["--list"])
 		Filter(value) => runner.args(["--filter", OsStr.from_str(value)])
-		TraceDir(path) => runner.args(["--traces", OsStr.from_str(path)])
+		TraceDir(path) | BuiltTraceDir(path) => runner.args(["--traces", OsStr.from_str(path)])
 	}
 	if mode == RunAll {
 		Stdout.line!("RUN ${output}") ? |_| "Could not print the runner path."

@@ -542,7 +542,9 @@ traces in several processes. For a quick look, give smaller counts, such as
 `--max-samples 20 --n-traces 10 --max-steps 20`.
 Each invocation replaces `build/quint-traces/`.
 
-A smoke run uses those counts. A run without a seed chooses one and prints it.
+A smoke run uses those counts. A run that has just built the Swift test runner
+for its host tests also replays in it, with `--built`. Every other run brings
+the runner up to date first. A run without a seed chooses one and prints it.
 
 The test scripts use macOS `lockf` to keep another run in this checkout
 from replacing traces or the Swift executable during replay.

@@ -124,7 +124,9 @@ Build := [].{
 
 	## The host runner accepts a single selection. A trace directory is
 	## supplied by the model stage, which runs the registered replay cases.
-	Mode : [RunAll, Filter(Str), ListOnly, TraceDir(Str)]
+	## With `--built` it replays them in the runner as it is, which the caller
+	## has just built.
+	Mode : [RunAll, Filter(Str), ListOnly, TraceDir(Str), BuiltTraceDir(Str)]
 
 	parse_mode : List(Str) -> Try(Mode, [UnknownFlag(Str), MissingFilter, MissingTraceDir, UnexpectedArg(Str)])
 	parse_mode = |args|
@@ -133,6 +135,7 @@ Build := [].{
 			["--list"] => Ok(ListOnly)
 			["--filter", value] if !value.is_empty() and !value.starts_with("--") => Ok(Filter(value))
 			["--traces", path] if !path.is_empty() and !path.starts_with("--") => Ok(TraceDir(path))
+			["--traces", path, "--built"] if !path.is_empty() and !path.starts_with("--") => Ok(BuiltTraceDir(path))
 			["--list", extra, ..] => Err(UnexpectedArg(extra))
 			[flag, _, extra, ..] if flag == "--filter" or flag == "--traces" => Err(UnexpectedArg(extra))
 			["--filter", ..] => Err(MissingFilter)
@@ -1246,7 +1249,7 @@ expect Build.toolchain_check(test_pin, newer, "yes").is_err()
 expect Build.parse_mode([]) == Ok(RunAll) and Build.parse_mode(["--list"]) == Ok(ListOnly)
 
 ## Filter and replay keep their arguments intact.
-expect Build.parse_mode(["--filter", "ReaderTests"]) == Ok(Filter("ReaderTests")) and Build.parse_mode(["--traces", "build/traces"]) == Ok(TraceDir("build/traces"))
+expect Build.parse_mode(["--filter", "ReaderTests"]) == Ok(Filter("ReaderTests")) and Build.parse_mode(["--traces", "build/traces"]) == Ok(TraceDir("build/traces")) and Build.parse_mode(["--traces", "build/traces", "--built"]) == Ok(BuiltTraceDir("build/traces")) and Build.parse_mode(["--built"]) == Err(UnknownFlag("--built"))
 
 ## Missing operands cannot silently select all cases.
 expect Build.parse_mode(["--filter"]) == Err(MissingFilter) and Build.parse_mode(["--traces"]) == Err(MissingTraceDir) and Build.parse_mode(["--filter", "--list"]) == Err(MissingFilter)

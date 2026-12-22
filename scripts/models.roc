@@ -49,6 +49,7 @@ Options : {
 	n_traces : U32,
 	seed : [Random, Fixed(U64)],
 	only : List(Str),
+	runner : [Build, Built],
 }
 
 defaults : Options
@@ -59,6 +60,7 @@ defaults = {
 	n_traces: 100,
 	seed: Random,
 	only: [],
+	runner: Build,
 }
 
 trace_root : Str
@@ -87,6 +89,7 @@ parse = |args, options| match args {
 			_ => parse(rest, { ..options, n_traces: n })
 		}
 	}
+	["--built", .. as rest] => parse(rest, { ..options, runner: Built })
 	[flag] if flag == "--max-steps" or flag == "--max-samples" or flag == "--n-traces" => Err("Give ${flag} a positive integer.")
 	[flag, .. as rest] if flag.starts_with("--") and flag.contains("=") => {
 		parts = flag.split_first("=") ? |_| "Invalid option ${Str.inspect(flag)}."
@@ -147,7 +150,7 @@ run! = |args| {
 		Validate.check!()?
 	}
 	check_all(search!(options.evaluator, search, selected)?)?
-	replay!()
+	replay!(options.runner)
 }
 
 ## A capture driver, its model and `CaptureModels` must name the same
@@ -245,15 +248,15 @@ search! = |chosen, search, names| {
 			write!("${dir}/witness-${witness.name}.tail", input.tail)?
 		}
 	}
-	# The largest models usually take longest. Start them first, so that the
-	# last one does not run alone.
-	jobs = largest_first(models.map(|{ name, table, .. }| (name, table.count_utf8_bytes()))).map(
-		|name| {
-			run = |what, command| { ..Jobs.step("sh", ["-c", evaluate, "sh", "${work_root}/${name}", evaluator, what, command]), shown: "${what} of models/${name}.qnt" }
-			{ name, steps: [run("witness", "test-from-stdin"), run("search", "simulate-from-stdin")] }
+	# Most of an evaluation goes on reading the model's table, on one core. So
+	# several jobs share a model's witnesses, and the largest tables go first.
+	jobs = largest_first(models.map(|parsed| (parsed, parsed.table.count_utf8_bytes()))).map(
+		|{ name, witnesses, .. }| {
+			run = |what, command, inputs| { name, steps: [{ ..Jobs.step("sh", ["-c", evaluate, "sh", "${work_root}/${name}", evaluator, command].concat(inputs)), shown: "${what} of models/${name}.qnt" }] }
+			together(witnesses.map(|witness| "witness-${witness.name}"), 4).map(|inputs| run("witnesses", "test-from-stdin", inputs)).append(run("search", "simulate-from-stdin", ["search"]))
 		},
-	)
-	Jobs.check(Jobs.run!(Jobs.machine!().light, jobs)?)?
+	).join()
+	Jobs.check(Jobs.run!(Jobs.machine!().swift, jobs)?)?
 	var $outcomes = []
 	for parsed in models {
 		problem = match judge!(parsed, search)? {
@@ -267,7 +270,13 @@ search! = |chosen, search, names| {
 
 ## Join each input around the model's table, which its commands share.
 evaluate : Str
-evaluate = "set -eo pipefail; cd \"$1\"; for head in \"$3\"*.head; do name=\"\${head%.head}\"; cat \"$head\" table \"$name.tail\" | \"$2\" \"$4\" > \"$name.out\" 2> error || { cat error >&2; exit 1; }; done"
+evaluate = "set -eo pipefail; cd \"$1\"; evaluator=$2; command=$3; shift 3; for name do cat \"$name.head\" table \"$name.tail\" | \"$evaluator\" \"$command\" > \"$name.out\" 2> \"$name.error\" || { cat \"$name.error\" >&2; exit 1; }; done"
+
+## Every item once and in order, in lists of at most `size`.
+together : List(Str), U64 -> List(List(Str))
+together = |items, size| if (items.is_empty()) [] else [items.take_first(size)].concat(together(items.drop_first(size), size))
+
+expect together(["a", "b", "c"], 2) == [["a", "b"], ["c"]] and together([], 2) == []
 
 ## Whether one model passed, once its traces are where the replay reads them.
 judge! : Evaluator.Parsed, Evaluator.Search => Try(Try({}, Str), Str)
@@ -318,12 +327,12 @@ parse_models! = |args| {
 	step!("node", ["models/parse.mjs"].concat(args))
 }
 
-replay! : () => Try({}, Str)
-replay! = || step!("roc-stable", ["scripts/host_tests.roc", "--", "--traces", trace_root])
+replay! : [Build, Built] => Try({}, Str)
+replay! = |runner| step!("roc-stable", ["scripts/host_tests.roc", "--", "--traces", trace_root].concat(if (runner == Built) ["--built"] else []))
 
-largest_first : List((Str, U64)) -> List(Str)
+largest_first : List((a, U64)) -> List(a)
 largest_first = |sized|
-	sized.sort_with(|(_, a), (_, b)| if (a > b) Before else if (a < b) After else Same).map(|(name, _)| name)
+	sized.sort_with(|(_, a), (_, b)| if (a > b) Before else if (a < b) After else Same).map(|(item, _)| item)
 
 names! : Str => Try(List(Str), Str)
 names! = |dir| {
@@ -351,6 +360,9 @@ expect parse(["--evaluator", "./evaluator", "--n-traces", "3", "--max-samples=4"
 ## Validate all three positive bounds including missing and malformed values.
 expect ["--max-samples", "--max-steps", "--n-traces"].all(|flag|
 	parse([flag], defaults).is_err() and ["0", "-1", "x", "4294967296"].all(|value| parse([flag, value], defaults).is_err()))
+
+## Only a caller that has just built the runner says so.
+expect parse(["--built", "--seed", "1"], defaults) == Ok({ ..defaults, runner: Built, seed: Fixed(1) })
 
 ## Retaining more traces than simulations must fail in either order.
 expect parse(["--max-samples", "3", "--n-traces", "4"], defaults).is_err() and parse(["--n-traces=4", "--max-samples=3"], defaults).is_err() and parse(["--max-samples", "100"], defaults).is_ok()
