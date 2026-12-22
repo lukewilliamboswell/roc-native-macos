@@ -225,47 +225,49 @@ pages = |count| Engine.watch_latest(
 
 list : () -> Elem(Engine.StoreRoot(_))
 list = || {
-	page = cells.page.signal()
-	waiting = cells.waiting.signal()
-	chosen = { page, runs: cells.selected.signal(), waiting }.Engine.Signal.map(shown_on)
-	Ui.paged_list(
-		{
-			label: "Records",
-			# From the answer, so the list moves when the new rows arrive.
-			filter: page.map(|{ question, .. }| question.search),
-			selection: Many({ count: cells.selected.signal().map(Runs.count), on_select_range: Engine.handle(|asked| [cells.waiting.update(|gestures| gestures.append(Rows(asked)))]) }),
-			on_deselect: Handled(Engine.does([cells.selected.set(no_runs), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)])),
-		},
-		{
-			page: page.map(
-				|{ question, version, total, start, records: held }| {
-					question,
-					version,
-					total,
-					start,
-					rows: Engine.Rows.distinct(held, |{ id, .. }| id.to_str()),
-				},
-			),
-			on_window: Engine.handle(|asked| [cells.wanted.set(asked)]),
-		},
-		|record| Ui.row(
+	chosen = { page: cells.page.signal(), runs: cells.selected.signal(), waiting: cells.waiting.signal() }.Engine.Signal.map(shown_on)
+	# Derived, so that a change works the ids out once and not in every row.
+	Engine.derive(
+		chosen,
+		|ids| Ui.paged_list(
 			{
-				selected: record.item().map2(chosen.lift_row(), |{ id, .. }, ids| if (ids.contains(id)) Selected else Unselected),
-				on_select: Engine.handle_by(
-					record.item().map2(waiting.lift_row(), |{ id, .. }, gestures| (id, gestures.is_empty())),
-					|(id, settled), change|
-						if change == Replaced {
-							# A new selection drops the gestures still being read.
-							[cells.selected.set([{ first: id, count: 1 }]), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)]
-						} else if settled {
-							[cells.selected.update(|runs| Runs.apply(runs, Runs.one(id, change)))]
-						} else {
-							# Gestures take effect in the order the user made them.
-							[cells.waiting.update(|gestures| gestures.append(One({ id, change })))]
-						},
-				),
+				label: "Records",
+				# From the answer, so the list moves when the new rows arrive.
+				filter: cells.page.signal().map(|{ question, .. }| question.search),
+				selection: Many({ count: cells.selected.signal().map(Runs.count), on_select_range: Engine.handle(|asked| [cells.waiting.update(|gestures| gestures.append(Rows(asked)))]) }),
+				on_deselect: Handled(Engine.does([cells.selected.set(no_runs), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)])),
 			},
-			[Ui.text(record.item().map(|{ name, .. }| name), {})],
+			{
+				page: cells.page.signal().map(
+					|{ question, version, total, start, records: held }| {
+						question,
+						version,
+						total,
+						start,
+						rows: Engine.Rows.distinct(held, |{ id, .. }| id.to_str()),
+					},
+				),
+				on_window: Engine.handle(|asked| [cells.wanted.set(asked)]),
+			},
+			|record| Ui.row(
+				{
+					selected: record.item().map2(ids.lift_row(), |{ id, .. }, held| if (held.contains(id)) Selected else Unselected),
+					on_select: Engine.handle_by(
+						record.item().map2(cells.waiting.signal(), |{ id, .. }, gestures| (id, gestures.is_empty())),
+						|(id, settled), change|
+							if change == Replaced {
+								# A new selection drops the gestures still being read.
+								[cells.selected.set([{ first: id, count: 1 }]), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)]
+							} else if settled {
+								[cells.selected.update(|runs| Runs.apply(runs, Runs.one(id, change)))]
+							} else {
+								# Gestures take effect in the order the user made them.
+								[cells.waiting.update(|gestures| gestures.append(One({ id, change })))]
+							},
+					),
+				},
+				[Ui.text(record.item().map(|{ name, .. }| name), {})],
+			),
 		),
 	)
 }
@@ -276,25 +278,33 @@ shown_on : { page : Page, runs : List(Runs.Run), waiting : List(Gesture) } -> Li
 shown_on = |{ page: { question, version, start, records: held, .. }, runs, waiting }| {
 	# Each record looks through only the runs that reach this page.
 	near = Runs.near(runs, held.map(|{ id, .. }| id))
-	covers = |windows, place| windows.any(|window| place >= window.start and place < window.start + window.count)
-	held
-		.map_with_index(|{ id, .. }, index| (id, start + index))
-		.keep_if(
-			|(id, place)| waiting.fold(
-				Runs.contains(near, id),
-				|selected, gesture| match gesture {
-					One(one) => if (one.id == id) one.change != Removed else selected
-					Rows(range) if range.question == question and range.version == version => match range.change {
-						Replaced(rows) => covers(rows, place)
-						Changed({ added, removed }) => covers(added, place) or (selected and !covers(removed, place))
+	rows = held.map_with_index(|{ id, .. }, index| { id, place: start + index, on: Runs.contains(near, id) })
+	# One pass over the page for each gesture, in the order the user made them.
+	waiting
+		.fold(
+			rows,
+			|before, gesture| match gesture {
+				One({ id, change }) => before.map(|row| if (row.id == id) { ..row, on: change != Removed } else row)
+				Rows(range) if range.question == question and range.version == version => match range.change {
+					Replaced(windows) => {
+						only = places(windows)
+						before.map(|row| { ..row, on: Runs.contains(only, row.place) })
 					}
-					Rows({ change: Replaced(_), .. }) => False
-					Rows(_) => selected
-				},
-			),
+					Changed({ added, removed }) => {
+						(more, fewer) = (places(added), places(removed))
+						before.map(|row| { ..row, on: Runs.contains(more, row.place) or (row.on and !Runs.contains(fewer, row.place)) })
+					}
+				}
+				Rows({ change: Replaced(_), .. }) => before.map(|row| { ..row, on: Bool.False })
+				Rows(_) => before
+			},
 		)
-		.map(|(id, _)| id)
+		.keep_if(|{ on, .. }| on)
+		.map(|{ id, .. }| id)
 }
+
+places : List(Engine.Window) -> List(Runs.Run)
+places = |windows| windows.map(|{ start, count }| { first: start, count })
 
 ## Turn the gestures into ids in the worker that holds the rows. They wait
 ## until they are read, so a failure loses none of the selection.

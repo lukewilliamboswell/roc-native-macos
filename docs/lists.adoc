@@ -143,6 +143,11 @@ its answer. If each gesture changes it in turn, or the rows don't show what
 waits, the range ends, and the next Shift-click can start at another row or act as
 a plain click.
 
+A signal made with `map` is worked out again in every row that reads it. The ids
+to show as selected depend on the whole page, so work them out once: put
+`Engine.derive` around the list, as here, and let the rows read its result. Make
+the other signals of the list inside its body, from their cells.
+
 A range can cover every row, so don't send the page an id for each. This
 worker joins neighbouring ids into runs. The page adds the runs in one pass
 and each row looks through only those that reach the page. Ids without

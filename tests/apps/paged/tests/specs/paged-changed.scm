@@ -9,7 +9,11 @@
     (select (list-row "Record 2"))
     ; The old rows stay on screen until the worker answers.
     (click (button "Change Records"))
+    ; A gesture works out once which rows it reaches, not in every row.
+    (mark-metrics)
+    (hold-worker-replies)
     (select (list-row "Record 6") :shift)
+    (expect-allocations-at-most 660)
     (await-work)
     (expect-visible (text "The records changed. Select the range again."))
     (expect-visible (text "1 selected"))
@@ -25,7 +29,10 @@
     (expect-visible (list-row "Record 502"))
     (select (list-row "Record 504") :shift)
     (expect-visible (text "1 selected"))
+    (mark-metrics)
+    (hold-worker-replies)
     (select (list-row "Record 507") :shift)
+    (expect-allocations-at-most 660)
     (await-work)
     (expect-visible (text "4 selected"))
     (expect-selected (list-row "Record 505") true)

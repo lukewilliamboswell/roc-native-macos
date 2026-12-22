@@ -7,8 +7,15 @@
     (local-storage "records" "1000"))
   (steps
     (await-work)
+    ; A gesture works out once which rows it reaches. Each row that the page
+    ; holds then costs about one allocation, and the worker's request the rest.
+    (mark-metrics)
     (select (list-row 2))
+    (expect-allocations-at-most 220)
+    (mark-metrics)
+    (hold-worker-replies)
     (select (list-row 4) :shift)
+    (expect-allocations-at-most 660)
     (await-work)
     (expect-visible (text "3 selected"))
     (click (button "Reverse"))
