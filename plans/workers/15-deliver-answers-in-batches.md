@@ -27,7 +27,10 @@ Checksum's spec `report-frees-its-file` drops 4,096 small files at once, and
 its capture shows two passes of the run loop, one with 2,213 answers and one
 with 1,883, with no chance for input in either. Most of a turn lays out one
 changed row, and the rest runs the app's handler. File answers join the same
-queue, so they have the same bound.
+queue, so they have the same bound. One request can have several results
+waiting, as [a digest of many files](../files/17-take-a-large-drop-cheaply.md)
+will. The pass then takes as many results of that request as fit in one frame,
+which is at most one turn, and leaves the rest for a later pass.
 
 `findings` does not report this wait. It judges each turn, and it leaves the
 host's own ticks out of a run loop pass, so many short turns in one pass look
@@ -170,7 +173,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `models/worker_pool.qnt` (with `ReplyQueue`, `deliverBatch`, all 6 invariants, and 5 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
 - [ ] The `jobs` scenario of `bench/app` at 4,096 answers with no freeze in any step, `examples/mandelbrot/` zoom spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 - [ ] `findings` reports a run loop pass whose turns together keep input waiting, a capture made before this change fails with it, and `tests/tool/observe_queries.py` covers it.
-- [ ] In the capture of Checksum's `report-frees-its-file`, no pass of the run loop keeps input waiting longer than the `8 ms` bound and one turn, and the layout passes stay under the number of answers divided by eight.
+- [ ] `report-frees-its-file` has few answers once `files/17` lands, so the `jobs` scenario at 4,096 answers proves the bound that lasts: no pass keeps input waiting longer than `8 ms` and one turn, and the layout passes stay under the number of answers divided by eight.
+- [ ] Until then, in the capture of Checksum's `report-frees-its-file`, no pass of the run loop keeps input waiting longer than the `8 ms` bound and one turn, and the layout passes stay under the number of answers divided by eight.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

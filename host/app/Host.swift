@@ -1137,7 +1137,8 @@ package final class Host: NSObject {
         controlWindow(of: row).work.rowMaterialize += 1
         row.lazy = nil
         Self.fill(row, from: lazy)
-        if trackingWrites { row.walk(recordNodeWrite) }
+        // The row itself counted when it was inserted.
+        if trackingWrites { for child in row.children { child.walk(recordNodeWrite) } }
     }
 
     static func fill(_ row: Node, from lazy: LazyRow) {

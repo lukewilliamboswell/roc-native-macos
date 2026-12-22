@@ -404,6 +404,7 @@ hash_done = |{ first, source }, answer| {
 
 ## Apply an answer by ID, never by filename or current screen position.
 ## An answer for a file that Clear removed changes nothing.
+# TODO(generic-record-write)
 completed : Entries, U64, Verdict.FileOutcome -> Entries
 completed = |entries, id, outcome| entries.update(id, |row| { ..row, outcome })
 

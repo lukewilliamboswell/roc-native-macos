@@ -70,7 +70,7 @@ FileInternal := [].{
 			}
 			EngineHost.service_command({
 				kind: FileInternal.save_kind,
-				payload: ServiceWire.put_str(put_range([], file), chosen),
+				payload: ServiceWire.put_str(range_payload([], file, 4 + chosen.count_utf8_bytes()), chosen),
 				handles: [file.blob],
 			})
 		}
@@ -85,7 +85,7 @@ FileInternal := [].{
 			file,
 			{
 				kind: 11,
-				payload: ServiceWire.put_u64(put_range([1], file), max_bytes),
+				payload: ServiceWire.put_u64(range_payload([1], file, 8), max_bytes),
 				read: file_answer(16, |bytes| Ok(bytes)),
 			},
 		)
@@ -97,7 +97,7 @@ FileInternal := [].{
 			file,
 			{
 				kind: 11,
-				payload: ServiceWire.put_u64(put_range([2], file), max_bytes),
+				payload: ServiceWire.put_u64(range_payload([2], file, 8), max_bytes),
 				read: file_answer(17, |bytes| Str.from_utf8(bytes).map_err(|_| InvalidUtf8)),
 			},
 		)
@@ -109,7 +109,7 @@ FileInternal := [].{
 			file,
 			{
 				kind: 13,
-				payload: put_range([1], file),
+				payload: range_payload([1], file, 0),
 				read: file_answer(18, |bytes| if (bytes.len() == 32) Ok(bytes) else bad_answer("SHA-256 needs 32 bytes")),
 			},
 		)
@@ -120,7 +120,7 @@ FileInternal := [].{
 			file,
 			{
 				kind: 14,
-				payload: put_range([], file),
+				payload: range_payload([], file, 0),
 				read: file_answer(19, |bytes| Ok(Str.from_utf8(bytes) ?? bad_answer("an object URL must be UTF-8"))),
 			},
 		)
@@ -155,7 +155,7 @@ FileInternal := [].{
 		encoder_for = |encoding| {
 			Encoding : encoding
 			|file, encoder_state| {
-				attachment = HandleWire.attach(file.blob, put_range([], file))
+				attachment = HandleWire.attach(file.blob, range_payload([], file, 0))
 				Encoding.encode_handle(encoding, { attachment, metadata: [Text(file.name), Text(file.mime), Number(file.size), Number(file.start), Number(file.len)] }, encoder_state)
 			}
 		}
@@ -405,8 +405,11 @@ ask_file = |file, { kind, payload, read }| EngineHost.service_ask(
 
 Cursor : { bytes : List(U8), offset : U64 }
 
-put_range : List(U8), FileInternal.File -> List(U8)
-put_range = |out, file| ServiceWire.put_u64(ServiceWire.put_u64(out, file.start), file.len)
+## A payload that begins with `lead` and the file's range. It has room for
+## the `more` bytes that the caller appends, so it is allocated once.
+# TODO(concat-reserve)
+range_payload : List(U8), FileInternal.File, U64 -> List(U8)
+range_payload = |lead, file, more| ServiceWire.put_u64(ServiceWire.put_u64(lead.reserve(16 + more), file.start), file.len)
 
 take : Cursor, U64 -> Try({ part : List(U8), rest : Cursor }, [TruncatedRecord])
 take = |cursor, count| {

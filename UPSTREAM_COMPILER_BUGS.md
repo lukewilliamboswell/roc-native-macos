@@ -643,7 +643,7 @@ examples say why. Remove that too.
 
 - Name: `generic-record-write`
 - Seen with: 0.1.0
-- Marked in: nothing
+- Marked in: `examples/checksum/src/main.roc`
 
 With `--specialize=no`, a value held in a field of a generic record or tuple is
 copied when it is written, because the record still counts as holding it during
@@ -721,6 +721,19 @@ closure returned from a generic function copies the list it holds" has the
 same effect. The scenarios tried with `--specialize=yes` (list, outline,
 timers, windows and handles) no longer grow, or grow only in proportion where
 each row must be written.
+
+A write through a cell of the store meets it too. These are the bytes of one
+turn with `--opt=dev` over a table of small rows, with one table in the store:
+
+| Compiler | `--specialize` | Rows | One row | Eight rows, one write each | Eight rows in one write |
+|---|---|---|---|---|---|
+| 0.1.0 | `no` | 1,000 | 82,080 | 1,211,576 | 85,984 |
+| 0.1.0 | `no` | 4,000 | 322,080 | 4,851,896 | 325,984 |
+| 0.1.0 | `yes` | 1,000 and 4,000 | 408 | 3,336 | 1,824 |
+
+`Table.update` outside a store allocates nothing in any of them. So until the
+fix, an app that changes many rows in a turn does it in one `Cell.update`.
+Checksum pays for a copy with each answer (`plans/files/17-take-a-large-drop-cheaply.md`).
 
 A speed build copies the table too, because it does not specialize either. Five
 intervals that each write three rows allocate at most these bytes in one turn:
@@ -1121,6 +1134,25 @@ measurements from 98 to 4. Write them over a range again
 once the pinned compiler has the fix, `for x in (0.U32).until(view.width)` in
 the first. Other loops over a range in the examples and benches are left as
 they are, because they are short or run once.
+
+## `List.concat` loses the room reserved on an empty list
+
+- Name: `concat-reserve`
+- Seen with: 0.1.0
+- Marked in: `platform/FileInternal.roc`
+
+`List.with_capacity(n).concat(xs)` returns `xs` with no room beyond its own
+length, so the next `append` allocates again. It happens only when the first
+list is empty.
+[roc#13607](https://github.com/roc-lang/roc/issues/13607) has a program that
+prints the capacities, and
+[roc#13947](https://github.com/roc-lang/roc/pull/13947), merged on 2026-12-16,
+fixes it, after 0.1.0.
+
+`range_payload` calls `reserve` on the list that comes first, which keeps the
+room. Once the pinned compiler has the fix, either form works, so remove the
+mark. No other list in this repository is reserved, joined to another while it
+is empty and then extended.
 
 # Other upstream defects
 

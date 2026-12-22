@@ -103,7 +103,8 @@ enum WindowSyncTests {
 
             // Between updates, as while scrolling, the next one pays.
             host.materialize(host.node(101))
-            try check(window.syncChanges.changed == 3, "Rows built between updates were not kept for the next one.")
+            // The row itself counted when it was inserted.
+            try check(window.syncChanges.changed == 2, "A row built between updates adds its two labels to the next one, not \(window.syncChanges.changed) nodes.")
         }
     }
 

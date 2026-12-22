@@ -3,9 +3,9 @@ title: Take a drop of thousands of files cheaply
 area: files
 kind: fix
 size: M
-depends_on: []
+depends_on: ["Deliver worker answers in batches"]
 needs_roc_signals_release: no
-touches: [platform/FileInternal.roc, platform/ServiceWire.roc, host/effects/Files.swift, host/core/Requests.swift, examples/checksum/, docs/services.adoc]
+touches: [platform/FileInternal.roc, platform/Files.roc, platform/HostEffects.roc, platform/Engine.roc, bench/app/, tests/apps/files/, tests/apps/workers/, platform/ServiceWire.roc, host/effects/FileService.swift, host/core/Requests.swift, examples/checksum/, docs/services.adoc]
 ---
 
 A page can hold 4,096 files, and Checksum asks for the digest of each one in the turn that receives them. That turn is over its target, and on a busy Mac it can be a freeze to `findings`. The spec `examples/checksum/tests/specs/report-frees-its-file.scm` records it. The engine and the app's Roc take the larger part, applying one request for each file comes next, and layout is the smallest.
@@ -14,26 +14,47 @@ It makes 45,881 allocations of 22.4 MB in all, which is 11 allocations and 5.4 K
 
 ## What is known
 
-- `put_range` in `platform/FileInternal.roc` appends to a payload that starts empty or with one byte, so each request allocates its payload several times. The size is known in advance, so the payload is allocated once.
 - Checksum used to build a new table for each drop. That turn made 41,759 allocations. Inserting each file makes more allocations, and yet the engine and Roc take less time. The capture must explain both.
 - The table itself is a small part. Inserting 4,096 rows makes 4,154 allocations with roc-signals 0.10.0, and 58 with its commit 87d78c64.
-- Each answer copies the table of files to change one row. With 4,096 files an answer allocates 1,345 KiB, and with 32 about 64 KiB. All the answers of a drop together therefore cost more than in proportion to its files. Whether the table, its cell or a closure over it makes the copy is not known. `UPSTREAM_COMPILER_BUGS.md` has a compiler bug in which a closure over a table copies it.
+- Each answer copies the table of files to change one row, and Roc 0.1.0 is the cause (`generic-record-write` in `UPSTREAM_COMPILER_BUGS.md`). `Table.update` by itself allocates nothing. The same write through a cell of the store copies the table once. Several writes in one turn each copy it again, so answers must share a write, and sharing a turn is not enough.
+- The engine keeps the requests that wait in a list for each site and searches it for each answer. An answer's bytes fall by 112 with each request answered.
+
+## One request for many files
+
+```roc
+## One file's result. `index` is its place in the list that was asked for.
+Digested : { index : U64, digest : Try(List(U8), FileError) }
+
+## Ask for the SHA-256 digest of every file. The results come in lists, in the
+## order in which the files finish, until each file has answered once.
+sha256 : List(File) -> Engine.Ask(List(Digested), [Refused, Unavailable])
+```
+
+This replaces `File.sha256`: one file is a list of one, and is answered in one turn. It is a subscription (`delivery: Subscription`) whose last list ends it, so no engine change is needed. roc-native-windows has the digest of one file only, and gives each update of a stream its own turn. The form here is the one `workers/06` chose for streams: one turn takes everything that waits. That plan needs an `Ended` because a stream's length is unknown. Here it is known.
+
+- **A bad file** gives `Err` in its own result, with the errors `FileError` has today. The others go on. The request itself fails only when the host refuses it.
+- **A frame** holds the results that are ready when the page can take one. The first result asks for a pass, and results collect while a turn runs. A frame is at most one engine turn: the engine may let several share one. A pass is bounded, lays out once and returns to the run loop, so input runs before the next. `workers/15` builds that pass, and digests join it. There is no timer. A frame holds at most `N` results, and a capture sets `N` so that the turn stays under 10 ms.
+- **Work at once:** all requests share the four places that digests have now, in the order asked. A second drop is a second request and waits for the first.
+- **The end of a file's work** gives its descriptor back, whether it is digested or refused. Cancel of the request, the end of its site and the app closing drop the files that wait at once, and the running ones at their next step. A result that is ready but not sent is dropped with the request.
+- **An empty list** ends at once with one empty answer, so the page never waits for a result that can't come.
+- **One file taken off the list** while the request runs keeps its place in the request. It costs one descriptor until its digest ends, and the page ignores its result because the row is gone. A request that can drop a single file waits until an app needs it.
+- **Checksum** applies a frame with one `entries.update` and one `tally.update`. Its `on_post` site lives in a scope keyed by the list's first id, so Clear cancels the work, which today runs on. `max_inflight` goes back to its default.
 
 ## Work
 
-1. Give each payload in `FileInternal` its full size when it is made.
-2. Record the spec with sampled allocations, and give each of the allocations that remain for a file to its cause: the entry that is decoded, its handle, its row, its request, or the record of the request in the engine.
-3. Remove what no file needs. A cause in the engine is fixed in roc-signals.
-4. Find what copies the table for an answer, and change the row in place.
+1. Record the spec with sampled allocations, and give each of the allocations that remain for a file to its cause: the entry that is decoded, its handle, its row, its request, or the record of the request in the engine.
+2. Remove what no file needs. A cause in the engine is fixed in roc-signals.
+3. Build `sha256` over a list, move Checksum, `tests/apps/files` and `tests/apps/workers` to it, and remove the function for one file.
+4. Extend the scenario `files` of `bench/app` with a drop of 16, 256 and 4,000 files whose digests are held until all are ready, so that the count of frames is the same on every run.
 
 The page still takes the whole drop in one turn. Taking it in parts is a separate decision, made only if this plan does not reach its target.
 
 ## Performance
 
-- **What can grow:** the files in one drop, and the requests that one turn starts.
+- **What can grow:** the files in one drop, the results in one frame, and the frames of one drop.
 - **Record:** `files-32`, `many-files`, `files-1000` and `report-frees-its-file` of Checksum, before and after.
 - **Expected cost:** a fixed number of allocations and bytes for each file, each with a reason.
-- **Look for:** a payload that grows by appending, a closure for each request that holds more than its file, and a record copied for each request.
+- **Look for:** a payload that grows by appending (`concat-reserve` in `UPSTREAM_COMPILER_BUGS.md`), a closure for each file that holds more than its file, a table written more than once for a frame, and a list of ready results copied for each one added.
 - **Queries:** `allocations`, `turns`, `growth` and `findings`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
@@ -44,6 +65,11 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] The pull request lists the allocations that remain for each file, with the reason for each.
 - [ ] The turn of Checksum's `files-32` that receives 32 files makes at most 1,561 allocations again, as it did before the page could hold thousands (1,959 since), or this plan names what the extra ones buy.
 - [ ] The count for each file is the same at 32, 300, 1,000 and 4,096 files, apart from the fixed cost of the turn.
-- [ ] An answer allocates about the same bytes with 32, 300, 1,000 and 4,096 files.
+- [ ] The pull request lists the bytes that a whole drop allocates at 32, 300, 1,000 and 4,096 files. The number of table writes equals the number of frames, and does not follow the files while results wait together.
+- [ ] The scenario `files` of `bench/app` bounds the frames of a drop at 16, 256 and 4,000 files to the files divided by `N`, rounded up, and bounds the bytes of the whole drop.
+- [ ] No frame's turn takes over 10 ms with 4,096 files, and a capture shows input handled between two frames.
+- [ ] A request for an empty list answers once, with an empty list, and ends.
+- [ ] A test ends the request in each way above and finds every descriptor closed.
+- [ ] Not before Roc fixes `generic-record-write`: a frame allocates about the same bytes for each result at every size. Digests slower than a turn still arrive one to a frame, and each copies the table until then.
 - [ ] A spec bounds the work of the turn, so that the count can't rise unseen, and the spec's limit for this turn is removed if it has one.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

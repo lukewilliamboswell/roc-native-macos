@@ -37,8 +37,8 @@ a row that the app no longer has selected.
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
 | 4. Apps and native UI | 20 | 6 | 8 | 6 |
-| 5. Files, desktop and security | 35 | 7 | 24 | 4 |
-| 6. Workers, network and media | 44 | 8 | 22 | 14 |
+| 5. Files, desktop and security | 34 | 7 | 23 | 4 |
+| 6. Workers, network and media | 45 | 8 | 23 | 14 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -132,7 +132,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
 | 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
-| 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 261 | [Read a file's contents in jobs only](files/15-read-contents-in-jobs.md) | files | M | 1 |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
@@ -169,7 +168,8 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
-| 197 | [Deliver worker answers in batches](workers/15-deliver-answers-in-batches.md) | workers | M |  |
+| 197 | [Deliver worker answers in batches](workers/15-deliver-answers-in-batches.md) | workers | M | 1 |
+| 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |
 | 201 | [Answer clocks, regional settings and a machine identifier with `System`](workers/07-system-facts-on-the-page.md) | workers | M | 1 |
