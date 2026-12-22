@@ -29,13 +29,13 @@ The cost is in proportion, so the bench passes, but it is a freeze at 50,000 ite
 ## Tests
 
 * In `bench/app/tests/specs/outline.scm`, the mount, `Toggle` and `Change all` keep `linear` for the table's own work, and bound `rows_created` by what is in sight. Remove its `event` limits.
-* Remove the `mount` limit of `outline-50000.scm`, if building the table alone is not a freeze.
+* Add a mount of 50,000 items to `outline`, as a fourth size or a spec of its own, if building the table alone is not a freeze. It was left out because it is slow until then.
 * A model of an outline's window: an open, close, move or removal outside the window changes no made item.
 
 ## Performance
 
 - **What can grow:** the items, the open items, the depth and the children of one item. Scrolling, selecting and changing one item must depend only on what is in sight. The mount and a change of every item may grow with the items, for the table alone.
-- **Record:** `bench/app`'s `outline` scenario at 250, 1,000 and 4,000 open items and `outline-50000.scm`, and the outline specs of `tests/apps/builders`, because no example has an outline.
+- **Record:** `bench/app`'s `outline` scenario at 250, 1,000, 4,000 and 50,000 open items, and the outline specs of `tests/apps/builders`, because no example has an outline.
 - **Expected cost:** `rows_created` and the views made are bounded by the rows in sight at each size. `command-bytes` is `constant` for the mount and for each step. `allocations` of the mount are `linear` with much less than today's 8 for each open item, all from building the table.
 - **Look for:** a walk over every open item to find the position of one, the depth and the parent of each worked out again for each scroll, the whole window sent when it moves by one row, and closed items that are still kept up to date.
 - **Queries:** `growth`, `turns`, `syncs` and `allocations`.

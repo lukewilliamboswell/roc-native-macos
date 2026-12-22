@@ -8,9 +8,9 @@ needs_roc_signals_release: no
 touches: [platform/FileInternal.roc, platform/Files.roc, platform/HostEffects.roc, platform/Engine.roc, bench/app/, tests/apps/files/, tests/apps/workers/, platform/ServiceWire.roc, host/effects/FileService.swift, host/core/Requests.swift, examples/checksum/, docs/services.adoc]
 ---
 
-A page can hold 4,096 files, and Checksum asks for the digest of each one in the turn that receives them. That turn is over its target, and on a busy Mac it can be a freeze to `findings`. The spec `examples/checksum/tests/specs/report-frees-its-file.scm` records it. The engine and the app's Roc take the larger part, applying one request for each file comes next, and layout is the smallest.
+A page can hold 4,096 files, and Checksum asks for the digest of each one in the turn that receives them. That turn is over its target, and on a busy Mac it can be a freeze to `findings`. No spec records that size any more, because its answers held input back far too long. `files-1000` records a quarter of it. The engine and the app's Roc take the larger part, applying one request for each file comes next, and layout is the smallest.
 
-It makes 45,881 allocations of 22.4 MB in all, which is 11 allocations and 5.4 KiB for each file. The cost follows the number of files, so nothing in it grows too fast. Each file costs too much.
+The drop of 4,096 files makes 45,881 allocations of 22.4 MB in all, which is 11 allocations and 5.4 KiB for each file. The cost follows the number of files, so nothing in it grows too fast. Each file costs too much.
 
 ## What is known
 
@@ -42,7 +42,7 @@ This replaces `File.sha256`: one file is a list of one, and is answered in one t
 
 ## Work
 
-1. Record the spec with sampled allocations, and give each of the allocations that remain for a file to its cause: the entry that is decoded, its handle, its row, its request, or the record of the request in the engine.
+1. Record a drop of 4,096 files with sampled allocations, and give each of the allocations that remain for a file to its cause: the entry that is decoded, its handle, its row, its request, or the record of the request in the engine.
 2. Remove what no file needs. A cause in the engine is fixed in roc-signals.
 3. Build `sha256` over a list, move Checksum, `tests/apps/files` and `tests/apps/workers` to it, and remove the function for one file.
 4. Extend the scenario `files` of `bench/app` with a drop of 16, 256 and 4,000 files whose digests are held until all are ready, so that the count of frames is the same on every run.
@@ -52,7 +52,7 @@ The page still takes the whole drop in one turn. Taking it in parts is a separat
 ## Performance
 
 - **What can grow:** the files in one drop, the results in one frame, and the frames of one drop.
-- **Record:** `files-32`, `many-files`, `files-1000` and `report-frees-its-file` of Checksum, before and after.
+- **Record:** `files-32`, `many-files` and `files-1000` of Checksum, before and after.
 - **Expected cost:** a fixed number of allocations and bytes for each file, each with a reason.
 - **Look for:** a payload that grows by appending (`concat-reserve` in `UPSTREAM_COMPILER_BUGS.md`), a closure for each file that holds more than its file, a table written more than once for a frame, and a list of ready results copied for each one added.
 - **Queries:** `allocations`, `turns`, `growth` and `findings`.

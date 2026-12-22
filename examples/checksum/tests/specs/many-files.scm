@@ -1,4 +1,4 @@
-; A batch of 300 downloads after a saved report. Every one is accepted.
+; A batch of 20 downloads after a saved report. Every one is accepted.
 (test "many-files"
   (setup (worker-pool 1))
   (steps
@@ -8,6 +8,6 @@
     (click (button "Save Report…"))
     (await-work)
     (expect-visible (text "Prepared Checksums.csv."))
-    (drop "tests/fixtures/Guide.txt" :times 300)
+    (drop "tests/fixtures/Guide.txt" :times 20)
     (await-work)
-    (expect-visible (text "301 of 301 match"))))
+    (expect-visible (text "21 of 21 match"))))

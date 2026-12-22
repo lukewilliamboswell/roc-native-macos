@@ -1,7 +1,7 @@
 (test "the dark plot reaches the title bar without covering the controls"
   (setup (worker-pool 2))
+  (expect-jobs :cancelled 20)
   (steps
-    (await-work)
     (hold-worker-replies)
     (click (button "Zoom In"))
     (window-size 901 701)

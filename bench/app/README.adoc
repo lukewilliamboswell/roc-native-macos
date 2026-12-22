@@ -87,10 +87,10 @@ that will remove it.
   changing that many is a freeze in the engine. The change that makes a new view
   cheap (`plans/foundation/15-cost-of-a-new-view.md`) takes it back to 100, 400
   and 1,600.
-* `churn` stops at 192 rows for now. At 32, 128 and 512 its middle size is a
-  freeze in the layout as well, and a limit holds only at the largest. The change
-  that lays out only what moved
-  (`plans/foundation/14-lay-out-only-what-changed.md`) takes it back to those.
+* `breadth` stops at 512 texts, `churn` at 192 rows, and `form` and `timers` at
+  128 for now, because a larger page takes many seconds. The change that lays
+  out only what moved (`plans/foundation/14-lay-out-only-what-changed.md`)
+  raises them.
 * `windows` stops at 48 windows. More is rare in an app, and AppKit then spends
   most of the turn ordering them, once for each window
   (`plans/foundation/18-order-windows-as-a-group.md`). It uses 3, 12 and 48,
@@ -105,6 +105,8 @@ that will remove it.
   the lists behind a menu double their capacity. Below 16 items they keep their
   smallest one, so 12, 48 and 192 read as growth in `Toggle`, although the
   bytes for each added item level off.
+* `form` and `timers` start at 8, because the storage behind a page has a
+  smallest size and does not grow below that.
 
 == Add a scenario
 

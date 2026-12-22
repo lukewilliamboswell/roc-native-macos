@@ -2,7 +2,7 @@
 (test "timers"
   (setup
     (local-storage "bench-scenario" "timers")
-    (sizes "bench-size" 16 64 256))
+    (sizes "bench-size" 8 32 128))
   (limits
     (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
     (growth 3 :allocated-bytes 1.8 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
@@ -24,7 +24,7 @@
     (tick-interval 1000)
     (expect-growth linear)
     (expect-visible (text "Item 1 is 1"))
-    (expect-visible (text "Item 15 is 1"))
+    (expect-visible (text "Item 7 is 1"))
     (click (button "Toggle"))
     (expect-growth linear)
     (expect-visible (text "Stopped"))

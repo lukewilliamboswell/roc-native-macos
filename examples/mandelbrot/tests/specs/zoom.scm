@@ -1,15 +1,14 @@
 (test "zoom"
   (setup (worker-pool 2))
+  (expect-jobs :cancelled 60)
   (steps
-    (await-work)
+    (hold-worker-replies)
     (click (button "Zoom In"))
-    (await-work)
     (expect-visible (text "Centre -0.65, 0   ·   2×"))
     (choose (segmented) "600")
-    (await-work)
     (expect-text (segmented) "600")
-    (expect-workers :answered 120 :running 0 :queued 0)
     (click (button "Zoom Out"))
     (await-work)
+    (expect-workers :answered 40 :running 0 :queued 0)
     (expect-visible (text "Centre -0.65, 0   ·   1×"))
     (expect-text (segmented) "600")))

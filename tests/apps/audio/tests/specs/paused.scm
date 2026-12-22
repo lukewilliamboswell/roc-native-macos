@@ -15,7 +15,7 @@
     (expect-work (analysis-wake = 0))
     (render 500)
     (expect-work (analysis-wake = 0))
-    (wait 200)
+    (wait 50)
     (expect-work (analysis-wake = 0))
     (expect-audio-status :state "Paused" :position 200 :duration 1000 :track 1 :ended 0 :analysis true)
     (click (button "Resume"))

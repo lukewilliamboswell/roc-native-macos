@@ -58,7 +58,7 @@ slow = Worker.task({ name: "roc-native-macos.example/workers/slow", run!: |n| Ok
 
 ## A long job with a short timeout: it is stopped and answered `Timeout`.
 late : Worker.Task(U64, U64, Worker.Never)
-late = Worker.task({ name: "roc-native-macos.example/workers/late", run!: |n| Ok(spin(n)), timeout: Ms(300) })
+late = Worker.task({ name: "roc-native-macos.example/workers/late", run!: |n| Ok(spin(n)), timeout: Ms(50) })
 
 ## What a job learns about a file: its size, its lines, its FNV-1a hash,
 ## and a report it wrote, a new file the page can read and save.
@@ -311,12 +311,12 @@ lab = || {
 				cells.slow_run.signal(),
 				|s|
 					match s {
-						Run(_) => [slow.ask(spin_units)]
+						Run(_) => [slow.ask(600)]
 						Still => []
 					},
 				Engine.react(|_, res| [cells.slow_status.set(outcome(res.map_ok(|v| "finished (${v.to_str()})"))), cells.slow_run.set(Still)]),
 			),
-			Engine.watch_latest(cells.late_run.signal(), |n| if (n == 0) [] else [late.ask(spin_units)], Engine.react(|_, res| [cells.late_status.set(outcome(res.map_ok(|v| v.to_str())))])),
+			Engine.watch_latest(cells.late_run.signal(), |n| if (n == 0) [] else [late.ask(6_000)], Engine.react(|_, res| [cells.late_status.set(outcome(res.map_ok(|v| v.to_str())))])),
 			Engine.watch_latest(
 				cells.file.signal(),
 				|f|
@@ -646,10 +646,6 @@ escape = |cr, ci, limit| {
 	}
 	$n
 }
-
-## The units of work a slow or timed job does.
-spin_units : U64
-spin_units = 6_000
 
 ## Busy work that never allocates or calls the host. A stop ends it all the same.
 spin : U64 -> U64
