@@ -27,6 +27,7 @@ extension Host {
     }
 
     func specWork(_ steps: SpecSteps) -> WorkCounters {
+        collectServiceWork()
         var total = steps.retiredWork
         total.add(pendingTurnWork)
         for window in windows { total.add(window.work) }

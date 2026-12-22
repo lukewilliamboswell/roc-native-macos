@@ -506,8 +506,10 @@ oldest slot. The tap also keeps each buffer's render stamp (node sample
 time and host time) in a preallocated ring of 2048. It allocates nothing
 and makes no AVFAudio calls. Querying the player from the render thread
 can deadlock against `AVAudioPlayerNode.stop` on the main thread.
-A worker `Thread`, looking every millisecond,
-takes slots, keeps a rolling 2048-sample window, and every 512 samples
+The worker sleeps on a semaphore until there is something to measure. A
+callback that queues a chunk signals it only when the worker sleeps, so each
+chunk wakes it at most once, and a paused player never does. The callback
+signals after it has released the ring's lock, and the signal allocates nothing. The worker takes slots, keeps a rolling 2048-sample window, and every 512 samples
 measures it with Accelerate (`vDSP_measqv, vDSP_maxmgv`,
 `vDSP_hann_window, vDSP_ctoz, vDSP_fft_zrip, vDSP_zvmags`): levels,
 24 band energies (each band takes the share of every FFT bin its range
@@ -520,11 +522,18 @@ clears the ring and the history. A worker finishing an older window then
 discards its snapshot. The worker keeps click onsets under a separate mutex
 so that extending their array never holds the render lock. When the last
 consumer leaves, the main actor disables copying with an atomic flag
-and stops the worker. The notification stays registered on the same EQ
-until the engine stops. This keeps its raw context alive even for a callback
-selected for delivery that has yet to run. After stopping the graph, the
-host removes the notification and waits for any remaining callback to
-finish before releasing the render state, the FFT setup and the raw buffers.
+and ends the worker's run. It waits for neither the worker nor the callback.
+Each start makes a run of its own, with its thread and every buffer that the
+thread writes. A run that has ended may still be measuring a window: the
+history refuses it by the run's number. If the run had not yet looked for
+clicks in the chunk it took, the main actor does that as it ends the run, so
+no click is lost and none arrives later. The run's buffers go when its thread
+exits, or when the last callback that might still signal it has left, and
+never on the render thread. The next start shares none of them, only the FFT setup and the
+Hann window, which nothing writes. The notification stays registered on the
+same EQ until the engine stops, and the host then removes it. Its context, the
+render state, stays allocated until the session and the last run are gone and
+no callback is left in it.
 Publication:: The status and the snapshot for now are emitted on timers at
 the smallest interval their subscribers asked for, only while playing, and
 on every transport change. A native consumer samples the history directly
@@ -600,9 +609,9 @@ device, and only a `(render MS)` step advances the clock, in 1024-frame
 renders. The render notification runs within each render, so after each
 one the host waits while the ring is all but full, unless a spec stalled
 the worker, and at the end until the worker has measured everything. The
-waits have no deadline, and offline the tap takes the ring's lock rather
+worker signals a second semaphore when a chunk it waits for is done. Offline the tap takes the ring's lock rather
 than only trying it, so every buffer rendered is measured however slow the
-machine, then the host publishes. A worker that takes no chunk for 60 s
+machine, then the host publishes. A worker that finishes no chunk for 60 s
 has stopped, which is fatal.
 `.dataPlayedBack` completions do not fire in this mode, so a render that
 reaches the end ends the source itself, through the same generation check.

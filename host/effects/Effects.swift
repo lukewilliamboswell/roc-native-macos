@@ -18,6 +18,8 @@ package protocol ServiceHandler: RequestOwner {
     func releaseStates(_ tokens: [UInt64])
     var jobsInFlight: Int { get }
     var jobSummary: String { get }
+    /// Add and clear the work counted since the last call that no update caused.
+    func takeWork(into work: inout WorkCounters)
     /// Whether a spec holds this kind for its steps to answer.
     func holds(_ kind: UInt16) -> Bool
     /// Handle a service's spec setup line or step. Return nil for another
@@ -39,6 +41,7 @@ extension ServiceHandler {
     package func releaseStates(_ tokens: [UInt64]) {}
     package var jobsInFlight: Int { 0 }
     package var jobSummary: String { "" }
+    package func takeWork(into work: inout WorkCounters) {}
     package func holds(_ kind: UInt16) -> Bool { false }
     package func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }

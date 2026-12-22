@@ -264,7 +264,7 @@ package final class Observe: Sendable {
         return workerRuntimeHooks?.observedJob() ?? 0
     }
 
-    func registerThread(_ name: String) {
+    package func registerThread(_ name: String) {
         let id = Self.threadID()
         guard let at = registry.registerThread(id, name: name, port: pthread_mach_thread_np(pthread_self()), now: now)
         else { return }
@@ -280,7 +280,7 @@ package final class Observe: Sendable {
         return id
     }
 
-    func threadExit() {
+    package func threadExit() {
         _ = registry.threadExit(Self.threadID(), now: now)
     }
 

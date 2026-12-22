@@ -65,6 +65,16 @@ enum WindowOwnershipModelTests {
         return bytes
     }
 
+    /// Its worker wakes between any two looks at it.
+    private final class WakingService: ServiceHandler {
+        let kinds: [UInt16] = [343]
+        private(set) var wakes: Int64 = 0
+        func takeWork(into work: inout WorkCounters) {
+            wakes += 1
+            work.analysisWake += 1
+        }
+    }
+
     private static func twoDocuments() -> [UInt8] {
         var batch: [UInt8] = [0, 25, 1]
         batch += AlertTests.elem("ui-windows", 1, in: 0)
@@ -105,6 +115,44 @@ enum WindowOwnershipModelTests {
                 try check(try mounts.step() && mounts.integer(0) == Int64(host.documentWindows.count),
                           "The capture must include exactly one mount sync per document.")
             }
+        },
+        Case("WindowOwnershipModelTests.serviceWorkStaysOutOfUpdates") {
+            _ = NSApplication.shared
+            let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+                .appendingPathComponent(UUID().uuidString + ".db").path
+            let recording = try Observe(options: .init(lossless: true, destination: path), onFailure: { print($0) }, onLimit: {})
+            defer {
+                recording.writer.stop()
+                try? FileManager.default.removeItem(atPath: path)
+            }
+            let service = WakingService()
+            var services = ServiceRegistry()
+            services.register { _ in service }
+            let host = Host(services: services)
+            defer { host.stop() }
+            let tick = ObserveTick(recording, window: 0)
+            host.observation = tick
+            host.timed(.mount) { twoDocuments() }
+            let main = host.documentWindows[0].observationID
+            let event = QueuedEvent(node: 1, handler: 7, payload: [])
+            for id: UInt32 in [11, 21] {
+                host.timed(event: event) { [0] + AlertTests.attr("width", "fixed:321", at: id) }
+            }
+            host.sync()
+            host.timed(event: event) { [0] + AlertTests.remove(20) }
+            host.observation = nil
+            tick.finish()
+            try check(recording.writer.stop() == .complete, "Could not finish the capture.")
+            let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader)
+            for (sql, expected) in [
+                ("SELECT COUNT(*) FROM sync_work WHERE op='analysis-wake'", 0),
+                ("SELECT COUNT(*) FROM idle_work WHERE op='analysis-wake' AND window_id<>\(main)", 0),
+                ("SELECT SUM(count) FROM idle_work WHERE op='analysis-wake'", service.wakes),
+            ] {
+                let row = try db.prepare(sql)
+                try check(try row.step() && row.integer(0) == expected, "Expected \(expected) from \(sql).")
+            }
+            try check(service.wakes >= 3, "The turns never asked the service for its work.")
         },
         Case("WindowOwnershipModelTests.documentRoutingAndLayout") {
             try AlertTests.withHost { host in

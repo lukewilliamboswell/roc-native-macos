@@ -118,7 +118,7 @@ extension ObserveTick {
 extension Observe {
     /// Work between updates has no sync to join, so it has its own rows.
     package func recordIdle(window: Int64, work: WorkCounters) {
-        for op in WorkBudget.layout where work[op] > 0 {
+        for op in WorkBudget.idle where work[op] > 0 {
             let row = ObserveRecord([ui, now(), nextID(), window, work[op]], [op.name])
             writer.record(.idleWork, row.bytes)
         }

@@ -67,6 +67,8 @@ package final class Host: NSObject {
     weak var requestedFront: WindowHost?
     var launched = false
     var pendingTurnWork = WorkCounters()
+    /// Collected from services since the main window's last idle row.
+    private var serviceWork = WorkCounters()
     var specRecording: SpecRecording?
     let dockTile = DockTile(screen: Settings.current.screen)
     lazy var menuMirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
@@ -600,11 +602,27 @@ package final class Host: NSObject {
         perform()
     }
 
+    /// Take the work that services counted on their own threads. It belongs
+    /// to the main window, since a service serves the app, and to no update,
+    /// whenever it arrives.
+    func collectServiceWork() {
+        guard let serviceTable, let main = documentWindows.first ?? closingWindow else { return }
+        var work = WorkCounters()
+        for handler in serviceTable.handlers { handler.takeWork(into: &work) }
+        main.addWorkOutsideUpdates(work)
+        serviceWork.add(work)
+    }
+
     /// Close `window`'s idle work where a turn, or an update outside one,
     /// begins. A running turn's own work belongs to its update instead.
     func recordIdleWork(of window: WindowHost, turnBegan: Bool = false) {
         guard turnBegan || turnDepth == 0 else { return }
-        let idle = window.takeIdleWork()
+        var idle = window.takeIdleWork()
+        if window === documentWindows.first ?? closingWindow {
+            collectServiceWork()
+            idle.add(serviceWork)
+            serviceWork = WorkCounters()
+        }
         (observation?.session ?? Observe.current)?.recordIdle(window: window.observationID, work: idle)
     }
 

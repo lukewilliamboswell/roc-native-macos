@@ -3,6 +3,7 @@ import Foundation
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, windowResize, listReload, listRowReload, rowMaterialize, displayForced
+    case analysisWake
 
     package var name: String {
         switch self {
@@ -23,6 +24,7 @@ package enum WorkOp: Int, CaseIterable {
         case .listRowReload: "list-row-reload"
         case .rowMaterialize: "row-materialize"
         case .displayForced: "display-forced"
+        case .analysisWake: "analysis-wake"
         }
     }
 }
@@ -49,13 +51,14 @@ package struct WorkCounters {
     package var listRowReload: Int64 = 0
     package var rowMaterialize: Int64 = 0
     package var displayForced: Int64 = 0
+    package var analysisWake: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
                  constraintPass: Int64 = 0, sizeRequest: Int64 = 0, viewMeasure: Int64 = 0,
                  fittingSize: Int64 = 0, windowResize: Int64 = 0,
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
-                 displayForced: Int64 = 0) {
+                 displayForced: Int64 = 0, analysisWake: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -73,6 +76,7 @@ package struct WorkCounters {
         self.listRowReload = listRowReload
         self.rowMaterialize = rowMaterialize
         self.displayForced = displayForced
+        self.analysisWake = analysisWake
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -95,6 +99,7 @@ package struct WorkCounters {
             case .listRowReload: listRowReload
             case .rowMaterialize: rowMaterialize
             case .displayForced: displayForced
+            case .analysisWake: analysisWake
             }
         }
         set {
@@ -116,6 +121,7 @@ package struct WorkCounters {
             case .listRowReload: listRowReload = newValue
             case .rowMaterialize: rowMaterialize = newValue
             case .displayForced: displayForced = newValue
+            case .analysisWake: analysisWake = newValue
             }
         }
     }
@@ -145,6 +151,8 @@ package enum WorkBudget {
     /// AppKit's own work. The manual gives its allowance and the reasons
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
+    /// Work that no change in the app asks for. It has rows of its own.
+    package static let idle: [WorkOp] = layout + [.analysisWake]
 
     package struct Finding: Equatable {
         package let op: WorkOp?

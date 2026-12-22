@@ -61,7 +61,7 @@ query_list =
 	\\turns          Which handlers took the most time in total?
 	\\syncs          Which window updates did the most work?
 	\\mounts         What did Roc allocate for each view it made?
-	\\idle_work      What layout work did AppKit do between updates?
+	\\idle_work      What work did layout and audio analysis do between updates?
 	\\effects        How long did effects wait, run and take to deliver?
 	\\workers        What work ran on other threads?
 	\\frames         How regularly did surfaces draw and reach the screen?

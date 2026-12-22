@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-131 plans: 27 small, 67 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+130 plans: 27 small, 66 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -37,7 +37,7 @@ thread never waits.
 | 3. Engine 0.10.0, grants, observatory | 7 | 2 | 4 | 1 |
 | 4. Apps and native UI | 17 | 5 | 6 | 6 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
-| 6. Workers, network and media | 42 | 6 | 22 | 14 |
+| 6. Workers, network and media | 41 | 6 | 21 | 14 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -139,7 +139,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 274 | [Wake the audio analysis worker, and never wait for it on the main thread](media/16-wake-the-analysis-worker.md) | media | M |  |
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |

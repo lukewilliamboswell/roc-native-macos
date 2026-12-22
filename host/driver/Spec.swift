@@ -109,13 +109,17 @@ extension Host {
         exit(status)
     }
 
-    /// Only the final expectation may account for a lifecycle exit.
+    /// Only the final expectation may account for a lifecycle exit. The totals
+    /// that `test --metrics` asks for after it are read here, while the
+    /// engine still holds them.
     func cleanSpecExit() {
         guard let steps = specSteps else { return }
         let remaining = steps.lines.dropFirst(steps.next).filter { $0.k != 0 }
-        if remaining.count == 1, let line = remaining.first, line.verb == "expect-exit", line.fields.isEmpty {
+        if let line = remaining.first, line.verb == "expect-exit", line.fields.isEmpty,
+           remaining.dropFirst().allSatisfy({ $0.verb == "metrics" && $0.fields.isEmpty }) {
             emit("@\(line.k) obs")
             emit("|clean-exit")
+            for totals in remaining.dropFirst() { _ = performEffect(totals) }
             if specRecording != nil {
                 Task { @MainActor in await finishSpec() }
                 return

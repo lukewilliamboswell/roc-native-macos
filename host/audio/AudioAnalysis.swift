@@ -8,6 +8,7 @@ import Accelerate
 import AudioToolbox
 import HostCore
 import HostDrawing
+import HostObserve
 import Synchronization
 
 /// One measurement of one analysis window. Plain Swift data, safe to hand
@@ -61,10 +62,10 @@ struct AudioAnchor: Sendable {
     var sampleRate: Double = 44100
 }
 
-/// Only the main actor starts or joins the single analysis thread. It owns
-/// the tap registration. The thread alone uses the FFT and scratch buffers,
-/// and shares the ring, snapshots and click marks through separate mutexes.
-/// The render callback receives only a stable pointer to RenderState.
+/// The main actor's side of the measurements. It starts and ends the runs of
+/// the worker and owns the tap registration. It never waits for a run, or for
+/// the render callback, except under a spec's manual clock.
+/// The manual says who owns what (docs/architecture-media.adoc, "Audio").
 final class AudioAnalysis: @unchecked Sendable {
     static let window = 2048
     static let hop = 512
@@ -111,6 +112,25 @@ final class AudioAnalysis: @unchecked Sendable {
         let busy = Atomic<Int64>(0)
         let enabled = Atomic<Bool>(false)
         let callbacks = Atomic<Int>(0)
+
+        /// Run `body` once no render callback is inside, now if none is.
+        static func whenQuiet(_ address: UInt, _ body: @escaping @Sendable () -> Void) {
+            guard let state = UnsafeMutablePointer<RenderState>(bitPattern: address) else { return }
+            guard state.pointee.callbacks.load(ordering: .acquiring) == 0 else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { whenQuiet(address, body) }
+                return
+            }
+            body()
+        }
+
+        /// The tap is gone by now, so no callback can enter.
+        static func free(_ address: UInt) {
+            whenQuiet(address) {
+                guard let state = UnsafeMutablePointer<RenderState>(bitPattern: address) else { return }
+                state.deinitialize(count: 1)
+                state.deallocate()
+            }
+        }
     }
 
     /// Only value fields and raw, preallocated storage are reachable from
@@ -120,7 +140,13 @@ final class AudioAnalysis: @unchecked Sendable {
     private struct Ring: ~Copyable, @unchecked Sendable {
         var anchor = AudioAnchor()
         var head = 0, count = 0
-        var stalled = false, running = false, exited = true, inFlight = false
+        /// The run that may take chunks. Only the main thread changes it.
+        var run: Run?
+        /// Whether that run sleeps and has had no signal since.
+        var waiting = false
+        var stalled = false, inFlight = false
+        /// Whether the main thread waits for the run's next chunk to be done.
+        var awaited = false
         var attached = false, tapChannels = 1
         var tapped: Int64 = 0, skipped: Int64 = 0, consumed: Int64 = 0, chunkFrames = 0
         var tappedTo: Int64 = .min
@@ -147,19 +173,29 @@ final class AudioAnalysis: @unchecked Sendable {
             slotData.deallocate()
         }
 
-        mutating func copy(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, at: Int64, host: UInt64) {
+        /// The run to signal after the lock is released, if it sleeps and has
+        /// something to do. One signal answers each sleep, so a chunk that
+        /// finds it awake sends none.
+        mutating func sleeper() -> Run? {
+            guard waiting, !stalled, count > 0, let run else { return nil }
+            waiting = false
+            return run
+        }
+
+        /// Copy a buffer, and return the run to signal for it.
+        mutating func copy(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, at: Int64, host: UInt64) -> Run? {
             chunkFrames = frames
             tappedTo = max(tappedTo, at + Int64(frames))
             tapped += 1
             stamps[stampNext] = RenderStamp(node: at, host: host, frames: Int32(frames))
             stampNext = (stampNext + 1) % AudioAnalysis.stampCount
             stampFill = min(stampFill + 1, AudioAnalysis.stampCount)
-            guard running, anchor.playing, frames > 0 else { return }
+            guard run != nil, anchor.playing, frames > 0 else { return nil }
             // The source frame of the buffer's first sample, and what of it was
             // rendered before the player started.
             let first = anchor.startSource + (at - anchor.startNode)
             let skip = Int(max(0, min(Int64(frames), anchor.startNode - at)))
-            guard skip < frames else { return }
+            guard skip < frames else { return nil }
             // The list's buffers follow its count, at the buffers' alignment (8),
             // read directly: the CoreAudio overlay's buffer-list wrapper would
             // need symbols the catalog does not own.
@@ -167,11 +203,11 @@ final class AudioAnalysis: @unchecked Sendable {
             let buffers = (UnsafeMutableRawPointer(list) + MemoryLayout<AudioBuffer>.alignment).assumingMemoryBound(to: AudioBuffer.self)
             // Deinterleaved: one buffer a channel (AVAudioEngine's standard
             // format). An interleaved buffer is read at its stride.
-            guard lists > 0 else { return }
+            guard lists > 0 else { return nil }
             let interleaved = lists == 1 && buffers[0].mNumberChannels > 1
             let stride = interleaved ? Int(buffers[0].mNumberChannels) : 1
             let channels = min(interleaved ? stride : lists, tapChannels, AudioAnalysis.maxChannels)
-            guard channels > 0 else { return }
+            guard channels > 0 else { return nil }
             let captureHost = captureLatency == nil ? 0 : host
             let latency = captureLatency ?? 0
             var offset = skip
@@ -205,36 +241,118 @@ final class AudioAnalysis: @unchecked Sendable {
                 }
                 offset += n
             }
+            return sleeper()
         }
     }
 
-    private let render: UnsafeMutablePointer<RenderState>
+    /// One start of the worker: its thread, and every buffer only that thread
+    /// writes. A stop ends it without waiting, and the thread frees it.
+    /// The next start makes another, so the two share no buffer.
+    private final class Run: @unchecked Sendable {
+        let id: UInt64
+        let wake = DispatchSemaphore(value: 0)
+        let input = AudioAnalysis.allocate(slotFrames * maxChannels)
+        /// The chunk in `input`, until its clicks are found.
+        var unsearched: Slot?
+        let capacity = window + slotFrames
+        let fifo = AudioAnalysis.allocate((window + slotFrames) * maxChannels)
+        var frames = 0, start: Int64 = 0, generation: UInt64 = .max, channels = 0, rate: Double = 0
+        let scratch = AudioAnalysis.allocate(window)
+        let real = AudioAnalysis.allocate(window / 2), imag = AudioAnalysis.allocate(window / 2)
+        let power = AudioAnalysis.allocate(window / 2)
+
+        init(id: UInt64) { self.id = id }
+
+        deinit {
+            for buffer in [input, fifo, scratch, real, imag, power] { buffer.deallocate() }
+            #if HOST_TEST
+            AudioAnalysis.liveRunsForTest.wrappingSubtract(1, ordering: .relaxed)
+            #endif
+        }
+    }
+
+    /// What the runs and the main thread share. The last of them to finish
+    /// frees it. The FFT setup and the window are only read.
+    private final class Shared: @unchecked Sendable {
+        let render: UnsafeMutablePointer<RenderState>
+        let history = Mutex(History())
+        let clicks = Mutex(Clicks())
+        let fft: FFTSetup
+        let hann = AudioAnalysis.allocate(window)
+        /// Answers `Ring.awaited`, once for each time it was set.
+        let progress = DispatchSemaphore(value: 0)
+        let wakes = Atomic<Int64>(0)
+        #if HOST_TEST
+        let hold = Mutex<(point: HoldPoint, body: @Sendable () -> Void)?>(nil)
+        func reached(_ point: HoldPoint) {
+            if let hold = hold.withLock({ $0 }), hold.point == point { hold.body() }
+        }
+        #endif
+
+        init() {
+            render = .allocate(capacity: 1)
+            render.initialize(to: RenderState())
+            guard let setup = vDSP_create_fftsetup(AudioAnalysis.log2n, FFTRadix(kFFTRadix2)) else { fatal("audio analysis: cannot create the FFT setup") }
+            fft = setup
+            vDSP_hann_window(hann, vDSP_Length(window), Int32(vDSP_HANN_DENORM))
+        }
+
+        deinit {
+            vDSP_destroy_fftsetup(fft)
+            hann.deallocate()
+            RenderState.free(UInt(bitPattern: render))
+        }
+
+        /// Find the clicks in the run's chunk, if nobody has yet. The run does
+        /// it, or the main thread when it ends the run, which holds the lock
+        /// for one pass over the chunk and never for a measurement. So no
+        /// click arrives after the run's end.
+        /// A click starts where the first channel goes over 0.3 after at least
+        /// 50 ms under 0.02 (AVTiming.swift's fixture: 5 ms bursts, 500 ms apart).
+        func findClicks(in run: Run) {
+            clicks.withLock { state in
+                guard let s = run.unsearched else { return }
+                run.unsearched = nil
+                guard state.marked else { return }
+                let needed = Int(s.rate * 0.05)
+                for i in 0..<s.frames {
+                    let v = abs(run.input[i])
+                    if v > 0.3, state.quiet >= needed {
+                        if state.frames.count < 4096 { state.frames.append(s.start + Int64(i)) }
+                        if s.captureHost != 0 {
+                            state.pending.append(TimedClick(host: s.captureHost, offset: s.bufferOffset + Int64(i),
+                                                            rate: s.rate, latency: s.captureLatency))
+                        }
+                    }
+                    state.quiet = v < 0.02 ? state.quiet + 1 : 0
+                }
+            }
+        }
+    }
+
+    private let shared: Shared
+    private var render: UnsafeMutablePointer<RenderState> { shared.render }
     private struct History: Sendable {
+        /// The run whose windows are wanted, or zero.
+        var run: UInt64 = 0
         var generation: UInt64 = 0
         var seq: UInt64 = 0
         var snapshots: [AudioSnapshot] = []
     }
-    private let history = Mutex(History())
     private struct Clicks: Sendable {
-        var mark: UInt64 = 0
+        var marked = false
         var frames: [Int64] = []
         var pending: [TimedClick] = []
+        /// How many frames have been quiet so far, for `findClicks`. It goes
+        /// on from one run to the next.
+        var quiet = 0
     }
-    private let clicks = Mutex(Clicks())
 
-    // MARK: The worker's own
+    // MARK: The runs
 
-    @MainActor private var worker: Thread?
+    @MainActor private var run: Run?
+    @MainActor private var runs: UInt64 = 0
     @MainActor private var registration: (AudioUnit, AURenderCallback)?
-    private let fifoInput: UnsafeMutablePointer<Float>
-    private let fft: FFTSetup
-    private let hann: UnsafeMutablePointer<Float>
-    private let fifo: UnsafeMutablePointer<Float>
-    private var fifoFrames = 0, fifoStart: Int64 = 0, fifoGeneration: UInt64 = .max, fifoChannels = 0, fifoRate: Double = 0
-    private let scratch: UnsafeMutablePointer<Float>
-    private let real: UnsafeMutablePointer<Float>, imag: UnsafeMutablePointer<Float>
-    private let power: UnsafeMutablePointer<Float>
-    private let fifoCapacity = AudioAnalysis.window + AudioAnalysis.slotFrames
 
     private static func allocate(_ count: Int) -> UnsafeMutablePointer<Float> {
         let p = UnsafeMutablePointer<Float>.allocate(capacity: count)
@@ -242,85 +360,74 @@ final class AudioAnalysis: @unchecked Sendable {
         return p
     }
 
-    @MainActor init() {
-        render = .allocate(capacity: 1)
-        render.initialize(to: RenderState())
-        fifoInput = Self.allocate(Self.slotFrames * Self.maxChannels)
-        guard let setup = vDSP_create_fftsetup(AudioAnalysis.log2n, FFTRadix(kFFTRadix2)) else { fatal("audio analysis: cannot create the FFT setup") }
-        fft = setup
-        hann = Self.allocate(AudioAnalysis.window)
-        vDSP_hann_window(hann, vDSP_Length(AudioAnalysis.window), Int32(vDSP_HANN_DENORM))
-        fifo = Self.allocate((AudioAnalysis.window + AudioAnalysis.slotFrames) * AudioAnalysis.maxChannels)
-        scratch = Self.allocate(AudioAnalysis.window)
-        real = Self.allocate(AudioAnalysis.window / 2)
-        imag = Self.allocate(AudioAnalysis.window / 2)
-        power = Self.allocate(AudioAnalysis.window / 2)
-    }
+    @MainActor init() { shared = Shared() }
 
     deinit {
-        precondition(render.pointee.ring.withLock { !$0.attached && $0.exited })
-        render.deinitialize(count: 1)
-        render.deallocate()
-        vDSP_destroy_fftsetup(fft)
-        fifoInput.deinitialize(count: Self.slotFrames * Self.maxChannels)
-        fifoInput.deallocate()
-        fifo.deinitialize(count: fifoCapacity * Self.maxChannels)
-        fifo.deallocate()
-        hann.deinitialize(count: Self.window)
-        hann.deallocate()
-        scratch.deinitialize(count: Self.window)
-        scratch.deallocate()
-        real.deinitialize(count: Self.window / 2)
-        real.deallocate()
-        imag.deinitialize(count: Self.window / 2)
-        imag.deallocate()
-        power.deinitialize(count: Self.window / 2)
-        power.deallocate()
+        precondition(render.pointee.ring.withLock { !$0.attached && $0.run == nil })
     }
 
     // MARK: The main thread's side
 
-    /// Start the worker (the first consumer arrived).
+    /// Start a run (the first consumer arrived).
     @MainActor func start() {
-        guard worker == nil else { return }
+        guard run == nil else { return }
+        runs += 1
+        let run = Run(id: runs)
+        #if HOST_TEST
+        Self.liveRunsForTest.wrappingAdd(1, ordering: .relaxed)
+        #endif
+        self.run = run
+        shared.history.withLock { $0.run = run.id }
         render.pointee.ring.withLock { ring in
-            ring.running = true
-            ring.exited = false
+            ring.run = run
+            ring.waiting = false
         }
-        let thread = Thread { self.work() }
+        let shared = shared, session = Observe.current
+        let thread = Thread {
+            session?.registerThread("audio-analysis")
+            AudioWorker(shared, run).work()
+            session?.threadExit()
+        }
         thread.name = "roc-native-macos.audio-analysis"
         thread.qualityOfService = .userInitiated
-        worker = thread
         thread.start()
         render.pointee.enabled.store(true, ordering: .releasing)
     }
 
-    /// A worker never waits on the main actor. Let it finish the last
-    /// window before resetting or freeing its private buffers.
+    /// End the run without waiting for it. A window it still measures is
+    /// not wanted any more, so the history refuses it.
     @MainActor func stop() {
-        guard worker != nil else { return }
+        guard let run else { return }
         // The graph can keep playing with no consumers. Leave its original
         // notification and context in place, inert until the next start.
         render.pointee.enabled.store(false, ordering: .releasing)
         render.pointee.ring.withLock { ring in
-            ring.running = false
+            ring.run = nil
+            ring.waiting = false
+            ring.inFlight = false
             ring.head = 0
             ring.count = 0
         }
-        while !render.pointee.ring.withLock({ $0.exited }) {
-            Thread.sleep(forTimeInterval: 0.001)
+        run.wake.signal()
+        self.run = nil
+        shared.findClicks(in: run)
+        // A callback may still hold the run to signal it. Keep it until that
+        // has left, so that the render thread never frees one.
+        RenderState.whenQuiet(UInt(bitPattern: render)) { [shared] in withExtendedLifetime((shared, run)) {} }
+        shared.history.withLock { view in
+            view.run = 0
+            view.snapshots.removeAll(keepingCapacity: true)
         }
-        worker = nil
-        fifoGeneration = .max
-        history.withLock { $0.snapshots.removeAll(keepingCapacity: true) }
     }
 
-    var isRunning: Bool { render.pointee.ring.withLock { $0.running } }
+    var isRunning: Bool { render.pointee.ring.withLock { $0.run != nil } }
+    /// How often the runs woke since the last call.
+    @MainActor func takeWakes() -> Int64 { shared.wakes.exchange(0, ordering: .relaxed) }
 
     /// Change the generation for readers first. An old window the worker
     /// is still computing can no longer repopulate the cleared history.
     func setAnchor(_ a: AudioAnchor) {
-        history.withLock { view in
+        shared.history.withLock { view in
             if view.generation != a.generation {
                 view.generation = a.generation
                 view.snapshots.removeAll(keepingCapacity: true)
@@ -333,10 +440,41 @@ final class AudioAnalysis: @unchecked Sendable {
     }
 
     /// The scripted stall exercises overwriting the oldest queued chunk.
-    func setStalled(_ on: Bool) { render.pointee.ring.withLock { $0.stalled = on } }
-    var isStalled: Bool { render.pointee.ring.withLock { $0.stalled } }
-    func snapshots() -> [AudioSnapshot] { history.withLock { $0.snapshots } }
-    func latest() -> AudioSnapshot? { history.withLock { $0.snapshots.last } }
+    func setStalled(_ on: Bool) {
+        let sleeper = render.pointee.ring.withLock { ring in
+            ring.stalled = on
+            return ring.sleeper()
+        }
+        sleeper?.wake.signal()
+    }
+
+    enum Goal { case drained, room }
+
+    /// Under the manual clock: wait until the run has measured every chunk,
+    /// or has room for another, unless a spec stalled it. The callback runs on
+    /// the main thread there, so the clock itself has to wait. A run that
+    /// finishes no chunk for 60 s has stopped, which is fatal, never a silent
+    /// skip.
+    @MainActor func wait(for goal: Goal) {
+        while true {
+            let done = render.pointee.ring.withLock { ring -> Bool in
+                let reached = switch goal {
+                case .drained: ring.count == 0 && !ring.inFlight
+                case .room: ring.count < Self.slotCount - 1
+                }
+                if reached || ring.stalled || ring.run == nil { return true }
+                ring.awaited = true
+                return false
+            }
+            if done { return }
+            if case .timedOut = shared.progress.wait(timeout: .now() + 60) {
+                fatal("audio: the analysis worker finished no chunk for 60 s under the manual clock")
+            }
+        }
+    }
+
+    func snapshots() -> [AudioSnapshot] { shared.history.withLock { $0.snapshots } }
+    func latest() -> AudioSnapshot? { shared.history.withLock { $0.snapshots.last } }
 
     func counters() -> (tapped: Int64, skipped: Int64, busy: Int64, consumed: Int64, waiting: Int, chunkFrames: Int, tappedTo: Int64) {
         let misses = render.pointee.busy.load(ordering: .relaxed)
@@ -362,22 +500,21 @@ final class AudioAnalysis: @unchecked Sendable {
         }
     }
 
-    /// Resetting the mark also invalidates any in-progress detection.
     func markOnsets() {
-        clicks.withLock {
-            $0.mark &+= 1
+        shared.clicks.withLock {
+            $0.marked = true
             $0.frames.removeAll(keepingCapacity: true)
         }
     }
 
-    func clickOnsets() -> [Int64] { clicks.withLock { $0.frames } }
+    func clickOnsets() -> [Int64] { shared.clicks.withLock { $0.frames } }
 
     @MainActor func captureClicks(latency: Double?) {
         render.pointee.ring.withLock { $0.captureLatency = latency }
     }
 
     @MainActor func takeTimedClicks() -> [TimedClick] {
-        clicks.withLock { state in
+        shared.clicks.withLock { state in
             let pending = state.pending
             state.pending = []
             return pending
@@ -404,18 +541,14 @@ final class AudioAnalysis: @unchecked Sendable {
         return true
     }
 
-    /// The engine owns the render barrier. Even a selected callback
-    /// that has yet to touch its context must finish before removal.
+    /// The stopped engine is the render barrier, so removal follows it. The
+    /// context stays allocated until its last callback has left.
     @MainActor func stopGraph(_ stopEngine: () -> Void) {
         stop()
         stopEngine()
         guard let (unit, callback) = registration else { return }
         guard AudioUnitRemoveRenderNotify(unit, callback, render) == 0 else {
             fatal("audio: could not remove the measuring tap from the EQ's audio unit")
-        }
-        // The graph is stopped. Drain any last reader on the control side.
-        while render.pointee.callbacks.load(ordering: .acquiring) != 0 {
-            Thread.sleep(forTimeInterval: 0.001)
         }
         registration = nil
         render.pointee.ring.withLock { $0.attached = false }
@@ -448,15 +581,25 @@ final class AudioAnalysis: @unchecked Sendable {
               bus == 0, let data, time & AudioTimeStampFlags.sampleTimeValid.rawValue != 0 else { return 0 }
         let at = Int64(stamp.pointee.mSampleTime)
         let host = time & AudioTimeStampFlags.hostTimeValid.rawValue != 0 ? stamp.pointee.mHostTime : 0
-        if offline {
-            state.pointee.ring.withLock { $0.copy(data, frames: Int(frames), at: at, host: host) }
-        } else {
-            let copied: Void? = state.pointee.ring.withLockIfAvailable {
-                $0.copy(data, frames: Int(frames), at: at, host: host)
-            }
-            if copied == nil { state.pointee.busy.wrappingAdd(1, ordering: .relaxed) }
-        }
+        queue(state, data, frames: Int(frames), at: at, host: host, offline: offline)
         return 0
+    }
+
+    /// Copy the buffer, then wake the run with the lock released. The run is
+    /// held only within this call, which `callbacks` covers.
+    @inline(__always)
+    private static func queue(
+        _ state: UnsafeMutablePointer<RenderState>, _ data: UnsafeMutablePointer<AudioBufferList>,
+        frames: Int, at: Int64, host: UInt64, offline: Bool
+    ) {
+        let copied: Run?? = offline
+            ? .some(state.pointee.ring.withLock { $0.copy(data, frames: frames, at: at, host: host) })
+            : state.pointee.ring.withLockIfAvailable { $0.copy(data, frames: frames, at: at, host: host) }
+        guard let sleeper = copied else {
+            state.pointee.busy.wrappingAdd(1, ordering: .relaxed)
+            return
+        }
+        sleeper?.wake.signal()
     }
 
     #if HOST_TEST
@@ -478,215 +621,229 @@ final class AudioAnalysis: @unchecked Sendable {
         }
     }
 
+    static let liveRunsForTest = Atomic<Int>(0)
+    var runsForTest: Int { Self.liveRunsForTest.load(ordering: .relaxed) }
+
+    /// After a run took a chunk, or measured a window and before it publishes it.
+    enum HoldPoint: Sendable { case taken, measured }
+    /// Run `body` on the run's thread each time it reaches `point`.
+    func holdForTest(at point: HoldPoint, _ body: @escaping @Sendable () -> Void) { shared.hold.withLock { $0 = (point, body) } }
+    func releaseHoldForTest() { shared.hold.withLock { $0 = nil } }
+
     func withRenderLockForTest(_ body: () -> Void) {
         render.pointee.ring.withLock { _ in body() }
     }
     #endif
 
-    // MARK: The worker
+    // MARK: The worker's side
 
-    private enum Read: Sendable { case stopped, idle, chunk(Slot) }
+    /// What a run's thread does. Only that thread touches the run's buffers.
+    private struct AudioWorker {
+        let shared: Shared
+        let run: Run
 
-    private func work() {
-        while true {
-            let next = render.pointee.ring.withLock { ring -> Read in
-                if !ring.running { ring.exited = true; return .stopped }
-                guard !ring.stalled, ring.count > 0 else { return .idle }
+        init(_ shared: Shared, _ run: Run) {
+            self.shared = shared
+            self.run = run
+        }
+
+        private enum Read: Sendable { case ended, idle, chunk(Slot) }
+
+        func work() {
+            while true {
+                switch next() {
+                case .ended:
+                    return
+                case .idle:
+                    run.wake.wait()
+                    shared.wakes.wrappingAdd(1, ordering: .relaxed)
+                case .chunk(let slot):
+                    #if HOST_TEST
+                    shared.reached(.taken)
+                    #endif
+                    shared.findClicks(in: run)
+                    measure(slot)
+                    finish()
+                }
+            }
+        }
+
+        private func next() -> Read {
+            shared.render.pointee.ring.withLock { ring in
+                guard ring.run === run else { return .ended }
+                guard !ring.stalled, ring.count > 0 else {
+                    ring.waiting = true
+                    return .idle
+                }
                 let slot = ring.slots[ring.head]
                 for c in 0..<slot.channels {
-                    let source = ring.slotData + (ring.head * Self.maxChannels + c) * Self.slotFrames
-                    (fifoInput + c * Self.slotFrames).update(from: source, count: slot.frames)
+                    let source = ring.slotData + (ring.head * maxChannels + c) * slotFrames
+                    (run.input + c * slotFrames).update(from: source, count: slot.frames)
                 }
-                ring.head = (ring.head + 1) % Self.slotCount
+                ring.head = (ring.head + 1) % slotCount
                 ring.count -= 1
                 ring.consumed += 1
                 ring.inFlight = true
+                run.unsearched = slot
                 return .chunk(slot)
             }
-            switch next {
-            case .stopped:
-                return
-            case .idle:
-                Thread.sleep(forTimeInterval: 0.001)
-            case .chunk(let slot):
-                measure(slot)
-                render.pointee.ring.withLock { $0.inFlight = false }
-            }
         }
-    }
 
-    /// Append a chunk to the rolling window and measure every full window,
-    /// one hop apart. A chunk that does not continue the last one (a new
-    /// generation, a resume after a pause, a dropped chunk) starts again.
-    private func measure(_ s: Slot) {
-        if s.generation != fifoGeneration || s.start != fifoStart + Int64(fifoFrames) || s.channels != fifoChannels || s.rate != fifoRate {
-            fifoGeneration = s.generation
-            fifoStart = s.start
-            fifoFrames = 0
-            fifoChannels = s.channels
-            fifoRate = s.rate
-        }
-        for c in 0..<s.channels {
-            (fifo + c * fifoCapacity + fifoFrames).update(from: fifoInput + c * AudioAnalysis.slotFrames, count: s.frames)
-        }
-        findClicks(s)
-        fifoFrames += s.frames
-        var at = 0
-        while fifoFrames - at >= AudioAnalysis.window {
-            snapshot(offset: at)
-            at += AudioAnalysis.hop
-        }
-        if at > 0 {
-            for c in 0..<fifoChannels {
-                let base = fifo + c * fifoCapacity
-                base.update(from: base + at, count: fifoFrames - at)
+        private func finish() {
+            let awaited = shared.render.pointee.ring.withLock { ring -> Bool in
+                guard ring.run === run else { return false }
+                ring.inFlight = false
+                defer { ring.awaited = false }
+                return ring.awaited
             }
-            fifoFrames -= at
-            fifoStart += Int64(at)
+            if awaited { shared.progress.signal() }
         }
-    }
 
-    /// The worker's quiet run, in frames, for `findClicks`.
-    private var quiet = 0
-
-    /// A click starts where the first channel goes over 0.3 after at least
-    /// 50 ms under 0.02 (AVTiming.swift's fixture: 5 ms bursts, 500 ms apart).
-    private func findClicks(_ s: Slot) {
-        let mark = clicks.withLock { $0.mark }
-        guard mark != 0 else { return }
-        let x = fifoInput
-        let needed = Int(s.rate * 0.05)
-        var found: [Int64] = []
-        for i in 0..<s.frames {
-            let v = abs(x[i])
-            if v > 0.3, quiet >= needed { found.append(s.start + Int64(i)) }
-            quiet = v < 0.02 ? quiet + 1 : 0
-        }
-        guard !found.isEmpty else { return }
-        clicks.withLock { state in
-            if state.mark == mark {
-                state.frames.append(contentsOf: found.prefix(4096 - state.frames.count))
+        /// Append a chunk to the rolling window and measure every full window,
+        /// one hop apart. A chunk that does not continue the last one (a new
+        /// generation, a resume after a pause, a dropped chunk) starts again.
+        private func measure(_ s: Slot) {
+            if s.generation != run.generation || s.start != run.start + Int64(run.frames) || s.channels != run.channels || s.rate != run.rate {
+                run.generation = s.generation
+                run.start = s.start
+                run.frames = 0
+                run.channels = s.channels
+                run.rate = s.rate
             }
-            if s.captureHost != 0 {
-                for frame in found {
-                    let offset = s.bufferOffset + (frame - s.start)
-                    state.pending.append(TimedClick(host: s.captureHost, offset: offset, rate: s.rate, latency: s.captureLatency))
+            for c in 0..<s.channels {
+                (run.fifo + c * run.capacity + run.frames).update(from: run.input + c * AudioAnalysis.slotFrames, count: s.frames)
+            }
+            run.frames += s.frames
+            var at = 0
+            while run.frames - at >= AudioAnalysis.window {
+                snapshot(offset: at)
+                at += AudioAnalysis.hop
+            }
+            if at > 0 {
+                for c in 0..<run.channels {
+                    let base = run.fifo + c * run.capacity
+                    base.update(from: base + at, count: run.frames - at)
                 }
+                run.frames -= at
+                run.start += Int64(at)
             }
         }
-    }
 
-    private func spectrum(offset: Int, channels: Int) -> (Float, Float, [Float], [Float]) {
-        let n = AudioAnalysis.window, half = n / 2
-        var meanSquare: Float = 0, peak: Float = 0
-        var bins = [Float](repeating: 0, count: half)
-        var mono = [Float](repeating: 0, count: n)
-        for c in 0..<channels {
-            let x = fifo + c * fifoCapacity + offset
-            var ms: Float = 0, mx: Float = 0
-            vDSP_measqv(x, 1, &ms, vDSP_Length(n))
-            vDSP_maxmgv(x, 1, &mx, vDSP_Length(n))
-            meanSquare += ms / Float(channels)
-            peak = max(peak, mx)
-            mono.withUnsafeMutableBufferPointer { m in vDSP_vadd(m.baseAddress!, 1, x, 1, m.baseAddress!, 1, vDSP_Length(n)) }
-            // Hann window, then a real FFT of 2048 points.
-            vDSP_vmul(x, 1, hann, 1, scratch, 1, vDSP_Length(n))
-            var split = DSPSplitComplex(realp: real, imagp: imag)
-            scratch.withMemoryRebound(to: DSPComplex.self, capacity: half) { vDSP_ctoz($0, 2, &split, 1, vDSP_Length(half)) }
-            vDSP_fft_zrip(fft, &split, 1, AudioAnalysis.log2n, FFTDirection(kFFTDirection_Forward))
-            // Bin 0 packs DC (real) with Nyquist (imaginary): keep DC only.
-            imag[0] = 0
-            vDSP_zvmags(&split, 1, power, 1, vDSP_Length(half))
-            // Channel powers are added, so opposite-phase stereo registers.
-            bins.withUnsafeMutableBufferPointer { b in vDSP_vadd(b.baseAddress!, 1, power, 1, b.baseAddress!, 1, vDSP_Length(half)) }
+        private func spectrum(offset: Int, channels: Int) -> (Float, Float, [Float], [Float]) {
+            let n = AudioAnalysis.window, half = n / 2
+            var meanSquare: Float = 0, peak: Float = 0
+            var bins = [Float](repeating: 0, count: half)
+            var mono = [Float](repeating: 0, count: n)
+            for c in 0..<channels {
+                let x = run.fifo + c * run.capacity + offset
+                var ms: Float = 0, mx: Float = 0
+                vDSP_measqv(x, 1, &ms, vDSP_Length(n))
+                vDSP_maxmgv(x, 1, &mx, vDSP_Length(n))
+                meanSquare += ms / Float(channels)
+                peak = max(peak, mx)
+                mono.withUnsafeMutableBufferPointer { m in vDSP_vadd(m.baseAddress!, 1, x, 1, m.baseAddress!, 1, vDSP_Length(n)) }
+                // Hann window, then a real FFT of 2048 points.
+                vDSP_vmul(x, 1, shared.hann, 1, run.scratch, 1, vDSP_Length(n))
+                var split = DSPSplitComplex(realp: run.real, imagp: run.imag)
+                run.scratch.withMemoryRebound(to: DSPComplex.self, capacity: half) { vDSP_ctoz($0, 2, &split, 1, vDSP_Length(half)) }
+                vDSP_fft_zrip(shared.fft, &split, 1, AudioAnalysis.log2n, FFTDirection(kFFTDirection_Forward))
+                // Bin 0 packs DC (real) with Nyquist (imaginary): keep DC only.
+                run.imag[0] = 0
+                vDSP_zvmags(&split, 1, run.power, 1, vDSP_Length(half))
+                // Channel powers are added, so opposite-phase stereo registers.
+                bins.withUnsafeMutableBufferPointer { b in vDSP_vadd(b.baseAddress!, 1, run.power, 1, b.baseAddress!, 1, vDSP_Length(half)) }
+            }
+            return (meanSquare, peak, mono, bins)
         }
-        return (meanSquare, peak, mono, bins)
-    }
 
-    /// `bins` holds the sum of the channels' powers. The norm makes it a mean.
-    private func bandLevels(_ bins: [Float], channels: Int) -> [Float] {
-        let n = AudioAnalysis.window, half = n / 2
-        // vDSP_fft_zrip's output is twice the DFT's, and a Hann-windowed sine
-        // of amplitude A has a one-sided energy of 3 A² N² / 32 in the DFT:
-        // a full-scale sine's energy reads 1 (0 dB).
-        let norm = Float(3 * n * n) / 8 * Float(channels)
-        let rate = fifoRate
-        let width = rate / Double(n)
-        var bands = [Float](repeating: 0, count: AudioAnalysis.bandCount)
-        for b in 0..<AudioAnalysis.bandCount {
-            let lo = AudioAnalysis.bandEdges[b], hi = min(AudioAnalysis.bandEdges[b + 1], rate / 2)
-            var sum: Double = 0
-            if hi > lo {
-                // A bin spans ±half a bin around its frequency; a band takes
-                // the share of each bin its range overlaps, so a band
-                // narrower than a bin still reads the energy there.
-                let first = max(1, Int((lo / width - 0.5).rounded(.down))), last = min(half - 1, Int((hi / width + 0.5).rounded(.up)))
-                if first <= last {
-                    for k in first...last {
-                        let a = (Double(k) - 0.5) * width, z = (Double(k) + 0.5) * width
-                        let overlap = max(0, min(z, hi) - max(a, lo)) / width
-                        sum += Double(bins[k]) * overlap
+        /// `bins` holds the sum of the channels' powers. The norm makes it a mean.
+        private func bandLevels(_ bins: [Float], channels: Int) -> [Float] {
+            let n = AudioAnalysis.window, half = n / 2
+            // vDSP_fft_zrip's output is twice the DFT's, and a Hann-windowed sine
+            // of amplitude A has a one-sided energy of 3 A² N² / 32 in the DFT:
+            // a full-scale sine's energy reads 1 (0 dB).
+            let norm = Float(3 * n * n) / 8 * Float(channels)
+            let rate = run.rate
+            let width = rate / Double(n)
+            var bands = [Float](repeating: 0, count: AudioAnalysis.bandCount)
+            for b in 0..<AudioAnalysis.bandCount {
+                let lo = AudioAnalysis.bandEdges[b], hi = min(AudioAnalysis.bandEdges[b + 1], rate / 2)
+                var sum: Double = 0
+                if hi > lo {
+                    // A bin spans ±half a bin around its frequency; a band takes
+                    // the share of each bin its range overlaps, so a band
+                    // narrower than a bin still reads the energy there.
+                    let first = max(1, Int((lo / width - 0.5).rounded(.down))), last = min(half - 1, Int((hi / width + 0.5).rounded(.up)))
+                    if first <= last {
+                        for k in first...last {
+                            let a = (Double(k) - 0.5) * width, z = (Double(k) + 0.5) * width
+                            let overlap = max(0, min(z, hi) - max(a, lo)) / width
+                            sum += Double(bins[k]) * overlap
+                        }
                     }
                 }
+                bands[b] = AudioAnalysis.db(Float(sum) / norm, power: true)
             }
-            bands[b] = AudioAnalysis.db(Float(sum) / norm, power: true)
+            return bands
         }
-        return bands
-    }
 
-    private func waveform(_ mono: [Float], channels: Int) -> ([Float], [Float], [Float]) {
-        let n = AudioAnalysis.window
-        var lows = [Float](repeating: 0, count: AudioAnalysis.envelopePoints), highs = lows
-        let per = n / AudioAnalysis.envelopePoints
-        let scale = 1 / Float(channels)
-        for p in 0..<AudioAnalysis.envelopePoints {
-            var lo: Float = .greatestFiniteMagnitude, hi: Float = -.greatestFiniteMagnitude
-            for i in (p * per)..<((p + 1) * per) { let v = mono[i] * scale; lo = min(lo, v); hi = max(hi, v) }
-            lows[p] = lo; highs[p] = hi
-        }
-        let step = n / AudioAnalysis.waveformPoints
-        var wave = [Float](repeating: 0, count: AudioAnalysis.waveformPoints)
-        for p in 0..<AudioAnalysis.waveformPoints {
-            var sum: Float = 0
-            for i in (p * step)..<((p + 1) * step) { sum += mono[i] }
-            wave[p] = sum * scale / Float(step)
-        }
-        return (lows, highs, wave)
-    }
-
-    private func channelWaveforms(offset: Int, channels: Int) -> [[Float]] {
-        let step = AudioAnalysis.window / AudioAnalysis.waveformPoints
-        // Each of the first two channels alone, at the same rate.
-        var sides: [[Float]] = []
-        for c in 0..<min(channels, 2) {
-            let x = fifo + c * fifoCapacity + offset
-            var side = [Float](repeating: 0, count: AudioAnalysis.waveformPoints)
+        private func waveform(_ mono: [Float], channels: Int) -> ([Float], [Float], [Float]) {
+            let n = AudioAnalysis.window
+            var lows = [Float](repeating: 0, count: AudioAnalysis.envelopePoints), highs = lows
+            let per = n / AudioAnalysis.envelopePoints
+            let scale = 1 / Float(channels)
+            for p in 0..<AudioAnalysis.envelopePoints {
+                var lo: Float = .greatestFiniteMagnitude, hi: Float = -.greatestFiniteMagnitude
+                for i in (p * per)..<((p + 1) * per) { let v = mono[i] * scale; lo = min(lo, v); hi = max(hi, v) }
+                lows[p] = lo; highs[p] = hi
+            }
+            let step = n / AudioAnalysis.waveformPoints
+            var wave = [Float](repeating: 0, count: AudioAnalysis.waveformPoints)
             for p in 0..<AudioAnalysis.waveformPoints {
                 var sum: Float = 0
-                for i in (p * step)..<((p + 1) * step) { sum += x[i] }
-                side[p] = sum / Float(step)
+                for i in (p * step)..<((p + 1) * step) { sum += mono[i] }
+                wave[p] = sum * scale / Float(step)
             }
-            sides.append(side)
+            return (lows, highs, wave)
         }
-        return sides
-    }
 
-    private func snapshot(offset: Int) {
-        let n = AudioAnalysis.window, rate = fifoRate
-        let channels = max(fifoChannels, 1)
-        let (meanSquare, peak, mono, bins) = spectrum(offset: offset, channels: channels)
-        let bands = bandLevels(bins, channels: channels)
-        let (lows, highs, wave) = waveform(mono, channels: channels)
-        let sides = channelWaveforms(offset: offset, channels: channels)
-        let centre = fifoStart + Int64(offset + n / 2)
-        history.withLock { view in
-            guard view.generation == fifoGeneration else { return }
-            view.seq += 1
-            var snap = AudioSnapshot(generation: fifoGeneration, seq: view.seq, centreFrame: centre, sampleRate: rate, rmsDb: AudioAnalysis.db(meanSquare, power: true), peakDb: AudioAnalysis.db(peak, power: false), bandsDb: bands, envelopeMin: lows, envelopeMax: highs, waveform: wave)
-            snap.left = sides.first ?? wave
-            snap.right = sides.count > 1 ? sides[1] : snap.left
-            if view.snapshots.count >= Self.historyBound { view.snapshots.removeFirst() }
-            view.snapshots.append(snap)
+        private func channelWaveforms(offset: Int, channels: Int) -> [[Float]] {
+            let step = AudioAnalysis.window / AudioAnalysis.waveformPoints
+            // Each of the first two channels alone, at the same rate.
+            var sides: [[Float]] = []
+            for c in 0..<min(channels, 2) {
+                let x = run.fifo + c * run.capacity + offset
+                var side = [Float](repeating: 0, count: AudioAnalysis.waveformPoints)
+                for p in 0..<AudioAnalysis.waveformPoints {
+                    var sum: Float = 0
+                    for i in (p * step)..<((p + 1) * step) { sum += x[i] }
+                    side[p] = sum / Float(step)
+                }
+                sides.append(side)
+            }
+            return sides
+        }
+
+        private func snapshot(offset: Int) {
+            let n = AudioAnalysis.window, rate = run.rate
+            let channels = max(run.channels, 1)
+            let (meanSquare, peak, mono, bins) = spectrum(offset: offset, channels: channels)
+            let bands = bandLevels(bins, channels: channels)
+            let (lows, highs, wave) = waveform(mono, channels: channels)
+            let sides = channelWaveforms(offset: offset, channels: channels)
+            #if HOST_TEST
+            shared.reached(.measured)
+            #endif
+            let centre = run.start + Int64(offset + n / 2)
+            shared.history.withLock { view in
+                guard view.run == run.id, view.generation == run.generation else { return }
+                view.seq += 1
+                var snap = AudioSnapshot(generation: run.generation, seq: view.seq, centreFrame: centre, sampleRate: rate, rmsDb: AudioAnalysis.db(meanSquare, power: true), peakDb: AudioAnalysis.db(peak, power: false), bandsDb: bands, envelopeMin: lows, envelopeMax: highs, waveform: wave)
+                snap.left = sides.first ?? wave
+                snap.right = sides.count > 1 ? sides[1] : snap.left
+                if view.snapshots.count >= AudioAnalysis.historyBound { view.snapshots.removeFirst() }
+                view.snapshots.append(snap)
+            }
         }
     }
 

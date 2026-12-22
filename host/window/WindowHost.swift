@@ -673,6 +673,12 @@ final class WindowHost {
         return idle
     }
 
+    /// Add work that belongs to no update, now or later.
+    func addWorkOutsideUpdates(_ extra: WorkCounters) {
+        work.add(extra)
+        workBaseline.add(extra)
+    }
+
     /// The views in the window, with its toolbar's items.
     var heldViews: Int64 { work.liveViews + Int64(toolbar.itemCount) }
 

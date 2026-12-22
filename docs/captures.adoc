@@ -37,7 +37,7 @@ also records text written in the spec.
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
 | `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
 | `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks,idle_work,spec_rules`
-| `work_counters` | The names of the counters this host records in `sync_work`, joined by commas. A recorder from before this key does not write it
+| `work_counters` | The names of the counters this host records in `sync_work` and `idle_work`, joined by commas. A recorder from before this key does not write it
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -135,7 +135,7 @@ Each report uses its query name as the SQL filename in
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | Which native updates and view operations cost the most
 | `mounts` | What each turn that made views allocated, for each view it made or removed and for each byte of commands. A rate includes the fixed cost of the turn, so compare turns that made about as many views
-| `idle_work` | The most layout work AppKit did in a window between updates
+| `idle_work` | The most work AppKit's layout and the audio worker did between updates
 | `effects` | Queue, run and delivery times for effects and their outcomes
 | `workers` | Work on other threads and queue depth over time
 | `frames` | Frame pacing by surface and renderer, and the latest presentations with their overlapping turns
@@ -391,6 +391,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `list-row-reload` | Table reload calls for individual rows
 | `row-materialize` | Deferred list rows built from their templates
 | `display-forced` | Display requests forced by the benchmark driver after turns
+| `analysis-wake` | Times the worker that measures audio woke. The main window has the count, in `idle_work` alone
 |===
 
 The counters describe host operations. `constraint-pass` and
@@ -411,7 +412,8 @@ work, so `sync_work` leaves it out and `idle_work` records it. Each
 `idle_work` row covers one window from the end of a turn or update to the
 start of the next, or to the window's close. The first one covers the
 window's setup, before any turn. It gives the window, the time it ended,
-one of the two counters and its positive count. The sentry does not judge these
+one of `constraint-pass`, `size-request` and `analysis-wake`, and its
+positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
 
@@ -420,6 +422,10 @@ it has by the time a person acts. AppKit adds some views, such as the
 background of a selected row, only to a row that was drawn. The layout of that
 draw counts in `idle_work`, and its time belongs to the run loop pass, outside
 every host tick. The next step and its turns start after it.
+
+`analysis-wake` belongs to no update, even if the worker wakes during one. It
+follows the audio that plays while an app reads its measurements: at most one
+wake for each buffer rendered, and one when the measuring ends. It stays at zero while playback is paused.
 
 For `sync_work`, `measurement_status.rows_recorded` counts counter rows and
 `measurement_status.dropped` counts lost syncs.

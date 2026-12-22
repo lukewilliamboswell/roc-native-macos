@@ -899,6 +899,8 @@ final class AudioService: ServiceHandler, TimingAudio {
         return bytes
     }
 
+    func takeWork(into work: inout WorkCounters) { work.analysisWake += analysis.takeWakes() }
+
     // MARK: Teardown (quit and reload)
 
     func teardown() {
@@ -942,14 +944,14 @@ final class AudioService: ServiceHandler, TimingAudio {
             // but full, so no chunk is overwritten. A dropped chunk restarts
             // the rolling window, and where it restarted would depend on the
             // worker's speed, so a spec's measurements would not repeat.
-            if tapped { awaitAnalysisRoom() }
+            if tapped { analysis.wait(for: .room) }
             if state == .playing, frame() >= durationFrames { finish(generation) }
         }
         // The tap is called within each render, so everything rendered is
         // in the ring: let the worker measure it, so what is published next
         // is the same on every run.
         if tapped, let to = renderedNodeFrames() {
-            awaitAnalysis { $0.drained }
+            analysis.wait(for: .drained)
             let c = analysis.counters()
             context.trace("audio: rendered to \(Int(to)), tapped to \(Int(c.tappedTo)) in chunks of \(c.chunkFrames), \(Int(c.tapped)) taps, \(Int(c.consumed)) consumed, \(Int(c.busy)) busy")
         }
@@ -961,31 +963,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// Resuming a stalled worker therefore has a definite end.
     func stallAnalysis(_ stalled: Bool) {
         analysis.setStalled(stalled)
-        if !stalled, manual, tapped { awaitAnalysis { $0.drained } }
-    }
-
-    /// Under the manual clock: wait until the analysis ring has room for
-    /// another chunk, unless a spec stalled the worker.
-    private func awaitAnalysisRoom() {
-        awaitAnalysis { $0.counters().waiting < AudioAnalysis.slotCount - 1 }
-    }
-
-    /// Under the manual clock: wait for the analysis worker until `done`
-    /// holds or a spec has stalled it, however slow the machine, so the
-    /// same steps measure the same chunks on every run. A worker that takes
-    /// no chunk for 60 s has stopped, which is fatal, never a silent skip.
-    private func awaitAnalysis(until done: (AudioAnalysis) -> Bool) {
-        var progress = analysis.counters().consumed, since = HostClock.now()
-        while !analysis.isStalled, !done(analysis) {
-            let consumed = analysis.counters().consumed
-            if consumed != progress {
-                progress = consumed
-                since = HostClock.now()
-            } else if HostClock.elapsed(from: since, to: HostClock.now()) > 60_000_000_000 {
-                fatal("audio: the analysis worker took no chunk for 60 s under the manual clock")
-            }
-            Thread.sleep(forTimeInterval: 0.001)
-        }
+        if !stalled, manual, tapped { analysis.wait(for: .drained) }
     }
 
     // MARK: Errors

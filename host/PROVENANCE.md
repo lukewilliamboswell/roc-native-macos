@@ -57,6 +57,13 @@ exchanging two `NSView` methods for ones that count and call through
 and [method_exchangeImplementations](https://developer.apple.com/documentation/objectivec/method_exchangeimplementations(_:_:)),
 which `libobjc` provides.
 
+The audio worker sleeps on a
+[DispatchSemaphore](https://developer.apple.com/documentation/dispatch/dispatchsemaphore).
+`dispatch_semaphore_create` is in `man 3 dispatch_semaphore_create`. Swift
+declares `wait`, `wait(timeout:)` and `signal` in
+[Dispatch.swift](https://github.com/swiftlang/swift-corelibs-libdispatch/blob/swift-6.2-RELEASE/src/swift/Dispatch.swift).
+`nm -u` on a small compiled test of these calls lists the four symbols.
+
 The capture host uses Core Foundation's
 [CFRunLoop](https://developer.apple.com/documentation/corefoundation/cfrunloop)
 and [CFRunLoopObserver](https://developer.apple.com/documentation/corefoundation/cfrunloopobserver)

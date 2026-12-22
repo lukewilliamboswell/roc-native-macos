@@ -3,6 +3,7 @@ import AVFAudio
 @testable import HostAudio
 @testable import HostDrawing
 @testable import HostTestSupport
+import Synchronization
 
 @MainActor
 enum AudioAnalysisTests {
@@ -23,6 +24,21 @@ enum AudioAnalysisTests {
 
         func render() -> Bool {
             (try? engine.renderOffline(512, to: out)) == .success
+        }
+    }
+
+    /// Holds a run's thread until `release`, or for 30 s.
+    private final class Hold: Sendable {
+        let entered = DispatchSemaphore(value: 0)
+        private let gate = DispatchSemaphore(value: 0)
+        private let left = Atomic<Bool>(false)
+
+        var isHeld: Bool { !left.load(ordering: .acquiring) }
+        func release() { gate.signal() }
+        func wait() {
+            entered.signal()
+            _ = gate.wait(timeout: .now() + 30)
+            left.store(true, ordering: .releasing)
         }
     }
 
@@ -137,9 +153,7 @@ enum AudioAnalysisTests {
                 analysis.start()
                 defer { analysis.stop() }
                 analysis.renderForTest(samples, at: 0, offline: true)
-                let end = Date().addingTimeInterval(5)
-                while !analysis.drained && Date() < end { Thread.sleep(forTimeInterval: 0.001) }
-                try check(analysis.drained, "The analysis worker stalled.")
+                analysis.wait(for: .drained)
                 try check(analysis.clickOnsets() == [2_500], "A click was lost across a restart.")
                 try check(analysis.takeTimedClicks().isEmpty, "The report enabled capture onsets without a capture.")
                 try check(analysis.latest()?.generation == generation && analysis.snapshots().count == 5, "Unexpected snapshot history.")
@@ -171,9 +185,7 @@ enum AudioAnalysisTests {
             analysis.renderForTest(samples, at: 13_200, offline: true, host: 0)
             analysis.setStalled(false)
 
-            let deadline = Date().addingTimeInterval(5)
-            while !analysis.drained, Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
-            try check(analysis.drained, "The queued click analysis did not finish.")
+            analysis.wait(for: .drained)
             try check(analysis.clickOnsets() == [2_500, 5_700, 8_900], "The report lost an onset around pause and resume.")
             let clicks = analysis.takeTimedClicks()
             try check(clicks.map(\.host) == [100, 200] && clicks.map(\.offset) == [2_500, 2_500] &&
@@ -214,14 +226,112 @@ enum AudioAnalysisTests {
             analysis.setAnchor(anchor)
             analysis.setStalled(false)
 
-            let deadline = Date().addingTimeInterval(5)
-            while !analysis.drained, Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
-            try check(analysis.drained, "The queued click analysis did not finish.")
+            analysis.wait(for: .drained)
             try check(analysis.clickOnsets() == [2_436, 5_636], "The report lost queued onsets after the stamp ring wrapped.")
             let clicks = analysis.takeTimedClicks()
             try check(clicks.map(\.host) == [100, 101] && clicks.map(\.offset) == [2_500, 2_500] &&
                       clicks.map(\.latency) == [0.125, 0.125],
                       "Queued clicks must retain their original host times and buffer offsets after stamp overwrite.")
+        },
+        Case("AudioAnalysisTests.wakesOnlyForAChunk") {
+            let analysis = AudioAnalysis()
+            analysis.setAnchor(playing())
+            analysis.start()
+            defer { analysis.stop() }
+            let silence = [Float](repeating: 0, count: 64)
+            func settle() { Thread.sleep(forTimeInterval: 0.1) }
+            settle()
+            try check(analysis.takeWakes() == 0, "The worker woke with nothing queued.")
+            analysis.renderForTest(silence, at: 0, offline: true)
+            analysis.wait(for: .drained)
+            try check(analysis.takeWakes() == 1 && analysis.counters().consumed == 1, "One chunk must wake the worker once.")
+
+            settle()
+            var paused = playing()
+            paused.playing = false
+            analysis.setAnchor(paused)
+            for i in 1...50 { analysis.renderForTest(silence, at: Int64(i * 64), offline: true) }
+            settle()
+            try check(analysis.takeWakes() == 0, "A paused player woke the worker.")
+
+            analysis.setAnchor(playing())
+            analysis.setStalled(true)
+            for i in 51...60 { analysis.renderForTest(silence, at: Int64(i * 64), offline: true) }
+            settle()
+            try check(analysis.takeWakes() == 0, "A stalled worker woke.")
+            analysis.setStalled(false)
+            analysis.wait(for: .drained)
+            try check(analysis.takeWakes() == 1 && analysis.counters().consumed == 11, "One wake must take every queued chunk.")
+        },
+        Case("AudioAnalysisTests.stopLeavesAHeldRunBehind") {
+            let analysis = AudioAnalysis()
+            let hold = Hold()
+            defer { hold.release() }
+            let samples = [Float](repeating: 0.5, count: 2_048)
+            analysis.holdForTest(at: .measured) { hold.wait() }
+            analysis.setAnchor(playing())
+            analysis.start()
+            analysis.renderForTest(samples, at: 0, offline: true)
+            try check(hold.entered.wait(timeout: .now() + 5) == .success, "The worker measured no window.")
+            analysis.releaseHoldForTest()
+            analysis.stop()
+            try check(hold.isHeld, "Stop waited for the worker.")
+            try check(!analysis.isRunning && analysis.drained, "Stop left the held window in the ring.")
+            analysis.start()
+            analysis.renderForTest(samples, at: 4_096, offline: true)
+            analysis.wait(for: .drained)
+            try check(hold.isHeld && analysis.runsForTest == 2, "The next run did not measure beside the held one.")
+            hold.release()
+            try MainLoop.wait { analysis.runsForTest == 1 }
+            try check(analysis.snapshots().map(\.centreFrame) == [5_120], "A window of the ended run reached the next run's history.")
+            analysis.stop()
+        },
+        Case("AudioAnalysisTests.stopKeepsTheClicksOfAHeldChunk") {
+            let analysis = AudioAnalysis()
+            let hold = Hold()
+            defer { hold.release() }
+            var samples = [Float](repeating: 0, count: 3_000)
+            samples[2_900] = 1
+            analysis.setAnchor(playing())
+            analysis.markOnsets()
+            analysis.captureClicks(latency: 0)
+            analysis.holdForTest(at: .taken) { hold.wait() }
+            analysis.start()
+            analysis.renderForTest(samples, at: 0, offline: true, host: 7)
+            try check(hold.entered.wait(timeout: .now() + 5) == .success, "The worker took no chunk.")
+            analysis.releaseHoldForTest()
+            analysis.stop()
+            let clicks = analysis.takeTimedClicks()
+            try check(hold.isHeld, "Stop waited for the worker.")
+            try check(clicks.map(\.offset) == [2_900], "The click in the chunk being measured missed the drain after stop.")
+
+            // The quiet before the next run's click must survive the held run.
+            analysis.start()
+            analysis.renderForTest([Float](repeating: 0, count: 2_400), at: 3_000, offline: true, host: 8)
+            analysis.wait(for: .drained)
+            hold.release()
+            try MainLoop.wait { analysis.runsForTest == 1 }
+            analysis.renderForTest([1], at: 5_400, offline: true, host: 9)
+            analysis.wait(for: .drained)
+            analysis.stop()
+            try check(analysis.clickOnsets() == [2_900, 5_400] && analysis.takeTimedClicks().map(\.host) == [9],
+                      "The ended run changed the clicks of the next one.")
+        },
+        Case("AudioAnalysisTests.restartsLeaveOneRun") {
+            let analysis = AudioAnalysis()
+            let samples = [Float](repeating: 0.5, count: 512)
+            try MainLoop.wait { analysis.runsForTest == 0 }
+            analysis.setAnchor(playing())
+            for i in 0..<100 {
+                analysis.start()
+                analysis.renderForTest(samples, at: Int64(i * 512), offline: true)
+                analysis.stop()
+            }
+            analysis.start()
+            analysis.start()
+            try MainLoop.wait { analysis.runsForTest == 1 }
+            analysis.stop()
+            try MainLoop.wait { analysis.runsForTest == 0 }
         },
     ]
 }
