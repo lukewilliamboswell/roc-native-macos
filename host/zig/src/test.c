@@ -47,8 +47,11 @@ void zl_host_resumed(void *context, uint8_t yields) {
     (void)yields;
     atomic_fetch_add(&resumed, 1);
 }
-uint8_t zl_host_wait_begins(void) { return zl_current() == NULL ? 254 : 0; }
-void zl_host_wait_ended(void) {}
+uint8_t zl_host_wait_begins(uint64_t handle) {
+    check(handle == 0, "a sleep names no handle");
+    return zl_current() == NULL ? 254 : 0;
+}
+void zl_host_wait_ended(uint64_t handle) { check(handle == 0, "a sleep names no handle"); }
 
 static void *start_concurrently(void *unused) {
     (void)unused;

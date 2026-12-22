@@ -2,6 +2,7 @@
 // (host/zig/include/zl.h). Each function runs on the job's coroutine, above
 // Zig's frames and Roc's, and returns before the coroutine lets its thread go.
 
+import HostCore
 import RocABI
 
 /// What a hosted function answers when its caller may not wait.
@@ -17,18 +18,27 @@ public func workerResumed(_ context: UnsafeMutableRawPointer?, _ yields: UInt8) 
     context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed(yields: yields != 0)
 }
 
-/// Only a task's job may wait. A preparation may not, nor may the page.
+/// Only a task's job may wait. A preparation may not, nor may the page. The
+/// resource of `token` stays open during the wait. 0 names no handle.
 @_cdecl("zl_host_wait_begins")
-public func workerWaitBegins() -> UInt8 {
+public func workerWaitBegins(_ token: UInt64) -> UInt8 {
     guard let context = WorkerContext.current, context.pointee.inCall, context.pointee.mayWait else { return wrongContext }
     context.checkStop()
+    if token == 0 {
+        context.pointee.thread.table.closeDropped()
+    } else {
+        _ = context.pin(token, as: HandleKind.of(token))
+    }
     return 0
 }
 
 /// A job that was stopped while it waited unwinds from here.
 @_cdecl("zl_host_wait_ended")
-public func workerWaitEnded() {
-    WorkerContext.current?.checkStop()
+public func workerWaitEnded(_ token: UInt64) {
+    guard let context = WorkerContext.current else { return }
+    context.checkStop()
+    guard token != 0, let kind = HandleKind.of(token) else { return }
+    context.pointee.thread.table.unpin(token, as: kind)
 }
 
 // Swift checks each exported function's C type against its declaration in
@@ -36,6 +46,6 @@ public func workerWaitEnded() {
 private func checkWaitSignatures() {
     zl_host_parked(nil, 0)
     zl_host_resumed(nil, 0)
-    _ = zl_host_wait_begins()
-    zl_host_wait_ended()
+    _ = zl_host_wait_begins(0)
+    zl_host_wait_ended(0)
 }

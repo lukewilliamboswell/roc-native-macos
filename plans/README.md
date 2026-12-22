@@ -10,13 +10,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-139 plans: 30 small, 71 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+138 plans: 30 small, 70 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
 1. The way to SQLite, because Contacts works on its whole book on the UI
-   thread until it is done: `workers/05`, the counts of `observatory/18`, `network/04`, moving a handle (`workers/11`), and
+   thread until it is done: the counts of `observatory/18`, `network/04`, moving a handle (`workers/11`), and
    `network/05`, which moves Contacts.
 2. The rest of the pool, and streams and fairness: `workers/13`, `06`,
    `15`, `04`, `14`, and asking a prepared state by handle, `workers/16`.
@@ -38,7 +38,7 @@ a row that the app no longer has selected.
 | 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
 | 4. Apps and native UI | 20 | 6 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
-| 6. Workers, network and media | 45 | 8 | 23 | 14 |
+| 6. Workers, network and media | 44 | 8 | 22 | 14 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -160,7 +160,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
 | 246 | [Gather answers in proportion to their number](workers/18-gather-answers-in-proportion.md) | workers | S |  |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 9 |
 | 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
 | 205 | [Move a handle between the page and a job](workers/11-send-a-handle-between-page-and-job.md) | workers | M | 7 |
 | 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M | 1 |

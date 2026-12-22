@@ -192,7 +192,7 @@ Waiting. Each connection owns one shared ARC-managed `ZlEvent` (`host/workers/Zl
 - A wait returns one cause: `0` (event set: re-check `TcpState` under lock), `2` (deadline passed: force-cancel and answer `TimedOut`), or `1` (job stopped: call Swift to `nw_connection_force_cancel`, unpin the slot, and unwind via `_longjmp` to the job's guard without returning to Roc).
 - A call has one deadline, fixed when it starts. Looking again does not extend it.
 - Connection state is synchronized with `Synchronization.Mutex<State>` (rather than a raw inline `os_unfair_lock`, avoiding Swift value-type copy and exclusivity undefined behaviour), locked inside the Swift functions and callbacks and never held across `zl_event_wait`. The parked stack holds only Roc frames and `host/zig/src/tcp.zig`.
-- A call pins the connection's `HandleTable` slot (`HandleKind` `24`) before starting an operation until its wait ends, under "Give a job's handles kinds, caps and a close when the job ends". Roc has usually dropped the box by then, so a drop during a read only marks the slot, and the connection closes when the read unpins it.
+- A call gives the connection's token (`HandleKind` `24`) to `zl_host_wait_begins` before it starts an operation, and to `zl_host_wait_ended` after its last wait. A stale token is a contract fault, so `Closed` comes from the state of the connection. In between the connection stays open. Roc has usually dropped the box before the call, so the connection closes when the read ends. `Tcp.roc` unboxes the token in the arguments of the call ("What a job opens belongs to the host" in `docs/architecture-services.adoc`).
 
 Connecting:
 

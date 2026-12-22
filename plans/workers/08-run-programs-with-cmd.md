@@ -136,7 +136,8 @@ and its buffers, while `host/zig/src/cmd.zig` holds the waiting hosted
 functions (`roc_cmd_output`, `roc_cmd_read`, `roc_cmd_write`,
 `roc_cmd_wait`, excluded from `RocHostedFunctions` in `glue/SwiftGlue.roc`
 and added to `Build.parking` in `scripts/src/Build.roc`). Each Zig
-function pins the process slot across the call, calls a Swift helper in
+function names the process to `zl_host_wait_begins` and
+`zl_host_wait_ended`, which keep it open across the call, calls a Swift helper in
 `Cmd.swift` (declared in `host/zig/include/zl.h` and checked by
 `Build.defined_for_zig`) that checks buffers and returns immediately, and
 parks via `zl_event_wait` when nothing is ready. `@MainActor` takes part
@@ -173,6 +174,10 @@ block rather than a `zl_event` with deadline and stop support. With
   child except what the file actions name: the three standard streams, as
   pipes, `/dev/null` (`Discard`, and the input of `output!`) or a copy of
   stdout (`MergeStdout`).
+- Open files. The host raises its own limit to 10,240 at launch, and
+  `posix_spawn` has no attribute for a limit, so the child inherits that. A
+  program that lists every possible descriptor is slower for it, and one that
+  uses `select(2)` still gets low numbers, because it starts with three.
 - Signals. `POSIX_SPAWN_SETSIGDEF` and `POSIX_SPAWN_SETSIGMASK` give the
   child default handlers and an empty mask, whatever `SIGUSR1`/`SIGUSR2`
   the host has installed.
@@ -208,8 +213,7 @@ under `Synchronization.Mutex<State>` and calls `zl_event_set(event.raw)`.
 `read`, `write!` and `wait!` take from the buffers under that
 `Synchronization.Mutex<State>` held for the copy alone (never across
 `zl_event_wait`), and park at `zl_event_wait(event.raw, ...)` with their
-deadline when nothing is ready, holding no executor. Each pins the
-process's slot across the call (`inFlight += 1`).
+deadline when nothing is ready, holding no executor.
 
 Deadlock prevention and byte caps. The `spawn!` output buffers hold up to
 `1 MiB` each (`1_048_576` bytes). A read source suspends independently while
@@ -235,8 +239,10 @@ handlers close the descriptors per `dispatch_source_create(3)`), and
 calls `zl_event_free` directly; the shared `ZlEvent`'s `deinit` frees the
 event once the process resource and every cancelled Dispatch source
 callback have released their references. Any child that has
-not yet gone joins an unreaped list retried at each later start, close,
-and app quit (`teardownWorkers`), so no zombie remains. If the app itself
+not yet gone joins an unreaped list retried at each later start and close,
+so no zombie remains. The app does not wait for its jobs when it quits, so
+no `close()` runs for them then. A list of the running children, kept as
+`TempFile` keeps its files, lets `Host.stop` end each group with `killpg`. If the app itself
 crashes or receives `SIGKILL`, its children are not ended by macOS; their
 pipes close, which ends most programs.
 

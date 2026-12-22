@@ -142,10 +142,10 @@ void roc_test_waits_end(void) {
 
 // What a hosted function in host/zig/src/jobs.zig does around its wait.
 static uint8_t wait_for(uint32_t index) {
-    uint8_t refusal = zl_host_wait_begins();
+    uint8_t refusal = zl_host_wait_begins(0);
     if (refusal != 0) return refusal;
     (void)zl_event_wait(events[index], ZL_NO_DEADLINE);
-    zl_host_wait_ended();
+    zl_host_wait_ended(0);
     return 0;
 }
 

@@ -215,6 +215,7 @@ FileInternal := [].{
 		## appended, in order. Finishing twice is a contract error.
 		finish! : Builder => File
 		finish! = |b| {
+			# The result holds `handle`, so the file stays open for both calls.
 			handle = (b.effects.mint!)()
 			token = Box.unbox(handle)
 			match (b.effects.finish!)(Box.unbox(b.handle), token) {

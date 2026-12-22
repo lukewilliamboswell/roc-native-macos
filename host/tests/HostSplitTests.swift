@@ -7,9 +7,9 @@ import RocABI
 
 @MainActor
 enum HostSplitTests {
-    private final class ReleaseProbe: HeldResource {
+    private final class ReleaseProbe: HostResource {
         private(set) var releases = 0
-        func released() { releases += 1 }
+        func close() { releases += 1 }
     }
 
     private final class SendDuringBatch: ServiceHandler {

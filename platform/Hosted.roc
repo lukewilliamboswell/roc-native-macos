@@ -10,9 +10,11 @@
 ## only), 2 not an open builder, and 3 a builder the call that opened it
 ## has left behind.
 ##
-## A token names a handle in the instance's own heap; it is read from a
-## `Box(U64)` the caller holds for the length of the call, so the handle
-## cannot be released during it.
+## A token names a handle in the instance's own heap, and is read from its
+## `Box(U64)`. Roc can drop the box as it reads the token, so no other hosted
+## call may run between that read and the call that uses the token, not even in
+## a later argument of the call. A file's handle stays open until the job's
+## call returns, whatever runs in between.
 Hosted := [].{
 
 	## The `len` bytes at `start` of the file behind `token`: exactly `len`

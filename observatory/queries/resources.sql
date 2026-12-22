@@ -19,7 +19,9 @@ trend AS (
            roc_live_bytes, roc_peak_bytes, recorder_bytes,
            MAX(0, private_bytes - roc_live_bytes - recorder_bytes) AS other_bytes_estimate,
            recorder_backlog_bytes, effects_queued, workers_running, threads_live, threads_os,
-           wakeups - LAG(wakeups, 1, wakeups) OVER (ORDER BY id) AS wakeups
+           wakeups - LAG(wakeups, 1, wakeups) OVER (ORDER BY id) AS wakeups,
+           fds_open,
+           (SELECT GROUP_CONCAT(kind || ' ' || open, ', ') FROM handle_samples WHERE sample_id = samples.id) AS handles_open
     FROM samples
 )
 SELECT evidence_status, evidence_reason, trend.*

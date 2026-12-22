@@ -137,8 +137,20 @@ resource, such as a database.
 . Keep the job's state in a type that takes a `HandleTable`, as `JobFiles`
   does. Give `WorkerThread` a value of it, and call it where `files` is told
   that a call starts and ends.
-. Give the resource a handle kind and a `released` that frees it. The table
-  calls that when the job lets go of it, and when the job is stopped.
+. Take the resource's number from
+  xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] and add its case to
+  `HandleKind`, with its limits and what sending it means. Add its name to
+  `Spec.handle_kinds` too. Make the resource a `HostResource`, whose `close()`
+  never blocks. The table calls that when the job lets go of it, and when the
+  job is stopped.
+. Start a function that uses the resource with
+  `WorkerContext.job("Name.effect!", uses: token, as: .kind)`, and call `unpin`
+  at the end. In Zig, give the token to `zl_host_wait_begins` and
+  `zl_host_wait_ended`. In Roc, run no other hosted call between the read of the
+  token and the call that uses it
+  (xref:architecture-services.adoc#job-resources[What a job opens belongs to the host]).
+. Add specs for each limit, for a drop while the job runs, and for a job that
+  is stopped while it holds one. End each with `(expect-handles :kind 0)`.
 . Answer with a status for a mistake that the app can handle. Raise a `WorkFault`
   for one it cannot, with a sentence that says what the host could not do.
 . Test the state type alone, as `JobFilesTests` does, and the functions with

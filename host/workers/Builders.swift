@@ -5,7 +5,7 @@ import RocHost
 /// A file a job is writing (`Files.build!`): a temporary file open for
 /// writing, until `finish!` makes it a file or the call that opened it
 /// returns.
-final class Builder: HeldResource {
+final class Builder: HostResource {
     let temp: TempFile
     /// The `FILE` stream writing it, held untyped.
     private var stream: UnsafeMutableRawPointer?
@@ -23,8 +23,6 @@ final class Builder: HeldResource {
     }
 
     deinit { close() }
-
-    func released() { close() }
 
     var isOpen: Bool { stream != nil && !expired }
 
@@ -59,20 +57,20 @@ final class Builder: HeldResource {
         close()
     }
 
-    private func close() {
+    func close() {
         if let stream { fclose(stream.assumingMemoryBound(to: FILE.self)) }
         stream = nil
     }
 }
 
 /// A file-kind slot that Roc minted before giving it a resource.
-private final class EmptyFileHandle: HeldResource {
-    func released() {}
+private final class EmptyFileHandle: HostResource {
+    func close() {}
 }
 
 /// A file-kind slot whose builder finished into a different slot.
-private final class FinishedBuilderHandle: HeldResource {
-    func released() {}
+private final class FinishedBuilderHandle: HostResource {
+    func close() {}
 }
 
 /// The files and builders of one worker instance: what the functions in

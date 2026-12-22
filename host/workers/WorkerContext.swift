@@ -94,7 +94,23 @@ struct WorkerContext {
     /// In a hosted function: the running job's context. Outside a job a
     /// hosted effect is the caller's contract error, as in roc-signals: on
     /// the page's instance it stops the app.
+    ///
+    /// A function that uses a handle names it with `job(_:uses:as:)` instead.
     static func job(_ effect: String) -> UnsafeMutablePointer<WorkerContext> {
+        let context = running(effect)
+        context.pointee.thread.table.closeDropped()
+        return context
+    }
+
+    /// The same for a function that uses a handle of a kind that moves. The
+    /// resource stays open until the function calls `unpin`, also when this
+    /// call was Roc's last use of the box.
+    static func job(_ effect: String, uses token: UInt64, as kind: HandleKind) -> (UnsafeMutablePointer<WorkerContext>, HostResource) {
+        let context = running(effect)
+        return (context, context.pin(token, as: kind))
+    }
+
+    private static func running(_ effect: String) -> UnsafeMutablePointer<WorkerContext> {
         guard let context = current, context.pointee.inCall else {
             fatal("contract: \(effect) is a worker effect and ran outside a job; only a worker task's job (Worker.task) may call it")
         }
@@ -104,6 +120,17 @@ struct WorkerContext {
 }
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {
+    /// Start a hosted function's operation on a handle, then close what else
+    /// Roc dropped. A slot is free only after Roc dropped its box, so a stale
+    /// token is a mistake in the module that made the call.
+    func pin(_ token: UInt64, as kind: HandleKind?) -> HostResource {
+        if let kind, let resource = pointee.thread.table.pin(token, as: kind) {
+            pointee.thread.table.closeDropped()
+            return resource
+        }
+        fault(.contract, "contract: a hosted call names a handle that is closed; its module must read the token for this call, with no other hosted call in between")
+    }
+
     /// `roc_alloc` in a worker: from the instance's heap.
     func allocate(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
         let counting = Settings.countAllocations

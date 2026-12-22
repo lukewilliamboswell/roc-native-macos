@@ -307,6 +307,10 @@ this. `(await-work)` also waits for stopped jobs to end. In capture schema 8
 `worker_jobs` records how long each took, and in `stop_tries` how often the stop
 tried to interrupt it.
 
+`(expect-handles :file N)` checks how many files and builders are open. An app
+can have 10,240 files open at once instead of 256. Capture schema 9 adds
+`fds_open` to `samples` and the open handles of each kind in `handle_samples`.
+
 `Ui.secure_field` masks typed characters, `Ui.search_field` sends an
 empty query when cleared, and `Ui.combo_box` offers suggestions while
 accepting free text. Specs can clear a search field and check whether

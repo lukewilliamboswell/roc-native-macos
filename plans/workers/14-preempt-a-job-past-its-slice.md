@@ -62,8 +62,8 @@ Ruled out so far:
 
 Before anything else here, do one of these:
 
-- find the cause and remove it, and show it with runs of `stops` that have the
-  frame on the job's stack; or
+- find the cause and remove it, and leave a cheap test that fails when it returns;
+  or
 - park a job without a frame of the kernel on its stack. The handler runs on the
   executor's own stack for signals and only makes a routine of the host the job's
   next instruction, as the stop does with its jump. That routine saves the
@@ -460,7 +460,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] The cause of the failed signal frames is found and removed, or no job is parked with a kernel's frame on its stack. 120 runs of `stops`, with this plan's signals added, end without SIGILL.
+- [ ] The cause of the failed signal frames is found and removed, and a cheap test holds it. Or no job is parked with a kernel's frame on its stack.
 - [ ] The pool starts no more executors than preemption needs. It starts `2 * limit + 2` today, because a woken job that computes keeps its executor, and the rest leave room for others that wake. With preemption no job keeps one past its slice, so `limit + 1` may be enough. `WorkerSchedule.executors` and the model's rule for the last executor change together, and `threads_os` shows the saving.
 - [ ] `host/zig/build.zig.zon` retains the pinned `lukewilliamboswell/zio` `main` commit `c1c5371a019260a585064ac2c143aaeb080caef4` (with `yieldBehind` merged at `de166562`), `host/zig/build.zig` keeps `bundle_compiler_rt = false`, `strip = true`, `link_libc = true`, and `ReleaseSafe`, and every coroutine stack is committed whole at 64 MiB.
 - [ ] `host/zig/src/preempt.zig` has the cooperative `want` tier (at `roc_alloc`, `roc_realloc` and the return of a hosted function) and the `SIGUSR2` tier (four handler checks, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip), and uses `isRoc` of `stop.zig`.

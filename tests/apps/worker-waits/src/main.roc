@@ -23,6 +23,8 @@ main =
 			rested.registration([wake.registration()]),
 			write_large.registration(),
 			read_on.registration(),
+			hold.registration(),
+			kept.registration([read_kept.registration()]),
 		])
 
 Problem : [WrongContext, NotWritten]
@@ -95,8 +97,40 @@ read_on = Worker.task({
 	},
 })
 
+## Wait with a file half written, so that a stop finds it open.
+hold : Worker.Task(U64, U64, Problem)
+hold = Worker.task({
+	name: "roc-native-macos.fixture/worker-waits/hold",
+	run!: |ms| {
+		out = Files.build!({ name: "half.txt" })
+		out.append!("The first half".to_utf8()).map_err(|_| NotWritten)?
+		System.sleep!(ms)?
+		out.append!(" and the second".to_utf8()).map_err(|_| NotWritten)?
+		Ok(out.finish!().size())
+	},
+})
+
+## The instance keeps this file between its jobs, so it stays open while none runs.
+kept : Worker.Preparation(U64, Engine.File, Problem)
+kept = Worker.preparation({
+	name: "roc-native-macos.fixture/worker-waits/kept",
+	prepare!: |_| {
+		out = Files.build!({ name: "kept.txt" })
+		out.append!("Kept".to_utf8()).map_err(|_| NotWritten)?
+		Ok(out.finish!())
+	},
+})
+
+read_kept = kept.task({
+	name: "roc-native-macos.fixture/worker-waits/kept/read",
+	run!: |file, ms| {
+		System.sleep!(ms)?
+		Ok(file.size())
+	},
+})
+
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File)]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo]
 
 Answer : [Napped, Counted, Written(Engine.File)]
 
@@ -109,6 +143,12 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO(open-top-level)
+cells : {
+	scene : Engine.Cell(_, Scene),
+	naps : Engine.Cell(_, U64),
+	told : Engine.Cell(_, Str),
+}
 cells = store.cells()
 
 view : () -> Engine.Elem(Engine.StoreRoot(_))
@@ -123,6 +163,9 @@ view = ||
 			Ui.button("Nap in a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless job", { on_press: ask_for(Endless) }),
 			Ui.button("Endless job with a timeout", { on_press: ask_for(EndlessTimed) }),
+			Ui.button("Hold three files", { on_press: ask_for(Holding) }),
+			Ui.button("Keep a file", { on_press: ask_for(Keeping) }),
+			Ui.button("Stop the job that keeps it", { on_press: ask_for(LettingGo) }),
 			Ui.button("Read a large file", { on_press: ask_for(Writing) }),
 			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
 			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
@@ -149,6 +192,9 @@ plan = |scene| match scene {
 	Writing => [write_large.ask(64).map_ok(|file| Written(file))]
 	# The nap ends while the other job reads, and its answer is what stops it.
 	Reading(file) => [read_on.ask(file).map_ok(|_| Napped), nap.ask(50).map_ok(|_| Counted)]
+	Holding => List.repeat(hold.ask(minute).map_ok(|_| Napped), 3).append(count.ask(1_000).map_ok(|_| Counted))
+	Keeping => [read_kept.ask({ init: 1, input: 0 }).map_ok(|_| Napped)]
+	LettingGo => [read_kept.ask({ init: 1, input: minute }).map_ok(|_| Napped), count.ask(1_000).map_ok(|_| Counted)]
 	Preparing => [wake.ask({ init: 1, input: 2 }).map_ok(|_| Napped)]
 }
 

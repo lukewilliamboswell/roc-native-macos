@@ -142,7 +142,7 @@ Unlisted kinds are free.
 | Kind | Resource
 | 0 | The handle table starts kind allocation at 1.
 | 1 | File or file builder.
-| 2 | Probe resource in `HandleTableModelTests`.
+| 2 | Probe resource in `HandleTableModelTests`, which moves and has a limit for the app.
 | 24 | TCP connection.
 | 80 | Audio stream.
 | 81 | Audio decoder.

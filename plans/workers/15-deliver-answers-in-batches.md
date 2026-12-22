@@ -68,6 +68,8 @@ pool's bookkeeping, the layout coalescing, and the `8 ms` / `256` pass
 cap. Folding several answers into one engine turn would need a batched
 event entry in roc-signals. The captures show what each answer's turn costs, so they decide whether that is worth doing.
 
+This plan owns the cost of an answer's turn. In `bench/waits` it is the largest cost of a job: 77 allocations for an answer that adds one to a cell which one text shows, against 12 in the job itself, and about 80 with the request. Start by giving each of the 77 to its cause with the allocation capture: decoding the answer, the reaction, the refresh or the commands. Fix what does not follow from the write in roc-signals, whether or not answers share a turn.
+
 Sending. `startWork` already runs one `pump` for a batch, and placing a job
 is constant work. Starting an instance is a call into the `zio` runtime.
 
@@ -161,6 +163,7 @@ issue. One Mandelbrot spec zooms at the finest tile size and bounds the layout p
 - **What can grow:** Answers arriving together, their size and the handles they carry. The work for one answer must not grow with the answers still queued.
 - **Record:** The specs of `tests/apps/workers`, Mandelbrot's zoom spec, Checksum's `files-1000`, and the scenario `jobs` in `bench/app` with 64, 512 and 4,096 answers.
 - **Expected cost:** One main-actor task when the queue stops being empty, not one a reply. One layout pass a batch of at most 256 answers or 8 ms. One turn and one command batch an answer, as the engine takes one event. The bench bounds layout passes and the largest batch by count.
+- **Bound:** `bench/waits` compares the page's allocations for each job at three sizes. Lower the count for each answer, and hold the lower one.
 - **Look for:** Removing from the front of the queue by moving the rest. A sync inside each turn of a batch. A drain task scheduled for every append.
 - **Queries:** `growth`, `turns`, `syncs`, `effects` (delivery), `slow_ticks` and `transitions` (`postAnswer`, `deliverBatch`).
 

@@ -19,6 +19,10 @@ module handle_table_capture {
     else if (row.name == "update") rules::capture_update(row.args)
     else if (row.name == "drainReleased") rules::capture_drainReleased(row.args)
     else if (row.name == "releaseUnsent") rules::capture_releaseUnsent(row.args)
+    else if (row.name == "mintRefused") rules::capture_mintRefused(row.args)
+    else if (row.name == "pin") rules::capture_pin(row.args)
+    else if (row.name == "unpin") rules::capture_unpin(row.args)
+    else if (row.name == "closeDropped") rules::capture_closeDropped(row.args)
     else if (row.name == "discard") rules::capture_discard(row.args)
     else all { false, rules::checkpoint }
 

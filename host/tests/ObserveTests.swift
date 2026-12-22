@@ -108,7 +108,7 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "wal"),
-                    ("SELECT value FROM metadata WHERE key='schema_version'", "8"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", "9"),
                     ("SELECT value FROM metadata WHERE key='platform'", "macos"),
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
@@ -123,7 +123,7 @@ enum ObserveTests {
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "21"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT status FROM measurement_status WHERE family='findings'", "not_recorded"),
-                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks,idle_work,spec_rules"),
+                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks,idle_work,spec_rules,handle_samples"),
                     ("SELECT value FROM metadata WHERE key='work_counters'", WorkOp.allCases.map(\.name).joined(separator: ",")),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
                     ("SELECT command_bytes FROM syncs WHERE window_id=22 AND full_sync=1 AND changed_paths='ui-vstack/ui-button' AND arrange_ns=5 AND layout_ns=16 AND changed=2 AND structure=1 AND removed=1", "17"),

@@ -26,7 +26,7 @@ import RocABI
 ///
 /// The page, workers and jobs share an entry. The descriptor closes when
 /// the last of them lets go, on whichever thread that is.
-package final class FileEntry: HeldResource, Sendable {
+package final class FileEntry: HostResource, Sendable {
     package let size: UInt64
     package let name: String
     package let mime: String
@@ -96,7 +96,7 @@ package final class FileEntry: HeldResource, Sendable {
         }
         var info = stat()
         guard fstat(descriptor, &info) == 0, isRegular(info) else {
-            close(descriptor)
+            Darwin.close(descriptor)
             return .notAFile
         }
         return .opened(FileEntry(descriptor, Stamp(info), name: name, mime: mime, backing: backing))
@@ -130,14 +130,14 @@ package final class FileEntry: HeldResource, Sendable {
     deinit {
         guard descriptor >= 0 else { return }
         if Thread.isMainThread {
-            Self.closing.add { [descriptor] _ in close(descriptor) }
+            Self.closing.add { [descriptor] _ in Darwin.close(descriptor) }
         } else {
-            close(descriptor)
+            Darwin.close(descriptor)
         }
     }
 
     /// A file job or another instance may still hold this entry.
-    package func released() {}
+    package func close() {}
 
     /// Whether the file is still the version that was opened.
     var isUnchanged: Bool {

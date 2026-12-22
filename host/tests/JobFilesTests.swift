@@ -1,5 +1,6 @@
 import Foundation
 @testable import HostCore
+@testable import HostObserve
 @testable import HostTestSupport
 @testable import HostWorkers
 @testable import RocHost
@@ -30,6 +31,18 @@ enum JobFilesTests {
     }
 
     static let cases: [Case] = [
+        Case("JobFilesTests.opensAThousandDescriptors") {
+            var limit = rlimit()
+            try check(getrlimit(RLIMIT_NOFILE, &limit) == 0, "The limit could not be read.")
+            limit.rlim_cur = 256
+            try check(setrlimit(RLIMIT_NOFILE, &limit) == 0, "The limit could not be lowered.")
+            OpenFiles.raiseLimit()
+            let before = ObserveSampler.openFiles()
+            let copies = (0..<1_000).map { _ in dup(STDERR_FILENO) }
+            defer { for copy in copies where copy >= 0 { close(copy) } }
+            try check(!copies.contains(-1), "The app ran out of descriptors.")
+            try check(ObserveSampler.openFiles() - before == 1_000, "The sampler did not count the descriptors.")
+        },
         Case("JobFilesTests.buildThenRead") {
             let job = Job()
             defer { job.table.discard() }

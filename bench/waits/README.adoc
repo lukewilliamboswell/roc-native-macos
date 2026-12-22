@@ -5,11 +5,13 @@ once. Each kind of spec runs at three sizes:
 
 `waits-16, waits-64, waits-256`:: That many jobs are in `System.sleep!` at once
 on a pool of four, and one turn stops them.
+`holds-16, holds-64, holds-256`:: As above, and each job has a file half
+written. The host closes and removes them all: no file handle is left.
 `stops-8, stops-32, stops-128`:: An eighth of that many jobs compute without
 end, each on a thread of its own, the rest wait, and one turn stops them all.
 The pool has a place for each job that computes and one more.
 
-In both, as many jobs then wait four times each and answer, which needs the
+In all of them, as many jobs then wait four times each and answer, which needs the
 threads back.
 
 [source,shell]

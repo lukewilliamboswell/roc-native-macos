@@ -340,11 +340,11 @@ Validate := [].{
 			{ path: "synthetic", window: { start, steps: [{ ..start, seq: seq + 1, kind: Step, action: "drainReleased", args: [] }], end: At({ ..start, seq: seq + 2, args: closing }), bindings: [("CAPACITY", opening.first() ?? 0)] } }
 		}
 		small = table(1, [1, 0, 0, 0], [1, 0, 0, 0])
-		large = |closing| table(11, [2, 2, 1, 0, 1, 0, 2, 2, 1, 0], closing)
+		large = |closing| table(11, [2, 2, 1, 0, 0, 1, 0, 0, 2, 2, 1, 0], closing)
 		posted = step(3, "deliverWorkPosted", [7, 2])
 		good = window(posted, 2, 2)
 		evaluator = Evaluator.install!()?
-		for (sources, expected) in [([good, good], ""), ([good, window(posted, 3, 2)], "deliverWork failed at seq 4,"), ([good, window(posted, 2, 1)], "snapshot failed at seq 5,"), ([good, window(step(3, "deliverWork", []), 2, 2)], "deliverWork failed at seq 3,"), ([small, large([2, 2, 1, 0, 1, 0, 2, 2, 1, 0]), small], ""), ([small, large([2, 2, 2, 0, 1, 0, 2, 2, 1, 0]), small], "snapshot failed at seq 13,")] {
+		for (sources, expected) in [([good, good], ""), ([good, window(posted, 3, 2)], "deliverWork failed at seq 4,"), ([good, window(posted, 2, 1)], "snapshot failed at seq 5,"), ([good, window(step(3, "deliverWork", []), 2, 2)], "deliverWork failed at seq 3,"), ([small, large([2, 2, 1, 0, 0, 1, 0, 0, 2, 2, 1, 0]), small], ""), ([small, large([2, 2, 2, 0, 0, 1, 0, 0, 2, 2, 1, 0]), small], "snapshot failed at seq 13,")] {
 			dir = Validate.invocation_dir!()?
 			match Validate.test_windows!(evaluator, Validate.batches(sources, 2000), dir) {
 				Ok({}) if expected.is_empty() => {}

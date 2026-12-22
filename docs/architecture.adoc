@@ -329,6 +329,10 @@ instance files.
 
 == Boot and lifecycle
 
+A launched app can have 256 files open at once. The host first raises that to
+the most that macOS accepts, 10,240, so that jobs can hold many connections.
+A program that the app starts inherits the limit.
+
 `Menus.buildStandardBar` builds `NSApp.mainMenu` on `@MainActor` before
 `app.run()`. The builder runs for both `.regular` and `.accessory` apps so
 AppKit can route Edit shortcuts in menu-bar windows and popovers. The

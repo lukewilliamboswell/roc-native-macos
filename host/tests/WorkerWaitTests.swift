@@ -178,7 +178,7 @@ enum WorkerWaitTests {
 
     private static func onlyTheJobOfATaskWaits() throws {
         try withService { host, service in
-            try check(zl_host_wait_begins() == 254 && roc_wait_sleep(1) == 254, "The page may not wait.")
+            try check(zl_host_wait_begins(0) == 254 && roc_wait_sleep(1) == 254, "The page may not wait.")
             // The stub's preparation tries to wait for an event that nothing sets.
             host.apply([0] + start(0, preparing: true), layout: false)
             try wait("The preparation waited.") { ServiceTableTests.received.count == 1 }

@@ -505,7 +505,7 @@
         },
         {
           "name": "_proc_pidinfo",
-          "evidence": "proc_pidinfo with PROC_PIDTASKINFO (apple-oss-distributions/xnu, libsyscall/wrappers/libproc/libproc.h and bsd/sys/proc_info.h), in libSystem's libsystem_kernel, for the number of threads in a capture; and with PROC_PIDREGIONINFO, for the extent of the code that `roc main.roc` generates (host/zig/src/stop.zig)"
+          "evidence": "proc_pidinfo with PROC_PIDTASKINFO and PROC_PIDLISTFDS (apple-oss-distributions/xnu, libsyscall/wrappers/libproc/libproc.h and bsd/sys/proc_info.h), in libSystem's libsystem_kernel, for the numbers of threads and open descriptors in a capture; and with PROC_PIDREGIONINFO, for the extent of the code that `roc main.roc` generates (host/zig/src/stop.zig)"
         },
         {
           "name": "_pthread_attr_destroy",

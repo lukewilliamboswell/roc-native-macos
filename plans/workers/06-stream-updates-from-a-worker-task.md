@@ -193,9 +193,8 @@ stream's worker instance is discarded and never reused.
 (`32` by default) until it ends. It counts as runnable only while it
 computes, and a waiting one is one of the 10,000 waiting jobs.
 
-**What the recordings gain.** `samples` gets `handles_live`, the host handles
-that are open in all tables, because a dropped update must close its files
-and nothing shows that today. `worker_jobs` gets the updates a job sent and
+**What the recordings gain.** `handle_samples` already has the open handles of
+each kind, which shows that a dropped update closed its files. `worker_jobs` gets the updates a job sent and
 the updates the page was given, so `workers` shows how many `Latest` skipped.
 A delivery appears in `effects` and its turn in `turns`, as an answer does.
 
@@ -343,7 +342,7 @@ why. The `ticks` stream and the held-page specs stay in
 - **Record:** The `ticks` specs of `tests/apps/workers`, Checksum's hashing spec, Mandelbrot's drawing spec, the roc-star suite `tests/star/services/perf.roc`, and the scenario `stream` in `bench/app`.
 - **Expected cost:** For each frame shown, at most one turn a stream and one layout in all, however many updates were sent. Under `Latest` the page decodes one update and the skipped ones never reach it. An update is copied out of the job's heap once and into the page's list once. A waiting producer uses no CPU and wakes once for each time it waited. Nothing runs while no update is unread. `(expect-work (roc-turn …))` bounds the turns.
 - **Look for:** A turn for an update that leaves the view unchanged. A turn whose `turn_ms` is mostly decoding: send less, or a `File`. Encoding under `Latest` in a job that sends far more than is shown. The pacer's timer armed with nothing to deliver.
-- **Queries:** `growth`, `turns`, `syncs`, `effects`, `workers` (updates sent and delivered), `allocations`, `resources` (`handles_live`, `wakeups`) and `transitions` (`emit`, `wait`, `due`, `take`, `runTurn`).
+- **Queries:** `growth`, `turns`, `syncs`, `effects`, `workers` (updates sent and delivered), `allocations`, `resources` (`handles_open`, `wakeups`) and `transitions` (`emit`, `wait`, `due`, `take`, `runTurn`).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -354,7 +353,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] Under `All` every update arrives in order before the final answer. A job that is ahead waits without a thread, and `CANCEL` or a disposed site unwinds it.
 - [ ] An update over 64 KiB is `Lost(Contract)` with a sentence that says where large data goes. Files in a delivered update reach the page, and those in a skipped or dropped one are closed.
 - [ ] `models/stream_delivery.qnt` and its witnesses pass, `host/tests/StreamDeliveryModelTests.swift` passes in plain, ASan and TSan builds, and captures of `tests/apps/workers` and `examples/checksum` validate.
-- [ ] `samples` has `handles_live`, `worker_jobs` has the updates sent and delivered, and the `stream` scenario of `bench/app` passes.
+- [ ] `worker_jobs` has the updates sent and delivered, and the `stream` scenario of `bench/app` passes.
 - [ ] `WorkerThread.o` passes `Build.park_check`, the roc-star suites pass with `max_growth: Linear`, and `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

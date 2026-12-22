@@ -269,7 +269,7 @@ to the table first (one range check), as host.zig's `blobs.route` does, and
 the table retires the slot. The host can still resolve a file named by a
 `SERVICE_FX` or `SERVICE_CMD` in the same turn. After applying the batch
 and resolving its effects, the host drains the retired slots. It calls
-each resource's `released()` on the main thread and makes its slot
+each resource's `close()` on the main thread and makes its slot
 available again. A request, a worker and the audio player hold the same
 immutable `FileEntry` until they finish with it. The descriptor closes when
 the last of them lets go. The main thread hands that to a queue, because
@@ -386,8 +386,7 @@ Its handle table:: One contiguous block of 64 `Box(U64)` slots laid out as
 the glue reports. Files can fill the table, and another resource kind can
 have a lower cap. Minting takes a slot from a free list and charges that
 kind's cap until the slot is freed. Lookup and update require a live
-slot with the requested kind and matching generation. A worker resolves
-files emitted in its answer before draining the retired slots.
+slot with the requested kind and matching generation. See <<job-resources,What a job opens belongs to the host>>.
 `roc_dealloc` in a worker offers an address to that worker's table,
 and a page handle reaching a worker is a fatal error. The page publishes
 its handle address range in an atomic slot for the lifetime of its table,
@@ -648,8 +647,7 @@ hosted function that met it:
 * a stop request (no class: the job's answer was already dropped).
 
 The thread then frees the instance's whole heap, drops its prepared state
-and discards its handle table. Discard calls `released()` on the worker
-thread for each resource in a live slot or a slot still waiting to be
+and discards its handle table. Discard calls `close()` in the worker for each resource in a live slot or a slot still waiting to be
 drained. The next job runs in a fresh instance on the same thread (a
 stopped thread ends instead). A lost job returns tag 11 and one fault
 byte. Class 8, `Internal`, identifies an internal invariant failure. The
@@ -752,6 +750,61 @@ temporary file in `TMPDIR`. `append` counts against the job's output bound
 `finish` makes the builder a file the answer may hold. Every builder a call
 opened is closed when it returns (status 3 afterwards). Called outside a job
 (on the page's instance) any of them is a contract error that stops the app.
+
+[#job-resources]
+=== What a job opens belongs to the host
+
+Roc holds a box with a token in it. The host holds the resource: a file
+today, and a connection, a process or a database later. No Roc code closes a
+resource. When Roc drops the last reference to the box, it calls
+`roc_dealloc`, and the host sees that the address belongs to its handle table.
+So a job can neither close a resource twice nor use one after it was closed.
+
+`roc_dealloc` runs in the middle of Roc's code, so it only marks the slot. The
+table closes the resource later, once:
+
+[cols="2,3",options="header"]
+|===
+| When | What closes
+| The job next calls the host | Everything dropped, except files. A long job gives a connection back while it runs
+| The call returns | Dropped files too. They wait, because the answer can name a file whose box is gone
+| An operation ends | What was dropped before or during it
+| The job is stopped or faults | Everything its table holds, with the instance
+|===
+
+Roc drops a box at its last use, and that is often the read of the token for a
+hosted call. The box is then gone before the call begins. So a hosted function
+names the handle that it uses as it enters, with `WorkerContext.job(_:uses:as:)`,
+or with `zl_host_wait_begins(handle)` in Zig. That keeps the resource open, and
+only then closes the others that Roc dropped. The function ends the operation
+with `unpin` or `zl_host_wait_ended(handle)`. No operation outlives the job's
+call: a missing end stops the app.
+
+No other hosted call may run between the read of a token and the call that uses
+it, not even in a later argument of that call, because it would close the
+resource. So one call can name one handle of a kind that moves.
+
+`close()` runs on the instance's own coroutine, so it must not block. The app
+does not wait for its jobs when it quits, and the system then closes files and
+connections. A resource that outlives the process, such as a temporary file or
+a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
+
+`HandleKind` gives each kind its rules:
+
+* `perInstance` and `perApp` limit how many can be open. A refused mint is an
+  answer for the app, such as "too many connections". For files it is a
+  `resource_limit` fault.
+* `sending` says what a handle in a message gives the other side. A file
+  copies access. Every other kind moves, and until an instance can take one
+  over, an answer that names it is a contract fault.
+* A stale token is a contract fault. Its slot is free only after Roc dropped the
+  box, so the mistake is in the module that made the call.
+
+`HandleTableModelTests` replays two tables that share a limit for the app. A
+capture has one table, so its check accepts every refusal that names this limit.
+
+xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] lists the numbers.
+`handle_samples` in a capture has the open handles of each kind.
 
 [#handle-kind-numbers]
 === Handle token layout

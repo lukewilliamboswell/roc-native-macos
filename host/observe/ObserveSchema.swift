@@ -274,9 +274,17 @@ enum ObserveSchema {
             recorder_bytes INTEGER NOT NULL,
             recorder_backlog_bytes INTEGER NOT NULL,
             threads_os INTEGER NOT NULL,
-            wakeups INTEGER NOT NULL
+            wakeups INTEGER NOT NULL,
+            fds_open INTEGER NOT NULL
         );
         CREATE INDEX samples_by_ts ON samples (ts_ns);
+
+        CREATE TABLE handle_samples (
+            sample_id INTEGER NOT NULL REFERENCES samples (id),
+            kind TEXT NOT NULL,
+            open INTEGER NOT NULL,
+            PRIMARY KEY (sample_id, kind)
+        ) WITHOUT ROWID;
 
         CREATE TABLE thread_samples (
             sample_id INTEGER NOT NULL REFERENCES samples (id),

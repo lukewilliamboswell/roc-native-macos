@@ -11,4 +11,6 @@
     (click (button "Four naps"))
     (await-work)
     (expect-visible (text "Naps: 4"))
-    (expect-workers :running 0 :answered 6 :stopped 1 :lost 0)))
+    (expect-workers :running 0 :answered 6 :stopped 1 :lost 0)
+    ; The page let go of the large file.
+    (expect-handles :file 0)))

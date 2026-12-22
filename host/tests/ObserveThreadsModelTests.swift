@@ -23,7 +23,7 @@ enum ObserveThreadsModelTests {
 
     nonisolated private static func makeSample(_ snapshot: ObserveThreadRegistry.Snapshot) -> ObserveSample {
         ObserveSample(threads: snapshot, workingSet: 20_000_000, footprint: 18_000_000,
-                      systemThreads: 12, wakeups: 40, gauges: ObserveGauges.State(), recorderBytes: 100, backlog: 0)
+                      systemThreads: 12, wakeups: 40, openFiles: 9, handles: [(.file, 2)], gauges: ObserveGauges.State(), recorderBytes: 100, backlog: 0)
     }
 
     private static func workerExitsDuringSample() throws {
@@ -178,7 +178,7 @@ enum ObserveThreadsModelTests {
             for at in 1...1_027 {
                 let snapshot = ObserveThreadRegistry.Snapshot(at: Int64(at), live: 0, cpu: [])
                 writer.samples.queueSample(ObserveSample(threads: snapshot, workingSet: 5, footprint: 7,
-                                                         systemThreads: 1, wakeups: 0,
+                                                         systemThreads: 1, wakeups: 0, openFiles: 3, handles: [],
                                                          gauges: ObserveGauges.State(), recorderBytes: 100, backlog: 0))
             }
             produced.signal()

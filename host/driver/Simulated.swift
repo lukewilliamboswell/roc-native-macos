@@ -107,6 +107,9 @@ extension Host {
                     emit("|step \(op.name) \(work[op])")
                 }
             }
+        case "handles":
+            emit("@\(line.k) obs")
+            for kind in HandleKind.allCases { emit("|\(kind.name) \(kind.open)") }
         case "effects":
             emit("@\(line.k) obs")
             for effect in held.issued {

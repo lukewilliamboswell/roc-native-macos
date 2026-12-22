@@ -1243,6 +1243,7 @@ capture_waits_work! = |root| {
 	var $problems = []
 	for { name, runs } in [
 		{ name: "waits", runs: [16, 64, 256] },
+		{ name: "holds", runs: [16, 64, 256] },
 		{ name: "stops", runs: [8, 32, 128] },
 	] {
 		var $found = []

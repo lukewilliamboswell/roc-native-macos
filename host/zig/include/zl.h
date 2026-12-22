@@ -79,11 +79,13 @@ void zl_event_free(zl_event *event);
 void zl_host_parked(void *context, uint8_t yields);
 void zl_host_resumed(void *context, uint8_t yields);
 
-// Defined by the host, for a hosted function that waits. The first returns
-// zero if the caller may wait, or the byte to answer Roc with. The second
-// does not return if the job was stopped: it unwinds the job's call.
-uint8_t zl_host_wait_begins(void);
-void zl_host_wait_ended(void);
+// Defined by the host, for a hosted function that waits. handle is the token
+// of the handle it waits on, which stays open until the second call, or zero.
+// The first returns zero if the caller may wait, or the byte to answer Roc
+// with. The second does not return if the job was stopped: it unwinds the
+// job's call.
+uint8_t zl_host_wait_begins(uint64_t handle);
+void zl_host_wait_ended(uint64_t handle);
 
 // The hosted functions of platform/WaitHost.roc, which compiled Roc calls.
 uint8_t roc_wait_sleep(uint64_t ms);

@@ -67,9 +67,10 @@ double-closing or reusing a stale token:
 - Request. On `@MainActor`, `startWork` (`host/workers/WorkPool.swift`)
   resolves each handle the request names. For a `moves` kind it extracts
   the `HostResource` from `Host.pageHandles`, marks the sender slot
-  retired-moved and bumps its generation so the page's old token
-  immediately resolves to `nil` (`Closed`) and never triggers `close()`
-  on a later drop. The resource rides in `JobOrder`; the worker instance
+  retired-moved, so a call with the page's old token answers `Closed` and a
+  later drop never triggers `close()`. This needs a state of the slot, for
+  as long as Roc holds the old box: today a token that finds no resource is a
+  contract fault, because only a mistake in a module can cause that. The resource rides in `JobOrder`; the worker instance
   mints a fresh slot/generation for it under the job's `perJob` cap when
   it takes the order.
 - Answer. The worker extracts the `HostResource` from its table (bumping

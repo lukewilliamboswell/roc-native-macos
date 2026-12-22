@@ -7,9 +7,9 @@ const wait = @import("wait.zig");
 
 /// `WaitHost.sleep!`
 pub fn sleep(ms: u64) callconv(.c) u8 {
-    const refusal = c.zl_host_wait_begins();
+    const refusal = c.zl_host_wait_begins(0);
     if (refusal != 0) return refusal;
     _ = wait.sleep(ms);
-    c.zl_host_wait_ended();
+    c.zl_host_wait_ended(0);
     return 0;
 }

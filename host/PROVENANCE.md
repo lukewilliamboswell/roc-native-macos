@@ -247,7 +247,7 @@ The existing `task_info` import reads resident size with
 wakeups with `TASK_POWER_INFO`, all
 declared in [XNU](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/task_info.h).
 libsystem_kernel's `proc_pidinfo` gives the number of the process's threads
-with `PROC_PIDTASKINFO`, declared in
+with `PROC_PIDTASKINFO` and of its descriptors with `PROC_PIDLISTFDS`, declared in
 [XNU's libproc](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.h).
 
 ## Stopping a job

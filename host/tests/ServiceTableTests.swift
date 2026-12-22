@@ -65,9 +65,9 @@ enum ServiceTableTests {
         }
     }
 
-    private final class ReleaseProbe: HeldResource {
+    private final class ReleaseProbe: HostResource {
         var releasedCount = 0
-        func released() { releasedCount += 1 }
+        func close() { releasedCount += 1 }
     }
 
     struct Frame: Equatable {

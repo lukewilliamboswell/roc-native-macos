@@ -133,7 +133,7 @@ publish_query! = |temp, path, sql| {
 	Path.rename!(temp, path)
 }
 
-capture_schema = "8"
+capture_schema = "9"
 
 ## Check both schema versions before presenting any report. Missing metadata
 ## and unreadable databases produce sqlite3's own error.

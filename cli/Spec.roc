@@ -325,6 +325,7 @@ Spec := [].{
 		ExpectFocused(Loc),
 		ExpectTabOrder(List(Loc)),
 		ExpectWorkers(List({ field : Str, count : I64 })),
+		ExpectHandles(List({ field : Str, count : I64 })),
 		ExpectAnnouncement(I64, Str, Politeness),
 		ExpectAnnouncements(I64),
 		StubHttp({ url : Str, status : I64, body : Str, headers : List((Str, Str)) }),
@@ -1104,9 +1105,13 @@ Spec := [].{
 	worker_fields : List(Str)
 	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped"]
 
+	## The kinds of handle `expect-handles` may name.
+	handle_kinds : List(Str)
+	handle_kinds = ["file"]
+
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1923,8 +1928,10 @@ step_form = |form, number, source_bytes| {
 		("expect-announcement", _) => return usage("(expect-announcement NUMBER \"text\" :politeness polite-or-assertive), with NUMBER at least 1")
 		("expect-announcements", [Int(count, _)]) if count >= 0 => ExpectAnnouncements(count)
 		("expect-announcements", _) => return usage("(expect-announcements COUNT), with COUNT at least 0")
-		("expect-workers", [_, ..]) => ExpectWorkers(worker_counts(args)?)
+		("expect-workers", [_, ..]) => ExpectWorkers(named_counts(args, Spec.worker_fields, "worker count", "expect-workers takes :name COUNT pairs, such as :answered 8")?)
 		("expect-workers", _) => return usage("(expect-workers :answered 8 …)")
+		("expect-handles", [_, ..]) => ExpectHandles(named_counts(args, Spec.handle_kinds, "kind of handle", "expect-handles takes :kind COUNT pairs, such as :file 0")?)
+		("expect-handles", _) => return usage("(expect-handles :file 0)")
 		("stub-http", [Text(_, _), .. as rest]) => StubHttp(stub(rest, { url: "", status: 200, body: "", headers: [] })?)
 		("stub-http", _) => return usage("(stub-http \"label\" :status 200 :body \"…\"), optionally with :url \"…\" and :headers ((\"name\" \"value\") …)")
 		("fail-http", [Text(_, _), Sym(":kind", _), Sym(kind, _)]) if kind == "timeout" => FailHttp({ kind, detail: "" })
@@ -2182,21 +2189,41 @@ ints = |args, shape| {
 	Ok($out)
 }
 
-worker_counts : List(Spec.Sx) -> Try(List({ field : Str, count : I64 }), Spec.Problem)
-worker_counts = |args| {
+## Whether the counts that a step names are among the `name COUNT` lines.
+counts_match : List({ field : Str, count : I64 }), List(Str), Str -> Try({}, Str)
+counts_match = |counts, lines, what| {
+	seen_counts = lines.keep_oks(
+		|line|
+			match line.split_on(" ") {
+				[field, n] => I64.from_str(n).map_ok(|count| { field, count }).map_err(|_| NotACount)
+				_ => Err(NotACount)
+			},
+	)
+	wrong = counts.keep_if(|want| seen_counts.find_first(|s| s.field == want.field) != Ok(want))
+	if wrong.is_empty() {
+		Ok({})
+	} else {
+		shown = |list| Str.join_with(list.map(|{ field, count }| ":${field} ${count.to_str()}"), " ")
+		saw = seen_counts.keep_if(|s| wrong.any(|w| w.field == s.field))
+		Err("expected ${what} ${shown(wrong)}, saw ${shown(saw)}")
+	}
+}
+
+named_counts : List(Spec.Sx), List(Str), Str, Str -> Try(List({ field : Str, count : I64 }), Spec.Problem)
+named_counts = |args, names, what, shape| {
 	var $remaining = args
 	var $counts = []
 	while Bool.True {
 		match $remaining {
 			[Sym(key, kp), Int(n, _), .. as rest] if key.starts_with(":") => {
 				field = key.drop_prefix(":")
-				if !Spec.worker_fields.contains(field) {
-					return Err({ pos: kp, message: "unknown worker count ${key}; they are ${Str.join_with(Spec.worker_fields.map(|f| ":${f}"), ", ")}" })
+				if !names.contains(field) {
+					return Err({ pos: kp, message: "unknown ${what} ${key}; they are ${Str.join_with(names.map(|f| ":${f}"), ", ")}" })
 				}
 				$counts = $counts.append({ field, count: n })
 				$remaining = rest
 			}
-			[other, ..] => return Err({ pos: pos_of(other), message: "expect-workers takes :name COUNT pairs, such as :answered 8" })
+			[other, ..] => return Err({ pos: pos_of(other), message: shape })
 			[] => return Ok($counts)
 		}
 	}
@@ -2904,6 +2931,7 @@ lowered = |op|
 		ExpectFocused(l) => ["focused"].concat(loc_fields(l))
 		ExpectTabOrder(ls) => ["tab-order"].concat(ls.join_map(loc_fields))
 		ExpectWorkers(_) => ["workers"]
+		ExpectHandles(_) => ["handles"]
 		ExpectAnnouncement(n, _, _) => ["announcements", n.to_str()]
 		ExpectAnnouncements(_) => ["announcements"]
 		StubHttp({ url, status, body, headers }) => ["stub-http", url, status.to_str(), body, headers.len().to_str()].concat(headers.join_map(|(n, v)| [n, v]))
@@ -3051,7 +3079,7 @@ found = |lines|
 observes : Spec.Op -> Bool
 observes = |op|
 	match op {
-		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
+		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
@@ -3235,23 +3263,8 @@ expectation = |op, seen, mark| {
 				Err("expected focus on ${Spec.show_loc(l)}")
 			}
 		ExpectTabOrder(want) => tab_order_matches(want, lines)
-		ExpectWorkers(counts) => {
-			seen_counts = lines.keep_oks(
-				|line|
-					match line.split_on(" ") {
-						[field, n] => I64.from_str(n).map_ok(|count| { field, count }).map_err(|_| NotACount)
-						_ => Err(NotACount)
-					},
-			)
-			wrong = counts.keep_if(|want| seen_counts.find_first(|s| s.field == want.field) != Ok(want))
-			if wrong.is_empty() {
-				Ok({})
-			} else {
-				shown = |list| Str.join_with(list.map(|{ field, count }| ":${field} ${count.to_str()}"), " ")
-				saw = seen_counts.keep_if(|s| wrong.any(|w| w.field == s.field))
-				Err("expected the worker pool's ${shown(wrong)}, saw ${shown(saw)}")
-			}
-		}
+		ExpectWorkers(counts) => counts_match(counts, lines, "the worker pool's")
+		ExpectHandles(counts) => counts_match(counts, lines, "the app's open handles to be")
 		ExpectMetricDelta(name, want) => metric_delta(name, lines, mark, |d| d == want, "exactly ${want.to_str()}")
 		ExpectMetricDeltaAtMost(name, most, _) => metric_delta(name, lines, mark, |d| d <= most, "at most ${most.to_str()}")
 		# `judge` holds these to the bound of the build's profile.
@@ -3978,6 +3991,17 @@ fetch =
 	\\    (run-effect 1)
 	\\    (expect-pending-effects 0)))
 	\\
+
+## Counts are named, and a name that the host never sends is an error.
+expect {
+	source = |step| "(test \"x\" (steps ${step}))"
+	message = |step| Spec.parse(source(step)).map_ok(|_| "").map_err(|problem| problem.message)
+	Spec.parse(source("(expect-handles :file 2)")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\thandles\n")
+		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file")
+		and message("(expect-workers :files 2)").is_err()
+		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
+		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")
+}
 
 ## Live selections and ordered session seeds become setup records.
 expect {

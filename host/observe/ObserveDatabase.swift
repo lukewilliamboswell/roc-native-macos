@@ -34,8 +34,8 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "8"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
-                ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules"),
+                ("schema_version", "9"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules,handle_samples"),
                 ("work_counters", WorkOp.allCases.map(\.name).joined(separator: ",")),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
@@ -168,12 +168,15 @@ final class ObserveDatabase: ObserveSink {
         try insert("""
             INSERT INTO samples(id,ts_ns,working_set,private_bytes,roc_live_bytes,roc_peak_bytes,
                 recorder_bytes,recorder_backlog_bytes,effects_queued,workers_running,threads_live,
-                threads_os,wakeups,gdi_handles,user_handles,raster_backlog,storage_queued)
-            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,0,0,0,0)
+                threads_os,wakeups,fds_open,gdi_handles,user_handles,raster_backlog,storage_queued)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,0,0,0)
             """, [id, sample.threads.at, sample.workingSet, sample.footprint, sample.gauges.rocLive,
                   sample.gauges.rocPeak, sample.recorderBytes, sample.backlog, sample.gauges.effects,
                   sample.gauges.workers, Int64(sample.threads.live),
-                  sample.systemThreads, sample.wakeups])
+                  sample.systemThreads, sample.wakeups, sample.openFiles])
+        for (kind, open) in sample.handles where open > 0 {
+            try insert("INSERT INTO handle_samples(sample_id,kind,open) VALUES(?1,?3,?2)", [id, Int64(open)], [kind.name])
+        }
         for cpu in sample.threads.cpu {
             let thread = cpu.thread
             try addThread(thread.id, at: thread.started, name: thread.name, role: thread.id == ui ? "ui" : "worker")

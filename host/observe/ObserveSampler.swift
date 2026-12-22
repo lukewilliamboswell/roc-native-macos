@@ -133,6 +133,8 @@ struct ObserveSample: Sendable {
     /// Every thread of the process, and the times one of them has woken.
     let systemThreads: Int64
     let wakeups: Int64
+    let openFiles: Int64
+    let handles: [(kind: HandleKind, open: Int)]
     let gauges: ObserveGauges.State
     let recorderBytes: Int64
     let backlog: Int64
@@ -249,7 +251,8 @@ enum ObserveSampler {
                     let buffers = writer.recorderMemory()
                     writer.samples.queueSample(ObserveSample(
                         threads: threads, workingSet: memory.resident, footprint: memory.footprint,
-                        systemThreads: systemThreads(), wakeups: wakeups(),
+                        systemThreads: systemThreads(), wakeups: wakeups(), openFiles: openFiles(),
+                        handles: HandleKind.allCases.map { ($0, $0.open) },
                         gauges: writer.gauges.read(), recorderBytes: buffers.bytes, backlog: buffers.backlog))
                 }
                 let elapsed = HostClock.now() - began
@@ -283,6 +286,17 @@ enum ObserveSampler {
         var info = proc_taskinfo()
         let size = Int32(MemoryLayout<proc_taskinfo>.size)
         return proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &info, size) == size ? Int64(info.pti_threadnum) : 0
+    }
+
+    /// The process's descriptors: files, sockets, pipes and queues.
+    static func openFiles() -> Int64 {
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        // With no buffer the call answers with the room that it needs, and some to spare.
+        let room = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, nil, 0)
+        guard room > 0 else { return 0 }
+        return withUnsafeTemporaryAllocation(byteCount: Int(room), alignment: MemoryLayout<proc_fdinfo>.alignment) { buffer in
+            Int64(max(0, proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, buffer.baseAddress, room)) / Int32(stride))
+        }
     }
 
     static func wakeups() -> Int64 {

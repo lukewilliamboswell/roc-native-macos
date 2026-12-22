@@ -78,7 +78,7 @@ A drawing is immutable. When its data changes, a job builds another one, and tha
 - paths as `CGPath`, colours as names, and texts laid out with Core Text;
 - each mark's box.
 
-A job that stops frees its builder. The drawing's bytes count in `handles_live` with its kind, which takes the next free number in `docs/wire-numbers.adoc`. An app holds at most 1,024 drawings, which take at most 1 GiB together. Each has at most 1,048,576 points and 256 MiB. The bound of 65,536 points a frame is there for the main thread, so it counts the page's marks alone.
+A job that stops frees its builder. The drawing's bytes count in `handle_samples` with its kind, which takes the next free number in `docs/wire-numbers.adoc`. An app holds at most 1,024 drawings, which take at most 1 GiB together. Each has at most 1,048,576 points and 256 MiB. The bound of 65,536 points a frame is there for the main thread, so it counts the page's marks alone.
 
 **On the main thread.** The drawing's handle crosses by the path of "Move a handle between the page and a job", as a kind that copies access. A turn that sets `Built(drawing)` sends it. The layer asks for a picture and returns.
 
