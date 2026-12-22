@@ -37,6 +37,7 @@ also records text written in the spec.
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
 | `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
 | `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks,idle_work,spec_rules`
+| `work_counters` | The names of the counters this host records in `sync_work`, joined by commas. A recorder from before this key does not write it
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -361,8 +362,9 @@ exclude the batch header.
 
 `sync_work` records the native work of each window update at every detail
 level. Join `sync_id` to `syncs.id`. Each row names an `op` and gives its
-positive `count`. In a complete capture, an absent operation for a
-recorded sync counts as zero. The first sync includes setup work. Later
+positive `count`. `metadata.work_counters` names every counter the host
+records. In a complete capture, one of these without a row for a recorded
+sync counts as zero. A counter that is not named was not recorded. The first sync includes setup work. Later
 syncs include work since the prior pass, including applied commands from
 turns that deferred layout. A sync entered during another pass records
 its own work. A dropped sync takes all its work rows with it.
@@ -381,6 +383,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `constraint-pass` | Times a view updated its constraints. A view counts again each time AppKit restarts the pass, so a control that never settles shows here
 | `size-request` | Times a view told AppKit that its natural size may have changed
 | `fitting-size` | Explicit measurements of the window document or a list cell
+| `view-measure` | Views AppKit solved to answer for a fitting size, which are the measured view and every view below it. The time for one answer grows with about the square of this number. No budget judges it until `plans/foundation/14-lay-out-only-what-changed.md` lands, but a comparison of recordings reports a rise
 | `window-resize` | Calls to set the window content size
 | `list-reload` | Whole-table reload calls
 | `list-row-reload` | Table reload calls for individual rows
@@ -391,10 +394,11 @@ its own work. A dropped sync takes all its work rows with it.
 The counters describe host operations. `constraint-pass` and
 `size-request` also count the views AppKit keeps inside its controls.
 AppKit's other automatic layout and display is outside these counts.
-The host counts these two only while a spec, a recording or the sentry
-runs. `roc run macos dev` turns the sentry on. A plain launch and
-`signposts,to=none` never install the counting. Each count passes the
-call straight on to AppKit and allocates nothing. A view in no window yet, such as a popover's page before it opens, counts
+The host counts these two and `view-measure` only while a spec, a
+recording or the sentry runs. `roc run macos dev` turns the sentry on. A
+plain launch and `signposts,to=none` never install the counting. Each
+count passes the call straight on to AppKit and allocates nothing.
+A view in no window yet, such as a popover's page before it opens, counts
 for the window that holds its node. Work a turn causes while it applies
 its commands counts for the update that follows, even if a later turn
 runs that update.

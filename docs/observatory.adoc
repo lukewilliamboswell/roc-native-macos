@@ -381,6 +381,10 @@ the build profile, so build both versions with the same one. `new miss` and
 before and still does. `other order` means that effects of different kinds
 finished in another order, so all their answers are compared as one group. The
 jobs of each worker task are compared too, unless another number of them ran.
+`other counters` names each kind of native work that one recording has and the
+other does not, because another version of the platform made it. That work is
+not compared. A recording from an older version does not say what it counts, so
+work that it has no row for is `not known`.
 
 A row whose `verdict` is `fails` needs its cause found, unless you meant the
 count to rise. `known` is a turn that was as slow before. `findings` judges a

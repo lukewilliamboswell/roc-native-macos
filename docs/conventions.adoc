@@ -131,7 +131,8 @@ rises add up. Delete the sets you no longer need.
 
 The run lists a spec with no earlier recording as new and one that no longer
 exists as gone. It lists one whose steps, turns or capture schema changed as
-not comparable, with the reason.
+not comparable, with the reason. When the host gains a counter, the run names it
+and compares the others. The next kept set has it.
 
 See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
 

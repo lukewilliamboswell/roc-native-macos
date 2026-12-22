@@ -271,8 +271,8 @@ xref:test.adoc#record-a-demo[Record a demo].
 == Watch a running app's budget
 
 Start the app with `roc run macos dev`. A pass after mount gets at
-least 256 operations of each judged kind, or 16 times the number of
-changed nodes if that is larger. The host judges view creation and
+least 256 operations of each judged kind, or 16 for each node that the
+update changes or removes if that is larger. The host judges view creation and
 removal, attribute writes, refresh, arrangement, fitting measurements,
 window resizes, list and row reloads, and row materialization. It
 also reports any pass longer than 16 ms, even with no changed nodes.
@@ -280,13 +280,18 @@ also reports any pass longer than 16 ms, even with no changed nodes.
 One change can lay out a whole window, so AppKit's own work has an
 allowance that follows the window. `constraint-pass` gets 256, plus 4 for
 each view the window holds or that the update removes. `size-request` gets
-16 for each changed or removed node, at least 256, plus 4 for each of
-those views, because views ask for a size when they change and when they
-leave. Toolbar items count as views. The 16 is what every other judged
-counter gets for a changed node. The 4 is just above the most constraint
+16 for each changed or removed node, at least 256, plus 4 for each of those
+views, because views ask for a size when they change and when they leave.
+Toolbar items count as views. The 16 is what every other judged counter gets
+for a changed or removed node. The 4 is just above the most constraint
 passes for each view, about 3, that a settled update took in this
 repository's specs. A control that never settles repeats this work
 thousands of times and goes far past both.
+
+The recording also has `view-measure`, which is not judged yet. Today one
+change can measure every view of a window, so no allowance would hold. The
+plan `plans/foundation/14-lay-out-only-what-changed.md` removes that cost and
+starts to judge the counter.
 
 The closest healthy update is a new toolbar, in
 `tests/apps/menus/tests/specs/toolbar.scm`, with 285 of 304 size

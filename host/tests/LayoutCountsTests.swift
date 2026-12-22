@@ -47,6 +47,29 @@ enum LayoutCountsTests {
                       && counted.own[1] > 0 && counted.work.constraintPass >= Int64(counted.own[1]),
                       "The probe made \(counted.own) requests and passes, but the window counted \(counted.work.sizeRequest) and \(counted.work.constraintPass).")
         },
+        Case("LayoutCountsTests.measuringCountsEachViewBelow") {
+            let wasInstalled = LayoutCounts.installed
+            defer { if wasInstalled { LayoutCounts.install() } else { LayoutCounts.remove() } }
+            let host = HostSplitTests.makeHost(deferredWindow: true)
+            defer { host.stop() }
+            // Four views: the root, two children, and a view inside one of them.
+            let root = NSView(), child = NSView()
+            child.addSubview(NSView())
+            root.addSubview(child)
+            root.addSubview(NSView())
+            let window = host.primaryWindow
+            @MainActor func counted(_ times: Int, _ view: NSView) -> Int64 {
+                let before = window.work.viewMeasure
+                for _ in 0..<times { _ = view.measuredFit(for: window) }
+                return window.work.viewMeasure - before
+            }
+            LayoutCounts.install()
+            let once = counted(1, root), twice = counted(2, root), part = counted(1, child)
+            try check(once == 4 && twice == 8 && part == 2, "Four views counted \(once) once and \(twice) twice, and two of them \(part).")
+            LayoutCounts.remove()
+            let plain = counted(1, root)
+            try check(plain == 0, "A run without a spec or recording counted \(plain).")
+        },
         Case("LayoutCountsTests.offMainThreadCallsGoThrough") {
             // A count must never trap in a view called from another thread.
             let wasInstalled = LayoutCounts.installed

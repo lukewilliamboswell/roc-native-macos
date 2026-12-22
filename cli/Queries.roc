@@ -357,7 +357,8 @@ sql_compare =
 	\\-- change_pct is 100 * (b - a) / a, computed before rounding. Compare captures of the same
 	\\-- app doing the same thing at the same detail level, such as two spec
 	\\-- runs: the times depend on the machine and what else it was doing.
-	\\-- Percentiles are nearest rank.
+	\\-- Percentiles are nearest rank. sync_work and appkit_work add up only the
+	\\-- counters that both captures have, and evidence_reason names the others.
 	\\
 	\\-- 1. Distributions side by side.
 	\\WITH
@@ -476,6 +477,23 @@ sql_compare =
 	\\    WHERE preceding_end IS NULL OR end_ns > preceding_end
 	\\    GROUP BY side
 	\\),
+	\\-- The counters that both recordings have. A recording names its counters in
+	\\-- metadata, so one it names and has no row for is zero. For a recording that
+	\\-- names none, only a counter with a row is sure to be recorded.
+	\\lists (side, names) AS (
+	\\    SELECT 'before', (SELECT ',' || value || ',' FROM main.metadata WHERE key = 'work_counters')
+	\\    UNION ALL SELECT 'after', (SELECT ',' || value || ',' FROM other.metadata WHERE key = 'work_counters')
+	\\),
+	\\seen (side, op) AS (
+	\\    SELECT DISTINCT 'before', op FROM main.sync_work
+	\\    UNION ALL SELECT DISTINCT 'after', op FROM other.sync_work
+	\\),
+	\\gaps (op, gap) AS (
+	\\    SELECT o.op, CASE WHEN l.names IS NULL THEN 'not known ' ELSE 'not recorded ' END || l.side
+	\\    FROM (SELECT DISTINCT op FROM seen) AS o CROSS JOIN lists AS l
+	\\    WHERE CASE WHEN l.names IS NULL THEN NOT EXISTS (SELECT 1 FROM seen AS s WHERE s.side = l.side AND s.op = o.op)
+	\\        ELSE instr(l.names, ',' || o.op || ',') = 0 END
+	\\),
 	\\a AS (
 	\\    SELECT
 	\\        (SELECT MAX(end_ns) - MIN(start_ns) FROM main.ticks) AS span_ns,
@@ -486,8 +504,8 @@ sql_compare =
 	\\        (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
 	\\        (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
 	\\        (SELECT COUNT(*) FROM main.syncs) AS syncs,
-	\\        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
-	\\        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
+	\\        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+	\\        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 	\\),
 	\\b AS (
 	\\    SELECT
@@ -499,8 +517,8 @@ sql_compare =
 	\\        (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,
 	\\        (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
 	\\        (SELECT COUNT(*) FROM other.syncs) AS syncs,
-	\\        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
-	\\        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
+	\\        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+	\\        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 	\\),
 	\\stat_rows (ord, stat, family, also, scale, a, b) AS (
 	\\    SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b
@@ -551,7 +569,8 @@ sql_compare =
 	\\            || CASE WHEN (SELECT value FROM main.metadata WHERE key = 'pressure') = 'wait'
 	\\                THEN '; a: lossless recording, timings include producer waits' ELSE '' END
 	\\        || CASE WHEN (SELECT value FROM other.metadata WHERE key = 'pressure') = 'wait'
-	\\                THEN '; b: lossless recording, timings include producer waits' ELSE '' END AS evidence_reason
+	\\                THEN '; b: lossless recording, timings include producer waits' ELSE '' END
+	\\        || CASE WHEN MAX(family = 'sync_work') THEN COALESCE((SELECT '; left out: ' || group_concat(op || ' (' || gap || ')', ', ') FROM gaps), '') ELSE '' END AS evidence_reason
 	\\    FROM side_evidence
 	\\    GROUP BY stat
 	\\),
@@ -1423,6 +1442,11 @@ sql_rises =
 	\\--                         one group: by the count of the answer in the middle,
 	\\--                         and by their sum, which fails when it more than
 	\\--                         doubles.
+	\\--           other counters
+	\\--                         an update has a counter that the other recording
+	\\--                         does not have, or may not have, so it is not
+	\\--                         compared. An older recording does not name its
+	\\--                         counters. One without a row is then not known.
 	\\--           other jobs    a worker task ran another number of jobs, or
 	\\--                         prepared its state another number of times, so
 	\\--                         that work is not compared.
@@ -1500,14 +1524,31 @@ sql_rises =
 	\\    SELECT (SELECT group_concat(kind) FROM (SELECT kind FROM main.effects WHERE event = 'delivered' ORDER BY turn_id, id))
 	\\        IS NOT (SELECT group_concat(kind) FROM (SELECT kind FROM other.effects WHERE event = 'delivered' ORDER BY turn_id, id)) AS differ
 	\\),
+	\\-- The counters that both recordings have. A recording names its counters in
+	\\-- metadata, so one it names and has no row for is zero. For a recording that
+	\\-- names none, only a counter with a row is sure to be recorded.
+	\\lists (side, names) AS (
+	\\    SELECT 'before', (SELECT ',' || value || ',' FROM main.metadata WHERE key = 'work_counters')
+	\\    UNION ALL SELECT 'after', (SELECT ',' || value || ',' FROM other.metadata WHERE key = 'work_counters')
+	\\),
+	\\seen (side, op) AS (
+	\\    SELECT DISTINCT 'before', op FROM main.sync_work
+	\\    UNION ALL SELECT DISTINCT 'after', op FROM other.sync_work
+	\\),
+	\\gaps (op, gap) AS (
+	\\    SELECT o.op, CASE WHEN l.names IS NULL THEN 'not known ' ELSE 'not recorded ' END || l.side
+	\\    FROM (SELECT DISTINCT op FROM seen) AS o CROSS JOIN lists AS l
+	\\    WHERE CASE WHEN l.names IS NULL THEN NOT EXISTS (SELECT 1 FROM seen AS s WHERE s.side = l.side AND s.op = o.op)
+	\\        ELSE instr(l.names, ',' || o.op || ',') = 0 END
+	\\),
 	\\operations (side, place, what, value, floor) AS (
 	\\    SELECT side, place, 'allocations', allocs, 10 FROM turned
 	\\    UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
 	\\    UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
 	\\    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
-	\\        WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn')
+	\\        WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
 	\\    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN other.sync_work AS w ON w.sync_id = u.sync_id
-	\\        WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn')
+	\\        WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
 	\\),
 	\\-- Effects finish in any order, so the answers of one kind are counted
 	\\-- together. Another order of kinds moves work from one kind to another.
@@ -1588,6 +1629,10 @@ sql_rises =
 	\\    UNION ALL
 	\\    SELECT 'look', 'other order', 'all effect-answers', NULL, 'compared as one group', NULL, NULL, 4, NULL
 	\\    FROM arrivals WHERE differ AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    UNION ALL
+	\\    SELECT 'look', 'other counters', 'every update', NULL, what, NULL, NULL, 4, NULL
+	\\    FROM (SELECT group_concat(what, ', ') AS what FROM (SELECT op || ' (' || gap || ')' AS what FROM gaps WHERE op NOT IN ('command-bytes', 'roc-turn') ORDER BY op))
+	\\    WHERE what IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unlike)
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.verdict, r.change, r.place, r.turn_id, r.what, r.before, r.after
 	\\FROM evidence AS e
@@ -1934,8 +1979,8 @@ sql_syncs =
 	\\-- WindowHost.sync updates one window after a batch. A no-op has
 	\\-- full_sync = 0. Only the separate counter and budget reports need
 	\\-- sync_work or findings, which older captures may not include.
-	\\-- constraint-pass and size-request count AppKit's own work, so they are
-	\\-- kept apart from the host's totals.
+	\\-- constraint-pass, size-request and view-measure count AppKit's own work, so
+	\\-- they are kept apart from the host's totals.
 	\\
 	\\-- 1. Overview. p50 and p95 are nearest rank.
 	\\WITH
@@ -1969,8 +2014,8 @@ sql_syncs =
 	\\        (SELECT SUM(changed) FROM syncs) AS changed,
 	\\        (SELECT SUM(structure) FROM syncs) AS structure,
 	\\        (SELECT SUM(removed) FROM syncs) AS removed,
-	\\        (SELECT SUM(count) FROM sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS work,
-	\\        (SELECT SUM(count) FROM sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work,
+	\\        (SELECT SUM(count) FROM sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure')) AS work,
+	\\        (SELECT SUM(count) FROM sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure')) AS appkit_work,
 	\\        (SELECT MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) FROM ranked) AS p50,
 	\\        (SELECT MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) FROM ranked) AS p95,
 	\\        (SELECT MAX(v) FROM ranked) AS max,
@@ -2062,14 +2107,14 @@ sql_syncs =
 	\\    SELECT sync_id, op, count FROM (
 	\\        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
 	\\        FROM sync_work
-	\\        WHERE sync_id IN (SELECT id FROM slow) AND op NOT IN ('constraint-pass', 'size-request')
+	\\        WHERE sync_id IN (SELECT id FROM slow) AND op NOT IN ('constraint-pass', 'size-request', 'view-measure')
 	\\    ) WHERE rn = 1
 	\\),
 	\\top_appkit AS (
 	\\    SELECT sync_id, op, count FROM (
 	\\        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
 	\\        FROM sync_work
-	\\        WHERE sync_id IN (SELECT id FROM slow) AND op IN ('constraint-pass', 'size-request')
+	\\        WHERE sync_id IN (SELECT id FROM slow) AND op IN ('constraint-pass', 'size-request', 'view-measure')
 	\\    ) WHERE rn = 1
 	\\),
 	\\report AS (

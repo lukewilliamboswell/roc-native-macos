@@ -1228,8 +1228,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
             var height = 16.0
             for cell in held.views where !cell.subviews.isEmpty {
-                host.controlWindow(of: row).work.fittingSize += 1
-                height = max(height, Double(cell.fittingSize.height))
+                let window = host.controlWindow(of: row)
+                window.work.fittingSize += 1
+                height = max(height, Double(cell.measuredFit(for: window).height))
             }
             estimate = height
             table.rowHeight = CGFloat(height)

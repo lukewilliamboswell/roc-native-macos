@@ -967,10 +967,10 @@ final class WindowHost {
 
     private func fittingContentSize() -> NSSize {
         work.fittingSize += 1
-        let fit = document.fittingSize
+        let fit = document.measuredFit(for: self)
         guard let bar = statusBar?.view else { return fit }
         work.fittingSize += 1
-        let barFit = bar.fittingSize
+        let barFit = bar.measuredFit(for: self)
         return NSSize(width: max(fit.width, barFit.width), height: fit.height + barFit.height)
     }
 

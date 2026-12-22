@@ -36,6 +36,7 @@ final class ObserveDatabase: ObserveSink {
             for (key, value) in [
                 ("schema_version", "7"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
                 ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules"),
+                ("work_counters", WorkOp.allCases.map(\.name).joined(separator: ",")),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
                 ("clean_shutdown", "0"),

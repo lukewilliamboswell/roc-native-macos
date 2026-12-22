@@ -29,6 +29,11 @@
 --                         one group: by the count of the answer in the middle,
 --                         and by their sum, which fails when it more than
 --                         doubles.
+--           other counters
+--                         an update has a counter that the other recording
+--                         does not have, or may not have, so it is not
+--                         compared. An older recording does not name its
+--                         counters. One without a row is then not known.
 --           other jobs    a worker task ran another number of jobs, or
 --                         prepared its state another number of times, so
 --                         that work is not compared.
@@ -106,14 +111,31 @@ arrivals AS (
     SELECT (SELECT group_concat(kind) FROM (SELECT kind FROM main.effects WHERE event = 'delivered' ORDER BY turn_id, id))
         IS NOT (SELECT group_concat(kind) FROM (SELECT kind FROM other.effects WHERE event = 'delivered' ORDER BY turn_id, id)) AS differ
 ),
+-- The counters that both recordings have. A recording names its counters in
+-- metadata, so one it names and has no row for is zero. For a recording that
+-- names none, only a counter with a row is sure to be recorded.
+lists (side, names) AS (
+    SELECT 'before', (SELECT ',' || value || ',' FROM main.metadata WHERE key = 'work_counters')
+    UNION ALL SELECT 'after', (SELECT ',' || value || ',' FROM other.metadata WHERE key = 'work_counters')
+),
+seen (side, op) AS (
+    SELECT DISTINCT 'before', op FROM main.sync_work
+    UNION ALL SELECT DISTINCT 'after', op FROM other.sync_work
+),
+gaps (op, gap) AS (
+    SELECT o.op, CASE WHEN l.names IS NULL THEN 'not known ' ELSE 'not recorded ' END || l.side
+    FROM (SELECT DISTINCT op FROM seen) AS o CROSS JOIN lists AS l
+    WHERE CASE WHEN l.names IS NULL THEN NOT EXISTS (SELECT 1 FROM seen AS s WHERE s.side = l.side AND s.op = o.op)
+        ELSE instr(l.names, ',' || o.op || ',') = 0 END
+),
 operations (side, place, what, value, floor) AS (
     SELECT side, place, 'allocations', allocs, 10 FROM turned
     UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
     UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
     UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
-        WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn')
+        WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
     UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN other.sync_work AS w ON w.sync_id = u.sync_id
-        WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn')
+        WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
 ),
 -- Effects finish in any order, so the answers of one kind are counted
 -- together. Another order of kinds moves work from one kind to another.
@@ -194,6 +216,10 @@ report (verdict, change, place, turn_id, what, before, after, rank, ratio) AS (
     UNION ALL
     SELECT 'look', 'other order', 'all effect-answers', NULL, 'compared as one group', NULL, NULL, 4, NULL
     FROM arrivals WHERE differ AND NOT EXISTS (SELECT 1 FROM unlike)
+    UNION ALL
+    SELECT 'look', 'other counters', 'every update', NULL, what, NULL, NULL, 4, NULL
+    FROM (SELECT group_concat(what, ', ') AS what FROM (SELECT op || ' (' || gap || ')' AS what FROM gaps WHERE op NOT IN ('command-bytes', 'roc-turn') ORDER BY op))
+    WHERE what IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unlike)
 )
 SELECT e.evidence_status, e.evidence_reason, r.verdict, r.change, r.place, r.turn_id, r.what, r.before, r.after
 FROM evidence AS e

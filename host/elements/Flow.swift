@@ -233,7 +233,7 @@ final class Flow: NSView {
                 // it can report the height of the child's contents.
                 placedView.layoutSubtreeIfNeeded()
             }
-            let size = view.fittingSize
+            let size = view.measuredFit(for: (view.window?.contentView as? ContentView)?.windowHost)
             let widest = sizes["width-most"]?.constant ?? size.width
             let tallest = sizes["height-most"]?.constant ?? size.height
             return NSSize(width: assignedWidth ?? width ?? min(size.width, widest),

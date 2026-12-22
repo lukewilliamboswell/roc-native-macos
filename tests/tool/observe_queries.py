@@ -575,6 +575,41 @@ def check_rises(capture, directory):
         assert counted(100, 200, "command_bytes") == {("fails", "more work", "command-bytes")}
         counted(0, 0, "command_bytes")
 
+        # An operation the earlier recording counted and never saw is new
+        # work. One it did not count is named, and is no rise.
+        (update,) = db.execute("SELECT id FROM main.syncs WHERE tick_id=? ORDER BY id LIMIT 1", (turn["tick_id"],)).fetchone()
+        times = db.execute("SELECT start_ns, end_ns FROM main.syncs WHERE id=?", (update,)).fetchone()
+        for schema in ("main", "other"):
+            db.execute(f"UPDATE {schema}.syncs SET start_ns=?, end_ns=? WHERE id=?", (turn["start_ns"], turn["start_ns"] + 1, update))
+        listed = db.execute("SELECT value FROM main.metadata WHERE key='work_counters'").fetchone()[0].split(",")
+        assert {"list-reload", "view-measure"} <= set(listed), listed
+        db.execute("DELETE FROM main.sync_work WHERE op IN ('list-reload', 'view-measure')")
+        db.execute("DELETE FROM other.sync_work WHERE op IN ('list-reload', 'view-measure')")
+        assert rows(None) == {(None, None, None)}
+        db.executemany("INSERT INTO other.sync_work (sync_id, op, count) VALUES (?, ?, 7)", [(update, "list-reload"), (update, "view-measure")])
+        reload, measure = ("fails", "more work", "list-reload"), ("fails", "more work", "view-measure")
+
+        def left_out(names):
+            row = {row["stat"]: row for row in reports(db, "compare")[1]}["sync_work"]
+            assert ("left out" in row["evidence_reason"]) == bool(names) and names in row["evidence_reason"], row
+            return row["change"]
+
+        assert rows(None) == {reload, measure}, "a counter that both recordings name rises from zero"
+        assert left_out("") == 7
+        db.execute("UPDATE main.metadata SET value=? WHERE key='work_counters'", (",".join(name for name in listed if name != "view-measure"),))
+        assert rows(None) == {reload, ("look", "other counters", "view-measure (not recorded before)")}
+        assert left_out("view-measure (not recorded before)") == 7
+        db.execute("DELETE FROM main.metadata WHERE key='work_counters'")
+        unknown = "list-reload (not known before), view-measure (not known before)"
+        assert rows(None) == {("look", "other counters", unknown)}
+        assert left_out(unknown) == 0
+        db.execute("INSERT INTO main.sync_work (sync_id, op, count) VALUES (?, 'list-reload', 1)", (update,))
+        assert rows(None) == {reload, ("look", "other counters", "view-measure (not known before)")}, "a row shows that the counter was recorded"
+        db.execute("INSERT INTO main.metadata (key, value) VALUES ('work_counters', ?)", (",".join(listed),))
+        for schema in ("main", "other"):
+            db.execute(f"DELETE FROM {schema}.sync_work WHERE op IN ('list-reload', 'view-measure')")
+            db.execute(f"UPDATE {schema}.syncs SET start_ns=?, end_ns=? WHERE id=?", (*times, update))
+
         # Two answers of one kind and one of another, in the same order.
         answers = [row["id"] for row in db.execute("SELECT id FROM main.turns WHERE kind='event' ORDER BY start_ns, id LIMIT 3 OFFSET 1")]
         assert len(answers) == 3, "Counter must have recorded four events"

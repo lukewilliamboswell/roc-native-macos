@@ -192,6 +192,11 @@ CaptureTimes := [].{
 			[] => []
 		}
 		rises_of = |verdict| named(|item| first_of(CaptureTimes.rises(item).keep_if(|rise| rise.verdict == verdict).map(|rise| rise.text)))
+		looks = judged.map(|item| CaptureTimes.rises(item).keep_if(|rise| rise.verdict == "look").map(|rise| (CaptureTimes.shown(item.run), rise))).join()
+		# Most specs leave out the same counters, so each list prints once.
+		unshared = looks.keep_if(|(_, rise)| rise.change == "other counters").map(|(_, rise)| rise.what)
+		counters = unshared.fold([], |seen, what| if (seen.contains(what)) seen else seen.append(what))
+			.map(|what| "  ${unshared.count_if(|other| other == what).to_str()} specs: ${what}")
 		findings_of = |verdict| named(|item| item.findings.keep_if(|finding| finding.verdict == verdict).map(|finding| ": ${finding.text}"))
 		worst_first = judged.sort_with(|a, b| if (CaptureTimes.furthest(a) > CaptureTimes.furthest(b)) Before else if (CaptureTimes.furthest(a) < CaptureTimes.furthest(b)) After else Same)
 		missed = worst_first.map(|item| first_of(item.findings.keep_if(|finding| finding.kind != "limit").map(|finding| finding.text)).map(|text| "  ${CaptureTimes.shown(item.run)}${text}")).join()
@@ -215,7 +220,8 @@ CaptureTimes := [].{
 			("Accepted by a limit in the spec, until its fix lands", findings_of("accepted")),
 			("Risen since ${set.commit}${if (set.accepted) ", with more work accepted by this commit's own set" else ""} (roc run macos observe EARLIER compare CAPTURE)", rises_of("fails")),
 			("As slow in ${set.commit}, and still to fix", rises_of("known")),
-			("Effects finished in another order", rises_of("look")),
+			("Effects finished in another order, or another number of jobs ran", looks.keep_if(|(_, rise)| rise.change != "other counters").map(|(name, rise)| "  ${name}: ${rise.text}")),
+			("Counters that are not in both recordings, so not compared", counters),
 			("Failed at first, then passed when it ran again", named(|item| item.first.map(|text| ": ${text}"))),
 			("Fails on this Mac, and only warns on CI", named(|item| CaptureTimes.times(item).map(|text| ": ${text}"))),
 			("No longer near a freeze, so remove the limit", findings_of("unneeded")),

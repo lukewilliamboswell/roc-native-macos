@@ -2,7 +2,7 @@ import Foundation
 
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
-    case layoutPass, constraintPass, sizeRequest, fittingSize, windowResize, listReload, listRowReload, rowMaterialize, displayForced
+    case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, windowResize, listReload, listRowReload, rowMaterialize, displayForced
 
     package var name: String {
         switch self {
@@ -17,6 +17,7 @@ package enum WorkOp: Int, CaseIterable {
         case .constraintPass: "constraint-pass"
         case .sizeRequest: "size-request"
         case .fittingSize: "fitting-size"
+        case .viewMeasure: "view-measure"
         case .windowResize: "window-resize"
         case .listReload: "list-reload"
         case .listRowReload: "list-row-reload"
@@ -39,6 +40,9 @@ package struct WorkCounters {
     /// Counted for a spec, a recording or the sentry (`LayoutCounts`).
     var constraintPass: Int64 = 0
     var sizeRequest: Int64 = 0
+    /// Views AppKit solved for a fitting size: the measured view and every
+    /// view below it.
+    package var viewMeasure: Int64 = 0
     package var fittingSize: Int64 = 0
     package var windowResize: Int64 = 0
     package var listReload: Int64 = 0
@@ -48,7 +52,8 @@ package struct WorkCounters {
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
-                 constraintPass: Int64 = 0, sizeRequest: Int64 = 0, fittingSize: Int64 = 0, windowResize: Int64 = 0,
+                 constraintPass: Int64 = 0, sizeRequest: Int64 = 0, viewMeasure: Int64 = 0,
+                 fittingSize: Int64 = 0, windowResize: Int64 = 0,
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
                  displayForced: Int64 = 0) {
         self.rocTurn = rocTurn
@@ -61,6 +66,7 @@ package struct WorkCounters {
         self.layoutPass = layoutPass
         self.constraintPass = constraintPass
         self.sizeRequest = sizeRequest
+        self.viewMeasure = viewMeasure
         self.fittingSize = fittingSize
         self.windowResize = windowResize
         self.listReload = listReload
@@ -83,6 +89,7 @@ package struct WorkCounters {
             case .constraintPass: constraintPass
             case .sizeRequest: sizeRequest
             case .fittingSize: fittingSize
+            case .viewMeasure: viewMeasure
             case .windowResize: windowResize
             case .listReload: listReload
             case .listRowReload: listRowReload
@@ -103,6 +110,7 @@ package struct WorkCounters {
             case .constraintPass: constraintPass = newValue
             case .sizeRequest: sizeRequest = newValue
             case .fittingSize: fittingSize = newValue
+            case .viewMeasure: viewMeasure = newValue
             case .windowResize: windowResize = newValue
             case .listReload: listReload = newValue
             case .listRowReload: listRowReload = newValue
@@ -150,15 +158,15 @@ package enum WorkBudget {
     package static func judge(_ work: WorkCounters, changed: Int64, removed: Int64 = 0, views: Int64, duration: Int64, mount: Bool) -> [Finding] {
         guard !mount else { return [] }
         func sum(_ a: Int64, _ b: Int64) -> Int64 { a > .max - b ? .max : a + b }
-        func allowed(_ nodes: Int64) -> Int64 { nodes > .max / 16 ? .max : 16 * max(16, nodes) }
-        let limit = allowed(changed)
+        let nodes = sum(changed, removed)
+        let limit = nodes > .max / 16 ? Int64.max : 16 * max(16, nodes)
         var findings: [Finding] = []
         for op in judged where work[op] > limit {
             findings.append(Finding(op: op, value: work[op], allowance: limit))
         }
         let held = sum(views, work.viewRemove)
         for op in layout {
-            let base = op == .sizeRequest ? allowed(sum(changed, removed)) : 256
+            let base = op == .sizeRequest ? limit : 256
             let allowance = sum(base, held > .max / 4 ? .max : 4 * held)
             if work[op] > allowance {
                 findings.append(Finding(op: op, value: work[op], allowance: allowance))

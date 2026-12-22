@@ -75,6 +75,16 @@ enum LayoutCounts {
 }
 
 extension NSView {
+    /// This view's fitting size. AppKit solves the constraints of every view
+    /// below it again for each answer, so `view-measure` counts them all.
+    func measuredFit(for window: WindowHost?) -> NSSize {
+        if LayoutCounts.installed, let window {
+            func count(_ view: NSView) -> Int64 { view.subviews.reduce(1) { $0 + count($1) } }
+            window.work.viewMeasure += count(self)
+        }
+        return fittingSize
+    }
+
     // Each calls itself by name, which after the exchange is AppKit's method.
     @objc fileprivate nonisolated func countSizeRequest() {
         LayoutCounts.count(.sizeRequest, self)

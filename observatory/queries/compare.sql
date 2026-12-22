@@ -14,7 +14,8 @@
 -- change_pct is 100 * (b - a) / a, computed before rounding. Compare captures of the same
 -- app doing the same thing at the same detail level, such as two spec
 -- runs: the times depend on the machine and what else it was doing.
--- Percentiles are nearest rank.
+-- Percentiles are nearest rank. sync_work and appkit_work add up only the
+-- counters that both captures have, and evidence_reason names the others.
 
 -- 1. Distributions side by side.
 WITH
@@ -133,6 +134,23 @@ busy AS (
     WHERE preceding_end IS NULL OR end_ns > preceding_end
     GROUP BY side
 ),
+-- The counters that both recordings have. A recording names its counters in
+-- metadata, so one it names and has no row for is zero. For a recording that
+-- names none, only a counter with a row is sure to be recorded.
+lists (side, names) AS (
+    SELECT 'before', (SELECT ',' || value || ',' FROM main.metadata WHERE key = 'work_counters')
+    UNION ALL SELECT 'after', (SELECT ',' || value || ',' FROM other.metadata WHERE key = 'work_counters')
+),
+seen (side, op) AS (
+    SELECT DISTINCT 'before', op FROM main.sync_work
+    UNION ALL SELECT DISTINCT 'after', op FROM other.sync_work
+),
+gaps (op, gap) AS (
+    SELECT o.op, CASE WHEN l.names IS NULL THEN 'not known ' ELSE 'not recorded ' END || l.side
+    FROM (SELECT DISTINCT op FROM seen) AS o CROSS JOIN lists AS l
+    WHERE CASE WHEN l.names IS NULL THEN NOT EXISTS (SELECT 1 FROM seen AS s WHERE s.side = l.side AND s.op = o.op)
+        ELSE instr(l.names, ',' || o.op || ',') = 0 END
+),
 a AS (
     SELECT
         (SELECT MAX(end_ns) - MIN(start_ns) FROM main.ticks) AS span_ns,
@@ -143,8 +161,8 @@ a AS (
         (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
         (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM main.syncs) AS syncs,
-        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
-        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
+        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 ),
 b AS (
     SELECT
@@ -156,8 +174,8 @@ b AS (
         (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,
         (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM other.syncs) AS syncs,
-        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
-        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
+        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 ),
 stat_rows (ord, stat, family, also, scale, a, b) AS (
     SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b
@@ -208,7 +226,8 @@ evidence AS (
             || CASE WHEN (SELECT value FROM main.metadata WHERE key = 'pressure') = 'wait'
                 THEN '; a: lossless recording, timings include producer waits' ELSE '' END
         || CASE WHEN (SELECT value FROM other.metadata WHERE key = 'pressure') = 'wait'
-                THEN '; b: lossless recording, timings include producer waits' ELSE '' END AS evidence_reason
+                THEN '; b: lossless recording, timings include producer waits' ELSE '' END
+        || CASE WHEN MAX(family = 'sync_work') THEN COALESCE((SELECT '; left out: ' || group_concat(op || ' (' || gap || ')', ', ') FROM gaps), '') ELSE '' END AS evidence_reason
     FROM side_evidence
     GROUP BY stat
 ),

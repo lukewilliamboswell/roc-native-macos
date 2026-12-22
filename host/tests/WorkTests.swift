@@ -34,7 +34,7 @@ enum WorkTests {
             }
         },
         Case("WorkTests.judgesEveryCounter") {
-            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .displayForced]
+            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .displayForced]
             var seed: UInt64 = 0x51ac
             for index in 0..<2048 {
                 seed = seed &* 6364136223846793005 &+ 1
@@ -55,7 +55,8 @@ enum WorkTests {
                     expected.append(.init(op: nil, value: duration, allowance: 16_000_000))
                 }
                 let mount = index % 4 == 0
-                let result = WorkBudget.judge(work, changed: changed, views: 0, duration: duration, mount: mount)
+                let removed = changed / 3
+                let result = WorkBudget.judge(work, changed: changed - removed, removed: removed, views: 0, duration: duration, mount: mount)
                 try check(result == (mount ? [] : expected), "Incorrect budget findings at case \(index).")
             }
             var all = WorkCounters()
@@ -72,7 +73,7 @@ enum WorkTests {
             let found = WorkBudget.judge(passes, changed: 100, views: 50, duration: 0, mount: false)
             try check(found == [.init(op: .constraintPass, value: 457, allowance: 456),
                                 .init(op: .sizeRequest, value: 1801, allowance: 1800)], "Incorrect layout findings: \(found).")
-            // A removed node counts as a changed one, and only here.
+            // A removed node counts as a changed one.
             let removed = WorkBudget.judge(passes, changed: 60, removed: 40, views: 50, duration: 0, mount: false)
             try check(removed == found, "Removed nodes were not counted: \(removed).")
             // A value equal to its allowance is not over it.
@@ -106,6 +107,28 @@ enum WorkTests {
             let stalled = judge(changed: 1, views: 25, passes: 2104, sizes: 14_712)
             try check(stalled == [.init(op: .constraintPass, value: 2104, allowance: 356),
                                   .init(op: .sizeRequest, value: 14_712, allowance: 356)], "A stalled update gave \(stalled).")
+        },
+        // Every judged counter, at three sizes: work in proportion to the
+        // nodes that an update adds or removes passes, and work that grows
+        // with their square does not. A mount is never judged.
+        Case("WorkTests.largeUpdatesKeepEveryRule") {
+            for op in WorkBudget.judged + WorkBudget.layout {
+                for size in [300, 3_000, 30_000] as [Int64] {
+                    for removes in [false, true] {
+                        func judge(_ value: Int64, mount: Bool = false) -> [WorkBudget.Finding] {
+                            var work = WorkCounters()
+                            if removes { work.viewRemove = size }
+                            work[op] = value
+                            return WorkBudget.judge(work, changed: removes ? 1 : size, removed: removes ? size : 0,
+                                                    views: removes ? 1 : size, duration: 0, mount: mount)
+                        }
+                        let label = "\(op.name) for \(size) nodes \(removes ? "removed" : "added")"
+                        try check(judge(2 * size).isEmpty, "A healthy update was reported: \(label).")
+                        try check(judge(size * size).contains { $0.op == op }, "A quadratic update was not reported: \(label).")
+                        try check(judge(size * size, mount: true).isEmpty, "A mount was reported: \(label).")
+                    }
+                }
+            }
         },
         Case("WorkTests.slowAndCounterOnOneLine") {
             var limiter = WorkBudget.Limiter()

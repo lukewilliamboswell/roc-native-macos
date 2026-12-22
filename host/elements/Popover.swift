@@ -156,7 +156,7 @@ final class PopoverHost {
         if measure || changed {
             prepare()
             content.layoutSubtreeIfNeeded()
-            let fit = content.fittingSize
+            let fit = content.measuredFit(for: owner)
             let room = owner.windowRoom()
             let size = NSSize(width: min(max(1, fit.width), room.width), height: min(max(1, fit.height), room.height))
             holder.setFrameSize(size)
