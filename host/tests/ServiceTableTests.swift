@@ -222,6 +222,9 @@ enum ServiceTableTests {
             services.register { _ in SpecProbe(.failed("invalid configuration", nil)) }
             makeHost(services).drive(SpecSteps("roc-spec 1\n0\ttest-service"))
         },
+        Case("ServiceTableTests.poolLargerThanTheRuntime", fatalMessage: "spec input: pool takes a count from 1 to 31") {
+            makeHost().drive(SpecSteps("roc-spec 1\n0\tpool\t32"))
+        },
         Case("ServiceTableTests.setupRejectsStepOutcome", fatalMessage: "spec input: setup test-service returned a step-only result") {
             var services = ServiceRegistry()
             services.register { _ in SpecProbe(.wait(100)) }

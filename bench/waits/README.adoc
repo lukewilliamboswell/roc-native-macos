@@ -19,12 +19,14 @@ blueprint run check -- --smoke bench
 
 The `bench` stage records each spec and compares the recordings:
 
-* Jobs run on at most `2 * limit + 2` threads, however many wait.
 * A job that answers makes the same allocations and lets its thread go four
   times (`alloc_calls, alloc_bytes, waits` in `worker_jobs`), at every size.
 * A stop tries to interrupt a job twice at most, on average (`stop_tries`), and
   sends one signal to a job that computes, or a second one to a few.
 * What the page allocates and sends for one more job does not rise.
 
-Only counts are compared. `stop_ms` in the `workers` query is the time that each
-stop took.
+Only counts are compared. The check prints the threads that jobs ran on but does
+not judge them, because the runtime starts `2 * limit + 2` whatever the jobs do.
+It does not judge how long a stop takes either. The Zig test `stops` holds that
+a stop sends its first signal before a wait of 5 ms ends that began after it.
+`stop_ms` in the `workers` query is the time that each stop took.

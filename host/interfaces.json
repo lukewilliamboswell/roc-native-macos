@@ -163,7 +163,7 @@
         },
         {
           "name": "__longjmp",
-          "evidence": "_longjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: unwinding a worker instance's call to its jump point on a crash, fault or stop (roc_guard_unwind; docs/architecture-services.adoc, \"Workers\"); and from the handler of the stop signal (host/zig/src/stop.zig)"
+          "evidence": "_longjmp, POSIX.1 (man 3 setjmp), in libSystem's libsystem_platform: unwinding a worker instance's call to its jump point on a crash, fault or stop (roc_guard_unwind; docs/architecture-services.adoc, \"Workers\"); and as the next instruction of a job that the stop signal interrupted (host/zig/src/stop.zig)"
         },
         {
           "name": "__os_signpost_emit_with_name_impl",

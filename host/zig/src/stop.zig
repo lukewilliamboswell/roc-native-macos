@@ -6,8 +6,8 @@ const Task = @import("wait.zig").Task;
 
 // How a stopped job ends when it neither calls the host nor allocates
 // (docs/architecture-services.adoc, "Stopping a job"). The timer thread sends
-// SIGUSR1 to the thread that runs the job, and the handler jumps to the job's
-// guard if it interrupted Roc's own code.
+// SIGUSR1 to the thread that runs the job. If that interrupted Roc's own code,
+// the job goes on with a jump to its guard.
 
 /// A thread that runs tasks. They live until the process ends, so an entry is
 /// never given back.
@@ -54,6 +54,9 @@ var fixed: [2]Range = @splat(.{ .start = 0, .end = 0 });
 const Generated = struct { range: Range, next: ?*const Generated };
 var generated = std.atomic.Value(?*const Generated).init(null);
 var generates = false;
+/// The memory that holds the host's own code and libSystem's, which is never
+/// unloaded. A stopped job in host code is mostly in one of these.
+var hosts: [2]Range = @splat(.{ .start = 0, .end = 0 });
 
 pub fn init() void {
     // The page's Roc runs on this thread, and the handler may not be the first
@@ -65,13 +68,20 @@ pub fn init() void {
     // locks, so it never counts as Roc's.
     generates = std.c.dlsym(run_mode_only, "roc_entrypoint") != null;
     findCode();
+    if (generates) {
+        for (&hosts, [_]usize{ @intFromPtr(&handle), @intFromPtr(&std.c.getpid) }) |*range, pc| {
+            if (regionAt(pc)) |region| range.* = region.range;
+        }
+    }
 
     var action: std.c.Sigaction = .{
         .handler = .{ .sigaction = handle },
         .mask = std.mem.zeroes(std.c.sigset_t),
-        // The handler does not return when it ends a job, so the signal must
-        // not stay blocked.
-        .flags = std.c.SA.SIGINFO | std.c.SA.RESTART | std.c.SA.NODEFER,
+        // On the stack that zio gives each executor for faults. The system ends
+        // the process when it cannot write a signal's frame, which happened on
+        // the jobs' own stacks (docs/architecture-services.adoc, "Stopping a
+        // job").
+        .flags = std.c.SA.SIGINFO | std.c.SA.RESTART | std.c.SA.ONSTACK,
     };
     if (std.c.sigaction(.USR1, &action, null) != 0) @panic("could not install the stop signal");
 }
@@ -107,10 +117,15 @@ fn findCode() void {
     if (host_apart and !generates) fixed[1] = text;
 }
 
-fn isRoc(pc: usize) bool {
-    for (fixed) |range| {
+fn isIn(ranges: []const Range, pc: usize) bool {
+    for (ranges) |range| {
         if (pc >= range.start and pc < range.end) return true;
     }
+    return false;
+}
+
+fn isRoc(pc: usize) bool {
+    if (isIn(&fixed, pc)) return true;
     var next = generated.load(.acquire);
     while (next) |image| : (next = image.next) {
         if (pc >= image.range.start and pc < image.range.end) return true;
@@ -118,26 +133,108 @@ fn isRoc(pc: usize) bool {
     return false;
 }
 
+/// The head of ucontext_t and of what its last field points to, from
+/// sys/_types/_ucontext.h and mach/{arm,i386}/_structs.h.
+const Interrupted = extern struct {
+    onstack: c_int,
+    mask: std.c.sigset_t,
+    stack: std.c.stack_t,
+    link: ?*Interrupted,
+    bytes: usize,
+    machine: *Machine,
+};
+const Machine = switch (builtin.cpu.arch) {
+    .aarch64 => extern struct {
+        fault: [2]u64,
+        x: [30]u64,
+        lr: u64,
+        sp: u64,
+        pc: u64,
+    },
+    .x86_64 => extern struct {
+        fault: [2]u64,
+        rax: u64,
+        rbx: u64,
+        rcx: u64,
+        rdx: u64,
+        rdi: u64,
+        rsi: u64,
+        rbp: u64,
+        rsp: u64,
+        others: [8]u64,
+        rip: u64,
+    },
+    else => @compileError("the host runs on arm64 and x86_64"),
+};
+
 /// Runs between two instructions of anything at all, so it takes no lock,
 /// allocates nothing and calls only what POSIX allows here. In Roc's own code no
 /// host frame is above the guard and Roc owns only the job's heap, so the jump
-/// skips nothing that needs an end. Anywhere else it returns, and the timer
-/// thread tries again.
+/// skips nothing that needs an end. Anywhere else it changes nothing, and the
+/// timer thread tries again.
+///
+/// It always returns, and the jump is the job's next instruction. The return
+/// takes the thread off the signal's stack and unblocks the signal. A jump from
+/// here would do neither.
 fn handle(_: std.c.SIG, _: *const std.c.siginfo_t, context: ?*anyopaque) callconv(.c) void {
     const thread = entry() orelse return;
     thread.pending.store(false, .release);
-    const cpu = std.debug.cpu_context.fromPosixSignalContext(context) orelse return;
-    const pc: usize = cpu.getPc();
+    const interrupted: *const Interrupted = @ptrCast(@alignCast(context orelse return));
+    const machine = interrupted.machine;
+    const pc: usize = switch (builtin.cpu.arch) {
+        .aarch64 => machine.pc,
+        else => machine.rip,
+    };
     if (!isRoc(pc)) {
         if (generates) thread.refused.store(pc, .monotonic);
         return;
     }
     const task = runtime.running() orelse return;
     const guard = task.guard orelse return;
-    if (task.stopped.load(.acquire)) _longjmp(guard, 1);
+    if (!task.stopped.load(.acquire)) return;
+    switch (builtin.cpu.arch) {
+        .aarch64 => {
+            machine.x[0] = @intFromPtr(guard);
+            machine.x[1] = 1;
+            machine.pc = @intFromPtr(&_longjmp);
+        },
+        else => {
+            machine.rdi = @intFromPtr(guard);
+            machine.rsi = 1;
+            machine.rip = @intFromPtr(&_longjmp);
+            // As after a call, which has pushed its return address. The jump
+            // gives up everything below the guard, so nothing here is lost.
+            machine.rsp = (machine.rsp & ~@as(u64, 15)) - 8;
+        },
+    }
 }
 
 extern "c" fn _longjmp(guard: *anyopaque, value: c_int) noreturn;
+
+/// The signals that stops have sent.
+pub var signals: u64 = 0;
+
+/// Looks for generated code at the addresses where the handler refused a task.
+/// Most are host code, which `hosts` or one call tells. Each address that nothing explains
+/// doubles the number of tries until the next search.
+pub const Search = struct {
+    next: u32 = 0,
+    pause: u32 = 1,
+
+    fn at(search: *Search, tries: u32, pc: usize) void {
+        if (pc == 0 or tries < search.next or isRoc(pc) or isIn(&hosts, pc)) return;
+        var owner: std.c.dl_info = undefined;
+        if (std.c.dladdr(@ptrFromInt(pc), &owner) != 0) return;
+        const range = codeAt(pc) orelse {
+            search.next = tries +| search.pause;
+            search.pause *|= 2;
+            return;
+        };
+        const image = std.heap.c_allocator.create(Generated) catch return;
+        image.* = .{ .range = range, .next = generated.load(.monotonic) };
+        generated.store(image, .release);
+    }
+};
 
 /// From the timer thread: interrupt a stopped task. Returns false if it is on no
 /// thread, so there is nothing to interrupt until it gets one.
@@ -151,9 +248,8 @@ pub fn interrupt(task: *Task) bool {
     // not stopped, or is due for this as well.
     if (thread.pending.swap(true, .acq_rel)) return true;
     const tries = task.tries.fetchAdd(1, .monotonic) + 1;
-    // Host code is refused too. So the search comes after twice as many tries
-    // each time, and a job that stays in host code starts few.
-    if (generates and std.math.isPowerOfTwo(tries)) findGenerated(thread.refused.swap(0, .monotonic));
+    if (generates) task.search.at(tries, thread.refused.swap(0, .monotonic));
+    _ = @atomicRmw(u64, &signals, .Add, 1, .release);
     if (std.c.pthread_kill(@ptrFromInt(thread.self.load(.acquire)), .USR1) != 0) thread.pending.store(false, .release);
     return true;
 }
@@ -167,15 +263,73 @@ const RegionInfo = extern struct {
 };
 extern "c" fn proc_pidinfo(pid: c_int, flavor: c_int, arg: u64, buffer: *anyopaque, size: c_int) c_int;
 
-fn findGenerated(pc: usize) void {
-    if (pc == 0 or isRoc(pc)) return;
-    var owner: std.c.dl_info = undefined;
-    if (std.c.dladdr(@ptrFromInt(pc), &owner) != 0) return;
+/// The executable region that holds `pc`.
+fn codeAt(pc: usize) ?Range {
+    const region = regionAt(pc) orelse return null;
+    return if (region.executable) region.range else null;
+}
+
+/// The region that holds `pc`. For an address that is not mapped the system
+/// describes the next one. All system libraries share one region, which it
+/// describes as memory that is only read.
+fn regionAt(pc: usize) ?struct { range: Range, executable: bool } {
     var region: RegionInfo = undefined;
-    if (proc_pidinfo(std.c.getpid(), 7, pc, &region, @sizeOf(RegionInfo)) != @sizeOf(RegionInfo)) return;
-    const executable = 4;
-    if (region.protection & executable == 0) return;
-    const image = std.heap.c_allocator.create(Generated) catch return;
-    image.* = .{ .range = .{ .start = region.address, .end = region.address + region.size }, .next = generated.load(.monotonic) };
-    generated.store(image, .release);
+    if (proc_pidinfo(std.c.getpid(), 7, pc, &region, @sizeOf(RegionInfo)) != @sizeOf(RegionInfo)) return null;
+    if (pc < region.address or pc - region.address >= region.size) return null;
+    const execute = 4;
+    return .{
+        .range = .{ .start = region.address, .end = region.address + region.size },
+        .executable = region.protection & execute != 0,
+    };
+}
+
+test "the interrupted registers are where the standard library reads them" {
+    var machine = std.mem.zeroes(Machine);
+    var interrupted: Interrupted = undefined;
+    interrupted.machine = &machine;
+    switch (builtin.cpu.arch) {
+        .aarch64 => {
+            machine.x[0] = 1;
+            machine.x[1] = 2;
+            machine.sp = 3;
+            machine.pc = 4;
+            const read = std.debug.cpu_context.fromPosixSignalContext(&interrupted).?;
+            try std.testing.expectEqual([_]u64{ 1, 2, 3, 4 }, [_]u64{ read.x[0], read.x[1], read.sp, read.pc });
+        },
+        else => {
+            machine.rdi = 1;
+            machine.rsi = 2;
+            machine.rsp = 3;
+            machine.rip = 4;
+            const read = std.debug.cpu_context.fromPosixSignalContext(&interrupted).?;
+            try std.testing.expectEqual([_]u64{ 1, 2, 3, 4 }, [_]u64{ read.gprs.get(.rdi), read.gprs.get(.rsi), read.gprs.get(.rsp), read.gprs.get(.rip) });
+        },
+    }
+}
+
+test "code is found only at an address inside it" {
+    const page = std.heap.pageSize();
+    const none: std.c.MAP = .{ .TYPE = .PRIVATE, .ANONYMOUS = true };
+    const pages = std.c.mmap(null, 2 * page, .{ .READ = true }, none, -1, 0);
+    try std.testing.expect(pages != std.c.MAP_FAILED);
+    const first = @intFromPtr(pages);
+    try std.testing.expectEqual(0, std.c.mprotect(@ptrFromInt(first + page), page, .{ .READ = true, .EXEC = true }));
+    try std.testing.expectEqual(null, codeAt(first));
+    try std.testing.expectEqual(0, std.c.munmap(@ptrFromInt(first), page));
+    try std.testing.expectEqual(null, codeAt(first));
+    try std.testing.expectEqual(first + page, codeAt(first + page + 8).?.start);
+}
+
+test "the memory of host code is found" {
+    for ([_]usize{ @intFromPtr(&handle), @intFromPtr(&std.c.getpid) }) |pc| try std.testing.expect(isIn(&.{regionAt(pc).?.range}, pc));
+}
+
+test "only a search that explains nothing delays the next" {
+    var search: Search = .{};
+    // Host code, for as long as a job stays in it.
+    for (1..1000) |tries| search.at(@intCast(tries), @intFromPtr(&std.c.getpid));
+    try std.testing.expectEqual(0, search.next);
+    var data: usize = 0;
+    for (1000..1100) |tries| search.at(@intCast(tries), @intFromPtr(&data));
+    try std.testing.expectEqual(1127, search.next);
 }

@@ -1332,11 +1332,11 @@ capture_waits_work! : Str => Try(List(Str), _)
 capture_waits_work! = |root| {
 	var $problems = []
 	for { name, runs } in [
-		{ name: "waits", runs: [{ jobs: 16, places: 4 }, { jobs: 64, places: 4 }, { jobs: 256, places: 4 }] },
-		{ name: "stops", runs: [{ jobs: 8, places: 2 }, { jobs: 32, places: 5 }, { jobs: 128, places: 17 }] },
+		{ name: "waits", runs: [16, 64, 256] },
+		{ name: "stops", runs: [8, 32, 128] },
 	] {
 		var $found = []
-		for { jobs, places } in runs {
+		for jobs in runs {
 			shown = "bench/waits ${name}-${jobs.to_str()}"
 			path = SpecCase.metadata(root, "bench/waits", "tests/specs/${name}-${jobs.to_str()}.scm").capture_path
 			sql = Str.join_with(
@@ -1355,14 +1355,10 @@ capture_waits_work! = |root| {
 					run = {
 						jobs,
 						job,
-						threads: U64.from_str(threads) ?? 0,
 						tries: U64.from_str(tries) ?? 0,
 						signals: U64.from_str(signals) ?? 0,
 						allocations: U64.from_str(allocations) ?? 0,
 						command_bytes: U64.from_str(command_bytes) ?? 0,
-					}
-					if run.threads == 0 or run.threads > 2 * places + 2 {
-						$problems = $problems.append("${shown}: jobs ran on ${threads} threads, and the pool has ${(2 * places + 2).to_str()}")
 					}
 					# A job that waits may end before the first try.
 					if run.tries > 2 * jobs {

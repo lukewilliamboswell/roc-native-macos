@@ -68,6 +68,21 @@ pub fn build(b: *std.Build) void {
     waits.expectExitCode(0);
     test_step.dependOn(&waits.step);
 
+    const units = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/stop.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .sanitize_thread = sanitize_thread,
+            .imports = &.{
+                .{ .name = "coro", .module = coro },
+                .{ .name = "zl_header", .module = header.createModule() },
+            },
+        }),
+    });
+    test_step.dependOn(&b.addRunArtifact(units).step);
+
     // Thread Sanitizer cannot follow a jump out of a signal handler.
     if (!sanitize_thread) {
         const stops = b.addRunArtifact(tests);

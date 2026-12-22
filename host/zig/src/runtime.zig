@@ -123,6 +123,7 @@ pub fn stat(which: u32) callconv(.c) u64 {
         c.ZL_STAT_YIELDS => yields.load(.monotonic),
         c.ZL_STAT_MIGRATIONS => migrations.load(.monotonic),
         c.ZL_STAT_COMPLETED => completed.load(.acquire),
+        c.ZL_STAT_SIGNALS => @atomicLoad(u64, &stop.signals, .acquire),
         else => 0,
     };
 }

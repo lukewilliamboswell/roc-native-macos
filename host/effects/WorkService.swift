@@ -101,7 +101,9 @@ final class WorkService: ServiceHandler {
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
         switch line.verb {
         case "pool" where line.k == 0:
-            guard let n = Int(line.fields.first ?? ""), n >= 1 else { fatal("spec input: pool needs a count") }
+            guard let n = Int(line.fields.first ?? ""), (1...WorkerSchedule.maxLimit).contains(n) else {
+                fatal("spec input: pool takes a count from 1 to \(WorkerSchedule.maxLimit)")
+            }
             work.schedule.limit = n
         case "hold-worker-replies" where line.k > 0:
             guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }

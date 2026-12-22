@@ -33,6 +33,46 @@ void zl_preempt_yield_if_wanted(void);
 uint64_t zl_preempt_stat(uint32_t which);
 ```
 
+## First: a signal's frame on a job's stack
+
+This plan parks a job with the frame of a signal on the job's own stack. That
+frame cannot be relied on yet. When the kernel cannot write one, it ends the
+process with SIGILL and runs no handler. The stop's signal did that in the stress
+test `stops` of `host/zig/src/test.c`: in 7 of 121 runs with the frame on the
+job's stack, and in none of 60 with `SA_ONSTACK` (`host/zig/src/stop.zig`). The
+test's stacks are 1 MiB, and its jobs use very little of them. Why the kernel
+could not write the frame is not known.
+
+Ruled out so far:
+
+- **Frames that pile up**, by a recording of each signal's stack pointer. In a run
+  that crashed, no thread had more than two frames at once.
+- **A stack pointer between two stacks**, by reading. zio changes it in one
+  instruction, and both stacks are mapped and writable before and after. A parked
+  task cannot be woken until its context is saved and the thread is off its
+  stack (`switchContext`, `processCleanup`).
+- **A stack that was given back**, by reading. zio releases it after the switch
+  away, and only its shrink pass unmaps stacks, the first time after 60 seconds.
+  The runs were shorter. A review looked for a path to a freed stack and found
+  none.
+- **A stack that is not committed**, by reading. The host commits each one in full
+  before a job gets it.
+- **Committed pages that nothing has touched**, by a C program. About 70,000 signals
+  were the first to land in their page, and none ended a process.
+
+Before anything else here, do one of these:
+
+- find the cause and remove it, and show it with runs of `stops` that have the
+  frame on the job's stack; or
+- park a job without a frame of the kernel on its stack. The handler runs on the
+  executor's own stack for signals and only makes a routine of the host the job's
+  next instruction, as the stop does with its jump. That routine saves the
+  registers on the job's stack and yields. It needs no second signal to resume on
+  another thread.
+
+The rest of this plan describes the first way. With the second, "The mechanism"
+changes.
+
 ## Host work
 
 ### Behaviour
@@ -170,7 +210,9 @@ timer thread already interrupts stopped jobs (`pursue` in
   `ReleaseSafe`.
 - Every coroutine stack committed whole (`64 MiB`), never fault-grown.
   Pushing a signal frame onto an uncommitted fault-grown page kills the
-  process with `SIGILL` (exit `132` near the edge in the spike); committed whole, signals succeed up to the 64 MiB stack guard.
+  process with `SIGILL` (exit `132` near the edge in the spike). The spike saw
+  no such end on stacks committed whole, but the stop's signal did (see "First:
+  a signal's frame on a job's stack").
 - The ranges of Roc's own code, which `host/zig/src/stop.zig` finds at startup.
   They need a build whose host is in `__TEXT,__host` (`Build.host_section`), or
   a dev build. If neither is there, `fatal` says that jobs cannot be preempted.
@@ -418,6 +460,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
+- [ ] The cause of the failed signal frames is found and removed, or no job is parked with a kernel's frame on its stack. 120 runs of `stops`, with this plan's signals added, end without SIGILL.
 - [ ] The pool starts no more executors than preemption needs. It starts `2 * limit + 2` today, because a woken job that computes keeps its executor, and the rest leave room for others that wake. With preemption no job keeps one past its slice, so `limit + 1` may be enough. `WorkerSchedule.executors` and the model's rule for the last executor change together, and `threads_os` shows the saving.
 - [ ] `host/zig/build.zig.zon` retains the pinned `lukewilliamboswell/zio` `main` commit `c1c5371a019260a585064ac2c143aaeb080caef4` (with `yieldBehind` merged at `de166562`), `host/zig/build.zig` keeps `bundle_compiler_rt = false`, `strip = true`, `link_libc = true`, and `ReleaseSafe`, and every coroutine stack is committed whole at 64 MiB.
 - [ ] `host/zig/src/preempt.zig` has the cooperative `want` tier (at `roc_alloc`, `roc_realloc` and the return of a hosted function) and the `SIGUSR2` tier (four handler checks, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip), and uses `isRoc` of `stop.zig`.

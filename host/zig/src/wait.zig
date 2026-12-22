@@ -18,6 +18,8 @@ pub const Task = struct {
     thread: std.atomic.Value(?*stops.Thread) = .init(null),
     /// How often a stop tried to interrupt it.
     tries: std.atomic.Value(u32) = .init(0),
+    /// The timer thread's searches for the code that it runs (`stop.zig`).
+    search: stops.Search = .{},
     /// The owner, the coroutine, and each event that it waits for.
     references: std.atomic.Value(u32) = .init(2),
     /// There may be an order for the next step.
@@ -39,13 +41,14 @@ pub const Task = struct {
         task.stopped.store(true, .seq_cst);
         task.signal.raise();
         task.orders.raise();
-        timers.pursue(task);
+        // One that waits needs no signal. `onThread` pursues it once it wakes.
+        if (task.thread.load(.seq_cst) != null) timers.pursue(task);
     }
 
     /// The task runs here from now, until `offThread`.
     pub fn onThread(task: *Task) void {
         // In one order with `stop` and the timer thread: either this sees the
-        // stop, or the timer thread sees the thread.
+        // stop, or `stop` and the timer thread see the thread.
         task.thread.store(stops.thisThread(), .seq_cst);
         if (task.stopped.load(.seq_cst)) timers.pursue(task);
     }

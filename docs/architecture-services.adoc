@@ -699,17 +699,29 @@ The timer thread sends the signal, `SIGUSR1`, to the thread that runs the job:
 1 ms after the stop, because most jobs have ended by then, and again every
 10 ms until the job ends. The handler (`host/zig/src/stop.zig`) looks at the
 instruction that was interrupted. If it is in Roc's own code and the job on
-this thread is stopped, the handler jumps to the guard of the call. Otherwise
-it returns and changes nothing, so a signal that arrives in the host, in
+this thread is stopped, the handler makes a jump to the guard of the call the
+job's next instruction. Otherwise it changes nothing, so a signal that arrives in the host, in
 libSystem or in another job is harmless, and the next one tries again. The timer
 thread sends no second signal to a thread that has not taken the first. It leaves
 a job without a thread alone until the job gets one.
 
-A jump out of a signal handler is safe here for the reasons above. In Roc's
+The jump is safe here for the reasons above. The handler knows the addresses of
+Roc's own code and changes the job only there. An allocation runs in the host or
+in libSystem, even when Roc asked for it, so the stop waits for its end. In Roc's
 own code no host frame is above the guard, so no lock is held and no Swift
 access is in progress, and the job owns nothing but its instance's heap. The
-handler itself takes no lock and allocates nothing. Its frame goes on the
-job's stack, which is why those stacks are committed in full.
+handler itself takes no lock and allocates nothing.
+
+The handler runs on the stack that zio gives each executor for faults. macOS
+ends the process with SIGILL when it cannot write the frame of a signal. On the
+jobs' own stacks that happened now and then in the runtime's stress test, whose
+jobs used little of them, and the reason is not known. The plan "Preempt a job
+that computes past its slice" has what was ruled out. A nearly full stack would
+end the process in the same way, and the stress test holds that it no longer does.
+
+The handler always returns, and the job then jumps. A jump out of the handler
+would leave the thread marked as on the handler's stack, and the next frame
+would go on the job's.
 
 How the handler knows Roc's code:: By its address. A dev build has it in a
 segment of its own, `__ROC_TEXT`. An optimized build has it in `__TEXT,__text`
@@ -718,8 +730,9 @@ own code `__TEXT,__host` (`Build.host_section`), and `__TEXT,__text` is Roc's
 alone. `roc main.roc` generates its code in memory that belongs to no image, so
 the first signal there finds that memory. A hot reload puts the new code at
 another address, which is found in the same way, and the old code stays known,
-because a job can still run it. Host code is refused as well, so the search waits
-for twice as many signals each time. With `--opt=interpreter` no compiled
+because a job can still run it. Most refused addresses are host code, which the
+search recognises and passes over. One that nothing explains doubles the number of
+signals until the next search. With `--opt=interpreter` no compiled
 code exists, and a job ends at its next allocation.
 
 The tests that need such a jump run without Thread Sanitizer. Why, how to mark

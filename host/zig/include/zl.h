@@ -88,9 +88,11 @@ uint8_t roc_wait_sleep(uint64_t ms);
 #define ZL_STAT_YIELDS 0u
 #define ZL_STAT_MIGRATIONS 1u
 #define ZL_STAT_COMPLETED 2u
+#define ZL_STAT_SIGNALS 3u
 
 // Process-wide counts of returned yields, yields that resumed on a different
-// thread, or tasks whose entry has returned. Unknown selectors return zero.
+// thread, tasks whose entry has returned, or signals sent to end a stopped job.
+// Unknown selectors return zero.
 uint64_t zl_stat(uint32_t which);
 
 // The most executors that zl_start accepts.

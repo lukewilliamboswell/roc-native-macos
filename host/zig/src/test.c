@@ -1,5 +1,7 @@
 #include "zl.h"
 
+#include <alloca.h>
+#include <mach/mach.h>
 #include <pthread.h>
 #include <sched.h>
 #include <setjmp.h>
@@ -306,7 +308,7 @@ GENERATED static void spin_for(volatile uint64_t *turns, uint64_t count) {
     for (uint64_t i = 0; i < count; i++) ++*turns;
 }
 // A hot reload puts the new code at another address and keeps the old.
-static uintptr_t images[2];
+static uintptr_t images[3];
 #define MOVED(function, image) ((__typeof__(&function))((uintptr_t)&function + (image)))
 
 static void generate(unsigned image) {
@@ -330,11 +332,32 @@ struct computing {
     uintptr_t image;
 };
 
+enum { executors = 4 };
+static struct computing jobs[executors];
+
 static uint8_t spinning_job(void *context) {
     struct computing *job = context;
     atomic_store(&job->running, true);
     if (_setjmp(job->guard) == 0) MOVED(spin, job->image)(&job->turns);
     check(zl_stop_tries() > 0, "a signal ended the job");
+    atomic_store(&job->unwound, true);
+    return 0;
+}
+
+// It computes with less room on its stack than the frame of a signal takes.
+static uint8_t narrow_job(void *context) {
+    struct computing *job = context;
+    char here;
+    vm_address_t first = (vm_address_t)&here;
+    vm_size_t bytes;
+    vm_region_basic_info_data_64_t region;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object;
+    check(vm_region_64(mach_task_self(), &first, &bytes, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&region, &count, &object) == KERN_SUCCESS, "find the job's stack");
+    volatile char *rest = alloca((size_t)((vm_address_t)&here - first) - 768);
+    rest[0] = 0;
+    atomic_store(&job->running, true);
+    if (_setjmp(job->guard) == 0) MOVED(spin, job->image)(&job->turns);
     atomic_store(&job->unwound, true);
     return 0;
 }
@@ -360,33 +383,77 @@ static uint8_t deaf_job(void *context) {
     return 0;
 }
 
-// It is stopped in its wait while other jobs hold every thread.
-static uint8_t starved_job(void *context) {
+// It is stopped in host code and only later runs code that nothing has seen.
+static uint8_t late_job(void *context) {
+    struct computing *job = context;
+    atomic_store(&job->running, true);
+    static volatile uint32_t before;
+    while ((before = zl_stop_tries()) < 40) sched_yield();
+    generate(2);
+    if (_setjmp(job->guard) == 0) MOVED(spin, images[2])(&job->turns);
+    check(zl_stop_tries() - before <= 6, "its time in host code delayed the stop");
+    atomic_store(&job->unwound, true);
+    return 0;
+}
+
+// It starts to wait after a stop, for longer than the stop does before its first
+// signal. One thread keeps both times, so the signal is sent first however
+// busy the machine is.
+static uint64_t signals_before;
+static uint8_t later_job(void *context) {
     struct computing *job = context;
     zl_event *event = zl_event_new();
-    atomic_store(&job->running, true);
-    check(zl_event_wait(event, ZL_NO_DEADLINE) == ZL_WAIT_STOPPED, "the stop ends the wait");
-    // One look found no thread, and one or two can come now that it has one.
-    check(zl_stop_tries() <= 3, "the stop was tried again and again without a thread");
+    check(zl_event_wait(event, 5) == ZL_WAIT_DEADLINE, "nothing sets the event");
+    check(zl_stat(ZL_STAT_SIGNALS) > signals_before, "a stop sends its signal within 5 ms");
     zl_event_free(event);
     atomic_store(&job->unwound, true);
     return 0;
 }
 
+// It wakes as it is stopped, and computes whichever came first.
+static zl_event *starts[executors];
+static atomic_uint woken, stopped_first;
+static uint8_t racing_job(void *context) {
+    struct computing *job = context;
+    atomic_store(&job->running, true);
+    const uint8_t ended = zl_event_wait(starts[job - jobs], ZL_NO_DEADLINE);
+    atomic_fetch_add(ended == ZL_WAIT_STOPPED ? &stopped_first : &woken, 1);
+    if (_setjmp(job->guard) == 0) MOVED(spin, job->image)(&job->turns);
+    atomic_store(&job->unwound, true);
+    return 0;
+}
+
+// It is stopped in its wait while other jobs hold every thread. Then it computes
+// on the thread that it gets, where only a signal can end it.
+static uint8_t starved_job(void *context) {
+    struct computing *job = context;
+    zl_event *event = zl_event_new();
+    atomic_store(&job->running, true);
+    check(zl_event_wait(event, ZL_NO_DEADLINE) == ZL_WAIT_STOPPED, "the stop ends the wait");
+    // Nothing looks for it while it has no thread. One or two tries can come now.
+    check(zl_stop_tries() <= 2, "the stop was tried without a thread");
+    zl_event_free(event);
+    if (_setjmp(job->guard) == 0) MOVED(spin, images[0])(&job->turns);
+    atomic_store(&job->unwound, true);
+    return 0;
+}
+
 // Host code with something to lose: a jump out of malloc would leave its lock.
+// A stop that comes here changes nothing, and still ends the job in Roc's code.
 static atomic_bool host_done;
 static uint8_t host_job(void *context) {
     struct computing *job = context;
     atomic_store(&job->thread, pthread_self());
     atomic_store(&job->running, true);
     if (_setjmp(job->guard) != 0) check(false, "a signal ended host code");
-    while (!atomic_load(&host_done)) {
+    while (!atomic_load(&host_done) || zl_stop_tries() == 0) {
         unsigned char *bytes = malloc(64 + job->turns % 4096);
         memset(bytes, (int)(job->turns & 0xff), 64);
         check(bytes[63] == (job->turns & 0xff), "an interrupted allocation was damaged");
         free(bytes);
         ++job->turns;
     }
+    if (_setjmp(job->guard) == 0) MOVED(spin, job->image)(&job->turns);
     atomic_store(&job->unwound, true);
     return 0;
 }
@@ -402,9 +469,6 @@ static uint8_t unstopped_job(void *context) {
     return 0;
 }
 
-enum { executors = 4 };
-static struct computing jobs[executors];
-
 static void run_jobs(zl_step step, unsigned count) {
     memset(jobs, 0, sizeof(jobs));
     for (unsigned i = 0; i < count; i++) jobs[i].image = images[i % 2];
@@ -417,7 +481,7 @@ static void run_jobs(zl_step step, unsigned count) {
 static void stops(unsigned strays) {
     generate(0);
     images[1] = images[0];
-    // The signal frame goes on the job's stack, which must be committed.
+    // The jobs' stacks are small, so that `narrow_job` soon fills one.
     check(zl_start(executors, 1024 * 1024) == 1, "start the runtime");
     unsigned completed = 0;
     for (unsigned round = 0; round < 20; round++) {
@@ -433,13 +497,65 @@ static void stops(unsigned strays) {
         }
     }
 
+    // Twice on each thread, because the first stop could leave it unfit.
+    for (unsigned round = 0; round < 2; round++) {
+        run_jobs(narrow_job, executors);
+        for (unsigned i = 0; i < executors; i++) zl_cancel(jobs[i].handle);
+        completed += executors;
+        wait_for_completed(completed);
+        for (unsigned i = 0; i < executors; i++) {
+            check(atomic_load(&jobs[i].unwound), "a job with a full stack was stopped");
+            zl_drop(jobs[i].handle);
+        }
+    }
+
     run_jobs(deaf_job, 1);
     zl_cancel(jobs[0].handle);
     wait_for_completed(++completed);
     zl_drop(jobs[0].handle);
 
+    run_jobs(late_job, 1);
+    zl_cancel(jobs[0].handle);
+    wait_for_completed(++completed);
+    zl_drop(jobs[0].handle);
+
+    run_jobs(spinning_job, 1);
+    signals_before = zl_stat(ZL_STAT_SIGNALS);
+    zl_cancel(jobs[0].handle);
+    static struct computing later;
+    later.handle = zl_spawn(later_job, &later, NULL);
+    completed += 2;
+    wait_for_completed(completed);
+    zl_drop(jobs[0].handle);
+    zl_drop(later.handle);
+
+    unsigned raced = 0;
+    const uint64_t races_began = milliseconds();
+    // On a busy machine a thread takes longer to wake, so the gaps grow until
+    // each came first often enough.
+    for (unsigned round = 0; round < 500 || atomic_load(&woken) < 100 || atomic_load(&stopped_first) < 100; round++) {
+        check(round < 500 || milliseconds() - races_began < 30000, "in 30 seconds of races, jobs never woke before their stops and after them 100 times each");
+        for (unsigned i = 0; i < executors; i++) starts[i] = zl_event_new();
+        run_jobs(racing_job, executors);
+        for (unsigned i = 0; i < executors; i++) {
+            if (round % 2 == 0) zl_event_set(starts[i]);
+            // From nothing to longer than a thread takes to wake.
+            for (volatile unsigned gap = (round / 2 % 50 * 500) << (round / 500 < 8 ? round / 500 : 8); gap > 0; gap--) {}
+            zl_cancel(jobs[i].handle);
+            if (round % 2 == 1) zl_event_set(starts[i]);
+        }
+        completed += executors;
+        raced += executors;
+        wait_for_completed(completed);
+        for (unsigned i = 0; i < executors; i++) {
+            zl_drop(jobs[i].handle);
+            zl_event_free(starts[i]);
+        }
+    }
+    fprintf(stderr, "of %u jobs, %u woke first and %u were stopped first\n", raced, atomic_load(&woken), atomic_load(&stopped_first));
+
     static struct computing starved;
-    starved.handle = zl_spawn(starved_job, &starved, NULL);
+    starved.handle = zl_spawn(starved_job, &starved, &starved.guard);
     while (!atomic_load(&starved.running)) sched_yield();
     run_jobs(host_job, executors);
     zl_cancel(starved.handle);
@@ -450,7 +566,10 @@ static void stops(unsigned strays) {
     atomic_store(&host_done, true);
     completed += executors + 1;
     wait_for_completed(completed);
-    for (unsigned i = 0; i < executors; i++) zl_drop(jobs[i].handle);
+    for (unsigned i = 0; i < executors; i++) {
+        check(atomic_load(&jobs[i].unwound), "a stop during an allocation ended the job later");
+        zl_drop(jobs[i].handle);
+    }
     zl_drop(starved.handle);
 
     atomic_store(&host_done, false);

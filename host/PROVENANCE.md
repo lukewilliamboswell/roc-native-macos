@@ -261,6 +261,14 @@ says so, and `proc_pidinfo` with `PROC_PIDREGIONINFO` for the process's own
 are declared in
 [XNU's proc_info.h](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h).
 
+The handler changes the registers of the job that it interrupted. Their layout
+is declared in XNU's
+[sys/_types/_ucontext.h](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/_types/_ucontext.h),
+[mach/arm/_structs.h](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/arm/_structs.h) and
+[mach/i386/_structs.h](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/i386/_structs.h).
+Zig's standard library keeps its own copy private, so a Zig test compares the
+two.
+
 ## Roc's run-mode shims
 
 The stubs have one other consumer: the run shims of the Roc compiler,
