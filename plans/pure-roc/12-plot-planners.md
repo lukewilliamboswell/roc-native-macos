@@ -23,7 +23,7 @@ PlotFrame := [].{
 		revision : U64 ?? 0,
 	}
 
-	Error : [
+	Error := [
 		EmptyData,
 		InvalidFrameSize({ width : F32, height : F32 }),
 		NonFiniteValue({ key : Str, field : Str }),
@@ -35,7 +35,14 @@ PlotFrame := [].{
 		NegativeValue({ key : Str, field : Str }),
 		UnsortedDomain(Str),
 		InvalidRange({ key : Str, min : F64, max : F64 }),
-	]
+	].{
+		is_eq : _
+		encoder_for : _
+		parser_for : _
+
+		## One sentence that a person can read, such as "March has no value."
+		explain : Error -> Str
+	}
 }
 
 Plots := [].{

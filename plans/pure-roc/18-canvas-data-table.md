@@ -29,12 +29,16 @@ Canvas := [].{
 	## The rows near those in sight. A job holds the table and answers pages.
 	TablePage := { start : U64, total : U64, rows : List(TableRow) }
 
+	## `on_range` says which rows the list will show next. The app asks its
+	## job for them.
+	PagedRows(ctx) := { page : Signal(ctx, TablePage), on_range : HandlerOf(ctx, { start : U64, len : U64 }) }
+
 	DataTableProps(ctx) := {
 		label : Str,
 		columns : List(TableColumn),
-		page : Signal(ctx, TablePage),
-		## The rows the list will show next. The app asks its job for them.
-		on_range : HandlerOf(ctx, { start : U64, len : U64 }),
+		## Rows that the page has already, such as the twelve behind a small
+		## chart, or pages that a job answers.
+		rows : [Held(Signal(ctx, List(TableRow))), Paged(PagedRows(ctx))],
 		on_sort : [Ignored, Handled(HandlerOf(ctx, { column : Str, order : [Ascending, Descending] }))] ?? Ignored,
 		selection : TableSelection(ctx),
 		height : Ui.Length ?? Fill,
@@ -68,15 +72,21 @@ Viz := [].{
 	...
 	TableProps(ctx) := {
 		label : Str,
-		page : Signal(ctx, Canvas.TablePage),
+		rows : Canvas.PagedRows(ctx),
 		columns : List(Canvas.TableColumn),
-		on_range : HandlerOf(ctx, { start : U64, len : U64 }),
 		selection : [Local, Controlled({ value : Signal(ctx, Pick), on_change : HandlerOf(ctx, Pick) })] ?? Local,
 		height : Ui.Length ?? Fill,
 	}
 
 	## A plan's rows as a table whose selection is the view's `Pick`.
 	table : TableProps(ctx) -> Elem(ctx)
+
+	## The same for a declared plot. Its job plans once for each change of
+	## the data and answers the picture and pages of the plan's rows.
+	Plot(data, error) :: { .. }.{
+		...
+		table : Plot(data, error), Signal(ctx, data), { columns : List(Canvas.TableColumn), selection : [Local, Controlled({ value : Signal(ctx, Pick), on_change : HandlerOf(ctx, Pick) })] ?? Local, height : Ui.Length ?? Fill } -> Elem(ctx)
+	}
 
 	## In a job: one page of a plan's rows.
 	table_page : Plan, { start : U64, len : U64 } -> Canvas.TablePage
@@ -114,7 +124,7 @@ Canvas.with_table(
 	{ placement: TableBeside },
 	{
 		canvas: map,
-		table: Canvas.data_table({ label: "Regions", columns, page, on_range: ask_rows, selection: Many({ selected, on_select }) }),
+		table: Canvas.data_table({ label: "Regions", columns, rows: Paged({ page, on_range: ask_rows }), selection: Many({ selected, on_select }) }),
 	},
 )
 ```
@@ -122,7 +132,8 @@ Canvas.with_table(
 Names follow `roc-native-windows`, with `with_table` taking `{ canvas, table }` in a record so the two panes cannot be swapped. What changes:
 
 - `data_table` is the list control with columns from the collections area and uses its `One`/`Many` selection model. `roc-native-windows` builds its own from `Ui.list_view` with search and pinned footers (`roc-native-windows/docs/guide-graphics-charts-maps.adoc:344-345`); search stays in the app with a `Ui.text_field` above the table.
-- The table is a paged list, as Contacts' is ("Keep a SQLite database open between jobs"). The rows, their order and their search stay in the job that also draws the chart. The page holds the rows near those in sight. `roc-native-windows` takes whole columns on the page.
+- `Held` is for rows that the page has for another reason, as with a declared chart. The list builds views for the rows in sight, and sorting them is the app's. It is for the few hundred rows that such a chart takes.
+- A table of any size is a paged list, as Contacts' is ("Keep a SQLite database open between jobs"). Its rows, their order and their search stay in the job that also draws the chart. The page holds the rows near those in sight. `roc-native-windows` takes whole columns on the page.
 - `with_table` wraps `Ui.split`, a native split view. Both panes join the window's key view loop and AppKit handles the divider.
 - `copy_picture` exports the referenced surface via `Ui.export_surface` and writes both PNG and PDF to `NSPasteboard` (requiring `Grants.clipboard`; missing grant returns `Err(NotGranted)`). `roc-native-windows` has `Canvas.copy_button`.
 - `export` forwards to `Ui.export_surface` (`09-surface-export.md`), answering `Engine.Ask(Engine.File, Ui.ExportError)` in memory without a grant; saving the returned `Engine.File` to disk uses `Files.save_file`, which checks `Grants.files`.
@@ -163,6 +174,7 @@ roc-star: `tests/star/canvas/correctness.roc` gains a `Model` machine of the lin
 - A click on a bar whose row is not on the page scrolls to it: the app asks the job for the row's place.
 - A CSV export of 10,000 rows is one job, and its answer is a file.
 - Clicking Copy places both PNG and PDF on the spec pasteboard (`expect-clipboard-types` / pasteboard check); Export returns a file handle that saves via `Files.save_file`.
+- The twelve rows are `Held`. A second table with 10,000 rows is `Paged`, and both keep a selection across a sort.
 - Hiding the table in a `chart_card` and showing it again keeps the selection.
 
 ## Documentation
@@ -176,7 +188,7 @@ roc-star: `tests/star/canvas/correctness.roc` gains a `Model` machine of the lin
 
 ## Examples
 
-Harbourline (`examples/business-dashboard`) pairs each plot with its table, as in `roc-native-windows` (`roc-native-windows/examples/business-dashboard/src/Service.roc:122`), updates its `grants` export to `Grants.use([Grants.clipboard, Grants.files])` (alongside any existing grants), and gains Copy in its Edit menu plus CSV export with formula-prefix sanitization. On its Territories screen the table of regions sits beside the map, and Return on a row zooms the map to that region.
+Harbourline (`examples/business-dashboard`) pairs each declared plot with its `table`, as in `roc-native-windows` (`roc-native-windows/examples/business-dashboard/src/Service.roc:122`), updates its `grants` export to `Grants.use([Grants.clipboard, Grants.files])` (alongside any existing grants), and gains Copy in its Edit menu plus CSV export with formula-prefix sanitization. On its Territories screen the table of regions sits beside the map, and Return on a row zooms the map to that region.
 
 This issue writes the pairing on each screen, and the Copy command, into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds. If the shell has not landed when this issue does, this issue is covered by `tests/apps/viz` and that issue writes the code.
 
@@ -202,7 +214,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Canvas.data_table`, `Canvas.with_table` (taking `{ canvas, table }`), `Canvas.export`, `Canvas.copy_picture` (`SERVICE_FX` `241` via `host/effects/Pasteboard.swift` + `host/drawing/SurfaceExport.swift`, `NSPasteboardTypePDF` in `host/interfaces.json`, `Authority.grant(.clipboard, denied: .answer([253]))`), `Viz.table`, `Charts.chart_card`, and `GeoMap`'s `TableMode` are implemented with complete prop and error types.
-- [ ] `data_table` shows pages that a job answers, pads short rows with `""`, sends a selection as its ids alone, the CSV export streams from a job to a file and neutralizes CSV formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`), and `examples/business-dashboard` declares `Grants.clipboard` and `Grants.files` in `grants`.
+- [ ] `data_table` shows rows the page holds or pages that a job answers, a declared plot has its `table` from the same declaration, pads short rows with `""`, sends a selection as its ids alone, the CSV export streams from a job to a file and neutralizes CSV formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`), and `examples/business-dashboard` declares `Grants.clipboard` and `Grants.files` in `grants`.
 - [ ] `models/surface_export.qnt` + `host/tests/SurfaceExportModelTests.swift` cover cancel-before-pasteboard-write, and `tests/star/{canvas,clipboard}/{correctness,perf}.roc` pass under `macos.roc star` (`SERVICE_FX` `241` codec, linked-selection `Model`, short-row/CSV properties, `Linear` row building and selection application).
 - [ ] `tests/apps/viz` paired-table specs, `docs/data.adoc`, `docs/wire-numbers.adoc`, `docs/visualize.adoc`, `docs/accessibility.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

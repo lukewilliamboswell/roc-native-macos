@@ -8,12 +8,58 @@ needs_roc_signals_release: no
 touches: [platform/Charts.roc, platform/ChartCore.roc, platform/main.roc, platform/test.roc, tests/star/charts, docs/data.adoc, examples/business-dashboard, docs/visualize.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
 
-An app can show a line, area, bar, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box, or Gantt chart with one builder each, plus five small charts that fit a table cell: sparkline, spark bar, bullet, mini histogram, and win-loss bars. A job makes the chart from its data and draws it. The page shows it, follows the pointer with a crosshair and a readout, and zooms to a brushed range. Today an author draws every chart by hand from `Ui.surface` marks. `Charts` is copied from `roc-native-windows` (`roc-native-windows/platform/Charts.roc`, 4,877 lines over `Canvas`), written here against the macOS `Canvas`; sharing it between the two platforms is later work.
+An app can show a line, area, bar, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box, or Gantt chart with one builder each, plus five small charts that fit a table cell: sparkline, spark bar, bullet, mini histogram, and win-loss bars. An author declares a chart with one pure function from the app's data, and the platform makes and draws it in a job. The page shows it, follows the pointer with a crosshair and a readout, and zooms to a brushed range. Today an author draws every chart by hand from `Ui.surface` marks. `Charts` is copied from `roc-native-windows` (`roc-native-windows/platform/Charts.roc`, 4,877 lines over `Canvas`), written here against the macOS `Canvas`; sharing it between the two platforms is later work.
 
 ## Proposed API
 
+A first bar chart is a complete app:
+
+```roc
+app [grants, main] { pf: platform "https://…" }
+
+import pf.Charts
+import pf.Engine
+import pf.Grants
+
+grants = Grants.use([Grants.workers])
+
+sales = Charts.chart({
+	name: "example.org/sales",
+	build: |values| Charts.bar_chart({
+		label: "Sales by month",
+		categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+		series: [{ key: "sold", label: "Sold", values }],
+	}),
+})
+
+main : Engine.Program
+main =
+	Engine.program(|| sales.view(Engine.const([12, 18, 9, 22, 30, 27]), {}))
+		.with_workers([sales.registration()])
+```
+
+The same chart on Windows:
+
+```roc
+Charts.bar_chart({
+	description: Described({ label: Engine.const("Sales by month") }),
+	categories: Engine.const(["Jan", "Feb", "Mar", "Apr", "May", "Jun"]),
+	series: Engine.const([{ key: "sold", label: "Sold", values: [12, 18, 9, 22, 30, 27] }]),
+})
+```
+
+The macOS form adds a name, one line of registration and a grant. In exchange one signal carries the data where Windows takes one for each prop, and no chart of any size is laid out on the main thread. `Charts.chart` behaves as `Viz.plot` does ("Show a Viz.Plan on a surface with Viz.view"): it asks when the data changes, keeps the last picture, drops stale answers, shows a failure in the chart's place, and takes data up to 64 KiB, with long series as `Column`s.
+
 ```roc
 Charts := [].{
+	## A chart declared once: how to build it from the app's own data.
+	Declared(data, error) :: { .. }.{
+		registration : Declared(data, error) -> Worker.Registration
+		view : Declared(data, error), Signal(ctx, data), ViewProps(ctx, error) -> Elem(ctx)
+	}
+	chart : { name : Str, build : data -> Try(Chart, error) } -> Declared(data, error)
+		where [data.Wire.Sendable, data.is_eq : data, data -> Bool, error.Wire.Sendable, error.explain : error -> Str]
+
 	DecimateMode : [AutoDecimate, NoDecimate, DecimateTo(U32)]
 	ScaleKind : [LinearScale, TimeScale, LogScale]
 	PointsMode : [NoPoints, Points]
@@ -22,7 +68,7 @@ Charts := [].{
 
 	SeriesData := { key : Str, label : Str, x : List(F64), y : List(F64), ink : Viz.Ink ?? Series(1) }
 	BoxSummary := { min : F64, q1 : F64, median : F64, q3 : F64, max : F64, outliers : List(F64) }
-	BarError := [EmptyData, DuplicateCategory(Str), NonFiniteValue({ key : Str, field : Str }), NegativeNormalized({ key : Str })]
+	BarError := [EmptyData, DuplicateCategory(Str), NonFiniteValue({ key : Str, field : Str }), NegativeNormalized({ key : Str })].{ explain : BarError -> Str }
 
 	## Micro charts for table cells. Each takes at most 256 values, so the
 	## job that answers a page of rows reduces longer ones with `reduce`.
@@ -34,9 +80,10 @@ Charts := [].{
 	reduce : Iter(F64), U64 -> List(F64)
 
 	## A chart as data: its layers, axes, scales and the samples that the
-	## crosshair stops at. Every builder is a pure function that a job calls.
-	## It takes the frame, `label : Str`, a `palette` and closed tag unions
-	## for all discrete options.
+	## crosshair stops at. Every builder is a pure function. It takes
+	## `label : Str`, a `palette` and closed tag unions for all discrete
+	## options, and checks its data. `draw!` decimates and lays out, because
+	## that depends on the frame and the range.
 	Chart :: { .. }
 	Frame := { width : F32, height : F32 }
 	line_chart : LineData -> Try(Chart, ChartError)
@@ -53,24 +100,25 @@ Charts := [].{
 	gantt_timeline : GanttData -> Try(Chart, ChartError)
 	custom_plot : PlotData, List(Canvas.LayerData) -> Try(Chart, ChartError)
 
-	## In a job: draw a chart. A `Picture` holds a drawing for each series
+	## In a job, for data that the job loads: draw a chart. A `Picture` holds a drawing for each series
 	## and one for the axes, the scales, and the drawn samples' positions, at
 	## most two for each point of width.
-	draw! : Chart => Try(Picture, Drawing.DrawingError)
+	draw! : Chart, { frame : Frame, range : Range ?? Charts.whole } => Try(Picture, Drawing.DrawingError)
 
-	ViewProps(ctx) := {
-		picture : Signal(ctx, [Waiting, Shown(Picture)]),
+	ViewProps(ctx, error) := {
+		failure : [InPlace, Handled(HandlerOf(ctx, Viz.Failure(error)))] ?? InPlace,
 		hidden_series : Signal(ctx, List(Str)) ?? Engine.const([]),
 		crosshair : [NoCrosshair, Crosshair] ?? Crosshair,
 		format : { x : F64 -> Str, y : F64 -> Str } ?? Charts.plain,
 		range : [WholeRange, Controlled({ value : Signal(ctx, Range), on_change : HandlerOf(ctx, Range) })] ?? WholeRange,
-		## The width in steps of 64 points, for the job's `Frame`.
+		## The width in steps of 64 points, for the `Frame` of the app's own
+		## task. A declared chart sees to it itself.
 		on_width : [Ignored, Handled(HandlerOf(ctx, F32))] ?? Ignored,
 		on_mark : [Ignored, Handled(HandlerOf(ctx, Canvas.MarkEvent))] ?? Ignored,
 		width : Ui.Length ?? Fill,
 		height : Ui.Length ?? Fixed(320),
 	}
-	view : ViewProps(ctx) -> Elem(ctx)
+	view : Signal(ctx, [Waiting, Shown(Picture)]), ViewProps(ctx, error) -> Elem(ctx)
 	legend : LegendProps(ctx) -> Elem(ctx)
 
 	## The same charts as data, for a test, a table or an SVG file.
@@ -78,25 +126,25 @@ Charts := [].{
 	bar_scene : BarSceneProps -> ChartCore.VectorScene
 	line_scene : LineSceneProps -> ChartCore.VectorScene
 	compute_box_summary : List(F64) -> Try(BoxSummary, [Empty])
-	ChartError : [Empty, NonFiniteValue({ key : Str, field : Str }), DuplicateSeries(Str)]
+	ChartError := [Empty, NonFiniteValue({ key : Str, field : Str }), DuplicateSeries(Str)].{ explain : ChartError -> Str }
 }
 ```
 
 ```roc
-# In a job:
-chart = Charts.line_chart({ label: "Daily orders", frame, series: load_series!(range)?, x_scale: TimeScale, y_title: "Orders" })?
-Charts.draw!(chart)
+# A series that a job loads. In the app's own task:
+orders = Charts.line_chart({ label: "Daily orders", series: load_series!(range)?, x_scale: TimeScale, y_title: "Orders" })?
+Charts.draw!(orders, { frame, range })
 
 # On the page:
-Charts.view({ picture: cells.orders.signal(), range: Controlled({ value: range, on_change: zoom_to }) })
+Charts.view(cells.orders.signal(), { range: Controlled({ value: range, on_change: zoom_to }) })
 ```
 
 Builder names and the full set of prop fields (`SparklineProps`, `LineData` for `LineChartProps`, `BarData` for `BarChartProps`, `BarSceneProps`, `LineSceneProps`, `LegendProps`, etc.) follow `roc-native-windows` (`roc-native-windows/platform/Charts.roc:135-1782`), with plain values where Windows has signals. What changes:
 
 - A builder gives a `Chart` and not an element. Filtering, decimation, ticks and layout cost what the samples do, so they run in the job. The page has one view for all twelve.
 - The crosshair stops at the samples that are drawn. The picture has their positions, sorted, and the view finds the nearest by binary search. `Canvas.on_pointer` tells it where the pointer is. The readout formats that one sample.
-- A brushed range moves the view at once. When the brush ends, the app asks the job for the range, which decimates the samples in it and answers a sharper picture. A resize asks again in steps of 64 points.
-
+- A brushed range moves the view at once. When the brush ends, a declared chart asks its job for the range, which decimates the samples in it and answers a sharper picture. It asks again for a new width in steps of 64 points. An app with a task of its own hears both and asks.
+- The positions of the drawn samples cross to the page as `Column`s.
 - Every builder takes `label : Str` (for VoiceOver and specs), as `Canvas.view` does, where `roc-native-windows` takes `description : Ui.GraphicDescription(ctx)` (`roc-native-windows/platform/Charts.roc:438`).
 - The hover readout is drawn in the chart, as a box and text on a `Screen` layer beside the crosshair. `roc-native-windows` floats a Fluent tooltip (`Ui.anchored_tooltip`). Drawing it keeps the readout in an exported picture and needs no popover control.
 - `legend` is native checkboxes with a colour swatch, one per series, in a `Ui.wrap` so a long legend flows onto a second line.
@@ -116,7 +164,7 @@ Empty series render axes and an empty state cleanly (`bar_plan` returns `Err(Emp
 
 ## Host work
 
-None. `Charts.view` is a `Canvas.view` whose layers are the picture's drawings, one for each series and one for the axes, with the crosshair, the readout and the brush on `Screen` layers of the page's own marks. A legend checkbox hides its series' layer. Hot pure-Roc series paths (non-finite filtering, `AutoDecimate` sampling, `line_scene`/`bar_scene`/`bar_plan` mark building, and `compute_box_summary`) use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the output length is known) instead of chained allocating `List.map`/`List.keep_if` calls.
+None. `Charts.chart` is `Viz.plot`'s machine with the frame and the range beside the data. `Charts.view` is a `Canvas.view` whose layers are the picture's drawings, one for each series and one for the axes, with the crosshair, the readout and the brush on `Screen` layers of the page's own marks. A legend checkbox hides its series' layer. Hot pure-Roc series paths (non-finite filtering, `AutoDecimate` sampling, `line_scene`/`bar_scene`/`bar_plan` mark building, and `compute_box_summary`) use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the output length is known) instead of chained allocating `List.map`/`List.keep_if` calls.
 
 ## Modelling
 
@@ -138,7 +186,10 @@ roc-star: `tests/star/charts/`, a port of what remains of `roc-native-windows/te
 
 ## Tests
 
-`tests/apps/viz` shows a line chart and a bar chart over fixed data.
+`tests/apps/viz` shows a line chart and a bar chart over fixed data. The complete app above is a fixture of its own, so it compiles as printed.
+
+- Changing one of the six values asks one job, and the old bars stay until the new ones are drawn.
+- A category that comes twice shows "The category Jan comes twice." in the chart's place.
 
 - Moving the pointer along the line chart moves the crosshair to the nearest sample, and the readout's text, read from `expect-dump`, is that sample's formatted value.
 - A shift-drag over a range zooms to it; "Reset zoom" restores the rest view.
@@ -150,8 +201,8 @@ roc-star: `tests/star/charts/`, a port of what remains of `roc-native-windows/te
 
 ## Documentation
 
-- `docs/data.adoc`, a new section "Charts" (reference): each builder, shared props (axes, formats, `DecimateMode`, crosshair, brush), degenerate/non-finite handling, the legend and series visibility, and `custom_plot`.
-- `docs/visualize.adoc` (how-to): `[#choose-a-chart]` "Choose a chart", `[#zoom-chart-range]` "Zoom a chart to a range", and `[#keep-large-series-responsive]` "Keep a large series responsive" (restating the `roc-native-windows` guidance on `AutoDecimate`, in a job, written with `// spec:` and `include::` from Harbourline's Finance screen).
+- `docs/data.adoc`, a new section "Charts" (reference): `Charts.chart` and its limit, each builder, shared props (axes, formats, `DecimateMode`, crosshair, brush), degenerate/non-finite handling, the legend and series visibility, and `custom_plot`.
+- `docs/visualize.adoc` (how-to): `[#first-chart]` "Draw a first chart", which is the complete app, `[#choose-a-chart]` "Choose a chart", `[#zoom-chart-range]` "Zoom a chart to a range", and `[#keep-large-series-responsive]` "Keep a large series responsive" (restating the `roc-native-windows` guidance on `AutoDecimate`, in a job, written with `// spec:` and `include::` from Harbourline's Finance screen).
 - `docs/search-config.tsv`: `term` rows for `Charts` builders.
 - Release note: "New module `Charts`: twelve charts and five micro charts on `Canvas`."
 
@@ -161,7 +212,7 @@ Harbourline (`examples/business-dashboard`) gets its Finance screen, which takes
 
 This issue writes the chart code of both screens into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds. If the shell has not landed when this issue does, this issue is covered by `tests/apps/viz` and that issue writes the code.
 
-The reader learns that each chart is one builder in a job and one view on the page, and how the brushed range is kept in the store so a second chart can follow it. The comments say what to change for another series.
+The ledger is in the store, so each chart is declared with `Charts.chart`. The balance has the most points and passes them as a `Column`. The reader learns that a chart is one declaration and one signal, and how the brushed range is kept in the store so a second chart can follow it. The comments say what to change for another series.
 
 Charts over fixed data, for the specs, go to `tests/apps/viz`.
 
@@ -172,9 +223,10 @@ Charts over fixed data, for the specs, go to `tests/apps/viz`.
 
 ## Performance
 
-- **What can grow:** Samples per series (the plan checks 100,000), series, categories, charts on one screen and pointer moves. A hover must not filter, decimate or lay out the series, and drawn points must depend on the chart's width, not on the samples.
-- **Record:** The `tests/apps/viz` chart specs, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 samples that hovers, appends one point and zooms. `tests/star/charts/perf.roc` as the plan says.
+- **What can grow:** Samples per series (the plan checks 100,000), the bytes of a declared chart's data, series, categories, charts on one screen and pointer moves. A hover must not filter, decimate or lay out the series, and drawn points must depend on the chart's width, not on the samples.
+- **Record:** The `tests/apps/viz` chart specs, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 samples that a job loads, and that hovers, appends one point and zooms. A declared line chart does the same with 100, 1,000 and 4,000 samples in two `Column`s. `tests/star/charts/perf.roc` as the plan says.
 - **Expected cost:** A hover is one turn that changes the crosshair and readout layers only, with the same command bytes and allocations at all three sizes. The nearest sample is a binary search over at most `2 * width + 16` positions. One new point, a new range and a new width step each ask one job, linear in the samples of the range, and its answer is bounded by the width. A legend toggle is one attribute.
+- **The cost that stays:** a declared chart sends its data whole for each change, each finished brush and each width step: 16 bytes for a sample in two `Column`s, linear and 64 KiB at most, which is about 4,000 samples. A longer series, or one that grows many times a second, belongs in the app's own task, which loads the range it needs. Records with text cost more, as "Show a Viz.Plan on a surface with Viz.view" says.
 - **Look for:** Samples answered to the page. A job asked for each brush step or each point of a resize. Sparklines drawn again in every row when one row changed. The crosshair sharing a layer with the data.
 - **Queries:** `growth`, `turns` and `allocations` for hover and append, `syncs` for which layers changed, `workers` for the jobs, `input_latency` for moves.
 
@@ -182,6 +234,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
+- [ ] The complete app at the top of this plan runs as written, and `Charts.chart` handles width, range, waiting, stale answers and failures with no code of the author's.
 - [ ] The twelve builders are pure and `Charts.draw!` runs in a job. No sample that is not drawn reaches the page.
 - [ ] `platform/Charts.roc` and the six canvas-typed `ChartCore` functions (`crosshair_layers`, `step_brush`, `viewport_for_brush`, `viewport_for_brush_clamped`, `clamp_viewport_zoom`, `series_channel`) are exposed, converting all 17 `Bool` props to closed tag unions (`DecimateMode`, `ScaleKind`, `PointsMode`, `Orientation`, `BarLayout`) and reusing `DiagramSchedule` Gantt types + `roc-time` formatting.
 - [ ] Empty, single-point, zero-variance, `NaN`/`Inf`, duplicate-category (`O(N)` via `Dict`), negative-normalized, and `bin_count == 0` inputs return typed errors (`BarError`, `[Empty]`) or clamp safely without division by zero; `AutoDecimate` bounds rendered points to `c * w + d`.

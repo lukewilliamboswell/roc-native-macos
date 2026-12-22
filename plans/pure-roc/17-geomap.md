@@ -12,8 +12,31 @@ An app can show a thematic map: regions shaded by a classified value, symbols si
 
 ## Proposed API
 
+A map of the app's own figures is a declaration, as a chart is ("Port Charts on Canvas"). The values cross to the job, and the geometry is already there:
+
+```roc
+sales = GeoMap.thematic({
+	name: "example.org/sales-by-state",
+	geometry: |_| States.geometry,
+	layers: |values| [BaseOutline({}), Choropleth({ values, mode: Quantile(5), palette: Sequential(Blues) })],
+	labels: Labels(|_| States.labels),
+})
+
+sales.view(values, { label: "Sales by state", viewport, on_viewport: set_viewport })
+```
+
 ```roc
 GeoMap := [].{
+	## `geometry` and `labels` run once in the worker, which keeps what they
+	## give and the labels' measured widths as its prepared state. `layers`
+	## runs for each change of the data. The platform asks for the labels of
+	## each zoom step and finds the regions in a lasso itself.
+	Thematic(data) :: { .. }.{
+		registrations : Thematic(data) -> List(Worker.Registration)
+		view : Thematic(data), Signal(ctx, data), MapProps(ctx) -> Elem(ctx)
+	}
+	thematic : { name : Str, geometry : {} -> Geometry, layers : data -> List(MapLayer), labels : [NoLabels, Labels({} -> LabelData)] ?? NoLabels } -> Thematic(data)
+
 	Rgb := { r : U8, g : U8, b : U8 }
 	CvdKind : [Protanopia, Deuteranopia, Tritanopia]
 
@@ -62,23 +85,24 @@ GeoMap := [].{
 	CameraPreset := { label : Str, world : Canvas.WorldRect }
 	MapProps(ctx) := {
 		label : Str,
-		picture : Signal(ctx, [Waiting, Shown(Picture)]),
-		labels : Signal(ctx, [NoLabels, Shown(Drawing)]) ?? Engine.const(NoLabels),
+		## For an app with a task of its own: each zoom step, to draw labels.
 		on_zoom_step : [Ignored, Handled(HandlerOf(ctx, I64))] ?? Ignored,
 		viewport : Signal(ctx, Canvas.Viewport),
 		on_viewport : HandlerOf(ctx, Canvas.Viewport),
 		presets : List(CameraPreset) ?? [],
 		selected : Signal(ctx, List(U32)) ?? Engine.const([]),
 		on_select : [Ignored, Handled(HandlerOf(ctx, List(U32)))] ?? Ignored,
-		## At a lasso's end, in world units. A job finds the regions with
-		## `Canvas.inside` and answers their ids.
+		## For an app with a task of its own: a lasso's end, in world units.
+		## A job finds the regions with `Canvas.inside` and answers their ids.
+		## A declared map reports them through `on_select`.
 		on_lasso : [Ignored, Handled(HandlerOf(ctx, List({ x : F64, y : F64 })))] ?? Ignored,
 		attribution : Str ?? "",
 		width : Ui.Length ?? Fill,
 		height : Ui.Length ?? Fixed(360),
 	}
 
-	map : MapProps(ctx) -> Elem(ctx)
+	## A picture and labels that the app's own task drew.
+	map : { picture : Signal(ctx, [Waiting, Shown(Picture)]), labels : Signal(ctx, [NoLabels, Shown(Drawing)]) }, MapProps(ctx) -> Elem(ctx)
 
 	ClassifyMode : [EqualInterval(U8), Quantile(U8), NaturalBreaks(U8), CustomBreaks(List(F64)), Categorical]
 	classify : List(Try(F64, [Missing, Insufficient])), { mode : ClassifyMode, palette : PaletteSpec } -> Classification
@@ -94,11 +118,11 @@ GeoMap := [].{
 ```
 
 ```roc
-# In a job:
+# Geometry from a file the user chose. In the app's own task:
 GeoMap.draw!({ geometry: states, layers: [BaseOutline({}), Choropleth({ values: sales, mode: Quantile(5), palette: Sequential(Blues) })] })
 
 # On the page:
-GeoMap.map({ label: "Sales by state", picture, labels, on_zoom_step: ask_labels, viewport, on_viewport: set_viewport })
+GeoMap.map({ picture, labels }, { label: "Sales by state", on_zoom_step: ask_labels, viewport, on_viewport: set_viewport })
 ```
 
 Layer names, `classify`, and the palette functions follow `roc-native-windows` (`roc-native-windows/platform/GeoMap.roc:138-998`, `roc-native-windows/docs/guide-graphics-charts-maps.adoc` "Accessible thematic maps with `GeoMap`"), with `proportional_diameters` taking `{ min_diameter, max_diameter }` instead of two adjacent `F32` arguments. What changes:
@@ -150,6 +174,7 @@ roc-star: a new family `tests/star/geomap/`. `roc-native-windows` has no suite f
 
 `tests/apps/viz` shows a map of twelve hand-made regions:
 
+- A changed value asks one job, and the geometry is prepared once however often the values change.
 - A click on a region reports its id and the highlight outlines it.
 - An option-drag around three regions selects those three and the count reads "3 selected"; Clear empties it.
 - A pinch zooms about the pointer; "Reset" returns to the rest view; a preset button fits its bounds.
@@ -172,7 +197,7 @@ Harbourline (`examples/business-dashboard`) gets its Territories screen, which t
 
 This issue writes the chart code of that screen into the shell that "Add Harbourline, the one example that reads data from plots, maps and tables" builds. If the shell has not landed when this issue does, this issue is covered by `tests/apps/viz` and that issue writes the code.
 
-The reader learns how rows join geometry by key and that the classification is one prop.
+The screen declares its map with `GeoMap.thematic`, because the service levels are in the store and the geometry is a module. The reader learns how rows join geometry by key and that the classification is one prop.
 
 If Harbourline's map geometry pushes its build cost past what `tests/cost/` allows, the map stays out of Harbourline while `bench/atlas` keeps the frame-time harness and `tests/apps/viz` keeps the twelve-region spec fixture.
 
@@ -185,7 +210,7 @@ If Harbourline's map geometry pushes its build cost past what `tests/cost/` allo
 
 - **What can grow:** Regions, vertices, labels, flows and pointer or gesture steps. A pan, a hover or a selection must not classify, project or lower the geometry again, and only the highlight layer may depend on the selection.
 - **Record:** The `tests/apps/viz` map specs, `bench/atlas` for a pan of the largest geometry, and a scenario in `bench/app` with 100, 1,000 and 5,000 regions that selects one and changes one value. `tests/star/geomap/perf.roc` as the plan says.
-- **Expected cost:** A pan step sends `view` attributes only. A selection sends its ids only. A changed value is one job that classifies once and draws the choropleth, not the outlines, and one answer. A zoom step asks one job for the labels, near linear in them, at most once for each factor of the square root of 2 however many events the gesture has. The page's part of each is `constant` in regions, vertices and labels.
+- **Expected cost:** A declared map sends one number for each region when the data changes, as a `Column`, up to 64 KiB, and never its geometry. A pan step sends `view` attributes only. A selection sends its ids only. A changed value is one job that classifies once and draws the choropleth, not the outlines, and one answer. A zoom step asks one job for the labels, near linear in them, at most once for each factor of the square root of 2 however many events the gesture has. The page's part of each is `constant` in regions, vertices and labels.
 - **Look for:** `Geometry` built again at each reference from a top-level value with an open type (`UPSTREAM_COMPILER_BUGS.md`). Text widths measured again per zoom step. Geometry read or projected again for a new value or a zoom step. The legend and controls re-laid out while panning. Halo and fill labels doubling the text marks, at 4 points each.
 - **Queries:** `growth`, `turns` and `allocations` per step, `syncs` for attributes, `workers` for classification and label jobs, `idle_work` for pictures.
 
@@ -194,6 +219,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `platform/GeoMap.roc` is exposed and `platform/Viz.roc` adds the 9 `Viz.Ink` map tags (`MapLand`..`MapScalebarInk`) with light, dark, and print swatches in `Viz.Palette`.
+- [ ] `GeoMap.thematic` shows a map from the page's own values with no task, zoom step or lasso job of the author's.
 - [ ] All referenced types (`Rgb`, `CvdKind`, `PaletteSpec`, `Classification`, `PaletteAudit`, `FlowRecord`, `FlowArcConfig`, `FlowGeometry`, `MapLayer` props, `MapProps`) are defined without `Bool` flags or unlabelled adjacent `F32` arguments (`proportional_diameters` uses `{ min_diameter, max_diameter }`).
 - [ ] Antimeridian crossings, polar latitude clamping (`±85.05112878°`), degenerate/empty polygons, `NaN`/`Inf`/zero-variance/empty `classify` inputs, and negative `proportional_diameters` inputs produce finite, crash-free results within a drawing's limit and the `1,024`-VoiceOver-region limit.
 - [ ] `tests/star/geomap/{correctness,perf}.roc` pass under `macos.roc star` (`NLogN` for `Quantile`/`NaturalBreaks`/label culling, `Linear` for `EqualInterval`/lowering/`build_flow_arcs`); `bench/atlas` bounds the page's part of a scripted pan.

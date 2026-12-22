@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-117 plans: 20 small, 63 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+117 plans: 20 small, 62 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -37,7 +37,7 @@ New work on views and other features waits for the first two groups.
 | 4. Apps and native UI | 10 | 3 | 4 | 3 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 44 | 6 | 23 | 15 |
-| 7. Visualization and Harbourline | 23 | 2 | 10 | 11 |
+| 7. Visualization and Harbourline | 23 | 2 | 9 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -196,7 +196,7 @@ The surface work has no dependency on the ports and can run beside them; the fir
 | 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 3 |
 | 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |
 | 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 2 |
-| 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | M | 3 |
+| 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | L | 3 |
 | 230 | [Add Canvas for layered, zoomable, pickable drawings in world coordinates](pure-roc/15-canvas.md) | pure-roc | L | 3 |
 | 231 | [Port Charts on Canvas](pure-roc/16-charts.md) | pure-roc | L | 1 |
 | 232 | [Port GeoMap on Canvas](pure-roc/17-geomap.md) | pure-roc | L |  |
