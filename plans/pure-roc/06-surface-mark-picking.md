@@ -18,10 +18,12 @@ An app can tell which bar, point or region the user is pointing at or has clicke
 PickHit : [Painted, Bounds]
 
 ## The marks from here to the matching `EndPick` are one pickable group.
-## `id` is the app's own number for it and is what events report. Groups
-## don't nest. Where groups overlap, the one drawn last wins.
+## `id` is the app's own number for it. `key` is its name for what the
+## group shows, such as a row's key. Events report both, so the page needs
+## no table from ids to rows. Groups don't nest. Where groups overlap, the one drawn last wins.
 PickProps := {
 	id : U32,
+	key : Str ?? "",
 	hit : PickHit ?? Painted,
 }
 
@@ -36,8 +38,9 @@ Mark : [
 ## secondary button or a Control-click.
 MarkChange : [Entered, Left, Pressed, Clicked, SecondaryClicked]
 
-## `at` is the pointer in the scene's units.
-MarkEvent : { id : U32, change : MarkChange, at : Point }
+## `at` is the pointer in the scene's units. `box` is the group's box in
+## points of the surface, for a readout beside it.
+MarkEvent : { id : U32, key : Str, change : MarkChange, at : Point, box : Area }
 
 PointerProps(ctx) := {
 	...
@@ -59,20 +62,20 @@ Windows reports `layer` and `id` with world and DIP coordinates, the button, the
 
 ## Host work
 
-Two marks join the wire grammar: `pick ID HIT` and `end-pick`. `Scene.parse` (`host/drawing/Drawing.swift`) records each group's marks, its active `Clip` bounds (if any), and its bounding box under the transform in force. A second `pick` before an `end-pick`, an unmatched `end-pick`, an unclosed `pick` at the end of a scene, and two groups with one id are scene errors naming the line. All marks remain subject to the `Scene.maxPoints` (65,536) frame bound. Empty groups (`Pick` immediately followed by `EndPick`) are valid and hold an empty hit region.
+Two marks join the wire grammar: `pick ID HIT KEY` and `end-pick`. A key is at most 256 bytes of UTF-8 with no control byte. `Scene.parse` (`host/drawing/Drawing.swift`) records each group's marks, its active `Clip` bounds (if any), and its bounding box under the transform in force. A second `pick` before an `end-pick`, an unmatched `end-pick`, an unclosed `pick` at the end of a scene, and two groups with one id are scene errors naming the line. All marks remain subject to the `Scene.maxPoints` (65,536) frame bound. Empty groups (`Pick` immediately followed by `EndPick`) are valid and hold an empty hit region.
 
 A new `host/drawing/SurfacePick.swift` answers "which group is at this point":
 
-- It walks the groups from last drawn to first, rejecting any whose bounding box misses the point, and rejecting any mark whose point lies outside the group's active `Clip` rectangle (with `Bounds` testing against the clipped bounding box).
-- A fill is tested with `NSBezierPath.contains(_:)` under the fill's winding rule (`nonZero` or `evenOdd`). A stroke is tested against its stroked outline, from `CGPath.copy(strokingWithWidth:lineCap:lineJoin:miterLimit:transform:)`, at the pen's width or 8 points in surface coordinates if that is wider (`Constant` pens test at the constant screen width floored at 8 points).
+- A grid over the groups' boxes, built once for a scene and changed only for the marks that changed, gives the few whose box is near the point. It tests those from last drawn to first, rejecting any whose bounding box misses the point, and rejecting any mark whose point lies outside the group's active `Clip` rectangle (with `Bounds` testing against the clipped bounding box).
+- A fill is tested with `NSBezierPath.contains(_:)` under the fill's winding rule (`nonZero` or `evenOdd`). A stroke is tested against its stroked outline, from `CGPath.copy(strokingWithWidth:lineCap:lineJoin:miterLimit:transform:)`, at the pen's width or 8 points in surface coordinates if that is wider (`Constant` pens test at the constant screen width floored at 8 points). The outline is made at a group's first test and kept until the group or the scale changes.
 - A text is tested against its shaped bounding box (including `Constant` scaling and `turn` rotation).
 - A shape driven by a native source (`Wave`, `Ring`, `Bars`, `Lissajous`) is tested by its `area` (or circle bounds `x, y, radius + depth` for `Ring`).
 
-The host keeps two facts per surface: the group the pointer is over and the group a press began on. On each pointer move, press and release the surface takes from the pointer issue (`host/elements/SurfaceKind.swift` / `host/window/Hover.swift`), it runs the test and sends what changed as a custom event with a text payload, `surface-mark` (`ID CHANGE X Y`), the way a surface's shader status travels (`host/elements/SurfaceKind.swift`). `Ui.roc` parses the text once at the door and crashes (`crash "Ui.surface_mark: malformed payload ..."`) on any malformed host payload.
+The host keeps two facts per surface: the group the pointer is over and the group a press began on. On each pointer move, press and release the surface takes from the pointer issue (`host/elements/SurfaceKind.swift` / `host/window/Hover.swift`), it runs the test and sends what changed as a custom event with a text payload, `surface-mark` (`ID CHANGE X Y BOX KEY`), the way a surface's shader status travels (`host/elements/SurfaceKind.swift`). `Ui.roc` parses the text once at the door and crashes (`crash "Ui.surface_mark: malformed payload ..."`) on any malformed host payload.
 
 When a new scene arrives, the host runs the test again at the last pointer position and sends `Left` and `Entered` for what changed, so a group that disappears under the pointer (or while pressed) never stays entered and never emits `Clicked` on release. Leaving the window (`mouseExited`) emits `Left` if a group was hovered, and removes the surface from hover tracking.
 
-Every part runs on the main thread. Moves are tested at most once per display refresh, coalescing intermediate positions to the newest point. No class or symbol is new: `NSBezierPath` and Core Graphics paths are in `host/interfaces.json`; the build's audit names any new CG function if `CGPath.copy(strokingWithWidth:...)` adds one.
+Every part runs on the main thread. Moves are tested at most once per display refresh, coalescing intermediate positions to the newest point. A surface with no handled `on_mark` builds no grid. No class or symbol is new: `NSBezierPath` and Core Graphics paths are in `host/interfaces.json`; the build's audit names any new CG function if `CGPath.copy(strokingWithWidth:...)` adds one.
 
 ## Modelling
 
@@ -92,6 +95,7 @@ roc-star: `tests/star/ui/correctness.roc` gains the pairing rule (every `Pick` h
 
 - `(pointer-move (surface "Bars") X Y)` over a bar, then off it: the app's log shows `Entered 2` then `Left 2`.
 - A press and release on one bar gives `Pressed`, `Clicked` (and secondary click gives `SecondaryClicked`); a press on one and a release on another gives no `Clicked`.
+- `host/tests/SurfacePickTests.swift` compares the grid's answer with a walk over all groups, for random scenes, points and changes.
 - Two overlapping groups: the later one answers; a group clipped by `Clip` does not hit outside its clip rectangle.
 - A thin diagonal line 1 point wide is picked 3 points to its side, and missed 6 points away.
 - A text group (including `Constant` scaling) is picked anywhere in its box.
@@ -118,15 +122,15 @@ Harbourline (`examples/business-dashboard`) is the app that shows picking: selec
 ## Decisions
 
 - Run mark hit-testing inside `host/drawing/SurfacePick.swift` rather than duplicating geometry in Roc, because the host already owns the transformed paths, Core Text string boxes, and native-source outlines.
-- Retain the 65,536-point frame cap for picking; bounding-box culling rejects most groups in O(1), and layered surfaces (`pure-roc/07`) let dense charts separate pickable marks onto their own layer.
+- Retain the 65,536-point frame cap for picking; the grid finds the groups near the pointer without a walk over all of them, and layered surfaces (`pure-roc/07`) let dense charts separate pickable marks onto their own layer.
 
 ## Performance
 
 - **What can grow:** Pick groups, points per group and pointer moves per second. One pointer move must not parse the scene, rebuild outlines, run a Roc turn when the group under it is unchanged, or grow with the marks outside pick groups.
 - **Record:** The pointer specs of `tests/apps/surface`, and a scenario in `bench/app` with 100, 1,000 and 10,000 groups and a scripted run of pointer moves. `tests/star/ui/perf.roc` as the plan says.
-- **Expected cost:** A move inside one group, or over empty space, is zero turns, zero command bytes and no draw: `expect-work (roc-turn = 0)`. A move to a new group is at most one turn each for `Left` and `Entered`. The walk over bounding boxes is linear in groups; record the boxes and outlines tested per move, which the capture cannot count today, and index the groups if the count grows with the data.
+- **Expected cost:** A move inside one group, or over empty space, is zero turns, zero command bytes and no draw: `expect-work (roc-turn = 0)`. A move to a new group is at most one turn each for `Left` and `Entered`. This change adds `pick-test` to `idle_work`, the groups tested for the pointer. It is the few in the cells near the point, `constant` at all three sizes, and an outline is built once for a scene.
 - **Look for:** A stroked outline built with `CGPath.copy` on every move instead of once per scene. A hit test on moves coalesced away. The whole pick table rebuilt when only the pointer moved, or for a surface with no handled `on_mark`.
-- **Queries:** `turns` and `input_latency` for moves, `syncs` to show a move did no native work.
+- **Queries:** `turns` and `input_latency` for moves, `idle_work` for `pick-test`, `syncs` to show a move did no native work.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

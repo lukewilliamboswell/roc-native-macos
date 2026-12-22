@@ -47,7 +47,9 @@ The function runs synchronously on the worker's executor inside the job's guarde
 
 `host/workers/TextMeasure.swift` measures with Core Text. Apple documents Core Text as safe to call concurrently from several threads when they share no mutable object, whereas AppKit string sizing has no thread-safety guarantee off the main thread. For each label, `TextMeasure` creates the system UI font at that size with `CTFontCreateUIFontForLanguage`, builds a line with `CTLineCreateWithAttributedString` (`NSAttributedString` / `CFAttributedString`), and reads `CTLineGetTypographicBounds` (returning `0.0` for empty `text == ""`). `CTFont` objects are cached per size strictly inside the single call (no cross-thread shared mutable cache). The result list is allocated through the job's Roc allocator, so worker `memory_limit` accounting applies (`docs/architecture-services.adoc`, "Workers").
 
-Core Text (`/System/Library/Frameworks/CoreText.framework/CoreText`) is a new library in `host/interfaces.json`, with `CTFontCreateUIFontForLanguage`, `CTLineCreateWithAttributedString`, `CTLineGetTypographicBounds`, and `kCTFontAttributeName` each citing Apple's developer.apple.com documentation page as evidence per `host/PROVENANCE.md` (zero Apple SDK `.tbd` or headers).
+Core Text and these functions are in `host/interfaces.json` already, because "Draw text on a drawing surface" lays out text with them. A measured width is therefore the width that is drawn.
+
+The call adds the labels it measured to `label-measure` in the job's `request_work`.
 
 In a spec (`Settings.current.driven`), the function answers `0.6 * size * Double(text.unicodeScalars.count)` points for each label (counting Unicode scalars rather than UTF-8 bytes so multi-byte UTF-8 stays deterministic across platforms and font sets).
 
@@ -75,7 +77,7 @@ roc-star: `tests/star/ui/correctness.roc` adds a correctness target for `Text.ro
 
 ## Examples
 
-Harbourline (`examples/business-dashboard`) lays its Service plans out in a job with measured widths, so a long customer name is shortened to fit its bar, and updates its `grants` export (`examples/business-dashboard/src/main.roc`) to include `Grants.workers` so worker label measurement is permitted. The Windows app does the same with `System.measure_labels!`. The reader learns where the call may run and how the widths come back to the page with the plan.
+Harbourline (`examples/business-dashboard`) lays its Service plans out in a job with measured widths, so a long customer name is shortened to fit its bar, and adds `Grants.workers` to its `grants` export (`examples/business-dashboard/src/main.roc`) if no picture did before. The Windows app does the same with `System.measure_labels!`. The reader learns where the call may run and how the widths come back to the page with the plan.
 
 `tests/apps/workers` measures three labels for the spec.
 
@@ -88,16 +90,16 @@ Harbourline (`examples/business-dashboard`) lays its Service plans out in a job 
 
 - **What can grow:** Labels per call (to 4,096), bytes of text and calls per job. The page thread must do no measuring, and a call's font count must depend on the distinct sizes, not on the labels.
 - **Record:** The `tests/apps/workers` spec, a capture of Harbourline's Service screen, and a scenario in `bench/app` with a job that measures 64, 512 and 4,096 labels. `tests/star/ui/perf.roc` checks the pre-flight `Linear`.
-- **Expected cost:** One hosted call per batch, not one per label. One `CTFont` per distinct size in a call and one line per label. A change to one row lays out the plan again in one job and sends one result to the page. A plan or a row list that crosses the worker boundary through the derived codec may copy quadratically without specialization (`UPSTREAM_COMPILER_BUGS.md`, the boxed record lists): measure the job's bytes allocated at all three sizes in the shipped profile.
+- **Expected cost:** One hosted call per batch, not one per label. One `CTFont` per distinct size in a call and one line per label. A change to one row lays out the plan again in one job and sends one result to the page. The plan stays in the job, and a drawing's handle crosses. The scenario in `bench/app` is built as an app ships, with `--opt=speed --specialize=no`, and bounds the job's allocated bytes as linear. The roc-star suite is built with `--debug` alone, where a list copied for each element (`UPSTREAM_COMPILER_BUGS.md`, the boxed record lists) does not show, so it can't stand in for that bound.
 - **Look for:** One `measure_labels!` call per label. The same text and size measured twice because `Viz.requests` was not used. Text normalized into a new list when no byte needed changing. A job started again on a hover or a selection.
-- **Queries:** `workers` for jobs and run time, `allocations` for the job's heap. The capture does not count labels measured; add it beside the job if the calls must be bounded.
+- **Queries:** `workers` for jobs and run time, `allocations` for the job's heap. `effects` shows `label-measure`: each distinct label once, and 0 for a hover or a selection.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `platform/Text.roc`, `platform/Hosted.roc`, and `platform/main.roc` expose `Text.Label`, `MeasureError` (`WrongContext`, `TooMany`, `InvalidSize`), and `measure_labels!`, validating batch counts (`<= 4,096`), UTF-8 bytes (`<= 1 MiB`), and `size` (`0 < size <= 10,000` finite) and normalizing line breaks before calling `roc_task_measure_labels` (glue regenerated via `blueprint run build -- glue`).
-- [ ] `host/interfaces.json` adds `CoreText` (`CTFontCreateUIFontForLanguage`, `CTLineCreateWithAttributedString`, `CTLineGetTypographicBounds`, `kCTFontAttributeName`) with developer.apple.com evidence and zero Apple SDK material; `blueprint run build -- host --reproduce` passes for `arm64mac` and `x64mac`.
+- [ ] The measured width of a label equals the width that "Draw text on a drawing surface" draws, and `host/interfaces.json` needs no new symbol. `label-measure` is in the capture.
 - [ ] `host/workers/TextMeasure.swift` measures labels thread-safely with a per-call font cache, handles `""` (`0.0`), rejects page/`prepare!` calls with `WrongContext` (`254`), charges allocations to the job's heap, and returns deterministic `0.6 * size * unicodeScalars.count` in spec mode.
 - [ ] `host/tests/TextMeasureTests.swift` (plain/ASan/TSan, including CG-vs-CoreText width agreement and concurrent threads), `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear`), `Text.roc` `expect`s, `examples/business-dashboard` (updating `grants` to include `Grants.workers`), and `tests/apps/workers` specs pass.
 - [ ] `docs/services.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/visualize.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.

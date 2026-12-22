@@ -81,7 +81,7 @@ The three requests use `SERVICE_FX` kinds `205`, `206`, and `207` (recorded in `
 
 All three also map envelope tag `253` to `NotGranted`.
 
-`BookmarkStore` (`host/core/BookmarkStore.swift`, AppKit-free value type) maps `bm-<32 hex>` tokens (generated via `arc4random_buf`) to `(kind: .file, data: Data, canonicalKey: FileIdentity)` inside a dedicated `UserDefaults` suite separate from `Engine` local storage (`host/app/Boot.swift`). Spec runs keep `BookmarkStore` in memory across `(reload)`. Only `@MainActor` reads or mutates `BookmarkStore`; bookmark creation and resolution run on `Files.queue`.
+`BookmarkStore` (`host/core/BookmarkStore.swift`, AppKit-free value type) maps `bm-<32 hex>` tokens (generated via `arc4random_buf`) to `(kind: .file, data: Data, canonicalKey: FileIdentity)` inside a dedicated `UserDefaults` suite separate from `Engine` local storage (`host/app/Boot.swift`). Spec runs keep `BookmarkStore` in memory across `(reload)`. Only `@MainActor` reads or mutates `BookmarkStore`; bookmark creation and resolution run on `Files.queue`. Each record is a value of its own in the suite, under its token, and `forget_bookmark` removes that value. So a change writes one record, and a queue of files writes each record once. At launch the host reads the suite once. Each write counts as `bookmark-write` and its bytes as `bookmark-write-bytes`.
 
 - For `bookmark` (`205`), the host rejects byte slices (`start != 0 || len != entry.size`), `TempFile` entries (worker outputs and promised drops), packaged assets (`isAsset`), and directories (`Folder`) with `NotWholeFile`. It resolves the current path via `fcntl(fd, F_GETPATH)`. If `BookmarkStore` already holds a `.file` record for the same canonical `(dev, ino)` identity, it returns the existing token without consuming another slot. If `BookmarkStore.count >= 256`, it answers `TooManyBookmarks`. Otherwise on `Files.queue` it builds `NSURL.bookmarkData(options: ...)` with `[.withSecurityScope]` when sandboxed (never `.securityScopeAllowOnlyReadAccess`, so reopened files can still be saved back via `Files.replace_file`) and `[]` outside the sandbox, then inserts on `@MainActor`.
 - For `open_file_bookmark` (`206`), the host looks up the token on `@MainActor` (`UnknownBookmark` if missing), reserves 1 slot in `pageHandles` (`Refused` / `TooManyHandles` if full), and resolves the bookmark data on `Files.queue` with `[.withSecurityScope, .withoutUI, .withoutMounting]` when sandboxed (and `[.withoutUI, .withoutMounting]` outside the sandbox; omitting `.withSecurityScope` during sandboxed resolution causes `startAccessingSecurityScopedResource()` to always return `false`).
@@ -115,6 +115,7 @@ roc-star. The `files` family gains:
 
 - Music (`examples/starter`) specs cover bookmarking a fixture song, `(reload)` reopening it without `(files …)`, a forged well-formed token hitting `UnknownBookmark`, and forgetting a song across `(reload)`.
 - `tests/apps/sandbox` tests bookmarking, reopening, saving back via `Files.replace_file` (confirming read-write security scope without `.securityScopeAllowOnlyReadAccess`), and refreshing a stale bookmark under App Sandbox (`com.apple.security.files.bookmarks.app-scope`).
+- `tests/apps/files` bookmarks ten files and bounds `bookmark-write` at ten, and opens one again with none.
 - `tests/apps/files` tests `NotWholeFile` on a slice and on a packaged asset, and `TooManyBookmarks` past `256` (including deduplication of the same file).
 
 ## Documentation
@@ -143,9 +144,9 @@ Music (`examples/starter`) persists its queue tokens in local storage, reopens t
 
 - **What can grow:** stored bookmarks (to 256), files reopened at launch and their bytes. Making or opening one must not depend on the others, and neither reads the file's bytes.
 - **Record:** Music's bookmark, reload and forget specs, and `tests/apps/sandbox`. Add a scenario in `bench/app` that bookmarks and reopens a queue of 8, 64 and 256 files. The `from_str` workload in `tests/star/files/perf.roc` stays constant for a wrong length.
-- **Expected cost:** one request and one answer turn for each file, linear over a queue. Creation and resolution run on `Files.queue`. One store write when a record changes, none when a file is only opened. No polling for a missing volume.
-- **Look for:** every record written to `UserDefaults` for each insert, which makes a queue quadratic in bytes; the whole queue bookmarked again when one song changes; and the list drawn again once for each answer.
-- **Queries:** `effects`, `turns`, `allocations`, `syncs` and `slow_ticks` for launch. The capture does not count bytes written to the bookmark store, so record that before judging the store.
+- **Expected cost:** one request and one answer turn for each file, linear over a queue. Creation and resolution run on `Files.queue`. One `bookmark-write` with one record's bytes when a record changes, the same with 8 records as with 256, and none when a file is only opened. No polling for a missing volume.
+- **Look for:** more than one record written for an insert; the whole queue bookmarked again when one song changes; and the list drawn again once for each answer.
+- **Queries:** `effects`, `turns`, `allocations`, `syncs` and `slow_ticks` for launch. `effects` shows `bookmark-write` and `bookmark-write-bytes` for each request.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

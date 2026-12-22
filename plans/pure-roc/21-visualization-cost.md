@@ -32,7 +32,8 @@ To guarantee zero dead-code cost, the `cost` gate stage **fails** if `unused` di
 
 - Run as `blueprint run cost`, the script also measures `roc check`, `--opt=speed --specialize=no`, and `--opt=dev` builds for `base` and `unused`, both cold (`--no-cache`) and warm, taking the median of 3 runs for each cell.
 - It writes `build/viz-cost.json`: for every variant, total bytes, `__TEXT,__text` bytes, deltas from `base`, SHA-256 digests, and the median cold/warm compile times.
-- The `cost` stage runs after `build` in `scripts/check_all.roc` (`docs/conventions.adoc`, "The check gate") on macOS only; CI uploads `build/viz-cost.json`. `macos.roc build` on Linux and Windows is unaffected.
+- The `cost` stage builds `base` and `unused` alone, both keyed on their inputs, so a run that changed neither the platform nor the two apps builds nothing. A smoke run does not build them and lists the stage as not run. The feature variants, `leaky` and the timings belong to `blueprint run cost`.
+- The `cost` stage runs after `build` in `scripts/check_all.roc` (`docs/conventions.adoc`, "The check gate") on macOS only; the Deep workflow runs it. `macos.roc build` on Linux and Windows is unaffected.
 
 ## Modelling
 
@@ -44,7 +45,7 @@ roc-star: the script's own logic is the Mach-O header/load-command parser. It ge
 
 - `scripts` stage runs the Mach-O parser's `expect`s (with `##` doc comments) against two small committed Mach-O fixtures (`arm64` and `x86_64` header bytes) plus negative tests for truncated/corrupt headers.
 - The `cost` gate stage asserts `unused` vs `base` has `0`-byte executable delta and `0`-byte `__TEXT,__text` delta.
-- Running the skipped `leaky` variant verifies the `cost` stage fails with a clear one-sentence diagnostic naming the byte delta.
+- `blueprint run cost -- leaky` verifies the `cost` stage fails with a clear one-sentence diagnostic naming the byte delta.
 
 ## Documentation
 
@@ -65,8 +66,8 @@ None. The variants under `tests/cost/` are fixtures isolating single modules' bi
 ## Performance
 
 - **What can grow:** This change runs no code in an app, so there is nothing to record. What grows is the gate's time, with the number of variants built.
-- **Record:** No spec, bench or capture. The pull request states what the `cost` stage adds to a full run and to a smoke run, and whether a smoke run lists it as not run.
-- **Expected cost:** The gate needs `base` and `unused` to judge its rule. The feature variants and the three-run timings are a report, and the timings stay in `blueprint run cost`. A rerun with unchanged inputs should build nothing. `tests/star/cost/perf.roc` checks the parser `Linear`.
+- **Record:** No spec, bench or capture. The pull request states what the `cost` stage adds to a full run and to a smoke run, and that a smoke run lists it as not run.
+- **Expected cost:** Two builds at `--opt=speed` in a full run and none in a smoke run. The feature variants and the three-run timings are a report, and stay in `blueprint run cost`. A rerun with unchanged inputs should build nothing. `tests/star/cost/perf.roc` checks the parser `Linear`.
 - **Look for:** Every variant built at `--opt=speed` in a smoke run. A build that bypasses reuse of unchanged results. Timings compared or kept in the repository.
 - **Queries:** None. The times each run prints answer it.
 

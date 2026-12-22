@@ -25,14 +25,14 @@ System := [].{
 ```
 
 ```roc
-# The app asks once at mount and keeps the answer in state.
-plan = |_| [System.locale_info()]
+# The app asks once at mount, and keeps what `Format` reads.
+plan = |_| [System.locale_info().map_ok(System.format_locale)]
 
 # Wherever a number is shown:
-Format.currency(total, { locale: System.format_locale(info) })
+Format.currency(total, { locale })
 ```
 
-`format_locale` is a pure function in `System`, which imports `Format`. `Format` imports nothing of `System`, so the presets work in an app that never asks. This change adds no ask, no host code and no spec step: `System.locale_info`, its service request and the `(locale "de-DE")` setup step belong to "Answer clocks, regional settings and a machine identifier with `System`" (`workers/07`). Note that `Format.LocaleInfo.from_parts` validates invariants (`currency_decimals` clamped `0..9`, empty `decimal_separator` falling back to `"."`, `grouping` sizes in `1..9`) so arbitrary Foundation locale answers never trigger an unexpected failure or formatting loop.
+`format_locale` scans the system's currency pattern, so an app calls it once, on the answer, and stores the `Format.LocaleInfo`. A job that formats takes the same value in its input. `format_locale` is a pure function in `System`, which imports `Format`. `Format` imports nothing of `System`, so the presets work in an app that never asks. This change adds no ask, no host code and no spec step: `System.locale_info`, its service request and the `(locale "de-DE")` setup step belong to "Answer clocks, regional settings and a machine identifier with `System`" (`workers/07`). Note that `Format.LocaleInfo.from_parts` validates invariants (`currency_decimals` clamped `0..9`, empty `decimal_separator` falling back to `"."`, `grouping` sizes in `1..9`) so arbitrary Foundation locale answers never trigger an unexpected failure or formatting loop.
 
 ## Host work
 
@@ -72,7 +72,7 @@ roc-star: `tests/star/system/correctness.roc` gains one target. For any `System.
 
 - **What can grow:** Very little: two group sizes and one currency pattern. The number of formatted values must not change how often the conventions are asked for or converted.
 - **Record:** The `de-DE` spec of Checksum and the `en-IN` spec of Releases. No roc-star growth workload, as the plan says.
-- **Expected cost:** One ask at mount and no further request or wakeup afterwards. `format_locale` should run once per answer: the app should keep the `Format.LocaleInfo` in state. The API example calls `System.format_locale(info)` at each use, which scans the pattern once per formatted value; a capture of a list of values shows it in the allocations.
+- **Expected cost:** One ask at mount and no further request or wakeup afterwards. `format_locale` runs once for the answer, and a formatted value reads the stored `Format.LocaleInfo`. So a list of 100 values allocates for its values alone, which `expect-allocations-at-most` bounds in Checksum's spec.
 - **Look for:** The pattern scanned per row or per turn. A new grouping list allocated for each value shown. A second ask when a view is shown again.
 - **Queries:** `effects` for the one request, `allocations` for the turns that format.
 

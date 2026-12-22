@@ -33,6 +33,13 @@ What a capture says about threads, wakeups from idle, open handles and job memor
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
 | `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
+| `mark-decode`, `mark-draw` | `sync_work` for the page's own marks, `request_work` and `idle_work` for a drawing from a job | "Send a surface only the marks that changed" and "Build a large drawing in a worker job" |
+| `surface-draw`, `text-layout`, `dash-run`, `layer-draw`, `picture-bytes` | `idle_work`, by window | the drawing surface plans |
+| `pick-test` | `idle_work`: outlines tested for the pointer | "Report which mark of a surface the pointer is over" |
+| `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
+| `export-pixels`, `label-measure` | `request_work` | the export and label width plans |
+| `access-start`, `access-stop` | `request_work` when a request does it, `idle_work` otherwise | "Let an app opt in to the App Sandbox" |
+| `bookmark-write`, `bookmark-write-bytes` | `request_work` | "Reopen a chosen file after a relaunch with a bookmark" |
 | `shader-compile`, `texture-upload`, `texture-upload-bytes` | `idle_work` | "Let a surface's shaders read textures of the app's own" |
 
 A name says what one unit of work is and never where the code is. The names are one Swift enumeration, `WorkOp` in `host/core/Work.swift`, so a query, a spec and the manual spell them alike.

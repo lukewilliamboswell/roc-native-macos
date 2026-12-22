@@ -3,7 +3,7 @@ title: Send only what changed when a person types
 area: ui
 kind: feature
 size: L
-depends_on: []
+depends_on: ["Update a prepared state without preparing it again", "Read a file's contents in jobs only"]
 needs_roc_signals_release: yes
 touches: [platform/Text.roc (new), platform/Ui.roc, platform/Engine.roc, platform/main.roc, host/elements/TextEditing.swift, host/elements/TextAreaKind.swift, host/driver/Spec.swift, host/tests/TextEditingTests.swift, models/text_field.qnt, bench/app/, tests/star/text/, tests/apps/builders/, tests/apps/menus/, examples/contacts/, examples/starter/, examples/todos/, cli/Bundle.roc, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/background.adoc, docs/search-config.tsv]
 ---
@@ -47,8 +47,8 @@ on_input : HandlerOf(ctx, Text)
 ```
 
 An app stores the `Text` it is handed, as it stores a `Str` today. An app
-that wants the whole text calls `Text.to_str` when it saves or submits, and
-pays for the length there, once. An app that calls it for each key, or shows
+with a short text calls `Text.to_str` when it submits, and pays for the length
+there, once. A long one is saved in a worker, as below. An app that calls it for each key, or shows
 the same text in a label, still pays for the length on each key, and the
 reference says so.
 
@@ -141,21 +141,30 @@ NSTextView keeps its own Undo, and the app's state never holds a history.
 
 ## Saving, and sending to a worker
 
-- **Saved state and files.** `Text` encodes as a string, so a saved file has
-  the same form as with `Str`, and files saved before this change still open.
-  Encoding writes leaf after leaf into the output, without joining them into
-  a `Str` first. That is one pass over the text for each save.
-- **A job's input.** The same encoding applies, so passing a `Text` to a
-  worker copies it once on the page. Instances have separate heaps, so its
-  leaves cannot be shared between them.
-- **Without that copy for each job.** The page hands the text over once and
-  then sends only the edits since, from `Text.changes`. The worker applies
-  them to its own copy, and saves, searches or parses that. This needs
-  [`Kept`](../workers/16-ask-a-prepared-state-by-handle.md), whose input the
-  host keeps. The journal is short, so an app that does this keeps its own
-  list of edits, and hands the text over again when the list has grown to a
-  set share of the text. The first hand-over still costs one copy. Whichever
-  of the two plans lands second adds the example to `docs/background.adoc`.
+- **A long text lives in a worker too.** The page's `Text` is for typing. A
+  job that saves, searches or parses works on a copy that the worker keeps,
+  and that copy follows by edits. The page never passes over the text.
+- **Where it starts.** A text from a file starts as the `File`. The worker's
+  `prepare!` reads it with `chunks`, and the first question answers the leaves
+  to the page once, because the control shows them. An empty text starts as nothing. So `Kept` holds a file or nothing,
+  and never the text.
+- **How it follows.** The app makes each edit it accepts with `Worker.edit`
+  ("Update a prepared state without preparing it again"). `apply` is
+  `Text.replace`, so an edit costs the edit in both places. The host keeps
+  the order and the log.
+- **How it is saved.** A save is a question over the kept text. The job
+  writes the leaves as chunks into a file it builds. The page then writes
+  that file over the chosen one and rebases. A save therefore costs the page
+  one question and one answer at any length.
+- **A short text.** `Text` still encodes as a string, so a saved form keeps
+  its shape and old files open. It fits a note or an address, which costs its
+  own length to encode. An input over the limit of a request answers
+  `TooLarge`, so a long text can't take this way unnoticed.
+- `Text.leaves : Text -> Iter(Str)` gives the leaves, so the job joins
+  nothing before it writes.
+
+A pass over the text on the page for each save was the other choice. It is
+linear in the text, on the thread that draws the keys.
 
 ## Specs
 
@@ -183,6 +192,8 @@ is waiting. The host's model test replays it.
   1,000,000 characters, with `max_growth: Logarithmic`.
 - The engine's fuzz target: random edits, refusals and app writes against an
   oracle that holds whole strings.
+- `tests/apps/builders`: a long text is saved from its worker after twenty edits,
+  and the file equals the control's text.
 - `tests/apps/builders`: a spec each for refusal, a further change, Undo and
   Redo after each, and an app write during composition.
 - `bench/app/tests/specs/text.scm`: remove its `limit growth 3` comment. The
@@ -193,7 +204,7 @@ is waiting. The host's model test replays it.
 
 - `docs/ui.adoc`: `Text`, `text_area`, and the cost of a key in each kind of
   field.
-- `docs/controls.adoc`: keep a long text, and save it.
+- `docs/controls.adoc`: keep a long text in a worker, and save it from there.
 - `docs/architecture-views.adoc`: the revision, the table above, and Undo.
 - Release notes: "`Ui.text_area` takes a `Text`. Wrap a `Str` in
   `Text.from_str`, and call `Text.to_str` where you save it."
@@ -201,8 +212,10 @@ is waiting. The host's model test replays it.
 ## Examples
 
 Contacts, To-Do and the starter use text areas and move to `Text`. The
-starter's preset editor parses its text on each key. That parse grows with
-the text, so it moves to a worker job, or runs when the user stops typing.
+starter's preset editor parses its text on each key. That parse moves to a
+worker, which keeps the text by its edits and answers the errors to show. A
+new key makes the answer to an older one stale, and the page drops it.
+`docs/background.adoc` shows this example.
 
 ## Open questions
 
@@ -215,15 +228,17 @@ the text, so it moves to a worker job, or runs when the user stops typing.
 
 - **What can grow:** Characters and lines in one text, the size of one edit,
   keys a second and the number of text areas. A key must not depend on the
-  length of the text.
+  length of the text, and neither may a save.
 - **Record:** A spec of the starter's preset editor for ordinary use, and
   `text.scm` in `bench/app` typing at three lengths up to 128,000 characters,
-  at the start, middle and end. The roc-star `replace` suite keeps logarithmic
+  at the start, middle and end, and saving once at each length. The roc-star `replace` suite keeps logarithmic
   growth.
 - **Expected cost:** An accepted key is 1 turn, a payload the size of the edit
   and no command back. Allocations and bytes stay flat across the sizes, apart
   from the deeper tree. No request for the whole text outside composition,
-  which the spec bounds. A save or a job input is one linear pass.
+  which the spec bounds. A save and a parse are one question each, with the same
+  page allocations and command bytes at each length, and their pass over the
+  text is in the worker.
 - **Look for:** The host or the engine still comparing or copying the whole
   string, `to_str` or a parse run by an example on every key, the journal or
   the Undo history growing without limit, and `changes` falling back to reading
@@ -237,6 +252,8 @@ efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Done when
 
+- [ ] A key, a save and a parse cost the page the same at 2,000 and at 128,000
+  characters, and no example passes over a long text on the page.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull
   request names the largest costs that remain with their reasons, and the best
   improvement left out.

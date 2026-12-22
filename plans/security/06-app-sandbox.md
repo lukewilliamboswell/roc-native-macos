@@ -3,7 +3,7 @@ title: Let an app opt in to the App Sandbox
 area: security
 kind: feature
 size: L
-depends_on: ["Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Make a Developer ID app ignore the ROC_ development variables", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Make a Developer ID app ignore the ROC_ development variables", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [cli/Meta.roc, cli/Entitlements.roc, cli/Sign.roc, cli/Package.roc, cli/App.roc, cli/MacOS.roc, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, platform/Entitlements.roc, platform/GrantHost.roc, host/core/GrantTable.swift, host/app/Grants.swift, host/effects/Files.swift, host/effects/FileService.swift, host/workers/Workers.swift, host/driver/Spec.swift, host/tests/GrantsModelTests.swift, host/tests/SandboxAccessModelTests.swift, host/interfaces.json, host/PROVENANCE.md, models/grants.qnt, models/sandbox_access.qnt, tests/star/tool/, tests/star/grants/, tests/apps/sandbox, examples/releases, scripts/bundle.roc, scripts/check_all.roc, docs/grants.adoc, docs/tool.adoc, docs/services.adoc, docs/security.adoc, docs/ship.adoc, docs/conventions.adoc, docs/architecture-services.adoc, docs/architecture-build.adoc]
 ---
@@ -85,6 +85,7 @@ Service behavior under the App Sandbox:
 
 - For storage, `UserDefaults.standard` (`host/app/Boot.swift`) moves into `~/Library/Containers/<bundle-id>/Data/Library/Preferences`.
 - For files and security-scoped access, every security-scoped `FileEntry` (and `Folder`, shared by its children) retains a refcounted `final class ScopedAccess: @unchecked Sendable` holding the exact resolved security-scoped `let url: URL` instance for its full lifetime, backed by a `Synchronization.Mutex`-guarded weak canonical-URL deduplication table (`[String: WeakScopedAccess]`, checking object identity before removing the entry on `deinit`). Releasing security-scoped access immediately after `open()` is never valid even when `pread(fd)` on an open descriptor still succeeds, because path-based sandbox operations (`Files.replace_file`, `Folder` child opens and writes, `Files.bookmark`, `Audio.load`, `Files.quick_look`, `Files.drag_out`) fail with `EPERM` once security-scoped access stops. Only when the last owner (`HandleTable`, `FileService`, `Workers`, `AudioService`, or `Host.retire()` / `reload()`) drops its reference does `ScopedAccess.deinit` release access: if `Thread.isMainThread`, it calls `url.stopAccessingSecurityScopedResource()` synchronously (before the current turn ends); otherwise (when a worker or `Files.queue` drops the last reference), it hops via `MainActorHop.post` to call `url.stopAccessingSecurityScopedResource()` once on `@MainActor`. Verify dropped files (`DropZoneKind`) are writable as well as picked files.
+- For the capture, each start and each stop counts once, as `access-start` and `access-stop`, in the request that caused it or in `idle_work`. A run that ends with every file let go has as many of one as of the other.
 - For saving, temporary save files (`save_file`, `replace_file`) in a sandboxed process stage inside `NSItemReplacementDirectory` (`URLForDirectory(.itemReplacementDirectory, in: .userDomainMask, appropriateFor: destURL, create: true)`) rather than beside the destination.
 - For temp files, worker builders (`host/workers/Workers.swift`) fall back to `NSTemporaryDirectory()` instead of `/tmp/` when `TMPDIR` is unset.
 - For network requests, `URLSession` uses `com.apple.security.network.client` with container-local caches and cookies.
@@ -112,7 +113,7 @@ roc-star. `tests/star/tool/correctness.roc` adds target `entitlements`:
 ## Tests
 
 - `expect`s in `cli/Entitlements.roc`, `cli/Sign.roc` (all 4 signers with `--entitlements` / `--entitlements-xml-file`), and `cli/Meta.roc`.
-- `tests/apps/sandbox`: fixture app with `Grants.http` and `Grants.files` and `"sandbox": ["http", "files"]`. The `bundle` stage packages it ad hoc, checks `codesign -d --entitlements -`, and drives it with `(expect-sandboxed)` verifying container storage across `(reload)` and stubbed HTTP. A second manifest omitting `"http"` must stop at launch with the expected sentence.
+- `tests/apps/sandbox`: fixture app with `Grants.http` and `Grants.files` and `"sandbox": ["http", "files"]`. The `bundle` stage packages it ad hoc, checks `codesign -d --entitlements -`, and drives it with `(expect-sandboxed)` verifying container storage across `(reload)` and stubbed HTTP. The stage also records it: the packaged app writes its capture inside its container, where the sandbox lets it write, and the stage reads the file from there. A spec picks two files from one folder and bounds `access-start` at one for each distinct URL. A second manifest omitting `"http"` must stop at launch with the expected sentence.
 - `host/tests/GrantsModelTests.swift` and `host/tests/SandboxAccessModelTests.swift` pass in plain, ASan, and TSan builds.
 
 ## Documentation
@@ -140,10 +141,10 @@ Releases (`examples/releases`) adopts `"sandbox": ["http"]` in `macos.json` with
 ## Performance
 
 - **What can grow:** security-scoped files held (to 4,096), children that share a folder's access, and reads in flight. Releasing one holder must not depend on how many there are, and a shared access starts and stops once.
-- **Record:** `tests/apps/sandbox` packaged and sandboxed, and the Releases specs. Add a scenario in `bench/app` that picks 16, 256 and 4,096 files, reads one and releases them all. Record it sandboxed and unsandboxed.
-- **Expected cost:** the same turns, commands and Roc allocations sandboxed as not. One entitlement read at launch. One table entry for each distinct URL, one hop only when the last holder drops off the main thread, and none while idle.
+- **Record:** `tests/apps/sandbox`, packaged and signed, with its capture in the app's container. `macos.roc test` runs outside the sandbox, so its captures show nothing here. Add a scenario in `bench/app` that picks 16, 256 and 4,096 files, reads one and releases them all, and record it packaged both ways.
+- **Expected cost:** the same turns, commands and Roc allocations sandboxed as not. One entitlement read at launch. One table entry for each distinct URL, one hop only when the last holder drops off the main thread, and none while idle. `access-start` and `access-stop` equal the distinct URLs, and reading one file starts none.
 - **Look for:** a main actor hop for every handle or read rather than the last one, entitlements queried for each request, and a mutex taken for each chunk read.
-- **Queries:** `compare`, `effects`, `slow_ticks`, `resources` and `allocations`. The capture does not count access starts and stops, so `SandboxAccessModelTests` counts them.
+- **Queries:** `compare`, `effects`, `slow_ticks`, `resources` and `allocations`. The first two show `access-start` and `access-stop`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

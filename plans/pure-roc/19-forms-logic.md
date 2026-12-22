@@ -62,9 +62,14 @@ Forms := [].{
 	parse_date_range : Str -> Try(DateRange, [Empty, BadFormat, InvalidDate])
 
 	LookupOption(k) := { key : k, label : Str, keywords : List(Str) ?? [] }
-	FilterProps(k) := { options : List(LookupOption(k)), limit : U64 ?? 50 }
 	fuzzy_score : Str, Str -> [NoMatch, Score(U64)]
-	filter_options : Str, FilterProps(k) -> List(LookupOption(k))
+	## Options folded once for matching, for a job to keep as its state.
+	Ranked(k) :: { .. }
+	prepare_options : List(LookupOption(k)) -> Ranked(k)
+
+	## The best matches. In a job, for options that come from data. On the
+	## page, only for a list the app wrote itself, such as days of the week.
+	filter_options : Ranked(k), { query : Str, limit : U64 ?? 50 } -> List(LookupOption(k))
 
 	UndoStack(s) : FormsHistory.UndoStack(s)   # capped at `max_depth : U64 ?? 100` (>= 1); `[NothingToUndo, Label(Str)]`
 
@@ -132,7 +137,7 @@ roc-star: a new family `tests/star/forms/`. `roc-native-windows` has no suite fo
 - `UndoStack` as a `Model` machine (`pushed`, `pushedCoalesced`, `undone`, `redone`, `markedSaved`, `cleared`): `undone` then `redone` restores `current`; push clears redo; stack length never exceeds `max_depth` (default `100`); `is_dirty` is false iff at `saved_revision`.
 - The wizard as a `Model` machine: step index stays in `[0, total - 1]`, `Blocked` keeps every `FieldError` from the current step's `Check`, and `Finish` occurs only on the final valid step.
 
-`perf.roc`: `filter_options` at most `NLogN` in options for 64 to 16,384; `apply_mask` `Linear` in input length; `parse_number` `Linear` in digits; combining `n` checks `Linear` in `n`; `UndoStack.push` `Constant` in history length once at `max_depth`.
+`perf.roc`: `filter_options` `Linear` in options for 64 to 16,384 at a fixed `limit`; `apply_mask` `Linear` in input length; `parse_number` `Linear` in digits; combining `n` checks `Linear` in `n`; `UndoStack.push` `Constant` in history length once at `max_depth`.
 
 ## Tests
 
@@ -147,7 +152,7 @@ The pure halves' `expect`s come with them (with `##` doc comments) and run in th
 
 ## Examples
 
-Contacts (`examples/contacts`) ranks its search with `Forms.filter_options`, so typing "jsm" finds "Jane Smith" and the best matches come first. The matching moves to `examples/contacts/logic/` with a `tests/star/correctness.roc`. The reader learns how a score orders matches and where the cut-off sits. This fits "Polish contacts into an address book".
+Contacts (`examples/contacts`) ranks its search with `Forms.fuzzy_score` in the job that reads its book, over the names alone, so typing "jsm" finds "Jane Smith" and the best matches come first. The job fills `shown` in the order of the scores, and the page asks for rows as before. The matching moves to `examples/contacts/logic/` with a `tests/star/correctness.roc`. The reader learns how a score orders matches and where the cut-off sits. This fits "Polish contacts into an address book".
 
 Contacts' editor checks, phone mask, and undo arrive with "Build Forms fields, masked input and wizards on AppKit controls", along with Harbourline's investment form.
 
@@ -161,9 +166,9 @@ Contacts' editor checks, phone mask, and undo arrive with "Build Forms fields, m
 
 - **What can grow:** Fields in a check, characters typed, options searched (to 16,384) and undo entries. A keystroke must not depend on the undo history, and scoring one option must not depend on the others.
 - **Record:** `tests/star/forms/perf.roc` as the plan says, and a capture of Contacts typing in its search with 100, 1,000 and 10,000 contacts, as a scenario in `bench/app`.
-- **Expected cost:** A search keystroke scores each option once, sorts the matches and keeps `limit`; the list updates at most `limit` rows. The options are lowercased once when they change, not on each keystroke. At thousands of options this is per-keystroke work that grows with the user's data: run the ranking in a worker job and drop a stale answer. `UndoStack.push` at `max_depth` allocates a fixed amount.
-- **Look for:** `filter_options` sorting every option including non-matches. Eviction that copies the whole history on each push. A check of the whole record run again for a field that did not change.
-- **Queries:** `turns` and `allocations` per keystroke, `input_latency` for typing, `workers` if ranking moves to a job.
+- **Expected cost:** A search keystroke is one question to a job that holds the options, and one answer of at most `limit` rows, so the page's part is `constant` in options. The job scores each option once and keeps the best `limit` in a heap. The options are folded to lower case once, when the state is prepared. While a job runs, only the newest query waits, and an answer to an older one is dropped. `UndoStack.push` at `max_depth` allocates a fixed amount.
+- **Look for:** Every match sorted to keep a few. The options sent with each keystroke. Eviction that copies the whole history on each push. A check of the whole record run again for a field that did not change.
+- **Queries:** `turns` and `allocations` per keystroke, `input_latency` for typing, `workers` for the ranking.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -171,7 +176,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `Forms`, `FormsValidation`, `FormsMask`, `FormsNumber`, `FormsDateRange`, `FormsChoice`, and `FormsHistory` are exposed/integrated in `platform/main.roc` and `platform/test.roc` using record builders (`Check.map2`), `GregorianDate`, `FieldRef`, closed tag unions (zero `[Some, None]` or `Bool` options), and typed errors.
 - [ ] `UndoStack` enforces `max_depth` (`>= 1`, default `100`) in `O(1)` amortized push; `wizard_next_step` aggregates every field error on the active step; `parse_number` and `apply_mask` handle empty, non-finite, division-by-zero, overflow, and multi-byte scalar inputs without crashing.
-- [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star`, covering `Check`, `Mask`, `Number`, `DateRange`, `Choice`, `UndoStack` `Model`, wizard `Model`, `NLogN` `filter_options`, `Linear` mask/number/check, and `Constant` capped undo push.
+- [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star`, covering `Check`, `Mask`, `Number`, `DateRange`, `Choice`, `UndoStack` `Model`, wizard `Model`, `Linear` `filter_options`, `Linear` mask/number/check, and `Constant` capped undo push.
 - [ ] Module `expect`s (with `##` doc comments), `examples/contacts/logic/` + its `tests/star/correctness.roc`, `docs/data.adoc`, `docs/controls.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

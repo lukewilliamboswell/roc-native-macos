@@ -3,9 +3,9 @@ title: Draw text on a drawing surface
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Send a surface only the marks that changed", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceText.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, host/window/Look.swift, host/driver/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/surface, examples/mandelbrot]
+touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceText.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, host/window/Look.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, docs/ui.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/search-config.tsv, tests/star/ui, tests/apps/surface, examples/mandelbrot]
 ---
 
 An app can label what it draws: axis ticks, a value above a bar, a place name on a map. Today a scene has shapes and transforms and no text. `Ui.Mark` holds `Fill`, `Stroke`, `Save`, `Restore`, `Translate`, `Rotate`, `Scale`, `Matrix` and `Opacity` (`platform/Ui.roc:871-881`), `Scene.parse` (`host/drawing/Drawing.swift`) knows the same nine, and no file in `host/` draws or measures a string in a surface. An author who wants a label puts a `Ui.text` over the surface with `Ui.overlay`, which holds one foreground (`platform/Ui.roc:1010`). Every chart, diagram and map this area ports needs text in the scene.
@@ -59,11 +59,13 @@ The scene's wire form is one mark a line (`platform/Ui.roc:1417-1420`, `docs/arc
 
 `Scene.parse` (`host/drawing/Drawing.swift`) gains the mark. Each text counts as four points against the frame's bound of 65,536 (`Scene.maxPoints`), and a text longer than 1,024 UTF-8 bytes, a non-positive or non-finite `size` (`<= 0`, `NaN`, `Inf`, or `> maxCoordinate`), or a non-finite `turn` (`NaN`, `Inf`) is a scene error naming its line. Empty `text == ""` is valid, counts as four points, draws nothing, and still appears in dumps.
 
-`host/drawing/SurfaceText.swift` draws a text in the Core Graphics renderer (`host/drawing/Drawing.swift`) with `NSAttributedString.draw(at:)` (shaping Latin, CJK, combining marks, emoji, and RTL runs cleanly) in the font `Host.font` / `Look` builds for `Ui.text` (`host/window/Look.swift` / `host/elements/TextKind.swift`), inside the graphics context the surface makes current for its drawing. Its bounding box comes from `NSAttributedString.size()`. The view is flipped (`host/drawing/Drawing.swift`), so text needs no extra flip. With `Constant`, the host maps `at` through the current CTM (`CGContext.userSpaceToDeviceSpace` / current transform), applies `turn` about that point, and draws at identity scale. Sizes and `NSAttributedString` layouts are held in a per-surface cache keyed by `(text, size, weight, design)` capped at 4,096 entries (cleared on scene change, appearance change, or unmount) so repeated frames never grow memory unboundedly.
+`host/drawing/SurfaceText.swift` lays a text out with Core Text (`CTLineCreateWithAttributedString`) and draws the line with `CTLineDraw` in the Core Graphics renderer. It shapes Latin, CJK, combining marks, emoji and right-to-left runs. The font is the system font that `Ui.text` uses at that size, weight and design. The box comes from `CTLineGetTypographicBounds`. Core Text is documented as safe on several threads that share no mutable object, and AppKit's string drawing is not, so a drawing that a job builds can use the same code ("Build a large drawing in a worker job"). The view is flipped (`host/drawing/Drawing.swift`), so the text matrix flips the glyphs. With `Constant`, the host maps `at` through the current transform, applies `turn` about that point, and draws at identity scale.
 
-All of it runs on the main thread, where a surface draws.
+A laid out line belongs to its mark. "Send a surface only the marks that changed" keeps parsed marks from one scene to the next, so a text that did not change keeps its line. Beside it, one cache for the process holds the lines used last, keyed by text, size, weight and design and up to 4,096 entries. A new scene, another surface or a new appearance finds its lines there, because a line holds no colour. The least recently used entry goes first. Fonts are kept the same way, by size, weight and design.
 
-`host/interfaces.json` gains the AppKit attribute keys for font and foreground colour and Foundation's `NSAttributedString` symbols if not yet present (`developer.apple.com` documentation evidence, zero Apple SDK `.tbd`/headers). AppKit and Foundation are already in the catalog; the build's audit names any exact symbols.
+The page's own marks are drawn on the main thread, where a surface draws. Their number is the app's own choice, and a changed mark costs that mark.
+
+`host/interfaces.json` gains Core Text with `CTFontCreateUIFontForLanguage`, `CTLineCreateWithAttributedString`, `CTLineGetTypographicBounds`, `CTLineDraw` and the attribute names for the font and for the colour of the context, each with its page of Apple's documentation as evidence. Nothing comes from the SDK's `.tbd` files or headers. The build's audit names any other symbol.
 
 The Metal renderer (`host/drawing/SurfaceMetal.swift`) draws figures by stencil then cover and has no text path. A display-paced surface whose scene holds a `Text` mark draws with Core Graphics and reports `Fallback` through `on_shader`, matching a Mac without a Metal device (`platform/Ui.roc:943`).
 
@@ -87,14 +89,14 @@ roc-star: the family `tests/star/ui/`.
 - A spec with a 1,025-byte UTF-8 text expects the scene error.
 - A spec draws CJK and emoji text and verifies the label in `expect-dump` and non-empty probed pixels.
 - A spec in dark appearance expects `Label` text to be light, since scene colours are AppKit's semantic colours (`platform/Ui.roc:113-142`).
-- `host/tests/SurfaceTextTests.swift` verifies `SurfaceText` cache eviction at 4,096 entries, empty `""` text handling, non-finite/`<= 0` `size` rejection, and `Constant` transform placement.
+- `host/tests/SurfaceTextTests.swift` verifies that a scene with one changed label lays out one line, that the 4,097th line removes the one used longest ago, and empty `""` text handling, non-finite/`<= 0` `size` rejection, and `Constant` transform placement.
 
 Specs draw with Core Graphics unless they ask for Metal (`docs/architecture-media.adoc`), so the gate needs no GPU.
 
 ## Documentation
 
 - `docs/ui.adoc`, "Drawing" (reference): the `Text` mark, `SceneText` defaults, `TextAnchor`, `Scaling`, the one-line normalization rule, the 1,024-byte limit, `size > 0` finite rule, the cost of four points, and Metal `Fallback` when `Text` is present.
-- `docs/architecture-media.adoc`, "Drawing surfaces" (reference): the wire line for `text`. Under "Renderers" (explanation): why a scene that holds text draws with Core Graphics and caches attributed string sizes.
+- `docs/architecture-media.adoc`, "Drawing surfaces" (reference): the wire line for `text`. Under "Renderers" (explanation): why a scene that holds text draws with Core Graphics and which lines it keeps.
 - `docs/search-config.tsv`: add `term` rows for `SceneText`, `TextAnchor`, and `Scaling`.
 - Release note: "A surface's scene can hold text: `Text({ text, at })`."
 
@@ -113,16 +115,16 @@ The contrived cases go to `tests/apps/surface`, the fixture the visualizer becom
 
 - **What can grow:** Marks and text marks in a scene, bytes of text, distinct labels and surfaces. Drawing an unchanged scene must not depend on any of these beyond the draw itself: no new layout for a label that did not change.
 - **Record:** A spec of `tests/apps/surface` that changes one label, and a scenario in `bench/app` with a scene of 100, 1,000 and 10,000 text marks, one label changed per step. `tests/star/ui/perf.roc` keeps `scene_text` `Linear` in marks.
-- **Expected cost:** One changed mark is one turn and one `attr-apply`, with no `view-create` and no `layout-pass`. The surface has one `scene` attribute, so command bytes and parsing grow with the whole scene, not with the change. The capture records no count of marks parsed, surface draws or text layouts for an on-demand surface. Add them to `sync_work` first, and bound draws at one per changed scene.
-- **Look for:** Every label shaped again because the cache is cleared on each scene change, as the plan says it is: an entry keyed on text and font can outlive the scene. A font looked up per mark. A scene sent or drawn again when nothing in it changed.
-- **Queries:** `turns` for command bytes and allocations, `syncs` for the native work, `slow_ticks` for draw time, which appears only as time outside host ticks today.
+- **Expected cost:** One changed label is one turn, one `mark-decode`, one `text-layout` and one `surface-draw` of the area it covered and covers, at all three sizes, with no `view-create` and no `layout-pass`. Its command bytes follow that label. Drawing the same scene again is `text-layout` 0. This change adds `surface-draw` and `text-layout` to the capture, and the scenario declares `(expect-growth constant)`.
+- **Look for:** A line laid out again because its scene, its colour or the appearance changed. A font looked up for each mark. A scene sent or drawn again when nothing in it changed.
+- **Queries:** `growth`, `turns` for command bytes and allocations, `syncs` for the marks and `idle_work` for draws and layouts.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `TextAnchor`, `Scaling`, `SceneText` (with `??` defaults), and `Mark.Text(SceneText)`, normalizing `\r`, `\n`, `\t`, and C0 control bytes to spaces before emission.
-- [ ] `host/drawing/Drawing.swift` (`Scene.parse`) and `host/drawing/SurfaceText.swift` parse `text`, enforce the 1,024-byte limit, `size > 0` finite check, finite `turn`, and 4-point cost against `Scene.maxPoints` (65,536), draw via `NSAttributedString` with `Constant`/`WithScene` scaling and a bounded 4,096-entry cache, fall back to CG with `on_shader = Fallback` on Metal surfaces, and print text marks in `expect-dump`.
+- [ ] `host/drawing/Drawing.swift` (`Scene.parse`) and `host/drawing/SurfaceText.swift` parse `text`, enforce the 1,024-byte limit, `size > 0` finite check, finite `turn`, and 4-point cost against `Scene.maxPoints` (65,536), draw with Core Text with `Constant`/`WithScene` scaling, keep a line while its mark or its cache entry lives, fall back to CG with `on_shader = Fallback` on Metal surfaces, and print text marks in `expect-dump`.
 - [ ] `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear` over 64..65,536), `host/tests/SurfaceTextTests.swift`, `tests/apps/surface` specs (anchors, scaling, 1,025-byte error, CJK/emoji, dark mode), and `examples/mandelbrot` pass.
 - [ ] `docs/ui.adoc`, `docs/architecture-media.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
@@ -130,5 +132,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## References
 
 - Windows: `platform/Primitive.roc` (`LabelMarks`, `LabelAnchor`), `platform/Viz.roc` (`TextProps`, `fit_label`), `docs/guide-graphics-charts-maps.adoc` ("Retained 2D canvases with `Canvas`").
-- https://developer.apple.com/documentation/foundation/nsattributedstring/draw(at:)
-- https://developer.apple.com/documentation/foundation/nsstring/size(withattributes:)
+- https://developer.apple.com/documentation/coretext/ctlinedraw(_:_:)
+- https://developer.apple.com/documentation/coretext/ctlinegettypographicbounds(_:_:_:_:)

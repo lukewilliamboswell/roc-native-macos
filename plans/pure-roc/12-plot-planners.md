@@ -151,9 +151,9 @@ A plot of each constructor over empty or invalid data is a screen no app shows; 
 
 - **What can grow:** Observations, series and categories in one plot, and plots on one screen. One plan's cost must not depend on other plots, and a change of selection or hover must not run a planner again.
 - **Record:** `tests/star/plots/perf.roc` and `tests/star/comparisons/perf.roc`, all `Linear`. Harbourline's specs are the app capture, once its screens show plans.
-- **Expected cost:** A planner runs once per change of its rows or frame, and only for the plots on the screen shown. Its marks are bounded where the plan says so (`3n + 8`, `2n + 6`). One new observation re-plans the whole plot, which is linear; say so in the capture's notes, and move the planner to a worker job if a turn misses its target at the size the app holds.
-- **Look for:** A signal that plans every screen's plots on each week's advance. Rows sorted once per mark or once per series. A `Format` call per tick repeated for a plot whose data did not change.
-- **Queries:** `turns` by node and handler to see which signals planned, `allocations` per planning turn.
+- **Expected cost:** A planner runs once per change of its rows or frame, and only for the plots on the screen shown. Its marks are bounded where the plan says so (`3n + 8`, `2n + 6`). It runs in a worker job, and never in a signal: the job loads the observations, plans, and answers with a picture ("Show a Viz.Plan on a surface with Viz.view"). One new observation plans that plot again, linear in its observations, in the job. The page's part is one question and one answer at any size.
+- **Look for:** A planner called on the page. Every screen's plots planned on each week's advance. Rows sorted once per mark or once per series. A `Format` call per tick repeated for a plot whose data did not change.
+- **Queries:** `workers` for the planning jobs, `turns` and `allocations` to show that the page's part is flat.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

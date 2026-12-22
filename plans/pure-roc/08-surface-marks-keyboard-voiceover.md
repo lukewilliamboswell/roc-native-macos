@@ -15,6 +15,7 @@ A person who uses the keyboard or VoiceOver can move through a chart's bars, hea
 ```roc
 PickProps := {
 	id : U32,
+	key : Str ?? "",
 	hit : PickHit ?? Painted,
 	## What VoiceOver reads for the group, and what makes it reachable by
 	## keyboard: "March, 1,240 units". An unnamed group (or `Named("")`)
@@ -29,13 +30,15 @@ MarkChange : [Entered, Left, Pressed, Clicked, SecondaryClicked, Focused, Unfocu
 Pick({ id: i.to_u32(), name: Named("${b.month}, ${Format.integer(b.units, {})} units") })
 ```
 
+`MarkEvent` gains `name : Str`, the group's name, so a readout needs no table on the page.
+
 `Clicked` from Return, Space or VoiceOver's press is the same event as a click, so an app handles one case. `Focused` and `Unfocused` let it show the readout it shows on hover.
 
 Windows names marks through a layer's `a11y: Labelled({ name, role_description, labels })` with a column of labels (`roc-native-windows/platform/Viz.roc:845-901`). A macOS scene has no columns, so the name sits on the group.
 
 ## Host work
 
-`Ui.roc` serializes `Named(text)` onto the `pick` wire line (`pick ID HIT NAME`) after normalizing `\r\n`, `\r`, `\n`, `\t`, and C0 control bytes to spaces (`Named("")` normalizes to `Unnamed` so empty labels never enter focus or VoiceOver).
+`Ui.roc` serializes `Named(text)` onto the `pick` wire line (`pick ID HIT KEY NAME`) after normalizing `\r\n`, `\r`, `\n`, `\t`, and C0 control bytes to spaces (`Named("")` normalizes to `Unnamed` so empty labels never enter focus or VoiceOver).
 
 Keyboard. A surface with a handled `on_mark` and at least one named group (and `appRegions.count + namedGroups.count <= 1_024`) accepts first responder (`acceptsFirstResponder`), and joins the key view loop as other controls do under the user's keyboard navigation setting (`accessibility/06`).
 
@@ -43,10 +46,12 @@ Keyboard. A surface with a handled `on_mark` and at least one named group (and `
 - Return and Space send `Clicked` for the focused group. Escape clears the focus (`Unfocused`) and updates the focus ring.
 - Resigning first responder (`resignFirstResponder`) emits `Unfocused(focusedId)` and clears the focus ring.
 - The focus ring is drawn around the focused group's box (clamped to the active `Clip` rectangle if clipped) by overriding `drawFocusRingMask()` and `focusRingMaskBounds`, with `noteFocusRingMaskChanged()` when focus moves.
-- When a new scene arrives, focus stays on the same `id` if a named group still holds it (updating focus ring bounds and child element frames), and otherwise clears with `Unfocused(oldId)`.
+- When a new scene arrives, focus stays on the same group if a named one still holds its `key`, or its `id` where it has no key (updating focus ring bounds and child element frames), and otherwise clears with `Unfocused(oldId)`.
 
 VoiceOver. "Describe a drawing surface and its regions to VoiceOver" (`accessibility/13`) gives a surface read-only regions: a list the app sends beside the scene, each an `NSAccessibilityElement` child with a label, a value and an area. This change makes each named pick group a child region without duplicating geometry:
 
+- The elements are made when an accessibility client first asks for the surface's children, and kept. A scene change updates the frame and name of the groups that changed, makes elements for new groups and drops those of groups that went. Nothing is made for a surface that nobody asks about. The count of named groups is kept with the scene, so a scene over the limit makes none.
+- The named groups are in an array in scene order with a map from each group to its place, so an arrow key is one step and not a search.
 - The host adds one region per named group, after the app's own regions, with the group's name as its label and the group's screen box as its area (mapped through `Space` and layer `view` transforms).
 - A group's region has the button role when `on_mark` is `Handled`, and its press action (`accessibilityPerformPress()`) sends `Clicked`. An app's own regions stay read-only images.
 - App regions and named pick groups share `accessibility/13`'s limit of 1,024 per surface. A scene whose combined count passes 1,024 exposes zero child regions, keeps the surface as one `image` element, and disables mark keyboard traversal (emitting `Unfocused` if a mark was focused), since half a chart is worse than a pointer to its companion table ("Pair a canvas with a data table, and copy or export it"). Windows' default threshold is 500 (`roc-native-windows/docs/guide-graphics-charts-maps.adoc:299-300`).
@@ -98,9 +103,9 @@ Every app with a selectable drawing gains from it without a line of its own code
 
 - **What can grow:** Named pick groups (child regions up to 1,024), scene changes per second and arrow-key repeats. A focus move must not depend on the marks in the scene, and an unnamed scene must create no accessibility elements.
 - **Record:** The keyboard and `expect-accessible` specs of `tests/apps/surface`, and a scenario in `bench/app` with 100, 500 and 1,000 named groups that moves focus and then changes one value.
-- **Expected cost:** A focus move is at most one turn for `Unfocused` and one for `Focused`, and one focus ring change, with no scene bytes unless the app changes its scene in reply. A scene change that keeps the same ids reuses the child elements and updates frames and names that changed. The capture has no count of accessibility elements created: add it, and bound it at zero for an unchanged set of names.
+- **Expected cost:** A focus move is at most one turn for `Unfocused` and one for `Focused`, and one focus ring change, with no scene bytes unless the app changes its scene in reply. A scene change that keeps the same ids reuses the child elements and updates frames and names that changed. This change adds `a11y-element`, the elements created. It is 0 for a focus move, a changed value and a scene nobody asked about.
 - **Look for:** Every `NSAccessibilityElement` rebuilt on each scene change. A linear search for the focused id on each key. Child regions built while the combined count is over 1,024, then thrown away.
-- **Queries:** `turns` for the focus events, `syncs` for the scene that follows, `allocations` for the pick line with its names.
+- **Queries:** `turns` for the focus events, `syncs` for the scene that follows and `a11y-element`, `allocations` for the pick line with its names.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

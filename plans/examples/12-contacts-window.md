@@ -20,7 +20,11 @@ This issue waits for all six builders and wires them together in `examples/conta
   - `src/Card.roc`: right pane of `Ui.split` showing the selected contact card only (plus empty/no-match states).
   - `src/Editor.roc`: New Contact and Edit form presented inside `Ui.sheet({ presentation, on_cancel, label }, ...)` with Escape/Cancel (`role: Cancel`) and Save (`Ui.submit_button`).
   - `src/Toolbar.roc`: `Ui.toolbar({ style: Unified }, [Ui.toolbar_button(new_cmd, { key: "new" }), Ui.toolbar_button(delete_cmd, { key: "delete" }), Ui.toolbar_flexible_space(), Ui.toolbar_search(cells.search.signal(), { on_input: ... })])`. The inline search field above the list is removed; `Edit > Find…` (`Command-F`) focuses `toolbar_search` automatically (per "Add a search field to the toolbar").
-- `logic/Book.roc` gains pure grouping (`Group := { id : GroupId, name : Str, count : U64 }`, `GroupId : [AllContacts, Company(Str)]`, `groups : List(Contact) -> List(Group)`, `is_in_group : Contact, GroupId -> Bool`): counts companies via `Dict` in O(N), keeps companies with `count >= 3` sorted alphabetically after `AllContacts`, and handles empty/whitespace company strings by leaving them in `AllContacts` only.
+- The groups come from the database, because the book lives there. `GroupId : [AllContacts, Company(Str)]` is in `logic/Book.roc` with the statements that use it:
+  - the sidebar is `SELECT company, count(*) FROM people WHERE trim(company) <> '' GROUP BY company HAVING count(*) >= 3 ORDER BY company`, over an index on `company`. The job that opens the book answers it, and so does each job that changed a contact. A selection, a search and a scroll do not ask it;
+  - the group is one more condition in the question that fills `shown`, so a search inside a group is one question and one pass;
+  - the status bar shows the number that `shown` answered with, beside the total. Nothing is counted on the page.
+  A company of spaces alone is in `AllContacts` only.
 - Each module in `src/` opens with `##` doc comments naming the builder it demonstrates and linking to its manual how-to.
 - Leaf features (columns/sorting, section headers, multiple selection, context menus, City combo box, tags, separate card windows, SQLite, Forms fields, drag-out) remain in their own issues.
 
@@ -34,14 +38,14 @@ Quint: none. The six builder issues own their models (`window_panes.qnt`, `split
 
 roc-star, extending `examples/contacts/tests/star/`:
 
-- `examples/contacts/tests/star/correctness.roc`: properties of `Book.groups` and `Book.is_in_group` checking that every contact belongs to `AllContacts`, each contact belongs to at most one `Company` group, every emitted `Company` group has `count >= 3`, and contacts with empty/whitespace `company` appear in no `Company` group.
-- `examples/contacts/tests/star/perf.roc`: `Book.groups` over 250 to 16,000 contacts, `max_growth: NLogN` (using `Dict` counting + sorting), with `expect` bounds.
+- `examples/contacts/tests/star/correctness.roc`: the page's part is a plain function from the answered groups and the selected one to the rows of the sidebar. A selected company whose group is gone gives `AllContacts`, `AllContacts` is always first, and the order is the database's.
+- `perf.roc` gains nothing, because no pass over the contacts is left in Roc. `bench/app` bounds the query's steps instead.
 
 ## Tests
 
 - All existing Contacts specs (`search-select`, `add-edit-delete`, `required-name`, `no-match`, `import`, `import-bad`, `export`, `saved`) are re-recorded for the new toolbar/panes/sheet/status-bar dump layout.
 - New specs:
-  - `groups.scm`: selecting a company group in the sidebar narrows the list and updates the `(status-bar)` count;
+  - `groups.scm`: selecting a company group in the sidebar narrows the list and updates the `(status-bar)` count. A third contact in a company adds its group, and taking one away removes it and shows `All Contacts` if it was selected;
   - `sheet.scm`: New Contact opens `Ui.sheet`, Escape cancels without saving, blank name is refused inside the sheet;
   - `divider.scm`: resizing the window widens the card pane while keeping the list pane's width;
   - `toolbar-search.scm`: typing into `toolbar_search` and pressing `Command-F` filters the list;
@@ -67,18 +71,18 @@ This is Contacts (`examples/contacts`). Splitting `src/` into `Sidebar.roc`, `Li
 ## Performance
 
 - **What can grow:** Contacts, companies in the sidebar and keys typed into the search. Selecting a contact or typing must not build views or copy data for the whole book.
-- **Record:** `search-select`, `groups` and `toolbar-search` for ordinary use, and the Contacts list scenario in `bench/app` at 1,000, 10,000 and 100,000 contacts. The roc-star `Book.groups` workload keeps NLogN growth.
-- **Expected cost:** A selection is 1 turn that updates the card and at most two rows. A search key or a group change sends commands for the rows in sight only. `groups` runs when contacts change and not on selection, search or resize. Sidebar, split and pane changes create no list views.
-- **Look for:** `groups` or the filter recomputed on each selection, one pass over the book for each sidebar group, the status count made by building the filtered list again, and grouping or filtering left on the page.
-- **Queries:** `turns`, `syncs` (`view-create`, `row-materialize`, `list-reload`), `allocations` and `workers`.
+- **Record:** `search-select`, `groups` and `toolbar-search` for ordinary use, and the Contacts list scenario in `bench/app` at 1,000, 10,000 and 100,000 contacts, with a group chosen and a company changed.
+- **Expected cost:** A selection is 1 turn that updates the card and at most two rows. A search key or a group change is one job and commands for the rows in sight, the same on the page at every size. The groups query runs when the book opens and after an edit or an import, and reads the index on `company`, which `database-step` shows: one step for each entry, in the worker. Sidebar, split and pane changes create no list views and run no job.
+- **Look for:** the groups asked for on a selection, search or resize, one query for each sidebar group, the status count asked for apart from the list, a scan of the table where the index serves, and contacts held on the page to group or filter them.
+- **Queries:** `turns`, `syncs` (`view-create`, `row-materialize`, `list-reload`), `allocations`, `workers` and `effects` with `database-step`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `examples/contacts/src/` is split into `main.roc`, `Sidebar.roc`, `List.roc`, `Card.roc`, `Editor.roc`, and `Toolbar.roc` composing `Ui.window` (`status_bar`), `Ui.panes`, `Ui.split`, `Ui.toolbar`, `Ui.toolbar_search`, and `Ui.sheet`, each with `##` doc comments.
-- [ ] `examples/contacts/logic/Book.roc` implements `GroupId`, `groups` (O(N) `Dict` count, `>= 3` threshold, sorted), and `is_in_group` with `##`-documented `expect`s.
-- [ ] `examples/contacts/tests/star/correctness.roc` and `perf.roc` (`Book.groups` `max_growth: NLogN` over 250..16,000 contacts) pass under `scripts/star.roc` and `macos.roc star`.
+- [ ] `examples/contacts/logic/Book.roc` has `GroupId` and the groups statement, with `##`-documented `expect`s, and no function there or on the page walks the contacts to group, count or filter them.
+- [ ] `examples/contacts/tests/star/correctness.roc` passes under `macos.roc star`, and the bench bounds the page's part of a group change as `constant`.
 - [ ] All existing and new specs (`groups`, `sheet`, `divider`, `toolbar-search`, `keyboard`, `demo`) pass under `blueprint run check -- examples` (at least one portable spec), refreshing `docs/images/contacts.{gif,png}`.
 - [ ] `docs/lists.adoc` and `README.md` are updated and pass `blueprint run check -- manual`, `blueprint run docs`, and `blueprint run check`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

@@ -8,7 +8,7 @@ needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/drawing/Drawing.swift, host/drawing/SurfaceLayers.swift, host/drawing/SurfaceMetal.swift, host/elements/SurfaceKind.swift, host/driver/Dump.swift, models/surface_layers.qnt, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/specs.adoc, docs/conventions.adoc, docs/search-config.tsv, tests/star/ui, host/tests/SurfaceLayersModelTests.swift, tests/apps/surface, models/README.md]
 ---
 
-An app can pan and zoom a map of ten thousand marks by sending six numbers a frame, and move a crosshair over a chart without resending the chart. Previously a surface had one scene, sent whole as one text attribute (`platform/Ui.roc:968-992`), and the host parsed all of it on every change (`host/drawing/Drawing.swift`). Because a scene number is a constant or a native source's value (`platform/Ui.roc:824-828`), moving what was drawn meant rebuilding and resending the entire scene. `roc-native-windows` keeps layers in its host and transforms them there (`roc-native-windows/platform/Canvas.roc:31-53`, `roc-native-windows/host/crates/host-scene/src/viewport.rs`).
+An app can move a crosshair over a chart without touching the chart, and pan or zoom a drawing by sending six numbers a frame. Previously a surface had one scene, sent whole as one text attribute (`platform/Ui.roc:968-992`), and the host parsed all of it on every change (`host/drawing/Drawing.swift`). "Send a surface only the marks that changed" ends that for a changed mark. A move of the whole drawing still changes every mark. Because a scene number is a constant or a native source's value (`platform/Ui.roc:824-828`), moving what was drawn meant rebuilding and resending the entire scene. `roc-native-windows` keeps layers in its host and transforms them there (`roc-native-windows/platform/Canvas.roc:31-53`, `roc-native-windows/host/crates/host-scene/src/viewport.rs`).
 
 ## Proposed API
 
@@ -34,7 +34,7 @@ LayerKey :: Str.{
 }
 
 ## One layer of a surface. `key` names it: lowercase letters, digits and
-## `-`, at most 32 bytes, unique in the surface. A change to `scene`
+`-`, at most 32 bytes, unique in the surface. A change to `scene`
 ## redraws this layer alone. A change to `view` moves it without a new
 ## scene.
 Layer(ctx) := {
@@ -72,14 +72,14 @@ Windows puts one `viewport` on the canvas and marks each layer `World` or `Scree
 The layers are attributes of the one `ui-surface` element (`host/elements/SurfaceKind.swift`), so no element or view is added per layer:
 
 - `layers`: the keys in paint order, with each key's space (`in-scene` or `on-surface`).
-- `scene.KEY`, `view.KEY` and `shown.KEY`, one each per layer.
+- `scene.KEY`, `view.KEY` and `shown.KEY`, one each per layer. A layer's marks have keys and are sent, kept and redrawn as "Send a surface only the marks that changed" does for one scene, so a changed mark in a layer costs that mark.
 
 `SurfaceKind` routes attributes by prefix; an invalid key, a repeated key, or more than 16 layers is caught in `Ui.layered_surface` (building an error/crash or validated via `LayerKey` + `Dict` O(N) uniqueness check) and enforced as a fatal host error naming the surface. Zero layers is valid and draws background only. Any non-finite `Transform` entry (`NaN` / `Inf`) is a fatal surface error naming the layer.
 
 A new `host/drawing/SurfaceLayers.swift` holds, for each layer, its parsed marks and a cached picture (at most 16 cached pictures total per surface, sized to `min(surfaceBackingSize, 16_384)` pixels per side). The picture's cache key is the layer's scene version, its `view` transform, the surface's size and backing scale, and the effective appearance, since scene colours are AppKit's semantic colours and change with dark mode (`host/drawing/Drawing.swift`). An `OnDemand` frame draws each `Shown` layer whose key changed into its picture and composes the 0..16 pictures in order. A `Hidden` layer drops its cached picture immediately, skips drawing, and exposes no pick groups or accessibility regions.
 
 - A crosshair move redraws the crosshair layer and composes.
-- A pan redraws every `InScene` layer as vectors under the new view. No scene is parsed and none is sent.
+- A pan redraws every `InScene` layer as vectors under the new view. No scene is parsed and none is sent. That is main thread work in the number of marks, so it fits layers that the page wrote. A layer with the user's own data is a drawing from a job, whose picture is drawn off the main thread ("Build a large drawing in a worker job"). `Layer.scene` takes both once that has landed.
 - A `Display`-paced surface draws every `Shown` layer every frame, as it draws its one scene today (`host/drawing/Drawing.swift`), on either Core Graphics or Metal, and keeps no pictures.
 
 Hit-testing, regions, and transform inversion (`SurfacePick` / `SurfaceLayers`):
@@ -133,16 +133,16 @@ No app writes layers by hand. Harbourline (`examples/business-dashboard`) gets t
 
 ## Decisions
 
-- Redraw `InScene` vector layers directly under new `view` transforms without a bitmap pan preview. Redrawing vectors under an updated `Transform` is exact and avoids a second bitmap-preview reconciliation path; if `bench/atlas` later fails to hold 60 fps on its largest fixture, a bitmap gesture preview can be added as a measured follow-up.
+- Redraw the page's own `InScene` layers as vectors under a new `view`. It is exact and they are small. Drawings of the user's data come from a job and move as pictures until the exact one is ready, which "Build a large drawing in a worker job" adds.
 - Enforce one 65,536-point frame budget across all `Shown` layers rather than 16x per layer until a benchmark justifies raising it.
 
 ## Performance
 
 - **What can grow:** Layers (up to 16), marks per layer, gesture steps per second and backing pixels. A crosshair move must not depend on the marks of other layers, and a view change must not parse, encode or send a scene.
 - **Record:** A spec of `tests/apps/surface` with two layers that moves the crosshair and pans, and a scenario in `bench/app` with 1,000, 10,000 and 60,000 marks under a crosshair. The `Constant` workload in `tests/star/ui/perf.roc` is as the plan says.
-- **Expected cost:** A crosshair move is one turn, one `attr-apply`, command bytes independent of the data, and one layer redrawn. A pan is one turn and one `view` attribute per panned layer, at most 16, and no scene bytes. The pan still redraws every `InScene` mark on the main thread on each step. Put the per-layer redraws and marks drawn in the capture: `expect-dump` shows redraws but no query can read them.
+- **Expected cost:** A crosshair move is one turn, one `attr-apply`, command bytes independent of the data, and one layer redrawn. A pan is one turn and one `view` attribute per panned layer, at most 16, and no scene bytes. This change adds `layer-draw` and `picture-bytes` to the capture, beside `mark-draw`. A crosshair move is one `layer-draw`. A pan is one for each `InScene` layer and draws its marks again, which is the cost that "Build a large drawing in a worker job" takes off the main thread for large data.
 - **Look for:** All layers redrawn because a key compares too little. Sixteen full-surface pictures held when most layers never change. A picture drawn for a display-paced surface, or kept for a hidden layer or a closed window.
-- **Queries:** `turns` for command bytes, `syncs` for attributes, `frames` for display pacing, `resources` for the memory of the pictures.
+- **Queries:** `turns` for command bytes, `syncs` for attributes, `idle_work` for `layer-draw`, `mark-draw` and `picture-bytes`, `frames` for display pacing, `resources` for memory.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

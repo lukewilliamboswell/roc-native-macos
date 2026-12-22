@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-115 plans: 20 small, 62 medium, 33 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+117 plans: 20 small, 63 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -24,7 +24,8 @@ interface work and services are written once, on the finished pattern:
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
-`workers/17`, updating a prepared state, waits for an app that needs it.
+`workers/17`, updating a prepared state, comes just before long texts
+(`ui/text-edits`), which are the first to need it.
 
 New work on views and other features waits for the first two groups.
 
@@ -33,10 +34,10 @@ New work on views and other features waits for the first two groups.
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 6 | 2 | 3 | 1 |
-| 4. Apps and native UI | 12 | 3 | 5 | 4 |
-| 5. Files, desktop and security | 33 | 7 | 22 | 4 |
-| 6. Workers, network and media | 42 | 6 | 22 | 14 |
-| 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
+| 4. Apps and native UI | 10 | 3 | 4 | 3 |
+| 5. Files, desktop and security | 34 | 7 | 23 | 4 |
+| 6. Workers, network and media | 44 | 6 | 23 | 15 |
+| 7. Visualization and Harbourline | 23 | 2 | 10 | 11 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -58,7 +59,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 14 |
+| 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 17 |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
@@ -71,7 +72,6 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 2 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
@@ -81,7 +81,6 @@ Split the list's row model first, then give each element kind one file, so every
 | 135 | [Add a search field to the toolbar](menus/06-toolbar-search.md) | menus | S | 2 |
 | 136 | [Move each element kind's dump and spec steps beside its view](host-refactor/14-kind-dump-and-spec.md) | host-refactor | M |  |
 | 137 | [Let an app's windows merge into tabs](windows/09-window-tabs.md) | windows | S |  |
-| 138 | [Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar](examples/12-contacts-window.md) | examples | M |  |
 | 139 | [Add AppKit Gallery, a macOS design system showing every native control](examples/13-design-system.md) | examples | L |  |
 
 ### 5. Files, desktop and security
@@ -90,7 +89,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 20 |
+| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 21 |
 | 140 | [Add accepted file types and a selection mode to `Ui.file_button`](files/02-file-button-types-and-selection.md) | files | S | 3 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
@@ -119,6 +118,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
+| 261 | [Read a file's contents in jobs only](files/15-read-contents-in-jobs.md) | files | M | 1 |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
 | 172 | [Write, copy, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |
@@ -148,10 +148,10 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 190 | [Let a worker job wait without holding a pool slot](workers/03-wait-without-holding-a-pool-slot.md) | workers | L | 13 |
 | 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 1 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 8 |
+| 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 9 |
 | 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
 | 205 | [Move a handle between the page and a job](workers/11-send-a-handle-between-page-and-job.md) | workers | M | 6 |
-| 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M |  |
+| 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 194 | [Stop a worker job that never allocates or calls the host](workers/02-stop-a-job-that-never-yields.md) | workers | M | 1 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
@@ -171,7 +171,9 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
 | 213 | [Upgrade a plain connection to TLS with `start_tls!`](network/08-tcp-starttls.md) | network | M |  |
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S |  |
-| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |
+| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
+| 138 | [Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar](examples/12-contacts-window.md) | examples | M |  |
+| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
 
 ### 7. Visualization and Harbourline
 
@@ -189,10 +191,11 @@ The surface work has no dependency on the ports and can run beside them; the fir
 | 222 | [Port the plot, comparison and scorecard planners](pure-roc/12-plot-planners.md) | pure-roc | L | 2 |
 | 223 | [Export a drawing surface as a PNG or PDF file](pure-roc/09-surface-export.md) | pure-roc | M | 1 |
 | 224 | [Port Diagrams and add the roc-graph-layout package](pure-roc/13-diagrams.md) | pure-roc | L | 1 |
-| 225 | [Measure label widths in a worker job](pure-roc/10-measure-labels.md) | pure-roc | S |  |
+| 225 | [Measure label widths in a worker job](pure-roc/10-measure-labels.md) | pure-roc | S | 1 |
 | 226 | [Reach a surface's pickable marks from the keyboard and VoiceOver](pure-roc/08-surface-marks-keyboard-voiceover.md) | pure-roc | M | 2 |
-| 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 1 |
+| 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 3 |
 | 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |
+| 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 2 |
 | 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | M | 3 |
 | 230 | [Add Canvas for layered, zoomable, pickable drawings in world coordinates](pure-roc/15-canvas.md) | pure-roc | L | 3 |
 | 231 | [Port Charts on Canvas](pure-roc/16-charts.md) | pure-roc | L | 1 |

@@ -91,6 +91,7 @@ Viz := [].{
 	reflow : Plan, ReflowProps -> Plan
 	fit_label : Str, { max_width : F32, font_size : F32 } -> Str
 	svg : Plan -> Str
+	svg_pieces : Plan -> Iter(Str)
 }
 ```
 
@@ -171,8 +172,8 @@ No example changes with this issue: a plan cannot be seen in a window until "Sho
 
 - **What can grow:** Rows, marks, labels, samples before decimation, palette inks and bytes of SVG. `decimate_*` output must not depend on the input's size beyond its target, and nothing may compare every label with every other.
 - **Record:** `tests/star/viz/perf.roc` with the plan's `Linear` workloads, plus `requests` and `layout_with` over 64, 1,024 and 16,384 labels. There is no app to capture until `Viz.view` or an export command shows a plan.
-- **Expected cost:** `requests`, `layout` and `reflow` grow linearly and allocate by output, not per pair. `svg` allocates output bytes in proportion to its rows, within `4096 + 1024 * n`. These are pure calls: an app that runs one over a large table, or writes its SVG, should do it in a worker job, and a signal should not run `svg` until the person asks to export.
-- **Look for:** `Viz.layout` collecting all pairs, or `requests` deduplicating by a linear search. SVG built by repeated string concatenation or escaped twice. The suite is built with `--debug` alone (`scripts/star.roc`), so check the shipped profile for list copies before relying on it.
+- **Expected cost:** `requests`, `layout` and `reflow` grow linearly and allocate by output, not per pair. `svg` allocates output bytes in proportion to its rows, within `4096 + 1024 * n`. These are pure calls that a job makes. `docs/visualize.adoc` shows them only in a `Worker.task`: a job plans, lays out and draws, and another writes the SVG into a file when the person asks to export. `svg_pieces` gives the text as an `Iter(Str)`, so the job writes a large one without joining it.
+- **Look for:** `Viz.layout` collecting all pairs, or `requests` deduplicating by a linear search. SVG built by repeated string concatenation or escaped twice. The suite is built with `--debug` alone (`scripts/star.roc`), which hides a list copied for each element. The scenario in `bench/app` that plans in a job runs in the shipped profile and bounds its allocated bytes.
 - **Queries:** The suite judges growth. In the first app capture, `turns` and `allocations` for the handler that plans or exports.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).

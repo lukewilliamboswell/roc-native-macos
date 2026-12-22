@@ -150,7 +150,7 @@ Both replace formatting an author would otherwise write by hand and copy. The re
 
 - **What can grow:** Values formatted in one turn (table cells, axis ticks, list rows) and the digits of one number. A formatter's cost must not depend on how many values came before it or on how many presets exist.
 - **Record:** A spec of Checksum or Releases that shows formatted values, and `tests/star/format/perf.roc`, `Linear` in values from 64 to 65,536 and in magnitude.
-- **Expected cost:** A small fixed number of allocations per formatted value; measure it and bound it with `expect-allocations-at-most` in the app's spec. Changing one value in a list formats that row alone: `attr-apply` is 1 and nothing else is formatted again. Nothing is formatted for rows the list has not built.
+- **Expected cost:** A small fixed number of allocations per formatted value; measure it and bound it with `expect-allocations-at-most` in the app's spec. Changing one value in a list formats that row alone: `attr-apply` is 1 and nothing else is formatted again. Nothing is formatted for rows the list has not built. A job that answers a page of rows formats them there, and an export formats every row in its job.
 - **Look for:** Formatting a whole column in one signal when one cell changed. Building separator strings or a `LocaleInfo` on each call. Joining one string per digit group.
 - **Queries:** `turns` and `allocations` for the handler that changes the value.
 

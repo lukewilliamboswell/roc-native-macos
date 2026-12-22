@@ -74,7 +74,9 @@ Diagrams := [].{
 ```
 
 ```roc
+# In a job:
 plan = Diagrams.tree({ title: "Support escalation", root: "tier-1", nodes })?
+Viz.draw!(plan, {})
 ```
 
 Names and props follow `roc-native-windows` (`roc-native-windows/platform/Diagrams.roc:42-737`), with any `Bool` props converted to closed tag unions. Three things change:
@@ -149,7 +151,7 @@ This issue writes the chart code of the diagram screens into the shell that "Add
 
 - **What can grow:** Nodes (to 4,096), edges (to 16,384), labels, lanes and schedule days. A selection or a hover must not lay the graph out again, and the working calendar must not walk every day once per task.
 - **Record:** `tests/star/diagrams/perf.roc` with the plan's `Linear` workloads and one at the caps. A capture of Harbourline's diagram screen once `Viz.view` shows it.
-- **Expected cost:** One layout per change of nodes, edges or frame. Edge routing is bounded per edge by its step budget, so total routing grows with edges. A layout near the caps is work that grows with the user's data: run it in a worker job and keep the plan in state.
+- **Expected cost:** One layout per change of nodes, edges or frame. Edge routing is bounded per edge by its step budget, so total routing grows with edges. The layout runs in a worker job, which draws the plan and answers with its picture. The plan itself stays in the job. A nudge of one card is a new layout in the job, and the page shows the last picture until it arrives.
 - **Look for:** Every component laid out again when one label changed. Each routed edge testing every card, which is `nodes * edges` and which the `Linear` workloads must include to catch. Graph conversions that copy the node list per stage.
 - **Queries:** `workers` for the layout job, `turns` and `allocations` for the page's part.
 

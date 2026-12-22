@@ -3,7 +3,7 @@ title: Pair a canvas with a data table, and copy or export it
 area: pure-roc
 kind: feature
 size: M
-depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Port Charts on Canvas", "Show a Viz.Plan on a surface with Viz.view", "Export a drawing surface as a PNG or PDF file", "Add columns and a header to lists", "Sort a list from its column headers", "Let the app own which list row is selected", "Select several rows of a list", "Add Ui.split for two panes with a divider the user drags", "Copy text, HTML, images and files to the pasteboard", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Add Canvas for layered, zoomable, pickable drawings in world coordinates", "Port Charts on Canvas", "Show a Viz.Plan on a surface with Viz.view", "Export a drawing surface as a PNG or PDF file", "Add columns and a header to lists", "Sort a list from its column headers", "Let the app own which list row is selected", "Select several rows of a list", "Add Ui.split for two panes with a divider the user drags", "Copy text, HTML, images and files to the pasteboard", "Check pure Roc with roc-star correctness and performance suites", "Keep a SQLite database open between jobs"]
 needs_roc_signals_release: no
 touches: [platform/Canvas.roc, platform/Charts.roc, platform/Viz.roc, platform/GeoMap.roc, platform/test.roc, host/effects/Pasteboard.swift, host/drawing/SurfaceExport.swift, host/interfaces.json, models/surface_export.qnt, tests/star/canvas, tests/star/clipboard, docs/data.adoc, docs/wire-numbers.adoc, examples/business-dashboard, docs/visualize.adoc, docs/accessibility.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
@@ -15,23 +15,33 @@ An app can put the table behind a chart or map beside it, so that selecting a ro
 ```roc
 Canvas := [].{
 	...
-	TableColumn(ctx) := {
+	TableColumn := {
 		key : Str,
 		heading : Str,
-		values : Signal(ctx, List(Str)),
 		align : [Leading, Center, Trailing] ?? Leading,
 		width : U32 ?? 120,
 	}
 
-	## Row keys are the mark ids, so a table's selection and a canvas's
-	## mark events name the same things.
+	## One row as a job answers it. Its id is the mark's id, so a table's
+	## selection and a canvas's mark events name the same things.
+	TableRow := { id : U32, cells : List(Str) }
+
+	## The rows near those in sight. A job holds the table and answers pages.
+	TablePage := { start : U64, total : U64, rows : List(TableRow) }
+
 	DataTableProps(ctx) := {
 		label : Str,
-		columns : List(TableColumn(ctx)),
-		ids : [ByPosition, Ids(Signal(ctx, List(U32)))] ?? ByPosition,
+		columns : List(TableColumn),
+		page : Signal(ctx, TablePage),
+		## The rows the list will show next. The app asks its job for them.
+		on_range : HandlerOf(ctx, { start : U64, len : U64 }),
+		on_sort : [Ignored, Handled(HandlerOf(ctx, { column : Str, order : [Ascending, Descending] }))] ?? Ignored,
 		selection : TableSelection(ctx),
 		height : Ui.Length ?? Fill,
 	}
+
+	## In a job: one page of a table, from its rows in the order shown.
+	table_page : Iter(TableRow), { start : U64, len : U64, total : U64 } -> TablePage
 
 	TableSelection(ctx) : [
 		One({ selected : Signal(ctx, [NoRow, Row(U32)]), on_select : HandlerOf(ctx, [NoRow, Row(U32)]) }),
@@ -58,13 +68,18 @@ Viz := [].{
 	...
 	TableProps(ctx) := {
 		label : Str,
-		plan : Signal(ctx, Plan),
+		page : Signal(ctx, Canvas.TablePage),
+		columns : List(Canvas.TableColumn),
+		on_range : HandlerOf(ctx, { start : U64, len : U64 }),
 		selection : [Local, Controlled({ value : Signal(ctx, Pick), on_change : HandlerOf(ctx, Pick) })] ?? Local,
 		height : Ui.Length ?? Fill,
 	}
 
 	## A plan's rows as a table whose selection is the view's `Pick`.
 	table : TableProps(ctx) -> Elem(ctx)
+
+	## In a job: one page of a plan's rows.
+	table_page : Plan, { start : U64, len : U64 } -> Canvas.TablePage
 }
 
 Charts := [].{
@@ -88,8 +103,8 @@ GeoMap := [].{
 	...
 	TableMode(ctx) : [
 		NoTable,
-		TableBeside({ columns : List(Canvas.TableColumn(ctx)), on_zoom_to_feature : HandlerOf(ctx, U32) }),
-		TableBelow({ columns : List(Canvas.TableColumn(ctx)), on_zoom_to_feature : HandlerOf(ctx, U32) }),
+		TableBeside({ rows : Canvas.DataTableProps(ctx), on_zoom_to_feature : HandlerOf(ctx, U32) }),
+		TableBelow({ rows : Canvas.DataTableProps(ctx), on_zoom_to_feature : HandlerOf(ctx, U32) }),
 	]
 }
 ```
@@ -99,7 +114,7 @@ Canvas.with_table(
 	{ placement: TableBeside },
 	{
 		canvas: map,
-		table: Canvas.data_table({ label: "Regions", columns, ids: Ids(region_ids), selection: Many({ selected, on_select }) }),
+		table: Canvas.data_table({ label: "Regions", columns, page, on_range: ask_rows, selection: Many({ selected, on_select }) }),
 	},
 )
 ```
@@ -107,35 +122,36 @@ Canvas.with_table(
 Names follow `roc-native-windows`, with `with_table` taking `{ canvas, table }` in a record so the two panes cannot be swapped. What changes:
 
 - `data_table` is the list control with columns from the collections area and uses its `One`/`Many` selection model. `roc-native-windows` builds its own from `Ui.list_view` with search and pinned footers (`roc-native-windows/docs/guide-graphics-charts-maps.adoc:344-345`); search stays in the app with a `Ui.text_field` above the table.
+- The table is a paged list, as Contacts' is ("Keep a SQLite database open between jobs"). The rows, their order and their search stay in the job that also draws the chart. The page holds the rows near those in sight. `roc-native-windows` takes whole columns on the page.
 - `with_table` wraps `Ui.split`, a native split view. Both panes join the window's key view loop and AppKit handles the divider.
 - `copy_picture` exports the referenced surface via `Ui.export_surface` and writes both PNG and PDF to `NSPasteboard` (requiring `Grants.clipboard`; missing grant returns `Err(NotGranted)`). `roc-native-windows` has `Canvas.copy_button`.
 - `export` forwards to `Ui.export_surface` (`09-surface-export.md`), answering `Engine.Ask(Engine.File, Ui.ExportError)` in memory without a grant; saving the returned `Engine.File` to disk uses `Files.save_file`, which checks `Grants.files`.
 - `Viz.table` is a named builder (in `roc-native-windows`, apps wire a plan's rows manually, `roc-native-windows/docs/chart-activation.adoc`).
 - `GeoMap.map` gains `table : TableMode(ctx) ?? NoTable`, calling `Geometry.viewport_for_bounds` on `on_zoom_to_feature`.
 
-### Column alignment and CSV formula-injection guard
+### Short rows and CSV formula-injection guard
 
-`ids` (or `0 ..< max_col_len` for `ByPosition`) determines row order and row count. Any `TableColumn` shorter than the row count renders `""` for trailing cells without shifting earlier rows; any `TableColumn` longer than the row count ignores trailing values. Duplicate ids in `Ids` keep first-seen order without crashing.
+A row with fewer cells than the table has columns shows `""` in the rest, and one with more shows the first ones. An id that comes twice in a page keeps its first row. A page that answers an older question or range is dropped.
 
-When a table's rows (or a frozen `Reports.table`) are exported as CSV via `roc-parser`'s `CSV.encode` in Harbourline or `Viz.table` helpers, every cell whose trimmed text begins with `=`, `+`, `-`, `@`, `\t`, or `\r` is prefixed with `'` (matching `pure-roc/00-packages.md` and `Reports`) so spreadsheet apps never evaluate formulas.
+A CSV export is one job that writes the rows, a row at a time, through `roc-parser`'s `CSV.encode` into a file it builds, and answers with the file. No CSV text and no whole table reaches the page. Every cell of a table's rows (or a frozen `Reports.table`) whose trimmed text begins with `=`, `+`, `-`, `@`, `\t`, or `\r` is prefixed with `'` (matching `pure-roc/00-packages.md` and `Reports`) so spreadsheet apps never evaluate formulas.
 
 ## Host work
 
 The split view, columns, selection, and `Canvas.export` (`Ui.export_surface`) need no new host code. `Canvas.copy_picture` adds one `SERVICE_FX` handler (`kind = 241`, recorded in `docs/wire-numbers.adoc` under the `200..299` desktop/clipboard range) with `Authority.grant(.clipboard, denied: .answer([253]))` in `ServiceTable`, returning `NotGranted` when `Grants.clipboard` is missing:
 
-- On `@MainActor`, `host/effects/Pasteboard.swift` decodes `{ reference : Str }` and calls `host/drawing/SurfaceExport.swift` to render the mounted surface with the Core Graphics renderer (`appearance: Light`, `background: SurfaceBackground`), returning `NotFound`, `EmptyBounds`, or `TooLarge` immediately on invalid references or bounds.
-- Off the main thread on the export queue, it encodes both a `2x` PNG (`NSBitmapImageRep.representation(using: .png, properties: [:])`) and a vector PDF (`CGContext` PDF data).
+- On `@MainActor`, `host/effects/Pasteboard.swift` decodes `{ reference : Str }` and calls `host/drawing/SurfaceExport.swift` for a snapshot of the mounted surface (`appearance: Light`, `background: SurfaceBackground`), returning `NotFound`, `EmptyBounds`, or `TooLarge` immediately on invalid references or bounds.
+- Off the main thread on the export queue, it draws the snapshot and encodes both a `2x` PNG (`NSBitmapImageRep.representation(using: .png, properties: [:])`) and a vector PDF (`CGContext` PDF data).
 - Hops back to `@MainActor` via `Host.answer`; if the request was cancelled before delivery, the buffers are discarded without touching the pasteboard. Otherwise it writes both representations in one `clearContents()` call (`setData(_:forType: .png)` and `setData(_:forType: NSPasteboardTypePDF)`) to `NSPasteboard.general` (or the spec runner's private `NSPasteboard.withUniqueName()`), updates `Pasteboard.lastOwnCount`, and answers `Ok({})`.
 
 `host/interfaces.json` adds `_NSPasteboardTypePDF` under `AppKit` with Apple's `NSPasteboard.PasteboardType.pdf` documentation page as `PROVENANCE.md` evidence; `NSPasteboard`, `NSPasteboardTypePNG`, `NSBitmapImageRep`, and Core Graphics PDF contexts are already cataloged.
 
 ## Modelling
 
-Quint: table selection is modelled where the list control is, and dual-format surface export/cancel-before-delivery for `copy_picture` (`SERVICE_FX` `241`) extends `models/surface_export.qnt` (sharing its `exportAsked`, `pictureDrawn`, `encodeFinished`, `answerDelivered`, `scopeEnded`, `surfaceRemoved` state machine and `Observatory` capture rules).
+Quint: table selection is modelled where the list control is, and dual-format surface export/cancel-before-delivery for `copy_picture` (`SERVICE_FX` `241`) extends `models/surface_export.qnt` (sharing its `exportAsked`, `snapshotTaken`, `encodeFinished`, `answerDelivered`, `scopeEnded`, `surfaceRemoved` state machine and `Observatory` capture rules).
 
-roc-star: `tests/star/canvas/correctness.roc` gains a `Model` machine of the linked selection: events `markClicked(id)`, `rowSelected(ids)`, `dataReplaced(ids)`, and `cleared`. Rules: the table's selected rows and the canvas's highlighted marks are always the same set; a selected id that leaves `ids` leaves the selection; in `One` mode the set has at most one member. A second target checks that `data_table` preserves `ids` order, pads columns shorter than `ids` with `""` without shifting rows, truncates columns longer than `ids`, and neutralizes CSV formula-prefix characters (`=`, `+`, `-`, `@`, `\t`, `\r`). `tests/star/clipboard/correctness.roc` gains round-trip wire tests for `SERVICE_FX` `241` (`copy_picture` payload and `CopyError` tags).
+roc-star: `tests/star/canvas/correctness.roc` gains a `Model` machine of the linked selection: events `markClicked(id)`, `rowSelected(ids)`, `dataReplaced(ids)`, and `cleared`. Rules: the table's selected rows and the canvas's highlighted marks are always the same set, for rows on the page and off it; a selected id that the job says has left the data leaves the selection; in `One` mode the set has at most one member. A second target checks that pages of any size, put together, are the job's rows in order, that a short row is padded, and that the export neutralizes CSV formula-prefix characters (`=`, `+`, `-`, `@`, `\t`, `\r`). `tests/star/clipboard/correctness.roc` gains round-trip wire tests for `SERVICE_FX` `241` (`copy_picture` payload and `CopyError` tags).
 
-`perf.roc`: building a table's rows is `Linear` in rows for 64 to 16,384, and applying a selection of `k` ids to `n` marks is `Linear` in `n` (via `Set` lookup, never `O(k * n)`). Row construction, selection filtering, and CSV formula-prefix sanitization use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(row_count)` when row count is known) instead of chained allocating `List.map`/`List.keep_if` calls.
+`perf.roc`: `table_page` is `Linear` in the rows before the page's end and allocates for the page alone, and the CSV job is `Linear` in rows for 64 to 16,384 with a `Constant` largest live allocation. A selection of `k` ids is sent as `k` ids: the host has a map from an id to its group, and the list one from an id to its row on the page. Row construction and CSV formula-prefix sanitization use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(row_count)` when row count is known) instead of chained allocating `List.map`/`List.keep_if` calls.
 
 ## Tests
 
@@ -144,12 +160,14 @@ roc-star: `tests/star/canvas/correctness.roc` gains a `Model` machine of the lin
 - `(select (list-row "March"))` highlights the March bar: a probe finds the selection outline.
 - A click on the May bar selects the May row: `(expect-tree …)` shows it selected.
 - Sorting the table by value keeps the selection on the same months.
+- A click on a bar whose row is not on the page scrolls to it: the app asks the job for the row's place.
+- A CSV export of 10,000 rows is one job, and its answer is a file.
 - Clicking Copy places both PNG and PDF on the spec pasteboard (`expect-clipboard-types` / pasteboard check); Export returns a file handle that saves via `Files.save_file`.
 - Hiding the table in a `chart_card` and showing it again keeps the selection.
 
 ## Documentation
 
-- `docs/data.adoc`, "Canvas", "Viz", and "Charts" (reference): `Canvas.data_table`, `Canvas.with_table`, `Canvas.export`, `Canvas.copy_picture`, `Viz.table`, `Charts.chart_card`, `GeoMap` `TableMode`, column mismatch rules, CSV formula neutralization, and grants (`Grants.clipboard` for copy, `Grants.files` when saving an exported handle).
+- `docs/data.adoc`, "Canvas", "Viz", and "Charts" (reference): `Canvas.data_table`, `Canvas.with_table`, `Canvas.export`, `Canvas.copy_picture`, `Viz.table`, `Charts.chart_card`, `GeoMap` `TableMode`, short rows, CSV formula neutralization, and grants (`Grants.clipboard` for copy, `Grants.files` when saving an exported handle).
 - `docs/wire-numbers.adoc`: record `SERVICE_FX` kind `241` for `Canvas.copy_picture`.
 - `docs/visualize.adoc` (how-to): `[#pair-table-drawing]` "Put a table beside a drawing" (`// spec:` and `include::` from Harbourline), covering shared ids, copy, export, and why dense drawings pair with a table.
 - `docs/accessibility.adoc`, "Lists and drawing surfaces": link its dense-drawing rule to that how-to.
@@ -175,17 +193,17 @@ A twelve-bar chart with its table, for the specs, goes to `tests/apps/viz`.
 
 - **What can grow:** Rows, columns, selected ids and picture size. A selection must not rebuild rows, the drawing must not be lowered again for a selection, and only the rows in view may be built as views.
 - **Record:** The paired-table specs of `tests/apps/viz`, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 rows that selects a row, selects a mark and changes one cell. `tests/star/canvas/perf.roc` as the plan says.
-- **Expected cost:** Selecting a row is one turn, the list's selection and the highlight layer, with the same `row-materialize`, `attr-apply` and command bytes at all three sizes. One changed cell updates one row (`list-row-reload`, not `list-reload`). Applying `k` selected ids is linear in `n` as the plan says, which is still linear for one click: keep the mapping from id to row so one click costs `k`. CSV export encodes every row and belongs in a worker job. `copy_picture` draws on the main thread and encodes off it.
-- **Look for:** Columns zipped into new rows on every selection. CSV text built on each data change instead of on the export command. The hidden table of a `chart_card` kept up to date.
-- **Queries:** `turns`, `syncs` and `allocations` for selection and cell edits, `effects` for copy and export.
+- **Expected cost:** Selecting a row is one turn, the list's selection and one highlighted id, with the same `row-materialize`, `attr-apply`, command bytes and page allocations at all three sizes. A scroll is one job and one page of rows. One changed cell updates one row (`list-row-reload`, not `list-reload`) and draws the chart again in the job. CSV export is one job that streams its rows. `copy_picture` takes a snapshot on the main thread, and draws and encodes off it.
+- **Look for:** Whole columns answered to the page. A walk over all rows for one click. CSV text built on each data change instead of on the export command. The hidden table of a `chart_card` asking for pages.
+- **Queries:** `growth`, `turns`, `syncs` and `allocations` for selection and cell edits, `workers` for pages and CSV, `effects` for copy and export.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `Canvas.data_table`, `Canvas.with_table` (taking `{ canvas, table }`), `Canvas.export`, `Canvas.copy_picture` (`SERVICE_FX` `241` via `host/effects/Pasteboard.swift` + `host/drawing/SurfaceExport.swift`, `NSPasteboardTypePDF` in `host/interfaces.json`, `Authority.grant(.clipboard, denied: .answer([253]))`), `Viz.table`, `Charts.chart_card`, and `GeoMap`'s `TableMode` are implemented with complete prop and error types.
-- [ ] `data_table` preserves `ids` row order, pads short columns with `""` without shifting rows, uses `O(N)` `Set` selection lookup, neutralizes CSV formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`), and `examples/business-dashboard` declares `Grants.clipboard` and `Grants.files` in `grants`.
-- [ ] `models/surface_export.qnt` + `host/tests/SurfaceExportModelTests.swift` cover cancel-before-pasteboard-write, and `tests/star/{canvas,clipboard}/{correctness,perf}.roc` pass under `macos.roc star` (`SERVICE_FX` `241` codec, linked-selection `Model`, column mismatch/CSV properties, `Linear` row building and selection application).
+- [ ] `data_table` shows pages that a job answers, pads short rows with `""`, sends a selection as its ids alone, the CSV export streams from a job to a file and neutralizes CSV formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`), and `examples/business-dashboard` declares `Grants.clipboard` and `Grants.files` in `grants`.
+- [ ] `models/surface_export.qnt` + `host/tests/SurfaceExportModelTests.swift` cover cancel-before-pasteboard-write, and `tests/star/{canvas,clipboard}/{correctness,perf}.roc` pass under `macos.roc star` (`SERVICE_FX` `241` codec, linked-selection `Model`, short-row/CSV properties, `Linear` row building and selection application).
 - [ ] `tests/apps/viz` paired-table specs, `docs/data.adoc`, `docs/wire-numbers.adoc`, `docs/visualize.adoc`, `docs/accessibility.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

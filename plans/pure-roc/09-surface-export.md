@@ -58,9 +58,11 @@ Three things differ from Windows. The answer is a file handle (`Engine.File`) wh
 
 `host/drawing/SurfaceExport.swift` serves one `SERVICE_FX` request kind (`240`, recorded in `docs/wire-numbers.adoc`; `Authority.free` in `ServiceTable`).
 
-- On the main thread, in the turn that asked, it finds the surface by `reference` (sharing the mounted-element reference lookup `Print.target` uses in `host/elements/`; missing or duplicate references both answer `NotFound`). It validates bounds (`width <= 0 || height <= 0` -> `EmptyBounds`) and `Png` `scale` (`!scale.isFinite || scale <= 0` -> `InvalidScale`; `width * scale > 16_384 || height * scale > 16_384` -> `TooLarge`), then draws its current scene with the Core Graphics renderer (`host/drawing/Drawing.swift`), whichever renderer the window uses, under the requested appearance. A trail and shaders are not exported: the export is the scene (or shown layers) over the background.
-- PNG: it draws into an sRGB (`kCGColorSpaceSRGB`) bitmap context of the surface's size times `scale` so colors match identically across displays, then hands the image to a background queue that encodes it with `NSBitmapImageRep.representation(using:properties:)` and writes a `0600` temporary `TempFile` in `TMPDIR` (sanitizing `reference` to `[A-Za-z0-9._-]`, fallback `"surface"`). The answer is delivered to `@MainActor` via `Host.answer`.
-- PDF: it draws into a PDF context of the surface's size on the main thread, where text and semantic colours must be drawn, and writes the `0600` `TempFile` from the background queue.
+- On the main thread, in the turn that asked, it finds the surface by `reference` (sharing the mounted-element reference lookup `Print.target` uses in `host/elements/`; missing or duplicate references both answer `NotFound`). It validates bounds (`width <= 0 || height <= 0` -> `EmptyBounds`) and `Png` `scale` (`!scale.isFinite || scale <= 0` -> `InvalidScale`; `width * scale > 16_384 || height * scale > 16_384` -> `TooLarge`), then takes a snapshot of its shown layers: the parsed marks, which are values that never change, their views, and the colours they name resolved for the requested appearance. That copies references and no marks. The turn ends there. A trail and shaders are not exported: the export is the scene (or shown layers) over the background.
+- PNG: a background queue draws the snapshot with Core Graphics and Core Text into an sRGB (`kCGColorSpaceSRGB`) bitmap context of the surface's size times `scale`, so colors match identically across displays, and encodes it with `NSBitmapImageRep.representation(using:properties:)` and writes a `0600` temporary `TempFile` in `TMPDIR` (sanitizing `reference` to `[A-Za-z0-9._-]`, fallback `"surface"`). The answer is delivered to `@MainActor` via `Host.answer`.
+- PDF: the same queue draws the snapshot into a PDF context of the surface's size that writes to the `0600` `TempFile`. Text and colours need no main thread, because the lines are Core Text's and the colours are values.
+- The queue runs one export at a time, so two large bitmaps are never held together. It checks for a cancel every 1,024 marks.
+- A mark that reads a native source is given that source's value when the snapshot is taken.
 - On delivery, the main thread mints a `HandleKind.file` (`1`) slot in `pageHandles` (`docs/architecture-services.adoc`, "Files"). If `pageHandles` is full, the `TempFile` is deleted immediately and the request answers `EncodeFailed`. The temporary file is released when its handle drops or at teardown.
 
 A request whose scope ends (`CANCEL` / `Requests.cancel`) before the encode finishes is answered to nobody and its temporary file is deleted immediately on cleanup. A surface removed before the turn's draw gives `NotFound`.
@@ -71,16 +73,16 @@ A request whose scope ends (`CANCEL` / `Requests.cancel`) before the encode fini
 
 Quint: `models/surface_export.qnt`.
 
-- State: the set of mounted references; for each request, one of `asked`, `drawn`, `encoded`, `answered`, `cancelled`; the set of temporary files.
-- Actions, named as the host's transitions: `exportAsked(request, ref)`, `pictureDrawn(request)`, `encodeFinished(request)`, `answerDelivered(request)`, `scopeEnded(request)`, `surfaceRemoved(ref)`.
+- State: the set of mounted references; for each request, one of `asked`, `taken`, `encoded`, `answered`, `cancelled`; the set of temporary files.
+- Actions, named as the host's transitions: `exportAsked(request, ref)`, `snapshotTaken(request)`, `encodeFinished(request)`, `answerDelivered(request)`, `scopeEnded(request)`, `surfaceRemoved(ref)`.
 - The model's `step` calls each action directly inside `any { … }`, with `nondet` names equal to the action's parameter names. It keeps no `lastAction`.
-- Invariants: every request is answered at most once; a cancelled request is never answered; `surfaceRemoved` after `pictureDrawn` does not change the answer, since the picture is already taken; when every request is answered or cancelled, no temporary file is left without a handle.
-- Witnesses: `scopeEndsWhileEncodingTest`, where `scopeEnded` between `pictureDrawn` and `encodeFinished` ends with no answer and no file; and `twoRequestsOneSurfaceTest`, where two requests for one reference each get their own file.
+- Invariants: every request is answered at most once; a cancelled request is never answered; `surfaceRemoved` after `snapshotTaken` does not change the answer, since the picture is already taken; when every request is answered or cancelled, no temporary file is left without a handle.
+- Witnesses: `scopeEndsWhileEncodingTest`, where `scopeEnded` between `snapshotTaken` and `encodeFinished` ends with no answer and no file; and `twoRequestsOneSurfaceTest`, where two requests for one reference each get their own file.
 - The host test is `host/tests/SurfaceExportModelTests.swift`. It replays the traces the model generates with an encoder it can hold, restates the two witnesses as cases of the same names, and runs a seeded walk.
 
 The encode finishes on a background queue, so the model is also validated from captures of real runs, under "Validate logs of real host runs against the Quint models":
 
-- Under `ROC_HOST_OBSERVE=lossless`, the host records each transition with `Observe.transition`, with the request's number and the reference's number as integers. `exportAsked`, `pictureDrawn`, `scopeEnded`, `surfaceRemoved` and `answerDelivered` are recorded on the main thread, and `encodeFinished` on the encode queue.
+- Under `ROC_HOST_OBSERVE=lossless`, the host records each transition with `Observe.transition`, with the request's number and the reference's number as integers. `exportAsked`, `snapshotTaken`, `scopeEnded`, `surfaceRemoved` and `answerDelivered` are recorded on the main thread, and `encodeFinished` on the encode queue.
 - The crossing from the encode queue to the main thread is split. `encodeFinished` is the posted action, recorded on the queue before hopping to `@MainActor`, and `answerDelivered` is the delivered one. Neither thread is a realtime thread that cannot wait, so nothing is handed off through a ring.
 - The model takes the number of references and the number of requests in flight as constants, and defines `restore` and `matches`. `Observe.snapshot` records the state as integers in `restore`'s order.
 - Captures come from the export specs of `tests/apps/surface`, the held encode among them; from Harbourline's export spec; and from a threaded case in `host/tests/` that starts eight exports and ends four of their scopes while they encode.
@@ -100,7 +102,7 @@ roc-star: the Roc added is the request encoder and the answer decoder in `Ui.roc
 
 - `docs/ui.adoc`, "Drawing", a new section "Exporting" (reference): `SurfaceProps.reference`, `export_surface`, `ExportFormat`, `ExportProps`, `ExportError`, the sRGB/light defaults, what an export leaves out, the 16,384-px limit, and `Files.save_file` integration.
 - `docs/media.adoc`: a how-to, "Save a picture of a drawing", written against Harbourline's Export menu (`// spec:`): ask for the export, then save the file it answers with `Files.save_file`.
-- `docs/architecture-media.adoc`, "Drawing surfaces", and `docs/architecture.adoc`, "Effects and threads" (explanation): the request and its threads, with a Mermaid sequence diagram of the page's turn, the draw on the main thread, the encode on its queue and the answer back on the main thread.
+- `docs/architecture-media.adoc`, "Drawing surfaces", and `docs/architecture.adoc`, "Effects and threads" (explanation): the request and its threads, with a Mermaid sequence diagram of the page's turn, the snapshot on the main thread, the draw and the encode on their queue and the answer back on the main thread.
 - `docs/specs.adoc` (reference): `expect-export` and `(hold-export)` / `(release-export)`.
 - `docs/wire-numbers.adoc`: service kind `240` (`export_surface`).
 - `docs/conventions.adoc` ("The models") and `models/README.md`: `surface_export` in the index of models.
@@ -124,16 +126,16 @@ The held encode and the error cases go to `tests/apps/surface`.
 
 - **What can grow:** Surface area times scale (to 16,384 pixels a side), marks in the scene and exports in flight. The page's turn must not depend on the pixels encoded, and an app that never exports pays nothing.
 - **Record:** The export specs of `tests/apps/surface` and Harbourline, and a scenario in `bench/app` that exports a scene of 100, 1,000 and 10,000 marks as PNG and as PDF. Record the growth with area as well.
-- **Expected cost:** One export is one request and one answer, with a few dozen command bytes. The scene is drawn once per export on the main thread; PNG encoding and both file writes happen off it. No copy of the file's bytes enters the Roc heap. The draw itself grows with marks and pixels on the main thread, and a PDF is drawn there too: measure both at the largest size, since a large bitmap may stall a turn.
+- **Expected cost:** One export is one request and one answer, with a few dozen command bytes. The turn takes a snapshot, whose cost follows the layers and the colours and not the marks or the pixels. The draw, the encoding and the file's writes are off the main thread. No copy of the file's bytes enters the Roc heap. This change adds `export-pixels` to `request_work`, which is the picture's area once, and `mark-draw` there is each mark once.
 - **Look for:** The bitmap copied again between the draw and the encoder. The scene parsed a second time to export it. Bitmaps or temporary files held after the answer or after a cancel.
-- **Queries:** `effects` for the request's wait and run times, `slow_ticks` for the main-thread draw, `resources` for peak memory. The `effects` family does not count pixels drawn.
+- **Queries:** `effects` for the request's times and counts, `turns` and `idle_work` to show that the main thread drew nothing, `resources` for peak memory.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `SurfaceProps.reference`, `ExportFormat`, `ExportProps`, `ExportError` (`NotFound`, `EmptyBounds`, `InvalidScale`, `TooLarge`, `EncodeFailed`, `Refused`), and `export_surface`.
-- [ ] `host/drawing/SurfaceExport.swift` and `host/elements/SurfaceKind.swift` serve `SERVICE_FX` kind `240` (`docs/wire-numbers.adoc`), validate bounds/scale (`<= 16,384` px, finite `scale > 0`), render light/AsShown CG scenes into sRGB PNG or PDF on main thread, write `0600` sanitized `TempFile`s on a background queue, mint `HandleKind.file` (`1`) on `@MainActor`, and delete temp files on cancel, teardown, or handle exhaustion.
+- [ ] `host/drawing/SurfaceExport.swift` and `host/elements/SurfaceKind.swift` serve `SERVICE_FX` kind `240` (`docs/wire-numbers.adoc`), validate bounds/scale (`<= 16,384` px, finite `scale > 0`), take a snapshot on the main thread, render it light or as shown into an sRGB PNG or a PDF and write `0600` sanitized `TempFile`s on a background queue, mint `HandleKind.file` (`1`) on `@MainActor`, and delete temp files on cancel, teardown, or handle exhaustion.
 - [ ] `models/surface_export.qnt` passes `quint test` and `quint run --mbt` (all 4 invariants and 2 witnesses); `host/tests/SurfaceExportModelTests.swift` and `host/tests/SurfaceExportTests.swift` pass under plain/ASan/TSan; capture validation passes on `tests/apps/surface`, `examples/business-dashboard`, and threaded tests.
 - [ ] `tests/star/ui/correctness.roc`, `tests/apps/surface` specs (`expect-export`, `hold-export`, `release-export`), and `examples/business-dashboard` (updating `grants` to include `Grants.files` for `Files.save_file`) specs pass; `docs/` (`ui`, `media`, `architecture`, `architecture-media`, `specs`, `wire-numbers`, `conventions`, `models/README.md`, `docs/search-config.tsv`) and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

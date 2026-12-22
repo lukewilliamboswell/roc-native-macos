@@ -62,7 +62,9 @@ Forms := [].{
 	SuggestFieldProps(ctx, k) := {
 		label : Str,
 		query : Signal(ctx, Str),
-		options : Signal(ctx, List(LookupOption(k))),
+		## The matches for `query`, best first, at most `limit`. A job ranks
+		## them with `filter_options`, or the page does for a few of its own.
+		matches : Signal(ctx, { query : Str, options : List(LookupOption(k)) }),
 		limit : U64 ?? 12,
 		on_query : HandlerOf(ctx, Str),
 		on_choose : HandlerOf(ctx, k),
@@ -71,7 +73,9 @@ Forms := [].{
 	ComboBoxProps(ctx, k) := {
 		label : Str,
 		text : Signal(ctx, Str),
-		options : Signal(ctx, List(LookupOption(k))),
+		matches : Signal(ctx, { query : Str, options : List(LookupOption(k)) }),
+		limit : U64 ?? 12,
+		## Each edit of the text, which asks for new matches.
 		on_change : HandlerOf(ctx, Str),
 	}
 
@@ -140,6 +144,7 @@ What keeps its `roc-native-windows` shape: `field` and `section`; `Feedback`; `m
 
 What changes for macOS, and why:
 
+- A field takes matches and not options. The app ranks in a job that holds the options, so a keystroke costs the page the rows of the menu. The field shows the matches of an older query until the new ones arrive, and drops matches whose `query` is older than those shown.
 - Names follow AppKit's: `number_box` is `number_field`, `auto_suggest_box` is `suggest_field`, `searchable_combo_box` is `combo_box`, `tag_picker` is `token_field`, and the pickers are fields.
 - `form_grid` and `label_placement` go: forms use `Ui.form_grid`, whose label column is right-aligned beside fields.
 - `number_field` pairs `Ui.caret_field` with `Ui.stepper`. Roc parses and formats through `Forms.parse_number` and `Format.LocaleInfo` so specs give identical results regardless of machine region; Up and Down step the value.
@@ -174,7 +179,7 @@ roc-star: `tests/star/forms/correctness.roc` gains the field glue logic:
 - Token rules under paste: pasted tokens append after existing tokens without duplicates in `O(N)` via `Set`, capped at `max_tokens`.
 - Wizard step validation: clicking Continue on an `InvalidStep` preserves all aggregated `FieldError`s and prevents advancing until every field on the step is valid.
 
-`perf.roc`: a keystroke in `suggest_field` over `n` options is at most `NLogN`; a keystroke in `masked_text_field` is `Linear` in string length; deduplicating `n` pasted tokens is `Linear`.
+`perf.roc`: a keystroke in `suggest_field` is `Constant` in the options its job holds; a keystroke in `masked_text_field` is `Linear` in string length; deduplicating `n` pasted tokens is `Linear`.
 
 ## Tests
 
@@ -211,9 +216,9 @@ roc-star: `tests/star/forms/correctness.roc` gains the field glue logic:
 
 - **What can grow:** Fields in a form, options in a suggest or combo field, tokens and wizard pages. A keystroke in one field must not update another field, and hidden wizard pages must cost nothing.
 - **Record:** The form specs of `tests/apps/builders` and Contacts' editor, and a scenario in `bench/app` with 5, 50 and 200 fields, and one with 100, 1,000 and 10,000 suggest options. `tests/star/forms/perf.roc` as the plan says.
-- **Expected cost:** A keystroke is one turn, one text write at most, and `attr-apply` only for the field and its message: the same at all three form sizes, with `view-create = 0`. A `layout-pass` happens only when a message appears or goes. A masked keystroke is linear in that field's length. Ranking thousands of suggest options on each keystroke is work on the main thread: run it in a worker job.
+- **Expected cost:** A keystroke is one turn, one text write at most, and `attr-apply` only for the field and its message: the same at all three form sizes, with `view-create = 0`. A `layout-pass` happens only when a message appears or goes. A masked keystroke is linear in that field's length. A keystroke in a suggest field is one question and one answer of at most `limit` matches, the same on the page at 100 and at 10,000 options. The ranking is in the job.
 - **Look for:** `visible_feedback` recomputed for every field because all read one `FormMeta` or draft record. A combo box given its whole option list again while its text changes. A VoiceOver announcement or tooltip set again with the same text.
-- **Queries:** `turns`, `syncs` and `allocations` per keystroke, `input_latency` for typing.
+- **Queries:** `turns`, `syncs` and `allocations` per keystroke, `workers` for the ranking, `input_latency` for typing.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -222,7 +227,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `Forms` fields (`field`, `section`, `number_field`, `masked_text_field`, `date_range_field`, `date_time_field`, `suggest_field`, `combo_box`, `token_field`, `focus_first_invalid`, `unsaved_guard`, `wizard`) are exposed with complete prop types and zero `Bool` flags.
 - [ ] `masked_text_field` composes `Ui.caret_field` cleanly across IME composition (`models/text_field.qnt` witness passes in `host/tests/TextFieldModelTests.swift`), Unicode-scalar caret reconciliation, and AppKit undo-manager reset on rewrites.
 - [ ] `wizard` aggregates all `FieldError`s per step and focuses the first invalid field; `token_field` deduplicates in `O(N)` up to `max_tokens`; `UndoStack` wires through `Ui.menu_bar` Edit commands.
-- [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star` (`number_field` and `unsaved_guard` `Model`s, token paste, `NLogN` suggest, `Linear` mask/token deduplication).
+- [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star` (`number_field` and `unsaved_guard` `Model`s, token paste, `Constant` suggest, `Linear` mask/token deduplication).
 - [ ] `tests/apps/builders`, `examples/contacts`, `examples/business-dashboard`, `docs/data.adoc`, `docs/controls.adoc`, `docs/ui.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

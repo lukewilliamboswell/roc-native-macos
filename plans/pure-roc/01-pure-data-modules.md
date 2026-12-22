@@ -75,6 +75,8 @@ Four things differ from Windows:
 
 None. The modules are added to `exposes` in `platform/main.roc` (and `platform/test.roc`), and `scripts/bundle.roc` already stages every tracked `platform/*.roc`, so the platform bundle carries them without a change to the bundler.
 
+A call here costs what it is given, so `docs/data.adoc` says for each one whether it belongs in a job, and its example is a `Worker.task`. `MarkIds` and the view arithmetic of `Geometry` are for the page. `Radix`, `Geometry.build` and `from_bytes`, `Reports` and `Evidence` are for jobs.
+
 ## Modelling
 
 Quint: this issue adds no host state, so it adds no model.
@@ -119,7 +121,7 @@ Harbourline (`examples/business-dashboard`) freezes the quarter under review int
 
 - **What can grow:** Rows sorted, rows frozen into a report, vertices, SVG path bytes, `Geometry` bytes and marks given ids. No cost may depend on the pairs of marks or rows, and reading one feature must not rebuild the whole `Geometry`.
 - **Record:** The suite `tests/star/data/perf.roc`, `Linear` from 64 to 65,536 items, with a workload for `to_bytes` and `from_bytes` and one for `Reports.freeze`. The capture is of the first app that calls these modules (Harbourline); until then there is no app to record.
-- **Expected cost:** `Radix.order` allocates a fixed number of buffers per pass, not one per element. A `.collect()` of `Snapshot.iter` or `Geometry.iter` allocates its list once. In an app these run once when their input changes and never on a hover or a selection. A sort or a geometry build over a large table belongs in a worker job.
+- **Expected cost:** `Radix.order` allocates a fixed number of buffers per pass, not one per element. A `.collect()` of `Snapshot.iter` or `Geometry.iter` allocates its list once. In an app these run once when their input changes and never on a hover or a selection. Sorts, `Geometry.build`, `from_bytes` and `Reports.freeze` run in a worker job in every example and how-to, because their input is the user's data. The page receives the ids of the rows in sight, a drawing or a file.
 - **Look for:** A key function or an `identity` string built again on every radix pass. `List` copies in `Reports.freeze` and `Geometry.build` because a list is still shared when it is appended to. A top-level `Geometry` with an open type, which is built again at every reference (`UPSTREAM_COMPILER_BUGS.md`).
 - **Queries:** The suite judges growth. In the app capture, `allocations` and `turns` for the handler that freezes or exports, and `workers` if it runs in a job.
 
