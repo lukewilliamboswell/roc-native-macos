@@ -944,6 +944,36 @@ Engine := [].{
 	## `prop_s` for live control state.
 	attr_s = Upstream.attr_s
 
+	## A text that the user edits in a control the host draws, such as a native
+	## field, with the event that reports an edit. The control already shows an
+	## edit when the event arrives. When the handler stores the text as it was
+	## typed, nothing is sent back. When it stores another text, or refuses the
+	## edit and leaves the old one in place, the attribute is sent once, after
+	## the handler:
+	##
+	## ```
+	## Engine.element(
+	##     "ui-text-field",
+	##     [Engine.attr_edited({ name: "value", value: name.signal(), event: "input", shown: |sent| sent, on_edit: name.set_value(|_, typed| typed.trim_start()) })],
+	##     [],
+	## )
+	## ```
+	##
+	## `shown` gives the text the control shows, from the text its event
+	## carries, for a control that sends more than its text. It must give that
+	## text exactly. The engine compares it with the app's, whole, so a `shown`
+	## that trims a text the app trims too makes the two equal: nothing is
+	## sent, and the control keeps the spaces the user typed.
+	##
+	## With [attr_s] and [on] apart, every edit is sent back in full, and a
+	## refused one sends nothing.
+	##
+	## It is for a platform's own controls, and the platform must name the
+	## attribute and the event that belong together: the engine can't tell
+	## that a control shows its `value` and reports it as `input`. The host
+	## has duties too, which engine/design.md, "Edited attributes", states.
+	attr_edited = Upstream.attr_edited
+
 	## Follow explicit presence: empty and "false" text remain present, and
 	## `Absent` alone removes an attribute. Typed Html helpers choose absence
 	## upstream. As with `attr_s`,
