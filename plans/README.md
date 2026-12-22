@@ -196,7 +196,7 @@ The surface work has no dependency on the ports and can run beside them; the fir
 | 227 | [Compose a surface from layers that each have a view transform](pure-roc/07-surface-layers.md) | pure-roc | L | 3 |
 | 228 | [Add Harbourline, the one example that reads data from plots, maps and tables](examples/11-business-dashboard.md) | examples | L |  |
 | 262 | [Build a large drawing in a worker job](pure-roc/23-drawings-from-a-job.md) | pure-roc | L | 1 |
-| 263 | [Find and highlight the marks of a large drawing](pure-roc/24-find-marks-in-a-drawing.md) | pure-roc | M | 2 |
+| 263 | [Find, highlight and hide the marks of a large drawing](pure-roc/24-find-marks-in-a-drawing.md) | pure-roc | M | 2 |
 | 229 | [Show a Viz.Plan on a surface with Viz.view](pure-roc/14-viz-view.md) | pure-roc | L | 4 |
 | 230 | [Add Canvas for layered, zoomable, pickable drawings in world coordinates](pure-roc/15-canvas.md) | pure-roc | L | 3 |
 | 231 | [Declare bar and line charts with Charts.chart](pure-roc/16-charts.md) | pure-roc | L | 2 |

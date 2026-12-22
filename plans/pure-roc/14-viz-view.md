@@ -3,7 +3,7 @@ title: Show a Viz.Plan on a surface with Viz.view
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Draw text on a drawing surface", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port the Viz plan model, ChartCore and SVG export", "Describe a drawing surface and its regions to VoiceOver", "Find and highlight the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
+depends_on: ["Draw text on a drawing surface", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port the Viz plan model, ChartCore and SVG export", "Describe a drawing surface and its regions to VoiceOver", "Find, highlight and hide the marks of a large drawing", "Compose a surface from layers that each have a view transform"]
 needs_roc_signals_release: no
 touches: [platform/Declared.roc, platform/Viz.roc, platform/Column.roc (new), platform/Worker.roc, docs/background.adoc, bench/app, platform/main.roc, platform/test.roc, tests/star/viz, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/search-config.tsv, examples/business-dashboard, tests/apps/viz]
 ---

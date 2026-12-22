@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/include/zl.h, host/zig/build.zig, host/zig/build.zig.zon, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/workers/WorkerContext.swift, host/abi/Runtime.swift, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/include/zl.h, host/zig/build.zig, host/zig/build.zig.zon, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/workers/WorkerContext.swift, host/abi/Runtime.swift, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc, .github/workflows/]
 ---
 
 Once this lands, jobs that only compute share the executors with every
@@ -194,13 +194,17 @@ was Zig). This issue verifies the `inRoc` guard around Swift's
 `roc_alloc`, `roc_dealloc`, `roc_realloc`, and hosted functions in the
 real host under tight allocation-plus-signal stress.
 
-Intel (`x86_64-macos`). Nothing has run on `x86_64`. Before enabling the
-signal tier on Intel, a host test must show whether AVX / AVX-512
-lazy-state differences across threads break the second-signal `ucontext`
-copy. Until an Intel Mac passes the host tests of the signal tier, `x86_64` builds
-run the cooperative tier alone (`want` checked at `roc_alloc`,
-`roc_realloc`, and hosted call returns); `docs/services.adoc` documents
-this, and those tests are skipped on `x86_64`.
+Intel (`x86_64-macos`). Nothing has run on `x86_64`. A host test must show
+whether AVX / AVX-512 lazy-state differences across threads break the
+second-signal `ucontext` copy. CI has an Intel runner, `macos-15-intel`, so
+the signal tier's host tests, vector state included, run there as they do
+on `macos-15`. This plan is finished when they pass on both. CI runs only
+for a pushed branch, so the work can land before that, with the Intel run
+listed in this file as its one open check. Until then an `x86_64` build runs
+the cooperative tier alone (`want` checked at `roc_alloc`,
+`roc_realloc`, and hosted call returns). If the tests fail there, the
+fault is fixed in this plan. The cooperative tier alone isn't an answer for
+Intel, because a job that computes without allocating would never give way.
 
 Also note: `Observation` / `Observe.transition` records `preempt` outside
 the signal handler (or via a lock-free pre-reserved trace slot) so the
@@ -361,19 +365,18 @@ Acceptance:
 - the host tests above pass in the real host on arm64;
 - the two refinements are built, and a capture of one computing job alone
   shows no preemption;
-- an Intel build runs the cooperative tier alone until an Intel Mac has
-  passed the signal tier's host tests, vector state included.
+- the signal tier's host tests, vector state included, pass on CI's
+  `macos-15-intel` runner, and the Intel build then has both tiers.
 
 ## Documentation
 
 - `docs/architecture-services.adoc`, "Workers" (explanation): a new section
   "Slices": behaviour, `inRoc` and `yieldBehind`, Mermaid state diagram
-  adding `ready, preempted`, the two tiers, the handler's four refusals,
-  the second signal, and Intel cooperative-only fallback.
+  adding `ready, preempted`, the two tiers, the handler's four refusals
+  and the second signal.
 - `docs/services.adoc`, "Workers" > "What a job may do" (reference): a
   job that computes for long shares the workers in 10 ms slices when
-  another job is ready (and notes Intel cooperative fallback until
-  validated).
+  another job is ready, on Apple silicon and Intel alike.
 - `docs/checking.adoc` (how-to): the lldb command passing `SIGUSR1` and
   `SIGUSR2` through (`process handle SIGUSR2 -s false -p true`), and why
   `SIGUSR2` signal-handler / `zio` stack-switch tests run in plain builds
@@ -428,7 +431,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `host/zig/build.zig.zon` retains the pinned `lukewilliamboswell/zio` `main` commit `c1c5371a019260a585064ac2c143aaeb080caef4` (with `yieldBehind` merged at `de166562`), `host/zig/build.zig` keeps `bundle_compiler_rt = false`, `strip = true`, `link_libc = true`, and `ReleaseSafe`, and every coroutine stack is committed whole at 64 MiB.
-- [ ] `host/zig/src/preempt.zig`, `host/zig/include/zl.h`, `host/abi/Runtime.swift`, and `glue/SwiftGlue.roc` keep `inRoc` strictly in C/Zig trampolines with `atomic_signal_fence(memory_order_release/acquire)` (aligned with `workers/02`) and implement the cooperative `want` tier (`zl_preempt_yield_if_wanted` at `roc_alloc`/`roc_realloc`/hosted return) and `SIGUSR2` signal tier (4 handler checks, `[rocTextStart, rocTextEnd)` verified at startup, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip), while `x86_64` runs the cooperative tier until the signal tier's host tests pass on Intel.
+- [ ] `host/zig/src/preempt.zig`, `host/zig/include/zl.h`, `host/abi/Runtime.swift`, and `glue/SwiftGlue.roc` keep `inRoc` strictly in C/Zig trampolines with `atomic_signal_fence(memory_order_release/acquire)` (aligned with `workers/02`) and implement the cooperative `want` tier (`zl_preempt_yield_if_wanted` at `roc_alloc`/`roc_realloc`/hosted return) and `SIGUSR2` signal tier (4 handler checks, `[rocTextStart, rocTextEnd)` verified at startup, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip).
+- [ ] The signal tier's host tests, vector state included, pass on `macos-15` and on `macos-15-intel`, and both builds have both tiers. The work can land with the Intel run open. This file and its row stay until it has passed.
 - [ ] `host/interfaces.json` adds `_mach_wait_until`, `_mach_timebase_info`, and `_getsectiondata`/`__dyld_get_image_header` (or Mach-O load-command reader, if not already added in `workers/02`) with `xnu`/`dyld`/`cctools` provenance.
 - [ ] `models/worker_pool.qnt` (with `Preempted(how)`, `sliceDue`, `preempt`, `resume`, all 8 invariants, and 8 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR2` signal-handler and `zio` stack-switch tests in plain builds (excluded from `-sanitize=thread` and `-sanitize=address`) while cooperative-tier (`zl_preempt_yield_if_wanted`) and lock/queue tests pass under TSan; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
 - [ ] The recordings count each job's preemptions and the watcher's ticks, and `workers` shows none with nothing else ready.

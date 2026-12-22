@@ -10,7 +10,7 @@ touches: [platform/Charts.roc, platform/test.roc, tests/star/charts, docs/data.a
 
 An app can also show an area, histogram, scatter, bubble, donut, pie, heatmap, waterfall, box or Gantt chart, and a small chart in a table cell. "Declare bar and line charts with Charts.chart" has the declaration, the job, the picture and the view. This plan adds builders to them and changes none of them.
 
-**What is taken over, and what is new.** From `roc-native-windows/platform/Charts.roc` come the builders' names and fields, and the arithmetic of bins, quartiles, fences, slices and cells. New is each chart's drawing as layers of a `Chart`, with its samples and its names for VoiceOver. The micro charts are written new, on one surface of the page's own marks each.
+**What is taken over, and what is new.** From `roc-native-windows/platform/Charts.roc` come the builders' names and fields, and the arithmetic of bins, quartiles, fences, slices and cells. New is each chart's drawing, with a part for each series, with its samples and its names for VoiceOver. The micro charts are written new, on one surface of the page's own marks each.
 
 ## Proposed API
 

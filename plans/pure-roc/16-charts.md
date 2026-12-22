@@ -81,8 +81,8 @@ Charts := [].{
 	line_chart : LineData -> Try(Chart, ChartError)
 	bar_chart : BarData -> Try(Chart, BarError)
 
-	## In a job, for data that the job loads: draw a chart. A `Picture` holds a drawing for each series
-	## and one for the axes, the scales, and the drawn samples' positions, at
+	## In a job, for data that the job loads: draw a chart. A `Picture` holds one drawing, in which
+	## each series is a part with its key, the scales, and the drawn samples' positions, at
 	## most two for each point of width.
 	draw! : Chart, { frame : Frame, range : Range ?? Charts.whole } => Try(Picture, Drawing.DrawingError)
 
@@ -148,7 +148,7 @@ The complete app above, and one with a task of its own that calls `Charts.draw!`
 
 ## Host work
 
-None. `Charts.chart` is `Viz.plot`'s machine with the frame and the range beside the data. `Charts.view` is a `Canvas.view` whose layers are the picture's drawings, one for each series and one for the axes, with the crosshair, the readout and the brush on `Screen` layers of the page's own marks. A legend checkbox hides its series' layer. Hot pure-Roc series paths (non-finite filtering, `AutoDecimate` sampling, and `line_scene`/`bar_scene`/`bar_plan` mark building) use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the output length is known) instead of chained allocating `List.map`/`List.keep_if` calls.
+None. `Charts.chart` is `Viz.plot`'s machine with the frame and the range beside the data. `Charts.view` is a `Canvas.view` with the picture's one drawing as its data layer, and the crosshair, the readout and the brush on `Screen` layers of the page's own marks. Each series is a part of the drawing, and a legend checkbox puts its key in the layer's `hidden`. So a chart has as many series as its data, and never uses more than a few of a surface's 16 layers. Hot pure-Roc series paths (non-finite filtering, `AutoDecimate` sampling, and `line_scene`/`bar_scene`/`bar_plan` mark building) use fused `.iter()` pipelines (up to 16 fused ops, backed by `Iter.custom` with `Ok(exact_count)` when the output length is known) instead of chained allocating `List.map`/`List.keep_if` calls.
 
 ## Modelling
 
@@ -176,6 +176,7 @@ roc-star: `tests/star/charts/`, a port of what remains of `roc-native-windows/te
 - Moving the pointer along the line chart moves the crosshair to the nearest sample, and the readout's text, read from `expect-dump`, is that sample's formatted value.
 - A shift-drag over a range zooms to it; "Reset zoom" restores the rest view.
 - Unchecking a series in the legend removes its line: a probe on the line finds the background, and no job runs.
+- A chart of 24 series draws them all, and hiding the last one runs no job. A bar of a hidden series can't be clicked.
 - A brush over a tenth of the samples asks one job, and a peak that decimation had hidden appears.
 - A click on a bar reports its row.
 - Dark appearance: gridlines and labels use the dark palette.
@@ -205,10 +206,10 @@ Charts over fixed data, for the specs, go to `tests/apps/viz`.
 ## Performance
 
 - **What can grow:** Samples per series (the plan checks 100,000), the bytes of a declared chart's data, series, categories, charts on one screen and pointer moves. A hover must not filter, decimate or lay out the series, and drawn points must depend on the chart's width, not on the samples.
-- **Record:** The `tests/apps/viz` chart specs, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 samples that a job loads, and that hovers, appends one point and zooms. A declared line chart does the same with 100, 1,000 and 4,000 samples in two `Column`s. `tests/star/charts/perf.roc` as the plan says.
-- **Expected cost:** A hover is one turn that changes the crosshair and readout layers only, with the same command bytes and allocations at all three sizes. The nearest sample is a binary search over at most `2 * width + 16` positions. One new point, a new range and a new width step each ask one job, linear in the samples of the range, and its answer is bounded by the width. A legend toggle is one attribute.
+- **Record:** The `tests/apps/viz` chart specs, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 samples that a job loads, and that hovers, appends one point, zooms and hides a series, with 1, 8 and 64 series. A declared line chart does the same with 100, 1,000 and 4,000 samples in two `Column`s. `tests/star/charts/perf.roc` as the plan says.
+- **Expected cost:** A hover is one turn that changes the crosshair and readout layers only, with the same command bytes and allocations at all three sizes. The nearest sample is a binary search over at most `2 * width + 16` positions. One new point, a new range and a new width step each ask one job, linear in the samples of the range, and its answer is bounded by the width. A legend toggle is one attribute and one new picture from the drawing queue, with no job and no `mark-decode`.
 - **The cost that stays:** a declared chart sends its data whole for each change, each finished brush and each width step: 16 bytes for a sample in two `Column`s, linear and 64 KiB at most, which is about 4,000 samples. A longer series, or one that grows many times a second, belongs in the app's own task, which loads the range it needs. Records with text cost more, as "Show a Viz.Plan on a surface with Viz.view" says.
-- **Look for:** Samples answered to the page. A job asked for each brush step or each point of a resize. The crosshair sharing a layer with the data.
+- **Look for:** Samples answered to the page. A job asked for each brush step or each point of a resize. The crosshair sharing a layer with the data. A layer for each series.
 - **Queries:** `growth`, `turns` and `allocations` for hover and append, `syncs` for which layers changed, `workers` for the jobs, `input_latency` for moves.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
@@ -217,6 +218,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] The complete app at the top of this plan runs as written, and `Charts.chart` handles width, range, waiting, stale answers and failures with no code of the author's.
 - [ ] Both complete apps compiled against stubs before the rest was written.
+- [ ] A chart is one drawing with a part for each series, 24 series work, and the legend hides one without a job.
 - [ ] Both builders are pure and `Charts.draw!` runs in a job. No sample that is not drawn reaches the page.
 - [ ] `platform/Charts.roc` and the six canvas-typed `ChartCore` functions (`crosshair_layers`, `step_brush`, `viewport_for_brush`, `viewport_for_brush_clamped`, `clamp_viewport_zoom`, `series_channel`) are exposed, with closed tag unions for every option (`DecimateMode`, `ScaleKind`, `PointsMode`, `Orientation`, `BarLayout`).
 - [ ] Empty, single-point, zero-variance, `NaN`/`Inf`, duplicate-category (`O(N)` via `Dict`) and negative-normalized inputs return typed errors (`BarError`, `ChartError`) or clamp safely without division by zero; `AutoDecimate` bounds rendered points to `c * w + d`.

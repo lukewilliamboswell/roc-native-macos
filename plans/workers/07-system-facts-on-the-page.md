@@ -3,9 +3,9 @@ title: Answer clocks, regional settings and a machine identifier with `System`
 area: workers
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give a job its clocks and random bytes, pinned in specs", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give a job its clocks and random bytes, pinned in specs", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites", "Check host state machines with Quint models in the gate"]
 needs_roc_signals_release: no
-touches: [platform/System.roc, platform/main.roc, host/effects/SystemService.swift (new), host/effects/Effects.swift, host/driver/Spec.swift, host/driver/Simulated.swift, host/app/Boot.swift, host/interfaces.json, tests/star/system/, cli/Spec.roc, scripts/src/Spec.roc, examples/releases/, tests/apps/system/, docs/services.adoc, docs/specs.adoc, docs/architecture.adoc, docs/wire-numbers.adoc]
+touches: [platform/System.roc, platform/main.roc, host/effects/SystemService.swift (new), host/effects/Effects.swift, host/driver/Spec.swift, host/driver/Simulated.swift, host/app/Boot.swift, host/interfaces.json, models/machine_identity.qnt (new), host/tests/MachineIdentityModelTests.swift (new), tests/star/system/, cli/Spec.roc, scripts/src/Spec.roc, examples/releases/, tests/apps/system/, docs/services.adoc, docs/specs.adoc, docs/architecture.adoc, docs/wire-numbers.adoc]
 ---
 
 Once this lands the page can ask for an elapsed-time mark, the user's
@@ -62,7 +62,8 @@ System := [].{
 	secure_random : U64 -> Engine.Ask(List(U8), [TooLarge, Refused])
 
 	## 64 lowercase hex digits: the SHA-256 of this Mac's hardware UUID
-	## (salted with the app's bundle identifier when packaged).
+	## (salted with the app's bundle identifier when packaged). The host
+	## reads it once, off the main thread, and keeps the answer.
 	machine_id : () -> Engine.Ask(Str, [Unavailable, Refused])
 }
 
@@ -83,8 +84,9 @@ The names are Windows'. The shapes differ where the systems do:
   `platform/` defines no date type of its own. It adds
   `currency_code`. It has no `list_separator`, which macOS does not define.
 - `Unavailable` and `TimedOut` are gone from every ask but `machine_id`.
-  Foundation answers these on `@MainActor` without waiting, so the host
-  does not run them on another thread.
+  Foundation answers the others without waiting, so they are answered in
+  the turn that asks. `gethostuuid` can wait, so `machine_id` is read on a
+  queue of the host's.
 - `measure_labels!` is not ported: it measures text for the Windows scene.
 
 ## Host work
@@ -95,9 +97,9 @@ kinds inside the `350..399` system/workers/network range reserved in
 `docs/wire-numbers.adoc` (`350` monotonic, `351` regional, `352` locale
 info, `353` format timestamps, `354` secure random, `355` machine id;
 replacing Windows' `21, 42..44, 61..62` numbers which are unreserved on
-macOS while keeping identical operand/answer byte layouts). All six
-answer synchronously on `@MainActor` via `Host.answer(..., last: true)` in
-the turn that asked:
+macOS while keeping identical operand/answer byte layouts). The first five
+answer on `@MainActor` via `Host.answer(..., last: true)` in the turn that
+asked, and `machine_id` answers from a queue:
 
 - `monotonic` (`350`): `clock_gettime(CLOCK_MONOTONIC)` less the host's
   boot start value (`host/app/Boot.swift`) shared with a job's `mark_time!`.
@@ -114,7 +116,13 @@ the turn that asked:
   pre-1970 negative `I64` timestamps format cleanly via `Date(timeIntervalSince1970:)`.
 - `secure_random` (`354`): `0` returns `[]`; `> 65_536` is refused before
   calling the host (`TooLarge`); otherwise `arc4random_buf`.
-- `machine_id` (`355`): `gethostuuid` with a `1 s` timeout, salted with
+- `machine_id` (`355`): the first ask starts one read on a serial queue of
+  the host's. Asks made meanwhile wait for the same read, and
+  `MainActorHop.post` brings its answer to all of them. The host keeps the
+  answer until the app quits, so a later ask is answered in its own turn.
+  A failure isn't kept, and the next ask reads again. A cancelled ask gets
+  no answer, and the read goes on for the others. The read is
+  `gethostuuid` with a `1 s` timeout, salted with
   `Bundle.main.bundleIdentifier` (UTF-8) when present so two apps on one
   Mac cannot correlate users, hashed with `CC_SHA256` (already linked). A
   failed call or all-zero UUID answers `Unavailable`.
@@ -134,13 +142,30 @@ answer `en-US` and `UTC` unless setup says `(locale "en-AU")` or
 `(time-zone "Australia/Sydney")` (failing one-sentence on invalid
 identifiers in `Spec.roc`). `secure_random` draws from a fixed
 SplitMix64 generator. `machine_id` answers `Unavailable` unless setup says
-`(machine-id "...")` (`cli/Spec.roc` copied to `scripts/src/Spec.roc`).
+`(machine-id "...")`. Only the read itself is replaced, so a spec's ask
+still crosses from the queue to the main actor (`cli/Spec.roc` copied to `scripts/src/Spec.roc`).
 
 ## Modelling
 
-Quint. No model: each ask is answered on the main thread inside the turn
-that made it, so nothing interleaves with it and the host keeps no state
-between asks.
+Quint. Five of the asks are answered inside the turn that made them, so
+nothing interleaves with them. The machine identifier crosses a thread, and
+`models/machine_identity.qnt` covers `MachineIdentity`, the value type in
+`SystemService.swift` that holds its state.
+
+- State: the read (`Idle`, `Reading` or `Posted` with its result), the kept
+  answer, the asks that wait, and the answers sent.
+- Actions: `ask(id)`, `cancel(id)`, `readPosted(result)`, `readDelivered`
+  and `teardown`.
+- Invariants: at most one read runs. No read starts once an answer is kept.
+  Each ask is answered once at most, and never after its cancel or the
+  teardown. Asks wait only while a read is on its way.
+- Witnesses: `secondAskJoinsTest`, `cancelWhilePostedTest`,
+  `failureThenAskReadsAgainTest` and `readEndsAfterTeardownTest`, whose
+  answer is kept for the next page.
+
+`host/tests/MachineIdentityModelTests.swift` replays the generated traces,
+restates the witnesses, and runs a seeded walk with the read on a real
+queue, under ThreadSanitizer too.
 
 roc-star. `tests/star/system/correctness.roc` gains, over generated inputs:
 
@@ -162,7 +187,8 @@ payload for `n` instants (1 to 64) and reading `n` formatted pairs, both
 Specs in a fixture app (`tests/apps/system`): the default `en-US`/`UTC`
 answers; the same instant under `(locale "de-DE")` and
 `(time-zone "Europe/Berlin")`; `(machine-id "abc")` shown, and
-`Unavailable` without it; 65 instants answer `TooLarge`; two `monotonic`
+`Unavailable` without it; three `machine_id` asks in one turn, one of them
+cancelled, give two answers and one read; 65 instants answer `TooLarge`; two `monotonic`
 asks either side of `(advance-time 250)` differ by 250.
 
 ## Documentation
@@ -174,7 +200,8 @@ asks either side of `(advance-time 250)` differ by 250.
 - `docs/specs.adoc`, "Setup" (reference): `(locale ...)`,
   `(time-zone ...)` and `(machine-id ...)`, and default values.
 - `docs/architecture.adoc`, "Effects and threads" (explanation):
-  `SystemService` (`Authority.free`) answers synchronously on `@MainActor`.
+  `SystemService` (`Authority.free`) answers in the turn, except for the
+  machine identifier, which is read once on a queue and kept.
 - `docs/wire-numbers.adoc` (reference): `SERVICE_FX` `350..355` and their
   answer layouts.
 - Release notes: "`System` answers a monotonic mark, regional settings,
@@ -207,7 +234,7 @@ and HID screens (created by whichever of those issues lands first).
 
 - **What can grow:** Asks a turn, instants formatted (up to 64), random bytes and visible rows. The cost must not grow with the rows the app holds but does not show.
 - **Record:** The specs of `tests/apps/system`, a capture of Releases under `(locale "de-DE")`, the roc-star suite `tests/star/system/perf.roc`, and a scenario in `bench/app` formatting the visible rows of a list of 100, 1,000 and 10,000.
-- **Expected cost:** One request and one answer turn for each ask. `locale_info` once a launch and one `format_timestamps` for the rows that came into view, never one a row. No timer and no wakeups. `gethostuuid` can wait up to 1 s, so it must not run again for each ask.
+- **Expected cost:** One request and one answer turn for each ask. `locale_info` once a launch and one `format_timestamps` for the rows that came into view, never one a row. No timer and no wakeups. `gethostuuid` can wait up to 1 s. It runs once in a launch, on a queue, and an ask after that is answered from memory.
 - **Look for:** A formatter built anew for every ask. The same instants formatted again on an unrelated update. A wait for the machine identifier on the main thread.
 - **Queries:** `growth`, `turns`, `effects`, `syncs`, `allocations` and `slow_ticks`.
 
@@ -216,8 +243,9 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `System` exposes `monotonic`, `regional_settings`, `locale_info`, `machine_id` (using `() ->` signatures), `format_timestamps`, and `secure_random` in `platform/System.roc`, handling empty inputs (`[]`, `0`), pre-1970 timestamps, and `> 64` / `> 65_536` `TooLarge` bounds.
-- [ ] `host/effects/SystemService.swift` (`Authority.free` on `SERVICE_FX` `350..355` in `docs/wire-numbers.adoc`) answers synchronously on `@MainActor`, hashing `gethostuuid` + bundle identifier for `machine_id` and obeying `(locale ...)`, `(time-zone ...)`, and `(machine-id ...)` in specs (`cli/Spec.roc` copied to `scripts/src/Spec.roc`).
+- [ ] `host/effects/SystemService.swift` (`Authority.free` on `SERVICE_FX` `350..355` in `docs/wire-numbers.adoc`) answers five of the asks in the turn, reads `gethostuuid` once off the main thread, keeps its hash with the bundle identifier for `machine_id`, and obeys `(locale ...)`, `(time-zone ...)`, and `(machine-id ...)` in specs (`cli/Spec.roc` copied to `scripts/src/Spec.roc`).
 - [ ] `host/interfaces.json` adds `_gethostuuid` (`libSystem`, `gethostuuid(2)` evidence) and `NSDateFormatter`/`NSNumberFormatter`/`NSCalendar`/`Locale` entries with admissible open-source evidence.
+- [ ] `models/machine_identity.qnt` with its invariants and witnesses, and `host/tests/MachineIdentityModelTests.swift` under plain, ASan and TSan, pass.
 - [ ] `tests/star/system/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/system/` specs, `examples/releases/` `(locale "de-DE")` spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

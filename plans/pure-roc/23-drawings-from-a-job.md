@@ -16,7 +16,7 @@ A scene that the page writes is right for a crosshair, a selection or a small di
 
 Everything here assumes that Core Graphics draws a large picture on a queue soon enough for the moved picture to be a short stand-in. Nobody has measured it. So the first pull request has only that: a queue in the host that draws 10,000, 100,000 and 1,000,000 marks into a bitmap at the size and scale of a full window, for boxes, symbols, one long line and texts, and in a fourth case all of them mixed. It records `mark-draw` and the length of each draw in the capture, on the slowest Mac that the project supports.
 
-It is good enough when the exact picture of 10,000 marks in view follows within two frames of the end of a pan, and that of 100,000 within a tenth of a second. A drawing of 1,000,000 has only to finish, be stopped when it is no longer wanted, and never delay the main thread. When it misses, take these in order, and measure after each:
+These are targets and not measurements. It is good enough when the exact picture of 10,000 marks in view follows within two frames of the end of a pan, and that of 100,000 within a tenth of a second. A drawing of 1,000,000 has only to finish, be stopped when it is no longer wanted, and never delay the main thread. When it misses, take these in order, and measure after each:
 
 1. Neighbouring marks with one ink and one pen go into one `CGPath`, as far as the paint order allows.
 2. The picture is cut into tiles, drawn on as many queues as there are performance cores. The marks never change, so the queues share them. A pan then also keeps the tiles still in view and draws only the new ones.
@@ -67,7 +67,7 @@ draw = Worker.task({
 
 `from_marks!` takes an `Iter`, so a job never holds the scene beside its data. The platform pulls marks, encodes them into one buffer of 256 KiB, and hands it to the host each time it fills. A planner that makes its marks one after another uses a fixed amount of memory.
 
-This plan draws and nothing more. Finding the mark under the pointer, reading marks to VoiceOver and outlining a selection need an index of the drawing, and "Find and highlight the marks of a large drawing" adds it. Until then a `Pick` group in a drawing answers `PickGroup`, so no app ships a chart that ignores a click. No plan for `Viz` or `Canvas` starts between the two.
+This plan draws and nothing more. Finding the mark under the pointer, reading marks to VoiceOver and outlining a selection need an index of the drawing, and "Find, highlight and hide the marks of a large drawing" adds it. Until then a `Pick` group in a drawing answers `PickGroup`, so no app ships a chart that ignores a click. No plan for `Viz` or `Canvas` starts between the two.
 
 A drawing is immutable. When its data changes, a job builds another one, and that costs its size, in the worker. A part that changes often is a layer of its own. A drawing that takes edits was the other choice. It would need a second scene language, and what it saves is work that nobody waits for on the main thread.
 

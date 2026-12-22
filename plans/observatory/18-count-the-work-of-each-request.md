@@ -33,7 +33,7 @@ What a capture says about threads, wakeups from idle, open handles and job memor
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
 | `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
 | `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
-| `mark-decode`, `mark-draw` | `sync_work` for the page's own marks, `request_work` and `idle_work` for a drawing from a job | "Send a surface only the marks that changed" and "Build a large drawing in a worker job", whose index is in "Find and highlight the marks of a large drawing" |
+| `mark-decode`, `mark-draw` | `sync_work` for the page's own marks, `request_work` and `idle_work` for a drawing from a job | "Send a surface only the marks that changed" and "Build a large drawing in a worker job", whose index is in "Find, highlight and hide the marks of a large drawing" |
 | `surface-draw`, `text-layout`, `dash-run`, `layer-draw`, `picture-bytes` | `idle_work`, by window | the drawing surface plans |
 | `pick-test` | `idle_work`: outlines tested for the pointer | "Report which mark of a surface the pointer is over" |
 | `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |

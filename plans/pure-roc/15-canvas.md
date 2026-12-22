@@ -3,7 +3,7 @@ title: Add Canvas for layered, zoomable, pickable drawings in world coordinates
 area: pure-roc
 kind: feature
 size: L
-depends_on: ["Compose a surface from layers that each have a view transform", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Draw text on a drawing surface", "Deliver pointer events on a drawing surface", "Report scroll and pinch gestures on a drawing surface", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Port the Viz plan model, ChartCore and SVG export", "Find and highlight the marks of a large drawing"]
+depends_on: ["Compose a surface from layers that each have a view transform", "Report which mark of a surface the pointer is over", "Reach a surface's pickable marks from the keyboard and VoiceOver", "Add dashes, joins, caps, even-odd fills and clips to surface marks", "Draw text on a drawing surface", "Deliver pointer events on a drawing surface", "Report scroll and pinch gestures on a drawing surface", "Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites", "Port Radix, Evidence, Reports, MarkIds and Geometry", "Port the Viz plan model, ChartCore and SVG export", "Find, highlight and hide the marks of a large drawing"]
 needs_roc_signals_release: no
 touches: [platform/Canvas.roc, platform/main.roc, platform/test.roc, tests/star/canvas, docs/data.adoc, docs/ui.adoc, docs/visualize.adoc, docs/architecture-media.adoc, docs/search-config.tsv, tests/apps/viz]
 ---
@@ -79,6 +79,8 @@ Canvas := [].{
 		scene : Signal(ctx, Ui.Scene),
 		space : [World, Screen] ?? World,
 		highlight : Signal(ctx, Ui.Highlight) ?? Engine.const({}),
+		## The keys of the parts to leave out, such as a chart's series.
+		hidden : Signal(ctx, List(Str)) ?? Engine.const([]),
 		visibility : Signal(ctx, [Shown, Hidden]) ?? Engine.const(Shown),
 	}
 
