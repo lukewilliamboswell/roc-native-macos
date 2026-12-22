@@ -26,11 +26,37 @@ final class TokenField: NSTokenField {
         super.layout()
     }
 
+    /// What the field's size depends on while its editor is open.
+    private struct Measured: Equatable {
+        let text: NSObject?
+        let width: CGFloat
+        let font: NSFont?
+        let controlSize: NSControl.ControlSize
+        let bezeled: Bool
+    }
+
+    private var measured: Measured?
+    /// How often the field asked for a new size (tests).
+    private(set) var sizeRequests = 0
+
     override func invalidateIntrinsicContentSize() {
-        // AppKit validates the active editor during layout. That validation
-        // assigns the cell's objectValue even when its measured size stays
-        // the same. Keep that write from starting another constraint pass.
-        if !layingOut { super.invalidateIntrinsicContentSize() }
+        // AppKit validates the active editor whenever it measures the field:
+        // for its size in a layout pass, and for its baseline in the
+        // constraint pass before one. Validation assigns the cell's
+        // objectValue even when nothing changed, and that assignment asks
+        // for a new size. In a row aligned on baselines the constraint pass
+        // then does not settle.
+        if layingOut { return }
+        if let editor {
+            let now = Measured(text: editor.textStorage?.copy() as? NSObject, width: frame.width,
+                               font: font, controlSize: controlSize, bezeled: isBezeled)
+            if now == measured { return }
+            measured = now
+        } else {
+            measured = nil
+        }
+        sizeRequests += 1
+        super.invalidateIntrinsicContentSize()
     }
 
     static func clean(_ text: String) -> String {
@@ -121,6 +147,12 @@ final class TokenField: NSTokenField {
         writing = true
         defer { writing = false }
         objectValue = accepted.map(TokenText.init)
+        // The assignment can ask for a new size before the open editor shows
+        // the new tokens, and the edits below send no change notification.
+        defer {
+            measured = nil
+            invalidateIntrinsicContentSize()
+        }
         shown = accepted
         guard wasEditing else { return }
         if !driven, editor == nil, isEnabled { _ = window?.makeFirstResponder(self) }

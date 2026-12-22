@@ -4,7 +4,7 @@ import AppKit
 enum TokenFieldModelTests {
     static let model = "token_field"
 
-    private enum Presentation { case inline, popover, sheet, statusBar, document }
+    private enum Presentation { case inline, labeled, popover, sheet, statusBar, document }
 
     @MainActor
     private final class Fixture {
@@ -25,16 +25,16 @@ enum TokenFieldModelTests {
         private var kept: [RocList] = []
 
         init(_ tokens: [String] = ["a", "b"], presentation: Presentation = .inline) throws {
-            host = HostSplitTests.makeHost(deferredWindow: presentation == .inline)
+            host = HostSplitTests.makeHost(deferredWindow: presentation == .inline || presentation == .labeled)
             var batch: [UInt8] = [0]
-            if presentation != .inline && presentation != .document {
+            if presentation != .inline && presentation != .labeled && presentation != .document {
                 let owner = host.primaryWindow
                 owner.showsNativeSheetsForTests = presentation == .sheet
                 owner.window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
                 owner.window.makeKeyAndOrderFront(nil)
             }
             switch presentation {
-            case .inline: break
+            case .inline, .labeled: break
             case .popover:
                 batch += AlertTests.elem("ui-popover", 20, in: 0)
                 batch += AlertTests.attr("presentation", "presented", at: 20)
@@ -59,8 +59,15 @@ enum TokenFieldModelTests {
                 batch += AlertTests.text("Page", 32, in: 31)
                 batch += AlertTests.elem("ui-status-bar", 20, in: 30)
             }
-            batch += AlertTests.elem("ui-form", 10, in: presentation == .inline ? 0 : 20)
-            batch += AlertTests.elem("ui-token-field", 1, in: 10)
+            batch += AlertTests.elem("ui-form", 10, in: presentation == .inline || presentation == .labeled ? 0 : 20)
+            if presentation == .labeled {
+                // The label and field share a first baseline.
+                batch += AlertTests.elem("ui-labeled", 11, in: 10)
+                batch += AlertTests.attr("placement", "leading", at: 11)
+                batch += AlertTests.elem("ui-text", 12, in: 11)
+                batch += AlertTests.text("Tags", 13, in: 12)
+            }
+            batch += AlertTests.elem("ui-token-field", 1, in: presentation == .labeled ? 11 : 10)
             batch += Self.tokens(tokens)
             batch += AlertTests.attr("label", "Tags", at: 1)
             batch += Self.listener(1, "change", 1)
@@ -185,6 +192,37 @@ enum TokenFieldModelTests {
                 try f.type(",")
                 try f.checkTokens(["a", "b", "c"], "Comma commits a trimmed painted token.")
                 try check(f.requests == [["a", "b", "c"]], "The native delegate requests one change.")
+            }
+        },
+        Case("TokenFieldModelTests.editingSettlesInABaselineRow") {
+            let f = try Fixture(presentation: .labeled)
+            defer { f.stop() }
+            f.typingReply = { text in AlertTests.attr("completions", text + "imbing", at: 1) }
+            _ = try f.focus()
+            f.host.syncWindows()
+            for text in ["c", "l", ","] {
+                let before = f.field.sizeRequests
+                try f.type(text)
+                let asked = f.field.sizeRequests - before
+                // One edit changes the size at most a few times. Without the
+                // guard, each constraint pass asks again, hundreds of times.
+                try check(asked >= 1 && asked <= 4, "Typing \(text) asked for \(asked) new sizes.")
+            }
+            try f.checkTokens(["a", "b", "cl"], "The edits still commit.")
+        },
+        Case("TokenFieldModelTests.changesAskForASize") {
+            let f = try Fixture(["a"], presentation: .labeled)
+            defer { f.stop() }
+            _ = try f.focus()
+            // The guard drops repeats, never a change. The app writes its
+            // own tokens while the editor stays open.
+            for tokens in [["a", "b", "c"], ["a"], ["d"]] {
+                let before = f.field.sizeRequests
+                f.host.apply([0] + Fixture.tokens(tokens))
+                try check(f.field.editor != nil, "The write should leave the editor open.")
+                try f.checkTokens(tokens, "The write should show.")
+                let asked = f.field.sizeRequests - before
+                try check(asked >= 1 && asked <= 4, "Writing \(tokens) asked for \(asked) new sizes.")
             }
         },
         Case("TokenFieldModelTests.addRefusedAndDuplicateDropped") {
