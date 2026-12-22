@@ -444,6 +444,38 @@ Before you add a check on performance or behaviour, find its place here:
 The scripts only record, run the queries and print the result. Do not keep
 measurements, baselines or exceptions in files of their own.
 
+[#stress-benches]
+== Stress benches
+
+A platform becomes slow through many small changes, each of which looks
+harmless at the size its author tried. The benches under `bench/` exist to
+find those changes. Each one pushes one part of the platform well past
+everyday use, at three sizes or more, and checks how the work grows.
+
+A bench that is worth keeping follows these rules:
+
+* It stresses one thing, such as rows in a list, depth of nesting, text
+  length, open windows, or jobs waiting for a worker. Its name says which.
+* It keeps the change the same while the data grows. Changing one row of
+  100,000 must cost what it costs in 1,000.
+* It judges counts: allocations, command bytes, views created, layout and
+  constraint passes, rows drawn. Counts hold on a busy machine and on CI.
+  Times are for people to read.
+* Its sizes are far enough apart to tell linear work from worse, and the
+  part that depends on the size outweighs the fixed cost.
+* It has been seen to fail. Make the work superlinear on purpose once, and
+  check that the bench reports it.
+
+Two orders of growth are acceptable. A step whose change has a fixed size
+does constant work. A step that must touch all the data does work in
+proportion to it. Anything steeper is a defect in the platform.
+
+Benches record captures and are judged as in
+xref:conventions.adoc#one-system-for-recordings[One system for recordings].
+Pure Roc code has its growth checked by a roc-star suite, in
+`tests/star/perf.roc`. Choose sizes small enough for a bench to run in every
+smoke check, because one that runs rarely finds a problem too late.
+
 [#what-a-builder-must-meet]
 == What a builder must meet
 

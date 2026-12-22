@@ -79,6 +79,14 @@ a pull request.
   or list of exceptions. The same holds elsewhere: improve the system that
   exists before you add another. See
   [One system for recordings](docs/conventions.adoc#one-system-for-recordings).
+- **Benches stress every part of the platform, so that it stays fast.** Each
+  part whose cost can grow, with rows, views, windows, text, messages, jobs
+  or bytes, has a bench under `bench/` that runs it at three sizes or more.
+  Work may grow in proportion to what changed or what is shown, and never
+  faster than the data. A change that adds such a part adds its bench, and a
+  change that makes a count grow faster is fixed at its source before
+  anything is built on it. Do not raise a bound to let it pass. See
+  [Stress benches](docs/conventions.adoc#stress-benches).
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
   - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift`,
