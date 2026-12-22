@@ -735,7 +735,10 @@ at three sizes and say what each action's cost may depend on.
 `(sizes "key" SMALL MEDIUM LARGE)` runs the spec once at each size, and puts
 the size in local storage under `key` before the app starts. The app reads it
 as it reads any stored value and prepares that much data. Each size is at
-least double the one before. Four times apart shows growth well. The runs
+least double the one before. Four times apart shows growth well. A list
+doubles its room when it is full, so choose sizes that sit alike between two
+doublings, such as 8, 32 and 128. With 8, 24 and 72, the last size is just past
+a doubling, and work in proportion looks steeper than it is. The runs
 are named `contacts@100`, `contacts@400` and `contacts@1600`, so do not end a
 spec's own filename with `@` and a number. A step gives that many files with
 `:times size`. `--update` leaves these specs as

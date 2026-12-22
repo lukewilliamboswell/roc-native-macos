@@ -2,9 +2,8 @@
 (test "depth"
   (setup
     (local-storage "bench-scenario" "depth")
-    (sizes "bench-size" 8 24 72))
+    (sizes "bench-size" 8 32 128))
   (limits
-    (growth 1 :allocated-bytes 1.25 :fix "plans/foundation/15-cost-of-a-new-view.md")
     (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
     (growth 2 :view-measure 1.1 :fix "plans/foundation/14-lay-out-only-what-changed.md"))
   (steps

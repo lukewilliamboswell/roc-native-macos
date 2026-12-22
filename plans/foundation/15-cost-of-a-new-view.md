@@ -143,7 +143,6 @@ efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Done when
 
-- [ ] A level of nesting costs the same bytes at any depth, and the mount in `depth.scm` of `bench/app` loses its limit. Today its allocations grow in proportion and their bytes faster. The cause is not known. Either something is copied that gets longer with the depth, or lists that double their capacity make it look so at the bench's three sizes. If it is the second, the sizes change and not the engine.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull
   request names the largest costs that remain with their reasons, and the best
   improvement left out.

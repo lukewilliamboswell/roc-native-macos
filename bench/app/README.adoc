@@ -109,7 +109,9 @@ that will remove it.
 
 . Add its name to `Bench.names` and its view to `scenario` in `main.roc`.
 . Write `tests/specs/NAME.scm` with three sizes, each four times the last or
-  more. The part that depends on the size must outweigh the fixed cost.
+  more. Multiply by a power of two where the step's bytes are judged. A list
+  doubles its room, so with other factors work in proportion can look steeper.
+  The part that depends on the size must outweigh the fixed cost.
 . Say what each step should cost, not what it costs today, and check after it
   that the page shows what the step did.
 . Make the cost superlinear once, on purpose, and check that the bench says so.
