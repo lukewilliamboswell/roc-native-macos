@@ -22,8 +22,7 @@ cost: the page would still encode the whole value once, in one turn. So what
 the page hands over says where the data is, and a worker builds the state from
 it. It is a `File`, a path in a database, or a request to make, with whatever
 small settings go with it. The page needs the rows it shows, and it gets those
-by asking. Contacts already works so: its book is a `File` that a worker wrote,
-and the search and sort data are built from it in the worker.
+by asking.
 
 ## Proposed API
 
@@ -108,8 +107,7 @@ advice.
 
 ## Examples
 
-The `Lab` tab of `tests/apps/workers`. Contacts moves to it with "Update a
-prepared state without preparing it again".
+The `Lab` tab of `tests/apps/workers`.
 
 ## Performance
 

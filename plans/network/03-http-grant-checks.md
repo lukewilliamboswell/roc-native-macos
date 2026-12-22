@@ -3,12 +3,12 @@ title: Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive
 area: network
 kind: feature
 size: M
-depends_on: ["Add Grants and refuse services an app did not declare", Give HTTP typed failures and a per-request body bound, Send a file as an HTTP body and fetch a response body into a file]
+depends_on: ["Add Grants and refuse services an app did not declare", "Answer an HTTP request with a file, and give its failures types", Send a file as an HTTP request body]
 needs_roc_signals_release: no
 touches: [platform/ServiceWire.roc, host/effects/Http.swift, host/effects/HttpService.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/tests/, models/http_transfer.qnt, tests/star/services/, cli/Spec.roc, scripts/src/Spec.roc, examples/releases, tests/apps/http, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/wire-numbers.adoc]
 ---
 
-An app matches `NotGranted` when a request or a redirect leaves its granted origins, a request cannot name another virtual host or smuggle a second header line, and the redirect rule is checked in the gate with no network. "Add Grants and refuse services an app did not declare" adds the origin check itself, and closes three gaps left until `HttpFailure` was reshaped. Its denial was `Network` with a fixed sentence so `HttpFailure` would only change once after "Give HTTP typed failures and a per-request body bound". Its redirect rule had no spec, because a held request never reaches `URLSession` (`host/driver/Simulated.swift`). And headers set by an app were passed through unread (`host/effects/Http.swift`).
+An app matches `NotGranted` when a request or a redirect leaves its granted origins, a request cannot name another virtual host or smuggle a second header line, and the redirect rule is checked in the gate with no network. "Add Grants and refuse services an app did not declare" adds the origin check itself, and closes three gaps left until `HttpFailure` was reshaped. Its denial was `Network` with a fixed sentence so `HttpFailure` would only change once after "Answer an HTTP request with a file, and give its failures types". Its redirect rule had no spec, because a held request never reaches `URLSession` (`host/driver/Simulated.swift`). And headers set by an app were passed through unread (`host/effects/Http.swift`).
 
 ## Proposed API
 
@@ -58,7 +58,7 @@ The header rule is one pure function too, run on the main thread when the reques
 
 A refusal is answered one main-actor task later through the tracked path a bad URL takes (`host/effects/HttpService.swift` / `Http.swift`), so a `CANCEL` later in the same batch still wins.
 
-The origin check, the header rule and the redirect decision apply to `upload` and `fetch` through the same code as `http`.
+The origin check, the header rule and the redirect decision apply to `upload` through the same code as `http`.
 
 No system symbol is new, and the threads are those HTTP has.
 
@@ -88,7 +88,7 @@ A staged answer never reaches `URLSession`, so a spec presents a redirect to the
 - The grants issue's `(expect-denied N)` keeps its meaning; the app now shows the sentence it wrote for `NotGranted`.
 - `expect`s with `##` doc comments beside `ServiceWire.roc` verify envelope tag `253` (`NotGranted`) and `RefusedHeader` decoding.
 
-Specs cover a same-origin redirect, a redirect to a second granted origin, a redirect outside the grant, a downgrade to `http`, the 21st hop, and the same cases for a fetch.
+Specs cover a same-origin redirect, a redirect to a second granted origin, a redirect outside the grant, a downgrade to `http`, the 21st hop, and the same cases for an upload.
 
 ## Documentation
 
@@ -125,7 +125,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `HttpFailure` in `platform/ServiceWire.roc` includes `NotGranted` (tag `253` / class `253`) and `RefusedHeader({ name })`, with `expect`s verifying decoding and malformed-UTF-8 rejection.
-- [ ] `host/effects/Http.swift` / `HttpService.swift` enforce the RFC 9110 `tchar` header-name rule, reject CR/LF/NUL values, reject `Host` and `Proxy-Authorization` in any case, and cap total header bytes at 256 KiB before `Simulated` holds the request, across `http`, `upload`, and `fetch`.
+- [ ] `host/effects/Http.swift` / `HttpService.swift` enforce the RFC 9110 `tchar` header-name rule, reject CR/LF/NUL values, reject `Host` and `Proxy-Authorization` in any case, and cap total header bytes at 256 KiB before `Simulated` holds the request, across `http` and `upload`.
 - [ ] `Http.redirectDecision(from:to:hops:grants:)` is shared by `willPerformHTTPRedirection` and `Simulated.swift` `(redirect-http ...)`, following same-origin redirects up to 20 hops, returning 3xx without forwarding headers for other granted origins, rejecting scheme downgrades/userinfo/ungranted origins with `NotGranted`, and rejecting non-HTTP schemes with `Redirect(NotHttp)`.
 - [ ] `models/http_transfer.qnt` passes `quint test` and `quint run --mbt` (`invOnlyGrantedOriginsContacted`, `invHeadersStayAtFirstOrigin`, `invDeniedTouchesNothing`, `invHopsBounded`, `invSpecAndLiveAgree`, and the 6 witnesses); `host/tests/HttpTransferModelTests.swift` and `host/tests/HttpHeaderRuleTests.swift` pass under plain/ASan/TSan; capture validation passes on `tests/apps/http` and `examples/releases`.
 - [ ] `tests/star/services/correctness.roc`, `tests/apps/http` (including downgrade, 21st hop, CRLF/Host refusal), `examples/releases` (`logic/` `Location` resolution + star property), and `docs/` (`services`, `connections`, `specs`, `architecture-services`, `security`, `wire-numbers`) pass `blueprint run check` and `blueprint run docs`.

@@ -10,17 +10,21 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-114 plans: 21 small, 61 medium, 32 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+115 plans: 20 small, 62 medium, 33 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
-1. The pool: `host-refactor/18`, `workers/03`, with `workers/13`.
-2. Streams, handles and fairness: `workers/06`, `05`, `02`, `15`, `04`, `14`,
-   asking a prepared state by handle, `workers/16`, and updating it,
-   `workers/17`.
-3. The services that prove them: `network/04` (SQLite), `network/06` (TCP) and
-   `workers/08` (`Cmd`), then `workers/11` and `network/05`.
+1. The way to SQLite, because Contacts works on its whole book on the UI
+   thread until it is done: `host-refactor/18`, `workers/03`, `workers/05`, the counts of
+   `observatory/18`, `network/04`, moving a handle (`workers/11`), and
+   `network/05`, which moves Contacts.
+2. The rest of the pool, and streams and fairness: `workers/13`, `06`, `02`, `15`, `04`, `14`, and asking a prepared state by
+   handle, `workers/16`.
+3. The other services that prove them: `network/06` (TCP) and `workers/08`
+   (`Cmd`).
+
+`workers/17`, updating a prepared state, waits for an app that needs it.
 
 New work on views and other features waits for the first two groups.
 
@@ -28,10 +32,10 @@ New work on views and other features waits for the first two groups.
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 5 | 2 | 2 | 1 |
+| 3. Engine 0.10.0, grants, observatory | 6 | 2 | 3 | 1 |
 | 4. Apps and native UI | 12 | 3 | 5 | 4 |
-| 5. Files, desktop and security | 33 | 8 | 21 | 4 |
-| 6. Workers, network and media | 42 | 6 | 23 | 13 |
+| 5. Files, desktop and security | 33 | 7 | 22 | 4 |
+| 6. Workers, network and media | 42 | 6 | 22 | 14 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -54,6 +58,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
+| 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 7 |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
@@ -85,9 +90,9 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
+| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 19 |
 | 140 | [Add accepted file types and a selection mode to `Ui.file_button`](files/02-file-button-types-and-selection.md) | files | S | 3 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
-| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 12 |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
 | 145 | [Deliver files pasted with Edit > Paste to a files handler](files/10-paste-files.md) | files | S |  |
 | 146 | [Put the file picker, drop zone and Save behind Grants.files](security/02-grants-files.md) | security | S | 10 |
@@ -100,7 +105,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 153 | [Show a status item with a menu in the menu bar](desktop/08-status-item.md) | desktop | M | 2 |
 | 154 | [Report a save's outcome with `Files.save_file`](files/04-save-file-with-outcome.md) | files | M | 2 |
 | 155 | [Let an app opt in to the App Sandbox](security/06-app-sandbox.md) | security | L | 2 |
-| 156 | [Hide a window without closing it, and show it again](desktop/09-window-visibility.md) | desktop | S | 1 |
+| 156 | [Hide a window without closing it, and show it again](desktop/09-window-visibility.md) | desktop | M | 2 |
 | 157 | [Open the files panel from a menu or shortcut with `Files.pick_files`](files/03-pick-files-ask.md) | files | M | 1 |
 | 158 | [Read the pasteboard and watch it for changes](desktop/03-read-and-watch-the-pasteboard.md) | desktop | M |  |
 | 159 | [Deliver notification clicks and action buttons to the app](desktop/07-notification-clicks-and-actions.md) | desktop | M |  |
@@ -129,7 +134,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
 | 177 | [Stop a job that outgrows its `memory_limit`](workers/13-memory-limit-for-a-job.md) | workers | S |  |
-| 179 | [Give HTTP typed failures and a per-request body bound](network/01-http-typed-failures.md) | network | M | 3 |
+| 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |
 | 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 2 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |
 | 182 | [Report scroll and pinch gestures on a drawing surface](media/07-surface-scroll-and-pinch.md) | media | S | 1 |
@@ -137,36 +142,36 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 184 | [Play local video in a view with AVPlayerLayer](media/11-video-view.md) | media | L |  |
 | 185 | [Read system load and the process list with a Telemetry module](media/12-telemetry.md) | media | L |  |
 | 186 | [Split Workers.swift so a hosted effect family is one file](host-refactor/18-worker-families.md) | host-refactor | M | 5 |
-| 187 | [Send a file as an HTTP body and fetch a response body into a file](network/02-http-file-bodies.md) | network | M | 1 |
+| 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 190 | [Let a worker job wait without holding a pool slot](workers/03-wait-without-holding-a-pool-slot.md) | workers | L | 13 |
-| 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M |  |
-| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |
+| 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 1 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 8 |
-| 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 3 |
+| 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
+| 205 | [Move a handle between the page and a job](workers/11-send-a-handle-between-page-and-job.md) | workers | M | 6 |
+| 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M |  |
+| 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 194 | [Stop a worker job that never allocates or calls the host](workers/02-stop-a-job-that-never-yields.md) | workers | M | 1 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 197 | [Deliver worker answers in batches](workers/15-deliver-answers-in-batches.md) | workers | M |  |
-| 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 4 |
+| 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |
-| 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
 | 201 | [Answer clocks, regional settings and a machine identifier with `System`](workers/07-system-facts-on-the-page.md) | workers | M | 1 |
 | 202 | [Stream PCM samples from a worker job to the audio output](media/04-pcm-stream-from-job.md) | media | L |  |
 | 203 | [Let a worker job read a sound file's decoded samples](media/15-decode-samples-in-a-job.md) | media | M |  |
 | 204 | [Preempt a job that computes past its slice](workers/14-preempt-a-job-past-its-slice.md) | workers | L |  |
-| 205 | [Send a process or connection between the page and a job](workers/11-send-a-handle-between-page-and-job.md) | workers | M | 5 |
 | 206 | [Simulate programs in a spec with process fixtures](workers/09-process-fixtures-in-specs.md) | workers | M | 2 |
 | 207 | [Package and sign helper programs and run them with `Cmd.helper`](workers/10-helper-programs.md) | workers | M |  |
 | 208 | [Replay TCP connections from fixtures in specs](network/07-tcp-fixtures.md) | network | M | 2 |
 | 209 | [Open serial ports from a worker job](media/13-serial-ports.md) | media | L | 1 |
-| 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | S |  |
 | 211 | [Run an interactive program in a pseudo-terminal with `Pty`](workers/12-interactive-programs-with-pty.md) | workers | L |  |
 | 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
 | 213 | [Upgrade a plain connection to TLS with `start_tls!`](network/08-tcp-starttls.md) | network | M |  |
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S |  |
+| 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L |  |
 
 ### 7. Visualization and Harbourline
 

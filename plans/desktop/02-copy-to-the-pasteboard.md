@@ -3,7 +3,7 @@ title: Copy text, HTML, images and files to the pasteboard
 area: desktop
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites", "Record the platform's wire numbers in one chapter of the manual"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Check pure Roc with roc-star correctness and performance suites", "Record the platform's wire numbers in one chapter of the manual", "Hold files by descriptor and raise the handle cap to 4096", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [platform/Clipboard.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/app/Grants.swift, host/effects/Pasteboard.swift, host/effects/Effects.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/interfaces.json, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/grants.adoc, docs/search-config.tsv, tests/star/clipboard/, docs/desktop.adoc, docs/index.adoc, examples/checksum, examples/todos, tests/apps/files]
 ---
@@ -21,9 +21,9 @@ Clipboard := [].{
 	## turned the request away.
 	CopyError : [NotGranted, TooLarge, Unavailable, Refused]
 
-	## Why copying a PNG image did not happen. `InvalidImage` means the
-	## bytes lacked a valid PNG header or failed to decode.
-	CopyPngError : [NotGranted, TooLarge, InvalidImage, Unavailable, Refused]
+	## Why copying a PNG image did not happen. `InvalidImage` means that the
+	## file is not a PNG image, and `FileGone` that it can't be read.
+	CopyPngError : [NotGranted, TooLarge, InvalidImage, FileGone, Unavailable, Refused]
 
 	## Why copying files did not happen.
 	CopyFilesError : [NotGranted, NoFiles, TooManyFiles, NotWholeFile, FileGone, Unavailable, Refused]
@@ -36,9 +36,9 @@ Clipboard := [].{
 	## so a rich editor pastes the first and a terminal the second.
 	copy_html : { html : Str, text : Str } -> Engine.Ask({}, CopyError)
 
-	## A PNG image, at most 32 MiB (33,554,432 bytes), also offered as
-	## TIFF for older apps.
-	copy_png : List(U8) -> Engine.Ask({}, CopyPngError)
+	## A PNG image from a file, such as one a worker job built, at most
+	## 32 MiB (33,554,432 bytes), also offered as TIFF for older apps.
+	copy_png : Engine.File -> Engine.Ask({}, CopyPngError)
 
 	## Up to 256 files, which Finder pastes as copies. Passing an empty
 	## list answers `NoFiles`; a slice of a file answers `NotWholeFile`;
@@ -65,7 +65,7 @@ Engine.on_post(
 )
 ```
 
-The module keeps Windows' name with three deliberate differences. First, Windows refuses writes outside a button press (`NotAllowed`) and needs `Ui.copy_button`; `NSPasteboard` has no press requirement for writes, so there is no `NotAllowed` and no `copy_button`, and an ordinary `Ui.button` with an effect plan suffices. Second, the functions are verbs (`copy_text`, where Windows uses `Clipboard.text` beside `copy_png_bytes`) so effects follow verb naming. Third, `copy_files` is macOS-specific because file URLs on the pasteboard are how macOS apps hand files to Finder; `copy_canvas` is left out until view export lands in "Print a mounted view and export it as PDF".
+The module keeps Windows' name with three deliberate differences. First, Windows refuses writes outside a button press (`NotAllowed`) and needs `Ui.copy_button`; `NSPasteboard` has no press requirement for writes, so there is no `NotAllowed` and no `copy_button`, and an ordinary `Ui.button` with an effect plan suffices. Second, the functions are verbs (`copy_text`, where Windows uses `Clipboard.text` beside `copy_png_bytes`) so effects follow verb naming, and `copy_png` takes a file, because the page must not hold or encode the bytes of a picture. Third, `copy_files` is macOS-specific because file URLs on the pasteboard are how macOS apps hand files to Finder; `copy_canvas` is left out until view export lands in "Print a mounted view and export it as PDF".
 
 ## Host work
 
@@ -77,19 +77,19 @@ Each request encodes as `SERVICE_FX` (`32`):
 |---|---|---|
 | `copy_text` | `19` | `text:str html_flag:0` (Web vocab) |
 | `copy_html` | `19` | `text:str html_flag:1 html:str` (Web vocab) |
-| `copy_png` | `64` | `mode:0 bytes:rest` (Windows PNG mode) |
+| `copy_png` | `64` | `mode:1 start:u64 len:u64`; one file token in `nhandles` |
 | `copy_files` | `261` | empty body; file tokens in `nhandles` |
 
 Answers use the 12-byte envelope (`terminal = 1`) via `Host.answer`: tag `265` (`Copied`, empty body) or tag `266` (`CopyError(reason:u8)`: `1` `Unavailable`, `2` `InvalidImage`, `3` `FileGone`, `4` `TooLarge`).
 
-Bounds are checked in pure Roc before building a request (refusing locally with `TooLarge`, `NoFiles`, `TooManyFiles`, `NotWholeFile`, or `InvalidImage` on empty/non-PNG magic bytes) and checked again on the host (calling `fatal` if a malformed frame violates wire invariants or passes an unknown token):
+Bounds are checked in pure Roc before building a request (refusing locally with `TooLarge`, `NoFiles`, `TooManyFiles`, `NotWholeFile`, or `TooLarge` by the file's size) and checked again on the host (calling `fatal` if a malformed frame violates wire invariants or passes an unknown token):
 
 - `copy_text`: `<= 1_048_576` UTF-8 bytes;
 - `copy_html`: `html <= 1_048_576` bytes and `text <= 1_048_576` bytes;
-- `copy_png`: `8..33_554_432` bytes starting with the 8-byte PNG signature;
+- `copy_png`: a file of at most `33_554_432` bytes. The host checks the 8-byte PNG signature (`InvalidImage`) where it reads the file;
 - `copy_files`: `1..256` whole `Engine.File` handles.
 
-To preserve `CANCEL` semantics inside the same batch without mutating the pasteboard early, `PasteboardService` tracks an in-flight `Requests` token for each accepted request and schedules a `Task { @MainActor in ... }` via `Host.post`. For `copy_files`, file tokens resolve to `FileEntry` values during request decoding (before `drainReleased` drops released slots), and their current paths are queried with `fcntl(fd, F_GETPATH)` + `stat` when the task runs (`FileGone` if unlinked or missing). For `copy_png`, `NSBitmapImageRep(data:)` and `.tiffRepresentation` run on a background utility queue before hopping back to `@MainActor`, so decoding a 32 MiB PNG never stalls the run loop; if `Requests` was cancelled or reloaded before the hop completes, the write is skipped and nothing touches `NSPasteboard`.
+To preserve `CANCEL` semantics inside the same batch without mutating the pasteboard early, `PasteboardService` tracks an in-flight `Requests` token for each accepted request and schedules a `Task { @MainActor in ... }` via `Host.post`. For `copy_files` and `copy_png`, file tokens resolve to `FileEntry` values during request decoding (before `drainReleased` drops released slots), and `Files.queue` asks for their current paths together (`FileGone` if one is unlinked or missing), then hops back once. For `copy_png`, that queue reads the file and makes the TIFF with `NSBitmapImageRep(data:)` before the hop, so the main thread only gives the finished bytes to `NSPasteboard`; if `Requests` was cancelled or reloaded before the hop completes, the write is skipped and nothing touches `NSPasteboard`.
 
 When not cancelled, the `@MainActor` write calls `NSPasteboard.general.clearContents()` and then writes:
 
@@ -109,11 +109,11 @@ roc-star: a new family `tests/star/clipboard/` over `Clipboard`.
 
 `correctness.roc` checks these properties:
 
-- Each request encoder outputs bytes that a decoder in the suite reads back to the exact text, HTML/text pair, PNG bytes, or file count.
-- `copy_text` > 1 MiB, `copy_html` with either field > 1 MiB, `copy_png` > 32 MiB or missing the 8-byte PNG signature, and `copy_files` with `[]` or `> 256` files refuse locally with the matching error tag and emit no request. Inputs at the exact boundary build a request.
+- Each request encoder outputs bytes that a decoder in the suite reads back to the exact text, HTML/text pair, or file count.
+- `copy_text` > 1 MiB, `copy_html` with either field > 1 MiB, `copy_png` of a file over 32 MiB, and `copy_files` with `[]` or `> 256` files refuse locally with the matching error tag and emit no request. Inputs at the exact boundary build a request.
 - Every answer decoder is total over arbitrary byte lists and never crashes.
 
-`perf.roc` has three workloads with `max_growth: Linear`: `copy_text` and `copy_png` over doubling sizes from 1 KiB to 1 MiB, and `copy_files` over 1 to 256 files. Quadratic buffer copying on file lists fails the third workload.
+`perf.roc` has two workloads with `max_growth: Linear`: `copy_text` over doubling sizes from 1 KiB to 1 MiB, and `copy_files` over 1 to 256 files. Quadratic buffer copying on file lists fails the second.
 
 ## Tests
 
@@ -155,16 +155,16 @@ HTML, PNG, and file copies are covered in `tests/apps/files`. Each modified exam
 
 - **What can grow:** Bytes of text, HTML and PNG, and the number of files. The cost of a copy follows the payload copied and nothing else on the page.
 - **Record:** Checksum's copy spec, and a copy scenario in `bench/app` with text of 1 KiB, 64 KiB and 1 MiB, a PNG at three sizes and 1, 16 and 256 files. The roc-star `tests/star/clipboard` workloads keep linear growth.
-- **Expected cost:** 1 turn to ask and 1 to answer, 1 `effects` row for each copy and nothing while idle. Allocation calls stay the same at every payload size, and allocated bytes grow with the payload. PNG conversion is off the main thread, and the main thread only writes the pasteboard.
-- **Look for:** The payload copied several times on its way (encoder, command buffer, host buffer, `String`), one allocation for each byte chunk or file, and TIFF made on the main thread.
+- **Expected cost:** 1 turn to ask and 1 to answer, 1 `effects` row for each copy and nothing while idle. Allocation calls stay the same at every size of text, and allocated bytes grow with it. A PNG costs the page the same at every size. Reading and conversion are off the main thread, and the main thread only writes the pasteboard.
+- **Look for:** The payload copied several times on its way (encoder, command buffer, host buffer, `String`), one allocation for each byte chunk or file, a `stat` on the main thread, and TIFF made there.
 - **Queries:** `turns`, `allocations`, `effects` and `slow_ticks`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
-- [ ] `platform/Clipboard.roc` and `platform/Grants.roc` expose `copy_text`, `copy_html`, `copy_png`, `copy_files`, and `Grants.clipboard`, enforcing all size/count/header/whole-file bounds locally before sending `SERVICE_FX` kinds `19`, `64`, and `261`.
-- [ ] `host/effects/Pasteboard.swift` registers `PasteboardService` with `Authority.grant(.clipboard, denied: .answer([253]))`, tracks `Requests` cancellation before touching `NSPasteboard`, writes multi-representation payloads (`copy_html`, `copy_png`) through a single `NSPasteboardItem` via `writeObjects([item])`, converts PNG off `@MainActor`, resolves `FileEntry` descriptors safely, updates `lastOwnCount`, and answers via `Host.answer` tags `265`/`266`.
+- [ ] `platform/Clipboard.roc` and `platform/Grants.roc` expose `copy_text`, `copy_html`, `copy_png`, `copy_files`, and `Grants.clipboard`, enforcing all size/count/whole-file bounds locally before sending `SERVICE_FX` kinds `19`, `64`, and `261`.
+- [ ] `host/effects/Pasteboard.swift` registers `PasteboardService` with `Authority.grant(.clipboard, denied: .answer([253]))`, tracks `Requests` cancellation before touching `NSPasteboard`, writes multi-representation payloads (`copy_html`, `copy_png`) through a single `NSPasteboardItem` via `writeObjects([item])`, reads files, converts PNG and asks for paths off `@MainActor`, updates `lastOwnCount`, and answers via `Host.answer` tags `265`/`266`.
 - [ ] `host/interfaces.json` adds `NSPasteboard`, `NSPasteboardItem` (`_OBJC_CLASS_$_NSPasteboardItem`), and the four AppKit pasteboard type constants with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `platform/Clipboard.roc` `expect`s, `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), Checksum's copy spec, and `tests/apps/files` pasteboard specs (`expect-clipboard`, `expect-clipboard-types`, `clipboard-busy`, `NotGranted`) pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, `docs/search-config.tsv`, and `docs/index.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.

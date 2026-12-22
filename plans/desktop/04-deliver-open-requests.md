@@ -3,7 +3,7 @@ title: Deliver the URLs and files macOS asks an app to open
 area: desktop
 kind: feature
 size: M
-depends_on: ["Declare URL schemes and document types in `macos.json`", "Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual"]
+depends_on: ["Declare URL schemes and document types in `macos.json`", "Take roc-signals engine 0.10.0 and own the platform's services", "Add Grants and refuse services an app did not declare", "Put the file picker, drop zone and Save behind Grants.files", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Record the platform's wire numbers in one chapter of the manual", "Hold files by descriptor and raise the handle cap to 4096"]
 needs_roc_signals_release: no
 touches: [platform/Launch.roc, platform/main.roc, host/app/App.swift, host/app/Host.swift, host/effects/Launch.swift, host/effects/Effects.swift, host/effects/Files.swift, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/ui.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/architecture-services.adoc, docs/desktop.adoc, docs/index.adoc, docs/search-config.tsv, models/pending_events.qnt, host/tests/PendingEventsModelTests.swift, tests/star/launch/, examples/todos, examples/checksum]
 ---
@@ -59,11 +59,11 @@ This replaces Windows' `SingleInstance` without `Grants.single_instance` or `app
 
 `Launch.events` registers in `ServiceTable` (`host/effects/Effects.swift`) with `Authority.free` as a streaming `SERVICE_FX` (`32`) subscription (`kind` `224`, `Host.answer` tag `256` with `terminal = 0` for each event frame). Note that `Launch.events` itself does not require `Grants.files` so URL-only and `Reopened` apps work without file access; instead, `FilesOpened` checks `Grants.has(.files)` at delivery time (`invNoHandleWithoutGrant`). If `Grants.files` is absent, zero handles are minted and the file delivery is dropped with a stderr diagnostic naming `Grants.files`.
 
-When `Launch.events` subscribes, `PendingEvents` drains buffered items FIFO, one `@MainActor` turn per event through `TurnQueue`, then delivers subsequent requests immediately as they arrive.
+When `Launch.events` subscribes, `PendingEvents` drains buffered items FIFO, one `@MainActor` turn per event through `TurnQueue`, and an event whose files are still opening holds back those behind it, then delivers subsequent requests immediately as they arrive.
 
 For custom URLs (`!url.isFileURL`), the host validates UTF-8 byte count `<= 4,096` and parses via `URLComponents`. It checks the lowercased scheme against `Bundle.main.infoDictionary["CFBundleURLTypes"]` (case-insensitive per RFC 3986). Unrecognized schemes, malformed URLs, or oversized URLs are dropped with a stderr log and never reach Roc. Payload: subtype `1` (`UrlOpened`) + `url:str`.
 
-For file URLs (`url.isFileURL`), the host checks `Grants.has(.files)`, resolves regular files through `fileEntry(_:)` (`host/effects/Files.swift`, skipping directories, non-regular files, and unreadable paths), mints up to `pageHandles.free` handles (putting overflow in `refused`), and sends subtype `2` (`FilesOpened`) + `refused:u32` + handle list + file records. If all passed URLs are directories or unreadable, no empty event is sent.
+For file URLs (`url.isFileURL`), the host checks `Grants.has(.files)`, hands the URLs to the opening path that "Hold files by descriptor and raise the handle cap to 4096" gives every delivery: `realpath`, `open` and `fstat` run on a host queue, which skips directories and unreadable paths, and the main actor gets all the entries in one ordered answer. It then mints up to `pageHandles.free` handles (putting overflow in `refused`), and sends subtype `2` (`FilesOpened`) + `refused:u32` + handle list + file records. If all passed URLs are directories or unreadable, no empty event is sent.
 
 For Dock reopen clicks, `applicationShouldHandleReopen(_:hasVisibleWindows:)` queries `hasVisibleWindows` (matching visible `WindowHost` windows) and queues `Reopened(.Visible)` or `Reopened(.NoneVisible)` (subtype `3`). It does **not** unconditionally return `false`:
 
@@ -80,7 +80,7 @@ No new `host/interfaces.json` symbols are needed (both methods are `NSApplicatio
 Quint: `models/pending_events.qnt` models `PendingEvents` between system arrivals and the active subscription. ("Deliver notification clicks and action buttons to the app" and "Record opened files in the system's recent documents" share this type and model.)
 
 - State: `phase` (`Launching`, `Running`, `TornDown`), `queue` (sequence of at most 16 items), `sub` (optional `(subId, generation)`), `delivered` (sequence of `(event, generation)`), `dropped` count, `minted` handles.
-- Actions matching `PendingEvents` transitions: `arrive(event)`, `finishLaunching`, `subscribe`, `deliverNext`, `cancel`, `reload`, and `teardown`.
+- Actions matching `PendingEvents` transitions: `arrive(event)`, `finishLaunching`, `subscribe`, `openFiles`, `filesOpened`, `deliverNext`, `cancel`, `reload`, and `teardown`.
 - Invariants: `invBoundedQueue` (`queue.length() <= 16`), `invFifoNoDuplicates`, `invNoDeliveryToCancelledOrOldGen`, `invQueueDrainsWhenSubscribed`, `invHandlesMintedOnlyOnDelivery`, and `invNoHandleWithoutGrant` (when `hasFilesGrant == false`, `minted == 0`).
 - Witness runs: `launchUrlTest` (pre-launch URL delivered first on subscribe), `overflowTest` (17 queued items drop the 17th), `reloadTest` (post-reload arrival goes only to new generation), `cancelThenArriveTest`.
 
@@ -130,16 +130,16 @@ Stopwatch adopts `Reopened` once "Hide a window without closing it, and show it 
 
 - **What can grow:** Files in one open request, the length of a URL and requests queued before mount. A delivery must not depend on what the app already shows.
 - **Record:** The launch specs of To-Do and Checksum, and a scenario in `bench/app` that opens 1, 32 and 256 files. The roc-star `tests/star/launch` workloads keep linear growth.
-- **Expected cost:** 1 turn for each event, at most 16 queued, and nothing while no event arrives: no timer. Payload bytes and allocations grow linearly with the files, and no file past the free handle slots is opened.
+- **Expected cost:** 1 turn for each event, at most 16 queued, and nothing while no event arrives: no timer. No file is opened on the main thread. Payload bytes and allocations grow linearly with the files, and no file past the free handle slots is opened.
 - **Look for:** One turn or one hop for each file instead of one for the request, opening files that will be refused or have no subscriber, and the file records copied again for each step to Roc.
-- **Queries:** `turns`, `allocations`, `effects` and `slow_ticks` for the time the main thread spends opening files.
+- **Queries:** `turns`, `allocations`, `effects` and `slow_ticks` for the delivery. `main-wake` for a request is two at any number of files.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `platform/Launch.roc` exposes `WindowPresence`, `Event`, and `events : () -> Engine.Ask(Event, [Refused])`, enforcing UTF-8 decoding (`Str.from_utf8`) and the 4,096-byte URL limit.
-- [ ] `host/effects/Launch.swift` (`PendingEvents`) buffers up to 16 cold-launch events before `Host` mounts, validates URL schemes against `CFBundleURLTypes`, checks `Grants.files` before minting handles, queues `Reopened` from `applicationShouldHandleReopen` (returning `true` when any non-hidden window is `isMiniaturized`, or when no `Launch.events` subscriber is mounted and no window is intentionally `Hidden`), drops late deliveries across `reload`/`cancel`, and sends `SERVICE_FX` `224` / tag `256` frames via `Host.answer`.
+- [ ] `host/effects/Launch.swift` (`PendingEvents`) buffers up to 16 cold-launch events before `Host` mounts, validates URL schemes against `CFBundleURLTypes`, checks `Grants.files` before opening files, opens them off the main thread by the path of `deliverFiles`, queues `Reopened` from `applicationShouldHandleReopen` (returning `true` when any non-hidden window is `isMiniaturized`, or when no `Launch.events` subscriber is mounted and no window is intentionally `Hidden`), drops late deliveries across `reload`/`cancel`, and sends `SERVICE_FX` `224` / tag `256` frames via `Host.answer`.
 - [ ] `models/pending_events.qnt` (all 6 invariants and 4 witnesses) and `host/tests/PendingEventsModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/launch/{correctness,perf}.roc` (`max_growth: Linear`), `examples/todos/tests/star/{correctness,perf}.roc`, and specs for To-Do, Checksum, and launch setup/steps pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.

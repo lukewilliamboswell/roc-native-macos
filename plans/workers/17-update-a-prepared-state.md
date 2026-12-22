@@ -5,8 +5,13 @@ kind: feature
 size: L
 depends_on: ["Model the worker pool's placement, cancel and timeout in Quint", "Ask a prepared state by handle, without encoding its input again", "Keep a `File` between launches"]
 needs_roc_signals_release: no
-touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/WorkerWire.roc, host/core/WorkerSchedule.swift, host/effects/WorkService.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, models/worker_pool.qnt, host/tests/, tests/apps/workers/, tests/star/services/, bench/app/, examples/contacts/, docs/background.adoc, docs/services.adoc, docs/architecture-services.adoc]
+touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/WorkerWire.roc, host/core/WorkerSchedule.swift, host/effects/WorkService.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, models/worker_pool.qnt, host/tests/, tests/apps/workers/, tests/star/services/, bench/app/, docs/background.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
+
+This plan waits for an app that edits a document in a worker, such as the editor
+that "Save changes back to a file the user opened" describes. It is not built
+before that app is, and no app is made up for it. An app whose data is records
+keeps them in SQLite, as Contacts does, and needs none of this.
 
 Once this lands, an app can keep a document in a worker, edit it there and
 ask about it, and an edit costs the edit. Today a prepared state cannot
@@ -169,8 +174,8 @@ replacement, fault, timeout and stop.
   records. An edit, a question and a rebase are each `constant`, on the page
   and in the worker's job, and `expect-workers :prepared 1` holds to the end.
   A second spec does the same with 16, 128 and 1,024 edits in the log.
-- Contacts: roc-star checks that preparing a saved book gives the book that
-  was saved, which `rebase` relies on.
+- The app: roc-star checks that preparing a saved document gives the document
+  that was saved, which `rebase` relies on.
 
 ## Documentation
 
@@ -183,9 +188,8 @@ replacement, fault, timeout and stop.
 
 ## Examples
 
-Contacts moves to it in this change. Its edits, versions and saves use
-`edit`, `Exactly` and `rebase`. It drops the edits it sends with each
-question, its own check of the version and `on_cancel: Finish`.
+The app that this plan waits for. Its edits, versions and saves use `edit`,
+`Exactly` and `rebase`.
 
 ## Open question
 
@@ -197,7 +201,7 @@ leaves it out.
 ## Performance
 
 - **What can grow:** Records in the state, edits in the log and questions asked. An edit's cost and a question's cost on the page must depend on neither.
-- **Record:** The edit specs of `tests/apps/workers`, a capture of Contacts, and the two specs of the scenario `edits` in `bench/app`.
+- **Record:** The edit specs of `tests/apps/workers`, a capture of the app, and the two specs of the scenario `edits` in `bench/app`.
 - **Expected cost:** An edit is one command of the edit's size and no job. A question applies only the edits its holder lacks, and applying one allocates the same at every size of data. A preparation and a full replay happen only after a state is lost. Command bytes and allocation counts are bounds.
 - **Look for:** `apply` copying a list it could write in place; compare both `--specialize` settings. The log copied for each question. A worker that reads back the file it has just written.
 - **Queries:** `growth`, `workers` (`alloc_calls`, `alloc_bytes`, `prepare_alloc_calls`), `turns`, `allocations` and `compare`.
@@ -214,5 +218,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] A save does not prepare the state again, also after the app drops the
   file it saved before.
 - [ ] A question for a version that has passed answers `Superseded`.
-- [ ] Contacts has no `on_cancel` and sends no list of edits.
+- [ ] The app sets no `on_cancel` and sends no list of edits.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

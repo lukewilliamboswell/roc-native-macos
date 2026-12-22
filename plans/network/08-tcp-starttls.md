@@ -85,7 +85,7 @@ Quint. `models/tcp_connection.qnt` gains three phases (`PlainUpgradable`, `Upgra
 
 Witness runs to keep: `bytesAfterGoAheadRefusedTest`, `readThenUpgradeTest`, `stopDuringHandshakeTest`, `handshakeFailsThenReadTest`, `secondStartTlsTest`, `notUpgradableTest`. `host/tests/TcpConnectionModelTests.swift` gains the actions and the six witness runs as cases of the same names, and `host/tests/TcpStartTlsGuardTests.swift` generates arrival orders around the upgrade, matching `roc-native-windows/host/crates/host-net/tests/conn.rs`.
 
-Validated from captures, as the model already is. Under `ROC_HOST_OBSERVE=lossless`, the framer's blocks run on `roc-native-macos.tcp`, which records `framerStarted`, `framerInput`, `framerOutput`, `switchToTls`, `handshakeDone` and `handshakeFailed` while holding the record's lock. The executor running the job records `startTls`. The upgrade is a split crossing: `startTls` on the executor is the posted half and `switchToTls` on the queue is the delivered half, with the unread byte count as an argument, so the validator checks `invCheckAndSwitchAreOne` on real runs. The job's `park` and `resume` around the handshake use the runtime's records. `restore` and `matches` gain the three phases. Captures come from the prototype's host test against a local listener; the fixture's `starttls` specs run the scripted peer.
+Validated from captures, as the model already is. Under `ROC_HOST_OBSERVE=lossless`, the framer's blocks run on `roc-native-macos.tcp`, which records `framerStarted`, `framerInput`, `framerOutput`, `switchToTls`, `handshakeDone` and `handshakeFailed` while holding the record's lock. The executor running the job records `startTls`. The upgrade is a split crossing: `startTls` on the executor is the posted half and `switchToTls` on the queue is the delivered half, with the unread byte count as an argument, so the validator checks `invCheckAndSwitchAreOne` on real runs. The job's `park` and `resume` around the handshake use the runtime's records. `restore` and `matches` gain the three phases. Captures come from the live specs of `tests/apps/tcp`; its other `starttls` specs run the scripted peer.
 
 roc-star. `tests/star/tcp/correctness.roc` gains `StartTlsError` in its answer generator, so every code decodes to one tag and `UnreadPlaintext({ bytes })` survives intact. No workload is added to `tests/star/tcp/perf.roc`: the Roc here is one decoder. The SMTP reply reader the fixture uses has `expect`s with `##` doc comments.
 
@@ -93,7 +93,7 @@ roc-star. `tests/star/tcp/correctness.roc` gains `StartTlsError` in its answer g
 
 - `cli/Fixture.roc` and the `tcp` fixture format gain `starttls ok`, `expired`, `unknown-issuer`, `name-mismatch` or `failed N`, matching `roc-native-windows/docs/spec-runner.adoc`. Unread `send` bytes before `starttls` make `start_tls!` answer `UnreadPlaintext({ bytes })`.
 - Specs in the fixture `tests/apps/tcp`: a mail server that greets, lists `STARTTLS`, gives the go-ahead and upgrades; one whose certificate has expired at the upgrade; one that sends bytes after the go-ahead, which shows `UnreadPlaintext`; one calling `start_tls!` twice (`AlreadyTls`); one calling `start_tls!` on `connect!` without `upgrade: StartTls` (`NotUpgradable`); and one calling `start_tls!` from the page (`WrongContext`).
-- The prototype test in `host/tests/TcpStartTlsTests.swift` upgrades a connection to an in-process TLS listener with a committed test certificate and `SystemAnd` root (including handshake timeout via `connect_timeout` and stop unwind during handshake). If a listener certificate requires a keychain item unavailable in CI, that live test moves to `tests/apps/tcp/tests/live/`.
+- The gate's loopback server gains StartTLS, with its committed certificate and root. Specs with `(live-effects tcp)` upgrade against it, so a capture has the real handshake: `startTls`, `switchToTls` and `handshakeDone`. `host/tests/TcpStartTlsTests.swift`, the prototype, covers a handshake that passes `connect_timeout` and a stop during one.
 
 ## Documentation
 
@@ -118,10 +118,10 @@ This ships with a fixture and no example. The fixture `tests/apps/tcp` gains a M
 ## Performance
 
 - **What can grow:** bytes in the plain phase, reads after the upgrade and connections upgrading together. A connection that never asks for `StartTls` must cost what it cost before.
-- **Record:** the `starttls` specs in `tests/apps/tcp` and the handshake test against a loopback listener. Add a scenario in `bench/app`, or a live loopback run, that moves 64 KiB, 1 MiB and 16 MiB after an upgrade, with and without the framer.
+- **Record:** the live and scripted `starttls` specs in `tests/apps/tcp`. Add a scenario in `bench/app` that moves 64 KiB, 1 MiB and 16 MiB after an upgrade against the loopback server, with and without the framer.
 - **Expected cost:** one park and one resume for the handshake, one switch, and one trust evaluation. Plain connections have no framer, so their counts do not change (`compare`). After the switch, copies and allocations for each read match `connect_tls!`.
 - **Look for:** an extra copy of every byte through the framer after the switch, a parse scheduled when the inbox is full or in a loop, and the roots' certificates decoded again for the upgrade.
-- **Queries:** `compare`, `workers`, `allocations`, `resources` and `transitions`. A scripted peer records no handshake, so take that from the live run.
+- **Queries:** `compare`, `workers`, `allocations`, `resources` and `transitions`. The live specs record the handshake.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

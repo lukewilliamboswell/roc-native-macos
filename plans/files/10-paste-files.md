@@ -3,7 +3,7 @@ title: Deliver files pasted with Edit > Paste to a files handler
 area: files
 kind: feature
 size: S
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give every app the standard App, File, Edit, View, Window and Help menus", "Give each element kind one file for its view, attributes and events"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give every app the standard App, File, Edit, View, Window and Help menus", "Give each element kind one file for its view, attributes and events", "Hold files by descriptor and raise the handle cap to 4096", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, platform/FileInternal.roc, host/elements/PasteFilesKind.swift, host/effects/Files.swift, host/window/WindowHost.swift, host/app/App.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, host/tests/PasteFilesKindTests.swift, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/search-config.tsv, examples/checksum, tests/apps/files]
 ---
@@ -41,7 +41,7 @@ On `@MainActor`, `HostWindow` (`host/window/WindowHost.swift`) handles `paste(_:
 - A focused text control (`NSTextView`, field editor for `NSTextField`/`NSSearchField`/`NSSecureField`/`NSTokenField`) sits ahead of `HostWindow` in the responder chain, so it handles `paste:` and menu validation itself whenever focused.
 - Otherwise `HostWindow.validateMenuItem(_:)` enables Edit > Paste when either (a) the `WindowHost` has at least one mounted `ui-paste-files` node and `NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])` is true, or (b) a `menus/07` `EditCommand(Paste)` handler is mounted on that `WindowHost`.
 - When `HostWindow.paste(_:)` runs, explicit precedence resolves file URLs vs non-file content:
-  1. If a `ui-paste-files` node is mounted and `NSPasteboard.general` carries file URLs (`urlReadingFileURLsOnlyKey`), read `[NSURL]`, select the last mounted `ui-paste-files` node in tree order on that `WindowHost` (so a sheet's handler wins over its parent window's), filter to regular files via `fileEntry(_:)`, and deliver them via `Host.deliverFiles(_:type: "paste", at: target)`. If no regular files remain after filtering, dispatch nothing (or fall through to `EditCommand(Paste)` only when the pasteboard carried no file URLs).
+  1. If a `ui-paste-files` node is mounted and `NSPasteboard.general` carries file URLs (`urlReadingFileURLsOnlyKey`), read `[NSURL]`, select the last mounted `ui-paste-files` node in tree order on that `WindowHost` (so a sheet's handler wins over its parent window's), and hand them to `Host.deliverFiles(_:type: "paste", at: target)`. The entries come from the opening path that "Hold files by descriptor and raise the handle cap to 4096" gives every delivery: `deliverFiles` returns at once, `realpath`, `open` and `fstat` run on a host queue, and the main actor gets all the entries in one ordered answer. If no regular file is among them, dispatch nothing. The choice between files and `EditCommand(Paste)` depends on the pasteboard's type alone, so it never waits for a file.
   2. Otherwise, if the pasteboard has no file URLs (for example plain text or app data) and a `menus/07` `EditCommand(Paste)` handler is mounted, dispatch `EditCommand(Paste)`.
 - Once `security/02-grants-files.md` lands, `PasteFilesKind.make` and `deliverFiles` gate pasted files on `Grants.files`. `security/06-app-sandbox.md` confirms whether AppKit's pasteboard server grants sandbox read access for Finder-copied file URLs; if macOS denies descriptor open under the sandbox, `fileEntry(_:)` skips the inaccessible URL and documents the open-panel alternative in `docs/security.adoc`.
 
@@ -49,7 +49,7 @@ On `@MainActor`, `HostWindow` (`host/window/WindowHost.swift`) handles `paste(_:
 
 ## Modelling
 
-Quint. None: pasting runs synchronously on `@MainActor` in one turn, reading the pasteboard, minting file handles via `deliverFiles` (covered by `models/handle_table.qnt`), and dispatching one engine event.
+Quint. None: a paste reads the URLs on `@MainActor` and leaves the rest to `deliverFiles`, whose opening and delivery `models/handle_table.qnt` covers.
 
 roc-star. None: `Ui.paste_files` is a single element builder wrapping `Engine.on_files(Paste, …)` with no parser or collection logic.
 
@@ -86,15 +86,15 @@ Checksum (`examples/checksum`) accepts pasted files: copying files in Finder and
 - **What can grow:** files on the pasteboard and mounted `ui-paste-files` nodes. Menu validation and a paste into a text field must not depend on either.
 - **Record:** Checksum's paste spec and `tests/apps/files`. Add a scenario in `bench/app` that pastes 16, 256 and 4,096 files.
 - **Expected cost:** one turn for each paste, allocations linear in the files with a fixed number for each, and none when nothing is delivered. Validation asks the pasteboard for a type and reads no URLs. The element draws nothing, so `view-create` is 0 for it, and it causes no wakeups while idle.
-- **Look for:** all URLs read during menu validation, `fileEntry` for thousands of files on the main thread inside the paste action, and a walk of the whole tree to find the last handler.
-- **Queries:** `turns`, `allocations`, `slow_ticks` and `spec_steps` for the paste step. Menu validation is not counted in the capture, so `PasteFilesKindTests` should count pasteboard reads.
+- **Look for:** all URLs read during menu validation (`pasteboard-read`), a file opened inside the paste action, and a walk of the whole tree to find the last handler.
+- **Queries:** `turns`, `allocations`, `slow_ticks` and `spec_steps` for the paste step. This change counts `pasteboard-read` and the wakes of menu validation, by "Count the work of each request in the capture".
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `Ui.paste_files` and `Ui.PasteFilesProps` in `platform/Ui.roc` emit `ui-paste-files` with a `Paste` files listener.
-- [ ] `host/elements/PasteFilesKind.swift` and `HostWindow` (`host/window/WindowHost.swift`) implement unified `validateMenuItem(_:)` and `paste(_:)` (working when `firstResponder === window` and coexisting cleanly with `menus/07` `EditCommand(Paste)`), yielding to focused text controls, giving `ui-paste-files` precedence on file URLs and `EditCommand(Paste)` on non-file payloads, selecting the last mounted `ui-paste-files` node in tree order (sheet over window), filtering via `fileEntry`, and enforcing `Grants.files` once `security/02` lands.
+- [ ] `host/elements/PasteFilesKind.swift` and `HostWindow` (`host/window/WindowHost.swift`) implement unified `validateMenuItem(_:)` and `paste(_:)` (working when `firstResponder === window` and coexisting cleanly with `menus/07` `EditCommand(Paste)`), yielding to focused text controls, giving `ui-paste-files` precedence on file URLs and `EditCommand(Paste)` on non-file payloads, selecting the last mounted `ui-paste-files` node in tree order (sheet over window), opening files by the path of `deliverFiles`, and enforcing `Grants.files` once `security/02` lands.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` record `NSPasteboard` and `NSPasteboardURLReadingFileURLsOnlyKey` if not already added by desktop pasteboard plans.
 - [ ] `host/tests/PasteFilesKindTests.swift`, `(paste-files …)` specs in `tests/apps/files` (including text-focus refusal, missing-handler refusal, and sheet override) and `examples/checksum` pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

@@ -3,7 +3,7 @@ title: Add accepted file types and a selection mode to `Ui.file_button`
 area: files
 kind: feature
 size: S
-depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Give each element kind one file for its view, attributes and events"]
+depends_on: ["Check pure Roc with roc-star correctness and performance suites", "Give each element kind one file for its view, attributes and events", "Hold files by descriptor and raise the handle cap to 4096"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, platform/Files.roc, platform/FileInternal.roc, host/elements/FileButtonKind.swift, host/effects/Files.swift, host/effects/FileService.swift, host/window/WindowHost.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, host/tests/FileButtonKindTests.swift, tests/star/files/, examples/starter, examples/checksum, cli/Bundle.roc, tests/apps/files, tests/apps/audio, tests/apps/surface, tests/apps/workers, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/architecture-services.adoc, docs/search-config.tsv]
 ---
@@ -75,6 +75,8 @@ When the button is pressed on `@MainActor`, `FileButtonKind` resolves its `Windo
 - `panel.allowsMultipleSelection = (multiple == "true")`
 - `panel.allowedContentTypes = parsedTypes`
 
+The chosen URLs go to `deliverFiles`. The entries come from the opening path that "Hold files by descriptor and raise the handle cap to 4096" gives every delivery: `deliverFiles` returns at once, `realpath`, `open` and `fstat` run on a host queue, and the main actor gets all the entries in one ordered answer. This change adds no other.
+
 If `multiple` is anything other than `"true"` or `"false"` (when present), or if any non-empty line in `types` lacks the `ext:`/`uti:` prefix or produces a `nil` `UTType`, the host stops via `fatal` naming the malformed attribute so a filter is never dropped silently.
 
 `allowedContentTypes` takes `UTType` values, so this is the host's first use of the `UniformTypeIdentifiers` framework, which the static `mimeType` table was written to avoid (`host/effects/Files.swift`). `UniformTypeIdentifiers.framework` joins `host/interfaces.json` with one symbol: the Objective-C class `UTType` (`_OBJC_CLASS_$_UTType`), documented at Apple's `UTTypeReference` page with `+typeWithFilenameExtension:` and `+typeWithIdentifier:`. The host reaches it via `UTTypeReference` in Foundation/UniformTypeIdentifiers without linking any Swift overlay symbol, because the Swift overlay is not an open-source module accepted by `host/PROVENANCE.md`. If Swift's compiler requires the overlay type to assign `allowedContentTypes`, the host sets the property via key-value coding (`setValue(_:forKey: "allowedContentTypes")`).
@@ -133,7 +135,7 @@ Fixtures calling `file_button` (`tests/apps/files`, `tests/apps/audio`, `tests/a
 
 - **What can grow:** the types in one button's list, the buttons in a window and the files the user then picks. A signal that does not change the types must send nothing, whatever the list's length.
 - **Record:** `tests/apps/files` for a single and a multiple pick, and Music for its three buttons. Add a scenario in `bench/app` with a row of file buttons at 10, 100 and 1,000 rows, each with a list of types, that updates one title. The `types` workload in `tests/star/files/perf.roc` covers 64 to 2,048 types, linearly.
-- **Expected cost:** the `types` and `multiple` attributes are built and applied once, when a button mounts. A button at its defaults sends neither. A later title change applies one attribute at every size (`expect-work`). Nothing resolves a `UTType` until the button is pressed.
+- **Expected cost:** the `types` and `multiple` attributes are built and applied once, when a button mounts. A button at its defaults sends neither. A later title change applies one attribute at every size (`expect-work`). Nothing resolves a `UTType` until the button is pressed. A pick opens its files off the main thread, and is one turn.
 - **Look for:** the attribute text rebuilt on every page update, types parsed into `UTType` values at mount or on each apply, and a constant type list allocated once for each row.
 - **Queries:** `syncs` for `attr-apply`, `turns` for command bytes, and `allocations`.
 

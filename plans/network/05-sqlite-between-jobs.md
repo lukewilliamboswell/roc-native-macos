@@ -2,8 +2,8 @@
 title: Keep a SQLite database open between jobs
 area: network
 kind: feature
-size: S
-depends_on: ["Query SQLite databases from a worker job with `Sqlite`", "Send a process or connection between the page and a job", "Validate logs of real host runs against the Quint models"]
+size: M
+depends_on: ["Query SQLite databases from a worker job with `Sqlite`", "Move a handle between the page and a job", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
 touches: [platform/Sqlite.roc, host/effects/Sqlite.swift, host/workers/Workers.swift, host/tests/, models/sqlite_db.qnt, tests/star/sqlite/, cli/Spec.roc, scripts/src/Spec.roc, examples/contacts, tests/apps/sqlite, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc]
 ---
@@ -26,21 +26,26 @@ Db :: { handle : EngineHost.HostHandle }.{
 ```
 
 ```roc
-page : Worker.Task({ db : Sqlite.Db, skip : U64 }, { db : Sqlite.Db, rows : List(Sqlite.Row) }, Sqlite.QueryError)
+page : Worker.Task({ db : Sqlite.Db, start : I64 }, { db : Sqlite.Db, rows : List(Sqlite.Row) }, Sqlite.QueryError)
 page = Worker.task({
 	name: "example.org/orders/page",
-	run!: |{ db, skip }| {
-		found = db.query!({ sql: "SELECT id, total FROM orders ORDER BY id", max_rows: 500, skip_rows: skip })?
+	run!: |{ db, start }| {
+		found = db.query!({
+			sql: "SELECT id, total FROM shown JOIN orders USING (id) WHERE place BETWEEN ?1 AND ?1 + 99 ORDER BY place",
+			params: [Int(start)],
+		})?
 		Ok({ db, rows: found.rows })
 	},
 })
 ```
 
+`shown` is the temporary table that an earlier job filled with the order of the current question, so any page costs one page.
+
 Sending a `Db` moves it (`Sending.moves` on `HandleKind` `84`). The sender's copy answers `Closed` from then on, and one job at a time holds a connection. Nothing differs from Windows.
 
 ## Host work
 
-The move itself, the ledger of who holds a handle and what happens to a handle in a request that is cancelled while queued, belong to "Send a process or connection between the page and a job". This issue is what a database adds.
+The move itself, the ledger of who holds a handle and what happens to a handle in a request that is cancelled while queued, belong to "Move a handle between the page and a job". This issue is what a database adds.
 
 - A connection moves only when it is idle. No statement outlives a hosted call, so the one thing to check is a transaction: a `Db` sent while `sqlite3_get_autocommit` answers 0 is a contract fault (`Lost(Contract)`) of the job that sent it. `transaction!` is a scope, so only a job that streams the `Db` out from inside `run!` can do this.
 - Moving a `Db` between jobs is safe with `sqlite3_progress_handler` because `network/04` installs the handler with `nil` `userData` (never a pointer to the opening job's context) and reads `zl_current()` directly inside the C callback to check the currently running job's stop flag. After a move, there is no dangling pointer even after the opening job has ended and been freed, and a stop of the old holder never affects the new holder.
@@ -60,9 +65,9 @@ Quint. `models/sqlite_db.qnt` gains a third holder, `Page`, and the moves. New a
 - `invStopHitsCurrentHolder`: a stop set on a job ends only statements that job is running;
 - `invCancelledRequestCloses`: a database in a request cancelled while queued is closed once.
 
-Witness runs to keep: `stopOldHolderAfterMoveTest`, `cancelWhileQueuedClosesTest`, `answerThenReuseTest`, `useAfterSendAnswersClosedTest`, `stopNewHolderClosesTest`. `host/tests/SqliteDbModelTests.swift` gains the same actions and the five witness runs as cases of the same names. The general rules of a moved handle are modelled once, in `models/handle_table.qnt`, by "Send a process or connection between the page and a job"; the precedent is `roc-native-windows/models/host_handles.qnt` (`invNoUseAfterMove`, `invExclusiveOneHolder`).
+Witness runs to keep: `stopOldHolderAfterMoveTest`, `cancelWhileQueuedClosesTest`, `answerThenReuseTest`, `useAfterSendAnswersClosedTest`, `stopNewHolderClosesTest`. `host/tests/SqliteDbModelTests.swift` gains the same actions and the five witness runs as cases of the same names. The general rules of a moved handle are modelled once, in `models/handle_table.qnt`, by "Move a handle between the page and a job"; the precedent is `roc-native-windows/models/host_handles.qnt` (`invNoUseAfterMove`, `invExclusiveOneHolder`).
 
-Validated from captures, as the model already is. Under `ROC_HOST_OBSERVE=lossless`, `sendToJob`, `cancelQueued` and `pageDrop` are recorded on the main thread and `startJob` on the executor running the job that takes the request. An answer that carries a database is a split crossing: that executor records `answerPosted` before it hops, and the main thread records `answerToPage` when the hop runs, so a stop that lands between them is a trace the model allows. `stopHolder` is the main thread's `stopRequest` with the holder it found. `restore` and `matches` gain each database's holder. Captures come from Contacts' specs, where every search sends the database and gets it back, and from `tests/apps/sqlite`, where Cancel stops the job that holds it.
+Validated from captures, as the model already is. Under `ROC_HOST_OBSERVE=lossless`, `sendToJob`, `cancelQueued` and `pageDrop` are recorded on the main thread and `startJob` on the executor running the job that takes the request. An answer that carries a database is a split crossing: that executor records `answerPosted` before it hops, and the main thread records `answerToPage` when the hop runs, so a stop that lands between them is a trace the model allows. `stopHolder` is the main thread's `stopRequest` with the holder it found. `restore` and `matches` gain each database's holder. Captures come from Contacts' specs, where every question sends the database and gets it back, and from `tests/apps/sqlite`, where Cancel stops the job that holds it.
 
 roc-star. `tests/star/sqlite/correctness.roc` gains one property: a generated record that holds a `Db` among other fields encodes to one attachment and decodes to a record whose `Db` is equal by `is_eq`, whatever the fields around it, and rejects mismatched handle kinds (`WrongKind`). `tests/star/sqlite/perf.roc` gains one `Bench.workload`, encoding an answer that carries a `Db` beside n rows, `max_growth: Linear` over 64 to 65,536.
 
@@ -85,11 +90,21 @@ Specs run the system's SQLite, as before.
 
 ## Examples
 
-Contacts (`examples/contacts`) is the home. The book's database is opened once, by the job that loads the first page, and its `Db` is kept in a cell; each search, save and import sends it and takes it back from the answer. The open database is the handle Contacts sends to a job, by the sending that "Send a process or connection between the page and a job" adds. A search typed quickly supersedes the one before it, and a job stopped that way drops the connection, so the next one opens a fresh one.
+Contacts (`examples/contacts`) is the home, and this change moves its book into the app's own SQLite database. `logic/Book.roc` stays the one module that knows where the book is kept.
 
-What a reader learns from the new code: the shape of a task that takes a `Db` and answers with it, where the page keeps it between jobs, and what to do when a job comes back `Closed`. The comments say why the connection is reopened and never shared.
+- The first job opens the database with `Sqlite.open_app_db!({ name: "book" })`, creates its table and its indexes when `PRAGMA user_version` says so, and answers with the `Db` and the first page. The page keeps the `Db` in a cell.
+- A new search or sort fills the temporary table `shown` with the order of its rows, and answers with their number and the page in sight. Scrolling asks for another page of `shown` by place. The list is a paged list, so the page holds only the rows near those in sight.
+- An edit is one upsert, `INSERT INTO people (id, …) VALUES (…) ON CONFLICT (id) DO UPDATE …`, and the page makes the id of a new person before it asks. So an edit that is written twice leaves what one write leaves. That matters because a job can be lost after its commit and before its answer. The page keeps an edit until its answer comes, and sends it again on the next connection. Delete is by id, and is harmless twice as well.
+- An edit renews `shown` with one pass over the matches of the current question.
+- An import runs in its own job on its own connection, in one transaction with `execute_each!`. The kept `Db` stays with the page, so searching and scrolling go on over the book as it was. Edits wait until the import ends, in order, because SQLite has one writer, and the window says so. Then `shown` is renewed once.
 
-The README does not change. A stopped slow query and a use after a send are specs of the fixture `tests/apps/sqlite`.
+One job has the `Db` at a time. A key typed while a job runs changes only the wanted question, and that job's answer asks the newest one. So nothing is cancelled as a person types, and the connection and `shown` last for the session. Cancelling an import stops its job, which rolls back and closes only the import's connection.
+
+What a reader learns from the new code: the shape of a task that takes a `Db` and answers with it, where the page keeps it, how the newest question follows the running one, why an edit can be sent twice, and what to do when a job comes back `Closed`. The comments say what to change for another table, and the one beside the search says that full-text search is the next step for a larger body of text and must be tried on the oldest macOS the app supports. The how-to includes this code in place of the fixture's.
+
+`examples/contacts/tests/star/correctness.roc` gains three properties: a contact written as a row of cells and read back is the same contact, for names with quotes, NULs and line breaks; any edits, with some written twice and in the order made, leave the book that a plain fold of them gives; and in a search term's `LIKE` pattern `%`, `_` and the escape character match only themselves. `perf.roc` gains rows to contacts over 250 to 16,000 rows, `max_growth: Linear`. Its specs keep what they assert and run over a fresh database. New ones search during an import, edit during one and see the edit after it, open a damaged book (the window says so and offers a new one, and the damaged file is kept beside it), and edit with a full disk (the window says so, keeps the edit, and writes it when there is room).
+
+The README's "What the app may do" names the database. A stopped slow query and a use after a send are specs of the fixture `tests/apps/sqlite`.
 
 ## Decisions
 
@@ -98,11 +113,12 @@ The README does not change. A stopped slow query and a use after a send are spec
 
 ## Performance
 
-- **What can grow:** searches typed one after another, open databases (to 16) and rows answered with the `Db`. Moving a `Db` must cost the same whatever the database's size, and must open nothing.
-- **Record:** Contacts' `search-select` spec, which types three searches, and the cancel spec in `tests/apps/sqlite`. Add a scenario in `bench/app` that runs 1, 10 and 100 searches on one kept `Db`.
-- **Expected cost:** one open for the session, checked with `(expect-databases :open 1)`. Each search is one job and one answer turn, with one handle moved and allocations the same for the tenth search as for the first. A superseded search reopens once. No close or checkpoint on the main thread.
-- **Look for:** a reopen on every search because a superseded job dropped the connection, the answered `Db` kept beside the old cell value, and rows copied again to travel with the handle.
-- **Queries:** `workers`, `effects`, `turns` and `allocations`. `transitions` counts `open` and `closerRuns` in a lossless capture.
+- **What can grow:** people in the book, questions typed one after another, open databases (to 16) and rows answered with the `Db`. Moving a `Db` must cost the same whatever the database's size, and must open nothing.
+- **Record:** Contacts' `search-select`, `import`, `add-edit-delete` and `saved` specs, and the cancel spec in `tests/apps/sqlite`. Add a scenario in `bench/app` that runs 1, 10 and 100 searches on one kept `Db`, and one that scrolls to the middle of 1,000, 10,000 and 100,000 rows.
+- **Expected cost:** one open for the session, checked with `(expect-databases :open 1)`. Each question is one job and one answer turn, with one handle moved and allocations the same for the tenth as for the first. A scroll is one page of `database-step` at every size. No close or checkpoint on the main thread.
+- **The cost that stays:** each edit renews `shown`, which is one pass over the matches of the current question, in the worker. It is linear in the matches, up to the whole book with no search. The page's part is the edit and the rows in sight at every size. The scenario records it as `database-step` for one edit at 1,000, 10,000 and 100,000 people.
+- **Look for:** a job for each key while one is still running, `shown` filled again for a scroll, the answered `Db` kept beside the old cell value, and rows copied again to travel with the handle.
+- **Queries:** `workers` and `effects` with their counts, `turns`, `syncs` and `allocations`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -111,6 +127,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `Sqlite.Db` exposes derived `is_eq : _`, `encoder_for`, and `parser_for` matching `HandleWire` for handle kind `84` (`Sending.moves`).
 - [ ] `host/effects/Sqlite.swift` and `host/workers/Workers.swift` reject moving a `Db` with an active transaction (`sqlite3_get_autocommit == 0`) with `Lost(Contract)`, enforce the 4-per-job / 16-per-app caps on move, rely on `sqlite3_progress_handler` with `nil` `userData` reading `zl_current()` so moved handles hold no dangling pointer to the opening job, return `Closed` on use-after-move and `WrongContext` (`254`) on page calls, and close on page drop via `roc-native-macos.sqlite-close`.
 - [ ] `models/sqlite_db.qnt` passes `quint test` and `quint run --mbt` (all 5 new invariants and 5 witnesses); `host/tests/SqliteDbModelTests.swift` and `host/tests/SqliteTests.swift` (including stopping a moved `Db` mid-query after the opening job has ended) pass under plain/ASan/TSan; capture validation passes on `examples/contacts` and `tests/apps/sqlite`.
+- [ ] Contacts keeps its book in SQLite, with one connection for the session and a paged list over `shown`.
 - [ ] `tests/star/sqlite/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Spec.roc` / `scripts/src/Spec.roc` (`expect-databases`), `examples/contacts`, and `tests/apps/sqlite` specs pass; `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

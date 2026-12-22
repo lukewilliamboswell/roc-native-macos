@@ -49,7 +49,7 @@ Builds on `BookmarkStore` (`host/core/BookmarkStore.swift`) and `Bookmarks` (`ho
   - If `isStale == true`, rebuilds bookmark data with `[.withSecurityScope]` on `Files.queue` while `ScopedAccess` is active and updates `BookmarkStore` on `@MainActor` **only if** `forget_bookmark` did not remove the token while the resolve was in flight (`invForgetRevokes`); otherwise drops `ScopedAccess` (calling `stopAccessingSecurityScopedResource()`), closes any opened FD, releases the reserved slot, and answers `UnknownBookmark`.
   - If the resolved target is not a directory (`open(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` fails with `ENOTDIR`/`ELOOP`), drops `ScopedAccess` (`stopAccessingSecurityScopedResource()`), releases the slot, and answers `WrongKind`.
   - If the 10-second timeout fires (`Unavailable`) or `CANCEL` arrives, releases the reserved slot and ensures any late resolve drops `ScopedAccess` (`stopAccessingSecurityScopedResource()`) and closes its FD cleanly.
-  - Retains the refcounted `ScopedAccess` on the reopened `Folder`'s `HeldDescriptor` and shares it across every child `FileEntry` and subfolder opened under it, balancing `stopAccessingSecurityScopedResource()` on every error, cancel, forget, and final-release path so access ends only once the folder and every child handle opened from it are gone.
+  - Retains the refcounted `ScopedAccess` on the reopened `Folder`'s `FileEntry` and shares it across every child `FileEntry` and subfolder opened under it, balancing `stopAccessingSecurityScopedResource()` on every error, cancel, forget, and final-release path so access ends only once the folder and every child handle opened from it are gone.
 
 No new symbol joins `host/interfaces.json`.
 

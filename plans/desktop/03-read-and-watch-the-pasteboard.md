@@ -102,11 +102,11 @@ Reads check `accessBehavior` first under `#available(macOS 15.4, *)`: `.alwaysDe
 
 `read_image` checks `.png` or `.tiff` in `pasteboard.types` and answers `Empty` if neither is present. It reads `Data`, converts TIFF (or validates PNG) to PNG bytes using `NSBitmapImageRep` off `@MainActor` on a utility queue, checks `<= 33_554_432` bytes (`TooLarge`) and non-empty dimensions (`InvalidImage`), writes a `TempFile` (removed when the handle releases), and hops back to `@MainActor` to re-check `Requests` cancellation, mint the `Engine.File` handle, and answer tag `269` (retiring the handle immediately if the request was cancelled before delivery).
 
-`read_files` checks `.fileURL` in `types` (`Empty` if absent), calls `readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])`, filters to regular files via `fileEntry(_:)` (skipping directories and unreadable paths; answering `Denied` if `types` included `.fileURL` and `readObjects` returned `nil`, or `Empty` if all objects were non-regular files), and mints up to `pageHandles.free` handles, putting overflow in `refused`.
+`read_files` checks `.fileURL` in `types` (`Empty` if absent), calls `readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])` (`Denied` if it returns `nil`), and hands the URLs to the opening path that "Hold files by descriptor and raise the handle cap to 4096" gives every delivery: `realpath`, `open` and `fstat` run on a host queue, and the main actor gets all the entries in one ordered answer. It then mints up to `pageHandles.free` handles, putting overflow in `refused`, or answers `Empty` if none was a regular file.
 
 All reads dispatch via `Host.post` (`Task { @MainActor in ... }`) so a `CANCEL` in the same batch cancels before answering.
 
-Because macOS has no pasteboard change notification, `watch_changes` polls `NSPasteboard.general.changeCount` on a 250 ms main-thread `Timer` while at least one subscription is active. When `changeCount` changes, `PasteboardWatch` (an AppKit-free value type taking `count` and `[String]` UTI names so unit tests can drive it directly) inspects `types`:
+Because macOS has no pasteboard change notification, `watch_changes` polls `NSPasteboard.general.changeCount` on a 250 ms main-thread `Timer`, with a tolerance of 50 ms so that macOS can join it with other wakes, while at least one subscription is active and the display is awake. A poll that finds no change is one `wake-without-turn` in the capture. When `changeCount` changes, `PasteboardWatch` (an AppKit-free value type taking `count` and `[String]` UTI names so unit tests can drive it directly) inspects `types`:
 
 - If `org.nspasteboard.ConcealedType` or `org.nspasteboard.TransientType` is present, it updates `seen` and emits nothing.
 - Otherwise it maps known UTIs to `PlainText`, `Html`, `Image`, `Files`, and deduplicates `Other(uti)` (truncating UTI strings to 128 UTF-8 bytes and capping `formats` at 32 items per change so an adversarial pasteboard cannot bloat a turn).
@@ -168,9 +168,9 @@ Checksum (`examples/checksum`) watches `Clipboard.watch_changes()` while mounted
 
 - **What can grow:** Bytes of text and images read, files on the pasteboard, types on one change and changes a second. An unchanged pasteboard must cost no turn, and `watch_changes` must never read content.
 - **Record:** Checksum's specs and the pasteboard screen of `tests/apps/files`, and a scenario in `bench/app` with images at three sizes, 1, 64 and 1,024 files, and 1, 32 and 1,024 types.
-- **Expected cost:** One `changeCount` read for each timer period while a subscription is mounted, and no timer with none. A change is at most 1 turn with at most 32 formats, however often the pasteboard changed within the period. A read is 1 turn to ask and 1 to answer. Image conversion is off the main thread, and no more files are opened than there are free handles.
+- **Expected cost:** One `changeCount` read for each timer period while a subscription is mounted, and no timer with none. A change is at most 1 turn with at most 32 formats, however often the pasteboard changed within the period. A read is 1 turn to ask and 1 to answer. Image conversion is off the main thread, files are opened off the main thread, and no more of them than there are free handles.
 - **Look for:** A timer left running after the last cancel, reading data or re-reading types when the count is unchanged, image bytes copied through the page, and files past the handle cap opened before they are counted.
-- **Queries:** `turns`, `effects`, `allocations` and `slow_ticks`. A tick that finds nothing makes no turn and no row, so the idle wakeups need a host test that counts them.
+- **Queries:** `turns`, `effects`, `allocations` and `slow_ticks`. `idle_work` has the polls that found nothing (`wake-without-turn`) and each `pasteboard-read`, and `resources` has the process's wakes from idle.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

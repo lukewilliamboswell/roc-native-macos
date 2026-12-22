@@ -3,7 +3,7 @@ title: Accept promised files on a drop zone
 area: files
 kind: feature
 size: S
-depends_on: ["Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Adopt Swift 6 mode and the main actor as the page's threading model", "Replace the hand-placed main-queue hops with main-actor tasks", "Give each element kind one file for its view, attributes and events"]
+depends_on: ["Check host state machines with Quint models in the gate", "Unit-test the Swift host in the check gate", "Adopt Swift 6 mode and the main actor as the page's threading model", "Replace the hand-placed main-queue hops with main-actor tasks", "Give each element kind one file for its view, attributes and events", "Hold files by descriptor and raise the handle cap to 4096"]
 needs_roc_signals_release: no
 touches: [host/elements/DropZoneKind.swift, host/effects/Files.swift, host/effects/FileService.swift, host/core/HandleTable.swift, host/driver/Spec.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_drops.qnt, host/tests/FileDropsModelTests.swift, docs/conventions.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, examples/checksum, tests/apps/files]
 ---
@@ -33,21 +33,22 @@ A promised file is a temporary copy the app owns, so when bookmarks and `Files.r
 
 1. Read `NSURL` file URLs and `NSFilePromiseReceiver` objects from the dragging pasteboard in pasteboard order on `@MainActor`.
 2. If `Grants.files` is absent (enforced once `security/02-grants-files.md` lands; mounting `DropZoneKind` is also gated there), refuse the drop per `security/02`.
-3. File URLs become `FileEntry` values at once via `fileEntry(_:)`. If there are no `NSFilePromiseReceiver` objects, deliver immediately as today.
+3. File URLs go to the opening path of `deliverFiles`, which runs off the main thread and gives the entries back in one ordered answer. A drop with no `NSFilePromiseReceiver` ends there, as any drop does.
 4. For drops with promises, create one private temporary directory (`0700`) under `NSTemporaryDirectory()` (`roc-drop-<UUID>`) and allocate an in-flight drop tracker in `FileService` (`@MainActor`) holding:
    - the drop's unique ID and target node ID,
-   - the URLs already collected,
-   - slots for each promise in pasteboard order (`Waiting | Arrived(FileEntry) | Failed`),
+   - the entries of the file URLs, once they are open,
+   - slots for each promise in pasteboard order (`Waiting | Arrived(FileEntry) | Failed`), and the number still waiting,
    - a shared `DropDirectory` owner object (whose `deinit` removes the empty drop directory once all `TempFile` handles referencing it are released), and
    - a 60-second cancellable timeout `Task` (`Task.sleep(for: .seconds(60))` on `FileService`'s clock).
 5. Call `receivePromisedFiles(atDestination:options:operationQueue:reader:)` on each receiver with that single drop directory (Apple requires every receiver in one drag to share one destination) and a bounded host `OperationQueue` (`maxConcurrentOperationCount = 4`, `qualityOfService = .userInitiated`).
 6. Inside each `reader` closure (running on the operation queue):
+   - Open and check the file here, off the main thread: a regular file (`open(resolved, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and `fstat` `S_ISREG`) becomes a `TempFile` entry that owns the file and holds a strong reference to `DropDirectory`. Delete anything else.
    - Record `Observe.transition` (`promisePosted`) with the drop ID, promise index, and finding (`Came`, `Errored`, or `NotAFile`).
-   - Hop back to `@MainActor` via `Task { @MainActor [weak self] in ... }` passing `(dropID, promiseIndex, resultURLOrError)`.
+   - Hop back to `@MainActor` via `Task { @MainActor [weak self] in ... }` passing `(dropID, promiseIndex, entryOrFailure)`.
 7. On `@MainActor`, when a hop runs:
-   - If the drop is gone (timed out, already delivered, or node unmounted) or the promise slot is no longer `Waiting`, delete any newly written file at `url` immediately (`unlink` / `FileManager.removeItem`) and record `lateArrival`.
-   - Otherwise validate the arrived path as a regular file (`fileEntry` using `open(resolved, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and `fstat` `S_ISREG`), wrap it in `TempFile` (owning the file and holding a strong reference to `DropDirectory`), and mark the slot `Arrived` (or delete the non-regular item and mark `Failed`, recording `promiseArrive` or `promiseFail`).
-8. When all promises are settled (`Arrived` or `Failed`), or when the 60-second timeout fires (`dropTimeout`):
+   - If the drop is gone (timed out, already delivered, or node unmounted) or the promise slot is no longer `Waiting`, drop the entry, whose last owner deletes the file off the main thread, and record `lateArrival`.
+   - Otherwise mark the slot `Arrived` or `Failed`, count one fewer waiting, and record `promiseArrive` or `promiseFail`. Nothing looks through the other slots.
+8. When no promise is waiting and the file URLs are open, or when the 60-second timeout fires (`dropTimeout`):
    - Cancel the timeout task if still pending, remove the drop from `FileService`'s active drops, and deliver **one** `drop` turn via `Host.deliverFiles(_:refusedOffset:type:at:)`: file URLs in pasteboard order followed by arrived promised entries in pasteboard order, with `refusedOffset` carrying the failed/non-regular/timed-out promise count.
    - Update `Host.deliverFiles` so when `refusedOffset > 0` (every promise in a drop failed, was non-regular, or timed out leaving `entries.isEmpty`), the host still dispatches the `drop` turn `{ files: [], refused: refusedOffset }` rather than dropping the event (`guard !entries.isEmpty || refusedOffset > 0`), satisfying `invOneEventPerDrop`.
    - Any arrived entry exceeding `pageHandles.free` adds to `refused` (`TempFile` objects for surplus entries are dropped immediately so their files and directory are deleted).
@@ -97,8 +98,8 @@ Checksum (`examples/checksum`) verifies an attachment dragged straight from Mail
 
 - **What can grow:** promises in one drop, bytes in each promised file and drops in flight. One arrival must cost the same whatever the number of promises, and no file's bytes enter the page.
 - **Record:** Checksum's promised-file spec and the mixed and failed specs in `tests/apps/files`. Add a scenario in `bench/app` that drops 4, 64 and 512 promised files.
-- **Expected cost:** one hop to the main actor for each arrival, constant work in it, and one `drop` turn for the whole drop with allocations linear in the files. One sleeping task for the timeout, cancelled on delivery, and at most four writers. Bound one turn per drop in the spec.
-- **Look for:** a scan of all slots on each arrival to see whether the drop is complete, a turn for each file, and deleting or validating a large surplus on the main thread.
+- **Expected cost:** one hop to the main actor for each arrival, constant work in it, and one `drop` turn for the whole drop with allocations linear in the files. Every `open`, `fstat` and delete is off the main thread. One sleeping task for the timeout, cancelled on delivery, and at most four writers. Bound one turn per drop in the spec.
+- **Look for:** a scan of all slots on each arrival to see whether the drop is complete, a turn for each file, and a large surplus deleted on the main thread.
 - **Queries:** `turns`, `allocations`, `slow_ticks` for the hops and `resources`. `transitions` counts arrivals and deliveries in a lossless capture.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).

@@ -3,7 +3,7 @@ title: Run an interactive program in a pseudo-terminal with `Pty`
 area: workers
 kind: feature
 size: L
-depends_on: ["Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures", "Send a process or connection between the page and a job", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures", "Move a handle between the page and a job", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Pty.roc, platform/PtyHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Pty.swift (new), host/zig/src/pty.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/Cmd.swift, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlue.swift, models/pty_session.qnt, host/tests/PtySessionModelTests.swift, host/tests/PtyTests.swift, tests/star/pty/, tests/star/host/PtyHost.roc, cli/Fixture.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, docs/background.adoc, docs/services.adoc, docs/specs.adoc, docs/grants.adoc, docs/test.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
 ---
@@ -226,7 +226,7 @@ What the host records, through `Observe.transition("pty_session", ...)`:
 `spawn`, `split`, `read`, `write`, `resize`, `kill`, `closeSession` and
 `dropControl` on the executor running the job that calls them, `sawExit`
 on the session's dispatch queue, and the two halves of a move as
-"Send a process or connection between the page and a job" records them.
+"Move a handle between the page and a job" records them.
 The program's own steps are not recorded; `restore` takes the exit from
 `sawExit`. `Observe.snapshot` + `scripts/src/Trace.roc`
 (`ROC_HOST_OBSERVE=lossless`) validate captures from `host/tests/PtyTests.swift`

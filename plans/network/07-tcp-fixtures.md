@@ -55,7 +55,7 @@ Each `connection` block serves the next connect to that endpoint, in order.
 
 `Tcp.Cause` gains two tags beside `NoFixture`: `FixtureExhausted`, for a connect with no block left or a read with nothing left to send, and `FixtureMismatch`, for a write that differs from the `recv` line or a `tls` line that does not fit the call. Windows reports these as `Unavailable` with the codes 160 to 163 (`roc-native-windows/host/crates/host-spec-io/src/codes.rs`), and its `unavailable CODE` takes one Win32 number where this one names the source.
 
-`(live-effects tcp)` makes a spec's connections real, beside the kinds "Fire due timers when a spec's clock advances, and run chosen effects live" defines. `roc macos.roc record-fixtures`, from the process fixtures issue, also records the connections to the endpoints a spec's `tcp-fixture` forms name.
+`(live-effects tcp)` stays as "Open TCP and TLS connections from a worker job with `Tcp`" added it. `roc macos.roc record-fixtures`, from the process fixtures issue, also records the connections to the endpoints a spec's `tcp-fixture` forms name.
 
 ## Host work
 
@@ -91,11 +91,11 @@ roc-star. `tests/star/fixture/correctness.roc`, which the process fixtures issue
 - `expect`s with `##` doc comments in `cli/Fixture.roc` and `cli/Spec.roc` for each line, hex parsing, chunked `recv` matching, delay overflow rejection, and the lowered form.
 - Specs in the fixture `tests/apps/tcp`, one for each outcome: a greeting read, a refused port, a name not found, a connect that times out after `(advance-time 5000)`, an expired certificate, a certificate for another name, an unknown issuer, a stream cut short, and a server that pauses mid-greeting.
 - A spec that writes other bytes than `recv` shows `FixtureMismatch`, a multi-chunk `write!` matching one `recv` succeeds, and one with two connects and one block shows `FixtureExhausted`.
-- A spec with `(live-effects tcp)` against a listener is kept in `tests/apps/tcp/tests/live/`, outside the gate.
+- A conversation recorded from the gate's loopback server, replayed from its fixture, gives the app the same text as the live spec.
 
 ## Documentation
 
-- `docs/specs.adoc`, "Setup" (reference): `tcp-fixture` and `(live-effects tcp)`. "Fixture files" gains "TCP" with the table of lines above and the 256 KiB lowered bound.
+- `docs/specs.adoc`, "Setup" (reference): `tcp-fixture`. "Fixture files" gains "TCP" with the table of lines above and the 256 KiB lowered bound.
 - `docs/test.adoc` gains "Test an app that uses TCP" (how-to): write a fixture for a greeting and one for a failure, read a fixture line by line, record one against a local server, and the rule that the grant is checked before a fixture is asked. Its spec and fixtures are included from `tests/apps/tcp/` with `// spec:`.
 - `docs/tool.adoc`, "Commands" (reference): `record-fixtures` records connections too.
 - `docs/services.adoc`, "TCP and TLS" (reference): the three `Cause` tags a spec can produce.

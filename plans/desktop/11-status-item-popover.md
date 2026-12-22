@@ -3,7 +3,7 @@ title: Show a popover from a status item
 area: desktop
 kind: feature
 size: M
-depends_on: ["Show a status item with a menu in the menu bar", "Split Host into the app's engine side and a WindowHost per window"]
+depends_on: ["Show a status item with a menu in the menu bar", "Split Host into the app's engine side and a WindowHost per window", "Hide a window without closing it, and show it again"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/elements/StatusItemKind.swift, host/app/Host.swift, host/window/Layout.swift, host/window/Keys.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, docs/ui.adoc, docs/specs.adoc, docs/architecture-views.adoc, docs/desktop.adoc, docs/search-config.tsv, models/status_items.qnt, host/tests/StatusItemsModelTests.swift, cli/Spec.roc, scripts/src/Spec.roc, examples/stopwatch]
 ---
@@ -51,7 +51,7 @@ In `host/elements/StatusItemKind.swift` and `host/window/Layout.swift`, on `@Mai
 
 The popover's child `Elem` mounts as the `ui-status-item` node's single child. `StatusItemEntry` holds an `NSPopover` and an `NSViewController` owning that subtree's root view. Its layout runs independently through the multi-root layout pipeline (`host/window/Layout.swift`), measuring the subtree within `width` and `height` (clamped between `80` points minimum width / `40` points minimum height and the active screen's `visibleFrame` bounds; non-positive, non-finite, or `max < min` sizes clamp safely with `max` raised to `min`).
 
-When the popover is closed (`!popover.isShown`), dirty subtree updates record `needsLayout = true` without triggering off-screen AppKit constraint solves on every timer tick; layout runs right before `show(relativeTo:of:preferredEdge:)` opens the popover and on turns while open.
+When the popover is closed (`!popover.isShown`), its layout root is not `isOnScreen`, so the rule of "Hide a window without closing it, and show it again" applies: updates change attributes and mark the root as due, with no constraint solve, measuring or row building. Layout runs right before `show(relativeTo:of:preferredEdge:)` opens the popover and on turns while open.
 
 Clicking the status item button toggles the popover cleanly while handling all four classic AppKit menu-bar popover pitfalls:
 
@@ -114,7 +114,7 @@ Stopwatch (`examples/stopwatch`) replaces its status menu with a popover showing
 - **Record:** Stopwatch's popover specs, and a scenario in `bench/app` with 16, 128 and 1,024 views in a popover, ticking closed, then opening, ticking and closing.
 - **Expected cost:** While closed, a tick applies its changed attributes and runs no layout pass and asks no size. Opening does one layout pass. Closing and opening again create no views. The click monitor exists only while a transient popover is shown.
 - **Look for:** Constraint solves for a closed popover, the subtree mounted again on each open, a second copy of the window's readout computed for the popover, and a monitor left installed after close.
-- **Queries:** `turns`, `syncs` (`layout-pass`, `fitting-size`, `view-create`) and `resources`. A popover is not a window, so record its layout in the sync counts before this can be judged.
+- **Queries:** `turns`, `syncs` (`layout-pass`, `fitting-size`, `view-create`) and `resources`. A popover is a layout root of its own, so its passes are counted under its window id in `syncs`, as a window's are.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

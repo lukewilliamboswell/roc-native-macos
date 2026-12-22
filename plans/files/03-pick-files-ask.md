@@ -3,7 +3,7 @@ title: Open the files panel from a menu or shortcut with `Files.pick_files`
 area: files
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Add accepted file types and a selection mode to `Ui.file_button`", "Hold files by descriptor and raise the handle cap to 4096", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [platform/Files.roc, platform/FileInternal.roc, host/effects/Files.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/Requests.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/file_panels.qnt, host/tests/FilePanelsModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/search-config.tsv]
 ---
@@ -53,9 +53,9 @@ On `@MainActor` inside `FileService` (`host/effects/FileService.swift`):
 2. Queue the pick in that `WindowHost`'s sheet queue behind any open or queued panel (`NSOpenPanel` / `NSSavePanel` / `folder_button`).
 3. When shown, configure `NSOpenPanel` (`allowsMultipleSelection`, `allowedContentTypes` via `UTTypeReference` sharing helper logic with `FileButtonKind`) and call `beginSheetModal(for: windowHost.window)`.
 4. On completion on `@MainActor`:
-   - If `CANCEL` arrived before completion or while queued, close the panel (`panel.cancel(nil)`) and drop the answer (`invNoAnswerAfterCancel`).
+   - If `CANCEL` arrived before the answer, while queued, shown or opening, close the panel (`panel.cancel(nil)`), stop the opening and drop the answer (`invNoAnswerAfterCancel`).
    - If the target `WindowHost` closed while the panel was queued or open, answer `Unavailable`.
-   - On `.OK`, open descriptors and mint handles via `deliverFiles` (surplus past `pageHandles.free` or unreadable paths count in `Received.refused`) and answer `PickedFiles` with handles attached to the 12-byte envelope.
+   - On `.OK`, hand the URLs to the opening path of `deliverFiles`, which runs off the main thread and gives the entries back in one ordered answer. Then mint the handles (surplus past `pageHandles.free` or unreadable paths count in `Received.refused`) and answer `PickedFiles` with handles attached to the 12-byte envelope.
    - On `.cancel`, answer `Canceled`.
 
 `NSOpenPanel` is already in `host/interfaces.json`. Under App Sandbox (`com.apple.security.files.user-selected.read-write`), the out-of-process panel grants read access to user-chosen files automatically.
@@ -106,8 +106,8 @@ Checksum (`examples/checksum`) binds Command-O with `Ui.shortcut` to trigger `Fi
 
 - **What can grow:** files picked in one answer (to the handle cap), types in the request and picks queued on a window. A waiting or queued pick must cost nothing, and cancelling one must not depend on the queue's length.
 - **Record:** Checksum's Command-O pick and cancel specs, and `tests/apps/files` for two queued picks. Add a scenario in `bench/app` that answers `pick_files` with 64, 512 and 4,096 files. The `pick answer` workload in `tests/star/files/perf.roc` checks linear decoding.
-- **Expected cost:** one turn to ask and one for the answer, one request for each pick and one answer of linear size, with a fixed number of allocations for each file. A cancel stores nothing and sends no views. No turns or wakeups while the panel is open.
-- **Look for:** `open` for every chosen file on the main thread, a `PickedFiles` list copied once for each handle while decoding, and types resolved again for each queued pick.
+- **Expected cost:** one turn to ask and one for the answer, one request for each pick and one answer of linear size, with a fixed number of allocations for each file. A cancel stores nothing and sends no views. No turns or wakeups while the panel is open. `file-open` is one for each file, and the main thread wakes once for the panel and once for all entries (`main-wake`).
+- **Look for:** a hop to the main thread for each file, a `PickedFiles` list copied once for each handle while decoding, and types resolved again for each queued pick.
 - **Queries:** `effects` (requested to delivered, without the person's choosing), `turns`, `allocations` and `slow_ticks`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).

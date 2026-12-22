@@ -172,7 +172,7 @@ it calls `zl_event_wait`. A resource never owns a thread.
 Sending. `sending` records whether a handle sent in a message copies
 access (a file) or moves (everything else). This issue stores the fact
 and refuses a `moves` handle in a job's answer with a contract fault.
-"Send a process or connection between the page and a job" lifts the
+"Move a handle between the page and a job" lifts the
 refusal.
 
 Catalog: `_getrlimit` and `_setrlimit` join `libSystem` in
@@ -238,8 +238,7 @@ supplies `invDestroyedOnce`, `invCapCountsLiveAndRetired`,
 `invNoLeakAtQuiescence` and the answer rule. Its ledger is the table
 itself here, and its retire stack and reaper have no counterpart, because
 only a table's own instance touches it. Its `Moved` state and
-`invExclusiveOneHolder` arrive with "Send a process or connection between
-the page and a job".
+`invExclusiveOneHolder` arrive with "Move a handle between the page and a job".
 
 Host test. `host/tests/HandleTableModelTests.swift` extends the foundation
 issue's test of the real `HandleTable` with a counting test resource of a

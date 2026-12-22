@@ -3,7 +3,7 @@ title: "Add folder handles: choose a folder, list it and open its children"
 area: files
 kind: feature
 size: L
-depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Open the files panel from a menu or shortcut with `Files.pick_files`", "Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Hold files by descriptor and raise the handle cap to 4096", "Open the files panel from a menu or shortcut with `Files.pick_files`", "Take roc-signals engine 0.10.0 and own the platform's services", "Put the file picker, drop zone and Save behind Grants.files", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [platform/Files.roc, platform/FileInternal.roc, platform/Ui.roc, host/effects/Files.swift, host/effects/Folders.swift, host/effects/FileService.swift, host/effects/Effects.swift, host/core/HandleTable.swift, host/core/Requests.swift, host/elements/FolderButtonKind.swift, host/elements/DropZoneKind.swift, host/window/WindowHost.swift, host/driver/Simulated.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, host/PROVENANCE.md, cli/Spec.roc, scripts/src/Spec.roc, models/file_capabilities.qnt, host/tests/FileCapabilitiesModelTests.swift, tests/star/files/, examples/checksum, tests/apps/files, docs/ui.adoc, docs/services.adoc, docs/files.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
@@ -25,12 +25,9 @@ In `platform/FileInternal.roc` (with `platform/Files.roc` re-exporting `Folder :
 		to_hash : _
 		to_inspect : Folder -> Str
 
-		## The folder's files and subfolders, ordered by UTF-8 bytes of
-		## their names, one page at a time.
+		## Read the folder's names and answer the first page of its files
+		## and subfolders, ordered by UTF-8 bytes of their names.
 		children : Folder, FolderChildrenProps -> Engine.Ask(FolderChildren, FolderListError)
-
-		## The folder's regular files alone, one page at a time.
-		files : Folder, FolderFilesProps -> Engine.Ask(FolderListing, FolderListError)
 
 		## The regular file at a relative `/`-separated path inside the folder.
 		file : Folder, Str -> Engine.Ask(Engine.File, FolderOpenError)
@@ -50,27 +47,29 @@ Added to `platform/Files.roc` (re-exporting `Folder : FileInternal.Folder`):
 
 	FolderChild : [ChildFile(Engine.File), ChildFolder(Folder)]
 
+	## The rest of a listing. It holds the names the folder had when
+	## `children` read it, so every page is from the same moment and costs
+	## its own entries alone. The names go when the last copy is dropped.
+	Listing :: { handle : EngineHost.HostHandle, at : U64 }.{
+		## The page that follows. Asking the same value again answers the
+		## same page.
+		next : Listing -> Engine.Ask(FolderChildren, FolderListError)
+	}
+
 	## `limit` is clamped to `1..256` in Roc before sending.
 	## `hidden` controls entries starting with `.` or flagged hidden by macOS.
 	FolderChildrenProps := {
 		limit : U16 ?? 64,
-		after : [FromStart, After(Str)] ?? FromStart,
+		## `FilesOnly` leaves the subfolders out.
+		show : [FilesAndFolders, FilesOnly] ?? FilesAndFolders,
 		hidden : [Skip, List] ?? Skip,
 	}
 
-	FolderFilesProps := {
-		limit : U16 ?? 16,
-		after : [FromStart, After(Str)] ?? FromStart,
-		hidden : [Skip, List] ?? Skip,
-	}
-
-	## One page. When `rest` is `More`, ask again with `After(last_name)`.
+	## One page. When `rest` is `More(listing)`, ask `listing.next()`.
 	## `skipped` counts symbolic links and unreadable entries, which are never listed.
-	FolderChildren : { children : List(FolderChild), rest : [Complete, More], skipped : U64 }
+	FolderChildren : { children : List(FolderChild), rest : [Complete, More(Listing)], skipped : U64 }
 
-	FolderListing : { files : List(Engine.File), rest : [Complete, More], skipped : U64 }
-
-	## `TimedOut` is a listing exceeding 10 seconds. `TooManyHandles` means
+	## `TimedOut` is a volume that gave nothing for 10 seconds. `TooManyHandles` means
 	## the page needs more handle slots than remain in `pageHandles`.
 	FolderListError : [NotGranted, TooManyHandles, Unavailable, TimedOut, Refused]
 
@@ -130,8 +129,9 @@ Engine.watch_latest(
 
 Key design alignments:
 
-- `FolderChildren` and `FolderListing` use closed tag `rest : [Complete, More]` (replacing Windows' pair of `Bool`s) and count `skipped`.
-- Entries sort by raw UTF-8 bytes so `After(cursor)` is deterministic; apps sort for display in Roc.
+- `rest : [Complete, More(Listing)]` replaces Windows' pair of `Bool`s and its `after` name, and `skipped` is counted. Windows reads and sorts the folder again for each page, so a walk costs the square of the folder. Here the folder is read once.
+- One listing has `show` in place of Windows' second function for files alone.
+- Entries sort by raw UTF-8 bytes, which is the same order on every Mac. Apps sort for display in a worker job.
 - `hidden : [Skip, List]` defaults to `Skip` so Finder metadata (`.DS_Store`) stays hidden by default.
 - `pick_folder` takes `()` rather than `{}` per the Roc style guide.
 - Packages (`.app`, `.rtfd`) are directories on disk and list as `ChildFolder`.
@@ -140,19 +140,25 @@ Key design alignments:
 
 ## Host work
 
-A `Folder` is handle kind `1` (`HandleKind.file`), counting toward the 4,096 page limit and backed by an open directory `HeldDescriptor` (`open(resolved, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`). Calling a file read/digest/URL on a directory handle answers `Unavailable`, and calling a folder request on a file handle answers `Unavailable`.
+A `Folder` is handle kind `1` (`HandleKind.file`), counting toward the 4,096 page limit and with a `FileEntry` that owns an open directory descriptor (`open(resolved, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`). Calling a file read/digest/URL on a directory handle answers `Unavailable`, and calling a folder request on a file handle answers `Unavailable`.
 
 `FolderButtonKind` (`host/elements/FolderButtonKind.swift`) and `pick_folder` (`SERVICE_FX` kind `60`) share the `WindowHost` panel queue (`NSOpenPanel` with `canChooseDirectories = true`, `canChooseFiles = false`, `allowsMultipleSelection = false`). `FolderButtonKind.make` checks `Grants.has(.files)` and stops via `fatal` if missing. `DropZoneKind` routes regular files to `drop` and directories to `dropfolders` when `on_folders` is `Receive`.
 
-In `ServiceTable`, kinds `40`, `45..48`, and `60` carry `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`).
+In `ServiceTable`, kinds `40`, `41`, `45`, `46`, `48` and `60` carry `Authority.grant(.files, denied: .answer([253]))` (`NotGranted` byte `253`).
 
-Listing (`40` and `47`) runs on `Files.queue`. It duplicates the folder descriptor (`dup(folderFD)` -> `fdopendir(dupFD)` with `defer { closedir(dir) }` so `closedir` never closes the `HeldDescriptor`'s `fd`). It scans entries skipping `.` and `..`, calls `fstatat(folderFD, name, &st, AT_SYMLINK_NOFOLLOW)` on each entry (counting symlinks, non-regular/non-dir types, and stat errors in `skipped`), halts with `Unavailable` if the directory exceeds `65,536` entries so memory remains bounded, filters `hidden`, sorts by UTF-8 bytes, slices from `After(cursor)` up to clamped `limit` (`1..256`), and hops back to `@MainActor` to mint all child handles atomically (or answer `TooManyHandles` if `pageHandles.free` is insufficient).
+Listing runs on `Files.queue`, in two requests.
 
-A listed `ChildFile` stores a strong reference to its parent folder's `HeldDescriptor`, its child name, and `(dev, ino, size, mtime)` from `fstatat`—costing a handle slot (`<= 256` per page) and zero extra descriptors until first read. Dropping the parent `Folder` handle keeps the folder descriptor alive as long as any unopened lazy child entry references it. First read opens the child with `openat(folderFD, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and compares `fstat` against the recorded `(dev, ino, size, mtime)` (`Unreadable` on mismatch or symlink).
+`children` (`40`) reads the names. It duplicates the folder descriptor (`dup(folderFD)` -> `fdopendir(dupFD)` with `defer { closedir(dir) }` so `closedir` never closes the entry's own), and takes each entry's name and `d_type` from `readdir`, without a `stat`. It leaves out `.`, `..`, the dot names when `hidden` is `Skip`, and the types that are never shown. It sorts the names once by UTF-8 bytes into an immutable `FolderNames`, one buffer of bytes and one of offsets, and answers the first page. If more is left, the main thread mints a handle of its own kind, `listing`, with the next free number of `docs/wire-numbers.adoc` and room for 64 at once (`TooManyHandles`). It owns `FolderNames` and the folder's entry. A folder has no limit of entries: a name costs its bytes and an offset, on a queue, and only pages cross to the page.
+
+`next` (`41`, body `at:u64`) starts at a position in those names. A page calls `fstatat(folderFD, name, &st, AT_SYMLINK_NOFOLLOW)` for its own entries until it has `limit` (`1..256`) of them. Symbolic links, entries of another type and errors count in `skipped`, and so does a name that has gone since. An entry with the hidden flag is left out under `Skip`. Then the main actor mints the page's handles together, or answers `TooManyHandles`.
+
+So a walk is one `entry-scan` and one `entry-stat` for each entry, one sort, and one hop for each page.
+
+A listed `ChildFile` stores a strong reference to its parent folder's `FileEntry`, its child name, and `(dev, ino, size, mtime)` from `fstatat`—costing a handle slot (`<= 256` per page) and zero extra descriptors until first read. Dropping the parent `Folder` handle keeps the folder descriptor alive as long as any unopened lazy child entry references it. First read opens the child with `openat(folderFD, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)` and compares `fstat` against the recorded `(dev, ino, size, mtime)` (`Unreadable` on mismatch or symlink).
 
 For `file` (`46`) and `subdirectory` (`45`), the host re-validates the relative path and walks each segment from `folderFD` with `openat(currentFD, seg, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)`, closing intermediate descriptors via `defer` and adding `O_DIRECTORY` on every directory segment. Symlink segments fail with `ELOOP` and map to `NotFound` (`IsLink` in captures). `path` (`48`) resolves via `fcntl(folderFD, F_GETPATH)`.
 
-A `@MainActor` timer answers `TimedOut` after 10 s (for network/iCloud directories) and drops any late worker result cleanly without minting handles.
+A `@MainActor` timer answers `TimedOut` when 10 s pass without one more entry read (for network/iCloud directories), so a large folder on a slow volume still lists, and drops any late worker result cleanly without minting handles.
 
 `host/interfaces.json` and `host/PROVENANCE.md` add `fdopendir`, `readdir`, `closedir`, `fstatat`, and `dup` in `libSystem` (POSIX man pages), plus `fdopendir$INODE64`, `readdir$INODE64`, and `fstatat$INODE64` (`"only": ["x86_64-macos"]`). `openat` is already in the catalog.
 
@@ -162,9 +168,9 @@ Under App Sandbox (`com.apple.security.files.user-selected.read-write`), access 
 
 Quint. Adds `models/file_capabilities.qnt`:
 
-- State: filesystem tree (chosen folder, subfolder, files, hidden file, file/dir symlinks, unchosen sibling folder), `handles` with grant root, `lazy` child entries with stamps, and in-flight `listings` / `opens` with timers.
-- Actions: `pickFolder`, `dropFolder`, `folderChildren`, `folderFiles`, `folderOpenFile`, `folderOpenSubdirectory`, `listingPosted(listing, found)`, `listingComplete`, `listingTimeout`, `openPosted(open, found)`, `openComplete`, `childFirstRead(child, found)`, plus `envSwapChildForLink`, `envReplaceChild`, `envRenameFolder`.
-- Invariants: `invScopedAuthority` (no handle ever references a symlink or escapes the chosen folder), `invPagingCoversOnce`, `invPageAllOrNone`, `invNoAnswerAfterTimeout`, `invLazyChildSnapshotOrUnreadable`, `invNoStaleHandleAccess`.
+- State: filesystem tree (chosen folder, subfolder, files, hidden file, file/dir symlinks, unchosen sibling folder), `handles` with grant root, `lazy` child entries with stamps, `names` held by a listing, and in-flight `listings` / `opens` with timers.
+- Actions: `pickFolder`, `dropFolder`, `folderChildren`, `listingNext`, `listingDropped`, `folderOpenFile`, `folderOpenSubdirectory`, `listingPosted(listing, found)`, `listingComplete`, `listingTimeout`, `openPosted(open, found)`, `openComplete`, `childFirstRead(child, found)`, plus `envSwapChildForLink`, `envReplaceChild`, `envRenameFolder`.
+- Invariants: `invScopedAuthority` (no handle ever references a symlink or escapes the chosen folder), `invPagingCoversOnce` (over the names of one moment, whatever changes in the folder), `invNamesReleased` (a dropped listing holds none), `invPageAllOrNone`, `invNoAnswerAfterTimeout`, `invLazyChildSnapshotOrUnreadable`, `invNoStaleHandleAccess`.
 - Witnesses: `twoPageListingTest`, `traversalRejectedTest`, `listingTimeoutThenLateResultTest`, `pageExceedsFreeSlotsTest`, `renamedFolderStillListsTest`, plus matched pairs (`linkSwappedInRejectedTest`/`linkFoundAtOpenTest`, `linkSwappedInSkippedTest`/`linkFoundAtListingTest`, `childReplacedUnreadableTest`/`stampDiffersFoundAtFirstReadTest`).
 - `host/tests/FileCapabilitiesModelTests.swift` replays traces and witnesses against `Folders` in a temp directory with real symlinks.
 
@@ -172,7 +178,7 @@ Capture validation: `@MainActor` records `pickFolder`, `dropFolder`, asks, `list
 
 roc-star. The `files` family gains:
 
-- `tests/star/files/correctness.roc`, target `folder-paths`: checks `validate_relative_path` (`<= 1024` UTF-8 bytes, no `\0` or `\`, no leading/trailing `/`, no empty/`.`/`..` segment), sharing exported vectors with `FileCapabilitiesModelTests`; and target `folder-wire`: verifies request round-trips (including `After` cursors), `limit` clamping `1..256`, total listing decoding, exact child handle ordering, and `Folder.to_inspect` formatting the folder name without exposing internal descriptor or handle numbers.
+- `tests/star/files/correctness.roc`, target `folder-paths`: checks `validate_relative_path` (`<= 1024` UTF-8 bytes, no `\0` or `\`, no leading/trailing `/`, no empty/`.`/`..` segment), sharing exported vectors with `FileCapabilitiesModelTests`; and target `folder-wire`: verifies request round-trips (including `next` at any position), `limit` clamping `1..256`, total listing decoding, exact child handle ordering, and `Folder.to_inspect` formatting the folder name without exposing internal descriptor or handle numbers.
 - `tests/star/files/perf.roc`, workloads `path check` (`max_growth: Linear` in bytes) and `listing answer` (`max_growth: Linear` across 16..256 children).
 - `examples/checksum/tests/star/correctness.roc`: `logic/Verdict` assigns every file one verdict and reports missing files once.
 
@@ -185,12 +191,12 @@ Checksum specs test chosen folder, dropped folder, and multi-page listing. `test
 ## Documentation
 
 - `docs/ui.adoc` (reference): document `folder_button`, `FolderButtonProps`, and `DropZoneProps.on_folders`.
-- `docs/services.adoc` ("Files", reference): document `Files.Folder` (including `to_inspect`), `FolderChildrenProps`, `FolderFilesProps`, `FolderChildren`, `FolderListing`, `pick_folder`, limits (`1..256` page, `65,536` scan, `10 s` timeout), `skipped`, package folders, and move persistence.
-- `docs/files.adoc` ("List a folder a page at a time", how-to): show paging with `After(last)` while `rest` is `More` and descending into subfolders using Checksum.
+- `docs/services.adoc` ("Files", reference): document `Files.Folder` (including `to_inspect`), `FolderChildrenProps`, `FolderChildren`, `Listing`, `pick_folder`, limits (`1..256` page, `10 s` timeout), `skipped`, package folders, and move persistence.
+- `docs/files.adoc` ("List a folder a page at a time", how-to): show paging with `listing.next()` while `rest` is `More` and descending into subfolders using Checksum.
 - `docs/specs.adoc` (reference): document `(folder …)`.
 - `docs/architecture-services.adoc` ("Folders", explanation): explain directory descriptors, lazy child entries, wire kinds, path traversal checks, and `models/file_capabilities.qnt` with a Mermaid flowchart of component-by-component `openat(O_NOFOLLOW)`.
 - `docs/conventions.adoc` ("The models", reference): register `models/file_capabilities.qnt`.
-- `docs/wire-numbers.adoc`: confirm kinds `40, 45..48, 60`.
+- `docs/wire-numbers.adoc`: confirm kinds `40, 45, 46, 48, 60`, and record `41` for the next page. `47` stays unused.
 - `docs/search-config.tsv`: add `Folder`, `folder_button`, `FolderButtonProps`, `pick_folder`.
 - Release notes: "`Ui.folder_button`, `Files.pick_folder` and a drop zone's `on_folders` give an app a `Files.Folder`, which lists and opens what is inside it."
 
@@ -200,23 +206,23 @@ Checksum (`examples/checksum`) verifies unpacked release folders: users pick or 
 
 ## Decisions
 
-- **Keep `files` beside `children`**: Retain `Folder.files` as a convenience sibling to `Folder.children` for Windows parity, omitting subdirectories cleanly on the host.
+- **Hold the names in the host, and let a page name its position**: A cursor that names the last entry makes the host read and sort the folder again for each page. Sending all names to the page would decode them on the main thread.
 - **Classify macOS packages as `ChildFolder`**: Report `.app` and `.rtfd` bundles as `ChildFolder` because they are directories on disk; apps wishing Finder-style treatment can inspect suffixes in Roc.
 
 ## Performance
 
-- **What can grow:** entries in a folder (to 65,536), children in a page (to 256), folder depth and handles held. A page must send and mint only its own children, and opening one path must not depend on the folder's size.
-- **Record:** Checksum's chosen, dropped and multi-page folder specs. Add a scenario in `bench/app` over folders of 256, 2,048 and 16,384 entries that lists the first page, the next page and one nested file. The `path check` and `listing answer` workloads in `tests/star/files/perf.roc` check linear growth.
-- **Expected cost:** one request and one answer turn for each page, with command bytes and allocations set by the page's limit and equal at all three sizes. Listing runs on `Files.queue`, holds one descriptor, and opens no child until it is read. Walking every page should cost in proportion to the entries.
-- **Look for:** reading, `fstatat`ing and sorting the whole folder again for each page, which makes a full walk quadratic; a descriptor or an `open` for each listed child; and rows rebuilt for the pages already shown.
-- **Queries:** `effects` (queue and run time by page), `turns`, `allocations`, `syncs` and `resources`. The capture does not count entries scanned, so record that count first and bound it for a full walk.
+- **What can grow:** entries in a folder, children in a page (to 256), folder depth and handles held. A page must send, `stat` and mint only its own children, and opening one path must not depend on the folder's size.
+- **Record:** Checksum's chosen, dropped and multi-page folder specs. Add a scenario in `bench/app` over folders of 1,000, 10,000 and 100,000 entries that lists the first page, the next page, every page, and one nested file. The `path check` and `listing answer` workloads in `tests/star/files/perf.roc` check linear growth.
+- **Expected cost:** one request and one answer turn for each page, with command bytes and allocations set by the page's limit and equal at all three sizes. `next` has `entry-scan = 0` and `entry-stat` at most its page and what it skipped. A full walk has one of each for an entry. Listing runs on `Files.queue`, holds one descriptor, and opens no child until it is read.
+- **Look for:** a `stat` for an entry that is on no page yet; a listing kept after its last page; a descriptor or an `open` for each listed child; and rows rebuilt for the pages already shown.
+- **Queries:** `effects` (queue and run time by page), `turns`, `allocations`, `syncs` and `resources`. `effects` has the entries scanned and read for each request.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
-- [ ] `Files.Folder` (`is_eq : _`, `to_hash : _`, `to_inspect : Folder -> Str`, `rest : [Complete, More]`), `Ui.folder_button`, `DropZoneProps.on_folders`, `pick_folder : () -> ...`, `validate_relative_path`, and `limit` clamping (`1..256`) match the Roc style guide.
-- [ ] `host/effects/Folders.swift`, `host/elements/FolderButtonKind.swift`, and `host/effects/FileService.swift` enforce `Authority.grant(.files, denied: .answer([253]))`, `dup`/`fdopendir`/`closedir`, `65,536` scan bound, `fstatat(AT_SYMLINK_NOFOLLOW)`, per-component `openat(O_NOFOLLOW)` traversal, lazy child strong ref to parent `HeldDescriptor`, atomic page handle minting (`TooManyHandles`), and `10 s` `TimedOut`.
+- [ ] `Files.Folder` (`is_eq : _`, `to_hash : _`, `to_inspect : Folder -> Str`, `rest : [Complete, More(Listing)]`), `Ui.folder_button`, `DropZoneProps.on_folders`, `pick_folder : () -> ...`, `validate_relative_path`, and `limit` clamping (`1..256`) match the Roc style guide.
+- [ ] `host/effects/Folders.swift`, `host/elements/FolderButtonKind.swift`, and `host/effects/FileService.swift` enforce `Authority.grant(.files, denied: .answer([253]))`, `dup`/`fdopendir`/`closedir`, one scan and sort for a listing, `fstatat(AT_SYMLINK_NOFOLLOW)`, per-component `openat(O_NOFOLLOW)` traversal, lazy child strong ref to parent `HeldDescriptor`, atomic page handle minting (`TooManyHandles`), and `10 s` `TimedOut`.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `fdopendir`, `readdir`, `closedir`, `fstatat`, `dup`, and `x86_64-macos` `$INODE64` entries with POSIX evidence.
 - [ ] `models/file_capabilities.qnt`, `host/tests/FileCapabilitiesModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` + `examples/checksum/tests/star/correctness.roc` pass.
 - [ ] Specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.

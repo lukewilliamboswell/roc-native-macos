@@ -3,7 +3,7 @@ title: Run other programs from a worker task with `Cmd`
 area: workers
 kind: feature
 size: L
-depends_on: ["Give a job's handles kinds, caps and a close when the job ends", "Let a worker job wait without holding a pool slot", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Move a handle between the page and a job", "Give a job's handles kinds, caps and a close when the job ends", "Let a worker job wait without holding a pool slot", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Cmd.roc, platform/CmdHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Cmd.swift (new), host/zig/src/cmd.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueCmd.swift, models/cmd_process.qnt, host/tests/CmdProcessModelTests.swift, host/tests/CmdTests.swift, tests/star/cmd/, tests/star/host/CmdHost.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, examples/checksum/, bench/app/, docs/background.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/services.adoc, docs/grants.adoc, docs/wire-numbers.adoc, docs/index.adoc]
 ---
@@ -104,9 +104,24 @@ What differs from Windows, and why:
 - `env` names match exactly. Windows matches without regard to case.
 
 `Cmd.asset`, a program shipped inside the app, is "Package and sign helper
-programs and run them with `Cmd.helper`". `Process` cannot yet be sent to
-the page; "Send a process or connection between the page and a job" adds
-that.
+programs and run them with `Cmd.helper`".
+
+A `Process` moves between the page and a job, by the rules of "Move a handle
+between the page and a job". It has `encoder_for` and `parser_for`, as on
+Windows, so an app can keep a program and hold a conversation with it:
+
+```roc
+## One step of a conversation with a program the page keeps.
+ask_line : Worker.Task({ repl : Cmd.Process, line : Str }, { repl : Cmd.Process, reply : Str }, Cmd.LineError)
+ask_line = Worker.task({
+	name: "example.org/repl/ask",
+	run!: |{ repl, line }| {
+		repl.write!(Str.to_utf8("${line}\n")) ? |_| Closed
+		reply = first_line!(repl)?
+		Ok({ repl, reply })
+	},
+})
+```
 
 The grant is `Grants.cmd` (`platform/Grants.roc`, `platform/GrantHost.roc`,
 `host/app/Grants.swift`, `host/core/GrantTable.swift`). Without it every
@@ -384,6 +399,8 @@ interleavings and sanitizers, so they stay in the host tests above.
   `roc_cmd_` prefix, and `Cmd`'s answer codes (`160`, `254`).
 - `docs/specs.adoc`, "Expectations" (reference): `(expect-processes N)`,
   and "Setup": `(live-effects cmd)`.
+- `docs/background.adoc`, "Run other programs" (how-to): "Keep a program
+  between requests", with `ask_line`.
 - Release notes: "`Cmd` runs other programs from a worker task, with
   `Grants.cmd`."
 
@@ -429,7 +446,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `platform/Cmd.roc`, `platform/CmdHost.roc`, `platform/Grants.roc` (`Grants.cmd`), and `platform/GrantHost.roc` expose the `Cmd` API (with record-typed `env : Command, { name : Str, value : Str } -> Command`, `Process.to_inspect`, `Exit`, `Cause`, `RunError`, `IoError`, `LineError`), regenerating `host/roc_swift_abi.h`, `host/RocGlueCore.swift`, and `host/RocGlueCmd.swift` via `blueprint run build -- glue`.
+- [ ] `platform/Cmd.roc`, `platform/CmdHost.roc`, `platform/Grants.roc` (`Grants.cmd`), and `platform/GrantHost.roc` expose the `Cmd` API (with record-typed `env : Command, { name : Str, value : Str } -> Command`, `Process.to_inspect`, `Process.encoder_for` and `parser_for`, `Exit`, `Cause`, `RunError`, `IoError`, `LineError`), regenerating `host/roc_swift_abi.h`, `host/RocGlueCore.swift`, and `host/RocGlueCmd.swift` via `blueprint run build -- glue`.
 - [ ] `host/workers/Cmd.swift` and `host/zig/src/cmd.zig` implement `posix_spawn` (clean signals, `POSIX_SPAWN_CLOEXEC_DEFAULT`, `POSIX_SPAWN_SETPGROUP`, `PATH` lookup skipping relative/empty entries, NUL/`ARG_MAX` validation, `16 MiB` `output!` / `1 MiB` `spawn!` pipe caps, `F_SETNOSIGPIPE`, `waitpid` + deferred reap, `killpg` cleanup on stop/drop/quit, `256` app / `16` job limits), retain shared `host/workers/ZlEvent.swift` across both the process resource and in-flight Dispatch source callbacks (zero `close()`/`zl_event_set` races), synchronize state and buffers with `Synchronization.Mutex<State>`, use `HandleKind` `83` (`cmd_pty`), and pass `Build.park_check`.
 - [ ] `host/interfaces.json` adds `_posix_spawn*`, `_waitpid`, `_killpg`, `_access`, and `DispatchSource` entries with `xnu`/`libdispatch`/POSIX provenance; `docs/wire-numbers.adoc` records `83`, `roc_cmd_`, and `160`/`254`.
 - [ ] `models/cmd_process.qnt` (all 8 invariants, 6 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/CmdProcessModelTests.swift` and `CmdTests.swift` (200 exit-before-wait races, 256 sleepers on `< 32` threads, 8 MiB full-stderr stop) pass in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
