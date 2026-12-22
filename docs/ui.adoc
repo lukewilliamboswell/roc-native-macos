@@ -1212,9 +1212,11 @@ Two signals in `Ui.DockTileProps(ctx)` set its appearance.
   completed at total and draws a zero total as 0 of 1.
 
 A direct `roc build` on Roc 0.1.0 enables lambda-set specialization by
-default. Supply both Dock signals for that mode, or use
-`roc build --specialize=no` to allow omitted signals. The app tool's speed
-profile already builds without specialization.
+default, which can also store wrong values
+(xref:tool.adoc#build-profiles[Build profiles]). Use
+`roc build --specialize=no`, which allows omitted signals too, or supply both
+Dock signals. The app tool's speed profile already builds without
+specialization.
 
 Unmounting the tile, reloading or quitting clears the badge and progress.
 See xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon].

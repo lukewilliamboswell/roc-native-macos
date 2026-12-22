@@ -406,6 +406,7 @@ jobs:
               # The speed profile of cli/BuildProfile.roc. This job has no checkout.
               # TODO(slow-lambda-sets)
               # TODO(specialized-crashes)
+              # TODO(specialized-wrong-write)
               exe="$apps/$target/$output"
               (cd "$dir" && roc build "$entry" --target="$target" --opt=speed --specialize=no --output="$exe")
               echo "::endgroup::"

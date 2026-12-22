@@ -157,12 +157,18 @@ builds for the Mac running the tool. `test --check` runs
 without a build.
 
 // TODO(slow-lambda-sets)
+// TODO(specialized-wrong-write)
 
 The `speed` profile uses LLVM's speed optimizations. It disables Roc's
 lambda-set specialization because that pass can take several minutes
 and gigabytes of memory on an app with a large store, such as the starter,
 and because it crashes the compiler on some apps.
 Use `--profile size` if you encounter a problem with a speed build.
+
+WARNING: With Roc 0.1.0, add `--specialize=no` when you run `roc build`
+yourself for an optimized program. Without `--opt`, `roc build` means
+`--opt=speed`, which specializes. An app built that way can store a wrong value
+without a message. `roc run macos build` already adds the option.
 
 On an Apple silicon Mac with Roc 0.1.0 and its cache disabled, the
 0.0.3 starter's single-target Apple silicon builds took about 3 seconds
@@ -172,7 +178,7 @@ were 17.7 MB, 5.0 MB and 6.9 MB.
 With specialization enabled, the speed build was still running when
 stopped after five minutes. To measure specialization on the starter,
 run this from its app directory and compare with an additional
-`--specialize=no`.
+`--specialize=no`. Don't share the specialized program.
 
 [source,sh]
 ----

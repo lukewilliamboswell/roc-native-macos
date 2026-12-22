@@ -114,6 +114,66 @@ has in common with them, and the font stop does not share even that.
 The workaround is `--specialize=no` in the tool's Speed profile. Keep it until
 every command here builds.
 
+## Specialized optimized builds can write the wrong cell
+
+- Name: `specialized-wrong-write`
+- Seen with: 0.1.0
+- Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
+  `docs/tool.adoc`, `scripts/src/BuildProfile.roc`
+
+The program builds, runs and computes a wrong value, with no crash and no
+message. That makes it worse than the crashes in "Specialized builds of some
+apps crash", which `--specialize=no` also avoids. We do not know whether they
+share a cause.
+
+A click should add one to each of four cells of a store, through a list of
+writes made with `map` over the cells' handles. With each cell also shown as
+text, the first cell gets its one. The other three stay as they were and a
+fifth cell gets three.
+
+| Build of the same page | Result |
+|---|---|
+| 0.1.0, `--opt=speed` or `--opt=size`, with `--specialize=yes` | wrong |
+| 0.1.0, `--opt=speed --specialize=no` | right |
+| 0.1.0, `--opt=dev`, with either `--specialize` | right |
+| `nightly-2026-12-21-7b8f42a`, `--opt=speed`, with `--specialize=yes` | right |
+
+The nightly builds the same source, so the defect looks fixed after 0.1.0. We
+have not found the change that fixed it.
+
+We have no reproducer without the roc-signals engine. This one is a page from
+its fuzz target `block-readers`, with the one input that showed it. The engine
+of 0.10.0 fails on it too.
+
+```sh
+git clone https://github.com/lukewilliamboswell/roc-signals
+cd roc-signals
+git checkout --detach 7368f9fb
+roc build --opt=speed fuzz/block-readers/main.roc --output=wrong
+roc build --opt=speed --specialize=no fuzz/block-readers/main.roc --output=right
+printf '\x2f\xb0\x46\xda\x01' > input.bin
+./wrong replay input.bin --report-dir=wrong-report
+./right replay input.bin --report-dir=right-report
+```
+
+The first replay stops with "left a page of 0 more readers unsettled", and the
+second passes.
+
+What we ruled out:
+
+- **Still wrong** when the page has no rows, no popovers, no write to its table
+  in the same list, no write to a local state in the same turn, or no cells
+  between the four. We tried each by itself.
+- **Right** in a page of only the buttons and five texts, and in programs that
+  apply the same list to a store without a page, or without the engine. So we
+  cannot name a way of writing a handler that is safe.
+
+The workaround is `--specialize=no` in the tool's Speed profile, which
+`BuildProfile.specialization` holds. A direct `roc build` defaults to
+`--opt=speed` with specialization, so `docs/tool.adoc` tells authors to add the
+option. Do not turn specialization on again because the crashes are gone: this
+input must pass too.
+
 ## Large stores compile slowly with specialization
 
 - Name: `slow-lambda-sets`
@@ -122,9 +182,10 @@ every command here builds.
   `docs/tool.adoc`, `examples/stopwatch/tests/specs/start-stop-reset.scm`,
   `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`
 
-The `speed` tool profile uses `--opt=speed --specialize=no`, for two reasons:
-the build time below, and the crashes in "Specialized builds of some apps
-crash" and "Omitted signal defaults crash lambda-set solving". Fixing one of
+The `speed` tool profile uses `--opt=speed --specialize=no`, for three reasons:
+the build time below, the crashes in "Specialized builds of some apps
+crash" and "Omitted signal defaults crash lambda-set solving", and the wrong
+values in "Specialized optimized builds can write the wrong cell". Fixing one of
 them is not enough to remove it.
 
 `BuildProfile.specialization` holds the option. The tool, the roc-star

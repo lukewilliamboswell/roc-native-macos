@@ -13,6 +13,7 @@ BuildProfile := [].{
 
 	# TODO(slow-lambda-sets)
 	# TODO(specialized-crashes)
+	# TODO(specialized-wrong-write)
 	## The specialization setting of every optimized build.
 	specialization : List(Str)
 	specialization = ["--specialize=no"]

@@ -229,8 +229,9 @@ thin program at its CPU's page alignment, the Intel one first. Each slice
 keeps the ad hoc signature Roc's linker gave it, and macOS runs the slice
 for its own CPU. `LSArchitecturePriority` is left out: with both slices
 native, macOS's own choice is the right one. `roc run macos build --target
-arm64mac` (or `x64mac`), like a bare `roc build`, makes one thin program
-for one target, which `package` names `<name>-<version>-<target>.zip`.
+arm64mac` (or `x64mac`), like `roc build`, makes one thin program
+for one target, which `package` names `<name>-<version>-<target>.zip`. A direct
+`roc build` needs `--specialize=no` (xref:tool.adoc#build-profiles[Build profiles]).
 
 [#linker-inputs]
 == Linker inputs: no Apple SDK files
