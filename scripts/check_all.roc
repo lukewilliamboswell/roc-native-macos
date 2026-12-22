@@ -416,10 +416,14 @@ tracked! = |paths| {
 ## a compiler for the whole repository.
 pins! : () => Try(List(Str), _)
 pins! = || {
-	var $problems = run!("roc-policy", ["check", "--root", "."])?
-	$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py"])?)
-	# The pin walker also sees ignored files. Skip build products and local worktrees.
-	$problems = $problems.concat(run!("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**"])?)
+	# Each reads the whole checkout on one core, so they all run at once. The pin
+	# walker also sees ignored files. Skip build products and local worktrees.
+	policies = [
+		Jobs.step("roc-policy", ["check", "--root", "."]),
+		Jobs.step("roc-policy", ["check-pins", "--root", ".", "--exclude", "build/**", "--exclude", ".claude/**"]),
+		Jobs.step("python3", ["tests/tool/host_timings.py"]),
+	]
+	var $problems = Jobs.problems!(policies.len(), policies.map(|step| { name: step.shown, steps: [step] })) ? |problem| PoliciesStopped(problem)
 	for path in Repo.stray_pins {
 		if Path.exists!(Path.utf8(path))? {
 			$problems = $problems.append("${path} pins a compiler; only the scripts under scripts/ may")
