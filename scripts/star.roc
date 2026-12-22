@@ -11,6 +11,7 @@ import cli.Stderr
 import cli.Stdout
 import cli.System
 import src/BuildProfile
+import src/HostTestLock
 import src/Jobs
 import src/Programs
 import src/Reuse
@@ -31,6 +32,9 @@ suites = star_families.map(|name| { name, cwd: ".", dir: "tests/star/${name}" })
 
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
+	if !HostTestLock.star_held!() {
+		return HostTestLock.star!(raw.drop_if(|arg| arg.display() == "--"))
+	}
 	args = raw.map(OsStr.display)
 	match run!(if (args.first() == Ok("--")) args.drop_first(1) else args) {
 		Ok({}) => Ok({})
@@ -129,12 +133,16 @@ campaigns! = |mode, keep, widths, suffix| {
 		if lines.is_empty() {
 			return Err("${suite.name} declared no correctness targets.")
 		}
-		# Reports pile up to gigabytes. Those of the last campaign stay until
-		# the next one, and the corpora always do.
-		var $steps = [Jobs.step("rm", ["-rf", "${dir}/.roc-star/reports"])]
+		# roc-star keeps the coverage and input of every example and has no
+		# setting for it, which came to gigabytes. A property that passed keeps
+		# only what a person reads. One that failed ends the suite here, with
+		# everything that replays it.
+		reports = "${dir}/.roc-star/reports"
+		trim = Jobs.step("find", trim_args(reports))
+		var $steps = [Jobs.step("rm", ["-rf", reports]), Jobs.step("mkdir", ["-p", reports])]
 		for line in lines {
 			args = target_args(line, runs) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
-			$steps = $steps.append(at(dir, program, args))
+			$steps = $steps.append(at(dir, program, args)).append(trim)
 		}
 		$work = $work.append({
 			subject: { name: "star/${suite.name}/${runs.to_str()}-inputs", roots: [], files: ["${dir}/${name}"], facts: $steps.map(|step| step.shown) },
@@ -142,8 +150,24 @@ campaigns! = |mode, keep, widths, suffix| {
 			steps: $steps,
 		})
 	}
-	passed(Programs.run!(keep, widths.light, $work)?)
+	problems = Programs.run!(keep, widths.light, $work)?
+	passed(
+		problems.map(
+			|problem| match suites.find_first(|suite| problem.contains("/build/star/${suite.name}/${name} ")) {
+				Ok(suite) => "${problem} Everything that replays it is the newest entry of build/star/${suite.name}/.roc-star/reports/."
+				Err(_) => problem
+			},
+		),
+	)
 }
+
+## The parts of a report that stay after a pass.
+report_files : List(Str)
+report_files = ["report.json", "summary.md", "run.log", "*.sqlite"]
+
+## Delete every other file below a suite's own reports.
+trim_args : Str -> List(Str)
+trim_args = |reports| [reports, "-type", "f"].concat(report_files.map(|file| ["!", "-name", file]).join()).append("-delete")
 
 ## Growth is a ratio of measured costs, so each workload runs alone, and
 ## every time: one lucky pass must not stand for later runs.
@@ -196,7 +220,7 @@ target_args : Str, U64 -> Try(List(Str), [UnknownKind])
 target_args = |line, runs|
 	match line.split_on("\t") {
 		[name] => Ok(["--target=${name}", "run", ".roc-star/corpus/${Crypto.SHA256.hash(name.to_utf8()).to_hex()}", "--seed=1", "--runs=${runs.to_str()}", "--agent"])
-		[name, kind] if ["model explore", "model mutants", "fuzz mutants", "solve"].contains(kind) => Ok(["suite", "--target=${name}"])
+		[name, kind] if ["model explore", "model mutants", "fuzz mutants", "solve"].contains(kind) => Ok(["suite", "--target=${name}", "--db=.roc-star/reports/${name}.sqlite"])
 		_ => Err(UnknownKind)
 	}
 
@@ -216,10 +240,13 @@ expect suites.all(|suite| suites.keep_if(|other| other.name == suite.name).len()
 expect target_args("parse", 10000) == Ok(["--target=parse", "run", ".roc-star/corpus/30c471f6aafbca7085640653eeef555e85eb0df1602c98a662814c27767d1188", "--seed=1", "--runs=10000", "--agent"]) and target_args("parse\tbench workload", 10000) == Err(UnknownKind)
 
 ## A model uses the suite runner, which writes its database below build/.
-expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale"])
+expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale", "--db=.roc-star/reports/stale.sqlite"])
 
 ## Long and short measurements both enforce the ceiling.
 expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=max-growth"))
 
 ## Reuse follows a suite's sources from the checkout's root.
 expect suites.map(|suite| entry(suite, "perf.roc")).contains("examples/starter/tests/star/perf.roc") and suites.map(|suite| entry(suite, "perf.roc")).contains("tests/star/spec/perf.roc")
+
+## Only the four kinds of file that a person reads are spared.
+expect trim_args("build/star/spec/.roc-star/reports") == ["build/star/spec/.roc-star/reports", "-type", "f", "!", "-name", "report.json", "!", "-name", "summary.md", "!", "-name", "run.log", "!", "-name", "*.sqlite", "-delete"]

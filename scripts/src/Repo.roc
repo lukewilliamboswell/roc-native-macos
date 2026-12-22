@@ -958,6 +958,15 @@ Repo := [].{
 	app_binary : Str -> Str
 	app_binary = |name| if (name == "assets") "assets-fixture" else name
 
+	## An app's own program: the shipped build beside its sources, or a smoke
+	## run's, kept apart so that neither tier can test the other's.
+	app_program : Tier, Str, Str -> { entry : Str, output : Str, flags : List(Str) }
+	app_program = |tier, dir, entry| {
+		binary = Repo.app_binary(dir.split_on("/").last() ?? "")
+		folder = if (tier == Smoke) "build/smoke/${dir}" else dir
+		{ entry: "${dir}/${entry}", output: "${folder}/${binary}", flags: BuildProfile.flags(Repo.profile(tier)) }
+	}
+
 	# TODO(slow-lambda-sets)
 	## The apps the matrix stage builds every way, by directory, the specs it
 	## runs against each build, and whether it builds them for every Mac

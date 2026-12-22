@@ -149,11 +149,17 @@ Every run ends with the time each stage took and, after `host-tests`, the
 slowest suites in each build. Look there when a change makes the gate
 slower. Programs, host libraries and host test runners are kept while their
 sources, compiler, options and environment stay the same. A smoke run also
-keeps the app tests, star suites, specs and plain host tests that passed
-with the same files, and the core typecheck, concurrency diagnostics, Zig
+keeps the app tests, star suites, specs, plain host tests and the apps that
+must stop with an error (`scripts/src/Stops.roc`) that passed with the same
+files, and the core typecheck, concurrency diagnostics, Zig
 runtime tests and the audit of the compiler's run shims. The gate runs all
 of those checks again every time and keeps only what was built from the same
 inputs. The records are in `build/reuse/`, and a failure is never kept.
+
+A run leaves only what a later run or a person reads. A smoke run keeps the app
+programs, because its specs run them. It removes the program of a stop that
+passed, and the programs of apps that the checkout no longer has. The programs
+that failed stay, to be run by hand.
 
 When `build` fails, the stages that run its programs are reported as
 `SKIPPED` and the run fails. The other stages still run.

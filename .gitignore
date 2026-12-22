@@ -62,3 +62,6 @@ build/
 **/config/selected/
 **/config/.selected.*/
 /tests/apps/builders/config/dev/local.txt
+# Written by the tool and by Python when run from here
+.macos/
+__pycache__/

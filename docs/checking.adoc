@@ -222,8 +222,14 @@ inputs per property (500 in a smoke run, which stops there) and checks each work
 `bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent`.
 On Intel Macs it checks and tests the sources. Give each workload
 `expect` tests that verify its input scale and result on every system.
-The third command runs longer CPU and allocation profiles. Look under
-`build/star/` for reports and corpora.
+The third command runs longer CPU and allocation profiles.
+
+Each suite's corpus and reports are in `build/star/<suite>/.roc-star/`. A
+property that passed keeps its `report.json`, `summary.md` and `run.log`, and a
+model search keeps its database. A property that failed also keeps the inputs
+and recordings that replay it, and the failure names the folder. The next
+campaign of the suite removes the reports of the last one. Only one run
+uses these folders at a time, and a second one waits for it.
 
 [stage=scripts]
 [#demos]

@@ -27,6 +27,7 @@ import src/Jobs
 import src/Manual
 import src/Programs
 import src/StarPins
+import src/Stops
 import src/Upstream
 import src/Spec
 import src/SpecCase
@@ -619,28 +620,58 @@ smoke_build! = || {
 	for (parent, found) in apps!()? {
 		dir = "${parent}/${found.name}"
 		$selections = $selections.append(VariantFiles.select_in!(dir, BuildCmd, DefaultVariant)?)
-		$programs = $programs.append(app_program(Smoke, dir, found.entry))
+		$programs = $programs.append(Repo.app_program(Smoke, dir, found.entry))
 	}
 	problems = programs!($programs)?
 	for selection in $selections {
 		VariantFiles.verify!(selection)?
 	}
+	clear_leftovers!()?
 	Ok(problems)
+}
+
+## Remove the programs of apps and stops that the checkout no longer has.
+## Every other program is an input of a later smoke run.
+clear_leftovers! : () => Try({}, _)
+clear_leftovers! = || {
+	stops = Stops.programs(Smoke).map(|stop| stop.output)
+	for file in Reuse.generated!("build/smoke") ? |problem| NoFingerprints(problem) {
+		match smoke_file(file, stops) {
+			ProgramOf(source) => if !(Path.is_file!(Path.utf8(source)) ?? Bool.False) {
+				Path.delete!(Path.utf8(file))?
+			}
+			Leftover => Path.delete!(Path.utf8(file))?
+			Wanted | Elsewhere => {}
+		}
+	}
+	Ok({})
+}
+
+## What a listed file is. Only one plainly below `build/smoke/` can be a
+## leftover: a name that holds a line break is listed as two other paths.
+smoke_file : Str, List(Str) -> [Wanted, ProgramOf(Str), Leftover, Elsewhere]
+smoke_file = |file, stops| {
+	parts = file.split_on("/")
+	if !file.starts_with("build/smoke/") or parts.any(|part| ["", ".", ".."].contains(part)) {
+		return Elsewhere
+	}
+	own = Repo.app_program(Smoke, Str.join_with(parts.drop_first(2).drop_last(1), "/"), "src/main.roc")
+	if (stops.contains(file)) Wanted else if (own.output == file) ProgramOf(own.entry) else Leftover
+}
+
+expect {
+	stops = ["build/smoke/stop-grid"]
+	own = Repo.app_program(Smoke, "examples/counter", "src/main.roc")
+	smoke_file("build/smoke/stop-grid", stops) == Wanted
+		and smoke_file(own.output, stops) == ProgramOf(own.entry)
+		and smoke_file("build/smoke/examples/counter/old-name", stops) == Leftover
+		and ["examples/counter/src/main.roc", "build/smoke/../host.a", "build/smoke//x", "/etc/hosts", "build/smokes/x", ""].all(|file| smoke_file(file, stops) == Elsewhere)
 }
 
 apps! : () => Try(List((Str, { name : Str, entry : Str })), _)
 apps! = || {
 	fixtures = Release.fixtures(tracked!([Repo.fixture_apps])?)
 	Ok(examples_found!()?.map(|app_entry| ("examples", app_entry)).concat(fixtures.map(|app_entry| (Repo.fixture_apps, app_entry))))
-}
-
-## An app's own program: the shipped build beside its sources, or a smoke
-## run's, kept apart so that neither tier can test the other's.
-app_program : Repo.Tier, Str, Str -> Programs.Program
-app_program = |tier, dir, entry| {
-	binary = Repo.app_binary(dir.split_on("/").last() ?? "")
-	folder = if (tier == Smoke) "build/smoke/${dir}" else dir
-	{ entry: "${dir}/${entry}", output: "${folder}/${binary}", flags: BuildProfile.flags(Repo.profile(tier)) }
 }
 
 ## The gate runs every check again. A smoke run keeps one that passed.
@@ -676,7 +707,7 @@ due_specs! = |tier, specs| {
 		$subjects = $subjects.append({
 			name: CaptureRun.result_name(dir, spec),
 			roots: ["scripts/src/SpecCase.roc"],
-			files: files.append(app_program(tier, dir, "src/main.roc").output),
+			files: files.append(Repo.app_program(tier, dir, "src/main.roc").output),
 			facts: ["spec ${dir}/${spec}", "bounds ${Str.inspect(Spec.bounds(Repo.profile(tier)))}", system, "refresh ${Env.var_str!(OsStr.from_str("REFRESH_EXAMPLE_SCREENSHOTS")) ?? ""}"],
 		})
 	}
@@ -785,119 +816,12 @@ declaration_checks! = |tier| {
 			$problems = $problems.append("${path} should fail roc check with a grant diagnostic, saw ${Str.inspect(result.status)}:\n${detail}")
 		}
 	}
-	root = Env.cwd!()?.display()
-	cases = [
-		("grants", "workers", "stops/workers.roc", "1\tfind\t1\ttext\tGrant probe\n", Fatal("the app declares worker tasks, which need Grants.workers in its grants")),
-		("grants", "audio", "stops/audio.roc", "1\tclick\t1\tbutton\tStop\n", Fatal("Audio.send needs Grants.audio in the app's grants")),
-		("builders", "unsupported", "stops/unsupported.roc", "1\tfind\t1\ttext\tUnsupported\n", Fatal("unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)")),
-		("menus", "empty-toolbar-key", "stops/empty-toolbar-key.roc", "1\tfind\t1\ttext\tToolbar\n", Fatal("ui-toolbar-item requires a non-empty key")),
-		("menus", "duplicate-toolbar-key", "stops/duplicate-toolbar-key.roc", "1\tfind\t1\ttext\tToolbar\n", Fatal("ui-toolbar: duplicate key \"new\"")),
-		("menus", "two-toolbars", "stops/two-toolbars.roc", "1\tfind\t1\ttext\tToolbar\n", Fatal("a window cannot mount more than one ui-toolbar")),
-		("windows", "owner-under-sheet", "src/main.roc", "1\tclick\t1\tbutton\tNew Contact…\n2\tclick\t1\tbutton\tNew Contact…\n", StepFailure("@2 fail the window is under a sheet: \"New Contact\"")),
-		("windows", "multi-missing-close", "stops/multi-missing-close.roc", "1\twindow\n", Fatal("Each Ui.window inside Ui.windows must handle close")),
-		("windows", "multi-view-child", "stops/multi-view-child.roc", "1\twindow\n", Fatal("Ui.windows accepts only windows and app-level declarations")),
-		("windows", "multi-nested-window", "stops/multi-nested-window.roc", "1\twindow\n", Fatal("Ui.window cannot be nested inside another window or sheet")),
-		("windows", "multi-empty", "stops/multi-empty.roc", "1\twindow\n", Fatal("Ui.windows must open at least one window at launch")),
-		("windows", "multi-switch-mode", "src/main.roc", "0\tlocal-storage\twindow-start\tswitch-mode\n1\tclick\t1\tbutton\tSwitch mode\n", Fatal("The window mode cannot change after launch")),
-		("windows", "multi-dump", "src/main.roc", "0\tlocal-storage\twindow-start\tmulti\n1\tdump\n", StepFailure("@1 fail expect-dump needs exactly one open window; use expect-tree with a window locator")),
-		("windows", "multi-locator", "src/main.roc", "0\tlocal-storage\twindow-start\tmulti\n1\tclick\t1\tbutton\tAdd\n", StepFailure("@1 fail found 2 of (button \"Add\"), looking for a button; a step acts on exactly one\n|want Add")),
-		("windows", "multi-title", "src/main.roc", "0\tlocal-storage\twindow-start\tsame-title\n1\tclose-window\t1\twindow\tFirst\n", StepFailure("@1 fail found 2 of (window \"First\"), looking for a window; a step acts on exactly one\n|want First")),
-		("windows", "nested-sheet", "stops/nested-sheet.roc", "1\tfind\t1\ttext\tInner content\n", Fatal("Ui.sheet cannot contain another Ui.sheet")),
-		("windows", "bad-scheme", "stops/bad-scheme.roc", "1\tfind\t1\ttext\tAppearance\n", Fatal("ui-window: invalid scheme \"midnight\"")),
-		("windows", "bad-title-bar", "stops/bad-title-bar.roc", "1\tfind\t1\ttext\tAppearance\n", Fatal("ui-window: invalid title-bar \"hidden\"")),
-		("windows", "bad-background", "stops/bad-background.roc", "1\tfind\t1\ttext\tAppearance\n", Fatal("ui-window: invalid background \"blur\"")),
-		("windows", "empty-frame", "stops/empty-frame.roc", "1\tfind\t1\ttext\tFrame\n", Fatal("Ui.window: frame name must not be empty")),
-		("windows", "nul-frame", "stops/nul-frame.roc", "1\tfind\t1\ttext\tFrame\n", Fatal("Ui.window: frame name must not contain NUL")),
-		("windows", "duplicate-frame", "stops/duplicate-frame.roc", "1\tfind\t1\ttext\tFirst\n", Fatal("Ui.window: frame name \"main\" is already in use")),
-		("windows", "fixed-full-screen", "stops/fixed-full-screen.roc", "1\tfind\t1\ttext\tFixed\n", Fatal("a FixedSize window cannot open in FullScreen")),
-		("windows", "duplicate-dock-tile", "stops/duplicate-dock-tile.roc", "1\tfind\t1\ttext\tDock tile\n", Fatal("an app mounts at most one Ui.dock_tile")),
-		("windows", "bad-dock-badge", "stops/bad-dock-badge.roc", "1\tfind\t1\ttext\tDock tile\n", Fatal("ui-dock-tile: invalid badge \"no-prefix\"")),
-		("windows", "bad-dock-progress", "stops/bad-dock-progress.roc", "1\tfind\t1\ttext\tDock tile\n", Fatal("ui-dock-tile: invalid progress \"determinate 3 1\"")),
-		("builders", "list-section-select", "src/main.roc", "0\tlocal-storage\tgallery-page\tlist-sections\n1\tselect\t1\tlist-row\tLong section\n", StepFailure("@1 fail section headers cannot be selected")),
-		("builders", "list-section-count", "stops/list-section-count.roc", "1\tfind\t1\ttext\tFirst heading\n", Fatal("ui-list 1: expected 1 element child in its section header, got 2")),
-		("builders", "list-column-count", "stops/list-column-count.roc", "1\tfind\t1\ttext\tToo few cells\n", Fatal("ui-list 1: expected 2 element children in its row, got 1")),
-		("builders", "outline-depth", "stops/outline-depth.roc", "1\tfind\t1\ttext\tSkipped depth\n", Fatal("ui-outline 1: row 1 has invalid depth \"2\"")),
-	]
 	# Cases that drive an app's own entry use the program the build stage made.
-	for fixture in Set.from_list(cases.map(|(fixture, _, _, _, _)| fixture)).to_list() {
+	for fixture in Stops.fixtures {
 		selection = VariantFiles.select_in!("${Repo.fixture_apps}/${fixture}", BuildCmd, DefaultVariant)?
 		VariantFiles.verify!(selection)?
 	}
-	font = stop_program(tier, "windows", "font", "stops/font.roc")
-	wanted = cases.map(|(fixture, name, entry, _, _)| stop_program(tier, fixture, name, entry)).append(font)
-	unique = wanted.fold([], |kept, item| if (kept.any(|other| other.output == item.output)) kept else kept.append(item))
-	unbuilt = programs!(unique)?
-	if !unbuilt.is_empty() {
-		return Ok($problems.concat(unbuilt))
-	}
-	for (fixture, name, entry, steps, expected) in cases {
-		{ entry: path, output, .. } = stop_program(tier, fixture, name, entry)
-		{
-			input = "roc-spec 1\n${steps}"
-			result = Cmd.new(OsStr.from_str("${root}/${output}")).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(input.to_utf8())).run!()?
-			(out, err) = match expected {
-				Fatal(sentence) => ("", "roc-native-macos: ${sentence}\n")
-				StepFailure(line) => ("${line}\n", "")
-			}
-			actual_out = Str.from_utf8_lossy(result.stdout_bytes)
-			actual_err = Str.from_utf8_lossy(result.stderr_bytes)
-			if result.status != Exited(1) or actual_out != out or actual_err != err {
-				$problems = $problems.append("${path} (${name}) should stop with ${Str.inspect(out.concat(err))}, saw ${Str.inspect(result.status)}:\n${actual_out}${actual_err}")
-			}
-		}
-	}
-	Ok($problems.concat(font_stops!(root, "${root}/${font.output}")?))
-}
-
-stop_program : Repo.Tier, Str, Str, Str -> Programs.Program
-stop_program = |tier, fixture, name, entry| {
-	dir = "${Repo.fixture_apps}/${fixture}"
-	if entry == "src/main.roc" {
-		app_program(tier, dir, entry)
-	} else {
-		parent = if (tier == Smoke) "build/smoke" else "build"
-		{ entry: "${dir}/${entry}", output: "${parent}/check-${fixture}-${name}", flags: BuildProfile.flags(Repo.profile(tier)) }
-	}
-}
-
-## Each failing font spec runs in its own process and inspects the host diagnostic.
-font_stops! : Str, Str => Try(List(Str), _)
-font_stops! = |root, stop| {
-	dir = "${root}/${Repo.fixture_apps}/windows"
-	var $problems = []
-	assets = "${dir}/assets"
-	regular = "${assets}/fonts/IBMPlexMono-Regular.otf"
-	for (name, expected) in [
-		("missing", "asset \"fonts/missing.ttf\" is not in the app's assets (${assets}). Put it in the app's assets/ directory, beside src/."),
-		("corrupt", "cannot register font asset \"${assets}/fonts/corrupt.ttf\": "),
-		("family", "font asset \"${regular}\" has no regular face in family \"Imaginary Font\"; found (\"IBM Plex Mono\", regular)"),
-		("face", "font asset \"${regular}\" has no bold face in family \"IBM Plex Mono\"; found (\"IBM Plex Mono\", regular)"),
-	] {
-		path = "${dir}/tests/stops/font-${name}.scm"
-		source = Path.read_utf8!(Path.utf8(path))?
-		match Spec.parse(source) {
-			Ok(spec) => {
-				steps = Spec.lower(spec)
-				result = Cmd.new(OsStr.from_str(stop)).args(["--spec", OsStr.from_str(dir)]).env("ROC_ASSETS", OsStr.from_str(assets)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!()?
-				stderr = Str.from_utf8_lossy(result.stderr_bytes)
-				prefix = "roc-native-macos: ${expected}"
-				matches = if name == "corrupt" {
-					# Core Text's explanation is localized.
-					stderr.starts_with(prefix) and stderr.ends_with("\n") and !stderr.drop_prefix(prefix).trim().is_empty()
-				} else {
-					stderr == "${prefix}\n"
-				}
-				if result.status != Exited(1) or !matches or !result.stdout_bytes.is_empty() {
-					$problems = $problems.append("${path} should stop with ${Str.inspect(expected)}, saw ${Str.inspect(result.status)}:\n${stderr}")
-				}
-			}
-			Err({ message, .. }) => {
-				$problems = $problems.append("${path} could not be parsed: ${message}")
-			}
-
-		}
-	}
-	Ok($problems)
+	Ok($problems.concat(Stops.run!(tier) ? |problem| StopsStopped(problem)))
 }
 
 ## Counter grants no optional services. Inspect the linked executable so
@@ -969,7 +893,7 @@ bench! = |tier, update| {
 	var $problems = []
 	var $ran = []
 	if tier == Smoke {
-		unbuilt = programs!(harnesses.map(|script| app_program(Smoke, script.drop_suffix("/run.sh"), "src/main.roc")))?
+		unbuilt = programs!(harnesses.map(|script| Repo.app_program(Smoke, script.drop_suffix("/run.sh"), "src/main.roc")))?
 		if !unbuilt.is_empty() {
 			return Ok(CaptureRun.none(unbuilt))
 		}
@@ -1762,7 +1686,7 @@ spec_stdin! : Repo.Tier => Try(List(Str), _)
 spec_stdin! = |tier| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/${Repo.fixture_apps}/files"
-	stdin_program = "${root}/${app_program(tier, "${Repo.fixture_apps}/files", "src/main.roc").output}"
+	stdin_program = "${root}/${Repo.app_program(tier, "${Repo.fixture_apps}/files", "src/main.roc").output}"
 	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/inspect.scm"))?
 	steps = match Spec.parse(text) {
 		Ok(parsed) => Spec.lower(parsed)
@@ -1925,7 +1849,7 @@ names_in! = |dir|
 ## One spec against the tier's program.
 run_spec! : Str, Str, Repo.Tier, [Built, Update, RunMode] => Try(Try([Passed, Recorded], Str), _)
 run_spec! = |dir, spec, tier, how|
-	SpecCase.run!({ dir, spec, program: app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile(tier)), metrics: measuring!(), how })
+	SpecCase.run!({ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile(tier)), metrics: measuring!(), how })
 
 ## Run a program with the terminal inherited; a non-zero exit is a problem.
 run! : Str, List(Str) => Try(List(Str), _)
