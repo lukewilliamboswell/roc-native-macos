@@ -356,9 +356,8 @@ browser host's blob heap is. A list of such boxes needs the 16-byte header
 (element count, then refcount), which Roc reads when it releases a seamless
 slice of the list; the 8-byte header of a byte list is wrong for it.
 Single-field record builder:: `{ a: Engine.cell(…) }.Engine.Cells` with one
-field is unimplemented in RC1-era compilers, but `roc build` compiles it to a
-runtime error instead of failing. `roc test` reports it; give a store at
-least two cells.
+field is not implemented. `roc check` rejects it, but `roc build` still writes a
+program that crashes. Give a store at least two cells.
 `watch` and `watch_latest`:: `watch` never cancels what it issued; a
 start/stop effect such as an interval needs `watch_latest`.
 Keywords and arity:: `app` is a keyword, so it cannot name a variable or a

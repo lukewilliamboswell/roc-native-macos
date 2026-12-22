@@ -48,6 +48,28 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO: Remove this annotation with the first Roc release after 0.1.0. See
+# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+cells : {
+	look : Engine.Cell(_, U64),
+	tall : Engine.Cell(_, Bool),
+	reports : Engine.Cell(_, Str),
+	show_status_bar : Engine.Cell(_, Bool),
+	status : Engine.Cell(_, Str),
+	compact : Engine.Cell(_, Bool),
+	adding : Engine.Cell(_, [Dismissed, Presented]),
+	reviewing : Engine.Cell(_, [Dismissed, Presented]),
+	saved : Engine.Cell(_, Str),
+	last_action : Engine.Cell(_, Str),
+	timer_done : Engine.Cell(_, Bool),
+	focus_requests : Engine.Cell(_, Engine.Outbox(Engine.Command)),
+	first_open : Engine.Cell(_, Bool),
+	second_open : Engine.Cell(_, Bool),
+	first_count : Engine.Cell(_, U64),
+	second_count : Engine.Cell(_, U64),
+	active_title : Engine.Cell(_, Str),
+	shortcut_title : Engine.Cell(_, Str),
+}
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))

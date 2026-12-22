@@ -35,6 +35,19 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO: Remove this annotation with the first Roc release after 0.1.0. See
+# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+cells : {
+	outbox : Engine.Cell(_, Engine.Outbox(List(Audio.Command))),
+	track : Engine.Cell(_, U64),
+	name : Engine.Cell(_, Str),
+	status : Engine.Cell(_, Audio.Status),
+	equalizer : Engine.Cell(_, Audio.Eq),
+	event : Engine.Cell(_, Str),
+	measuring : Engine.Cell(_, Bool),
+	level : Engine.Cell(_, Level),
+	ended : Engine.Cell(_, U64),
+}
 cells = store.cells()
 
 ## Post commands for the `on_post` site to send in order.

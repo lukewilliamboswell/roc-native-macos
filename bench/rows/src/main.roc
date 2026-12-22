@@ -66,6 +66,16 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO: Remove this annotation with the first Roc release after 0.1.0. See
+# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+cells : {
+	rows : Engine.Cell(_, Table(U64, Item)),
+	search : Engine.Cell(_, Str),
+	order : Engine.Cell(_, Ui.ColumnSort),
+	selected : Engine.Cell(_, [Nobody, Picked(U64)]),
+	chosen : Engine.Cell(_, Table(U64, {})),
+	ticking : Engine.Cell(_, Bool),
+}
 cells = store.cells()
 
 count_of : Str -> U64

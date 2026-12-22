@@ -29,6 +29,17 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO: Remove this annotation with the first Roc release after 0.1.0. See
+# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+cells : {
+	files : Engine.Cell(_, List(File)),
+	refused : Engine.Cell(_, U64),
+	selected : Engine.Cell(_, Selected),
+	digest : Engine.Cell(_, Str),
+	preview : Engine.Cell(_, Str),
+	url : Engine.Cell(_, Str),
+	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
+}
 cells = store.cells()
 
 ## The looks the inspector shares.

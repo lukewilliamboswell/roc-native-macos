@@ -45,6 +45,16 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO: Remove this annotation with the first Roc release after 0.1.0. See
+# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+cells : {
+	url : Engine.Cell(_, Str),
+	timeout : Engine.Cell(_, Bool),
+	request : Engine.Cell(_, Fetch),
+	outcome : Engine.Cell(_, Outcome),
+	status : Engine.Cell(_, Str),
+	preview : Engine.Cell(_, Str),
+}
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))

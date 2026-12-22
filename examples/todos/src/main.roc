@@ -35,8 +35,6 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
-# end::store-table[]
-
 ## The cells give handlers and views access to the shared data.
 ## Give every cell its type here. An empty list, outbox or tag leaves the
 ## type open, and Roc then builds the whole store again at each reference
@@ -48,6 +46,8 @@ cells : {
 	calendar_clock : Engine.Cell(_, CalendarClock),
 }
 cells = store.cells()
+
+# end::store-table[]
 
 # tag::load-todos[]
 ## Bring back the saved tasks in order. Use their positions as table
