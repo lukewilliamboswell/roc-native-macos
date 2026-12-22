@@ -25,7 +25,7 @@
     (frame 100)
     (frame 100)
     (frame 100)
-    (expect-allocations-at-most 0)
+    (expect-allocations-at-most :dev 0)
     (expect-dump (window :width 760 :height 539 :title _
                    (vstack :views 1
                      (vstack :views 7

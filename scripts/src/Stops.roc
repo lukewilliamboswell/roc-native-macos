@@ -23,7 +23,7 @@ Stops := [].{
 	run! : Repo.Tier => Try(List(Str), Str)
 	run! = |tier| {
 		widths = Jobs.machine!()
-		unbuilt = Programs.build!("roc", if (Repo.profile(tier) == Dev) widths.light else widths.heavy, Stops.programs(tier))?
+		unbuilt = Programs.build!("roc", widths.light, Stops.programs(tier))?
 		if !unbuilt.is_empty() {
 			return Ok(unbuilt)
 		}
@@ -111,7 +111,7 @@ program = |tier, { fixture, name, entry, .. }| {
 		Repo.app_program(tier, dir, entry)
 	} else {
 		parent = if (tier == Full) "build" else "build/smoke"
-		{ entry: "${dir}/${entry}", output: "${parent}/check-${fixture}-${name}", flags: BuildProfile.flags(Repo.profile(tier)) }
+		{ entry: "${dir}/${entry}", output: "${parent}/check-${fixture}-${name}", flags: BuildProfile.flags(Repo.profile) }
 	}
 }
 

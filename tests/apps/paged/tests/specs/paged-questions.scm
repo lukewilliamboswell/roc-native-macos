@@ -11,11 +11,11 @@
     ; holds then costs about one allocation, and the worker's request the rest.
     (mark-metrics)
     (select (list-row 2))
-    (expect-allocations-at-most 220)
+    (expect-allocations-at-most :dev 113)
     (mark-metrics)
     (hold-worker-replies)
     (select (list-row 4) :shift)
-    (expect-allocations-at-most 660)
+    (expect-allocations-at-most :dev 537)
     (await-work)
     (expect-visible (text "3 selected"))
     (click (button "Reverse"))

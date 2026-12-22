@@ -22,7 +22,7 @@
     (expect-metric-delta-at-most derived_calls_into_roc 48)
     (expect-metric-delta patches_emitted 3)
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most 273 :dev 273)
+    (expect-allocations-at-most :dev 273)
     (mark-metrics)
     (fire-timer 500)
     (expect-growth constant)

@@ -28,7 +28,7 @@ the Xcode tools. The stages run in the order shown.
 | `engine` | `build -- engine --check`, run with the variables that git gives a hook, verifies the generated `platform/Engine.roc` and `platform/Layout.roc` against the package and the platform modules that supply their exports (xref:contributing.adoc#engine-package[Updating the engine package])
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests, synthetic capture checks using the host's schema, and the C module maps under `host/` against `HostModules.clang`
-| `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses
+| `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses. An allocation bound in them is for a dev build, because no other build runs them
 | `manual` | the chapter map, headers, index includes, task evidence, manual references and the preparation of the PDFs (`manual --update` writes the index includes). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limit each PDF uses.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
@@ -36,7 +36,7 @@ the Xcode tools. The stages run in the order shown.
 | `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), plus negative checks for app declarations and host behavior
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus each property's fixed cases, seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
-| `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
+| `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `dev` build, with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
 | `bench` | the stress benches under `bench/`: each spec at the three sizes in its setup, with the growth of every step's counts judged from the recordings (xref:conventions.adoc#stress-benches[Stress benches]). It also compares the jobs of `bench/waits` at three sizes: up to 256 that wait at once and 128 that are stopped at once. The full gate also checks that the work sentry names a planted waste, that sampled allocations add up at each rate, and that `ROC_BENCH=1` statistics agree with a capture
 | `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
@@ -135,9 +135,8 @@ See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
 each accepts stage names after it:
 
 * `check -- --smoke` is the quick run for work in flight. It builds the host for
-  this Mac alone and every app in the dev profile (`Repo.profile`), and leaves
-  out the expensive work, `matrix` and `bundle` (`Repo.smoke_omits`). Allocation
-  bounds are recorded for the speed profile, so it does not judge them.
+  this Mac alone, and leaves out the expensive work, `matrix` and `bundle`
+  (`Repo.smoke_omits`).
 * `check -- --bench` is only the expensive work: the stress benches at each
   size, the roc-star campaigns and growth ceilings, the model searches, and the
   host tests with Thread Sanitizer and Address Sanitizer
@@ -184,8 +183,8 @@ the fixed cost of the mount cannot hide the growth.
 Use `expect-work` with `command-bytes`, `refresh`, `attr-apply` or
 `view-create`. They count the same in every build profile, so a smoke run
 judges them. A handler that scans a list sends no more work, so only its
-allocations or time show it. The full gate judges allocation bounds with a
-speed build, and a smoke run compares allocations with the earlier recording.
+allocations or time show it. Every run judges allocation bounds in a dev build,
+so write them as `:dev N`, and compares allocations with the earlier recording.
 
 [#blueprint-tasks]
 == Blueprint tasks
@@ -712,7 +711,9 @@ in it is quick, and to really run each one, every time.
   random searches and sanitizers go behind `check -- --bench`, which the full
   gate includes. When one of them finds a fault, a small test of that fault goes
   into the smoke run.
-* **Build with `--opt=dev`,** unless the test is about another level.
+* **Build with `--opt=dev`,** unless the test is about another level. Every stage
+  does (`Repo.profile`), except `matrix`, the `speed` step of `bundle`, and
+  roc-star's campaigns, whose instrumented programs need LLVM.
 
 Keep to this when you add a test. A slow one is a defect, like a wrong one: fix
 it before you add more.

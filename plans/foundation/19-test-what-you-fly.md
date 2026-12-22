@@ -34,6 +34,8 @@ Worst first:
 
 These are edges already, and stay as sources of values: the clock and environment at mount, media queries, the time zone, storage in memory, the scripted pointer, the manual frame clock, the fixed screen and scale, held HTTP requests and timers, and the manual audio clock. The fatal alert is also one: a spec reports the message on standard error.
 
+The host tests have branches of their own: 57 `HOST_TEST` conditions in 24 files under `host/`, so a test compiles another host than the one that ships. Most add a counter, a hook or a helper for one test. Replace each with a value that the test supplies through a source, or with a package function that the product uses too. Then the tests and the development host can share one build of the modules.
+
 A key press takes the same path for a menu item, and still differs in these ways:
 
 - `press` sends fixed ANSI key positions, so a shortcut on another keyboard layout is not tested.
@@ -112,6 +114,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] Each row of the table is gone, or is an edge that supplies a value.
 - [ ] `host/driver/` is a module that `RocHost` does not import.
+- [ ] No source under `host/` outside `host/tests/` names `HOST_TEST`.
 - [ ] No spec brings a window to the front of a person's screen or takes keyboard focus.
 - [ ] An app cannot tell a spec from a launch by its boot facts.
 - [ ] A shortcut in a popover is judged by the popover's own window, and a spec shows it with the key of Close Window.

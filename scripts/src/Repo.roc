@@ -19,20 +19,20 @@ Repo := [].{
 	## does and the gate always does.
 	Tier : [Full, Smoke, Bench]
 
-	## The one place that says how a tier compiles apps. Allocation bounds are
-	## recorded with Speed, so another profile reports them unjudged.
-	profile : Tier -> BuildProfile.Profile
-	profile = |tier| if (tier == Full) Speed else Dev
+	## Every check builds apps in this profile. Three things use another: the
+	## `matrix` stage, whose subject is every `--opt`, the `bundle` stage's
+	## first steps, which try both profiles of the tool, and what is released.
+	## roc-star's `--fuzz` needs LLVM too.
+	profile : BuildProfile.Profile
+	profile = Dev
 
 	## What a smoke run leaves out: a whole stage, or part of one it runs.
 	smoke_omits : List({ stage : Str, part : [Whole, Part], what : Str })
 	smoke_omits = [
-		{ stage: "build", part: Part, what: "the host for the other architecture, the audit of the compiler's run shims, and speed builds and bundles of the examples and fixture apps" },
+		{ stage: "build", part: Part, what: "the host for the other architecture, the audit of the compiler's run shims, and the bundles of the examples and fixture apps" },
 		{ stage: "host-tests", part: Part, what: "Thread Sanitizer and Address Sanitizer builds" },
-		{ stage: "test", part: Part, what: "speed builds of the programs that must stop with a message" },
 		{ stage: "star", part: Part, what: "the campaigns and the growth ceilings" },
-		{ stage: "examples", part: Part, what: "speed builds, judged allocation bounds and the recorder, symbol and run-mode checks" },
-		{ stage: "fixtures", part: Part, what: "speed builds and judged allocation bounds" },
+		{ stage: "examples", part: Part, what: "the recorder, symbol and run-mode checks" },
 		{ stage: "bench", part: Whole, what: "the stress benches at each of their sizes" },
 		{ stage: "models", part: Part, what: "2,000 samples a model (20 here) and the validation of recordings" },
 		{ stage: "matrix", part: Whole, what: "every --opt, --specialize and Mac target" },
@@ -1000,7 +1000,7 @@ Repo := [].{
 	app_program = |tier, dir, entry| {
 		binary = Repo.app_binary(dir.split_on("/").last() ?? "")
 		folder = if (tier == Full) dir else "build/smoke/${dir}"
-		{ entry: "${dir}/${entry}", output: "${folder}/${binary}", flags: BuildProfile.flags(Repo.profile(tier)) }
+		{ entry: "${dir}/${entry}", output: "${folder}/${binary}", flags: BuildProfile.flags(Repo.profile) }
 	}
 
 	# TODO(slow-lambda-sets)
@@ -1063,7 +1063,7 @@ Repo := [].{
 	matrix_flags : MatrixBuild -> List(Str)
 	matrix_flags = |{ target, opt, specialize, .. }| ["--target=${target}", "--opt=${opt}", "--specialize=${specialize}"]
 
-	## The release profile used by the example checks and archive tests.
+	## The profile of what is released.
 	speed_flags : List(Str)
 	speed_flags = BuildProfile.flags(Speed)
 

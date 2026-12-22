@@ -57,7 +57,8 @@ import src/Repo
 ##   `roc-stable fmt --check` over the scripts.
 ## - `scripts`: the scripts' `expect` tests.
 ## - `specs`: every spec in examples, bench harnesses and both fixture trees parses
-##   (`Spec.parse`), on any system, demos (`(demo …)`) included.
+##   (`Spec.parse`), on any system, demos (`(demo …)`) included, and none has
+##   an allocation bound for a build that no check makes.
 ## - `manual`: the chapter table, chapter headers, included chapters, task
 ##   examples and manual links (`manual --update` writes the index includes).
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
@@ -163,7 +164,7 @@ main! = |raw_args| {
 	# Each kind of run is compared with the earlier one of its kind.
 	profile = match chosen.tier {
 		Bench => "bench"
-		_ => BuildProfile.name(Repo.profile(chosen.tier))
+		_ => BuildProfile.name(Repo.profile)
 	}
 	set = CaptureTimes.nearest!(profile) ? |message| NoSets(message)
 	tree = if (record) CaptureTimes.tree!() ? |message| NoTree(message) else ""
@@ -290,7 +291,7 @@ record_again! = |tier, run| {
 	note!("Recording ${CaptureTimes.shown(run)} again")
 	CaptureRun.clear!(run.example, run.spec)?
 	problems = if run.spec.contains("/config-") {
-		builder_variants!(tier, Bool.False)?.problems
+		builder_variants!(Bool.False)?.problems
 	} else {
 		match run_spec!(run.example, run.spec, tier, Built)? {
 			Ok(_) => []
@@ -557,7 +558,16 @@ specs! = || {
 		match SpecRun.check!(".", path) {
 			Ok({}) => {
 				source = Path.read_utf8!(Path.utf8(path))?
-				for { fix, pos, .. } in Spec.parse(source).map_ok(|parsed| parsed.limits) ?? [] {
+				parsed = Spec.parse(source)
+				for step in parsed.map_ok(|spec| spec.steps) ?? [] {
+					match step.op {
+						ExpectAllocationsAtMost({ speed: AtMost(_, pos), .. }) | ExpectAllocatedBytesAtMost({ speed: AtMost(_, pos), .. }) => {
+							$problems = $problems.append("${path}:${pos.line.to_str()}: no check runs this spec in a speed build, so nothing judges this bound. Write `:dev N` with what a dev build measured.")
+						}
+						_ => {}
+					}
+				}
+				for { fix, pos, .. } in parsed.map_ok(|spec| spec.limits) ?? [] {
 					if !fix_exists!(fix)? {
 						$problems = $problems.append("${path}:${pos.line.to_str()}: the limit names ${fix}, which is not an issue, a file in plans/ or a section of UPSTREAM_COMPILER_BUGS.md here. Remove the limit if its fix has landed.")
 					}
@@ -1051,7 +1061,7 @@ app_specs! = |kind, tier, update, colour| {
 		$problems = $problems.concat(run_with!(command, "roc run macos test menu-bar")?)
 	}
 	if kind == Fixtures and (only.is_empty() or only.contains("builders")) {
-		checked = builder_variants!(tier, update)?
+		checked = builder_variants!(update)?
 		$problems = $problems.concat(checked.problems)
 		$ran = $ran.concat(checked.ran)
 	}
@@ -1634,8 +1644,8 @@ check_tool_queries! = |capture| {
 
 ## Exercise config selection from the app tool through compilation and each
 ## spec. The dev fixture's ignored local file is copied from its template.
-builder_variants! : Repo.Tier, Bool => Try(CaptureRun.Stage, _)
-builder_variants! = |tier, update| {
+builder_variants! : Bool => Try(CaptureRun.Stage, _)
+builder_variants! = |update| {
 	root = Env.cwd!()?.display()
 	dir = Path.utf8("${Repo.fixture_apps}/builders")
 	local = dir.join("config/dev/local.txt")
@@ -1647,7 +1657,7 @@ builder_variants! = |tier, update| {
 	var $problems = []
 	var $ran = []
 	for (variant, specs, name) in [("dev", "tests/specs/dev", "config-dev"), ("release", "tests/specs", "config-release")] {
-		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", BuildProfile.name(Repo.profile(tier)), "--skip-expects", name]
+		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", BuildProfile.name(Repo.profile), "--skip-expects", name]
 		if update {
 			# The app tool separates editing from recording. Update first,
 			# then verify each new dump in the usual recorded run.
@@ -1848,7 +1858,7 @@ run_spec! = |dir, spec, tier, how|
 
 spec_case : Str, Str, Repo.Tier, [Built, Update, RunMode], Bool -> SpecCase.Run
 spec_case = |dir, spec, tier, how, metrics|
-	{ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile(tier)), metrics, how }
+	{ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile), metrics, how }
 
 ## Run a spec through `roc src/main.roc`.
 run_mode! : Str, Str, Repo.Tier => Try(List(Str), _)

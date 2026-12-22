@@ -21,5 +21,5 @@
     (step-source "synthetic.level")
     (frame 100)
     (frame 100)
-    (expect-allocations-at-most 0)
+    (expect-allocations-at-most :dev 0)
     (expect-probe (surface "Visualizer") 200 100 :r 0 :g 0 :b 0 :a 100)))

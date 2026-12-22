@@ -12,6 +12,7 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import tool.VariantFiles
+import src/BuildProfile
 import src/Build
 import src/Facade
 import src/HostModules
@@ -651,8 +652,7 @@ build_apps! = |roc, apps| {
 	for (parent, name) in apps {
 		$staged = $staged.append(stage_app!("${parent}/${name}", name, parent == "examples")?)
 	}
-	# Match the default profile of `roc run macos build`.
-	programs = $staged.map(|{ dir, name, .. }| { entry: "${dir}/${example_entry}", output: "${dir}/${name}", flags: Repo.speed_flags })
+	programs = $staged.map(|{ dir, name, .. }| { entry: "${dir}/${example_entry}", output: "${dir}/${name}", flags: BuildProfile.flags(Repo.profile) })
 	problems = Programs.build!(roc, Jobs.machine!().heavy, programs)?
 	for { dir, selection, .. } in $staged {
 		VariantFiles.verify!(selection) ? |_| "The config selection for ${dir} changed during compilation."

@@ -46,4 +46,4 @@
     (expect-probe (surface "Visualizer") 45 30 :r 100 :g 0 :b 0 :a 50)
     (mark-metrics)
     (frame 100)
-    (expect-allocations-at-most 0)))
+    (expect-allocations-at-most :dev 0)))
