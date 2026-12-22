@@ -48,7 +48,7 @@ into this repository.
 - [roc-lang/http 1.0.0](https://github.com/roc-lang/http/releases/tag/1.0.0),
   which basic-cli uses. Copyright © 2025 Richard Feldman and subsequent Roc
   authors; UPL Version 1.0.
-- [roc-blueprint 0.15.0](https://github.com/lukewilliamboswell/roc-blueprint/releases/tag/0.15.0),
+- [roc-blueprint 0.16.0](https://github.com/lukewilliamboswell/roc-blueprint/releases/tag/0.16.0),
   which evaluates `Blueprint.roc`. Copyright © 2026 Luke Boswell and
   subsequent authors; UPL Version 1.0.
 

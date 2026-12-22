@@ -18,8 +18,13 @@ Mac cross-compiles the Intel host as well. The deep check also builds and runs t
 examples on an Intel Mac
 (xref:contributing.adoc#intel-macs[Intel Macs]). The repository follows
 https://github.com/lukewilliamboswell/roc-automation[roc-automation], and
-https://github.com/lukewilliamboswell/roc-blueprint[Blueprint] 0.15.0
+https://github.com/lukewilliamboswell/roc-blueprint[Blueprint] 0.16.0
 provides the rest of the environment.
+
+The workflows give `setup-blueprint` the SHA-256 of the Blueprint binary,
+because the pinned roc-automation revision doesn't record 0.16.0. When you move
+Blueprint, change that digest with the platform URL in `Blueprint.roc`, or drop it
+once the pinned revision records the release.
 
 Xcode 26.3 can sit beside another Xcode. Download it from
 https://developer.apple.com/download/all/[Apple's developer downloads],
@@ -55,7 +60,7 @@ Blueprint needs no install, but the host still needs Xcode 26.3:
 [source,sh]
 ----
 blueprint run run -- counter
-nix run github:lukewilliamboswell/roc-blueprint/0.15.0 run run -- counter
+nix run github:lukewilliamboswell/roc-blueprint/0.16.0 run run -- counter
 ----
 
 [source,sh]
