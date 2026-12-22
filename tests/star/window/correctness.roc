@@ -168,7 +168,11 @@ target = Star.suite([
 			}
 		},
 		show: Str.inspect,
-		examples: [],
+		examples: [
+			Fuzz.example({ name: "prefix-only", revision: "1", make: || "" }),
+			Fuzz.example({ name: "a-pair-of-numbers", revision: "1", make: || "640 480" }),
+			Fuzz.example({ name: "separators-and-unicode", revision: "1", make: || ":\t:\n開く" }),
+		],
 	}),
 ])
 

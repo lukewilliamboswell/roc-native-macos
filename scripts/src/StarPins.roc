@@ -71,6 +71,14 @@ StarPins := [].{
 		if ($found.is_empty()) Err("No roc-star suite is in tests/star/ or examples/.") else Ok($found)
 	}
 
+	## How many fixed cases a roc-star report says it replayed.
+	fixed_cases : Str -> Try(U64, [Unreadable])
+	fixed_cases = |report| {
+		parsed : Try({ examples : List({ name : Str }) }, _)
+		parsed = Json.parse(report)
+		parsed.map_ok(|{ examples }| examples.len()).map_err(|_| Unreadable)
+	}
+
 	matches : Str, Str -> Bool
 	matches = |text, url| Release.platform_of(StarPins.source(text)) == Ok(url)
 }
@@ -99,3 +107,5 @@ expect StarPins.suites(["tests/star/new/perf.roc"]) == Err("tests/star/new/ has 
 	and StarPins.suites(["tests/star/new/Model.roc"]) == Err("tests/star/new/ has no correctness.roc, so none of it would run.")
 	and StarPins.suites(["tests/star/a/correctness.roc", "examples/a/tests/star/correctness.roc"]).is_err()
 	and StarPins.suites([]).is_err()
+
+expect StarPins.fixed_cases("{\"target\":\"a\",\"examples\":[{\"name\":\"empty\",\"outcome\":\"passed\"},{\"name\":\"long\"}]}") == Ok(2) and StarPins.fixed_cases("{\"examples\":[]}") == Ok(0) and StarPins.fixed_cases("{}") == Err(Unreadable)

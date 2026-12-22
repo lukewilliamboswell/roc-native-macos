@@ -22,19 +22,37 @@ Stops := [].{
 
 	run! : Repo.Tier => Try(List(Str), Str)
 	run! = |tier| {
-		unbuilt = Programs.build!("roc", Jobs.machine!().heavy, Stops.programs(tier))?
+		widths = Jobs.machine!()
+		unbuilt = Programs.build!("roc", if (Repo.profile(tier) == Dev) widths.light else widths.heavy, Stops.programs(tier))?
 		if !unbuilt.is_empty() {
 			return Ok(unbuilt)
 		}
-		var $problems = []
+		root = (Env.cwd!() ? |_| "Could not read the current directory.").display()
+		var $runs = []
 		for case in cases {
-			path = program(tier, case).output
-			found = judge!(case, path)?
-			# A program that failed stays, to be run by hand.
-			if found.is_empty() and case.entry != own_entry {
-				Path.delete!(Path.utf8(path)) ? |_| "Could not remove ${path}."
+			$runs = $runs.concat(runs!(root, case, program(tier, case).output)?)
+		}
+		# Most of a run is an app's launch, so several go at once.
+		var $problems = []
+		var $waiting = $runs
+		while !$waiting.is_empty() {
+			var $started = []
+			for run in $waiting.take_first(widths.light) {
+				$started = $started.append((run, start!(run)?))
 			}
-			$problems = $problems.concat(found)
+			$waiting = $waiting.drop_first(widths.light)
+			for (run, child) in $started {
+				$problems = $problems.concat(judge!(run, child)?)
+			}
+		}
+		# A program that failed stays, to be run by hand.
+		if $problems.is_empty() {
+			for case in cases {
+				if case.entry != own_entry {
+					path = program(tier, case).output
+					Path.delete!(Path.utf8(path)) ? |_| "Could not remove ${path}."
+				}
+			}
 		}
 		Ok($problems)
 	}
@@ -100,68 +118,69 @@ program = |tier, { fixture, name, entry, .. }| {
 unique : List(Programs.Program) -> List(Programs.Program)
 unique = |all| all.fold([], |kept, item| if (kept.any(|other| other.output == item.output)) kept else kept.append(item))
 
-judge! : Case, Str => Try(List(Str), Str)
-judge! = |{ fixture, name, steps, expected, .. }, output| {
-	root = (Env.cwd!() ? |_| "Could not read the current directory.").display()
-	match expected {
-		Fonts => font_stops!(root, output)
-		Fatal(sentence) => stop!({ root, fixture, name, output, steps, out: "", err: "roc-native-macos: ${sentence}\n" })
-		StepFailure(line) => stop!({ root, fixture, name, output, steps, out: "${line}\n", err: "" })
-	}
-}
+## One launch of a program and what it must print before it exits with 1.
+Run : { name : Str, command : Cmd.Command, out : Str, err : [Exactly(Str), Around(Str)] }
 
-stop! : { root : Str, fixture : Str, name : Str, output : Str, steps : Str, out : Str, err : Str } => Try(List(Str), Str)
-stop! = |{ root, fixture, name, output, steps, out, err }| {
-	input = "roc-spec 1\n${steps}"
-	result = Cmd.new(OsStr.from_str("${root}/${output}")).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(input.to_utf8())).run!() ? |problem| "${output} (${fixture}, ${name}) did not stop: ${Str.inspect(problem)}"
-	actual_out = Str.from_utf8_lossy(result.stdout_bytes)
-	actual_err = Str.from_utf8_lossy(result.stderr_bytes)
-	if result.status == Exited(1) and actual_out == out and actual_err == err {
-		Ok([])
-	} else {
-		Ok(["${output} (${fixture}, ${name}) should stop with ${Str.inspect(out.concat(err))}, saw ${Str.inspect(result.status)}:\n${actual_out}${actual_err}"])
+runs! : Str, Case, Str => Try(List(Run), Str)
+runs! = |root, { fixture, name, steps, expected, .. }, output| {
+	command = Cmd.new(OsStr.from_str("${root}/${output}"))
+	stop = |out, err| [{ name: "${output} (${fixture}, ${name})", command: command.args(["--spec", "."]).stdin(Bytes("roc-spec 1\n${steps}".to_utf8())), out, err }]
+	match expected {
+		Fonts => font_runs!(root, command)
+		Fatal(sentence) => Ok(stop("", Exactly("roc-native-macos: ${sentence}\n")))
+		StepFailure(line) => Ok(stop("${line}\n", Exactly("")))
 	}
 }
 
 ## Each failing font spec runs in its own process and inspects the host diagnostic.
-font_stops! : Str, Str => Try(List(Str), Str)
-font_stops! = |root, output| {
+font_runs! : Str, Cmd.Command => Try(List(Run), Str)
+font_runs! = |root, command| {
 	dir = "${root}/${Repo.fixture_apps}/windows"
-	var $problems = []
 	assets = "${dir}/assets"
 	regular = "${assets}/fonts/IBMPlexMono-Regular.otf"
+	var $runs = []
 	for (name, expected) in [
-		("missing", "asset \"fonts/missing.ttf\" is not in the app's assets (${assets}). Put it in the app's assets/ directory, beside src/."),
-		("corrupt", "cannot register font asset \"${assets}/fonts/corrupt.ttf\": "),
-		("family", "font asset \"${regular}\" has no regular face in family \"Imaginary Font\"; found (\"IBM Plex Mono\", regular)"),
-		("face", "font asset \"${regular}\" has no bold face in family \"IBM Plex Mono\"; found (\"IBM Plex Mono\", regular)"),
+		("missing", Exactly("asset \"fonts/missing.ttf\" is not in the app's assets (${assets}). Put it in the app's assets/ directory, beside src/.\n")),
+		# Core Text's explanation is localized.
+		("corrupt", Around("cannot register font asset \"${assets}/fonts/corrupt.ttf\": ")),
+		("family", Exactly("font asset \"${regular}\" has no regular face in family \"Imaginary Font\"; found (\"IBM Plex Mono\", regular)\n")),
+		("face", Exactly("font asset \"${regular}\" has no bold face in family \"IBM Plex Mono\"; found (\"IBM Plex Mono\", regular)\n")),
 	] {
 		path = "${dir}/tests/stops/font-${name}.scm"
 		source = Path.read_utf8!(Path.utf8(path)) ? |_| "Could not read ${path}."
-		match Spec.parse(source) {
-			Ok(spec) => {
-				steps = Spec.lower(spec)
-				result = Cmd.new(OsStr.from_str("${root}/${output}")).args(["--spec", OsStr.from_str(dir)]).env("ROC_ASSETS", OsStr.from_str(assets)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!() ? |problem| "${path} did not stop: ${Str.inspect(problem)}"
-				stderr = Str.from_utf8_lossy(result.stderr_bytes)
-				prefix = "roc-native-macos: ${expected}"
-				matches = if name == "corrupt" {
-					# Core Text's explanation is localized.
-					stderr.starts_with(prefix) and stderr.ends_with("\n") and !stderr.drop_prefix(prefix).trim().is_empty()
-				} else {
-					stderr == "${prefix}\n"
-				}
-				if result.status != Exited(1) or !matches or !result.stdout_bytes.is_empty() {
-					$problems = $problems.append("${path} should stop with ${Str.inspect(expected)}, saw ${Str.inspect(result.status)}:\n${stderr}")
-				}
-			}
-			Err({ message, .. }) => {
-				$problems = $problems.append("${path} could not be parsed: ${message}")
-			}
-
+		spec = Spec.parse(source) ? |{ message, .. }| "${path} could not be parsed: ${message}"
+		err = match expected {
+			Exactly(text) => Exactly("roc-native-macos: ${text}")
+			Around(text) => Around("roc-native-macos: ${text}")
 		}
+		$runs = $runs.append({ name: path, command: command.args(["--spec", OsStr.from_str(dir)]).env("ROC_ASSETS", OsStr.from_str(assets)).stdin(Bytes(Spec.lower(spec).to_utf8())), out: "", err })
 	}
-	Ok($problems)
+	Ok($runs)
 }
 
+start! : Run => Try(Cmd.Child, Str)
+start! = |{ name, command, .. }|
+	command.timeout(Duration.seconds(20)).stdout(Capture).stderr(Capture).spawn!().map_err(|problem| "${name} did not start: ${Str.inspect(problem)}")
+
+judge! : Run, Cmd.Child => Try(List(Str), Str)
+judge! = |{ name, out, err, .. }, child| {
+	result = child.wait!() ? |problem| "${name} did not stop: ${Str.inspect(problem)}"
+	actual_out = Str.from_utf8_lossy(result.stdout_bytes)
+	actual_err = Str.from_utf8_lossy(result.stderr_bytes)
+	if result.status == Exited(1) and actual_out == out and says(err, actual_err) {
+		Ok([])
+	} else {
+		Ok(["${name} should stop with ${Str.inspect(out)} and ${Str.inspect(err)}, saw ${Str.inspect(result.status)}:\n${actual_out}${actual_err}"])
+	}
+}
+
+## Text around an explanation gives its start, and some explanation follows.
+says : [Exactly(Str), Around(Str)], Str -> Bool
+says = |expected, actual| match expected {
+	Exactly(text) => actual == text
+	Around(prefix) => actual.starts_with(prefix) and actual.ends_with("\n") and !actual.drop_prefix(prefix).trim().is_empty()
+}
+
+expect says(Exactly("a\n"), "a\n") and !says(Exactly("a\n"), "a: b\n") and says(Around("a: "), "a: b\n") and !says(Around("a: "), "a: \n") and !says(Around("a: "), "b\n")
 expect Stops.programs(Smoke).all(|stop| stop.output.starts_with("build/smoke/"))
 expect Set.from_list(cases.map(|{ fixture, name, .. }| "${fixture}-${name}")).len() == cases.len()

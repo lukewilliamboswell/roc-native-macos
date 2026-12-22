@@ -39,7 +39,10 @@ invalid = Fuzz.target_with({
 		}
 	},
 	show: Str.inspect,
-	examples: [],
+	examples: [
+		Fuzz.example({ name: "zero", revision: "1", make: || 0 }),
+		Fuzz.example({ name: "three-digits", revision: "1", make: || 255 }),
+	],
 })
 
 positioned_error = |form| {

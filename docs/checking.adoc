@@ -230,16 +230,23 @@ The first two commands run the same suite gate. It checks and tests
 every suite, then on a supported architecture runs seed 1 with 10,000
 inputs per property and checks each workload with
 `bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent`.
-A smoke run stops after `roc check` and `roc test`, as every run does on Intel
-Macs. Give each workload
+Intel Macs run only `roc check` and `roc test`. Give each workload
 `expect` tests that verify its input scale and result on every system.
+
+A smoke run has no random inputs. It checks and tests every suite, replays
+each property's fixed cases, its `examples`, and explores each model. For that
+it builds the suites with `--opt=dev`, in a fraction of the time that a program
+with coverage instrumentation takes. So every property needs at least one fixed
+case, and the run names one that has none. When a campaign finds a fault, add
+its input to `examples` with the fix, and every later smoke run replays it.
 The third command runs longer CPU and allocation profiles.
 
 Each suite's corpus and reports are in `build/star/<suite>/.roc-star/`. A
 property that passed keeps its `report.json`, `summary.md` and `run.log`, and a
 model search keeps its database. A property that failed also keeps the inputs
 and recordings that replay it, and the failure names the folder. The next
-campaign of the suite removes the reports of the last one. Only one run
+campaign of the suite removes the reports of the last one. The fixed cases of a
+smoke run report to `build/star/<suite>/cases/` in the same way. Only one run
 uses these folders at a time, and a second one waits for it.
 
 [stage=scripts]

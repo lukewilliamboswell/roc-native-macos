@@ -67,15 +67,18 @@ run! = |args| {
 		)
 		Jobs.check(Jobs.run!(widths.light, roots.concat(checks))?)?
 	}
-	check_trim!()?
 	match native {
-		RunNative(suffix) if mode != Smoke => {
-			if mode != Profile {
+		CheckOnly => Ok({})
+		RunNative(suffix) => {
+			if mode == Gate or mode == Smoke {
+				fixed_cases!(suites, widths.light, suffix)?
+			}
+			if mode == Gate or mode == Bench {
+				check_trim!()?
 				campaigns!(suites, widths, suffix)?
 			}
-			growth!(suites, mode, widths.heavy, suffix)
+			if (mode == Smoke) Ok({}) else growth!(suites, mode, widths.heavy, suffix)
 		}
-		_ => Ok({})
 	}
 }
 
@@ -103,6 +106,51 @@ passed = |problems| match problems.first() {
 	Err(_) => Ok({})
 }
 
+## Replay each property's fixed cases and explore each model, in programs
+## without the instrumentation that only a campaign uses. `roc build` finishes
+## such a program in a fraction of the time.
+fixed_cases! : List(StarPins.Suite), U64, Str => Try({}, Str)
+fixed_cases! = |suites, width, suffix| {
+	name = "replay${suffix}"
+	passed(Programs.build!("roc", width, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: BuildProfile.flags(Dev) }))?)?
+	var $work = []
+	var $cases = []
+	for suite in suites {
+		dir = "build/star/${suite.name}"
+		{ program, lines } = targets!(suite, name)?
+		reports = "${dir}/cases"
+		var $steps = [Jobs.step("rm", ["-rf", reports]), Jobs.step("mkdir", ["-p", reports])]
+		for line in lines {
+			args = case_args(line) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
+			$steps = $steps.append(at(dir, program, args))
+			if !line.contains("\t") {
+				$cases = $cases.append({ suite: suite.name, target: line, report: "${reports}/${line}/report.json" })
+			}
+		}
+		$work = $work.append({ name: suite.name, steps: $steps.append(Jobs.step("find", trim_args(reports))) })
+	}
+	Jobs.check(Jobs.run!(width, $work)?)?
+	for { suite, target, report } in $cases {
+		text = Path.read_utf8!(Path.utf8(report)) ? |_| "Could not read ${report}."
+		cases = StarPins.fixed_cases(text) ? |_| "Could not read the cases in ${report}."
+		if cases == 0 {
+			return Err("The property ${target} of ${suite} has no fixed case. Give it one in `examples`, because a smoke run replays only those.")
+		}
+	}
+	Ok({})
+}
+
+## A built suite's program and the lines that name its targets.
+targets! : StarPins.Suite, Str => Try({ program : Str, lines : List(Str) }, Str)
+targets! = |suite, name| {
+	dir = "build/star/${suite.name}"
+	out = (Path.absolute!(Path.utf8(dir)) ? |_| "Could not resolve ${dir}.").display()
+	program = "${out}/${name}"
+	listed = Cmd.new(OsStr.from_str(program)).args(["--list-targets"]).cwd(Path.utf8(dir)).capture!() ? |_| "Could not list the targets of ${program}."
+	lines = listed.split_on("\n").map(|line| line.drop_suffix("\r")).drop_if(Str.is_empty)
+	if (lines.is_empty()) Err("${suite.name} declared no correctness targets.") else Ok({ program, lines })
+}
+
 ## Build every suite, then run each one's properties in order beside other
 ## suites.
 campaigns! : List(StarPins.Suite), Jobs.Widths, Str => Try({}, Str)
@@ -113,13 +161,7 @@ campaigns! = |suites, widths, suffix| {
 	var $work = []
 	for suite in suites {
 		dir = "build/star/${suite.name}"
-		out = (Path.absolute!(Path.utf8(dir)) ? |_| "Could not resolve ${dir}.").display()
-		program = "${out}/${name}"
-		listed = Cmd.new(OsStr.from_str(program)).args(["--list-targets"]).cwd(Path.utf8(dir)).capture!() ? |_| "Could not list the targets of ${program}."
-		lines = listed.split_on("\n").map(|line| line.drop_suffix("\r")).drop_if(Str.is_empty)
-		if lines.is_empty() {
-			return Err("${suite.name} declared no correctness targets.")
-		}
+		{ program, lines } = targets!(suite, name)?
 		# roc-star keeps the coverage and input of every example and has no
 		# setting for it, which came to gigabytes. A property that passed keeps
 		# only what a person reads. One that failed ends the suite here, with
@@ -230,9 +272,21 @@ target_args : Str, U64 -> Try(List(Str), [UnknownKind])
 target_args = |line, runs|
 	match line.split_on("\t") {
 		[name] => Ok(["--target=${name}", "run", ".roc-star/corpus/${Crypto.SHA256.hash(name.to_utf8()).to_hex()}", "--seed=1", "--runs=${runs.to_str()}", "--agent"])
-		[name, kind] if ["model explore", "model mutants", "fuzz mutants", "solve"].contains(kind) => Ok(["suite", "--target=${name}", "--db=.roc-star/reports/${name}.sqlite"])
+		[name, kind] if model_kinds.contains(kind) => Ok(["suite", "--target=${name}", "--db=.roc-star/reports/${name}.sqlite"])
 		_ => Err(UnknownKind)
 	}
+
+## Replay a property's fixed cases, or explore a whole model.
+case_args : Str -> Try(List(Str), [UnknownKind])
+case_args = |line|
+	match line.split_on("\t") {
+		[name] => Ok(["--target=${name}", "check", "--profile=fixed-examples-plain", "--timeout=60", "--report-dir=cases/${name}"])
+		[name, kind] if model_kinds.contains(kind) => Ok(["suite", "--target=${name}", "--db=cases/${name}.sqlite"])
+		_ => Err(UnknownKind)
+	}
+
+model_kinds : List(Str)
+model_kinds = ["model explore", "model mutants", "fuzz mutants", "solve"]
 
 bench_args : Bool -> List(Str)
 bench_args = |long|
@@ -248,6 +302,8 @@ expect target_args("parse", 10000) == Ok(["--target=parse", "run", ".roc-star/co
 
 ## A model uses the suite runner, which writes its database below build/.
 expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale", "--db=.roc-star/reports/stale.sqlite"])
+
+expect case_args("parse") == Ok(["--target=parse", "check", "--profile=fixed-examples-plain", "--timeout=60", "--report-dir=cases/parse"]) and case_args("stale\tmodel explore") == Ok(["suite", "--target=stale", "--db=cases/stale.sqlite"]) and case_args("parse\tbench workload") == Err(UnknownKind)
 
 ## Long and short measurements both enforce the ceiling.
 expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=max-growth"))

@@ -180,5 +180,11 @@ clock_format = Fuzz.target_with({
 		}
 	},
 	show: Str.inspect,
-	examples: [],
+	examples: [
+		# Each side of a second and a minute, and more minutes than an hour has.
+		Fuzz.example({ name: "zero", revision: "1", make: || 0 }),
+		Fuzz.example({ name: "before-a-minute", revision: "1", make: || 59_999 }),
+		Fuzz.example({ name: "a-minute", revision: "1", make: || 60_000 }),
+		Fuzz.example({ name: "past-an-hour", revision: "1", make: || 3_661_019 }),
+	],
 })
