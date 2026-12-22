@@ -208,7 +208,7 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
-report AS (
+owned AS (
     SELECT
         CASE
             WHEN a.turn_id = 0 THEN 'outside a turn'
@@ -228,8 +228,9 @@ report AS (
     LEFT JOIN worker_jobs AS j ON j.id = a.turn_id AND j.thread_id = a.thread_id
     LEFT JOIN threads AS th ON th.id = a.thread_id
     GROUP BY 1, 2
-    ORDER BY alloc_bytes + bytes_copied DESC
-    LIMIT 30
+),
+report AS (
+    SELECT * FROM owned ORDER BY alloc_bytes + bytes_copied DESC LIMIT 30
 )
 SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e
