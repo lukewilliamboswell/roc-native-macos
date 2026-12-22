@@ -333,7 +333,19 @@ run_stage! : Str, Repo.Tier, Bool, Bool, Try(List(Str), [BuildFailed]) => Try(Li
 run_stage! = |stage, tier, update, colour, recordings|
 	match stage {
 		"pins" => pins!()
-		"engine" => run!("roc-stable", ["scripts/build.roc", "--", "engine", "--check"])
+		"engine" => {
+			# A git hook sets these for this checkout. The engine's own commit
+			# must be read all the same.
+			listed = Cmd.new("git").args(["rev-parse", "--path-format=absolute", "--git-dir", "--git-path", "index", "--show-toplevel"].map(OsStr.from_str)).capture!()?
+			match listed.trim().split_on("\n") {
+				[git_dir, index, top] => {
+					command = Cmd.new("roc-stable").args(["scripts/build.roc", "--", "engine", "--check"].map(OsStr.from_str))
+						.env("GIT_DIR", OsStr.from_str(git_dir)).env("GIT_INDEX_FILE", OsStr.from_str(index)).env("GIT_WORK_TREE", OsStr.from_str(top))
+					run_with!(command, "roc-stable scripts/build.roc -- engine --check, as in a git hook")
+				}
+				_ => Ok(["git did not name this checkout's directory, index and root"])
+			}
+		}
 		"fmt" => fmt!(colour)
 		"tool" => tool!(update)
 		"scripts" => scripts!()

@@ -600,8 +600,13 @@ engine_checkout! = || {
 		return Ok({})
 	}
 	dir = url.drop_prefix("../").drop_suffix("/engine/main.roc")
-	git! = |args| Cmd.new("git").args(["-C", dir].concat(args).map(OsStr.from_str)).capture!().map_ok(Str.trim)
-	Facade.checkout({ dir, head: git!(["rev-parse", "HEAD"]), changes: git!(["status", "--porcelain", "--", "engine"]) ?? "" })
+	# Git names this checkout to its hooks in these variables, and they win
+	# over `-C`. The engine stage of the check sets them as a hook would.
+	ours = ["GIT_DIR", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"].map(|name| ["-u", name]).join()
+	git! = |args| Cmd.new("env").args(ours.concat(["git", "-C", dir]).concat(args).map(OsStr.from_str)).capture!().map_ok(Str.trim)
+	head = git!(["rev-parse", "HEAD"])
+	changes = if (head.is_ok()) git!(["status", "--porcelain", "--", "engine"]) ? |_| "git could not list the changes of the engine in ${dir}" else ""
+	Facade.checkout({ dir, head, changes })
 }
 
 ## Regenerate the engine facades, `platform/{Engine,Layout}.roc`,
