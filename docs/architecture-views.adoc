@@ -30,8 +30,10 @@ result leaves the view unchanged. An unknown element name stops the app.
 A kind marks attributes that can skip measurement in `isPaintOnly`.
 For example, changing a label's colour skips layout while changing its
 font requires it. At the end of a batch, `refresh` updates children and
-text. A viewless kind can use `refreshOwner` to request its own refresh
-or keep a row refresh within its table. Each kind's `windowLayout`
+text. A kind that calls `markState` in place of `markChildren` is refreshed
+without measuring the window. Lists do so for selected rows, their number
+and the name of the order, which move nothing. A viewless kind can use
+`refreshOwner` to request its own refresh or keep a row refresh within its table. Each kind's `windowLayout`
 specifies how it contributes to measurement. For example, a popover
 contributes its anchor and a list contributes its viewport.
 Recycling a tile calls `recycle` before `detach` to retire its native
@@ -46,8 +48,10 @@ wire names:
 * Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
   The list's `selection` is `one` or `many`. A row's `selected` attribute
   takes `true` or `false`. The list receives `deselect`, `select-all` and `select-range`.
-  A `select-range` payload is the number of rows shown, then a line for
-  each run, such as `added 1 2999` or `removed 4 1` (start and count).
+  A `select-range` payload is a change and the number of rows shown, then a line
+  for each run of rows (start and count). After `replaced 200000` a line is
+  `1 2999`. After `changed 200000` it is `added 1 2999` or `removed 4000 12`.
+  With a `view-order` attribute the payload starts with a line such as `order 7`.
   Rows receive `activate` and a `select` carrying `replaced`, `added` or
   `removed`.
   A `ui-outline` carries `label`, `opening-height`, `style` and `columns`.
@@ -581,8 +585,11 @@ a text that stands for what decides which rows are shown. A change after the fir
 `window-start` (list)::
 `N`, set by `Ui.table_list` from its window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
 
+`view-order` (list)::
+`N`, set by the engine's `view_ranges` for a `Ui.table_list` with `selection: Many`: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it at the head of `select-range`.
+
 `view-rows` (list)::
-`N`, set by the engine's `table_view_counted` (patch 0006) on its parent: how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
+`N`, set by the engine's `table_view` on its parent (`count: Counted("view-rows")`): how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
 
 A surface (`Surface`, for `ui-box` and `ui-drop-zone`) draws its fill and
 border in `draw(_:)` with `NSColor`s, where AppKit has set the view's
@@ -846,27 +853,59 @@ held window loses its highlight, including when another row now occupies
 its index. Two held selected rows produce a fatal diagnostic in
 `one` mode.
 
-In `many` mode the presenter compares AppKit's proposed indexes with
-the held selection. It sends a replacement for a plain click or a
-`deselect` for an empty selection. Otherwise each changed row receives
-one addition or removal. `Host.send` runs the events in order with a
-single layout after the last turn. Select All sends a request to the
-list and leaves the choice of keys to the app.
+In `many` mode each gesture asks for one change of the whole selection, and
+the app applies it to the rows it has selected outside the window too. AppKit
+applies its rules to its own highlights, which lack those rows, so the list
+applies the same rules itself. `ListSelection` keeps what the list knows by
+position: held rows say whether they are selected, and the user's gestures say
+it for the others, until the filter, the order, the number of rows, or a page's
+question or version changes.
 
-The anchor belongs to a held, selectable row. Shift-click adds a range,
-skips non-selectable rows and limits the range to the 10,000 positions
-nearest the click. If the window is missing part of that range,
-`RowModel` requests the span with `window`. A later gesture supersedes
-the pending request. Once all rows arrive, the presenter dispatches
-additions only to rows outside the current selection. Template rows
-can receive these events without creating views.
+The app can also change its selection without a gesture. The list notices when
+a row it holds says something else than expected, or when `selected-count`, the
+number of rows the app has selected, isn't one that the last gesture leads to.
+It then forgets the rows outside the window, and keeps the anchor only if that
+row is in the window and selected. The app answers a gesture in the same turn, or
+later if it asks a worker. When that turn ends the list looks at the rows it
+holds, because a row that the app refused to select can leave the window next.
+A number that fits is the answer, and any after it is a change of the app's own.
+When in doubt the list forgets, because that costs the user one Shift-click, and
+a false belief would select the wrong rows.
 
-A list with a `select-range` listener (`Ui.list` and `Ui.paged_list`) takes
-several changed rows as one event, so a range costs one turn at any size and
-has no limit. It never asks for the missing rows. In a windowed list the
-anchor keeps its place when its row leaves the page. The place ends with the
-page's question or version, the filter or the number of rows, and so does a click that
-waits for its row. The host computes the positions from its
+The list answers every click with Shift or Command and every arrow key. For
+other presses it takes AppKit's highlights away before AppKit follows the
+mouse. Otherwise AppKit waits for a second click on a highlighted row, and
+reports no drag that ends with the rows it began with. `deselect` means that the user cleared
+everything. An accessibility client sets all the highlighted rows at once. While
+one of those it read stays, the list asks for just the rows it added and took
+out. Otherwise the new rows replace the selection, or `deselect` clears it. An
+app without a handler for `deselect` is asked to take out the last row. The
+model's `invAppFollowsGesture` compares the app's selection after each gesture
+with the one AppKit would show if the table held every row.
+
+When the user types, AppKit asks the list for the matching row. Its own search
+asks for a view of every row, for up to a second. The list reads
+the text of the rows it holds instead, without building deferred ones.
+
+One held row receives its change, and several rows go to the list as one
+`select-range`. Select All sends a request to the list and leaves the choice of
+keys to the app. The payload leaves out rows the list has seen as headings,
+and added rows that it shows as selected.
+
+A range costs one turn at any size and has no limit. The list asks for missing
+rows only when one of them decides what the gesture does: the next row for an
+arrow key, or the row where a block of selected rows ends. In a windowed list
+the anchor keeps its place when its row leaves the window.
+
+Turns run while the user drags over the rows. AppKit extends the drag from
+the table's own selection, so until the release the list neither shows the
+app's selection nor reloads the table. The app then replaces its selection
+with the rows that were highlighted, by their place in the order on screen.
+
+A `Ui.table_list` names rows by key, so its engine view writes a
+`view-order` number that changes whenever the rows move. The host puts the
+number it drew at the head of the payload, and the view turns the positions
+into its own keys. The host computes the positions from its
 last batch and the turn starts at once, so they match the rows shown.
 
 [mermaid]

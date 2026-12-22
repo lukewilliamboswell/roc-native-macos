@@ -362,7 +362,7 @@ package final class Host: NSObject {
 
     /// Several events, one engine turn each and in order, with one layout
     /// pass after the last: a pointer move can both leave and enter a view.
-    func send(_ events: [QueuedEvent], as kind: TurnKind, skipRemovedTargets: Bool = false) {
+    func send(_ events: [QueuedEvent], as kind: TurnKind) {
         guard canTurn(), !events.isEmpty else { return }
         let input = observeInput()
         if turnQueue.applying {
@@ -379,8 +379,7 @@ package final class Host: NSObject {
             var event = events[i]
             event.input = input
             let layout = i == events.count - 1
-            let alive = !skipRemovedTargets || nodes[event.node] != nil
-            if !(alive && run(event, as: kind, layout: layout)), layout {
+            if !run(event, as: kind, layout: layout), layout {
                 // An earlier event can close a presentation and leave its
                 // owner with changes that still need their final layout.
                 withinTurn { sync() }
@@ -756,7 +755,7 @@ package final class Host: NSObject {
                     lazy.values[index] = r.presence()
                     let hole = lazy.template.holes[index]
                     if let name = hole.attr, StackKind.affectsDeferredRowState(row, name) {
-                        markListSelection(above: row)
+                        markListSelection(above: row, layout: name != "selected")
                     }
                     recordNodeWrite(row)
                 } else {
@@ -863,7 +862,7 @@ package final class Host: NSObject {
                     lazy.values[index] = r.str()
                     let hole = lazy.template.holes[index]
                     if let name = hole.attr, StackKind.affectsDeferredRowState(row, name) {
-                        markListSelection(above: row)
+                        markListSelection(above: row, layout: name != "selected")
                     }
                     recordNodeWrite(row)
                 } else {

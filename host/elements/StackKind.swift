@@ -55,7 +55,7 @@ final class StackKind: ElementHandler, ElementKind {
             if name == "selected" { _ = RowModel.wantsSelection(value) }
             else { _ = ListBox.isSectionWord(value) }
         }
-        host.markListSelection(above: n)
+        host.markListSelection(above: n, layout: name != "selected")
         return true
     }
 
@@ -118,11 +118,12 @@ extension Host {
     }
 
     /// Mark a list when a held row or a viewless wrapper's row state changes.
-    func markListSelection(above row: Node) {
+    /// A highlight moves nothing, but a header or a deeper row can.
+    func markListSelection(above row: Node, layout: Bool = true) {
         var cursor = row.parent
         while let parent = cursor {
             if parent.view is RowContainer {
-                markChildren(parent)
+                if layout { markChildren(parent) } else { markState(parent) }
                 return
             }
             switch parent.name {

@@ -54,5 +54,7 @@
           (text "Computing Group" :color secondary-label :text-style caption1)
           (text "Boston" :color secondary-label :text-style caption1))))
     (press "opt+Space")
+    ; The rows stay where they are, so the window is not measured again.
+    (expect-work (layout-pass = 0) (fitting-size = 0))
     (expect-sort "name" descending)
     (expect-focused (list 1))))

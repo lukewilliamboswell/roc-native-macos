@@ -9,6 +9,8 @@
     (expect-visible (text "Could not import the file because it is not UTF-8."))
     (files "tests/fixtures/truncated.vcf")
     (await-work)
+    ; Only the sentence and the button change. The list has nothing to take in.
+    (expect-work (attr-apply = 0))
     (expect-visible (text "Could not import the incomplete or invalid vCard 3.0 file."))
     (files "tests/fixtures/empty.vcf")
     (await-work)

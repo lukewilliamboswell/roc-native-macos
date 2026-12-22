@@ -96,6 +96,28 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 		Removed => selected.remove(id)
 	}
 
+	## Apply a gesture over several rows. A section heading has a key that no
+	## contact uses, so it never joins.
+	apply_range : Selection, Table(U64, Contact), [Replaced(List(U64)), Changed({ added : List(U64), removed : List(U64) })] -> Selection
+	apply_range = |selected, contacts, change| match change {
+		Replaced(keys) => Book.select_keys(keys.keep_if(|id| contacts.contains(id)))
+		Changed({ added, removed }) => {
+			new = added.keep_if(|id| contacts.contains(id) and !selected.contains(id))
+			# A few keys are written one by one. From about a quarter of the
+			# selection it costs less to build the table again in one pass.
+			if (new.len() + removed.len()) * 4 < selected.len() {
+				new.fold(removed.fold(selected, |kept, id| kept.remove(id)), |kept, id| kept.insert(id, {}))
+			} else {
+				gone = Book.select_keys(removed)
+				held = selected.to_list().map(|{ key, .. }| key)
+				Book.select_keys((if (removed.is_empty()) held else held.drop_if(|id| gone.contains(id))).concat(new))
+			}
+		}
+	}
+
+	select_keys : List(U64) -> Selection
+	select_keys = |keys| Table.from_list(keys.map(|key| { key, row: {} })) ?? crash "Selected contact IDs repeat."
+
 	select_one : U64 -> Selection
 	select_one = |id| Table.empty({}).insert(id, {})
 
@@ -103,8 +125,7 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	select_all_shown : Table(U64, Contact), Str -> Selection
 	select_all_shown = |contacts, search| {
 		keep = Search.matcher(search.trim())
-		rows = contacts.fold([], |all, key, contact| if (keep(contact)) all.append({ key, row: {} }) else all)
-		Table.from_list(rows) ?? crash "Selected contact IDs repeat."
+		Book.select_keys(contacts.fold([], |all, key, contact| if (keep(contact)) all.append(key) else all))
 	}
 
 	## Browse only the matching selection while retaining other selected keys.

@@ -7,6 +7,9 @@ import EngineStub
 @MainActor
 enum AlertTests {
     static var events: [QueuedEvent] = []
+    /// What the app does in the turn of an event. By default it does nothing.
+    static var answer: ((QueuedEvent) -> [UInt8])?
+    private static var answers: [RocList] = []
 
     static func withHost(deferredWindow: Bool = true, nativeKeys: Bool = false, _ run: (Host) throws -> Void) throws {
         // Restore cumulative test-process counters after the stub's Roc
@@ -19,16 +22,24 @@ enum AlertTests {
         }
         do {
             var stub = HostSplitTests.mountStub()
-            stub.eventCall = { node, handler, payload in
+            stub.eventCommands = { node, handler, payload, out in
                 MainActor.assumeIsolated {
-                    AlertTests.events.append(QueuedEvent(node: node, handler: handler, payload: payload.bytes))
+                    let event = QueuedEvent(node: node, handler: handler, payload: payload.bytes)
+                    AlertTests.events.append(event)
+                    guard let batch = AlertTests.answer?(event), !batch.isEmpty else { return }
+                    let reply = RocList.ownedBytes(batch)
+                    AlertTests.answers.append(reply)
+                    out.pointee = reply
                 }
-                payload.releaseBytes()
             }
+            stub.eventCall = { _, _, payload in payload.releaseBytes() }
             roc_test_engine_set_results(stub)
             let host = HostSplitTests.makeHost(deferredWindow: deferredWindow, nativeKeys: nativeKeys)
             defer {
                 host.stop()
+                answer = nil
+                for reply in answers { reply.releaseBytes() }
+                answers.removeAll()
                 stub.keys.releaseBytes()
                 events.removeAll()
             }

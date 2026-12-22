@@ -277,9 +277,17 @@ directory = |matches, search| {
 					sort: order,
 					on_sort: Handled(Engine.handle(|requested| [cells.order.set(requested)]).also(refresh_directory())),
 					# end::contact-columns[]
+					# tag::contact-range[]
 					selection: Many({
+						count: cells.selected.signal().map(|table| table.len()),
+						# One event carries the keys of every row in a Shift-click.
+						on_select_range: Engine.handle_by(
+							cells.contacts.signal(),
+							|contacts, change| [cells.selected.update(|table| Book.apply_range(table, contacts, change))],
+						),
 						on_select_all: Handled(Engine.handle_by(cells.contacts.signal().map2(search, |table, text| (table, text)), |(table, text), _| [cells.selected.set(Book.select_all_shown(table, text))])),
 					}),
+					# end::contact-range[]
 					on_deselect: Handled(Engine.handle(|_| [cells.selected.set(Table.empty({}))])),
 				},
 				cells.lines,
@@ -369,7 +377,7 @@ row = |selected, key, line, contact| {
 	)
 }
 
-## Change a single key in the selection table for a Command- or Shift-click.
+## Change a single key in the selection table for a click on its row.
 change_selection : U64, Ui.SelectChange -> List(Engine.Write(_))
 change_selection = |id, change| [cells.selected.update(|table| Book.apply_change(table, id, change))]
 
@@ -696,7 +704,10 @@ effect_sites = |contacts| [
 	Engine.on_post(
 		cells.importing.signal(),
 		|file| [import_book.ask(file)],
-		Engine.react_by(cells.next.signal(), |next, _, answer| imported(next, answer)).also(Engine.react_by(directory_lines(), |lines, _, _| [cells.lines.set(lines)])),
+		Engine.react_by(cells.next.signal(), |next, _, answer| imported(next, answer)).also(
+			# A failed import changes no contact, so the directory stays as it is.
+			Engine.react_by(directory_lines(), |lines, _, answer| if (answer.is_ok()) [cells.lines.set(lines)] else []),
+		),
 	),
 	Engine.on_post_by(
 		cells.exporting.signal(),

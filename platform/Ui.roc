@@ -752,34 +752,62 @@ Ui := [].{
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
 
-	## The rows a single gesture adds to or removes from the selection, by
-	## position in the order shown. The positions count section headers.
+	## What a gesture over several rows does to the selection. A plain drag
+	## answers `Replaced(rows)`: these rows and no others. It has no rows when an
+	## assistive app takes out every highlight and no `on_deselect` handles that.
+	## A Shift-click answers `Changed({ added, removed })`, because it takes rows
+	## out when it makes a range smaller. No row is in both.
+	RangeChange(rows) : ListWords.RangeChange(rows)
+
+	## The change that a gesture over several rows makes, by position. The rows
+	## are runs in the order shown, which count section headers.
 	RowRanges : ListWords.RowRanges
 
-	## Multi-selection options on a `table_list`. Each row of a gesture sends
-	## its own change to its `on_select`.
-	ManySelection(ctx) := {
+	## The change that a gesture over several rows makes, with the rows' keys in
+	## the order shown. A section header has a key too.
+	KeyRanges(k) : RangeChange(List(k))
+
+	## Multi-selection options on a `table_list`. A gesture that changes
+	## several rows sends their keys to `on_select_range` in one event, so it
+	## costs one turn at any size, and none of the rows is drawn.
+	## The list needs `count`, the number of selected rows, to notice that the app
+	## changed the selection where the list holds no rows. Hold the number
+	## beside the selection, as a table does with `len`, so that no change costs
+	## a pass over the rows.
+	ManySelection(ctx, k) := {
+		count : Signal(ctx, U64),
+		on_select_range : HandlerOf(ctx, KeyRanges(k)),
 		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 	}
 
 	## Multi-selection options on a `list`. A gesture that changes several
 	## rows sends their positions to `on_select_range` in one event, so it
 	## costs one turn at any size.
+	## The list needs `count`, the number of selected rows, to notice that the app
+	## changed the selection where the list holds no rows. Hold the number
+	## beside the selection, as a table does with `len`, so that no change costs
+	## a pass over the rows.
 	PositionSelection(ctx) := {
+		count : Signal(ctx, U64),
 		on_select_range : HandlerOf(ctx, RowRanges),
 		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 	}
 
-	## The rows a gesture adds to or removes from the selection of a
+	## The change that a gesture over several rows makes to the selection of a
 	## `paged_list`, by position in the rows that answer `question` in this
 	## `version` of the data.
-	PageRanges(q) : { question : q, version : U64, total : U64, added : List(Engine.Window), removed : List(Engine.Window) }
+	PageRanges(q) : { question : q, version : U64, total : U64, change : RangeChange(List(Engine.Window)) }
 
 	## Multi-selection options on a `paged_list`. The positions mean rows
 	## only together with their question and version. Turn them into keys
 	## where the rows live, refuse a version other than the one held there, and
 	## keep the keys: an insertion or a new order moves positions.
+	## The list needs `count`, the number of selected rows, to notice that the app
+	## changed the selection where the list holds no rows. Hold the number
+	## beside the selection, as a table does with `len`, so that no change costs
+	## a pass over the rows.
 	PageSelection(ctx, q) := {
+		count : Signal(ctx, U64),
 		on_select_range : HandlerOf(ctx, PageRanges(q)),
 		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 	}
@@ -799,7 +827,7 @@ Ui := [].{
 	## goes to its first row when it changes, and keeps its place in any other
 	## change. Leave the sort order out of it.
 	## `many` holds the options for several rows: `PositionSelection(ctx)`
-	## for `list`, `ManySelection(ctx)` for `table_list` and
+	## for `list`, `ManySelection(ctx, k)` for `table_list` and
 	## `PageSelection(ctx, q)` for `paged_list`.
 	ListProps(ctx, many) := {
 		label : Signal(ctx, Str),
@@ -855,9 +883,28 @@ Ui := [].{
 	## ```roc
 	## Ui.table_list({ label: "Contacts" }, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact))
 	## ```
-	table_list : ListProps(ctx, ManySelection(ctx)), Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
+	table_list : ListProps(ctx, ManySelection(ctx, k)), Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
-	table_list = |props, table, view, template|
+	table_list = |props, table, view, template| {
+		# The engine answers a range with keys, in the order it last drew.
+		ranges = match props.selection {
+			One => Unranged
+			Many({ on_select_range, .. }) => Ranged(
+				Engine.view_ranges({
+					event: "select-range",
+					order: "view-order",
+					read: |word| ListWords.parse_ordered_ranges(word) ?? crash "Ui.table_list: unknown selection range ${Str.inspect(word)}",
+					on_keys: on_select_range.lift().from_payload_by(
+						Engine.const({}),
+						|_, answer| match answer {
+							Ok(found) => ListWords.key_ranges(found)
+							# The host sends the order it drew before any other turn runs.
+							Err(OrderChanged) => crash "Ui.table_list: a selection range names an order the list no longer shows"
+						},
+					),
+				}),
+			)
+		}
 		Engine.state(
 			ListWords.opening_window(view.initial_rows),
 			|row_window|
@@ -879,9 +926,14 @@ Ui := [].{
 						),
 					).concat(
 						match props.selection {
-							Many({ on_select_all: Handled(handler) }) => select_all_attrs(Handled(handler.lift()))
+							Many({ on_select_all: Handled(handler), .. }) => select_all_attrs(Handled(handler.lift()))
 							_ => []
 						}.append(Engine.attr("selection", ListWords.selection_mode_word(props.selection))),
+					).concat(
+						match props.selection {
+							One => []
+							Many({ count, .. }) => [count_attr(count.lift())]
+						},
 					).concat(
 						list_deselect_attrs(
 							match props.on_deselect {
@@ -897,9 +949,10 @@ Ui := [].{
 							},
 						),
 					).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
-					[Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows") }, template)],
+					[Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows"), ranges }, template)],
 				),
 		)
+	}
 
 	## One answer about a long list: the rows from position `start` among all
 	## `total` rows that answer `question`. The question is everything that
@@ -928,6 +981,8 @@ Ui := [].{
 	## so load the first page yourself. Keep the last page when a job fails.
 	## Take `filter` from the question answered, so that the list goes to the
 	## top when the new rows arrive.
+	## Typing to select searches only the rows the list holds, so offer a
+	## search field that asks the source.
 	## VoiceOver names the control from `props.label` and reads the total.
 	##
 	## ```roc
@@ -4046,11 +4101,14 @@ select_all_attrs = |on_select_all| match on_select_all {
 	Handled(handler) => [Engine.on("select-all", handler)]
 }
 
+count_attr : Engine.Signal(ctx, U64) -> Engine.Attr(ctx)
+count_attr = |count| Engine.attr_s("selected-count", count.map(U64.to_str))
+
 ## Listen for one event with the positions of all the rows in a gesture.
 position_selection_attrs : Ui.ListSelection(Ui.PositionSelection(ctx)) -> List(Engine.Attr(ctx))
 position_selection_attrs = |selection| match selection {
 	One => []
-	Many({ on_select_range, on_select_all }) => select_all_attrs(on_select_all).append(
+	Many({ count, on_select_range, on_select_all }) => select_all_attrs(on_select_all).append(count_attr(count)).append(
 		Engine.on("select-range", on_select_range.from_payload_by(Engine.const({}), |_, word| row_ranges("Ui.list", word))),
 	)
 }
@@ -4060,14 +4118,14 @@ position_selection_attrs = |selection| match selection {
 page_selection_attrs : Ui.ListSelection(Ui.PageSelection(ctx, q)), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
 page_selection_attrs = |selection, page| match selection {
 	One => []
-	Many({ on_select_range, on_select_all }) => select_all_attrs(on_select_all).append(
+	Many({ count, on_select_range, on_select_all }) => select_all_attrs(on_select_all).append(count_attr(count)).append(
 		Engine.on(
 			"select-range",
 			on_select_range.from_payload_by(
 				page.map(|{ question, version, .. }| { question, version }),
 				|{ question, version }, word| {
-					{ total, added, removed } = row_ranges("Ui.paged_list", word)
-					{ question, version, total, added, removed }
+					{ total, change } = row_ranges("Ui.paged_list", word)
+					{ question, version, total, change }
 				},
 			),
 		),

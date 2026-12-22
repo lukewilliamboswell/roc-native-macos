@@ -8,7 +8,7 @@ needs_roc_signals_release: no
 touches: [platform/Ui.roc, platform/ListWords.roc, tests/star/collections, examples/todos, examples/todos/logic, examples/todos/tests/star, bench/app, tests/apps/builders, docs/ui.adoc, docs/lists.adoc, docs/search-config.tsv]
 ---
 
-An app author can show a table whose order the user sets by hand (a to-do list, the steps of a plan) in a windowed list, where moving one row writes one row. Today `Ui.table_list` (`platform/Ui.roc:346-361`) draws an `Engine.Table` sorted by a `QueryPlan`, so a user-defined order requires rewriting rank numbers on every displaced row. `Engine.OrderedTable`, `Engine.ordered_view_counted`, and `Engine.ordered_view_where_counted` are already in the platform from `foundation/05-engine-0-10-0.md`.
+An app author can show a table whose order the user sets by hand (a to-do list, the steps of a plan) in a windowed list, where moving one row writes one row. Today `Ui.table_list` (`platform/Ui.roc:346-361`) draws an `Engine.Table` sorted by a `QueryPlan`, so a user-defined order requires rewriting rank numbers on every displaced row. `Engine.OrderedTable`, `Engine.ordered_view` and `Engine.ordered_view_where` are already in the platform from `foundation/05-engine-0-10-0.md`.
 
 ## Proposed API
 
@@ -47,13 +47,13 @@ Ui.ordered_list({ label: "Tasks" }, { table: cells.todos, row: |key, todo| todo_
 
 A reorder is one write to the cell: `cells.todos.update(|table| table.move(id, Before(other)))`.
 
-Passing `{ table, row }` and `{ table, query, keep, row }` keeps both builders at two arguments (props + source record), avoids swapping adjacent arguments, and replaces `Bool` with `RowKeep` (`[Keep, Drop]`) in the public signature; `ordered_list_where` translates `Keep` / `Drop` to `Bool` for `Engine.ordered_view_where_counted`.
+Passing `{ table, row }` and `{ table, query, keep, row }` keeps both builders at two arguments (props + source record), avoids swapping adjacent arguments, and replaces `Bool` with `RowKeep` (`[Keep, Drop]`) in the public signature; `ordered_list_where` translates `Keep` / `Drop` to `Bool` for `Engine.ordered_view_where`.
 
 For Windows precedent, `roc-native-windows/platform/FluentDataGrid.roc:718-727` exposes ordered tables via `OrderedSourceProps` on its data grid. Here the list builders are the row sources, so `ordered_list` and `ordered_list_where` mirror `table_list`.
 
 ## Host work
 
-None. Both builders wrap `Engine.ordered_view_counted` and `Engine.ordered_view_where_counted` just as `table_list` wraps `Engine.table_view_counted`, using `ListWords.first_window`, `window_word`, and `window_of` (`window-start`, `window`, `view-rows`). The host already handles `MOVE` inside `RowModel`.
+None. Both builders wrap `Engine.ordered_view` and `Engine.ordered_view_where`, with `count: Counted("view-rows")`, just as `table_list` wraps `Engine.table_view`, using `ListWords.first_window`, `window_word`, and `window_of` (`window-start`, `window`, `view-rows`). The host already handles `MOVE` inside `RowModel`.
 
 Edge cases:
 
@@ -106,6 +106,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## References
 
-- `roc-signals` `engine/Engine.roc` at `0.10.0`: `OrderedTable`, `Place`, `ordered_view_counted`, `ordered_view_where_counted`.
+- `roc-signals` `engine/Engine.roc` at `0.10.0`: `OrderedTable`, `Place`, `ordered_view`, `ordered_view_where`.
 - `roc-native-windows/platform/FluentDataGrid.roc:718-727` (`OrderedSourceProps`, Windows precedent).
 - `platform/Ui.roc:346-361` (`table_list`), `platform/ListWords.roc`.

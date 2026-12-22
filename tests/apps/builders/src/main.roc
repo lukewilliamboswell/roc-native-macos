@@ -1283,7 +1283,7 @@ many_selection = |empty|
 				{},
 				[
 					Ui.list(
-						{ label: "Several rows", selection: Many({ on_select_range: last.set_value(|_, { added, removed, .. }| "Range requested: ${Str.inspect(added)} ${Str.inspect(removed)}"), on_select_all: all }), sort: Engine.const(Unsorted) },
+						{ label: "Several rows", selection: Many({ count: Engine.const(if (empty) 0 else 2), on_select_range: last.set_value(|_, { change, .. }| "Range requested: ${Str.inspect(change)}"), on_select_all: all }), sort: Engine.const(Unsorted) },
 						Engine.each(
 							Engine.const(Engine.Rows.distinct(items, |item| item)),
 							|row| Ui.row(

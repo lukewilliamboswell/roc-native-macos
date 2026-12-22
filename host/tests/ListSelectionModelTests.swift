@@ -88,20 +88,53 @@ enum ListSelectionModelTests {
         Case("ListSelectionModelTests.waitingClickEndsWithItsQuestion") { try waitingClickEndsWithItsQuestion() },
         Case("ListSelectionModelTests.longListsMeasureOnlyVisibleRows") { try longListsMeasureOnlyVisibleRows() },
         Case("ListSelectionModelTests.newFilterStartsAtTheTop") { try newFilterStartsAtTheTop() },
+        Case("ListSelectionModelTests.rangeAfterReorderTest") { try rangeAfterReorder() },
+        Case("ListSelectionModelTests.rangeBeforeWaitingReorder") { try rangeBeforeWaitingReorder() },
+        Case("ListSelectionModelTests.reorderDuringDrag") { try reorderDuringDrag() },
+        Case("ListSelectionModelTests.deletionDuringDrag") { try deletionDuringDrag() },
+        Case("ListSelectionModelTests.dragEndsOutside") { try dragEndsOutside() },
         Case("ListSelectionModelTests.commandClickRemovesTest") { try commandClickRemoves() },
         Case("ListSelectionModelTests.selectAllIgnoredTest") { try selectAllThroughResponder() },
         Case("ListSelectionModelTests.anchorScrolledAwayTest") { try anchorScrolledAway() },
-        Case("ListSelectionModelTests.reverseShiftClampedTest") { try reverseShiftClamped() },
+        Case("ListSelectionModelTests.reverseRangeTest") { try reverseRange() },
         Case("ListSelectionModelTests.rangeSkipsUnselectableRows") { try rangeSkipsUnselectableRows() },
-        Case("ListSelectionModelTests.keyboardReversesOverExistingSelection") { try keyboardReversesOverExistingSelection() },
+        Case("ListSelectionModelTests.keyboardGoesBackOverABlock") { try keyboardGoesBackOverABlock() },
         Case("ListSelectionModelTests.keyboardWindowEdge") { try keyboardWindowEdge() },
         Case("ListSelectionModelTests.keyboardAfterUnselectableEndpoint") { try keyboardAfterUnselectableEndpoint() },
         Case("ListSelectionModelTests.keyboardAfterMouseRange") { try keyboardAfterMouseRange() },
         Case("ListSelectionModelTests.keyboardRange") { try keyboardRange() },
+        Case("ListSelectionModelTests.shiftArrowAfterScrolling") { try shiftArrowAfterScrolling() },
+        Case("ListSelectionModelTests.accessibilityKeepsRowsOutsideTheWindow") { try accessibilityKeepsRowsOutsideTheWindow() },
+        Case("ListSelectionModelTests.accessibilityStartsAgain") { try accessibilityStartsAgain() },
+        Case("ListSelectionModelTests.accessibilityAnchorsWhereItCanRead") { try accessibilityAnchorsWhereItCanRead() },
+        Case("ListSelectionModelTests.appClearsInAndOutOfSight") { try appClearsOutOfSight(seen: true) },
+        Case("ListSelectionModelTests.appClearsOutOfSight") { try appClearsOutOfSight(seen: false) },
+        Case("ListSelectionModelTests.laterAnswerKeepsTheAnchor") { try laterAnswerKeepsTheAnchor() },
+        Case("ListSelectionModelTests.onlyTheLastAnswer") { try waitingGestures(eachAnswers: false) },
+        Case("ListSelectionModelTests.eachAnswerEndsTheAnchor") { try waitingGestures(eachAnswers: true) },
+        Case("ListSelectionModelTests.selectAllTwice") { try selectAllTwice() },
+        Case("ListSelectionModelTests.accessibilityTakesOutTheLast") { try accessibilityTakesOutTheLast() },
+        Case("ListSelectionModelTests.appClearsTheAnchor") { try appClearsTheAnchor() },
+        Case("ListSelectionModelTests.refusedBeforeAJump") { try refusedBeforeAJump() },
+        Case("ListSelectionModelTests.selectionMeasuresNothing") { try selectionMeasuresNothing() },
+        Case("ListSelectionModelTests.refusedRowsEndTheAnchor") { try refusedRowsEndTheAnchor() },
+        Case("ListSelectionModelTests.plainArrowReplaces") { try plainArrowReplaces() },
+        Case("ListSelectionModelTests.clickOnOneOfSeveral") { try clickOnOneOfSeveral() },
+        Case("ListSelectionModelTests.rangesFollowAppKit") { try rangesFollowAppKit() },
+        Case("ListSelectionModelTests.rangeWaitsForItsEnd") { try rangeWaitsForItsEnd() },
+        Case("ListSelectionModelTests.typingSelectsALoadedRow") { try typingSelectsALoadedRow() },
         Case("ListSelectionModelTests.multiSeededWalk") { try multiSeededWalk() },
+        Case("ListSelectionModelTests.dragReplacesRowsOutsideTheWindow") { try dragReplacesRowsOutsideTheWindow() },
+        Case("ListSelectionModelTests.dragToTheSameRowsReplaces") { try dragToTheSameRowsReplaces() },
+        Case("ListSelectionModelTests.dragOutlivesItsList") { try dragOutlivesItsList() },
+        Case("ListSelectionModelTests.dragSelectsOneRow") { try dragSelectsOneRow() },
+        Case("ListSelectionModelTests.dragFromTheSelectedRow") { try dragFromTheSelectedRow() },
+        Case("ListSelectionModelTests.dragSkipsHeadings") { try dragSkipsHeadings() },
+        Case("ListSelectionModelTests.keyboardRangeToTheEnd") { try keyboardRangeToTheEnd() },
+        Case("ListSelectionModelTests.toggleKeepsRowsOutsideTheWindow") { try toggleKeepsRowsOutsideTheWindow() },
+        Case("ListSelectionModelTests.clickBelowClearsEverything") { try clickBelowClearsEverything() },
         Case("ListSelectionModelTests.doubleClickAfterRemoval") { try doubleClickAfterRemoval() },
         Case("ListSelectionModelTests.placeholderIsAField") { try placeholderIsAField() },
-        Case("ListSelectionModelTests.interruptedSelectionBatch") { try interruptedSelectionBatch() },
         Case("ListSelectionModelTests.invalidMode", fatalMessage: "ui-list: selection must be one or many, got both") {
             try witness([(String, Int)]()) { run in
                 run.host.apply([0] + AlertTests.attr("selection", "both", at: 10))
@@ -166,9 +199,10 @@ enum ListSelectionModelTests {
         var rows: [Row] = []
         var start = 0
         var total = 0
+        var order = 1
 
         var observed: ItfValue {
-            .record(["rows": .list(rows.map(\.observed)), "start": .int(start), "total": .int(total)])
+            .record(["rows": .list(rows.map(\.observed)), "start": .int(start), "total": .int(total), "order": .int(order)])
         }
     }
 
@@ -189,17 +223,25 @@ enum ListSelectionModelTests {
         var finished = true
         let sectionHeaders: String
 
-        init(_ host: Host, sectionHeaders: String = "auto") throws {
+        init(_ host: Host, sectionHeaders: String = "auto", handlesDeselect: Bool = true) throws {
             self.host = host
             self.sectionHeaders = sectionHeaders
             var batch: [UInt8] = [0]
             batch += AlertTests.elem("ui-list", 10, in: 0)
             batch += AlertTests.attr("window-start", "0", at: 10)
             batch += AlertTests.attr("view-rows", "0", at: 10)
+            batch += AlertTests.attr("view-order", "1", at: 10)
             batch += AlertTests.attr("section-headers", sectionHeaders, at: 10)
-            batch += Self.listen("deselect", 3, at: 10)
+            if handlesDeselect { batch += Self.listen("deselect", 3, at: 10) }
             host.apply(batch)
             box = try require(host.node(10).view as? ListBox, "No native list for model replay.")
+        }
+
+        private static func move(_ id: UInt32) -> [UInt8] {
+            var bytes: [UInt8] = [4]
+            Wire.putU32(&bytes, id)
+            Wire.putU32(&bytes, 0)
+            return bytes
         }
 
         static func listen(_ type: String, _ handler: UInt32, at id: UInt32,
@@ -221,17 +263,22 @@ enum ListSelectionModelTests {
             box.window?.layoutIfNeeded()
         }
 
-        func finish() throws {
+        /// Apply the next table. A caller already inside the run loop's work must not settle.
+        func finish(settle: Bool = true) throws {
             var batch: [UInt8] = [0]
             batch += AlertTests.attr("window-start", String(next.start), at: 10)
             batch += AlertTests.attr("view-rows", String(next.total), at: 10)
+            if next.order != held.order { batch += AlertTests.attr("view-order", String(next.order), at: 10) }
+            if let count { batch += AlertTests.attr("selected-count", String(count), at: 10) }
             for row in held.rows where !next.rows.contains(where: { $0.key == row.key }) {
                 batch += AlertTests.remove(id(row.key))
             }
             // An ID removed and reinserted before finish can have moved to the end.
             let oldOrder = held.rows.filter { old in next.rows.contains(where: { $0.key == old.key }) }.map(\.key)
             let newOrder = next.rows.filter { row in held.rows.contains(where: { $0.key == row.key }) }.map(\.key)
-            let shouldRebuild = oldOrder != newOrder || Array(next.rows.prefix(newOrder.count)).map(\.key) != newOrder
+            let reordered = next.order != held.order
+            let shouldRebuild = !reordered
+                && (oldOrder != newOrder || Array(next.rows.prefix(newOrder.count)).map(\.key) != newOrder)
             if shouldRebuild {
                 for key in oldOrder { batch += AlertTests.remove(id(key)) }
             }
@@ -244,11 +291,135 @@ enum ListSelectionModelTests {
                 batch += AlertTests.attr("selected", row.wants ? "true" : "false", at: node)
                 batch += AlertTests.attr("kind", row.section ? "section" : "item", at: node)
             }
+            if reordered {
+                // The engine moves the rows it keeps. Send each to the end in turn.
+                for row in next.rows { batch += Self.move(id(row.key)) }
+            }
             host.apply(batch)
             held = next
             finished = true
             // Observe after the batch's viewport report and any arriving select have run.
-            try MainLoop.wait { host.pending.posted == 0 }
+            if settle { try MainLoop.wait { host.pending.posted == 0 } }
+        }
+
+        /// What an app that follows the rules holds after the events of the
+        /// last gesture, by position. The list never reads this.
+        func answer(_ app: IndexSet) throws -> IndexSet {
+            try events.reduce(app) { try follow($1, $0) }
+        }
+
+        private func follow(_ event: QueuedEvent, _ app: IndexSet) throws -> IndexSet {
+            var chosen = app
+            let text = String(decoding: event.payload, as: UTF8.self)
+            switch event.handler {
+            case 1:
+                let place = held.start + (try require(held.rows.firstIndex { id($0.key) == event.node }, "No row \(event.node)."))
+                if text == "replaced" { chosen = [] }
+                if text == "removed" { chosen.remove(place) } else { chosen.insert(place) }
+            case 3: chosen = []
+            // An app that selects all of the rows it can.
+            case 5: chosen = IndexSet(integersIn: 0..<box.rowCount).subtracting(box.rowModel.selection.blocked)
+            case 6:
+                var words = text.split(separator: "\n").map { $0.split(separator: " ") }
+                if words[0][0] == "order" { words.removeFirst() }
+                if words[0][0] == "replaced" { chosen = [] }
+                for run in words.dropFirst() {
+                    let ends = run.suffix(2).compactMap { Int($0) }
+                    try check(ends.count == 2, "Bad run \(text).")
+                    let first = ends[0], count = ends[1]
+                    if run[0] == "removed" { chosen.remove(integersIn: first..<(first + count)) }
+                    else { chosen.insert(integersIn: first..<(first + count)) }
+                }
+            default: break
+            }
+            return chosen
+        }
+
+        /// The selection of an app that answers each gesture in its turn. An
+        /// app without one ignores gestures.
+        var app: IndexSet? {
+            didSet { AlertTests.answer = app == nil ? nil : { [unowned self] event in self.answered(event) } }
+        }
+        /// What the app makes of the selection a gesture asks for.
+        var keeps: (IndexSet) -> IndexSet = { $0 }
+        /// The number it sends with its answer, if that is late.
+        var says: Int?
+        private var problem: Error?
+
+        private func answered(_ event: QueuedEvent) -> [UInt8] {
+            guard let app, [1, 3, 5, 6].contains(event.handler) else { return [] }
+            do {
+                let chosen = keeps(try follow(event, app))
+                self.app = chosen
+                if count != nil { count = says ?? chosen.count }
+                let rows = held.rows.enumerated().map { index, row in
+                    Row(key: row.key, wants: !row.section && chosen.contains(held.start + index), section: row.section)
+                }
+                for row in rows {
+                    if let index = next.rows.firstIndex(where: { $0.key == row.key }) { next.rows[index].wants = row.wants }
+                }
+                return reply(rows)
+            } catch {
+                problem = error
+                return []
+            }
+        }
+
+        /// The app's answer to a gesture, for the rows the list holds.
+        func reply(_ rows: [Row]) -> [UInt8] {
+            held.rows = rows
+            var batch: [UInt8] = [0]
+            if let count { batch += AlertTests.attr("selected-count", String(count), at: 10) }
+            for row in rows {
+                batch += AlertTests.attr("selected", row.wants ? "true" : "false", at: id(row.key))
+                batch += AlertTests.attr("kind", row.section ? "section" : "item", at: id(row.key))
+            }
+            return batch
+        }
+
+        /// The number of rows the app says it has selected.
+        var count: Int?
+
+        /// The rows an accessibility client names.
+        var named = IndexSet()
+
+        func runs(_ places: some Sequence<ItfValue>, _ verb: String) -> [String] {
+            IndexSet(places.compactMap(\.int)).rangeView.map { "\(verb)\($0.lowerBound) \($0.count)" }
+        }
+
+        /// A key as AppKit sends it, without a window that has the keyboard.
+        func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
+            box.table.keyDown(with: try require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: host.primaryWindow.window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
+            ), "Could not make a key event."))
+        }
+
+        /// Show rows elsewhere, with the selection the app holds.
+        func show(_ rows: Range<Int>, _ app: IndexSet, count says: Int? = nil) throws {
+            if says != nil || box.allowsMultipleSelection { count = says ?? app.count }
+            next.start = rows.lowerBound
+            next.rows = rows.map { Row(key: $0, wants: app.contains($0)) }
+            try finish()
+        }
+
+        /// Make a gesture and let the app follow it. Answers the selection.
+        func after(_ app: IndexSet, _ gesture: (Run) throws -> Void) throws -> IndexSet {
+            AlertTests.events.removeAll()
+            self.app = app
+            defer { self.app = nil }
+            try gesture(self)
+            if let problem { throw problem }
+            let sent = events.filter { [1, 3, 6].contains($0.handler) }
+            try check(sent.count <= 1, "One gesture sent \(sent.map(\.handler)).")
+            let answer = self.app ?? app
+            try show(held.start..<(held.start + held.rows.count), answer)
+            return answer
+        }
+
+        func press(_ chord: String) throws {
+            if case .failed(let message) = host.press(chord) { throw ItfProblem(message) }
         }
 
         func perform(_ action: String, _ value: Int, _ total: Int = 4) throws {
@@ -256,16 +427,30 @@ enum ListSelectionModelTests {
             finished = false
             switch action {
             case "init": finished = true
+            // From here on the app does what each gesture asks.
+            case "appObeys": app = box.selectedRows
             case "userSelect", "userSelectPlaceholder": box.select(row: value)
             case "engineMany":
-                host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("window", 4, at: 10))
-            case "engineTakesRanges":
-                host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("select-range", 6, at: 10))
+                host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("window", 4, at: 10)
+                           + Self.listen("select-range", 6, at: 10)
+                           + AlertTests.attr("view-order", String(held.order), at: 10))
             case "engineHandlesSelectAll":
                 host.apply([0] + Self.listen("select-all", 5, at: 10))
             case "userCommandClick": box.select(row: value, gesture: .command)
             case "userShiftClick": box.select(row: value, gesture: .shift)
-            case "userSelectAll": box.table.selectAll(nil)
+            case "userDrag":
+                box.whileTracking(from: value) {
+                    box.table.selectRowIndexes(IndexSet(integersIn: min(value, total)...max(value, total)), byExtendingSelection: false)
+                }
+            case "userShiftArrow": try key(value > 0 ? 125 : 126, .shift)
+            case "userOptionShift": try key(value > 0 ? 125 : 126, [.shift, .option])
+            case "userArrow": try key(value > 0 ? 125 : 126, [])
+            case "userAccessibility": box.table.selectRowIndexes(named, byExtendingSelection: false)
+            // The list learns only how many rows the app has selected elsewhere.
+            case "engineSelectsAway", "engineChangesAway":
+                finished = true
+                host.apply([0] + AlertTests.attr("selected-count", String(try require(count, "No number of rows.")), at: 10))
+            case "userSelectAll", "userSelectAllBut": box.table.selectAll(nil)
             case "rangeAsksWindow":
                 if let range = box.rowModel.pendingRangeBounds {
                     try MainLoop.wait { host.pending.posted == 0 }
@@ -280,6 +465,9 @@ enum ListSelectionModelTests {
                 for index in next.rows.indices { next.rows[index].wants = next.rows[index].key == value }
             case "engineToggleSelected":
                 if let row = next.rows.firstIndex(where: { $0.key == value }) { next.rows[row].wants.toggle() }
+            case "engineReorders":
+                next.order += 1
+                next.rows.reverse()
             case "engineSetKind":
                 if let row = next.rows.firstIndex(where: { $0.key == value }) { next.rows[row].section.toggle() }
             case "scroll":
@@ -297,7 +485,11 @@ enum ListSelectionModelTests {
             case "reload":
                 next = held
                 box.applyRowChange(.reloadAll, selecting: box.rowModel.selectedIndexes)
-            case "finish": try finish()
+            case "finish", "finishWith", "finishLate": try finish()
+            // The rows it drew say the same as before.
+            case "engineRefuses": host.apply([0] + AlertTests.attr("selected-count", String(try require(count, "No number of rows.")), at: 10))
+            // The replay copies the rows from the model's next table.
+            case "engineObeys": break
             default: throw ItfProblem("Unknown selection action \(action).")
             }
         }
@@ -311,7 +503,8 @@ enum ListSelectionModelTests {
             let nativeRows = box.rowModel.rows.map {
                 Row(key: Int($0.id ?? 0) - 100, wants: box.selectionWord(for: $0) == "true", section: box.isSectionHeader($0))
             }
-            let nativeHeld = Table(rows: nativeRows, start: box.rowModel.start, total: box.rowCount)
+            let nativeHeld = Table(rows: nativeRows, start: box.rowModel.start, total: box.rowCount,
+                                   order: Int(host.node(10).attrs["view-order"] ?? "") ?? -1)
             let delivered = selectedEvents.first.map { Int($0.node) - 100 } ?? -1
             let nativeHighlights = box.selectedRows.map(ItfValue.int)
             let nativeChanges: [ItfValue] = changes.map {
@@ -421,7 +614,7 @@ enum ListSelectionModelTests {
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 0
             ), "Could not make a native mouse event.")
         }
-        if flags.isEmpty { NSApp.postEvent(try event(.leftMouseUp), atStart: true) }
+        if flags.intersection([.shift, .command]).isEmpty { NSApp.postEvent(try event(.leftMouseUp), atStart: true) }
         table.mouseDown(with: try event(.leftMouseDown))
     }
 
@@ -497,7 +690,10 @@ enum ListSelectionModelTests {
                     Wire.putU32(&patch, 100)
                     patch += [UInt8(index), 1]
                     Wire.putStr(&patch, word)
+                    let passes = host.primaryWindow.work[.layoutPass]
                     host.apply(patch)
+                    let measured = host.primaryWindow.work[.layoutPass] - passes
+                    try check(index == 1 || measured == 0, "Selecting a row out of sight laid out the window.")
                     try check(run.selected == selected && row.lazy != nil && row.view == nil && run.events.isEmpty,
                               "A wrapped row state patch must update selection without realizing the row or sending an event.")
                 }
@@ -597,67 +793,79 @@ enum ListSelectionModelTests {
                           "Command-click guessed the selection of a missing row.")
                 try run.perform("engineInsertRow", 2)
                 if selected { try run.perform("engineToggleSelected", 2) }
+                run.app = selected ? [0, 2] : [0]
                 try run.perform("finish", 0)
                 try check(run.changes.map(\.node) == [102] && run.words == [selected ? "removed" : "added"],
                           "Command-click did not toggle the arriving row's selection.")
-                try check(run.box.rowModel.anchorRow == 2 && run.box.selectedRows.contains(2) == selected,
-                          "The deferred Command-click moved the highlight or lost the anchor.")
+                try check(run.box.rowModel.anchorRow == (selected ? 0 : 2) && run.box.selectedRows.contains(2) != selected,
+                          "The deferred Command-click changed no highlight or lost the anchor.")
             }
         }
         try witness([("engineMany", 0), ("userCommandClick", 2), ("engineInsertRow", 2),
                      ("engineSetSelected", 2), ("finish", 0)]) { run in
-            try check(run.events.filter { $0.handler != 4 }.map(\.handler) == [3] && run.selected == 2,
-                      "Command-click on the only arriving highlight did not request deselection.")
+            try check(run.words == ["removed"] && run.changes.map(\.node) == [102] && run.selected == 2,
+                      "Command-click on the only arriving highlight did not take it out.")
         }
     }
 
     /// Canary: a range by position costs one event and asks for no rows, at any size.
     private static func rangeByPositionIsOneEvent() throws {
         for last in [1_000, 30_000, 900_000] {
-            try witness([("engineMany", 0, 1_000_000), ("engineTakesRanges", 0, 1_000_000), ("engineWindow", 0, 1_000_000),
+            try witness([("engineMany", 0, 1_000_000), ("engineWindow", 0, 1_000_000),
                          ("finish", 0, 1_000_000), ("userSelect", 0, 1_000_000)]) { run in
                 try run.perform("userShiftClick", last, 1_000_000)
                 try check(run.events.filter { $0.handler != 4 }.map(\.handler) == [6]
-                          && run.ranges == ["1000000\nadded 1 \(last)"],
+                          && run.ranges == ["order 1\nchanged 1000000\nadded 1 \(last)"],
                           "Selecting \(last) rows took more than one event.")
                 try check(run.box.rowModel.pendingRangeBounds == nil, "Selecting \(last) rows asked the engine to draw them.")
             }
         }
     }
 
-    /// Accessibility and drags hand the list a whole new set of rows.
+    /// An accessibility client hands the list a whole new set of rows. It
+    /// adds to or takes from those it read, or names others.
     private static func nativeSelectionByPosition() throws {
-        try witness([("engineMany", 0), ("engineTakesRanges", 0), ("engineInsertRow", 2), ("engineInsertRow", 3),
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3),
                      ("engineToggleSelected", 1), ("finish", 0)]) { run in
-            run.box.table.selectRowIndexes([0, 2, 3], byExtendingSelection: false)
-            try check(run.ranges == ["4\nadded 2 2\nremoved 1 1"] && run.changes.isEmpty,
-                      "A native change of several rows was not a single event.")
-            try check(Array(run.box.selectedRows) == [0, 1], "The list displayed the change before the app accepted it.")
+            for (rows, sent) in [([0, 2, 3], "changed 4\nadded 2 2\nremoved 1 1"), ([2, 3], "replaced 4\n2 2"), ([0, 1, 2, 3], "changed 4\nadded 2 2")] {
+                AlertTests.events.removeAll()
+                run.box.table.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+                try check(run.ranges == ["order 1\n\(sent)"] && run.changes.isEmpty,
+                          "A native change to \(rows) sent \(run.ranges) \(run.words).")
+                try check(Array(run.box.selectedRows) == [0, 1], "The list displayed the change before the app accepted it.")
+            }
+            for index in run.next.rows.indices { run.next.rows[index].wants = true }
+            try run.finish()
+            AlertTests.events.removeAll()
+            run.box.table.selectRowIndexes([0, 3], byExtendingSelection: false)
+            try check(run.ranges == ["order 1\nchanged 4\nremoved 1 2"] && run.changes.isEmpty,
+                      "Taking two rows out sent \(run.ranges) \(run.words).")
         }
     }
 
     /// Scrolling away takes the clicked row's page. Its place still anchors a
     /// range until the positions mean other rows.
     private static func anchorOutlivesItsPage() throws {
-        let away: [(String, Int, Int)] = [("engineMany", 0, 5_000), ("engineTakesRanges", 0, 5_000),
-                                          ("engineWindow", 0, 5_000), ("finish", 0, 5_000), ("userSelect", 1, 5_000),
+        let away: [(String, Int, Int)] = [("engineMany", 0, 5_000),
+                                          ("engineWindow", 0, 5_000), ("finish", 0, 5_000), ("appObeys", 0, 5_000), ("userSelect", 1, 5_000),
                                           ("engineRemoveRow", 0, 5_000), ("engineRemoveRow", 1, 5_000),
                                           ("engineWindow", 2_000, 5_000), ("engineInsertRow", 2, 5_000),
                                           ("finish", 0, 5_000)]
         try witness(away) { run in
             try run.perform("userShiftClick", 3_000, 5_000)
-            try check(run.ranges == ["5000\nadded 1 3000"], "The range lost the end that scrolled away.")
+            try check(run.ranges == ["order 1\nchanged 5000\nadded 1 3000"], "The range lost the end that scrolled away.")
         }
         // The row comes back as a new node, in the same place.
         try witness(away + [("engineRemoveRow", 2, 5_000), ("engineWindow", 1, 5_000), ("engineInsertRow", 1, 5_000),
-                            ("finish", 0, 5_000)]) { run in
+                            ("engineSetSelected", 1, 5_000), ("finish", 0, 5_000)]) { run in
             try run.perform("userShiftClick", 3_000, 5_000)
-            try check(run.ranges == ["5000\nadded 1 3000"], "The range lost an end that came back.")
+            try check(run.ranges == ["order 1\nchanged 5000\nadded 2 2999"], "The range lost an end that came back.")
         }
         let changes: [(String, [UInt8])] = [
             ("question", AlertTests.elem("ui-list-question", 90, in: 10)),
             ("filter", AlertTests.attr("filter", "a", at: 10)),
             ("total", AlertTests.attr("view-rows", "5001", at: 10)),
+            ("order", AlertTests.attr("view-order", "2", at: 10)),
         ]
         for (name, change) in changes {
             try witness(away) { run in
@@ -700,6 +908,32 @@ enum ListSelectionModelTests {
         }
     }
 
+    /// Canary: a highlight, the number of selected rows and the name of an
+    /// order move nothing, so the window is not measured for them.
+    private static func selectionMeasuresNothing() throws {
+        try witness([("engineMany", 0, 5_000), ("engineWindow", 0, 5_000), ("finish", 0, 5_000)]) { run in
+            let count = AlertTests.attr("selected-count", "1", at: 10)
+            let order = AlertTests.attr("view-order", "2", at: 10)
+            let selected = AlertTests.attr("selected", "true", at: 100)
+            let rows = AlertTests.attr("view-rows", "5001", at: 10)
+            @MainActor func passes(_ change: [UInt8]) -> [Int64] {
+                let work = run.host.primaryWindow.work
+                run.host.apply([0] + change)
+                let after = run.host.primaryWindow.work
+                return [after[.layoutPass] - work[.layoutPass], after[.fittingSize] - work[.fittingSize]]
+            }
+            for (name, change) in [("selected row", selected), ("number of selected rows", count), ("order", order)] {
+                let found = passes(change)
+                try check(found == [0, 0], "A changed \(name) laid out the window: \(found).")
+            }
+            try check(Array(run.box.selectedRows) == [0], "The list did not take in the selected row.")
+            // Whichever comes first, a change of the rows is still laid out.
+            for change in [count + rows, rows + count] {
+                try check(passes(change)[0] > 0, "A changed number of rows did not lay out the window.")
+            }
+        }
+    }
+
     private static func newFilterStartsAtTheTop() throws {
         try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
             @MainActor func first() -> Int { run.box.table.rows(in: run.box.table.visibleRect).location }
@@ -733,22 +967,278 @@ enum ListSelectionModelTests {
         }
     }
 
+    /// The first gesture after a new order names that order and its rows.
+    private static func rangeAfterReorder() throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0),
+                     ("engineReorders", 0), ("finish", 0), ("appObeys", 0), ("userSelect", 0), ("userShiftClick", 2)]) { run in
+            try check(run.ranges == ["order 2\nchanged 4\nadded 1 2"], "The range did not name the order just drawn.")
+        }
+    }
+
+    /// A new order that waits for the run loop cannot change what a gesture
+    /// means: its event runs first, with the rows and the order on screen.
+    private static func rangeBeforeWaitingReorder() throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0),
+                     ("userSelect", 0)]) { run in
+            AlertTests.events.removeAll()
+            let drawn = run.held
+            run.next.order += 1
+            run.next.rows.reverse()
+            run.host.post { try? run.finish(settle: false) }
+            run.box.select(row: 2, gesture: .shift)
+            try check(run.ranges == ["order \(drawn.order)\nchanged 4\nadded 1 2"], "A waiting order changed the range to \(run.ranges).")
+            try MainLoop.wait { run.held.order == drawn.order + 1 }
+            AlertTests.events.removeAll()
+            run.box.table.selectRowIndexes([1, 2], byExtendingSelection: false)
+            try check(run.ranges == ["order \(drawn.order + 1)\nreplaced 4\n1 2"],
+                      "The next range did not follow the new order: \(run.ranges).")
+        }
+    }
+
+    /// AppKit runs its own loop while the mouse is down, and turns apply
+    /// there. A worker's answer or a timer can reorder the rows in a drag.
+    private static func reorderDuringDrag() throws {
+        try drag(expecting: [1, 2, 3]) { run in
+            run.next.order += 1
+            run.next.rows.reverse()
+        }
+    }
+
+    /// The row the drag began at can be deleted under it.
+    private static func deletionDuringDrag() throws {
+        try drag(expecting: [1, 2]) { run in
+            run.next.order += 1
+            run.next.total = 3
+            run.next.rows.remove(at: 1)
+        }
+    }
+
+    /// A drag that leaves the list extends to its last row.
+    private static func dragEndsOutside() throws {
+        try drag(outside: true, expecting: [1, 2, 3]) { _ in }
+    }
+
+    /// A plain drag means these rows and no others, whatever the app has
+    /// selected where the list holds no rows.
+    private static func dragReplacesRowsOutsideTheWindow() throws {
+        try drag(expecting: [1, 2, 3], away: IndexSet(integersIn: 5_000..<55_000)) { _ in }
+    }
+
+    /// AppKit reports no change when the drag ends on the rows it already
+    /// highlighted.
+    private static func dragToTheSameRowsReplaces() throws {
+        try drag(shown: [1, 2, 3], expecting: [1, 2, 3], away: [70]) { _ in }
+    }
+
+    /// Command-click takes one row out. The last highlight in the window need
+    /// not be the last selected row.
+    private static func toggleKeepsRowsOutsideTheWindow() throws {
+        try witness([("engineMany", 0, 100), ("engineWindow", 0, 100), ("finish", 0, 100)]) { run in
+            let app: IndexSet = [0, 70]
+            try mouseClick(row: 0, in: run, flags: .command)
+            try check(try run.answer(app) == [70], "Command-click on row 0 left \(Array(try run.answer(app))) selected.")
+        }
+        try witness([("engineMany", 0, 100), ("engineWindow", 0, 100), ("finish", 0, 100), ("userCommandClick", 2, 100),
+                     ("engineInsertRow", 2, 100), ("engineSetSelected", 2, 100), ("finish", 0, 100)]) { run in
+            let app: IndexSet = [2, 70]
+            try check(try run.answer(app) == [70], "Command-click on an arriving row left \(Array(try run.answer(app))) selected.")
+        }
+    }
+
+    private static func clickBelowClearsEverything() throws {
+        try witness([("engineMany", 0), ("engineSetSelected", -1), ("finish", 0), ("userDeselect", 0)]) { run in
+            try check(run.events.map(\.handler) == [3], "A click below the rows sent \(run.events.map(\.handler)).")
+        }
+    }
+
+    /// A turn can end the drag's reason to exist. AppKit still follows the
+    /// mouse to its release, and only rows that remain can be asked for.
+    private static func dragOutlivesItsList() throws {
+        let changes: [(String, @MainActor (Run) -> Void)] = [
+            ("removed", { run in run.host.apply([0] + AlertTests.remove(10)) }),
+            ("hidden", { run in run.host.primaryWindow.window.orderOut(nil) }),
+            ("closed", { run in run.host.primaryWindow.window.close() }),
+            ("in an app that lost the focus", { run in
+                run.host.primaryWindow.window.resignKey()
+                NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            }),
+            ("under a sheet", { run in run.host.apply([0] + AlertTests.elem("ui-sheet", 20, in: 0)) }),
+            ("emptied", { run in
+                run.next.total = 0
+                run.next.rows = []
+                try? run.finish(settle: false)
+            }),
+            ("cut short", { run in
+                run.next.total = 1
+                run.next.rows = [run.next.rows[0]]
+                try? run.finish(settle: false)
+            }),
+        ]
+        for (name, change) in changes {
+            try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+                _ = try follow(run) { change(run) }
+                let known = Set(run.next.rows.map { UInt32($0.key + 100) })
+                let odd = run.changes.filter { !known.contains($0.node) }
+                try check(odd.isEmpty, "A drag over a list that was \(name) named a row that had gone.")
+                if name == "removed" { try check(run.events.isEmpty, "A removed list sent \(run.events.map(\.handler)).") }
+                for text in run.ranges {
+                    let total = Int(text.split(separator: "\n")[1].split(separator: " ")[1])
+                    try check(total == run.next.total, "A list that was \(name) sent \(text).")
+                }
+            }
+        }
+    }
+
+    /// The one highlighted row can begin a drag like any other.
+    private static func dragFromTheSelectedRow() throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+            let seen = try follow(run, from: 0) {}
+            try check(seen == [0, 1, 2, 3] && run.ranges == ["order 1\nreplaced 4\n0 4"] && run.changes.isEmpty,
+                      "A drag from the selected row highlighted \(seen) and sent \(run.ranges) \(run.words).")
+        }
+    }
+
+    /// Without several rows a drag moves the one highlight.
+    private static func dragSelectsOneRow() throws {
+        try witness([("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+            let seen = try follow(run) {}
+            try check(seen == [3], "A drag in a list for one row highlighted \(seen).")
+            try check(run.changes.map(\.node) == [103] && run.words == ["replaced"] && run.selected == 0,
+                      "The drag sent \(run.words) to \(run.changes.map(\.node)) and shows row \(run.selected).")
+        }
+    }
+
+    /// Rows can become headings while the drag passes over them.
+    private static func dragSkipsHeadings() throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+            _ = try follow(run) {
+                run.next.rows[2].section = true
+                try? run.finish(settle: false)
+            }
+            try check(run.ranges == ["order 1\nreplaced 4\n1 1\n3 1"] && run.changes.isEmpty,
+                      "A drag over a heading sent \(run.ranges) \(run.words).")
+        }
+    }
+
+    /// Shift and Option with an arrow reach the end of the list, past the
+    /// rows it holds, from the first selected row of the block.
+    private static func keyboardRangeToTheEnd() throws {
+        try witness([("engineMany", 0, 100), ("engineWindow", 0, 100), ("finish", 0, 100), ("userSelect", 0, 100)]) { run in
+            AlertTests.events.removeAll()
+            try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+            _ = run.host.press("opt+shift+ArrowDown")
+            try check(run.ranges == ["order 1\nreplaced 100\n0 100"], "Shift-Option-Down sent \(run.ranges) \(run.words).")
+        }
+    }
+
+    /// Press on row 1 and drag to row 3 or below the list, with a turn on the
+    /// way. The app is asked for the rows highlighted at the release and no
+    /// others, by their place in the order on screen, and the list shows the
+    /// app's answer again.
+    private static func drag(outside: Bool = false, shown: Set<Int> = [0], expecting rows: [Int], away: IndexSet = [],
+                             _ change: @escaping @MainActor (Run) -> Void) throws {
+        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+            if !away.isEmpty { try run.perform("engineWindow", 0, 60_000) }
+            for index in run.next.rows.indices { run.next.rows[index].wants = shown.contains(index) }
+            try run.finish()
+            let seen = try follow(run, outside: outside) {
+                change(run)
+                try? run.finish(settle: false)
+            }
+            try check(seen == rows, "The drag highlighted \(seen) at its release.")
+            let app = run.held.rows.indices.filter { run.held.rows[$0].wants }
+            let answer = try run.answer(away.union(IndexSet(app)))
+            try check(answer == IndexSet(rows), "The drag highlighted \(rows) and left \(answer.count) rows selected.")
+            let expected = ["order \(run.held.order)", "replaced \(run.held.total)"]
+                + IndexSet(seen).rangeView.map { "\($0.lowerBound) \($0.count)" }
+            let sent = seen.count == 1
+                ? run.words == ["replaced"] && run.changes.map(\.node) == [UInt32(100 + run.held.rows[seen[0]].key)]
+                : run.ranges == [expected.joined(separator: "\n")] && run.changes.isEmpty
+            try check(sent, "The drag highlighted \(seen) and sent \(run.ranges) \(run.words).")
+            try check(Array(run.box.selectedRows) == app, "The list shows \(Array(run.box.selectedRows)) and not the app's \(app).")
+        }
+    }
+
+    /// Let AppKit follow a press on row `first` to row 3, or below the list, and run
+    /// `change` as a turn on the way. Answers the rows highlighted at the release.
+    private static func follow(_ run: Run, from first: Int = 1, outside: Bool = false, _ change: @escaping @MainActor () -> Void) throws -> [Int] {
+        let table = run.box.table
+        let window = run.host.primaryWindow.window
+        // A press on a titled window that isn't key only activates it. The
+        // test's window stays hidden, so take its title bar away.
+        window.styleMask = [.borderless]
+        run.giveHeight()
+        try MainLoop.wait { run.host.pending.posted == 0 }
+        table.layoutSubtreeIfNeeded()
+        // As the window does for a real click. AppKit follows no drag without it.
+        try check(window.makeFirstResponder(table), "Could not focus the list.")
+        let number = window.windowNumber
+        // The rows are measured as they are drawn, so ask for each place late.
+        // The release keeps the last place, because the rows can be gone.
+        var last = NSPoint.zero
+        let mouse: @MainActor (NSEvent.EventType, Int) -> NSEvent? = { type, row in
+            if type != .leftMouseUp, row < table.numberOfRows {
+                let rect = table.rect(ofRow: row)
+                last = outside && row == 3
+                    ? run.box.convert(NSPoint(x: 20, y: run.box.isFlipped ? run.box.bounds.maxY + 60 : -60), to: nil)
+                    : table.convert(NSPoint(x: rect.minX + 20, y: rect.midY), to: nil)
+            }
+            return NSEvent.mouseEvent(with: type, location: last, modifierFlags: [],
+                                      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                                      context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+        }
+        let down = try require(mouse(.leftMouseDown, first), "Could not create the press.")
+        var tracking = false
+        var arrived = false
+        var step = 0
+        var seen: [Int] = []
+        let script = Timer(timeInterval: 0.03, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                step += 1
+                switch step {
+                case 1, 2: if let event = mouse(.leftMouseDragged, step + 1) { NSApp.postEvent(event, atStart: false) }
+                case 3:
+                    MainActorHop.post {
+                        arrived = tracking
+                        change()
+                    }
+                case 5: if let event = mouse(.leftMouseDragged, 3) { NSApp.postEvent(event, atStart: false) }
+                case 8:
+                    seen = Array(run.box.selectedRows)
+                    if let event = mouse(.leftMouseUp, 3) { NSApp.postEvent(event, atStart: false) }
+                default: break
+                }
+            }
+        }
+        RunLoop.main.add(script, forMode: .eventTracking)
+        RunLoop.main.add(script, forMode: .common)
+        defer { script.invalidate() }
+        // A release left over from another test's click would end the drag.
+        while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
+                              inMode: .eventTracking, dequeue: true) != nil {}
+        AlertTests.events.removeAll()
+        tracking = true
+        table.mouseDown(with: down)
+        tracking = false
+        try check(arrived, "The turn did not arrive while AppKit followed the mouse: step \(step), highlighted \(Array(run.box.selectedRows)), sent \(run.ranges) \(run.words).")
+        return seen
+    }
+
     private static func shiftPastWindow() throws {
-        try witness([("engineMany", 0), ("userSelect", 0), ("userShiftClick", 2), ("rangeAsksWindow", 0)]) { run in
-            try check(run.box.rowModel.pendingRangeBounds == 0...2 && run.changes.isEmpty,
-                      "The range ran before its requested window arrived.")
-            // A newer click invalidates the already requested window.
-            try run.perform("userShiftClick", 3)
-            try check(run.box.rowModel.pendingRangeBounds == 0...3, "The first range was not superseded.")
-            try run.perform("engineInsertRow", 2)
+        try witness([("engineMany", 0), ("userSelect", 0), ("userShiftClick", 3)]) { run in
+            try check(run.ranges == ["order 1\nchanged 4\nadded 1 3"] && run.changes.isEmpty,
+                      "The range did not reach the list as one event over its unselected rows.")
+            try check(run.box.rowModel.pendingRangeBounds == nil && run.selected == 0,
+                      "The range asked for its rows or displayed them before the app accepted it.")
+            // The keyboard continues from the clicked row once it arrives.
+            for index in [2, 3] { try run.perform("engineInsertRow", index) }
+            for index in 1...3 { try run.perform("engineToggleSelected", index) }
             try run.perform("finish", 0)
-            try check(run.changes.isEmpty, "The old window delivered the superseded range.")
-            try run.perform("engineInsertRow", 3)
-            try run.perform("finish", 0)
-            try check(run.changes.map(\.node) == [101, 102, 103] && run.words == ["added", "added", "added"],
-                      "The complete range did not add only the rows the app did not already select.")
-            try check(run.selected == 0 && run.box.rowModel.pendingRangeBounds == nil,
-                      "The list displayed the range before the app accepted it.")
+            try check(run.events.isEmpty && Array(run.box.selectedRows) == [0, 1, 2, 3], "The accepted range echoed.")
+            try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+            _ = run.host.press("shift+Space")
+            try check(run.changes.map(\.node) == [103] && run.words == ["removed"],
+                      "The clicked row did not take the keyboard lead when it arrived.")
         }
     }
 
@@ -789,11 +1279,11 @@ enum ListSelectionModelTests {
 
     private static func anchorScrolledAway() throws {
         try witness([("engineMany", 0), ("userSelect", 0), ("windowDropsRows", 0), ("finish", 0)]) { run in
-            try check(run.box.rowModel.anchorRow == nil && run.box.selectedRows.isEmpty,
-                      "An off-window row kept its native anchor or highlight.")
+            try check(run.box.rowModel.anchorRow == 0 && run.box.selectedRows.isEmpty,
+                      "An off-window row lost its place as the anchor or kept its highlight.")
             try mouseClick(row: 1, in: run, flags: .shift)
-            try check(run.changes.map(\.node) == [101] && run.words == ["replaced"],
-                      "Native Shift-click used a stale anchor instead of replacing.")
+            try check(run.ranges == ["order 1\nchanged 4\nadded 0 2"] && run.changes.isEmpty,
+                      "Native Shift-click did not reach back to the anchor outside the window.")
             try run.perform("engineWindow", 0)
             run.next.rows = [Row(key: 0, wants: true), Row(key: 1)]
             try run.perform("finish", 0)
@@ -801,17 +1291,17 @@ enum ListSelectionModelTests {
         }
     }
 
-    private static func reverseShiftClamped() throws {
+    private static func reverseRange() throws {
         try AlertTests.withHost { host in
             let run = try Run(host)
             try run.perform("engineMany", 0)
             try run.perform("engineWindow", 20_000, 30_000)
             try run.perform("engineInsertRow", 0)
             try run.perform("finish", 0)
+            try run.perform("appObeys", 0)
             try run.perform("userSelect", 20_000)
             try run.perform("userShiftClick", 1)
-            try check(run.box.rowModel.pendingRangeBounds == 1...10_000, "The reverse range was not capped at the clicked end.")
-            try run.perform("rangeAsksWindow", 0)
+            try check(run.ranges == ["order 1\nchanged 30000\nadded 1 19999"], "The reverse range did not reach both of its ends.")
         }
     }
 
@@ -828,22 +1318,25 @@ enum ListSelectionModelTests {
         }
     }
 
-    private static func keyboardReversesOverExistingSelection() throws {
-        try witness([("engineMany", 0, 4), ("engineInsertRow", 2, 4), ("finish", 0, 4)],
+    private static func keyboardGoesBackOverABlock() throws {
+        try witness([("engineMany", 0, 4), ("engineInsertRow", 2, 4), ("engineInsertRow", 3, 4), ("finish", 0, 4)],
                     deferredWindow: false) { run in
+            try run.perform("appObeys", 0)
             try mouseClick(row: 2, in: run, flags: .command)
-            try run.perform("engineToggleSelected", 2)
-            try run.perform("finish", 0)
+            AlertTests.events.removeAll()
             _ = run.host.press("shift+ArrowUp")
             try check(run.words == ["added"], "The first key did not add row 1.")
-            try run.perform("engineToggleSelected", 1)
-            try run.perform("finish", 0)
+            AlertTests.events.removeAll()
             _ = run.host.press("shift+ArrowUp")
-            _ = run.host.press("shift+ArrowDown")
-            try check(run.changes.isEmpty, "Reversing the range removed a pre-existing highlight.")
-            _ = run.host.press("shift+ArrowDown")
-            try check(run.changes.map(\.node) == [101] && run.words == ["removed"],
-                      "Reversing the range did not remove its own addition.")
+            try check(run.changes.isEmpty, "The key went past the first row.")
+            // The range grew into the block of row 0, and AppKit takes the
+            // block back from its far end.
+            for row in [0, 1] {
+                AlertTests.events.removeAll()
+                _ = run.host.press("shift+ArrowDown")
+                try check(run.changes.map(\.node) == [UInt32(100 + row)] && run.words == ["removed"],
+                          "Going back sent \(run.words) to \(run.changes.map(\.node)), not row \(row).")
+            }
         }
     }
 
@@ -852,11 +1345,10 @@ enum ListSelectionModelTests {
                     deferredWindow: false) { run in
             try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus windowed rows.")
             _ = run.host.press("shift+ArrowDown")
-            try check(run.box.rowModel.pendingRangeBounds == 1...2, "The requested window lost the anchor.")
+            try check(run.box.rowModel.pendingRangeBounds == 0...3, "The key did not ask for the rows around the next one.")
             try run.perform("rangeAsksWindow", 0)
-            try run.perform("engineWindow", 1)
-            try run.perform("engineRemoveRow", 0)
             try run.perform("engineInsertRow", 2)
+            try run.perform("engineInsertRow", 3)
             try run.perform("finish", 0)
             try check(run.changes.map(\.node) == [102] && run.words == ["added"], "The arrived row was not added.")
             try run.perform("engineToggleSelected", 2)
@@ -871,11 +1363,8 @@ enum ListSelectionModelTests {
         try witness([("engineMany", 0, 4), ("userSelect", 0, 4), ("userShiftClick", 2, 4)],
                     deferredWindow: false) { run in
             // The last placeholder resolves to a heading without a select handler.
-            run.host.apply([0] + AlertTests.elem("ui-row", 102, in: 10))
-            try MainLoop.wait { run.host.pending.posted == 0 }
-            try check(run.changes.map(\.node) == [101] && run.words == ["added"],
-                      "A deferred range did not stop at the last selectable row.")
-            run.host.apply([0] + AlertTests.attr("selected", "true", at: 101))
+            run.host.apply([0] + AlertTests.elem("ui-row", 102, in: 10)
+                + AlertTests.attr("selected", "true", at: 101))
             try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the table.")
             AlertTests.events.removeAll()
             _ = run.host.press("shift+Space")
@@ -904,6 +1393,7 @@ enum ListSelectionModelTests {
             let window = run.host.primaryWindow.window
             try check(window.makeFirstResponder(run.box.table), "Could not focus the multi-select list.")
             run.host.node(101).listeners["select"] = nil
+            try run.perform("appObeys", 0)
 
             @MainActor
             func press(_ chord: String, _ index: Int, _ word: String) throws {
@@ -911,10 +1401,8 @@ enum ListSelectionModelTests {
                 if case .failed(let message) = run.host.press(chord) { throw ItfProblem(message) }
                 try check(run.changes.map(\.node) == [UInt32(100 + index)] && run.words == [word],
                           "The keyboard lead sent the wrong delta for \(chord).")
-                try check(run.box.selectedRows.contains(index) == (word == "removed"),
-                          "The key changed the app's highlight before the engine replied.")
-                try run.perform("engineToggleSelected", index)
-                try run.perform("finish", 0)
+                try check(run.box.selectedRows.contains(index) == (word == "added"),
+                          "The highlight did not follow the app's answer.")
             }
             try press("shift+ArrowDown", 2, "added")
             try press("shift+ArrowDown", 3, "added")
@@ -925,41 +1413,411 @@ enum ListSelectionModelTests {
         }
     }
 
+    /// AppKit's rule for Shift-click, one row at a time.
+    private static func shiftClicked(_ selected: Set<Int>, from anchor: Int, to row: Int) -> Set<Int> {
+        var rest = selected
+        for place in [anchor, row] {
+            var up = place, down = place - 1
+            while selected.contains(up) { rest.remove(up); up += 1 }
+            while selected.contains(place), selected.contains(down) { rest.remove(down); down -= 1 }
+        }
+        return rest.union(min(anchor, row)...max(anchor, row))
+    }
+
     private static func multiSeededWalk() throws {
-        try witness([("engineMany", 0), ("engineInsertRow", 2), ("engineInsertRow", 3), ("finish", 0)]) { run in
+        try many(total: 8, rows: 0..<8, app: [0]) { run in
             var seed: UInt64 = 11
             var anchor: Int?
             var held: Set<Int> = [0]
-            for _ in 0..<120 {
+            for _ in 0..<400 {
                 seed = seed &* 6364136223846793005 &+ 1
-                let index = Int(seed >> 32) % 4
+                let index = Int(seed >> 32) % 8
                 let known = held
-                let previousAnchor = anchor
                 let action = ["userSelect", "userCommandClick", "userShiftClick"][Int(seed % 3)]
-                try run.perform(action, index)
                 switch action {
                 case "userCommandClick":
-                    anchor = index
-                    if held.contains(index) { held.remove(index) } else { held.insert(index) }
-                case "userShiftClick" where anchor != nil:
-                    let start = anchor ?? index
-                    held.formUnion(min(start, index)...max(start, index))
+                    if held.contains(index) {
+                        held.remove(index)
+                        anchor = held.filter { $0 > index }.min() ?? held.max()
+                    } else {
+                        held.insert(index)
+                        anchor = index
+                    }
+                case "userShiftClick":
+                    if anchor == nil {
+                        var first = held.max() ?? 0
+                        while held.contains(first - 1) { first -= 1 }
+                        anchor = first
+                    }
+                    held = shiftClicked(held, from: anchor ?? 0, to: index)
                 default:
                     anchor = index
                     held = [index]
                 }
-                let replaced = action == "userSelect" || (action == "userShiftClick" && previousAnchor == nil)
-                let expected = replaced ? ["replaced"] : held.isEmpty ? []
-                    : known.subtracting(held).sorted().map { _ in "removed" }
-                      + held.subtracting(known).sorted().map { _ in "added" }
-                try check(run.words == expected && Set(run.box.selectedRows) == known,
-                          "Unexpected diff or optimistic highlight during seeded selection.")
-                if held.isEmpty { try check(run.events.map(\.handler) == [3], "Empty selection did not send deselect.") }
-                if seed.isMultiple(of: 7) { held = known; continue }
-                for index in run.next.rows.indices { run.next.rows[index].wants = held.contains(index) }
-                try run.perform("finish", 0)
-                try check(Set(run.box.selectedRows) == held && run.changes.isEmpty, "Applying the diff echoed a turn.")
+                let refuses = seed.isMultiple(of: 7)
+                run.app = refuses ? nil : IndexSet(known)
+                try run.perform(action, index)
+                try check(try run.answer(IndexSet(known)) == IndexSet(held),
+                          "\(action) \(index) on \(known.sorted()) sent \(run.ranges) \(run.words), not \(held.sorted()).")
+                try check(run.events.count == (action == "userSelect" || known != held ? 1 : 0) && Set(run.box.selectedRows) == (refuses ? known : held),
+                          "\(action) \(index) sent \(run.events.count) events or the highlight isn't the app's.")
+                if refuses, known != held {
+                    held = known
+                    if let row = anchor, !held.contains(row) { anchor = nil }
+                }
             }
+        }
+    }
+
+    /// A list for several rows that holds some of them, and an app that keeps `app`.
+    private static func many(total: Int, rows: Range<Int>, app: IndexSet, handlesDeselect: Bool = true,
+                             _ verify: (Run) throws -> Void) throws {
+        try AlertTests.withHost(deferredWindow: true, nativeKeys: true) { host in
+            let run = try Run(host, handlesDeselect: handlesDeselect)
+            try run.perform("engineMany", 0)
+            run.next.total = total
+            try run.show(rows, app)
+            try check(host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+            AlertTests.events.removeAll()
+            try verify(run)
+        }
+    }
+
+    /// Shift-arrow continues from a row that scrolled away, once it is back.
+    private static func shiftArrowAfterScrolling() throws {
+        // AppKit starts at the first row when it sees no highlight.
+        try many(total: 10_000, rows: 5_000..<5_040, app: [100, 5_000]) { run in
+            try run.show(80..<120, [100, 5_000])
+            var app = try run.after([100, 5_000]) { try $0.perform("userCommandClick", 103) }
+            try run.show(0..<40, app)
+            app = try run.after(app) { try $0.press("shift+ArrowDown") }
+            try check(app == [100, 103, 5_000], "Shift-Down with the first rows in sight left \(Array(app)).")
+        }
+        try many(total: 10_000, rows: 0..<40, app: []) { run in
+            var app = try run.after([]) { try $0.perform("userCommandClick", 1) }
+            try run.show(5_000..<5_040, app)
+            app = try run.after(app) { try $0.perform("userCommandClick", 5_000) }
+            try run.show(8_000..<8_040, app)
+            app = try run.after(app) { try $0.press("shift+ArrowDown") }
+            try check(app == [1, 5_000], "Shift-Down with the selection out of sight left \(Array(app)).")
+            AlertTests.events.removeAll()
+            try run.press("shift+ArrowDown")
+            try run.show(4_900..<5_100, app)
+            app = try run.answer(app)
+            try check(app == [1, 5_000, 5_001], "Shift-Down left \(Array(app)) when its row arrived.")
+        }
+    }
+
+    /// An accessibility client adds to the rows it reads or takes some out, and
+    /// rows outside the window stay. When none of those it read stays, it names
+    /// a new selection.
+    private static func accessibilityKeepsRowsOutsideTheWindow() throws {
+        try many(total: 100, rows: 0..<20, app: [5, 6, 70]) { run in
+            var app: IndexSet = [5, 6, 70]
+            for (rows, expected) in [([5], [5, 70]), ([3, 5], [3, 5, 70]), ([3, 4], [3, 4, 70]), ([8], [8])] as [(IndexSet, IndexSet)] {
+                app = try run.after(app) { $0.box.table.selectRowIndexes(rows, byExtendingSelection: false) }
+                try check(app == expected, "Selecting \(Array(rows)) through accessibility left \(Array(app)).")
+            }
+        }
+    }
+
+    /// A new selection through accessibility lets go of rows that nothing
+    /// announced.
+    private static func accessibilityStartsAgain() throws {
+        for (shown, rows) in [([], [3]), ([5], [3]), ([5], []), ([5, 6], [])] as [(IndexSet, IndexSet)] {
+            try many(total: 100, rows: 0..<20, app: shown.union([70])) { run in
+                let app = try run.after(shown.union([70])) { $0.box.table.selectRowIndexes(rows, byExtendingSelection: false) }
+                try check(app == rows, "Selecting \(Array(rows)) while \(Array(shown)) was highlighted left \(Array(app)).")
+            }
+        }
+    }
+
+    /// The next range starts at a row the client named, or at one it can read.
+    private static func accessibilityAnchorsWhereItCanRead() throws {
+        for (shown, rows, expected) in [([5], [3, 5], [3, 4, 5, 6, 7, 8, 70]), ([2, 5], [2], [2, 3, 4, 5, 6, 7, 8, 70])]
+            as [(IndexSet, IndexSet, IndexSet)] {
+            try many(total: 100, rows: 0..<20, app: shown) { run in
+                try run.show(60..<80, shown)
+                var app = try run.after(shown) { try $0.perform("userCommandClick", 70) }
+                try run.show(0..<20, app)
+                app = try run.after(app) { $0.box.table.selectRowIndexes(rows, byExtendingSelection: false) }
+                app = try run.after(app) { try $0.perform("userShiftClick", 8) }
+                try check(app == expected, "A range after \(Array(rows)) through accessibility left \(Array(app)).")
+            }
+        }
+    }
+
+    /// The app can clear the selection by itself, such as with a button. A
+    /// range must not start at a row it let go out of sight. When no row the
+    /// list holds was selected (`seen` is false), only the number tells.
+    private static func appClearsOutOfSight(seen: Bool) throws {
+        for gesture in ["shift", "option"] {
+            try many(total: 10_000, rows: 0..<40, app: []) { run in
+                var app: IndexSet
+                if seen {
+                    try run.perform("engineHandlesSelectAll", 0)
+                    app = try run.after([]) { try $0.perform("userSelectAll", 0) }
+                } else {
+                    app = try run.after([]) { try $0.perform("userSelect", 5) }
+                    app = try run.after(app) { try $0.perform("userShiftClick", 200) }
+                    try run.show(1_000..<1_040, app)
+                }
+                try run.show(run.held.start..<(run.held.start + 40), app)
+                // The app's own Select None.
+                try run.show(run.held.start..<(run.held.start + 40), [])
+                try run.show(5_000..<5_040, [])
+                if gesture == "shift" {
+                    app = try run.after([]) { try $0.perform("userShiftClick", 5_010) }
+                    try check(app == [5_010], "A range after Select None (seen: \(seen)) left \(app.count) rows from \(app.first ?? -1).")
+                } else {
+                    app = try run.after([]) { try $0.press("opt+shift+ArrowDown") }
+                    try check(app.isEmpty, "Shift-Option-Down after Select None (seen: \(seen)) left \(app.count) rows from \(app.first ?? -1).")
+                }
+            }
+        }
+    }
+
+    /// An app that asks a worker which rows a range means answers later. The
+    /// anchor stays meanwhile, whatever else arrives.
+    private static func laterAnswerKeepsTheAnchor() throws {
+        try many(total: 10_000, rows: 0..<40, app: []) { run in
+            let app = try run.after([]) { try $0.perform("userSelect", 5) }
+            try run.show(1_000..<1_040, app)
+            // The page shows the range at once, and its number comes later. A
+            // heading in the range makes it one less.
+            run.app = app
+            run.says = 1
+            try run.perform("userShiftClick", 1_010)
+            let answer = try require(run.app, "No answer.")
+            run.app = nil
+            try run.show(1_000..<1_040, answer, count: 1)
+            try run.show(2_000..<2_040, answer, count: 1)
+            try run.show(2_000..<2_040, answer, count: answer.count - 1)
+            try check(run.box.rowModel.anchorRow == 5, "The answer took the anchor away.")
+            try run.show(1_000..<1_040, answer, count: answer.count - 1)
+            AlertTests.events.removeAll()
+            try run.perform("userShiftClick", 1_005)
+            try check(try run.answer(answer) == IndexSet(5...1_005), "The next range did not start at row 5: \(run.ranges).")
+        }
+    }
+
+    /// An app that asks a worker once for all the waiting gestures sends only
+    /// the last number. One that sends each in turn costs the user the anchor,
+    /// and no range then starts at a row it can't be sure of.
+    private static func waitingGestures(eachAnswers: Bool) throws {
+        try many(total: 10_000, rows: 0..<40, app: []) { run in
+            var app = try run.after([]) { try $0.perform("userSelect", 5) }
+            try run.show(1_000..<1_040, app)
+            var counts: [Int] = []
+            run.app = app
+            run.says = 1
+            for row in [1_010, 1_020, 1_010] {
+                try run.perform("userShiftClick", row)
+                app = try require(run.app, "No answer.")
+                counts.append(app.count)
+            }
+            run.app = nil
+            run.says = nil
+            try check(app == IndexSet(5...1_010), "The waiting gestures left \(app.count) rows.")
+            for count in eachAnswers ? counts : [app.count] { try run.show(1_000..<1_040, app, count: count) }
+            try check(run.box.rowModel.anchorRow == (eachAnswers ? nil : 5), "The anchor is \(String(describing: run.box.rowModel.anchorRow)).")
+            app = try run.after(app) { try $0.perform("userShiftClick", 1_005) }
+            try check(app == (eachAnswers ? [1_005] : IndexSet(5...1_005)), "The next range left \(app.count) rows.")
+        }
+    }
+
+    /// The second Select All changes no number. The app leaves out the headings,
+    /// which the list has not all seen, and later keeps fewer rows by itself.
+    private static func selectAllTwice() throws {
+        try many(total: 750, rows: 0..<40, app: []) { run in
+            try run.perform("engineHandlesSelectAll", 0)
+            var app = try run.after([]) { try $0.perform("userSelect", 5) }
+            run.keeps = { _ in IndexSet(0..<700) }
+            for _ in 0..<2 { app = try run.after(app) { try $0.perform("userSelectAll", 0) } }
+            run.keeps = { $0 }
+            try run.show(500..<540, app)
+            app = IndexSet(450..<700)
+            try run.show(500..<540, app)
+            app = try run.after(app) { try $0.perform("userShiftClick", 510) }
+            try check(app == [510], "A range after the app kept fewer rows left \(app.count) rows from \(app.first ?? -1).")
+        }
+    }
+
+    /// Without a handler for `deselect`, taking out the last highlight through
+    /// accessibility leaves no rows, and none that a range could start at.
+    private static func accessibilityTakesOutTheLast() throws {
+        try many(total: 100, rows: 0..<20, app: [], handlesDeselect: false) { run in
+            var app = try run.after([]) { try $0.perform("userSelect", 5) }
+            try run.show(60..<80, app)
+            app = try run.after(app) { try $0.perform("userCommandClick", 70) }
+            try run.show(0..<20, app)
+            app = try run.after(app) { $0.box.table.selectRowIndexes([], byExtendingSelection: false) }
+            let ranges = run.ranges
+            app = try run.after(app) { try $0.perform("userShiftClick", 8) }
+            // With nothing selected AppKit starts at the first row.
+            try check(app == IndexSet(0...8), "A range after the last highlight went left \(Array(app)).")
+            try check(ranges == ["order 1\nreplaced 100"], "Taking out the last highlight sent \(ranges).")
+        }
+    }
+
+    /// The app clears its selection while the anchor is in sight.
+    private static func appClearsTheAnchor() throws {
+        try many(total: 10_000, rows: 0..<40, app: []) { run in
+            _ = try run.after([]) { try $0.perform("userSelect", 5) }
+            try run.show(0..<40, [])
+            try run.show(5_000..<5_040, [])
+            let app = try run.after([]) { try $0.perform("userShiftClick", 5_010) }
+            try check(app == [5_010], "A range after the app cleared its selection left \(app.count) rows from \(app.first ?? -1).")
+        }
+    }
+
+    /// The app refuses a click and draws nothing. The row then leaves the
+    /// window, and the number of selected rows is as before.
+    private static func refusedBeforeAJump() throws {
+        try many(total: 10_000, rows: 0..<40, app: []) { run in
+            var app = try run.after([]) { try $0.perform("userSelect", 5) }
+            try run.show(1_000..<1_040, app)
+            try run.perform("userSelect", 1_005)
+            try run.show(3_000..<3_040, app)
+            app = try run.after(app) { try $0.perform("userShiftClick", 3_005) }
+            try check(app == [3_005], "A range after a refused click left \(app.count) rows from \(app.first ?? -1).")
+        }
+    }
+
+    /// An app can refuse a range, or a part of it. Then the number or a row
+    /// is not what the list expects, and the next range starts again.
+    private static func refusedRowsEndTheAnchor() throws {
+        for kept in [IndexSet(900...1_010), [5]] { try many(total: 10_000, rows: 0..<1_020, app: []) { run in
+            var app = try run.after([]) { try $0.perform("userSelect", 5) }
+            try run.show(1_000..<1_040, app)
+            run.keeps = { _ in kept }
+            app = try run.after(app) { try $0.perform("userShiftClick", 1_010) }
+            run.keeps = { $0 }
+            try check(run.box.rowModel.anchorRow == nil, "The list kept an anchor the app had refused.")
+            app = try run.after(app) { try $0.perform("userShiftClick", 1_005) }
+            try check(app == [1_005], "A range from a refused anchor left \(app.count) rows.")
+        } }
+    }
+
+    /// An arrow alone replaces the selection, also at the end of the list,
+    /// where it changes no highlight.
+    private static func plainArrowReplaces() throws {
+        try many(total: 100, rows: 60..<100, app: [2, 99]) { run in
+            for (chord, app, expected) in [("ArrowDown", [2, 99], 99), ("ArrowUp", [2, 99], 98), ("opt+ArrowDown", [2, 80], 99)]
+                as [(String, IndexSet, Int)] {
+                try run.show(60..<100, app)
+                run.box.rowModel.setAnchor(app.last)
+                let answer = try run.after(app) { try $0.press(chord) }
+                try check(answer == [expected], "\(chord) on \(Array(app)) left \(Array(answer)).")
+            }
+        }
+    }
+
+    /// AppKit waits before it answers a click on one of several highlights,
+    /// in case a second click comes. The rows outside the window can't wait.
+    private static func clickOnOneOfSeveral() throws {
+        for flags: NSEvent.ModifierFlags in [[], .control] {
+            for row in [2, 1] {
+                let start: IndexSet = row == 2 ? [1, 2, 3, 70] : [1, 70]
+                try many(total: 100, rows: 0..<20, app: start) { run in
+                    // AppKit follows no press in a titled window that is not key.
+                    run.host.primaryWindow.window.styleMask = [.borderless]
+                    run.giveHeight()
+                    try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+                    let app = try run.after(start) { try mouseClick(row: row, in: $0, flags: flags) }
+                    try check(app == [row], "A click on row \(row) of \(Array(start)) left \(Array(app)).")
+                }
+            }
+        }
+    }
+
+    /// The selections are AppKit's own for the same gestures.
+    private static func rangesFollowAppKit() throws {
+        enum Act { case click(Int), command(Int), shift(Int), key(String) }
+        let cases: [(String, [Act], IndexSet)] = [
+            ("shorter", [.click(10), .shift(20), .shift(15)], IndexSet(10...15)),
+            ("across the anchor", [.click(10), .shift(20), .shift(5)], IndexSet(5...10)),
+            ("beside another row", [.click(2), .command(10), .shift(15), .shift(12)], [2, 10, 11, 12]),
+            ("into another block", [.click(2), .shift(4), .command(10), .shift(12), .shift(3)], IndexSet(3...10)),
+            ("from a row taken out", [.click(2), .shift(6), .command(4), .shift(8)], [2, 3, 5, 6, 7, 8]),
+            ("back with the keys", [.click(10), .shift(12), .key("shift+ArrowUp"), .key("shift+ArrowUp"), .key("shift+ArrowUp")], [9, 10]),
+            ("into a block with the keys", [.click(5), .shift(6), .command(3), .key("shift+ArrowDown"), .key("shift+ArrowUp")], [3, 4, 5]),
+            ("to the end", [.click(2), .command(10), .shift(12), .key("opt+shift+ArrowDown")], IndexSet(10...29)),
+            ("to the start", [.click(2), .command(10), .shift(12), .key("opt+shift+ArrowUp")], IndexSet(0...12)),
+        ]
+        for (name, acts, expected) in cases {
+            for total in [30, 100_000] where total == 30 || !name.hasPrefix("to the") {
+                // The app selected a row that the list never saw.
+                let away: IndexSet = total == 30 ? [] : [70_000]
+                try many(total: total, rows: 0..<30, app: away) { run in
+                    var app = away
+                    for act in acts {
+                        app = try run.after(app) { run in
+                            switch act {
+                            case .click(let row): try run.perform("userSelect", row)
+                            case .command(let row): try run.perform("userCommandClick", row)
+                            case .shift(let row): try run.perform("userShiftClick", row)
+                            case .key(let chord): try run.press(chord)
+                            }
+                        }
+                    }
+                    try check(app == expected, "A range \(name) of \(total) rows left \(Array(app.prefix(40))).")
+                }
+            }
+        }
+        try many(total: 100_000, rows: 0..<30, app: [70_000]) { run in
+            var app = try run.after([70_000]) { try $0.perform("userCommandClick", 5) }
+            for row in [10, 7] { app = try run.after(app) { try $0.perform("userShiftClick", row) } }
+            try check(app == [5, 6, 7, 70_000], "A shorter range left \(Array(app)).")
+        }
+    }
+
+    /// A range to a row that has yet to load waits for it, because only the
+    /// row can say if a block ends there.
+    private static func rangeWaitsForItsEnd() throws {
+        try many(total: 1_000, rows: 0..<30, app: []) { run in
+            var app = try run.after([]) { try $0.perform("userCommandClick", 5) }
+            app = try run.after(app) { try $0.perform("userShiftClick", 500) }
+            try check(app == [5], "The range did not wait for its last row: \(Array(app.prefix(5))).")
+            AlertTests.events.removeAll()
+            try run.perform("userShiftClick", 500)
+            try run.show(400..<600, app)
+            app = try run.answer(app)
+            try check(app == IndexSet(5...500), "The range left \(app.count) rows when its end arrived.")
+        }
+    }
+
+    /// Typing selects the first loaded row that starts with the text, and
+    /// makes no views to find it.
+    private static func typingSelectsALoadedRow() throws {
+        try many(total: 100_000, rows: 0..<30, app: [2, 70_000]) { run in
+            run.giveHeight()
+            var batch: [UInt8] = [0]
+            for row in 0..<30 {
+                batch += AlertTests.elem("ui-text", UInt32(1_000 + row), in: UInt32(100 + row))
+                batch += AlertTests.text(["Ada", "Bo", "Cy"][row % 3], UInt32(2_000 + row), in: UInt32(1_000 + row))
+            }
+            run.host.apply(batch)
+            AlertTests.events.removeAll()
+            let views = run.box.rowViewRequests
+            let window = run.host.primaryWindow.window
+            @MainActor func type(_ letter: String, _ code: UInt16) throws {
+                run.box.table.keyDown(with: try require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: letter, charactersIgnoringModifiers: letter,
+                    isARepeat: false, keyCode: code
+                ), "Could not make a key event."))
+            }
+            try type("c", 8)
+            var app = try run.answer([2, 70_000])
+            try check(app.count == 1 && (app.first ?? 0) % 3 == 2 && run.changes.count == 1, "Typing left \(Array(app)).")
+            try check(run.box.rowViewRequests - views < 60, "Typing made \(run.box.rowViewRequests - views) row views.")
+            // AppKit's own search asks for a view of every row before it gives up.
+            AlertTests.events.removeAll()
+            try type("z", 6)
+            app = try run.answer([2, 70_000])
+            try check(app == [2, 70_000], "Typing a letter that starts no row left \(Array(app)).")
+            try check(run.box.rowViewRequests - views < 60, "Typing a letter that starts no row made \(run.box.rowViewRequests - views) row views.")
         }
     }
 
@@ -1003,15 +1861,6 @@ enum ListSelectionModelTests {
         try verify(run)
     }
 
-    private static func interruptedSelectionBatch() throws {
-        try withRemoval(102, selected: 0) { run in
-            try run.perform("userSelect", 0)
-            try run.perform("userShiftClick", 3)
-            try check(run.changes.map(\.node) == [101, 103] && run.words == ["added", "added"],
-                      "A removed row received a stale selection or interrupted the remaining live row.")
-        }
-    }
-
     private static func doubleClickAfterRemoval() throws {
         for removed: UInt32 in [101, 100] {
             try withRemoval(removed, selected: 1) { run in
@@ -1047,35 +1896,144 @@ enum ListSelectionModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        try AlertTests.withHost { host in
-            let run = try Run(host)
-            for index in trace.states.indices {
-                let step = try trace.state(at: index)
-                guard case .record(let envelope) = step.values, case .record(let state) = envelope["state"] else {
-                    throw ItfProblem("Missing list selection state.")
-                }
-                // The model also keeps the user's proposal to check the emitted diff.
-                let expected = ItfValue.record(state.filter { ![
-                    "pendingRange", "rangeAsked", "proposed", "replacement", "handlesSelectAll", "scrollRow",
-                ].contains($0.key) })
-                do {
-                    try report(.step(ReplayFailure(model: model, trace: file.path, step: index,
-                                                   problem: "Swift stopped during \(step.action)", expected: expected.description,
-                                                   observed: run.observed, stopped: true).description))
-                    let value = step.picks["index"]?.int ?? step.picks["key"]?.int ?? step.picks["start"]?.int ?? 0
-                    try run.perform(step.action, value, step.picks["total"]?.int ?? 4)
-                    try check(run.observed == expected, "Selection differs after \(step.action).")
-                    if case .record(let range) = state["pendingRange"],
-                       let low = range["low"]?.int, let high = range["high"]?.int {
-                        let bounds = low == -1 ? nil : low...high
-                        try check(run.box.rowModel.pendingRangeBounds == bounds, "Pending range differs after \(step.action).")
+        try withoutActuallyEscaping(report) { report in
+            try AlertTests.withHost { host in try Replay(file, trace, Run(host), report).play() }
+        }
+        return trace.states.count - 1
+    }
+
+    /// The app answers a gesture in the gesture's own turn, so the steps from a
+    /// gesture to its answer run inside that turn.
+    @MainActor
+    private final class Replay {
+        private enum Turn { case answered, refused, ignored }
+
+        private let file: URL
+        private let trace: ItfTrace
+        private let run: Run
+        private let report: (ReplayEvent) throws -> Void
+        private var index = 0
+        /// How the turn of the last gesture ended.
+        private var turn: Turn?
+        private var problem: Error?
+
+        init(_ file: URL, _ trace: ItfTrace, _ run: Run, _ report: @escaping (ReplayEvent) throws -> Void) {
+            self.file = file
+            self.trace = trace
+            self.run = run
+            self.report = report
+        }
+
+        func play() throws {
+            AlertTests.answer = { [unowned self] event in self.answer(event) }
+            while index < trace.states.count {
+                try step()
+                index += 1
+            }
+        }
+
+        private func step() throws {
+            turn = nil
+            try perform()
+            if let problem { throw problem }
+            switch turn {
+            case nil, .refused: try compare()
+            // The turn compared its own steps.
+            case .ignored: break
+            // The rows are as the app answered. Others can take their place now.
+            case .answered: try step()
+            }
+        }
+
+        private func answer(_ event: QueuedEvent) -> [UInt8] {
+            guard run.box.allowsMultipleSelection, [1, 3, 5, 6].contains(event.handler) else { return [] }
+            do {
+                try compare()
+                turn = .ignored
+                while index + 1 < trace.states.count {
+                    let action = try trace.state(at: index + 1).action
+                    if action.hasPrefix("finish") {
+                        index += 1
+                        turn = .answered
+                        run.count = try state()["count"]?.int
+                        return run.reply(run.held.rows.map { row in run.next.rows.first { $0.key == row.key } ?? row })
                     }
-                } catch {
-                    throw ReplayFailure(model: model, trace: file.path, step: index, problem: String(describing: error),
-                                        expected: expected.description, observed: run.observed)
+                    if action == "engineRefuses" {
+                        index += 1
+                        turn = .refused
+                        AlertTests.events.removeAll()
+                        run.finished = false
+                        return run.reply(run.held.rows)
+                    }
+                    guard ["engineObeys", "engineSetSelected", "engineToggleSelected", "engineReorders", "engineSetKind",
+                           "engineInsertRow", "engineRemoveRow", "engineWindow", "windowDropsRows"].contains(action) else { break }
+                    index += 1
+                    try perform()
+                    try compare()
+                }
+            } catch { problem = error }
+            return []
+        }
+
+        private func state() throws -> [String: ItfValue] {
+            guard case .record(let envelope) = try trace.state(at: index).values, case .record(let state) = envelope["state"] else {
+                throw ItfProblem("Missing list selection state.")
+            }
+            return state
+        }
+
+        /// The event is compared by its text, and the list never learns the rest.
+        private func expected() throws -> ItfValue {
+            .record(try state().filter { ![
+                "event", "away", "wished", "seen", "blocked", "believed", "observed", "quiet",
+                "count", "fewest", "most", "owed", "asking", "handlesSelectAll", "scrollRow",
+            ].contains($0.key) })
+        }
+
+        private func perform() throws {
+            let step = try trace.state(at: index), state = try state()
+            try report(.step(ReplayFailure(model: model, trace: file.path, step: index,
+                                           problem: "Swift stopped during \(step.action)", expected: try expected().description,
+                                           observed: run.observed, stopped: true).description))
+            try failing {
+                let value = ["index", "key", "start", "direction"].lazy.compactMap { step.picks[$0]?.int }.first ?? 0
+                if case .set(let rows) = step.picks["rows"] { run.named = IndexSet(rows.compactMap(\.int)) }
+                if case .text("many") = state["mode"] { run.count = state["count"]?.int }
+                try run.perform(step.action, value, step.picks["total"]?.int ?? step.picks["last"]?.int ?? 4)
+                if step.action == "engineObeys", case .record(let table) = state["next"], case .list(let rows) = table["rows"] {
+                    for (index, row) in rows.enumerated() {
+                        if case .record(let row) = row, case .bool(let wants) = row["wants"] { run.next.rows[index].wants = wants }
+                    }
                 }
             }
         }
-        return trace.states.count - 1
+
+        private func compare() throws {
+            let action = try trace.state(at: index).action, state = try state(), expected = try expected()
+            try failing {
+                try check(run.observed == expected, "Selection differs after \(action).")
+                if case .record(let event) = state["event"], case .text(let kind) = event["kind"],
+                   case .set(let added) = event["added"], case .set(let removed) = event["removed"] {
+                    let lines = ["order \(run.held.order)", "\(kind) \(run.box.rowCount)"]
+                        + run.runs(added, kind == "replaced" ? "" : "added ") + run.runs(removed, "removed ")
+                    try check(run.ranges == (kind.isEmpty ? [] : [lines.joined(separator: "\n")])
+                              && run.box.rowModel.pendingRangeBounds == nil,
+                              "The event differs after \(action): \(run.ranges).")
+                }
+                if !action.hasPrefix("finish"), case .set(let quiet) = state["quiet"], case .set(let away) = state["away"],
+                   case .list(let shown) = state["highlights"], case .set(let wished) = state["wished"] {
+                    let app = IndexSet((Array(away) + shown).compactMap(\.int))
+                    try check(try run.answer(app).subtracting(IndexSet(quiet.compactMap(\.int))) == IndexSet(wished.compactMap(\.int)),
+                              "The app would not hold what \(action) meant.")
+                }
+            }
+        }
+
+        private func failing(_ body: () throws -> Void) throws {
+            do { try body() } catch {
+                throw ReplayFailure(model: model, trace: file.path, step: index, problem: String(describing: error),
+                                    expected: try expected().description, observed: run.observed)
+            }
+        }
     }
 }

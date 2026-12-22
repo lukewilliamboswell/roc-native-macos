@@ -211,48 +211,100 @@ ListWords :: [].{
 	## How a row's selection changed.
 	SelectChange : [Replaced, Added, Removed]
 
-	## The rows a single gesture adds to or removes from the selection, as runs
-	## of positions in the order shown. `total` is the number of rows shown.
-	RowRanges : { total : U64, added : List(Engine.Window), removed : List(Engine.Window) }
+	## What a gesture over several rows does to the selection: these rows alone,
+	## or the selection with some rows more and some fewer.
+	RangeChange(rows) : [Replaced(rows), Changed({ added : rows, removed : rows })]
+
+	## The rows of a single gesture, as ascending runs of positions in the
+	## order shown. `total` is the number of rows shown.
+	RowRanges : { total : U64, change : RangeChange(List(Engine.Window)) }
 
 	## Encode the ranges the native table sends to its list.
 	row_ranges_word : RowRanges -> Str
-	row_ranges_word = |{ total, added, removed }|
-		Str.join_with(
-			[total.to_str()]
+	row_ranges_word = |{ total, change }| {
+		lines = match change {
+			Replaced(rows) => ["replaced ${total.to_str()}"].concat(rows.map(ListWords.window_word))
+			Changed({ added, removed }) => ["changed ${total.to_str()}"]
 				.concat(added.map(|run| "added ${ListWords.window_word(run)}"))
-				.concat(removed.map(|run| "removed ${ListWords.window_word(run)}")),
-			"\n",
-		)
+				.concat(removed.map(|run| "removed ${ListWords.window_word(run)}"))
+		}
+		Str.join_with(lines, "\n")
+	}
 
-	## Read the total and the runs, which must lie within it.
+	## Read the ranges of a list whose engine names its order, such as
+	## `order 7` on a line before the ranges.
+	parse_ordered_ranges : Str -> Try(Engine.AskedRanges(SelectChange), [BadRowRanges(Str)])
+	parse_ordered_ranges = |word|
+		match word.split_first("\n") {
+			Ok({ before, after }) if before.starts_with("order ") and decimal(before.drop_prefix("order ")) => {
+				order = U64.from_str(before.drop_prefix("order ")) ? |_| BadRowRanges(word)
+				{ change, .. } = ListWords.parse_row_ranges(after) ? |_| BadRowRanges(word)
+				tagged = |tag, rows| rows.map(|window| { tag, window })
+				windows = match change {
+					Replaced(rows) => tagged(Replaced, rows)
+					Changed({ added, removed }) => tagged(Added, added).concat(tagged(Removed, removed))
+				}
+				Ok({ order, windows })
+			}
+			_ => Err(BadRowRanges(word))
+		}
+
+	## Join the keys the engine found for the runs of one gesture. Only
+	## `Replaced` can name no rows.
+	key_ranges : List(Engine.RangeKeys(SelectChange, k)) -> RangeChange(List(k))
+	key_ranges = |found| {
+		of = |wanted| found.keep_if(|{ tag, .. }| tag == wanted).map(|{ keys, .. }| keys).join()
+		match found {
+			[] | [{ tag: Replaced, .. }, ..] => Replaced(of(Replaced))
+			_ => Changed({ added: of(Added), removed: of(Removed) })
+		}
+	}
+
+	## Read the change, the total and the runs, which must lie within it.
+	## `Replaced` without rows clears the selection. `Changed` names a row.
 	parse_row_ranges : Str -> Try(RowRanges, [BadRowRanges(Str)])
 	parse_row_ranges = |word| {
-		lines = word.split_on("\n")
-		first = lines.first() ?? ""
-		if !decimal(first) {
+		{ before, lines } = match word.split_first("\n") {
+			Ok(parts) => { before: parts.before, lines: parts.after.split_on("\n") }
+			Err(_) => { before: word, lines: [] }
+		}
+		head = before.split_first(" ") ? |_| BadRowRanges(word)
+		if !decimal(head.after) {
 			return Err(BadRowRanges(word))
 		}
-		total = U64.from_str(first) ? |_| BadRowRanges(word)
-		var $added = []
-		var $removed = []
-		for line in lines.drop_first(1) {
-			adds = line.starts_with("added ")
-			run = if (adds) line.drop_prefix("added ") else line.drop_prefix("removed ")
-			if run == line {
-				return Err(BadRowRanges(word))
-			}
-			window = ListWords.window_of(run) ? |_| BadRowRanges(word)
+		total = U64.from_str(head.after) ? |_| BadRowRanges(word)
+		run_of = |text| {
+			window = ListWords.window_of(text) ? |_| BadRowRanges(word)
 			if window.start >= total or window.count > total - window.start {
-				return Err(BadRowRanges(word))
-			}
-			if adds {
-				$added = $added.append(window)
+				Err(BadRowRanges(word))
 			} else {
-				$removed = $removed.append(window)
+				Ok(window)
 			}
 		}
-		Ok({ total, added: $added, removed: $removed })
+		match head.before {
+			"replaced" => {
+				var $rows = []
+				for line in lines {
+					$rows = $rows.append(run_of(line)?)
+				}
+				Ok({ total, change: Replaced($rows) })
+			}
+			"changed" if !lines.is_empty() => {
+				var $added = []
+				var $removed = []
+				for line in lines {
+					if line.starts_with("added ") {
+						$added = $added.append(run_of(line.drop_prefix("added "))?)
+					} else if line.starts_with("removed ") {
+						$removed = $removed.append(run_of(line.drop_prefix("removed "))?)
+					} else {
+						return Err(BadRowRanges(word))
+					}
+				}
+				Ok({ total, change: Changed({ added: $added, removed: $removed }) })
+			}
+			_ => Err(BadRowRanges(word))
+		}
 	}
 
 	## Encode the selection mode for the native table.

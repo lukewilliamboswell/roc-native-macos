@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-130 plans: 27 small, 66 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+132 plans: 27 small, 67 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -26,16 +26,17 @@ interface work and services are written once, on the finished pattern:
 `workers/17`, updating a prepared state, comes just before long texts
 (`ui/text-edits`), which are the first to need it.
 
-New work on views and other features waits for the first two groups. One fix
-goes before all of them: `media/16`, because it breaks the rule that the main
-thread never waits.
+New work on views and other features waits for the first two groups. Two fixes
+go before all of them. `media/16` breaks the rule that the main thread never
+waits. `collections/16` comes first of all, because a list can start a range at
+a row that the app no longer has selected.
 
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 7 | 2 | 4 | 1 |
-| 4. Apps and native UI | 17 | 5 | 6 | 6 |
+| 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
+| 4. Apps and native UI | 17 | 5 | 7 | 5 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 41 | 6 | 21 | 14 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
@@ -60,6 +61,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
+| 275 | [Keep a selection as ranges, so its size costs nothing](collections/16-selection-ranges.md) | collections | L | 1 |
 | 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 17 |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
@@ -74,7 +76,8 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 248 | [Select a range of rows in one turn](collections/13-select-a-range-in-one-turn.md) | collections | M |  |
+| 278 | [Keep the page and the selection of a paged list in one platform helper](collections/18-ask-a-worker-for-a-page.md) | collections | M |  |
+| 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
 | 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 1 |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
 | 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |

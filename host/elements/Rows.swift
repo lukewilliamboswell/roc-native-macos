@@ -23,6 +23,12 @@ enum RowBatchChange {
     case none
 }
 
+/// What the app's selection does with a row: it becomes this row alone, or
+/// takes it in or out.
+enum SelectionChange: String {
+    case replaced, added, removed
+}
+
 enum RowSelectionGesture: String {
     case plain, command, shift
 }
@@ -73,7 +79,6 @@ extension RowContainer {
 final class RowModel {
     static let bulkLimit = 64
     static let overscan = 20
-    static let maxRangeRows = 10_000
 
     private weak var presenter: (any RowPresenter)?
     private weak var owner: Node?
@@ -98,13 +103,14 @@ final class RowModel {
     private(set) var selectedIndexes = IndexSet()
     private(set) var anchorRow: Int?
     private weak var anchorNode: Node?
-    // A list that takes ranges by position keeps its anchor's place when the
-    // row leaves the window, until the positions mean other rows.
-    var takesPositions = false
+    // The anchor keeps its place when its row leaves the window, until the
+    // positions mean other rows.
     private var orderChanged = false
+    /// Where several rows can be selected, what the list knows by position.
+    var selection = ListSelection()
     private struct RangeRequest {
         let rows: ClosedRange<Int>
-        let deliver: @MainActor @Sendable (ClosedRange<Int>) -> Void
+        let deliver: @MainActor @Sendable () -> Void
     }
     private var pendingRange: RangeRequest?
 
@@ -285,8 +291,9 @@ final class RowModel {
         // An old floating header can be outside AppKit's prepared range.
         // Invalidate its former index even after its node leaves the window.
         if windowed {
-            let formerIndexes = IndexSet(sectionRows.values.map(\.index))
-            let sectionIndexes = IndexSet(sections.values.map(\.index))
+            var formerIndexes = IndexSet(), sectionIndexes = IndexSet()
+            for (_, former) in sectionRows { formerIndexes.insert(former.index) }
+            for (_, current) in sections { sectionIndexes.insert(current.index) }
             replaced = formerIndexes.symmetricDifference(sectionIndexes).intersection(IndexSet(integersIn: 0..<total))
             for (id, current) in sections where sectionRows[id]?.index != current.index {
                 reloadSections.insert(current.index)
@@ -315,20 +322,26 @@ final class RowModel {
                 change = .patch(patches, replacing: replaced)
             }
         }
+        let keepsPlaces = !reordered && previousTotal == total && (windowed || (patches.isEmpty && !bulk))
         patches.removeAll(keepingCapacity: true)
         bulk = false
         selectedIndexes = selected
+        let count = owner.attrs["selected-count"].flatMap { Int($0) } ?? 0
+        let forgets = !keepsPlaces || !presenter.allowsMultipleSelection
+        if forgets { selection.forget(total: total, count: count) }
+        if selection.count(count) || forgets { checkAnchor() }
+        // The rows of a short list are all here when a gesture asks.
+        if windowed { observeSelection() }
         presenter.applyRowChange(change, selecting: selected)
         var replacedAnchor = false
         if let anchorRow {
-            let samePlaces = windowed && takesPositions && !reordered && previousTotal == total
             if let row = node(at: anchorRow) {
-                if anchorNode == nil, samePlaces { anchorNode = row }
+                if anchorNode == nil, keepsPlaces { anchorNode = row }
                 replacedAnchor = row !== anchorNode || !presenter.isSelectable(row)
             } else {
                 anchorNode = nil
             }
-            if replacedAnchor || (anchorNode == nil && !samePlaces) { setAnchor(nil) }
+            if replacedAnchor || (anchorNode == nil && !keepsPlaces) { setAnchor(nil) }
         }
         if stale || reordered || total < previousTotal || (replacedAnchor && pendingRange != nil) {
             selectionChanged()
@@ -371,31 +384,44 @@ final class RowModel {
         selectionRevision += 1
     }
 
+    /// The anchor's row can be outside the window, and so can the rest of a
+    /// range.
     func setAnchor(_ index: Int?) {
         let node = index.flatMap(node(at:))
-        if let node, presenter?.isSelectable(node) == true {
-            anchorNode = node
-            anchorRow = index
-        } else {
-            anchorNode = nil
-            anchorRow = nil
-        }
+        let valid = node.map { presenter?.isSelectable($0) == true } ?? windowed
+        anchorNode = valid ? node : nil
+        anchorRow = valid ? index : nil
     }
 
-    func shiftRange(to clicked: Int) -> ClosedRange<Int>? {
-        guard let anchorRow else { return nil }
-        if takesPositions {
-            // The anchor's row can be outside the window, and so can the rest.
-            return min(anchorRow, clicked)...max(anchorRow, clicked)
-        }
-        guard let anchor = node(at: anchorRow),
-              anchor === anchorNode, presenter?.isSelectable(anchor) == true else {
+    /// Bring what the list knows up to date before a gesture reads it.
+    func observeSelection() {
+        guard let presenter, presenter.allowsMultipleSelection else { return }
+        var blocked = IndexSet()
+        for (offset, row) in rows.enumerated() where !presenter.isSelectable(row) { blocked.insert(start + offset) }
+        let changed = selection.observe(start..<(start + rows.count), selected: selectedIndexes.subtracting(blocked), blocked: blocked)
+        if changed { checkAnchor() }
+    }
+
+    /// The list has forgotten what it knew. A range can then only start at a
+    /// row that it holds and that is selected.
+    private func checkAnchor() {
+        if let anchorRow, !selectedIndexes.contains(anchorRow) { setAnchor(nil) }
+    }
+
+    /// The turn of a gesture has ended. Look at the rows now, because one that
+    /// the app refused to select can leave the window next.
+    func gestureEnded() {
+        selection.settle()
+        if windowed { observeSelection() }
+    }
+
+    /// A new gesture ends one that waits for a row.
+    func beginGesture() {
+        selectionChanged()
+        observeSelection()
+        if let anchorRow, let row = node(at: anchorRow), row !== anchorNode || presenter?.isSelectable(row) != true {
             setAnchor(nil)
-            return nil
         }
-        let span = Self.maxRangeRows - 1
-        if clicked >= anchorRow { return max(anchorRow, clicked - span)...clicked }
-        return clicked...min(anchorRow, clicked + span)
     }
 
     func holds(_ range: ClosedRange<Int>) -> Bool {
@@ -403,7 +429,7 @@ final class RowModel {
     }
 
     func requestRange(_ range: ClosedRange<Int>,
-                      deliver: @escaping @MainActor @Sendable (ClosedRange<Int>) -> Void) {
+                      deliver: @escaping @MainActor @Sendable () -> Void) {
         guard windowed else { return }
         pendingRange = RangeRequest(rows: range, deliver: deliver)
         queueReport()
@@ -416,7 +442,7 @@ final class RowModel {
             guard let self, let owner, self.isActive(owner), self.selectionRevision == revision,
                   self.pendingRange != nil, self.holds(pendingRange.rows) else { return }
             self.pendingRange = nil
-            pendingRange.deliver(pendingRange.rows)
+            pendingRange.deliver()
             self.queueReport()
         }
     }

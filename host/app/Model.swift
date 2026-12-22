@@ -14,6 +14,15 @@ struct Natural {
     let resist: NSLayoutConstraint.Priority
 }
 
+/// What the next layout pass owes a node.
+enum RefreshMark: UInt8 {
+    case none
+    /// The view takes in new state that moves and resizes nothing.
+    case state
+    /// The window is laid out again too.
+    case layout
+}
+
 @MainActor
 final class Node {
     enum Kind { case element(String), text, comment }
@@ -33,8 +42,8 @@ final class Node {
     /// A list row not built yet: its template and hole values
     /// (`Host.materialize`).
     var lazy: LazyRow?
-    /// Whether the node is in the host's `dirty` list.
-    var marked = false
+    /// Whether the node is in the host's `dirty` list, and why.
+    var marked = RefreshMark.none
     /// The children, in order. Changes are merged in when the children are
     /// next read, so a batch that removes, inserts or moves many children of
     /// one parent (a list's rows: a filter narrowing or widening a million
@@ -120,6 +129,30 @@ final class Node {
         case .element("ui-editable-text"): return attrs["value"] ?? ""
         case .element: return children.map(\.textContent).joined()
         }
+    }
+
+    /// The first text the row shows, without building a deferred row.
+    var firstText: String? {
+        func value(_ target: Node, _ path: [Int], _ attr: String?) -> String? {
+            guard let lazy else { return attr.map { target.attrs[$0] ?? "" } ?? target.text }
+            for (index, hole) in lazy.template.holes.enumerated() where hole.kind != 3 && hole.attr == attr && hole.path == path {
+                return lazy.values[index]
+            }
+            return attr.map { target.attrs[$0] ?? "" } ?? target.text
+        }
+        func search(_ target: Node, _ path: [Int]) -> String? {
+            switch target.kind {
+            case .comment: return nil
+            case .text: return value(target, path, nil).flatMap { $0.isEmpty ? nil : $0 }
+            case .element("ui-editable-text"): return value(target, path, "value")
+            case .element:
+                for (index, child) in target.children.enumerated() {
+                    if let text = search(child, path + [index]) { return text }
+                }
+                return nil
+            }
+        }
+        return search(lazy?.template.root ?? self, [])
     }
 
     func clone() -> Node {

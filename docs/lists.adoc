@@ -126,11 +126,22 @@ it. An answer near the end of a shorter list can start before the position
 asked for. When a job fails, the previous page stays too. Say so and offer to
 try again.
 
+Typing to select searches only the rows the list holds. Offer a search field,
+and let the worker search all of them.
+
 Keep a selection by id. A Shift-click sends positions with the question and
 version of the page on screen, even while a newer question waits for its
 answer. The worker answers with the ids of the rows the user saw. If its
-data has changed since, it refuses, and the app asks the user to select
-again.
+data has changed since, it refuses the range, and the app asks the user to
+select again.
+
+A gesture on one row needs no answer, but it can follow a range that waits for
+one. Keep the gestures in a list and apply them in the order the user made them.
+Until then show each row as the waiting gestures leave it. Send the worker all
+the gestures that wait in one job, as here, and change the selection once with
+its answer. If each gesture changes it in turn, or the rows don't show what
+waits, the range ends, and the next Shift-click can start at another row or act as
+a plain click.
 
 A range can cover every row, so don't send the page an id for each. This
 worker joins neighbouring ids into runs. The page adds the runs in one pass
@@ -166,9 +177,9 @@ headings with their rows in a windowed table.
 [#select-several-rows]
 === Select several rows
 
-Set `selection: Many({})` on the list. Give the selected keys a
-table cell of their own. Each key needs only an empty record as its
-value. Use `Engine.keyed_table` to read just the entry for the current
+Set `selection: Many({ count, on_select_range: handler })` on the list. Give the
+selected keys a table cell of their own. Each key needs only an empty
+record as its value. Use `Engine.keyed_table` to read just the entry for the current
 row, then pass `picked.lift().select()` to `selected` inside the
 windowed template.
 
@@ -180,7 +191,25 @@ include::../examples/contacts/src/main.roc[tag=contact-selection]
 In `on_select`, combine the row's key and the change with
 `Engine.handle_by`. For `Replaced`, start a new table containing just
 that key. For `Added`, insert it. For `Removed`, remove it. Clear the
-table in `on_deselect`.
+table in `on_deselect`, which means that the user cleared everything.
+
+A Shift-click or a drag sends the keys of its rows to `on_select_range` in
+one event. A drag sends `Replaced(keys)`,
+so rows selected earlier and scrolled out of sight leave the selection too.
+A Shift-click sends `Changed({ added, removed })`, because a shorter range also
+takes rows out. Change the table once for all the keys:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-range]
+----
+
+The keys include those of any letters in the range. `Book.apply_range` skips
+a key that belongs to no contact. It writes a few keys one by one, and
+builds the table again in one pass when there are many.
+
+`count` tells the list how many rows are selected. A table knows its `len`
+without counting.
 
 Click a contact and Shift-click another two rows away. The detail pane
 shows *3 contacts selected*. Command-click the middle row to remove it

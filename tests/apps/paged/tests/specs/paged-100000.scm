@@ -26,6 +26,8 @@
     ; worker answers with runs of ids, so the page pays the same for any range.
     (mark-metrics)
     (select (list-row 100000) :shift)
+    ; A highlight moves nothing, so the window is not measured for it.
+    (expect-work (layout-pass = 0) (fitting-size = 0))
     (await-work)
     (expect-visible (text "99901 selected"))
     (expect-selected (list-row 100000) true)

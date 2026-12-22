@@ -66,12 +66,14 @@ With `rows-list` set to `outline`, `rows-outline` opens one folder with
 of 420 points, at most 24 rows may acquire native views on the first
 screen, with a limit of 60 views including the container and text.
 
-With `rows-list` set to `many`, `rows-many` selects a range of 3,000
-out of 200,000 rows. In `rows-many-limit` a range of 50,000 keeps the
-10,000 rows nearest the click. Both specs allow the selected rows plus
-one window of 150 rows to be created during the change. The host may
-materialize at most 150 of those rows. The rest can send their selection
-changes directly from their row templates.
+With `rows-list` set to `many`, `rows-many-300`, `rows-many` and
+`rows-many-50000` select 300, 3,000 and 50,000 out of 200,000 rows with
+one Shift-click, take out one row, then replace the selection. Taking out one
+row must cost the same at each size, the number of selected rows included. `rows-many-all-2000`,
+`rows-many-all-20000` and `rows-many-all-200000` select every row of lists
+of those sizes, then add two rows and take out two with a Shift-click. Each
+group shares its bounds: the turns, rows and commands of one page, whatever
+the size of the range.
 
 With `rows-list` set to `paged`, the list shows rows the page never holds.
 The app makes each page from the positions asked for, as a worker would.
@@ -147,7 +149,7 @@ filter took 8 s; see <<host>>.
 
 The list keeps the view's window in an `Engine.state` of its own and the
 host moves it as the list scrolls; the engine tells the host how many rows
-the view keeps (`table_view_counted`, engine patch 0006), so the table is
+the view keeps (the `count` of `Engine.table_view`), so the table is
 sized for every row while only the window's rows (55 to 100 here) exist as
 nodes. See docs/architecture-views.adoc, "Lists".
 

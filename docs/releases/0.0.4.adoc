@@ -46,11 +46,26 @@ Use `kind: SectionHeader` on a row to start a section. The list's
 The view argument to `Ui.table_list` is now a `Ui.ListView`. Set
 `initial_rows` in that record to change the first window from 100 rows.
 
-Set `selection: Many({})` on a `Ui.table_list` to select several rows. A
+Set `selection: Many({ count, on_select_range: handler })` to select several
+rows, where `count` is a signal of the number of rows selected. A
 row's `on_select` now receives a `Ui.SelectChange`. A single-selection
-handler can ignore the argument. `Ui.list` needs
-`Many({ on_select_range: handler })` and sends the rows of a Shift-click as
-one `Ui.RowRanges`.
+handler can ignore the argument. The rows of a Shift-click or a drag arrive in
+one event, `Replaced(rows)` or `Changed({ added, removed })`:
+a `Ui.KeyRanges` from a `Ui.table_list` and a `Ui.RowRanges` from a `Ui.list`.
+A drag, a click or a Command-click also has the right effect on rows selected
+outside the window, and Command-click on the last highlighted row removes that
+row instead of sending `on_deselect`. When an assistive app takes out every
+highlighted row of a list without `on_deselect`, the change is `Replaced` with no
+rows.
+
+A Shift-click nearer to the anchor now makes the range smaller, as in other Mac
+apps. A change of the selection alone no longer measures the window. The arrow
+keys replace or extend the selection from a row that has left the window. Typing the start of a row's text selects the first
+match among the rows the list holds, and no longer blocks a long list.
+
+`Engine.table_view_counted` is gone. Give `Engine.table_view` a
+`count: Counted(name)` to write the number of rows to that attribute of its
+parent.
 
 Pass a list's search text, or whatever else decides which rows it shows, as
 `filter`. The list goes to the top when it changes.

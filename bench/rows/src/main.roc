@@ -223,6 +223,7 @@ tile_rows = || {
 paged_rows : U64 -> Elem(Engine.StoreRoot(_))
 paged_rows = |total| {
 	wanted = cells.wanted.signal()
+	span_count = cells.spans.signal().map(|spans| spans.fold(0, |sum, { count, .. }| sum + count))
 	Ui.vstack(
 		{ spacing: 12, align: Fill, width: AtLeast(520) },
 		[
@@ -231,7 +232,7 @@ paged_rows = |total| {
 					label: "Benchmark rows",
 					opening_height: 420,
 					sort: Engine.const(Unsorted),
-					selection: Many({ on_select_range: Engine.handle(|{ added, .. }| [cells.spans.update(|spans| added.fold(spans, with_span))]) }),
+					selection: Many({ count: span_count, on_select_range: Engine.handle(|{ change, .. }| [cells.spans.update(|spans| with_rows(spans, change))]) }),
 				},
 				{
 					page: wanted.map(|window| { question: {}, version: 0, total, start: window.start, rows: page_of(window, total) }),
@@ -239,7 +240,7 @@ paged_rows = |total| {
 				},
 				page_row,
 			),
-			Ui.text(cells.spans.signal().map(|spans| "${spans.fold(0, |sum, { count, .. }| sum + count).to_str()} selected"), {}),
+			Ui.text(span_count.map(|count| "${count.to_str()} selected"), {}),
 			Ui.text(cells.asked.signal().map(|count| "${count.to_str()} windows asked"), {}),
 		],
 	)
@@ -275,6 +276,12 @@ in_spans = |spans, id| spans.any(|{ start, count }| id >= start and id < start +
 ## them out before adding it.
 with_span : List(Engine.Window), Engine.Window -> List(Engine.Window)
 with_span = |spans, span| without(spans, span).append(span)
+
+with_rows : List(Engine.Window), Ui.RangeChange(List(Engine.Window)) -> List(Engine.Window)
+with_rows = |spans, change| match change {
+	Replaced(rows) => rows
+	Changed({ added, removed }) => added.fold(removed.fold(spans, without), with_span)
+}
 
 without : List(Engine.Window), Engine.Window -> List(Engine.Window)
 without = |spans, cut| {
@@ -319,7 +326,11 @@ many_rows = || {
 				{
 					label: "Benchmark rows",
 					opening_height: 420,
-					selection: Many({}),
+					selection: Many({
+						count: cells.chosen.signal().map(|keys| keys.len()),
+						on_select_range: Engine.handle(|change| [cells.chosen.update(|keys| with_range(keys, change))]),
+						on_select_all: Handled(Engine.handle_by(cells.rows.signal(), |rows, _| [cells.chosen.set(every_key(rows))])),
+					}),
 					sort: Engine.const(Unsorted),
 					on_deselect: Handled(Engine.does([cells.chosen.set(Table.empty({}))])),
 				},
@@ -451,3 +462,37 @@ expect item_of(27).name == "bravo bravo 27"
 expect describe(picked(generated(30), Picked(2))) == "Selected charlie alpha 2, value 2"
 expect bump(generated(5)).get(1) == Ok({ name: "bravo alpha 1", value: 2 })
 expect built(Ok("insert"), 30).len() == 30 and inserted(30).get(29) == generated(30).get(29)
+
+## Apply a gesture over several rows.
+with_range : Table(U64, {}), Ui.KeyRanges(U64) -> Table(U64, {})
+with_range = |chosen, change| match change {
+	Replaced(keys) => key_set(keys)
+	Changed({ added, removed }) => {
+		new = added.drop_if(|id| chosen.contains(id))
+		# A few keys are written one by one. From about a quarter of the
+		# selection it costs less to build the table again in one pass.
+		if (new.len() + removed.len()) * 4 < chosen.len() {
+			new.fold(removed.fold(chosen, |kept, id| kept.remove(id)), |kept, id| kept.insert(id, {}))
+		} else {
+			gone = key_set(removed)
+			held = chosen.to_list().map(|{ key, .. }| key)
+			key_set((if (removed.is_empty()) held else held.drop_if(|id| gone.contains(id))).concat(new))
+		}
+	}
+}
+
+key_set : List(U64) -> Table(U64, {})
+key_set = |keys| Table.from_list(keys.map(|key| { key, row: {} })) ?? crash "Selected keys repeat."
+
+expect {
+	ids = |keys| keys.to_list().map(|{ key, .. }| key).sort_by(|key| key)
+	five = key_set([1, 2, 3, 4, 5])
+	ids(with_range(five, Changed({ added: [5, 6], removed: [] }))) == [1, 2, 3, 4, 5, 6]
+		and ids(with_range(key_set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), Changed({ added: [11], removed: [1] }))) == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+		and ids(with_range(five, Changed({ added: [6, 7, 8, 9], removed: [1, 2, 12] }))) == [3, 4, 5, 6, 7, 8, 9]
+		and ids(with_range(five, Replaced([9]))) == [9]
+}
+
+## Every key as a selection, built in one pass.
+every_key : Table(U64, Item) -> Table(U64, {})
+every_key = |rows| Table.from_list(rows.fold(List.with_capacity(rows.len()), |keys, id, _| keys.append({ key: id, row: {} }))) ?? Table.empty({})

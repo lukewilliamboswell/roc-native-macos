@@ -116,9 +116,17 @@ extension Host {
             owner.loopDirty = true
             if trackingWork { owner.syncChanges.changeChildren(of: n) }
         }
-        if n.marked { return }
-        n.marked = true
-        dirty.append(n)
+        mark(n, .layout)
+    }
+
+    /// Note that `n`'s view has state to take in, such as which rows are
+    /// selected, that can't move or resize anything. It is refreshed once in
+    /// the pass, and the window is not measured for it.
+    func markState(_ n: Node) { mark(n, .state) }
+
+    private func mark(_ n: Node, _ mark: RefreshMark) {
+        if n.marked == .none { dirty.append(n) }
+        if n.marked != .layout { n.marked = mark }
     }
 
     func markText(_ n: Node) { markChildren(n) }
@@ -175,11 +183,12 @@ extension Host {
         // that changes marks its parent, which a later round arranges.
         while !dirty.isEmpty {
             var seen = Set<ObjectIdentifier>()
+            var laidOut = Set<ObjectIdentifier>()
             var owners: [(depth: Int, node: Node)] = []
             let pending = dirty
             dirty = []
-            for start in pending { start.marked = false }
-            func markOwner(_ owner: Node) {
+            func markOwner(_ owner: Node, _ mark: RefreshMark) {
+                if mark == .layout { laidOut.insert(ObjectIdentifier(owner)) }
                 guard seen.insert(ObjectIdentifier(owner)).inserted else { return }
                 var depth = 0
                 var up = owner.parent
@@ -187,16 +196,18 @@ extension Host {
                 owners.append((depth, owner))
             }
             for start in pending {
+                let mark = start.marked
+                start.marked = .none
                 // The nearest view owns the layout. Tooltips and wrapped
                 // list rows also need a refresh after their children change.
                 var cursor: Node? = start
                 while let c = cursor, c.view == nil || c.name == nil {
                     let owner = elementKind(for: c)?.refreshOwner(c) ?? .ancestor
                     if owner == .selfOnly { break }
-                    if owner == .selfAndAncestor { markOwner(c) }
+                    if owner == .selfAndAncestor { markOwner(c, mark) }
                     cursor = c.parent
                 }
-                if let owner = cursor { markOwner(owner) }
+                if let owner = cursor { markOwner(owner, mark) }
             }
             owners.sort { $0.depth > $1.depth }
             for (_, owner) in owners {
@@ -205,11 +216,12 @@ extension Host {
                     refresh(owner)
                     continue
                 }
-                window.relayout = true
+                let layout = laidOut.contains(ObjectIdentifier(owner))
+                if layout { window.relayout = true }
                 let refreshStart = measureOwnerRefresh ? tick?.session.now() : nil
                 LayoutCounts.charging(window) {
                     refresh(owner)
-                    remeasureFlows(above: owner)
+                    if layout { remeasureFlows(above: owner) }
                 }
                 if let tick, let refreshStart {
                     arrangeNs[ObjectIdentifier(window), default: 0] += tick.session.now() - refreshStart

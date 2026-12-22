@@ -323,12 +323,36 @@ expect ["", "city", "work: city?", " company ", "two\nlines", "e\u(0301)"].all(v
 valid_ranges : List({ start : U8, count : U8 }) -> Bool
 valid_ranges = |sample| {
 	runs = sample.map(|run| { start: run.start.to_u64(), count: run.count.to_u64() })
-	ranges = { total: 300, added: runs, removed: runs.rev() }
-	word = ListWords.row_ranges_word(ranges)
-	short = { ..ranges, total: U64.max(runs.fold(0, |most, run| U64.max(most, run.start + run.count)), 1) - 1 }
-	ListWords.parse_row_ranges(word) == Ok(ranges)
-		and (runs.is_empty() or ListWords.parse_row_ranges(ListWords.row_ranges_word(short)).is_err())
-		and ["", "added 0 1", "3\nreplaced 0 1", "3\nadded 0 0", "3\nadded 0", "3\n"].all(|bad| ListWords.parse_row_ranges(bad) == Err(BadRowRanges(bad)))
+	last = runs.fold(0, |most, run| U64.max(most, run.start + run.count))
+	tagged = |tag, rows| rows.map(|window| { tag, window })
+	keys = |rows| rows.map(|{ start, count }| [start, count]).join()
+	found = |tag, rows| rows.map(|{ start, count }| { tag, keys: [start, count] })
+	odd = runs.keep_if(|{ start, .. }| start % 2 == 1)
+	even = runs.keep_if(|{ start, .. }| start % 2 == 0)
+	each = [
+		(Replaced(runs), tagged(Replaced, runs), found(Replaced, runs), Replaced(keys(runs))),
+		(Changed({ added: odd, removed: even }), tagged(Added, odd).concat(tagged(Removed, even)), found(Added, odd).concat(found(Removed, even)), Changed({ added: keys(odd), removed: keys(even) })),
+	].all(
+		|(change, windows, answer, joined)| {
+			word = ListWords.row_ranges_word({ total: 300, change })
+			short = ListWords.row_ranges_word({ total: U64.max(last, 1) - 1, change })
+			if runs.is_empty() and change != Replaced([]) {
+				ListWords.parse_row_ranges(word).is_err() and ListWords.parse_ordered_ranges("order 7\n${word}").is_err()
+			} else {
+				ListWords.parse_row_ranges(word) == Ok({ total: 300, change })
+					and (runs.is_empty() or ListWords.parse_row_ranges(short).is_err())
+					and ListWords.parse_ordered_ranges("order 7\n${word}") == Ok({ order: 7, windows })
+					and ListWords.key_ranges(answer) == joined
+			}
+		},
+	)
+	each and ["", "replaced", "replaced x", "changed 3", "replaced 3\n", "3\n0 1", "added 3\n0 1", "changed 3\n0 1", "changed 3\nreplaced 0 1", "replaced 3\nadded 0 1", "replaced 3\n0 0", "changed 3\nremoved 0", "changed 3\nadded 0 1\n", "replaced x\n0 1", "replaced 3\n3 1"].all(
+		|bad| ListWords.parse_row_ranges(bad) == Err(BadRowRanges(bad))
+			and ListWords.parse_ordered_ranges("order 7\n${bad}") == Err(BadRowRanges("order 7\n${bad}")),
+	)
+		and ["replaced 3\n0 1", "order \nreplaced 3\n0 1", "order x\nreplaced 3\n0 1", "7\nreplaced 3\n0 1"].all(
+			|bad| ListWords.parse_ordered_ranges(bad) == Err(BadRowRanges(bad)),
+		)
 }
 
 valid_select_change : Str -> Bool

@@ -17,9 +17,14 @@
     (expect-selected (list-row "First") true)
     (expect-selected (list-row "Second") false)
     (expect-selected (list-row "Third") true)
-    ; One range skips the row already selected and arrives as one request.
+    ; The app refused "Second", so a range starts at the last selected row.
+    (select (list-row "Fifth") :shift)
+    (expect-visible (text "Range requested: Changed({ added: [{ count: 2, start: 3 }], removed: [] })"))
+    ; "First" is still selected. A range from it skips the selected "Third".
+    (select (list-row "First"))
+    (expect-visible (text "Replace requested"))
     (mark-metrics)
     (select (list-row "Fifth") :shift)
-    (expect-visible (text "Range requested: [{ count: 1, start: 1 }, { count: 2, start: 3 }] []"))
+    (expect-visible (text "Range requested: Changed({ added: [{ count: 1, start: 1 }, { count: 2, start: 3 }], removed: [] })"))
     (expect-metric-delta turns 1)
     (expect-selected (list-row "Fourth") false)))

@@ -279,18 +279,38 @@ vcard_text = |text| Str.from_utf8(text.to_utf8().keep_if(|b| b == '\n' or b == '
 ## Compare the keyed selection to a list after every generated row event.
 selection_changes = Fuzz.target_with({
 	name: "selection-changes",
-	generator: Fuzz.list({ id: Fuzz.u64_in(0, 15), kind: Fuzz.u8_in(0, 2) }.Fuzz, 96),
+	generator: Fuzz.list({ id: Fuzz.u64_in(0, 15), kind: Fuzz.u8_in(0, 2), rows: Fuzz.u8_in(1, 6) }.Fuzz, 96),
 	test: |steps| {
+		contacts = Book.from_contacts(List.repeat({ name: "Ada Bell", company: "", city: "" }, 16).map(sortable_card)).table()
 		var $selected = Table.empty({})
 		var $reference = []
-		for { id, kind } in steps {
+		for { id, kind, rows } in steps {
 			change = match kind {
 				0 => Replaced
 				1 => Added
 				_ => Removed
 			}
-			$selected = Book.apply_change($selected, id, change)
-			$reference = reference_change($reference, id, change)
+			if rows == 1 {
+				$selected = Book.apply_change($selected, id, change)
+				$reference = reference_change($reference, id, change)
+			} else {
+				# Keys past the last contact stand for section headings.
+				keys = List.repeat(id, rows.to_u64()).map_with_index(|first, offset| first + offset)
+				# A shorter range takes out the rows before the ones it adds.
+				before = [id + 7, id + 8]
+				gesture = match change {
+					Replaced => Replaced(keys)
+					Added => Changed({ added: keys, removed: before })
+					Removed => Changed({ added: [], removed: keys })
+				}
+				$selected = Book.apply_range($selected, contacts, gesture)
+				known = keys.keep_if(|key| key < 16)
+				$reference = match change {
+					Replaced => known
+					Added => known.fold($reference.drop_if(|key| before.contains(key)), |held, key| reference_change(held, key, Added))
+					Removed => $reference.drop_if(|key| keys.contains(key))
+				}
+			}
 			if $selected.len() != $reference.len() or !$reference.all(|key| $selected.contains(key)) {
 				crash "The keyed selection diverged from the list of selected contacts."
 			}
@@ -303,13 +323,18 @@ selection_changes = Fuzz.target_with({
 			name: "replace-add-remove",
 			revision: "1",
 			make: || [
-				{ id: 1, kind: 0 },
-				{ id: 2, kind: 1 },
-				{ id: 2, kind: 1 },
-				{ id: 3, kind: 2 },
-				{ id: 1, kind: 2 },
-				{ id: 3, kind: 0 },
-				{ id: 3, kind: 2 },
+				{ id: 1, kind: 0, rows: 1 },
+				{ id: 2, kind: 1, rows: 1 },
+				{ id: 2, kind: 1, rows: 1 },
+				{ id: 3, kind: 2, rows: 1 },
+				{ id: 1, kind: 2, rows: 1 },
+				{ id: 3, kind: 0, rows: 1 },
+				{ id: 3, kind: 2, rows: 1 },
+				{ id: 2, kind: 1, rows: 6 },
+				{ id: 4, kind: 1, rows: 6 },
+				{ id: 14, kind: 1, rows: 4 },
+				{ id: 0, kind: 2, rows: 5 },
+				{ id: 13, kind: 0, rows: 6 },
 			],
 		}),
 	],
