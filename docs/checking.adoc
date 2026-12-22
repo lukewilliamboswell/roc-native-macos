@@ -420,6 +420,11 @@ In an Address Sanitizer report, compare the access stack to the
 allocation and deallocation stacks to find the object's intended bounds
 or lifetime.
 
+A case, or a replayed trace, that runs for more than two minutes ends the
+run as a failure. The runner names it and prints a stack sample of every
+thread, so the log shows where the case is stuck. A thread of its own keeps
+the time, so this also works when the main thread never returns.
+
 For a call that must stop the host, give the case a `fatalMessage`.
 The runner starts itself with `--case Suite.case` and disables alerts in
 both processes. The child must exit 1 within ten seconds and write a

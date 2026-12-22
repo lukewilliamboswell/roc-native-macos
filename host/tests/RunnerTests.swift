@@ -79,6 +79,15 @@ enum RunnerTests {
             try check(result.timedOut && result.reason == .uncaughtSignal && result.status == SIGKILL,
                       "A timed-out child was not killed.")
         },
+        Case("RunnerTests.endsStuckCase") {
+            let result = try ChildRun.run(["--case", "RunnerTests.stuckFixture"], timeout: 60)
+            try check(!result.timedOut && result.reason == .exit && result.status == 1,
+                      "A stuck case did not end the runner with status 1.\n\(result.errorText)")
+            try check(result.errorText.contains("FAIL RunnerTests.stuckFixture inner: did not end within 0.2 seconds"),
+                      "The runner did not name the stuck case.\n\(result.errorText)")
+            try check(result.errorText.contains("Call graph:") && result.errorText.contains("spinForever"),
+                      "The runner did not show where the case was stuck.\n\(result.errorText)")
+        },
         Case("RunnerTests.boundsInheritedStderrDrain") {
             let started = DispatchTime.now().uptimeNanoseconds
             let result = try ChildRun.run(
@@ -98,6 +107,13 @@ enum RunnerTests {
         Case("RunnerTests.failingCheckFixture", failCheck),
         exitZeroFixture, signalFixture, noPrefixFixture, wrongMessageFixture,
         Case("RunnerTests.timeoutFixture") { sleep(60) },
+        Case("RunnerTests.stuckFixture") {
+            let limit = CaseLimit(seconds: 0.2)
+            limit.start("RunnerTests.endedFixture")
+            limit.stop()
+            limit.start("RunnerTests.stuckFixture inner")
+            spinForever()
+        },
     ] + sanitizerFixtures + unwindFixtures
 
     private static let expectedFatalMessage = "intentional fatal fixture"
@@ -131,6 +147,11 @@ enum RunnerTests {
     }
     private static let wrongMessageFixture = Case("RunnerTests.wrongMessageFixture", fatalMessage: expectedFatalMessage) {
         fatal("a different error")
+    }
+
+    @inline(never)
+    private static func spinForever() {
+        while getpid() != 0 {}
     }
 
     private static let failureLine = #line + 2

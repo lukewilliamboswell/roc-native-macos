@@ -215,8 +215,11 @@ enum ReplayModels {
                 throw ItfProblem("The replay worker for \(work.name) has no traces to replay.")
             }
             var transitions = 0
+            let limit = CaseLimit()
             for file in (work.generated + work.saved).dropFirst(first).prefix(tracesPerWorker) {
-                transitions += try replay(file, send)
+                limit.start("\(work.name) \(file.lastPathComponent)")
+                transitions += try autoreleasepool { try replay(file, send) }
+                limit.stop()
                 try send(.traceComplete)
             }
             try send(.replayed(transitions))

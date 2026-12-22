@@ -1685,7 +1685,7 @@ enum WindowOwnershipModelTests {
             }
         }
         for _ in 0..<24 {
-            try withWindows { run in
+            try autoreleasepool { try withWindows { run in
                 for _ in 0..<100 {
                     let live = run.declarations
                     let declaration = draw(3) + 1
@@ -1715,7 +1715,7 @@ enum WindowOwnershipModelTests {
                     }
                     if run.lifecycle.exiting { break }
                 }
-            }
+            } }
         }
         for _ in 0..<12 {
             let run = Walk()

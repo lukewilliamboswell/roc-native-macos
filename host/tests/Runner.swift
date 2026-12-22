@@ -40,6 +40,7 @@ enum Runner {
         }
         var failed = false
         var spent: [Substring: UInt64] = [:]
+        let limit = CaseLimit()
         for test in select(cases, arguments) {
             let started = DispatchTime.now().uptimeNanoseconds
             defer { spent[test.name.prefix { $0 != "." }, default: 0] += DispatchTime.now().uptimeNanoseconds - started }
@@ -48,8 +49,12 @@ enum Runner {
                 continue
             }
             roc_test_engine_reset()
+            limit.start(test.name)
+            defer { limit.stop() }
             do {
-                try test.run(inProcess: arguments.first == "--case")
+                // No run loop empties a pool here, and AppKit's work grows
+                // with the windows that an earlier case left alive.
+                try autoreleasepool { try test.run(inProcess: arguments.first == "--case") }
                 print("PASS \(test.name)")
             } catch let error as CheckFailure {
                 fputs("FAIL \(error.file):\(error.line): \(test.name): \(error.message)\n", __stderrp)
