@@ -3,7 +3,7 @@ import Synchronization
 
 @MainActor
 enum WorkerRecordingTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("WorkerRecordingTests.heldReplies", driveHeldReplies),
         Case("WorkerRecordingTests.serviceCapture") {
             let result = try ChildRun.run(["--case", "WorkerRecordingTests.driveService"], timeout: 25)

@@ -1,0 +1,89 @@
+import Foundation
+
+/// The files and builders of a job, with no thread and no Roc instance.
+@MainActor
+enum JobFilesTests {
+    private struct Job {
+        let table = HandleTable()
+        let files: JobFiles
+
+        init(maxOutput: UInt64 = 1_000) {
+            files = JobFiles(table)
+            files.begin(maxOutput: maxOutput)
+        }
+
+        func mint() throws -> UInt64 {
+            RocBoxU64.value(of: try require(files.mintEmpty(), "The table is full."))
+        }
+
+        func append(_ token: UInt64, _ text: String) -> UInt8? {
+            Array(text.utf8).withUnsafeBytes { files.append(token, $0) }
+        }
+
+        func text(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> String? {
+            files.read(token, start, len).map { String(decoding: $0, as: UTF8.self) }
+        }
+    }
+
+    static let cases: [Case] = [
+        Case("JobFilesTests.buildThenRead") {
+            let job = Job()
+            defer { job.table.discard() }
+            let builder = try job.mint(), file = try job.mint()
+            try check(job.files.open(builder, "a.txt", "text/plain", 0, 0, 0) == 0, "The builder did not open.")
+            try check(job.append(builder, "hello ") == 0 && job.append(builder, "world") == 0, "An append failed.")
+            try check(job.files.finish(builder, file) == 0, "The builder did not finish.")
+            try check(job.files.size(file) == 11 && job.text(file, 0, 11) == "hello world", "The file's bytes differ.")
+            try check(job.text(file, 6, 5) == "world" && job.text(file, 11, 0) == "", "A range's bytes differ.")
+            let entry = try require(job.table.held(file, as: .file) as? FileEntry, "The token has no file.")
+            try check(entry.name == "a.txt" && entry.mime == "text/plain", "The file lost its name or type.")
+
+            // From a range of that file, then more of it. Copies do not
+            // count as output.
+            let second = try job.mint(), copy = try job.mint()
+            job.files.begin(maxOutput: 1)
+            try check(job.files.open(second, "b.txt", "text/plain", file, 6, 5) == 0, "The builder did not open from a file.")
+            try check(job.append(second, "-") == 0 && job.files.appendFile(second, file, 0, 5) == 0, "An append failed.")
+            try check(job.files.finish(second, copy) == 0 && job.text(copy, 0, 11) == "world-hello", "The copy differs.")
+        },
+        Case("JobFilesTests.refusals") {
+            let job = Job(maxOutput: 4)
+            defer { job.table.discard() }
+            let builder = try job.mint(), file = try job.mint(), unopened = try job.mint()
+            try check(job.append(unopened, "a") == 2 && job.files.finish(unopened, file) == 2, "An unopened builder was used.")
+            try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
+            try check(job.files.open(builder, "a", "", 0, 0, 0) == 2, "A builder opened twice.")
+            try check(job.append(builder, "12345") == 1 && job.append(builder, "1234") == 0, "The output bound is wrong.")
+            try check(job.append(builder, "5") == 1, "The output bound was not kept.")
+            try check(job.files.appendFile(builder, unopened, 0, 0) == 2, "A slot without a file was copied.")
+            try check(job.files.finish(builder, builder) == 2, "A builder finished into itself.")
+            try check(job.files.finish(builder, file) == 0 && job.append(builder, "") == 2, "A finished builder was used.")
+            try check(job.text(file, 0, 5) == nil && job.text(file, 5, 0) == nil && job.text(file, 1, .max) == nil,
+                      "A range past the end was read.")
+            try check(job.files.open(unopened, "b", "", file, 3, 2) == 2, "A builder opened from a range past the end.")
+            try check(job.files.size(0) == 0 && job.files.read(0, 0, 0) == nil, "An unknown token had a file.")
+        },
+        Case("JobFilesTests.missingFile") {
+            let job = Job()
+            defer { job.table.discard() }
+            let gone = FileEntry(path: NSTemporaryDirectory() + "roc-no-such-file", size: 4, name: "gone", mime: "")
+            let token = RocBoxU64.value(of: try require(job.table.mint(gone, as: .file), "The table is full."))
+            try check(job.text(token, 0, 4) == nil, "A missing file was read.")
+            let builder = try job.mint()
+            try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
+            try check(job.files.appendFile(builder, token, 0, 4) == nil, "A missing file was copied.")
+        },
+        Case("JobFilesTests.callEnds") {
+            let job = Job()
+            defer { job.table.discard() }
+            let builder = try job.mint(), file = try job.mint()
+            try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
+            let path = try require(job.table.held(builder, as: .file) as? Builder, "The token has no builder.").temp.path
+            job.files.end()
+            try check(job.append(builder, "late") == 3 && job.files.finish(builder, file) == 3, "A builder outlived its call.")
+            try check(FileManager.default.fileExists(atPath: path), "The file went before its builder.")
+            job.table.discard()
+            try check(!FileManager.default.fileExists(atPath: path), "The builder left its file.")
+        },
+    ]
+}

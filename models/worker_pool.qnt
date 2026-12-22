@@ -302,7 +302,9 @@ module worker_pool_rules {
     ids.fold(List(), (out, id) => out.select(x => x < id).append(id).concat(out.select(x => x > id)))
   pure def counted(list: List[int]): List[int] = List(list.length()).concat(list)
   pure def encode(p: machine::Pool): List[int] = {
-    val jobs = ordered(p.jobs.keys()).foldl(List(p.limit, p.counts.started, p.counts.stopped, p.jobs.keys().size()),
+    val c = p.counts
+    val start = List(p.limit, c.started, c.answered, c.lost, c.stopped, c.timedOut, c.dropped, p.jobs.keys().size())
+    val jobs = ordered(p.jobs.keys()).foldl(start,
       (out, j) => { val job = p.jobs.get(j)
         out.concat(List(j, job.key, bit(job.finish), bit(job.finishing), job.worker)) })
     ordered(p.workers.keys()).foldl(jobs.append(p.workers.keys().size()),
@@ -311,11 +313,11 @@ module worker_pool_rules {
       .concat(counted(p.idle)).concat(counted(p.holders)).concat(counted(ordered(p.revoked)))
   }
   pure def decode(data: List[int]): machine::Pool = {
-    val jobsEnd = 4 + data[3] * 5
+    val jobsEnd = 8 + data[7] * 5
     val workersEnd = jobsEnd + 1 + data[jobsEnd] * 4
     val holdersAt = workersEnd + 1 + data[workersEnd]
     val revokedAt = holdersAt + 1 + data[holdersAt]
-    val jobs = 0.range(data[3]).foldl(Map(), (acc, i) => { val p = 4 + i * 5
+    val jobs = 0.range(data[7]).foldl(Map(), (acc, i) => { val p = 8 + i * 5
       acc.put(data[p], { key: data[p + 1], finish: data[p + 2] == 1, finishing: data[p + 3] == 1, worker: data[p + 4] }) })
     { ...machine::fresh(data[0]), jobs: jobs,
       // A job is numbered as it is submitted, so this is their order.
@@ -324,7 +326,8 @@ module worker_pool_rules {
         acc.put(data[p], { job: data[p + 1], key: data[p + 2], forgetting: data[p + 3] == 1 }) }),
       idle: data.slice(workersEnd + 1, holdersAt), holders: data.slice(holdersAt + 1, revokedAt),
       revoked: data.slice(revokedAt + 1, data.length()).foldl(Set(), (s, key) => s.union(Set(key))),
-      counts: { ...machine::fresh(data[0]).counts, started: data[1], stopped: data[2] } }
+      counts: { started: data[1], answered: data[2], lost: data[3], stopped: data[4],
+        timedOut: data[5], dropped: data[6] } }
   }
 
   action restore(data) = all { data[0] == LIMIT, native' = decode(data), machine::open(LIMIT) }
@@ -437,17 +440,18 @@ module worker_pool {
     .then(cancel(2))
     .expect(pool.workers.get(1).forgetting and pool.revoked == Set() and allInvariants)
 
-  run captureTest = recorded::restore(List(2, 0, 0, 0, 0, 0, 0, 0))
+  run captureTest = recorded::restore(List(2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     .then(recorded::capture_submit(List(7, 1, 0))).then(recorded::capture_submit(List(9, 1, 1)))
     .then(recorded::capture_pump(List())).then(recorded::capture_release(List(1)))
-    .expect(recorded::matches(List(2, 1, 0, 2, 7, 1, 0, 0, 1, 9, 1, 1, 0, 0, 1, 1, 7, 1, 0, 0, 0, 1, 1)))
+    .expect(recorded::matches(List(2, 1, 0, 0, 0, 0, 0, 2, 7, 1, 0, 0, 1, 9, 1, 1, 0, 0, 1, 1, 7, 1, 0, 0, 0, 1, 1)))
     .then(recorded::capture_answered(List(7, 1, 1, 0))).then(recorded::capture_pump(List()))
     .then(recorded::capture_cancel(List(9))).then(recorded::capture_answered(List(9, 1, 1, 0)))
     .then(recorded::checkpoint)
-    .expect(recorded::matches(List(2, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0)))
+    .expect(recorded::matches(List(2, 1, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0)))
 
   run snapshotRoundTripTest = {
-    val data = List(2, 5, 3, 3, 4, 0, 0, 0, 4, 6, 2, 1, 0, 0, 8, 2, 0, 0, 0, 2, 4, 4, 0, 0, 5, 0, 1, 0, 0, 1, 5, 1, 2)
+    val data = List(2, 5, 9, 1, 3, 2, 4, 3, 4, 0, 0, 0, 4, 6, 2, 1, 0, 0, 8, 2, 0, 0, 0, 2, 4, 4, 0, 0, 5, 0, 1, 0,
+      0, 1, 5, 1, 2)
     recorded::restore(data).expect(recorded::matches(data))
   }
 }

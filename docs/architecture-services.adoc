@@ -298,7 +298,7 @@ cancellation paths. Its `crash` spec also runs in the build matrix.
 timeout, cancellation policy and optional preparation. A job runs in a
 _worker instance_ of the app's own compiled module, entered
 through `roc_engine_work, roc_engine_prepare, roc_engine_ask` and
-`roc_engine_forget` on a worker thread (`host/workers/Workers.swift`). The page's
+`roc_engine_forget` on a worker thread (`host/workers/WorkerThread.swift`). The page's
 instance never runs a job, and a worker instance never mounts.
 The worker's own table obeys the same
 xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
@@ -485,6 +485,28 @@ they are:
   ends, however it ends.
 | A new kind of resource, such as a connection or a database.
 |===
+
+[#worker-families]
+=== Families of hosted effects
+
+The functions that a job calls in the host come in families, such as files
+and builders. A xref:extending.adoc#add-a-hosted-family[family] has two parts:
+
+* Its hosted functions are an `extension RocHosted` in
+  `host/workers/Hosted<Family>.swift`. `RocHosted` conforms to the protocol
+  that the glue generates, so a function without an implementation is a
+  compile error. Each function starts with `WorkerContext.job`, which finds
+  the instance, stops a job that was told to stop, and refuses a call from
+  outside a job.
+* What it keeps for a job is a type of its own that `WorkerThread` owns and
+  tells when a call starts and ends. `JobFiles` in `Builders.swift` is the
+  first. It takes a `HandleTable`, so a test runs it without a thread or a Roc
+  instance.
+
+A hosted function returns without waiting. It can take a lock or open an
+autorelease pool if it closes both before it returns. The loop in
+`WorkerThread.swift` does neither, because its frames are below Roc's for the
+whole job. A family starts no thread of its own.
 
 [#containment]
 === Containment

@@ -10,13 +10,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-125 plans: 25 small, 65 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+124 plans: 25 small, 64 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
 1. The way to SQLite, because Contacts works on its whole book on the UI
-   thread until it is done: `host-refactor/18`, `workers/03`,
+   thread until it is done: `workers/03`,
    `workers/05`, the counts of `observatory/18`, `network/04`, moving a handle (`workers/11`), and
    `network/05`, which moves Contacts.
 2. The rest of the pool, and streams and fairness: `workers/13`, `06`, `02`,
@@ -36,7 +36,7 @@ New work on views and other features waits for the first two groups.
 | 3. Engine 0.10.0, grants, observatory | 6 | 2 | 3 | 1 |
 | 4. Apps and native UI | 10 | 3 | 4 | 3 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
-| 6. Workers, network and media | 44 | 6 | 23 | 15 |
+| 6. Workers, network and media | 43 | 6 | 22 | 15 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -141,7 +141,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 183 | [Run a surface's shaders when it is paced on demand](media/08-shaders-on-demand.md) | media | M | 1 |
 | 184 | [Play local video in a view with AVPlayerLayer](media/11-video-view.md) | media | L |  |
 | 185 | [Read system load and the process list with a Telemetry module](media/12-telemetry.md) | media | L |  |
-| 186 | [Split Workers.swift so a hosted effect family is one file](host-refactor/18-worker-families.md) | host-refactor | M | 5 |
 | 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |

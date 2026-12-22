@@ -487,7 +487,8 @@ extension WorkerSchedule {
 
     private mutating func save() {
         let view = view
-        var state = [limit, counts.started, counts.stopped, view.jobs.count].map(Int64.init)
+        var state = [limit, counts.started, counts.answered, counts.lost, counts.stopped, counts.timedOut,
+                     counts.dropped, view.jobs.count].map(Int64.init)
         for job in view.jobs {
             state += [Int64(job.id), Int64(job.group), job.finish ? 1 : 0, job.finishing ? 1 : 0, Int64(job.worker ?? 0)]
         }

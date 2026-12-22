@@ -279,7 +279,7 @@ enum HandleTableTests {
                 // hosted call receives the token, even in the same expression.
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
                 rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), MemoryLayout<Int>.alignment)
-                let worker = WorkerContext.job("file test").pointee.thread
+                let files = WorkerContext.job("file test").pointee.thread.files
                 let builder = RocHosted.hostedMint()
                 let copy = RocHosted.hostedMint()
                 defer {
@@ -287,11 +287,11 @@ enum HandleTableTests {
                     rocDealloc(RocBoxU64.allocation(of: copy), RocBoxU64.alignment)
                 }
                 let b = RocBoxU64.value(of: builder), to = RocBoxU64.value(of: copy)
-                guard worker.size(token) == 3, worker.read(token, 1, 2) == [2, 3],
-                      worker.read(token, 2, 2) == nil,
-                      worker.open(b, "copy", "", token, 2, 1) == 0,
-                      worker.appendFile(b, token, 0, 2) == 0,
-                      worker.finish(b, to) == 0, let bytes = worker.read(to, 0, 3)
+                guard files.size(token) == 3, files.read(token, 1, 2) == [2, 3],
+                      files.read(token, 2, 2) == nil,
+                      files.open(b, "copy", "", token, 2, 1) == 0,
+                      files.appendFile(b, token, 0, 2) == 0,
+                      files.finish(b, to) == 0, let bytes = files.read(to, 0, 3)
                 else { return .ownedBytes(answer) }
                 return .ownedBytes(answer + bytes)
             }

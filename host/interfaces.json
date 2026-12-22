@@ -996,7 +996,7 @@
         },
         {
           "name": "_$sSQ2eeoiySbx_xtFZTj",
-          "evidence": "Dispatch thunk for `static Swift.Equatable.== infix(A, A) -> Swift.Bool` (swiftlang/swift, stdlib/public/core/Equatable.swift), used for PortDeclaration and PrepKey comparisons across files in host/effects/Ports.swift and host/workers/Workers.swift"
+          "evidence": "Dispatch thunk for `static Swift.Equatable.== infix(A, A) -> Swift.Bool` (swiftlang/swift, stdlib/public/core/Equatable.swift), used where a file compares optional or generic values, such as host/workers/WorkerThread.swift and host/workers/WorkPool.swift"
         },
         {
           "name": "_$sSQ2eeoiySbx_xtFZTq",

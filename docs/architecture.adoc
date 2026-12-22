@@ -89,7 +89,7 @@ error, not a silent skip.
 | `host/window/` | `WindowHost`, shared look parsers in `Look.swift`, layout and arrangement in `Layout.swift`, frames, hover and key handling.
 | `host/elements/` | `ElementRegistry.swift`, one `*Kind.swift` per native element kind, shared control helpers in `ControlLook.swift` and the specialised views and models they use.
 | `host/effects/` | Dispatch and the HTTP, timer, storage, file, worker and window handlers.
-| `host/workers/` | Worker instances, their pool and hosted effects.
+| `host/workers/` | Worker instances in `WorkerThread.swift` and `WorkerContext.swift`, their pool in `WorkPool.swift`, and one `Hosted*.swift` per family of hosted effects.
 | `host/zig/` | The coroutine runtime, its zio dependency and the `zl.h` C interface.
 | `host/drawing/` | Drawing surfaces, Metal rendering, shaders and surface sources.
 | `host/audio/` | Audio output, analysis, surface sources and audio/video timing.

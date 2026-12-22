@@ -115,6 +115,35 @@ input event when the user moves it.
   See xref:architecture.adoc#effects-and-threads[Effects and threads] and
   xref:specs.adoc[Write a spec].
 
+[#add-a-hosted-family]
+== Add a family of hosted effects
+// stage: host-tests
+
+A worker job calls the host through hosted functions. Add a
+xref:architecture-services.adoc#worker-families[family] for a new kind of
+resource, such as a database.
+
+. Choose the symbol prefix in
+  xref:wire-numbers.adoc#hosted-function-prefixes[Hosted function prefixes].
+  Declare the functions in a hosted module, name them in the `hosted` table of
+  `platform/main.roc`, and add their stand-ins under `tests/star/host/`.
+. Run `blueprint run build -- glue`. The build now names each function that
+  Swift lacks.
+. Write the functions as an `extension RocHosted` in
+  `host/workers/Hosted<Family>.swift`. Start each with
+  `WorkerContext.job("Name.effect!")`. Release the list arguments before you
+  call `fault`, and hold no Swift object at that point, because the unwind
+  skips the frame.
+. Keep the job's state in a type that takes a `HandleTable`, as `JobFiles`
+  does. Give `WorkerThread` a value of it, and call it where `files` is told
+  that a call starts and ends.
+. Give the resource a handle kind and a `released` that frees it. The table
+  calls that when the job lets go of it, and when the job is stopped.
+. Answer with a status for a mistake that the app can handle. Raise a `WorkFault`
+  for one it cannot, with a sentence that says what the host could not do.
+. Test the state type alone, as `JobFilesTests` does, and the functions with
+  a spec in `tests/apps/workers`.
+
 [#grant-service]
 == Put a service behind a grant
 // stage: host-tests

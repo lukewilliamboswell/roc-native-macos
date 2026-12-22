@@ -1,0 +1,308 @@
+import AppKit
+
+/// One job in flight, on the main thread.
+@MainActor
+final class WorkJob {
+    let request: ServiceRequest
+    var id: UInt32 { request.id }
+    let task: String
+    let payload: [UInt8]
+    let files: [FileEntry]
+    let prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?
+    private let performed = HostClock.now()
+    let timing: WorkerJobTiming?
+    /// A cancelled job that finishes. The revoked request has no reply, and
+    /// its worker still owes its native completion to await-work.
+    var finishingClaim: Pending.Request?
+
+    var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: HostClock.now()) / 1_000_000 }
+    func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
+
+    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, token: ObservedEffect?) {
+        self.request = request
+        self.task = task
+        self.payload = payload
+        self.files = files
+        self.prepared = prepared
+        timing = token.map { WorkerJobTiming($0, task: task) }
+    }
+}
+
+/// The worker pool: the threads and the jobs that its schedule names. The
+/// schedule decides and `WorkService` carries it out. Main thread only.
+@MainActor
+final class WorkPool {
+    /// The longest a request may run (design.md: ten minutes).
+    static let maxTimeoutMs: UInt32 = 600_000
+
+    /// At most one worker per core but the main thread's (the UI keeps a
+    /// core), at least one and at most eight (roc-signals' default
+    /// `maxWorkers`). `ROC_WORKERS` sets the limit, as does a spec's
+    /// `(worker-pool N)` before the first job.
+    var schedule = WorkerSchedule(limit: Settings.current.workers)
+
+    /// The jobs the page still waits for, by their request's id.
+    var requested: [UInt32: WorkJob] = [:]
+    /// Every job in the schedule, with those that only finish.
+    var jobs: [WorkerSchedule.JobID: WorkJob] = [:]
+    var workers: [WorkerSchedule.WorkerID: WorkerThread] = [:]
+    // A stopped worker can still be running. Keep its timing until its
+    // thread retires or the host tears down, independently of the wire id.
+    fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (worker: WorkerThread, timing: WorkerJobTiming, outcome: ObserveOutcome)] = [:]
+    /// Non-nil during a spec hold. Each live worker can have one queued answer.
+    var heldReplies: [(worker: WorkerThread, reply: WorkerReply)]?
+    /// One timer, for the earliest deadline of any job.
+    fileprivate var timer: Timer?
+    fileprivate var timerDeadline: UInt64 = 0
+    var pumpQueued = false
+
+    init() { schedule.record = Observe.current?.workerPool() }
+
+    var summary: String {
+        let counts = schedule.counts
+        return "workers: limit \(schedule.limit), \(schedule.live) live, \(schedule.running) running, \(schedule.waiting) queued; \(counts.started) started, \(counts.answered) answered, \(counts.lost) lost, \(counts.stopped) stopped, \(counts.timedOut) timed out, \(counts.dropped) dropped"
+    }
+}
+
+extension WorkService {
+    // MARK: Placement
+
+    func submit(_ job: WorkJob, finish: Bool, timeoutMs: UInt32) {
+        let id = job.request.sequence
+        work.requested[job.id] = job
+        work.jobs[id] = job
+        work.schedule.submit(id, key: job.prepared?.key, finish: finish,
+                             deadline: timeoutMs > 0 ? job.end(after: timeoutMs) : nil,
+                             lastEnd: job.end(after: WorkPool.maxTimeoutMs))
+        setTimer()
+        // After the batch: a CANCEL later in it still wins over a free worker.
+        pumpSoon()
+    }
+
+    func pumpSoon() {
+        guard !work.pumpQueued else { return }
+        work.pumpQueued = true
+        context.post { [weak self] in
+            guard let self else { return }
+            self.work.pumpQueued = false
+            self.pumpWork()
+        }
+    }
+
+    /// Hand waiting jobs to workers, as the schedule decides.
+    func pumpWork() {
+        guard !halted else { return }
+        perform(work.schedule.pump())
+    }
+
+    /// Carry out what the schedule decided, in order.
+    private func perform(_ commands: [WorkerSchedule.Command]) {
+        for command in commands {
+            switch command {
+            case .start(let id):
+                work.workers[id] = WorkerThread(seq: id) { [weak self] worker, reply in
+                    MainActorFIFO.shared.post { self?.workerReplied(worker, reply) }
+                }
+                context.trace("worker \(id): started (limit \(work.schedule.limit))")
+            case .run(let id, let worker, let mode):
+                post(work.jobs[id]!, to: work.workers[worker]!, mode)
+            case .forget(let id):
+                work.workers[id]!.send(.forget)
+                context.trace("worker \(id): state released")
+            case .stop(let id, _):
+                work.workers.removeValue(forKey: id)?.stop()
+            }
+        }
+    }
+
+    private func post(_ job: WorkJob, to worker: WorkerThread, _ mode: WorkerSchedule.Mode) {
+        Observe.current?.writer.gauges.workers(1)
+        let order = JobOrder(id: job.request.sequence, task: job.task, mode: mode, payload: job.payload, files: job.files,
+                             prepare: job.prepared?.prepare ?? [], prepareFiles: job.prepared?.files ?? [],
+                             maxOutput: Settings.current.maxOutputBytes, timing: job.timing)
+        context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
+        if let timing = job.timing {
+            timing.waited = work.schedule.hasWaited(job.request.sequence)
+            timing.started = timing.token.now()
+            context.observe(job.id)?.step(.post, at: timing.started)
+        }
+        worker.send(.run(order))
+    }
+
+    // MARK: Answers
+
+    /// A worker's reply, on the main thread. The schedule says whether the
+    /// answer still counts, and it enters Roc only while its request is the
+    /// one in flight. A stopped worker's retirement can still close its
+    /// timing record.
+    func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply, releasingHeld: Bool = false) {
+        switch reply {
+        case .retired:
+            if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
+                stopped.timing.record(thread: worker.observedThread, outcome: stopped.outcome)
+            }
+        case .forgot:
+            work.schedule.forgot(worker.seq)
+            pumpWork()
+        case .answered(let sequence, let outcome):
+            guard work.workers[worker.seq] === worker, let job = work.jobs[sequence] else {
+                return context.trace("worker \(worker.seq): reply after it was stopped: dropped")
+            }
+            if !releasingHeld, work.heldReplies != nil {
+                work.heldReplies?.append((worker, reply))
+                return
+            }
+            var held = false, lost = true
+            if case .done(_, _, let holds) = outcome { (held, lost) = (holds, false) }
+            let (verdict, commands) = work.schedule.answered(sequence, by: worker.seq, held: held, lost: lost)
+            guard verdict != .stale else { fatal("worker \(worker.seq) answered a job that it does not hold") }
+            work.jobs.removeValue(forKey: sequence)
+            defer { job.finishingClaim?.finish() }
+            Observe.current?.writer.gauges.workers(-1)
+            perform(commands)
+            answer(job, outcome, verdict, thread: worker.observedThread)
+            setTimer()
+            pumpWork()
+        }
+    }
+
+    private func answer(_ job: WorkJob, _ outcome: JobOutcome, _ verdict: WorkerSchedule.Verdict, thread: Int64) {
+        let current = verdict == .deliver
+        if current {
+            work.requested.removeValue(forKey: job.id)
+            context.observe(job.id)?.step(.resultDelivered, outcome: outcome.observed)
+        }
+        switch outcome {
+        case .done(let output, let files, _) where current:
+            context.trace("work \(job.id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(files.count) files)")
+            deliverWork(job.request, output, files) { job.timing?.record(thread: thread, outcome: $0) }
+        case .done:
+            job.timing?.record(thread: thread, outcome: .cancelled)
+            context.trace("work \(job.id) \(job.task): finished after it was cancelled; answer dropped")
+        case .lost(let code, let message):
+            job.timing?.record(thread: thread, outcome: current ? outcome.observed : .cancelled)
+            let fault = WorkFault.of(code)
+            guard current else {
+                return context.trace("work \(job.id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
+            }
+            context.say("roc worker fault [\(fault.name)] in task \"\(job.task)\": \(message)")
+            context.answer(job.request, tag: 11, [fault.rawValue], last: true)
+        }
+    }
+
+    // MARK: Cancellation, timeouts, teardown
+
+    /// `CANCEL` of a job: a waiting job is dropped; a running one is stopped
+    /// (its worker discarded and replaced), or with `on_cancel: Finish` runs
+    /// on until its end bound and its answer is dropped. Returns whether `id`
+    /// was a job.
+    func cancel(_ id: UInt32) -> Bool {
+        guard let job = work.requested[id] else { return false }
+        let sequence = job.request.sequence
+        job.timing?.waited = work.schedule.hasWaited(sequence)
+        guard let (from, commands) = work.schedule.cancel(sequence) else { return false }
+        work.requested.removeValue(forKey: id)
+        if work.schedule.isFinishing(sequence) {
+            job.finishingClaim = context.requests.claimWork()
+            context.trace("work \(id) \(job.task): cancelled; finishing")
+        } else {
+            left(job, from, commands, "cancelled", outcome: .cancelled)
+        }
+        setTimer()
+        pumpSoon()
+        return true
+    }
+
+    /// A job left the schedule without an answer.
+    private func left(_ job: WorkJob, _ from: WorkerSchedule.Departure, _ commands: [WorkerSchedule.Command],
+                      _ why: String, outcome: ObserveOutcome) {
+        work.jobs.removeValue(forKey: job.request.sequence)
+        switch from {
+        case .waiting:
+            job.timing?.record(thread: 0, outcome: outcome)
+            context.trace("work \(job.id) \(job.task): \(why) while waiting")
+        case .running(let id):
+            let worker = work.workers[id]!
+            work.heldReplies?.removeAll { $0.worker === worker }
+            if let timing = job.timing { work.stoppedJobs[id] = (worker, timing, outcome) }
+            Observe.current?.writer.gauges.workers(-1)
+            job.finishingClaim?.finish()
+            context.trace("worker \(id): stopped (\(why))")
+        }
+        // The thread unwinds the job at its next allocation or hosted call,
+        // discards the instance and ends.
+        perform(commands)
+    }
+
+    /// Set the pool's timer for the earliest deadline. A later one than it
+    /// is set for costs one early firing at most.
+    private func setTimer() {
+        guard let deadline = work.schedule.nextDeadline else {
+            work.timer?.invalidate()
+            work.timer = nil
+            return
+        }
+        if work.timer != nil, work.timerDeadline <= deadline { return }
+        work.timer?.invalidate()
+        let wait = HostClock.elapsed(from: HostClock.now(), to: deadline)
+        let timer = Timer(timeInterval: HostClock.seconds(wait), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endOverdue(at: HostClock.now()) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        work.timer = timer
+        work.timerDeadline = deadline
+    }
+
+    /// Stop each job whose deadline has passed, wherever it is, and answer
+    /// `Timeout` for those the page still waits for.
+    func endOverdue(at now: UInt64) {
+        work.timer?.invalidate()
+        work.timer = nil
+        while let sequence = work.schedule.due(at: now), let job = work.jobs[sequence] {
+            job.timing?.waited = work.schedule.hasWaited(sequence)
+            if let (from, commands) = work.schedule.timedOut(sequence) {
+                work.requested.removeValue(forKey: job.id)
+                left(job, from, commands, "timed out", outcome: .timeout)
+                context.answer(job.request, tag: 7, [], last: true)
+            } else if let (from, commands) = work.schedule.overran(sequence) {
+                left(job, from, commands, "finishing job overran", outcome: .cancelled)
+            }
+        }
+        setTimer()
+        pumpWork()
+    }
+
+    /// The page released these file tokens: no prepared state keyed on one
+    /// outlives it (a busy holder lets go when its job answers).
+    func releaseStates(_ tokens: [UInt64]) {
+        guard !tokens.isEmpty else { return }
+        perform(work.schedule.release(tokens))
+    }
+
+    /// Teardown: every worker is stopped and every waiting job dropped;
+    /// nothing a worker answers afterwards is delivered. The temporary files
+    /// builders wrote are removed.
+    func teardown() {
+        work.heldReplies = nil
+        work.timer?.invalidate()
+        work.timer = nil
+        let cutoff = Observe.current?.now()
+        for stopped in work.stoppedJobs.values {
+            stopped.timing.record(thread: stopped.worker.observedThread, outcome: stopped.outcome, cutoff: cutoff)
+        }
+        work.stoppedJobs.removeAll()
+        let commands = work.schedule.teardown()
+        for case .stop(let id, job: let sequence?) in commands {
+            guard let job = work.jobs.removeValue(forKey: sequence) else { continue }
+            Observe.current?.writer.gauges.workers(-1)
+            job.timing?.record(thread: work.workers[id]!.observedThread, outcome: .cancelled, cutoff: cutoff)
+            job.finishingClaim?.finish()
+        }
+        for job in work.jobs.values { job.timing?.record(thread: 0, outcome: .cancelled, cutoff: cutoff) }
+        work.jobs.removeAll()
+        work.requested.removeAll()
+        if !commands.isEmpty { context.trace("workers: \(commands.count) stopped at teardown") }
+        perform(commands)
+        TempFile.removeAll()
+    }
+}

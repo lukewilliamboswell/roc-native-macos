@@ -274,7 +274,7 @@ public func rocExpectFailed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
 @_cdecl("roc_crashed")
 public func rocCrashed(_ bytes: UnsafePointer<UInt8>?, _ len: Int) {
     // A crash in a job unwinds that job's call and discards its instance;
-    // the page and every other worker are untouched (Workers.swift).
+    // the page and every other worker are untouched (WorkerContext.swift).
     Observe.current?.log("crashed", text(bytes, len))
     workerRuntimeHooks?.fault(false, bytes, len)
     fatal("Roc crashed: \(text(bytes, len))")
