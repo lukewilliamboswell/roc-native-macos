@@ -394,14 +394,14 @@ valid_document_name = |name| {
 
 ## The first duplicate's index, so its line can be named.
 duplicate_scheme : List(Meta.Scheme) -> Try({ index : U64, scheme : Meta.Scheme }, [Distinct])
-duplicate_scheme = |schemes| {
+duplicate_scheme = |declared| {
 	var $seen = Dict.empty()
 	var $index = 0
-	for scheme in schemes {
-		if $seen.get(scheme).is_ok() {
-			return Ok({ index: $index, scheme })
+	for candidate in declared {
+		if $seen.get(candidate).is_ok() {
+			return Ok({ index: $index, scheme: candidate })
 		}
-		$seen = $seen.insert(scheme, {})
+		$seen = $seen.insert(candidate, {})
 		$index = $index + 1
 	}
 	Err(Distinct)

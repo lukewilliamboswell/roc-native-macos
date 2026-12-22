@@ -1089,14 +1089,14 @@ Spec := [].{
 
 	## How a step is written back, for messages: `(button "+")`.
 	show_loc : Loc -> Str
-	show_loc = |loc| {
-		if loc.is_empty() {
+	show_loc = |target| {
+		if target.is_empty() {
 			return "nothing"
 		}
 		# Balanced within forms can flatten into many more parts than they nest.
-		outer_count = loc.len() - 1
-		outer = loc.take_first(outer_count).map(|part| "(within ${show_part(part)} ")
-		inner = loc.last().map_ok(show_part) ?? "nothing"
+		outer_count = target.len() - 1
+		outer = target.take_first(outer_count).map(|part| "(within ${show_part(part)} ")
+		inner = target.last().map_ok(show_part) ?? "nothing"
 		Str.join_with(outer, "").concat(inner).concat(Str.repeat(")", outer_count))
 	}
 
@@ -1976,11 +1976,11 @@ step_form = |form, number, source_bytes| {
 		("expect-metric-delta-at-most", [Sym(name, np), Int(n, bp)]) if n >= 0 => ExpectMetricDeltaAtMost(metric_name(name, np)?, n, bp)
 		("expect-metric-delta-at-most", _) => return usage("(expect-metric-delta-at-most METRIC N)")
 		("expect-allocations-at-most", _) => match caps(args) {
-			Ok(found) => ExpectAllocationsAtMost(found)
+			Ok(limits) => ExpectAllocationsAtMost(limits)
 			Err(BadCaps) => return usage("(expect-allocations-at-most N), with :dev N after it or alone for a dev build")
 		}
 		("expect-allocated-bytes-at-most", _) => match caps(args) {
-			Ok(found) => ExpectAllocatedBytesAtMost(found)
+			Ok(limits) => ExpectAllocatedBytesAtMost(limits)
 			Err(BadCaps) => return usage("(expect-allocated-bytes-at-most N), with :dev N after it or alone for a dev build")
 		}
 		("expect-no-new-live-allocations", []) => ExpectNoNewLiveAllocations
@@ -3882,7 +3882,7 @@ failure_message = |message, lines| {
 
 # ------------------------------------------------------------------ tests
 
-counter =
+counter_spec =
 	\\(test "increment"
 	\\  (steps
 	\\    (click (button "+"))
@@ -3893,7 +3893,7 @@ counter =
 	\\
 
 expect {
-	parsed = Spec.parse(counter)
+	parsed = Spec.parse(counter_spec)
 	match parsed {
 		Ok({ name, steps: [first, second, third], .. }) =>
 			name == "increment"
@@ -3911,7 +3911,7 @@ expect {
 
 ## Lowering writes one line per step, with the locators' parts as fields.
 expect
-	Spec.parse(counter).map_ok(Spec.lower)
+	Spec.parse(counter_spec).map_ok(Spec.lower)
 		== Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t1\tbutton\t+\n2\tfind\t1\ttext\t1\n3\tdump\n")
 
 ## Control locators keep all valid targets and the order of nested scopes.
@@ -4162,26 +4162,26 @@ expect {
 ## A run that saw what the spec expects has no problems.
 expect {
 	run = Spec.read_run("hello\n@2 obs\n|count 1\n|text 1\n@3 obs\n|(window :width 361 :height 237\n|  (vstack :views 1\n|    (button \"+\")))\n@done\n")
-	Spec.parse(counter).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([])
+	Spec.parse(counter_spec).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([])
 }
 
 ## A miss says where, what was expected and what the run saw.
 expect {
 	run = Spec.read_run("@2 obs\n|count 0\n|candidate 2\n|candidate Counter\n@3 obs\n|(window :width 360 :height 237 (vstack :views 1 (button \"+\")))\n@done\n")
-	Spec.parse(counter).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 4, column: 5 }, message: "expected one (text \"1\"), saw none; the nearest are \"2\", \"Counter\"" }])
+	Spec.parse(counter_spec).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 4, column: 5 }, message: "expected one (text \"1\"), saw none; the nearest are \"2\", \"Counter\"" }])
 }
 
 ## A step the host could not take ends the judging there.
 expect {
 	run = Spec.read_run("@1 fail no button \"+\"\n|want +\n|candidate −\n")
-	Spec.parse(counter).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 3, column: 5 }, message: "no button \"+\"; the nearest are \"−\"" }])
+	Spec.parse(counter_spec).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([{ pos: { line: 3, column: 5 }, message: "no button \"+\"; the nearest are \"−\"" }])
 }
 
 ## Updating rewrites the dump's tree, a node a line from its column, and
 ## only it.
 expect {
 	run = Spec.read_run("@3 obs\n|(window :width 400 :height 237\n|  (vstack :views 2\n|    (button \"+\")\n|    (button \"-\")))\n@done\n")
-	updated = Spec.parse(counter).map_ok(|p| Spec.update(counter, p, run, Judged))
+	updated = Spec.parse(counter_spec).map_ok(|p| Spec.update(counter_spec, p, run, Judged))
 	want =
 		\\(test "increment"
 		\\  (steps

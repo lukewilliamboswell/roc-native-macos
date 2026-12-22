@@ -207,7 +207,7 @@ saving = || {
 	saved = cells.todos.signal().map(
 		|table| {
 			rows = table.fold([], |found, key, task| found.append({ key, task }))
-			Todos.encode(rows.sort_by(|row| row.key).map(|row| row.task))
+			Todos.encode(rows.sort_by(|kept| kept.key).map(|kept| kept.task))
 		},
 	)
 	Engine.watch_changes(

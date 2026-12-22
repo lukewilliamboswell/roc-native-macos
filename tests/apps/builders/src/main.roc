@@ -419,7 +419,7 @@ page : Str, Engine.Boot -> Elem(Engine.StoreRoot(_))
 page = |name, boot|
 	match name {
 		"Controls" => controls()
-		"Text" => text()
+		"Text" => text_page()
 		"Styles" => styles()
 		"Locators" => locators()
 		"panes" => panes()
@@ -599,8 +599,8 @@ controls = ||
 		],
 	)
 
-text : () -> Elem(Engine.StoreRoot(_))
-text = ||
+text_page : () -> Elem(Engine.StoreRoot(_))
+text_page = ||
 	section(
 		"NOTES",
 		Ui.vstack(

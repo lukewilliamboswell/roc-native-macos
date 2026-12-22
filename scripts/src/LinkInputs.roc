@@ -464,8 +464,8 @@ lib = { name: "libobjc", path: "usr/lib/libobjc.tbd", install_name: "/usr/lib/li
 stret : LinkInputs.Symbol
 stret = { name: "_objc_msgSend_stret", evidence: "objc4", only: Ok(["x86_64-macos"]) }
 
-catalog : LinkInputs.Catalog
-catalog = { schema_version: 3, tapi_targets: ["arm64-macos", "x86_64-macos"], run_shim: { evidence: "roc", symbols: ["_objc_retain"] }, libraries: [lib] }
+test_catalog : LinkInputs.Catalog
+test_catalog = { schema_version: 3, tapi_targets: ["arm64-macos", "x86_64-macos"], run_shim: { evidence: "roc", symbols: ["_objc_retain"] }, libraries: [lib] }
 
 ## The stub: both targets, sorted symbols, quoted.
 expect
@@ -493,24 +493,24 @@ expect
 expect LinkInputs.tbd({ ..lib, symbols: [stret] }) == "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: '/usr/lib/libobjc.A.dylib'\nexports:\n  - targets: [ x86_64-macos ]\n    symbols:\n      - '_objc_msgSend_stret'\n...\n"
 
 expect {
-	both = { ..catalog, libraries: [{ ..lib, symbols: lib.symbols.append(stret) }] }
+	both = { ..test_catalog, libraries: [{ ..lib, symbols: lib.symbols.append(stret) }] }
 	LinkInputs.exported(both, "arm64-macos").len() == 2 and LinkInputs.exported(both, "x86_64-macos").contains(("_objc_msgSend_stret", "libobjc"))
 }
 
-expect LinkInputs.check(catalog) == Ok([("_objc_retain", "libobjc"), ("_OBJC_CLASS_$_NSObject", "libobjc")])
-expect LinkInputs.check({ ..catalog, schema_version: 2 }).is_err()
-expect LinkInputs.check({ ..catalog, tapi_targets: ["arm64-macos"] }).is_err()
-expect LinkInputs.check({ ..catalog, libraries: [lib, { ..lib, path: "usr/lib/other.tbd", name: "other" }] }) == Err("_objc_retain is owned by both libobjc and other")
-expect LinkInputs.check({ ..catalog, libraries: [{ ..lib, symbols: [{ name: "_x", evidence: "", only: Err(Missing) }] }] }) == Err("_x names no evidence")
-expect LinkInputs.check({ ..catalog, libraries: [{ ..lib, symbols: lib.symbols.append(stret) }] }).is_ok()
-expect LinkInputs.check({ ..catalog, libraries: [{ ..lib, symbols: [{ ..stret, only: Ok([]) }] }] }).is_err()
-expect LinkInputs.check({ ..catalog, libraries: [{ ..lib, symbols: [{ ..stret, only: Ok(["arm64-macos", "x86_64-macos"]) }] }] }).is_err()
-expect LinkInputs.check({ ..catalog, libraries: [{ ..lib, symbols: [{ ..stret, only: Ok(["i386-macos"]) }] }] }).is_err()
+expect LinkInputs.check(test_catalog) == Ok([("_objc_retain", "libobjc"), ("_OBJC_CLASS_$_NSObject", "libobjc")])
+expect LinkInputs.check({ ..test_catalog, schema_version: 2 }).is_err()
+expect LinkInputs.check({ ..test_catalog, tapi_targets: ["arm64-macos"] }).is_err()
+expect LinkInputs.check({ ..test_catalog, libraries: [lib, { ..lib, path: "usr/lib/other.tbd", name: "other" }] }) == Err("_objc_retain is owned by both libobjc and other")
+expect LinkInputs.check({ ..test_catalog, libraries: [{ ..lib, symbols: [{ name: "_x", evidence: "", only: Err(Missing) }] }] }) == Err("_x names no evidence")
+expect LinkInputs.check({ ..test_catalog, libraries: [{ ..lib, symbols: lib.symbols.append(stret) }] }).is_ok()
+expect LinkInputs.check({ ..test_catalog, libraries: [{ ..lib, symbols: [{ ..stret, only: Ok([]) }] }] }).is_err()
+expect LinkInputs.check({ ..test_catalog, libraries: [{ ..lib, symbols: [{ ..stret, only: Ok(["arm64-macos", "x86_64-macos"]) }] }] }).is_err()
+expect LinkInputs.check({ ..test_catalog, libraries: [{ ..lib, symbols: [{ ..stret, only: Ok(["i386-macos"]) }] }] }).is_err()
 
 expect LinkInputs.macho_target([0xCF, 0xFA, 0xED, 0xFE, 0x07, 0x00, 0x00, 0x01, 3]) == Ok("x86_64-macos") and LinkInputs.macho_target([0xCF, 0xFA, 0xED, 0xFE, 0x0C, 0x00, 0x00, 0x01]) == Ok("arm64-macos") and LinkInputs.macho_target([0xCA, 0xFE]) == Err(NotMachO)
-expect LinkInputs.check({ ..catalog, libraries: [{ ..lib, path: "../x.tbd" }] }) == Err("bad or repeated path ../x.tbd")
-expect LinkInputs.check({ ..catalog, run_shim: { evidence: "roc", symbols: ["_mmap"] } }) == Err("run_shim lists _mmap, which no library owns")
-expect LinkInputs.check({ ..catalog, run_shim: { evidence: "", symbols: [] } }) == Err("run_shim names no evidence")
+expect LinkInputs.check({ ..test_catalog, libraries: [{ ..lib, path: "../x.tbd" }] }) == Err("bad or repeated path ../x.tbd")
+expect LinkInputs.check({ ..test_catalog, run_shim: { evidence: "roc", symbols: ["_mmap"] } }) == Err("run_shim lists _mmap, which no library owns")
+expect LinkInputs.check({ ..test_catalog, run_shim: { evidence: "", symbols: [] } }) == Err("run_shim names no evidence")
 expect LinkInputs.symbol_ok("_realpath$DARWIN_EXTSN") and LinkInputs.symbol_ok("dyld_stub_binder") and !LinkInputs.symbol_ok("9x") and !LinkInputs.symbol_ok("a b")
 
 ## A reference the catalog does not own fails; a defined one and a Roc

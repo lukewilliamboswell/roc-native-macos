@@ -138,16 +138,16 @@ Sign := [].{
 step : Str, List(Str) -> Sign.Step
 step = |program, args| { program, args, shown: Str.join_with([program].concat(args), " ") }
 
-here : Sign.Here
-here = { mac: Bool.True, codesign: Bool.True, rcodesign: Bool.False, prefer: "", identity: "", p12: "" }
+this_mac : Sign.Here
+this_mac = { mac: Bool.True, codesign: Bool.True, rcodesign: Bool.False, prefer: "", identity: "", p12: "" }
 
 ## Ad hoc: codesign on a Mac, rcodesign elsewhere, nobody without a tool.
 expect {
 	actual = [
-		Sign.choose(here, Bool.False),
-		Sign.choose({ ..here, mac: Bool.False, codesign: Bool.False, rcodesign: Bool.True }, Bool.False),
-		Sign.choose({ ..here, rcodesign: Bool.True, prefer: "rcodesign" }, Bool.False),
-		Sign.choose({ ..here, mac: Bool.False, codesign: Bool.False }, Bool.False),
+		Sign.choose(this_mac, Bool.False),
+		Sign.choose({ ..this_mac, mac: Bool.False, codesign: Bool.False, rcodesign: Bool.True }, Bool.False),
+		Sign.choose({ ..this_mac, rcodesign: Bool.True, prefer: "rcodesign" }, Bool.False),
+		Sign.choose({ ..this_mac, mac: Bool.False, codesign: Bool.False }, Bool.False),
 	]
 	actual == [Ok(Seal(AdHoc(Codesign))), Ok(Seal(AdHoc(Rcodesign))), Ok(Seal(AdHoc(Rcodesign))), Ok(Unsealed)]
 }
@@ -155,9 +155,9 @@ expect {
 ## A Developer ID: the keychain with codesign, a .p12 with rcodesign.
 expect {
 	actual = [
-		Sign.choose({ ..here, identity: "Developer ID Application: Jane (TEAM)" }, Bool.True),
-		Sign.choose({ ..here, mac: Bool.False, codesign: Bool.False, rcodesign: Bool.True, p12: "/tmp/id.p12" }, Bool.True),
-		Sign.choose({ ..here, rcodesign: Bool.True, p12: "/tmp/id.p12" }, Bool.True),
+		Sign.choose({ ..this_mac, identity: "Developer ID Application: Jane (TEAM)" }, Bool.True),
+		Sign.choose({ ..this_mac, mac: Bool.False, codesign: Bool.False, rcodesign: Bool.True, p12: "/tmp/id.p12" }, Bool.True),
+		Sign.choose({ ..this_mac, rcodesign: Bool.True, p12: "/tmp/id.p12" }, Bool.True),
 	]
 	actual == [Ok(Seal(Keychain("Developer ID Application: Jane (TEAM)"))), Ok(Seal(P12("/tmp/id.p12"))), Ok(Seal(P12("/tmp/id.p12")))]
 }
@@ -166,10 +166,10 @@ expect {
 ## says what is missing.
 expect {
 	actual = [
-		Sign.choose(here, Bool.True),
-		Sign.choose({ ..here, p12: "/tmp/id.p12" }, Bool.True),
-		Sign.choose({ ..here, prefer: "rcodesign" }, Bool.False),
-		Sign.choose({ ..here, prefer: "signtool" }, Bool.False),
+		Sign.choose(this_mac, Bool.True),
+		Sign.choose({ ..this_mac, p12: "/tmp/id.p12" }, Bool.True),
+		Sign.choose({ ..this_mac, prefer: "rcodesign" }, Bool.False),
+		Sign.choose({ ..this_mac, prefer: "signtool" }, Bool.False),
 	]
 	match actual {
 		[Err(NoDeveloperId(mac)), Err(NoDeveloperId(no_tool)), Err(SignToolMissing("rcodesign")), Err(BadSignTool("signtool"))] =>

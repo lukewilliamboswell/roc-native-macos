@@ -1224,23 +1224,23 @@ expect
 		== { version: "26.3", build: "17C529", swift: "6.2.4" }
 expect Build.toolchain_found("", "") == { version: "unknown", build: "unknown", swift: "unknown" }
 
-pin : Build.Toolchain
-pin = { application: "Xcode_26.3.app", version: "26.3", build: "17C529", swift: "6.2.4" }
+test_pin : Build.Toolchain
+test_pin = { application: "Xcode_26.3.app", version: "26.3", build: "17C529", swift: "6.2.4" }
 
 newer : Build.Found
 newer = { version: "26.6", build: "17F42", swift: "6.3.3" }
 
 ## The pinned toolchain builds; another fails with what to do, unless
 ## ROC_HOST_TOOLCHAIN is `any`; any other value of it fails.
-expect Build.toolchain_check(pin, Build.pinned(pin), "") == Ok(Pinned)
-expect Build.toolchain_check(pin, newer, "any") == Ok(Differs("Xcode 26.6 (17F42, Swift 6.3.3)"))
+expect Build.toolchain_check(test_pin, Build.pinned(test_pin), "") == Ok(Pinned)
+expect Build.toolchain_check(test_pin, newer, "any") == Ok(Differs("Xcode 26.6 (17F42, Swift 6.3.3)"))
 expect
-	match Build.toolchain_check(pin, newer, "") {
+	match Build.toolchain_check(test_pin, newer, "") {
 		Err(message) => message.starts_with("This checkout builds its host with Xcode 26.3 (17C529, Swift 6.2.4), but this Mac has Xcode 26.6 (17F42, Swift 6.3.3): install Xcode 26.3 and select it with `sudo xcode-select -s /Applications/Xcode_26.3.app`") and message.contains("ROC_HOST_TOOLCHAIN=any")
 		Ok(_) => Bool.False
 	}
-expect Build.toolchain_check(pin, { version: "26.3", build: "17C529", swift: "6.3" }, "").is_err()
-expect Build.toolchain_check(pin, newer, "yes").is_err()
+expect Build.toolchain_check(test_pin, { version: "26.3", build: "17C529", swift: "6.3" }, "").is_err()
+expect Build.toolchain_check(test_pin, newer, "yes").is_err()
 
 ## The runner defaults to all cases and accepts only one selection.
 expect Build.parse_mode([]) == Ok(RunAll) and Build.parse_mode(["--list"]) == Ok(ListOnly)
