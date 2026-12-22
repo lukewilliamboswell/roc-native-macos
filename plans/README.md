@@ -10,6 +10,16 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 110 plans: 21 small, 60 medium, 29 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
+Workers and streaming come first, ahead of the milestones below, so that
+interface work and services are written once, on the finished pattern:
+
+1. The pool: `workers/01`, `host-refactor/18`, `workers/03`, with `workers/13`.
+2. Streams, handles and fairness: `workers/06`, `05`, `02`, `15`, `04`, `14`.
+3. The services that prove them: `network/04` (SQLite), `network/06` (TCP) and
+   `workers/08` (`Cmd`), then `workers/11` and `network/05`.
+
+New work on views and other features waits for the first two groups.
+
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
