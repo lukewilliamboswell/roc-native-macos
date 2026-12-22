@@ -28,7 +28,7 @@ Worst first:
 | 8 | Token fields (`TokenField.reconcile`, `TokenFieldKind`) | Does not take focus back after a correction. Gives AppKit no completions | Editing after the app refuses a token, and the completion menu |
 | 9 | Saved layout (`Split.setAttribute`, `Lists.swift`) | `remember` is ignored, and saved columns are not restored | All of restoring. Storage is already empty in a spec, so the branch is not needed |
 | 10 | Colour wells and combo boxes (`ColorWellKind`, `TextFieldKind`) | Mouse, space and `performClick` do nothing. Arrow keys fail the step | Keyboard use of both controls |
-| 11 | Surfaces (`Drawing.swift` 1200, `SurfaceMetal.swift` 48 and 648, `SurfaceShaders.swift` 472) | Draws hidden windows, with Core Graphics, never skips a frame, and compiles shaders at once | The Metal renderer unless a step asks for it, dropped frames, a shader that arrives late |
+| 11 | Surfaces (`DrawingSurface.updateTicking`, `SurfaceRenderer.choice`, `MetalRenderer.program`) | Draws hidden windows, with Core Graphics, and compiles shaders at once | The Metal renderer unless a step asks for it, a shader that arrives late, `nextDrawable`, the copy to a drawable, presenting and its lag, skipped frames, and a surface whose frame Metal never reports |
 | 12 | Announcements (`Host.swift` 948) | Kept in a list | The post to AppKit |
 | 13 | Recorded input (`Host.swift` 378 and 390) | Not recorded | Nothing the app sees. The recorder should take a step as its input |
 | 14 | Window title (`DocumentWindows.swift` 11) | "Roc" in place of the app's name | The default title |

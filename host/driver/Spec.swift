@@ -322,6 +322,7 @@ extension Host {
     /// any work it posts before observing the current windows.
     private static func settleSpec(_ currentHost: () -> Host?, steps: SpecSteps) async -> Host? {
         while !Task.isCancelled, let host = currentHost(), host.specSteps === steps, host.canTurn() {
+            await FrameClock.shared.settled()
             await host.pending.settled(.posted)
             guard !Task.isCancelled else { return nil }
             guard host.canTurn() else { continue }

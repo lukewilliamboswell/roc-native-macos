@@ -536,11 +536,11 @@ final class MetalTarget {
         e.setFragmentTexture(image, index: 0)
     }
 
-    /// Copy the latest frame into `drawable`'s texture (same size and format).
-    func copy(into commands: MTLCommandBuffer, _ drawable: CAMetalDrawable) {
-        guard drawable.texture.width == width, drawable.texture.height == height, let blit = commands.makeBlitCommandEncoder() else { return }
+    /// Copy the latest frame into `image` (same size and format).
+    func copy(into commands: MTLCommandBuffer, _ image: MTLTexture) {
+        guard image.width == width, image.height == height, let blit = commands.makeBlitCommandEncoder() else { return }
         blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: width, height: height, depth: 1),
-                  to: drawable.texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+                  to: image, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
         blit.endEncoding()
     }
 
@@ -562,6 +562,69 @@ final class MetalTarget {
     }
 }
 
+// MARK: - Where frames go
+
+/// Where a surface's finished frames appear. The frame clock says which one
+/// it is, because whatever paces the frames also takes them.
+@MainActor
+protocol FrameScreen: AnyObject {
+    /// The image to put the next frame in, if there is one.
+    func nextImage(width: Int, height: Int) -> (any FrameImage)?
+}
+
+@MainActor
+protocol FrameImage {
+    var texture: MTLTexture { get }
+    /// Show the image when `commands` has drawn it. `arrived` runs once, on
+    /// any thread, with the time it appeared, or 0 if it never did.
+    func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (Double) -> Void)
+}
+
+/// The Mac's display, through the surface's layer. `nextDrawable` waits when
+/// every drawable of the layer is in use, so a surface asks for one only
+/// when its last frame has arrived.
+private final class DisplayScreen: FrameScreen {
+    private struct Image: FrameImage {
+        let drawable: CAMetalDrawable
+        var texture: MTLTexture { drawable.texture }
+
+        func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (Double) -> Void) {
+            drawable.addPresentedHandler { @Sendable in arrived($0.presentedTime) }
+            commands.present(drawable)
+        }
+    }
+
+    private let layer: CAMetalLayer
+    init(_ layer: CAMetalLayer) { self.layer = layer }
+
+    func nextImage(width: Int, height: Int) -> (any FrameImage)? {
+        layer.nextDrawable().map(Image.init)
+    }
+}
+
+/// The screen of a clock that moves in steps: an image of its own, which a
+/// frame reaches when the GPU has drawn it.
+private final class SteppedScreen: FrameScreen {
+    private struct Image: FrameImage {
+        let texture: MTLTexture
+
+        func show(after commands: MTLCommandBuffer, arrived: @escaping @Sendable (Double) -> Void) {
+            commands.addCompletedHandler { @Sendable _ in arrived(0) }
+        }
+    }
+
+    private let device: MTLDevice
+    private var image: MTLTexture?
+    init(_ device: MTLDevice) { self.device = device }
+
+    func nextImage(width: Int, height: Int) -> (any FrameImage)? {
+        if let image, image.width == width, image.height == height { return Image(texture: image) }
+        let made = MetalTarget.texture(device, width, height, MetalRenderer.colorFormat, samples: 1, usage: [.shaderRead])
+        image = made
+        return Image(texture: made)
+    }
+}
+
 // MARK: - A surface's layer
 
 /// A display-paced surface's Metal state: its layer over the view's own,
@@ -569,17 +632,21 @@ final class MetalTarget {
 @MainActor
 final class MetalSurface {
     let renderer: MetalRenderer
-    let layer = CAMetalLayer()
+    let layer: CAMetalLayer
     private(set) var target: MetalTarget?
+    private lazy var display = DisplayScreen(layer)
+    private lazy var stepped = SteppedScreen(renderer.device)
+    private var screen: any FrameScreen { FrameClock.shared.manual ? stepped : display }
 
     /// A Metal layer over `host`, or nil without a device.
-    static func make(over host: CALayer?) -> MetalSurface? {
+    static func make(over host: CALayer?, layer: CAMetalLayer = CAMetalLayer()) -> MetalSurface? {
         guard let renderer = MetalRenderer.acquire(), let host else { return nil }
-        return MetalSurface(renderer, over: host)
+        return MetalSurface(renderer, layer, over: host)
     }
 
-    private init(_ renderer: MetalRenderer, over host: CALayer) {
+    private init(_ renderer: MetalRenderer, _ layer: CAMetalLayer, over host: CALayer) {
         self.renderer = renderer
+        self.layer = layer
         layer.device = renderer.device
         layer.pixelFormat = MetalRenderer.colorFormat
         layer.framebufferOnly = false
@@ -621,8 +688,8 @@ final class MetalSurface {
     /// Called on the main thread when the GPU fails a frame that ran a
     /// shader (the system's GPU watchdog stops one that runs too long).
     var onShaderFault: ((String) -> Void)?
-    /// Frames presented to the layer whose presented handler has not run:
-    /// those waiting for the glass. A frame due while one waits is skipped,
+    /// Frames shown on the screen that have not arrived there yet: those
+    /// waiting for the glass. A frame due while one waits is skipped,
     /// so the layer never queues a second frame: queued, every later frame
     /// reached the glass a refresh or two late, and the picture lagged as much.
     private(set) var awaiting = 0
@@ -642,27 +709,42 @@ final class MetalSurface {
 
     private var observation: (session: Observe, surface: Int64)?
 
-    /// Render a frame and present it; false when it was skipped because
-    /// the GPU is behind.
+    private var isSettled: Bool { inFlight == 0 && awaiting == 0 }
+    private var settling: [CheckedContinuation<Void, Never>] = []
+
+    /// Every frame so far is drawn and on its screen.
+    func settled() async {
+        while !isSettled {
+            await withCheckedContinuation { settling.append($0) }
+        }
+    }
+
+    private func resumeSettled() {
+        guard isSettled else { return }
+        let waiting = settling
+        settling = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    /// Render a frame and show it. False when it was skipped, because the
+    /// GPU is behind or the last frame has not arrived.
     @discardableResult
     func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil,
                label: String = "", timing: Int = 0, aim: Double? = nil, observed: FrameRecords.Draw? = nil) -> Bool {
-        guard Settings.current.frames == .manual
-                || (inFlight < MetalSurface.maxInFlight && awaiting < MetalSurface.maxAwaiting) else {
+        guard inFlight < MetalSurface.maxInFlight, awaiting < MetalSurface.maxAwaiting else {
             if let observed { _ = record(observed, skipped: true) }
             return false
         }
         guard let target, let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
-        let drawable = layer.nextDrawable()
-        if let drawable { target.copy(into: commands, drawable) }
+        let image = screen.nextImage(width: target.width, height: target.height)
+        if let image { target.copy(into: commands, image.texture) }
         let frame = observed.flatMap { record($0, skipped: false) }
-        if let drawable {
+        if let image {
             // When the frame reached the glass (0 if it never did): how far
             // behind its target frames appear, and AVTiming's record.
             let aimed = aim
             awaiting += 1
-            drawable.addPresentedHandler { @Sendable [weak self] d in
-                let at = d.presentedTime
+            image.show(after: commands) { @Sendable [weak self] at in
                 frame?.step(.presentedPosted)
                 MainActorFIFO.shared.post { [weak self] in
                     frame?.presented(at: at)
@@ -670,7 +752,6 @@ final class MetalSurface {
                     if timing != 0 { AVTiming.shared.presented(timing, at: at) }
                 }
             }
-            commands.present(drawable)
         } else {
             if let frame, let observed { observed.session.frames.noDrawable(frame) }
             if timing != 0 { AVTiming.shared.presented(timing, at: 0) }
@@ -688,6 +769,7 @@ final class MetalSurface {
                 frame?.gpu(duration: gpu)
                 guard let self else { return }
                 self.inFlight -= 1
+                self.resumeSettled()
                 if let failed, shaded { self.onShaderFault?(failed) }
                 if let gpu {
                     let milliseconds = Double(gpu) / 1_000_000
@@ -712,6 +794,7 @@ final class MetalSurface {
     /// A frame's presented handler ran (main thread).
     private func presented(at: Double, aimed: Double?) {
         awaiting = max(0, awaiting - 1)
+        resumeSettled()
         guard at > 0, let aimed else { return }
         lags.append(min(max(at - aimed, 0), 0.1))
         if lags.count > MetalSurface.lagWindow { lags.removeFirst() }

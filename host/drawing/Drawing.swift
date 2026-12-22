@@ -519,7 +519,7 @@ package final class DrawingSurface: NSView {
     private var historyScale = 1.0
     private var historySize = (width: 0, height: 0)
     /// While display-paced and drawing with Metal (SurfaceMetal.swift).
-    private var metal: MetalSurface?
+    private(set) var metal: MetalSurface?
 
     /// The shaders the app asks for, the programs drawing now (the last
     /// good of each stage), each stage's errors, and the status last
@@ -732,6 +732,9 @@ package final class DrawingSurface: NSView {
     /// How long after its display-link target a frame reaches the glass:
     /// Metal's measure of its last frames, 0 for Core Graphics.
     var presentLag: Double { metal?.presentLag ?? 0 }
+
+    /// Every frame so far is drawn and on its screen.
+    func framesSettled() async { await metal?.settled() }
 
     /// Draw one logical frame for this clock sample.
     private func produce(_ timing: SurfaceFrameTiming, observed: FrameRecords.Draw? = nil) {
@@ -1377,6 +1380,14 @@ package final class FrameClock {
     package func advance(_ seconds: Double) {
         manualTime += seconds
         for s in ticking { s.tick(at: manualTime, manualUsesUptime: manualUsesUptime) }
+    }
+
+    /// Wait, without holding the main thread, until the frames of the last
+    /// step have arrived. The next step then finds every surface ready, and
+    /// none skips a frame.
+    package func settled() async {
+        guard manual else { return }
+        for s in ticking { await s.framesSettled() }
     }
 
     /// Frames from the display from here on (`clock:display`), or from

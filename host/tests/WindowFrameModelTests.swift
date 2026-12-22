@@ -1037,6 +1037,37 @@ enum WindowFrameModelTests {
                 try check(!surface.ticking, "Even driven surfaces must pause in an invisible window.")
             }
         },
+        // The frame's callbacks need the run loop, which does not run here.
+        // So the first frame stays on its way, as when a display takes none.
+        Case("WindowFrameModelTests.metalDrawsAgainAfterOcclusion") {
+            try withPresentationHost { host, window, app in
+                let renderer = SurfaceRenderer.choice
+                SurfaceRenderer.choice = .metal
+                defer { SurfaceRenderer.choice = renderer }
+                mountWindow(host, child: "ui-surface")
+                host.apply([0] + attr("pacing", "display", 2))
+                let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
+                surface.setFrameSize(NSSize(width: 40, height: 30))
+                host.primaryWindow.shown()
+                guard let first = surface.metal else {
+                    try check(MetalRenderer.device == nil, "The visible surface did not choose Metal.")
+                    return
+                }
+                @MainActor func tick(_ time: Double) -> Bool {
+                    let before = surface.frames
+                    surface.tick(at: time, link: (time - 0.016, time))
+                    return surface.frames == before + 1
+                }
+                try check(tick(1) && !tick(2) && first.awaiting == 1, "The first frame should be on its way.")
+                let note = Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+                window.occludedForTest = true
+                app.windowDidChangeOcclusionState(note)
+                try check(surface.metal == nil, "A covered surface kept its layer.")
+                window.occludedForTest = false
+                app.windowDidChangeOcclusionState(note)
+                try check(surface.metal?.awaiting == 0 && tick(3), "The surface did not draw again when it was visible.")
+            }
+        },
         Case("WindowFrameModelTests.rejectsFixedFullScreenStartup", fatalMessage: "a FixedSize window cannot open in FullScreen") {
             HostSplitTests.makeHost().apply([0] + element("ui-window", 1, 0)
                 + attr("resizing", "fixed", 1) + attr("startup-state", "full-screen", 1))

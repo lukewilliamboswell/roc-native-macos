@@ -612,7 +612,7 @@ outside. Behind an edge, a spec and a person run the same code.
 
 | Input | AppKit's events and the pointer | A step sends the control's action or a key
 | Time | The Mac's clock and time zone | A clock that steps move, in UTC
-| Frames | The display | The `frame` step
+| Frames | The display paces and shows them | The `frame` step paces them, and an image takes them
 | HTTP and timers | The network and the run loop | Held until a step answers
 | Boot facts | The process environment and system settings | The spec's setup, or fixed values
 | Storage | The app's preferences | Memory that starts empty

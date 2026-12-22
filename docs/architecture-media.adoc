@@ -112,7 +112,9 @@ the gap, and since a trail's fade and motion are rates, the picture keeps
 time. Nothing here calls the engine: a tick reads native sources, never Roc.
 In a spec run the clock is controlled instead. It starts at 0, a spec's
 `(frame)` step moves it and ticks every surface on it, and no display link
-runs, so a spec draws the same frames everywhere.
+runs, so a spec draws the same frames everywhere. The next step waits, off
+the main thread, until the frames of this one have arrived, so no step
+skips a frame.
 
 While recording, `FrameLink.fire` and a manual step both enter
 `DrawingSurface.tick` on the main thread. Its `paint` tick covers one
@@ -181,6 +183,18 @@ and pipeline states are shared while any surface renders with Metal, and
 released with the last one. The shaders are Metal source in that file,
 compiled when the first surface needs them (`makeLibrary(source:options:)`),
 so the host build has no Metal step.
+
+The frame clock also says where finished frames go (`FrameScreen`). At the
+display's pace that is the layer's next drawable. With a stepped clock it is
+an image of the surface's own, which a frame reaches when the GPU has drawn
+it, so a spec never depends on whether the Mac's screen is on. All else is
+the same code.
+
+`nextDrawable` can wait up to a second when the display holds every drawable,
+as it can when it shows nothing. A surface asks for one only when Metal has
+reported its last frame. Besides that one, the display can still hold the
+drawable that it shows. A surface that is hidden, covered or minimized drops
+its layer, and gets a new one when it is visible.
 
 === Trails and their storage
 
@@ -325,8 +339,8 @@ sent as the `shader` event on the next pass of the main run loop
 (`DispatchQueue.main.async`), never from inside a turn or a frame.
 
 *Limits.* `MetalSurface` counts frames committed and not yet completed;
-with two in flight a frame is skipped (outside a spec), so a slow stage
-never blocks the main thread in `nextDrawable`. A command buffer that ends
+with two in flight a frame is skipped, so a slow stage never blocks the main
+thread. A command buffer that ends
 in error while a stage ran (macOS's GPU watchdog stops one that runs for
 seconds) drops both programs, clears the history and reports `failed` at
 line 0 with the GPU's message, until the app sends new sources.

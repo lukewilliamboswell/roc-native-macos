@@ -292,7 +292,7 @@ durations even at `summary` detail.
 | `refresh_ns, target_ns` | Display link's last refresh and next target, relative to capture start
 | `drawn_for_ns` | Time the scene represents, including compensation for presentation lag
 | `draw_ns` | Main-thread frame preparation, including Metal encoding or Core Graphics trail compositing. Later AppKit repaints are outside the tick.
-| `presented_ns` | Metal presentation time. NULL for Core Graphics, an invalid time or a presentation still pending at retirement or quit.
+| `presented_ns` | Metal presentation time. NULL for Core Graphics, a stepped clock, an invalid time or a presentation still pending at retirement or quit.
 | `gpu_ns` | Time between Metal's GPU start and end. NULL for Core Graphics, invalid times or a missing completion.
 | `skipped` | One when the renderer skipped a frame under load, zero otherwise
 |===
