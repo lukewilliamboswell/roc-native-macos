@@ -594,14 +594,15 @@ glue! = |roc, check| {
 ## from the engine package `platform/main.roc` names (`scripts/src/Facade.roc`),
 ## or check that the committed ones are current. The package is downloaded
 ## once into `build/engine-package`; `roc` verifies the same URL's hash
-## whenever it builds the platform.
+## whenever it builds the platform. A path to a checkout is read in place.
 engine! : Bool => Try({}, Str)
 engine! = |check| {
 	url = Facade.package_url(read!("platform/main.roc")?) ? |_| "platform/main.roc names no `engine:` package"
 	archive = url.split_on("/").last() ? |_| "${url} names no file"
 	cache = "build/engine-package"
-	source = "${cache}/${archive.drop_suffix(".tar.zst")}"
-	if !(Path.exists!(Path.utf8("${source}/main.roc")) ?? Bool.False) {
+	local = !url.starts_with("https://")
+	source = if (local) "platform/${url.drop_suffix("/main.roc")}" else "${cache}/${archive.drop_suffix(".tar.zst")}"
+	if !local and !(Path.exists!(Path.utf8("${source}/main.roc")) ?? Bool.False) {
 		fresh!(source)?
 		download = "${cache}/${archive}"
 		step!(Cmd.new("curl").args(["-fsSL", "--retry", "3", "-o", download, url].map(OsStr.from_str)), "curl ${url}")?

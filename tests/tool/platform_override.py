@@ -1,7 +1,9 @@
 """Exercise local platform replacement and init with the real Roc compiler."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +52,16 @@ def check_invalid_metadata(root, launcher):
         assert "Building " not in failure.stdout, failure.stdout
 
 
+def link_engine(repo, root):
+    # Roc reads a relative package path from the link's own folder. Put the
+    # engine's checkout at the same place beside this one.
+    named = re.search(r'engine: "([^"]+)"', (repo / "platform/main.roc").read_text())[1]
+    if not named.startswith("https://"):
+        checkout = Path(named).parent.parent
+        link = Path(os.path.normpath(root / "platform" / checkout))
+        link.symlink_to((repo / "platform" / checkout).resolve(), target_is_directory=True)
+
+
 def check_document_type(repo, root, launcher):
     # The full gate has already built the platform. A standalone tool
     # check on a clean Mac needs the same local inputs.
@@ -61,7 +73,10 @@ def check_document_type(repo, root, launcher):
         subprocess.run(["roc-stable", "scripts/build.roc", "--", "--platform"], check=True)
 
     source = repo / "examples/checksum"
+    root = root / "checkout"
+    root.mkdir()
     (root / "platform").symlink_to(repo / "platform", target_is_directory=True)
+    link_engine(repo, root)
     app = root / "examples/checksum"
     for directory in ("src", "logic", "assets"):
         shutil.copytree(source / directory, app / directory)

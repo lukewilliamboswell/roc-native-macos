@@ -28,14 +28,15 @@ Facade := [].{
 		}
 	}
 
-	## The engine package's URL: the `engine:` entry of the platform root's
-	## `packages`.
+	## The engine package as the `engine:` entry of the platform root's
+	## `packages` names it: a release's URL, or the path of a checkout's
+	## `main.roc`, from `platform/`.
 	package_url : Str -> Try(Str, [NoPackage])
 	package_url = |root|
 		match root.split_on("engine: \"") {
 			[_, rest, ..] =>
 				match rest.split_on("\"") {
-					[url, ..] if url.starts_with("https://") and url.ends_with(".tar.zst") => Ok(url)
+					[url, ..] if (url.starts_with("https://") and url.ends_with(".tar.zst")) or (url.starts_with("../") and url.ends_with("/main.roc")) => Ok(url)
 					_ => Err(NoPackage)
 				}
 			_ => Err(NoPackage)
@@ -177,6 +178,7 @@ declarations = |name, source| {
 }
 
 expect Facade.package_url("\tpackages { engine: \"https://x.invalid/engine-A.tar.zst\" }\n") == Ok("https://x.invalid/engine-A.tar.zst")
+expect Facade.package_url("\tpackages { engine: \"../../signals/engine/main.roc\" }\n") == Ok("../../signals/engine/main.roc")
 expect Facade.package_url("\tpackages { cbor: \"https://x.invalid/c.tar.zst\" }\n") == Err(NoPackage)
 
 expect Facade.member("\tCell(st, a) : EngineCell(st, a)") == Ok(Type("Cell(st, a)"))

@@ -3,5 +3,5 @@
 package
 	[Book, Cards, Contact, Search, Tags, VCard]
 	{
-		engine: "https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst",
+		engine: "../../../../wt-signals-view-keys/engine/main.roc",
 	}

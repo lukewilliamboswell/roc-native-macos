@@ -897,7 +897,7 @@ Ui := [].{
 							},
 						),
 					).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
-					[Engine.table_view_counted(table, { query: view.query, plan: view.plan, window: row_window.signal() }, "view-rows", template)],
+					[Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows") }, template)],
 				),
 		)
 
@@ -1142,7 +1142,7 @@ Ui := [].{
 								},
 							),
 						),
-					[Engine.table_view_counted(source.table, { query: view.query, plan: view.plan, window: row_window.signal() }, "view-rows", source.tile)],
+					[Engine.table_view(source.table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows") }, source.tile)],
 				),
 		)
 	}
