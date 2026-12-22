@@ -357,33 +357,21 @@ Repo := [].{
 	}
 
 	## Compare the platform packages to their recorded downloads, the test
-	## package and every app that names them. Index URLs and aliases once so
-	## the total work is linear in the input size.
-	package_pin_problems : { main_root : Str, test_root : Str, apps : List({ path : Str, source : Str }), licenses : Str, sbom : Str, docs : Str } -> List(Str)
-	package_pin_problems = |{ main_root, test_root, apps, licenses, sbom, docs }| {
+	## package and every app that names them. `deps` is the dependency tree
+	## that `roc deps platform/main.roc` prints: an app is built with every
+	## package in it, also with those that only another package names. Index
+	## URLs and aliases once so the total work is linear in the input size.
+	package_pin_problems : { main_root : Str, deps : Str, test_root : Str, apps : List({ path : Str, source : Str }), licenses : Str, sbom : Str, docs : Str } -> List(Str)
+	package_pin_problems = |{ main_root, deps, test_root, apps, licenses, sbom, docs }| {
 		pins = match Repo.parse_package_pins(main_root) {
 			Ok(values) if !values.is_empty() => values
 			Ok(_) => return ["platform/main.roc declares no remote package pins."]
 			Err(MalformedPackageHeader(problem)) => return [Repo.header_problem("platform/main.roc", problem)]
 		}
 
-		composition : Try({ components : List({ download : Str }) }, _)
-		composition = Json.parse(sbom)
-		var $problems = match composition {
-			Ok({ components }) => {
-				downloads = components.fold(Set.empty(), |urls, component| urls.insert(component.download))
-				pins.keep_if(|pin| !downloads.contains(pin.url)).map(
-					|pin| "sbom/composition.json has no component download for ${pin.name} at ${pin.url}.",
-				)
-			}
-			Err(_) => ["sbom/composition.json must contain a components array with download URLs."]
-		}
-		licensed = Repo.license_urls(licenses)
-		for pin in pins {
-			if !licensed.contains(pin.url) {
-				$problems = $problems.append("THIRD_PARTY_LICENSES.md has no link for ${pin.name} at ${pin.url}.")
-			}
-		}
+		tree = Repo.dependency_urls(deps)
+		var $problems = pins.keep_if(|pin| !tree.contains(pin.url)).map(|pin| "`roc deps platform/main.roc` does not print ${pin.url}, which its header names.")
+		$problems = $problems.concat(Repo.unlisted(tree, { licenses, sbom }))
 		$problems = $problems.concat(Repo.package_table_problems(pins, docs))
 		index = {
 			urls: pins.fold(Dict.empty(), |urls, pin| urls.insert(pin.url, pin)),
@@ -397,6 +385,29 @@ Repo := [].{
 			}
 		}
 		$problems
+	}
+
+	## The package URLs in the tree that `roc deps` prints, one on a line.
+	dependency_urls : Str -> List(Str)
+	dependency_urls = |deps| deps.split_on("\n").map(
+		|line| line.split_on(" ").keep_if(|word| word.starts_with("https://")),
+	).join()
+
+	## The packages whose download the licence notices or the platform's SBOM
+	## do not name.
+	unlisted : List(Str), { licenses : Str, sbom : Str } -> List(Str)
+	unlisted = |urls, { licenses, sbom }| {
+		composition : Try({ components : List({ download : Str }) }, _)
+		composition = Json.parse(sbom)
+		missing = match composition {
+			Ok({ components }) => {
+				downloads = components.fold(Set.empty(), |all, component| all.insert(component.download))
+				urls.keep_if(|url| !downloads.contains(url)).map(|url| "sbom/composition.json has no component download for ${url}.")
+			}
+			Err(_) => ["sbom/composition.json must contain a components array with download URLs."]
+		}
+		licensed = Repo.license_urls(licenses)
+		missing.concat(urls.keep_if(|url| !licensed.contains(url)).map(|url| "THIRD_PARTY_LICENSES.md has no link for ${url}."))
 	}
 
 	header_problem : Str, { line : U64, reason : Str } -> Str
@@ -1231,9 +1242,10 @@ expect {
 example_package_url : Str
 example_package_url = "https://github.com/example/roc-time/releases/download/0.6.1/roc-time-ABC123.tar.zst"
 
-example_package_inputs : { main_root : Str, test_root : Str, apps : List({ path : Str, source : Str }), licenses : Str, sbom : Str, docs : Str }
+example_package_inputs : { main_root : Str, deps : Str, test_root : Str, apps : List({ path : Str, source : Str }), licenses : Str, sbom : Str, docs : Str }
 example_package_inputs = {
 	main_root: "platform \"\" requires {} exposes [Ui] packages { time: \"${example_package_url}\" } provides {}",
+	deps: "platform/main.roc (/work/platform/main.roc) [platform]\n└── ${example_package_url}",
 	test_root: "package [Ui] { time: \"${example_package_url}\" }",
 	apps: [{ path: "tests/apps/packages/src/main.roc", source: "app [main] { pf: platform \"../platform/main.roc\", date: \"${example_package_url}\" }" }],
 	licenses: "- [roc-time](${example_package_url})",
@@ -1244,14 +1256,28 @@ example_package_inputs = {
 ## Complete records agree even when an app uses another alias for the release.
 expect Repo.package_pin_problems(example_package_inputs) == []
 
+## A package that only another package names is listed like the platform's own.
+expect {
+	inner = "https://github.com/example/unicode/releases/download/1.0.0/XYZ456.tar.zst"
+	deps = "platform/main.roc (/work/platform/main.roc) [platform]\n├── ../../signals/engine/main.roc (/work/signals/engine/main.roc)\n│   └── ${inner}\n└── ${example_package_url}"
+	Repo.package_pin_problems({ ..example_package_inputs, deps }) == [
+		"sbom/composition.json has no component download for ${inner}.",
+		"THIRD_PARTY_LICENSES.md has no link for ${inner}.",
+	]
+}
+
+## A tree that cannot be read is a problem, not a tree without packages.
+expect Repo.package_pin_problems({ ..example_package_inputs, deps: "" }) == ["`roc deps platform/main.roc` does not print ${example_package_url}, which its header names."]
+
 ## Two releases of one bundle retain their own exact pins.
 expect {
 	old = example_package_url
 	new = old.replace_each("0.6.1", "0.7.0").replace_each("ABC123", "XYZ456")
-	deps = "{ time: \"${old}\", newer: \"${new}\" }"
+	header = "{ time: \"${old}\", newer: \"${new}\" }"
 	inputs = {
-		main_root: "packages ${deps}",
-		test_root: "package [Ui] ${deps}",
+		main_root: "packages ${header}",
+		deps: "├── ${old}\n└── ${new}",
+		test_root: "package [Ui] ${header}",
 		apps: [{ path: "examples/date/src/main.roc", source: "app [main] { date: \"${old}\" }" }],
 		licenses: "- [roc-time 0.6.1](${old})\n- [roc-time 0.7.0](${new})",
 		sbom: "{\"components\":[{\"download\":\"${old}\"},{\"download\":\"${new}\"}]}",
@@ -1268,8 +1294,8 @@ expect {
 		sbom: "{\"components\":[{\"identity\":\"${example_package_url}\",\"download\":\"NOASSERTION\"}],\"download\":\"${example_package_url}\"}",
 	}
 	Repo.package_pin_problems(inputs) == [
-		"sbom/composition.json has no component download for time at ${example_package_url}.",
-		"THIRD_PARTY_LICENSES.md has no link for time at ${example_package_url}.",
+		"sbom/composition.json has no component download for ${example_package_url}.",
+		"THIRD_PARTY_LICENSES.md has no link for ${example_package_url}.",
 	]
 }
 
@@ -1328,7 +1354,7 @@ expect {
 		"    ${link}",
 		"- roc-time\n\n      ${link}",
 	]
-	missing = ["THIRD_PARTY_LICENSES.md has no link for time at ${example_package_url}."]
+	missing = ["THIRD_PARTY_LICENSES.md has no link for ${example_package_url}."]
 	hidden.all(|licenses| Repo.package_pin_problems({ ..example_package_inputs, licenses }) == missing)
 		and Repo.package_pin_problems({ ..example_package_inputs, licenses: "- roc-time\n  <!-- See the release. --> ${link}" }) == []
 		and Repo.package_pin_problems({ ..example_package_inputs, licenses: "- Example `code\n- ${link}" }) == []

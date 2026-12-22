@@ -38,9 +38,18 @@ into this repository.
   2023 Richard Feldman and subsequent Roc authors; UPL Version 1.0).
 - The Roc service modules adapt code from [roc-native-windows](https://github.com/lukewilliamboswell/roc-native-windows/tree/403e6c8eb42fe08943a87b1fcdaf35bbf24ce5e2/platform).
   Copyright © 2026 Luke Boswell. UPL Version 1.0.
-- [roc-parser 8.0.0](https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0),
+- [roc-cbor 0.6.3](https://github.com/lukewilliamboswell/roc-cbor/releases/download/0.6.3/J3xX4n61WoMZKK3tdWTnZBdKaVbi8SvXvmtC5i3qDAER.tar.zst),
+  which the engine package imports. Copyright © 2026 Heorhii Bulakh and
+  subsequent roc-cbor authors; UPL Version 1.0.
+- [roc-parser 6.0.0-rc.5](https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst),
   which the engine package imports. Copyright © 2023 Luke Boswell and
   subsequent authors; UPL Version 1.0.
+- [roc-parser 8.0.0](https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0),
+  which Contacts and Checksum import to write CSV. Copyright © 2023 Luke
+  Boswell and subsequent authors; UPL Version 1.0.
+- [roc-lang/unicode 4.3.3](https://github.com/roc-lang/unicode/releases/download/4.3.3/AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7.tar.zst),
+  which both releases of roc-parser import. Copyright © 2019 Richard Feldman
+  and subsequent Roc authors; UPL Version 1.0.
 - [basic-cli 0.28.1](https://github.com/roc-lang/basic-cli/releases/tag/0.28.1),
   the scripts' platform. Copyright © 2022 Richard Feldman and subsequent
   basic-cli authors; UPL Version 1.0. The scripts alone use it, and no

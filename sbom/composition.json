@@ -44,14 +44,42 @@
       "origin": "reviewed"
     },
     {
+      "id": "roc-cbor",
+      "name": "roc-cbor",
+      "version": "0.6.3",
+      "producer": "Person: Heorhii Bulakh",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/lukewilliamboswell/roc-cbor/releases/tag/0.6.3",
+      "download": "https://github.com/lukewilliamboswell/roc-cbor/releases/download/0.6.3/J3xX4n61WoMZKK3tdWTnZBdKaVbi8SvXvmtC5i3qDAER.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
       "id": "roc-parser",
       "name": "roc-parser",
-      "version": "8.0.0",
+      "version": "6.0.0-rc.5",
       "producer": "Person: Luke Boswell",
       "license": "UPL-1.0",
       "license_url": "",
-      "identity": "https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0",
-      "download": "https://github.com/lukewilliamboswell/roc-parser/releases/download/8.0.0/QPjv6NUUjYwRwr35Xfj1pjfTLRMre7ZnWq2zyQpxs7M.tar.zst",
+      "identity": "https://github.com/lukewilliamboswell/roc-parser/releases/tag/6.0.0-rc.5",
+      "download": "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
+      "sha256": "",
+      "modified": "",
+      "target": "",
+      "origin": "reviewed"
+    },
+    {
+      "id": "roc-unicode",
+      "name": "roc-lang/unicode",
+      "version": "4.3.3",
+      "producer": "Person: Richard Feldman",
+      "license": "UPL-1.0",
+      "license_url": "",
+      "identity": "https://github.com/roc-lang/unicode/releases/tag/4.3.3",
+      "download": "https://github.com/roc-lang/unicode/releases/download/4.3.3/AJfFMmhvmbgn7THAF1E1sofC3dZaVWPFmVV7GH8Bc7k7.tar.zst",
       "sha256": "",
       "modified": "",
       "target": "",
@@ -152,10 +180,24 @@
     },
     {
       "from": "Subject",
+      "to": "roc-cbor",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "The roc-signals engine package's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and it is not in the archive"
+    },
+    {
+      "from": "Subject",
       "to": "roc-parser",
       "relation": "dependsOn",
       "scope": "",
       "basis": "The roc-signals engine package's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and it is not in the archive"
+    },
+    {
+      "from": "roc-parser",
+      "to": "roc-unicode",
+      "relation": "dependsOn",
+      "scope": "",
+      "basis": "roc-parser's packages section names this content-addressed bundle; the compiler fetches it when an app builds, and it is not in the archive"
     },
     {
       "from": "Subject",

@@ -432,6 +432,7 @@ pins! = || {
 	$problems = $problems.concat(
 		Repo.package_pin_problems({
 			main_root: Path.read_utf8!(Path.utf8("platform/main.roc"))?,
+			deps: Cmd.new("roc-stable").args(["deps", "platform/main.roc"].map(OsStr.from_str)).capture!()?,
 			test_root: Path.read_utf8!(Path.utf8("platform/test.roc"))?,
 			apps: $roots,
 			licenses: Path.read_utf8!(Path.utf8("THIRD_PARTY_LICENSES.md"))?,

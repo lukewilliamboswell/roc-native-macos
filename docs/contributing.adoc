@@ -348,7 +348,8 @@ the release's engine package, run `blueprint run build -- engine`, review
 the facades' diff, and update the version in
 xref:architecture.adoc#how-it-fits-together[How it fits together],
 `THIRD_PARTY_LICENSES.md` and `sbom/composition.json`, all in the same
-commit. A change the platform needs in the engine is made in roc-signals
+commit. Those two also list the packages that the engine brings with it, which
+`roc deps platform/main.roc` prints. A change the platform needs in the engine is made in roc-signals
 first.
 
 Between releases, `platform/main.roc` can name the engine by the path of a

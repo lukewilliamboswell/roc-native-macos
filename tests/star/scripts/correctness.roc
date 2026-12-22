@@ -107,6 +107,7 @@ detects_drift = |position, byte| {
 	path = "tests/apps/packages/src/main.roc"
 	check = |alias, candidate| Repo.package_pin_problems({
 		main_root: "packages { time: \"${url}\" }",
+		deps: "└── ${url}",
 		test_root: "package [Ui] { time: \"${url}\" }",
 		apps: [{ path, source: "app [main] { ${alias}: \"${candidate}\" }" }],
 		licenses: "- [roc-time](${url})",
