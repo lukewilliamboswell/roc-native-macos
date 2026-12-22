@@ -446,7 +446,7 @@ delivered after it, and the temporary files builders wrote are removed.
 A feature for workers extends one of these places, and leaves the others as
 they are:
 
-[cols="1,2,2"]
+[cols="1,2,2", options="header"]
 |===
 | Place | What it promises | What belongs there
 
