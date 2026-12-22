@@ -5,18 +5,24 @@ import HostCore
 /// owns a separate content stack, focus loop, sheet queue and native window.
 extension Host {
     private func makeDocument() -> WindowHost {
-        let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
-                                styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                                backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.title = specSteps == nil ? Menus.appName : "Roc"
-        window.delegate = windowDelegate
-        let owner = WindowHost(window, probes: probes)
+        let owner = LayoutCounts.opening {
+            let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                    styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                    backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.title = specSteps == nil ? Menus.appName : "Roc"
+            window.delegate = windowDelegate
+            return WindowHost(window, probes: probes)
+        }
         awaitingPresentation.append(owner)
         return owner
     }
 
     func attachDocument(_ owner: WindowHost, root content: Node) {
+        LayoutCounts.charging(owner) { attach(owner, root: content) }
+    }
+
+    private func attach(_ owner: WindowHost, root content: Node) {
         let stack = NSStackView()
         stack.orientation = .vertical
         content.view = stack

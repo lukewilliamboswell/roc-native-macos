@@ -1459,7 +1459,13 @@ extension Host {
                 if n.alertMessage == text { nodes.append(n) } else { note(n.alertMessage) }
             }
         case "editable-text":
-            for box in lists(in: scope) { box.rowModel.rows.forEach(materialize) }
+            materializeRows(in: lists(in: scope)) { n in
+                guard n.name == "ui-editable-text" else { return false }
+                let value = n.attrs["value"] ?? ""
+                if value.utf8.elementsEqual(text.utf8) { return true }
+                note(value)
+                return false
+            }
             walkSpecTree(scope) { n in
                 guard n.name == "ui-editable-text" else { return }
                 let value = n.attrs["value"] ?? ""
@@ -1512,8 +1518,12 @@ extension Host {
                 default: box is ListBox
                 }
             }
-            for box in lists(in: scope) where matchesKind(box) {
-                box.rowModel.rows.forEach(materialize)
+            materializeRows(in: lists(in: scope).filter(matchesKind)) {
+                guard $0.name != nil, $0.name != "ui-sheet" else { return false }
+                let shown = specTextContent($0)
+                if shown == text { return true }
+                if !$0.children.contains(where: { $0.name != nil }) { note(shown) }
+                return false
             }
             walkSpecTree(scope) { n in
                 guard let box = n.parent?.view as? RowContainer, matchesKind(box), n.name != nil else { return }
@@ -1581,6 +1591,22 @@ extension Host {
             fatal("spec input: unknown locator \(kind); this host and the macos.roc tool are from different releases")
         }
         return Located(nodes: nodes, candidates: nodes.count == 1 ? [] : candidates, want: text)
+    }
+
+    /// Make the rows that a step names, and leave the others deferred as the
+    /// app has them. Each is compared as a copy that is in no window.
+    private func materializeRows(in boxes: [any RowContainer], holding matches: (Node) -> Bool) {
+        for box in boxes {
+            for row in box.rowModel.rows {
+                guard let lazy = row.lazy else { continue }
+                let copy = Node(row.kind)
+                copy.attrs = row.attrs
+                Self.fill(copy, from: lazy)
+                var found = false
+                walkSpecTree(copy) { if matches($0) { found = true } }
+                if found { materialize(row) }
+            }
+        }
     }
 
     private func isInSpecTree(_ node: Node) -> Bool {

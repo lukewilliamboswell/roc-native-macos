@@ -525,6 +525,10 @@ enum ListSelectionModelTests {
             setKind("item")
             try check(run.selected == 79 && row.lazy != nil, "Restoring a deferred item lost its app-owned selection.")
 
+            let made = host.primaryWindow.work.rowMaterialize
+            let missing = host.locate([LocPart(kind: "list-row", text: "No such row")])
+            try check(missing.nodes.isEmpty && row.lazy != nil && host.primaryWindow.work.rowMaterialize == made,
+                      "A spec made rows that its step does not name.")
             let located = host.locate([LocPart(kind: "list-row#", text: "80")])
             try check(located.nodes.first === row && row.lazy == nil && row.view == nil,
                       "The spec locator should materialize the row without realizing it.")

@@ -89,22 +89,29 @@ extension Host {
     func mountSheet(_ node: Node) {
         let owner = controlWindow(of: node)
         guard owner.sheetOwner == nil else { fatal("Ui.sheet cannot contain another Ui.sheet") }
-        let native = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
-        native.isReleasedWhenClosed = false
-        native.appearance = owner.window.appearance
-        let content = WindowHost(native, probes: probes)
+        let content = LayoutCounts.opening {
+            let native = HostWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+            native.isReleasedWhenClosed = false
+            native.appearance = owner.window.appearance
+            return WindowHost(native, probes: probes)
+        }
         content.sheetOwner = owner
         node.sheetWindow = content
         let entry = owner.sheets.mount(node, content: content)
-        makeView(node)
-        guard let stack = node.view as? NSStackView else { fatal("Ui.sheet requires a content stack") }
-        content.attach(self, root: node, stack: stack)
+        LayoutCounts.charging(content) { attach(content, root: node) }
         content.sheetID = entry.id
+        guard let native = content.window as? HostWindow else { fatal("A sheet has a HostWindow") }
         native.sheetCancel = { [weak self, weak owner, weak native, id = entry.id] in
             guard let self, let owner, let native,
                   owner.window.attachedSheet === native || owner.drivenSheet?.content.window === native else { return }
             cancelSheet(id, on: owner)
         }
+    }
+
+    private func attach(_ content: WindowHost, root node: Node) {
+        makeView(node)
+        guard let stack = node.view as? NSStackView else { fatal("Ui.sheet requires a content stack") }
+        content.attach(self, root: node, stack: stack)
     }
 
     func cancelSheet(_ id: UInt64, on owner: WindowHost) {

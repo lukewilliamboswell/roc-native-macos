@@ -14,6 +14,8 @@ enum LayoutCounts {
     /// The window whose nodes are changing. A view outside a host window,
     /// such as a new view, a popover's page or a list cell, counts here.
     private weak static var updating: WindowHost?
+    /// The counts of a native window that has no `WindowHost` yet.
+    private static var opening: WorkCounters?
 
     #if HOST_TEST
     static weak var watched: NSView?
@@ -30,12 +32,25 @@ enum LayoutCounts {
         if !installed { exchange() }
     }
 
-    static func charging(_ window: @autoclosure () -> WindowHost?, _ update: () -> Void) {
-        guard installed else { return update() }
+    static func charging(_ window: @autoclosure () -> WindowHost?, _ update: () throws -> Void) rethrows {
+        guard installed else { return try update() }
         let outer = updating
         updating = window() ?? outer
         defer { updating = outer }
-        update()
+        try update()
+    }
+
+    /// Make a window and its `WindowHost`. AppKit lays out a window's title
+    /// bar as it makes the window, and that work is the new window's own.
+    static func opening(_ make: () -> WindowHost) -> WindowHost {
+        guard installed else { return make() }
+        let outer = (updating, opening)
+        updating = nil
+        opening = WorkCounters()
+        defer { (updating, opening) = outer }
+        let window = make()
+        if let opening { window.work.add(opening) }
+        return window
     }
 
     private static func exchange() {
@@ -58,9 +73,9 @@ enum LayoutCounts {
         #endif
         let window = (view.window?.contentView as? ContentView)?.windowHost ?? updating
         #if HOST_TEST
-        if window == nil { unowned += 1 }
+        if window == nil, opening == nil { unowned += 1 }
         #endif
-        window?.work[op] += 1
+        if let window { window.work[op] += 1 } else { opening?[op] += 1 }
     }
 
     /// AppKit or an app's native code can call these methods off the main

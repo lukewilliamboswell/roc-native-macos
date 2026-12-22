@@ -70,6 +70,21 @@ enum LayoutCountsTests {
             let plain = counted(1, root)
             try check(plain == 0, "A run without a spec or recording counted \(plain).")
         },
+        Case("LayoutCountsTests.newDocumentCountsForItself") {
+            try opensForItself { host in
+                let declaration = Node(.element("ui-window"))
+                host.openDocument(declaration)
+                return try require(declaration.documentWindow, "The document has no window.")
+            } close: { host, new in host.closeDocument(new) }
+        },
+        Case("LayoutCountsTests.newSheetCountsForItself") {
+            try opensForItself { host in
+                let sheet = Node(.element("ui-sheet"))
+                sheet.parent = host.root
+                host.mountSheet(sheet)
+                return try require(sheet.sheetWindow, "The sheet has no window.")
+            } close: { host, _ in host.unmountSheets(host.primaryWindow.sheets.ordered, from: host.primaryWindow) }
+        },
         Case("LayoutCountsTests.offMainThreadCallsGoThrough") {
             // A count must never trap in a view called from another thread.
             let wasInstalled = LayoutCounts.installed
@@ -87,4 +102,22 @@ enum LayoutCountsTests {
             try check(done.wait(timeout: .now() + 5) == .success, "The call off the main thread did not return.")
         },
     ]
+
+    /// Open and close a window while the primary window's nodes change.
+    private static func opensForItself(_ open: (Host) throws -> WindowHost, close: (Host, WindowHost) -> Void) throws {
+        let wasInstalled = LayoutCounts.installed
+        defer { if !wasInstalled { LayoutCounts.remove() } }
+        LayoutCounts.install()
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let opener = host.primaryWindow, before = opener.work.sizeRequest
+        var made: WindowHost?
+        try LayoutCounts.charging(opener) { made = try open(host) }
+        let new = try require(made, "The window did not open."), opened = new.work.sizeRequest
+        try check(opened > 0 && opener.work.sizeRequest == before,
+                  "The new window counted \(opened) size requests for itself and \(opener.work.sizeRequest - before) for the one that opened it.")
+        LayoutCounts.charging(opener) { close(host, new) }
+        try check(new.work.sizeRequest > opened && opener.work.sizeRequest == before,
+                  "Closing it counted \(new.work.sizeRequest - opened) size requests for itself and \(opener.work.sizeRequest - before) for the one that opened it.")
+    }
 }

@@ -1086,6 +1086,10 @@ package final class Host: NSObject {
         guard let lazy = row.lazy else { return }
         controlWindow(of: row).work.rowMaterialize += 1
         row.lazy = nil
+        Self.fill(row, from: lazy)
+    }
+
+    static func fill(_ row: Node, from lazy: LazyRow) {
         let template = lazy.template
         for child in template.root.children { row.append(child.clone()) }
         for (i, hole) in template.holes.enumerated() {

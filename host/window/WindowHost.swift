@@ -553,8 +553,11 @@ final class WindowHost {
     }
 
     func close(retiringWorkIn steps: SpecSteps?) {
-        detach()
-        window.close()
+        // Its views count here until the last of them is gone.
+        LayoutCounts.charging(self) {
+            detach()
+            window.close()
+        }
         steps?.retiredWork.add(work)
     }
 
