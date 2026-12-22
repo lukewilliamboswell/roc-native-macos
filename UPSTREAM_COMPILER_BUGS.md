@@ -58,7 +58,8 @@ These fail as they are, and build with `--opt=speed --specialize=no`:
 
 Rows needs its explicit signals even though `--specialize=no` builds it.
 Without specialization a write costs more as the table grows: five ticks
-allocate about 1.5 MB at 2,000 rows and 153 MB at 200,000.
+allocate about 1.5 MB at 2,000 rows and 153 MB at 200,000. Checked again on
+22 December 2026, with the signals explicit.
 
 Before removing a workaround, repeat every command with a newer compiler and
 the signals omitted. Then run the specs of those apps, `blueprint run check --
@@ -172,21 +173,28 @@ growth check fails. At 2,048 records, the boxed run allocated about
 717 MiB in total and peaked at 565 KiB live. With specialization it
 allocated about 2 MiB in total.
 Encoding a single string in the boxed build allocated about 76 KiB.
-These are cumulative allocations, separate from peak memory. The
-difference follows the compiler mode. The cause within lowering or
-the derived codec remains open.
+These are cumulative allocations, separate from peak memory.
 
-Contacts passes a typed `Contact.Batch` with a length-prefixed text
-representation across the worker boundary. Its round-trip tests cover
-the six fields. Retry both modes on the next compiler and remove the
-extra representation once the derived list is linear and the native
-`import` spec still meets its allocation bound.
+Lists of numbers, text, tuples, tags and lists, and dictionaries, are
+quadratic to encode in the same way. Decoding is linear.
 
-[roc#13667](https://github.com/roc-lang/roc/issues/13667) was closed after
-0.1.0 and removes part of this cost. A nightly build after it still copied
-the output for every item. No issue yet for the rest. Its title will be
-"`--specialize=no`: a derived list encoder still copies its output for every
-item after the fix for #13667".
+Only Contacts sends a list whose length follows the user's data. It passes a
+typed `Contact.Batch`, one length-prefixed text, across the worker boundary,
+and its round-trip tests cover the six fields. A new job that sends such a list
+needs the same treatment until this is fixed.
+
+Two reports cover this:
+[roc#13667](https://github.com/roc-lang/roc/issues/13667), closed after 0.1.0,
+and [roc-signals#325](https://github.com/lukewilliamboswell/roc-signals/issues/325),
+which holds the `wire-encode-scaling` gate. With nightly-2026-12-21-7b8f42a
+every list above is linear except a list of records, which is still quadratic:
+encoding 20,000, 40,000 and 80,000 records of three texts took 1.0, 5.3 and
+43 s. So `Batch` stays until that is fixed too. No issue yet for the records.
+Its title will be "`--specialize=no`: a derived list encoder still copies its
+output for every item after the fix for #13667".
+
+Retry on the next compiler. Send a plain `List(Contact)` once the first
+benchmark passes and the native `import` spec still meets its allocation bound.
 
 ## A nested opaque parser triggers a duplicate definition diagnostic
 

@@ -35,8 +35,9 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 	draft : Contact -> Draft
 	draft = |contact| { name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note }
 
-	# TODO: Send a plain `List(Contact)` and remove `Batch` when the derived
-	# codec of a list is linear without specialization.
+	# TODO: Send a plain `List(Contact)` and remove `Batch` when a derived list of
+	# records is linear to encode without specialization. Two causes:
+	# https://github.com/roc-lang/roc/issues/13667 (fixed after 0.1.0), and
 	# "`--specialize=no`: a derived list encoder still copies its output for
 	# every item after the fix for #13667"
 	## A worker transfers all the cards as one wire string, avoiding the
