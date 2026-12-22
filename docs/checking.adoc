@@ -423,7 +423,7 @@ the first report. To run one build, use `--sanitize none`, `--sanitize thread`
 or `--sanitize address` with `test-host` or `scripts/host_tests.roc --`.
 
 Mark a case using a signal-handler `_longjmp` (including SIGUSR1 or
-SIGUSR2 preemption) with `unsafeUnwind: .signalHandlerLongJump`. The Thread
+SIGUSR2 preemption) with `sanitizerSkip: .signalHandlerLongJump`. The Thread
 Sanitizer build skips it, because that sanitizer holds a signal until the
 program's next call that it intercepts, and a loop in Roc's code makes none. So
 no sanitizer checks for data races the jump out of such a loop, or what the
@@ -433,6 +433,9 @@ Thread Sanitizer. It does not tell Address Sanitizer, which checks the
 memory that a coroutine uses all the same. A jump out of a guarded call
 leaves the marks of the frames that it skipped, so `WorkerThread` clears them
 in that build. The worker tests run in all three builds.
+
+Mark a case that needs a new object at the address of a freed one with
+`sanitizerSkip: .reusedAddress`. Only the Address Sanitizer build skips it.
 
 lldb stops at every signal. Before you continue an app that stops worker jobs,
 run `process handle SIGUSR1 -s false -n false -p true`.

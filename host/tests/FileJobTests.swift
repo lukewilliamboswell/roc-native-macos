@@ -76,7 +76,7 @@ enum FileJobTests {
             for _ in 0..<10 { ended.wait() }
             try check(ran.withLock { $0.sorted() } == Array(0..<10), "A waiting job was lost, or a withdrawn one ran.")
         },
-        Case("FileJobTests.aWithdrawnJobLeavesNoPlaceToTheNext") {
+        Case("FileJobTests.aWithdrawnJobLeavesNoPlaceToTheNext", sanitizerSkip: .reusedAddress) {
             let jobs = FileJobs(on: queue(), places: 1, later: { _ in })
             let gate = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
             let ran = Mutex<[Int]>([])

@@ -64,13 +64,13 @@ enum RunnerTests {
                 try rejectsFatal(fixture, diagnostic: "Child reported a sanitizer error")
             }
         },
-        Case("RunnerTests.unwindCasesSkipTheirSanitizers") {
-            for fixture in unwindFixtures {
+        Case("RunnerTests.casesSkipTheirSanitizers") {
+            for fixture in skipFixtures {
                 let result = try ChildRun.run(["--case", fixture.name])
                 try check(result.reason == .exit && result.status == 0 && !result.timedOut,
                           "Unexpected disposition for \(fixture.name).\n\(result.errorText)")
-                let skipped = fixture.unsafeUnwind?.isSkipped == true
-                try check(result.errorText == (skipped ? "" : "Ran unwind fixture.\n"),
+                let skipped = fixture.sanitizerSkip?.isSkipped == true
+                try check(result.errorText == (skipped ? "" : "Ran skip fixture.\n"),
                           skipped ? "Ran \(fixture.name) in this runner." : "Skipped \(fixture.name) in this runner.")
             }
         },
@@ -114,7 +114,7 @@ enum RunnerTests {
             limit.start("RunnerTests.stuckFixture inner")
             spinForever()
         },
-    ] + sanitizerFixtures + unwindFixtures
+    ] + sanitizerFixtures + skipFixtures
 
     private static let expectedFatalMessage = "intentional fatal fixture"
     private static let sanitizerFixtures: [Case] = ["Thread", "Address"].map { name in
@@ -124,12 +124,15 @@ enum RunnerTests {
         }
     }
 
-    private static let unwindFixtures: [Case] = [
-        Case("RunnerTests.signalUnwindFixture", unsafeUnwind: .signalHandlerLongJump) {
-            fputs("Ran unwind fixture.\n", stderr)
+    private static let skipFixtures: [Case] = [
+        Case("RunnerTests.signalUnwindFixture", sanitizerSkip: .signalHandlerLongJump) {
+            fputs("Ran skip fixture.\n", stderr)
         },
-        Case("RunnerTests.coroutineUnwindFixture", unsafeUnwind: .coroutineStackSwitch) {
-            fputs("Ran unwind fixture.\n", stderr)
+        Case("RunnerTests.coroutineUnwindFixture", sanitizerSkip: .coroutineStackSwitch) {
+            fputs("Ran skip fixture.\n", stderr)
+        },
+        Case("RunnerTests.addressFixture", sanitizerSkip: .reusedAddress) {
+            fputs("Ran skip fixture.\n", stderr)
         },
     ]
 

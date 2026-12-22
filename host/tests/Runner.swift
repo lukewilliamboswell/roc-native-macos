@@ -44,7 +44,7 @@ enum Runner {
         for test in select(cases, arguments) {
             let started = DispatchTime.now().uptimeNanoseconds
             defer { spent[test.name.prefix { $0 != "." }, default: 0] += DispatchTime.now().uptimeNanoseconds - started }
-            if let reason = test.unsafeUnwind, reason.isSkipped {
+            if let reason = test.sanitizerSkip, reason.isSkipped {
                 print("SKIP \(test.name): \(reason.rawValue)")
                 continue
             }

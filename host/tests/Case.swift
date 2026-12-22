@@ -1,16 +1,18 @@
 import Foundation
 
-/// Tests that unwind in a way a sanitizer cannot follow.
-enum UnsafeUnwind: String {
+/// Why a sanitizer's build leaves a test out.
+enum SanitizerSkip: String {
     case signalHandlerLongJump = "Thread Sanitizer holds a signal until the next call that it intercepts, and a loop in Roc's code makes none"
     case coroutineStackSwitch = "a sanitizer does not follow a switch of stacks"
+    case reusedAddress = "Address Sanitizer holds freed memory back, so no new object gets a freed address"
 
-    /// Address Sanitizer delivers signals at once.
+    /// Address Sanitizer delivers signals at once, and only it holds freed
+    /// memory back.
     var isSkipped: Bool {
         #if HOST_TEST_ASAN
         self != .signalHandlerLongJump
         #elseif HOST_TEST_SANITIZED
-        true
+        self != .reusedAddress
         #else
         false
         #endif
@@ -21,18 +23,18 @@ enum UnsafeUnwind: String {
 struct Case {
     let name: String
     let fatalMessage: String?
-    let unsafeUnwind: UnsafeUnwind?
+    let sanitizerSkip: SanitizerSkip?
     let instantSheets: Bool
     let file: StaticString
     let line: UInt
     let body: @MainActor () throws -> Void
 
-    init(_ name: String, fatalMessage: String? = nil, unsafeUnwind: UnsafeUnwind? = nil,
+    init(_ name: String, fatalMessage: String? = nil, sanitizerSkip: SanitizerSkip? = nil,
          instantSheets: Bool = false,
          file: StaticString = #filePath, line: UInt = #line, _ body: @escaping @MainActor () throws -> Void) {
         self.name = name
         self.fatalMessage = fatalMessage
-        self.unsafeUnwind = unsafeUnwind
+        self.sanitizerSkip = sanitizerSkip
         self.instantSheets = instantSheets
         self.file = file
         self.line = line

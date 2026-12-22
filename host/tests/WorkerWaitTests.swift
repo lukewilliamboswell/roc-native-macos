@@ -13,7 +13,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.manyWaitOnFewThreads", manyWaitOnFewThreads),
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
-        Case("WorkerWaitTests.stopEndsEndlessJobs", unsafeUnwind: .signalHandlerLongJump, stopEndsEndlessJobs),
+        Case("WorkerWaitTests.stopEndsEndlessJobs", sanitizerSkip: .signalHandlerLongJump, stopEndsEndlessJobs),
         Case("WorkerWaitTests.stopEndsEachWait", stopEndsEachWait),
         Case("WorkerWaitTests.onlyTheJobOfATaskWaits", onlyTheJobOfATaskWaits),
         Case("WorkerWaitTests.noStackLosesOnlyTheJob", noStackLosesOnlyTheJob),
