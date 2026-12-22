@@ -113,6 +113,13 @@ a pull request.
   learn its time or to catch a rare count. When one run does not tell you what
   you need, the recording or the harness lacks it: add it there. See
   [When to run an expensive test](docs/conventions.adoc#expensive-tests).
+- **Tests are fast themselves.** A smoke run really runs every test it names,
+  and is quick because each one is. Never cache a test's result, track its
+  inputs to skip it, or add another layer that hides its cost. The build caches
+  of Roc, Zig and Swift are enough. Make a slow test smaller, or put it behind
+  the flag for expensive work, which a smoke run never sets. Build with
+  `--opt=dev` unless the test is about another level. See
+  [Fast tests](docs/conventions.adoc#fast-tests).
 - **Benches stress every part of the platform, so that it stays fast.** Each
   part whose cost can grow, with rows, views, windows, text, messages, jobs
   or bytes, has a bench under `bench/` that runs it at three sizes or more.

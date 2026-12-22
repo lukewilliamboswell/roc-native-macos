@@ -671,9 +671,30 @@ long campaign, a loop of many runs, or a whole run of the gate.
   parts you touch. Then make one smoke run, and make one for all the changes that
   land together.
 
-The smoke run is what everyone waits for, so keep it fast. A stage that
-runs work which the change cannot affect, or repeats work that has passed, is a
-defect of the harness. Fix it before you add to what the stage runs.
+[#fast-tests]
+== Fast tests
+
+The smoke run is what everyone waits for. It is to be quick because every test
+in it is quick, and to really run each one, every time.
+
+* **Hide no slow test.** Don't store that a test passed, compare its inputs to
+  skip it, or choose tests by what changed. Such a layer has to be maintained,
+  can skip a test that should have run, and takes away the reason to make the
+  test fast. Roc, Zig and Swift cache what they build, and that is enough. If
+  something defeats their caches, such as a path or a file that changes with
+  every run, fix that.
+* **Use the smallest data that shows the fault.** A slow test usually tries too
+  many combinations or too large a size. Keep one case for each thing that can
+  go wrong.
+* **Wait for the event, not for a time.** A fixed wait is slow on every Mac and
+  too short on a busy one.
+* **Put expensive work behind its flag.** Benches at their full sizes, long
+  random searches and sanitizers belong in the full gate. When one of them finds
+  a fault, a small test of that fault goes into the smoke run.
+* **Build with `--opt=dev`,** unless the test is about another level.
+
+Keep to this when you add a test. A slow one is a defect, like a wrong one: fix
+it before you add more.
 
 [#stress-benches]
 == Stress benches
