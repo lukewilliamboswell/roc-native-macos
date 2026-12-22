@@ -146,12 +146,23 @@ Both replace formatting an author would otherwise write by hand and copy. The re
 
 - Retain the eight static presets (`en_us`, `en_gb`, `en_au`, `en_in`, `de_de`, `fr_fr`, `ja_jp`, `iso`) permanently after host locale reporting lands, so machine-readable exports and deterministic specs stay independent of the runner's System Settings.
 
+## Performance
+
+- **What can grow:** Values formatted in one turn (table cells, axis ticks, list rows) and the digits of one number. A formatter's cost must not depend on how many values came before it or on how many presets exist.
+- **Record:** A spec of Checksum or Releases that shows formatted values, and `tests/star/format/perf.roc`, `Linear` in values from 64 to 65,536 and in magnitude.
+- **Expected cost:** A small fixed number of allocations per formatted value; measure it and bound it with `expect-allocations-at-most` in the app's spec. Changing one value in a list formats that row alone: `attr-apply` is 1 and nothing else is formatted again. Nothing is formatted for rows the list has not built.
+- **Look for:** Formatting a whole column in one signal when one cell changed. Building separator strings or a `LocaleInfo` on each call. Joining one string per digit group.
+- **Queries:** `turns` and `allocations` for the handler that changes the value.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Format.roc` is exposed in `platform/main.roc` and `platform/test.roc`, defining opaque `LocaleInfo` (`from_parts` validation, derived `is_eq : _`, `to_hash : _`), all eight presets, closed-tag props (`Grouped`/`Ungrouped`, `Full`/`Compact`, `Auto`/`Always`/`ExceptZero`), and all formatting functions using `roc-time`.
 - [ ] All formatters handle `NaN`, `±Inf`, `-0.0`, `I64.min`, `0`, extreme `decimals`, and out-of-range timestamps safely without crashing or overflowing.
 - [ ] Module `expect`s (with `##` doc comments) and `tests/star/format/{correctness,perf}.roc` (`max_growth: Linear` over 64..65,536 values and `10^1..10^18` magnitudes) pass.
 - [ ] `examples/checksum` and `examples/releases` adopt `Format`, `docs/data.adoc`, `docs/controls.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

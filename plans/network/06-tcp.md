@@ -308,6 +308,16 @@ The how-to includes the fixture's task code, so that code is written to be read:
 - Bypass system proxies via `nw_parameters_set_prefer_no_proxy`, because `Grants.tcp` authorizes the target endpoint directly and routing through a system proxy would contact an ungranted proxy server.
 - Land with caps of 64 connections per app and 16 per job alongside the raised `RLIMIT_NOFILE` floor from `workers/05`; raising the caps further can follow once descriptor headroom is validated under full workload suites.
 
+## Performance
+
+- **What can grow:** bytes read and written, lines in a stream, chunks the peer splits them into, connections (to 64) and jobs parked on them. One line or read must not cost more because the inbox holds more, and a parked connection costs no thread or wakeup.
+- **Record:** `tests/apps/tcp` for the denials, and `TcpTests` against a loopback listener for the transport. A scenario in `bench/app` should read 64 KiB, 1 MiB and 16 MiB as lines, and park 1, 8 and 64 connections. It needs a connection a spec can drive, which the fixtures plan or a live loopback run gives.
+- **Expected cost:** one park and one resume at most for each receive the job waits on, none for data already in the inbox. Each byte is copied once into the inbox and once into Roc. One allocation for each chunk or line returned. Writes of 64 KiB, and no turns while a job waits.
+- **Look for:** the inbox scanned from its start for a newline after every receive, or shifted after every line, both quadratic; a receive of one byte at a time; and a timer or poll in place of the event.
+- **Queries:** `workers`, `allocations`, `resources` (threads and CPU while parked) and `transitions`, whose lossless records count receives, parks and byte sizes.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Tcp.roc`, `platform/TcpHost.roc`, `platform/Grants.roc`, and `platform/GrantHost.roc` expose opaque `Connection` (including `to_inspect`), `Port` (`1..65535`, `from_numeral`, `is_lt`/`is_lte`/`is_gt`/`is_gte`, `to_inspect`), `Host` (`from_str`, `from_quote`, `to_inspect`), `ConnectProps` (preserving Windows-compatible `host : Str`, `port : U16`), `connect!`, `connect_tls!`, `read!`, `write!`, `chunks`, `lines`, `close!` (`Try({}, [WrongContext])`), and `Grants.tcp` (rejecting port `0`, string wildcards, and `>64` endpoints at seal).
@@ -315,6 +325,7 @@ The how-to includes the fixture's task code, so that code is written to be read:
 - [ ] `host/zig/include/zl.h` (via `host/bridging.h`), `host/zig/src/tcp.zig`, `host/effects/Tcp.swift`, `host/core/TcpState.swift`, `host/core/TcpTrust.swift`, and regenerated `host/RocGlueCore.swift` / `host/RocGlueTcp.swift` pass `Build.defined_for_zig` and `Build.park_check`, use the shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`, retained by both the connection resource and every in-flight Network.framework callback closure), synchronize state with `Synchronization.Mutex<State>` instead of raw inline `os_unfair_lock`, and enforce `WrongContext` (`254`), `NotGranted` (`253`), `HandleKind` `24` pin-during-wait and `_longjmp` unwind on stop, 1 MiB read/line/inbox bounds, 64 KiB write chunks, strict `Str.from_utf8` lines, and TLS >= 1.2 trust evaluation (`System` / `SystemAnd`).
 - [ ] `models/tcp_policy.qnt` and `models/tcp_connection.qnt` pass `quint test` and `quint run --mbt`; `host/tests/Tcp{ConnectionModel,PolicyModel,Bounds,Trust,}Tests.swift` pass under plain/ASan/TSan (including 64 parked readers on <32 threads, drop-during-wait, close-racing-callback `ZlEvent` lifetime, and stop unwind); capture validation passes on loopback host tests and `tests/apps/tcp`.
 - [ ] `tests/star/tcp/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/tcp` specs, and `docs/` (`services`, `connections`, `grants`, `architecture-services`, `architecture-build`, `security`, `wire-numbers`, `conventions`, `checking`, `models/README.md`, `docs/search-config.tsv`) pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

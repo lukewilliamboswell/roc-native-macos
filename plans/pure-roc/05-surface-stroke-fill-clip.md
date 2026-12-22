@@ -103,12 +103,23 @@ Harbourline (`examples/business-dashboard`) is the first app to use them, throug
 - Limit `Clip` to axis-aligned rectangles (`Clip(Area)`) rather than clipping by arbitrary `Shape`s so Metal maps clips directly to `MTLScissorRect` and matches Core Graphics without a second stencil plane.
 - Omit gradient fills and represent sparkline fades with flat translucent fills via `Opacity`; `roc-native-windows` uses `fill_gradient` only once (`roc-native-windows/platform/Charts.roc:154`).
 
+## Performance
+
+- **What can grow:** Stroked marks, points in a polyline, dash runs (a long line with short dashes makes many) and clips. Nothing may depend on `points` times `dashes` without a bound, and a solid pen with default joins must cost what a pen costs today.
+- **Record:** A spec of `tests/apps/surface` with dashed and clipped strokes under each renderer, and a scenario in `bench/app` with one dashed polyline of 1,000, 10,000 and 60,000 points. `tests/star/ui/perf.roc` keeps `scene_text` `Linear`.
+- **Expected cost:** One scene change is one `attr-apply` and no `layout-pass`. Command bytes grow with marks, since each stroke carries its own pen. The points limit does not bound dash runs, which grow with line length over dash length: count the runs or tessellated vertices per frame and put them in the capture, which has no such count.
+- **Look for:** Default `join`, `cap`, `dash` and `scaling` words written on every stroke line and parsed on every change. A path flattened or tessellated again each frame when its scene did not change. A `Constant` path copied point by point on every draw.
+- **Queries:** `turns` for command bytes, `frames` for `draw_ns` on a display-paced surface, `slow_ticks` for the rest.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `Join`, `Cap`, `Dash`, defaulted `Pen` (`RoundJoin`, `RoundCap`, `Solid`, `WithScene`), `Mark.FillEvenOdd(Shape, Color)`, and `Mark.Clip(Area)`, preserving source compatibility for existing `{ color, width }` pens.
 - [ ] `host/drawing/Drawing.swift` (`Scene.parse` and CG) and `host/drawing/SurfaceMetal.swift` enforce dash bounds (`1..16` finite non-negative lengths, positive sum), `Save` depth `<= 64`, per-frame `Rotate`/skew rejection before `Clip`, `miterLimit = 10.0`, Metal `invert` stencil for `FillEvenOdd`, and `MTLScissorRect` clamping.
 - [ ] `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear`), `host/tests/SurfaceMarkTests.swift`, and `tests/apps/surface` specs under both `(renderer cg)` and `(renderer metal)` pass.
 - [ ] `docs/ui.adoc`, `docs/architecture-media.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

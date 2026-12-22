@@ -107,6 +107,16 @@ The specs' own screen, a bar plan beside a line of text naming the selection, go
 
 - **Lower `Viz.view` straight to `Ui.surface` instead of waiting for `Canvas`**: A `Viz.Plan` uses nothing `Canvas` adds, so lowering directly to `Ui.surface` puts all 33 plots and the diagrams on screen before layers, viewports, or gestures land.
 
+## Performance
+
+- **What can grow:** Marks in a plan (to about 16,000 in one surface), keyed marks and pointer moves. A hover or a selection must not depend on the number of marks, and must not run the planner or `ChartPicks.build` again.
+- **Record:** The specs of `tests/apps/viz` for hover and selection, and a scenario in `bench/app` with 100, 1,000 and 8,000 marks that hovers, selects and changes one row. `tests/star/viz/perf.roc` keeps lowering `Linear`.
+- **Expected cost:** A hover should be one turn with command bytes for the readout alone and one `attr-apply`, with no `layout-pass`. As written it cannot be: the readout and the selection outline are marks in the one `scene` of one `Ui.surface`, so each move to another bar lowers, encodes, sends and parses the whole plot. Put the readout and the emphasis on their own layers (`Ui.layered_surface`) so the data layer is untouched, and bound command bytes on the hover at three sizes.
+- **Look for:** The plot lowered again for `Focused` and `Entered`. The pick index rebuilt per event. A hidden or unselected view still lowering its plan.
+- **Queries:** `turns` for command bytes and allocations of the hover turn, `syncs` for its attributes, `input_latency` for the pointer. No count of surface draws or marks parsed exists yet (see "Draw text on a drawing surface").
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Viz.view`, `Viz.Pick`, `Viz.Props`, and `ChartPicks` are exposed and implemented over `Ui.surface`, clamping non-positive/non-finite plan dimensions and dropping stale pick ids or outdated `Group` revisions.
@@ -114,6 +124,7 @@ The specs' own screen, a bar plan beside a line of text naming the selection, go
 - [ ] `tests/star/viz/{correctness,perf}.roc` pass under `macos.roc star`, including the `Model` selection machine (`model` invariants + `planReplaced`), `4n + 8` mark-count bound, and `Linear` lowering workload (64 to 8,192 marks).
 - [ ] `tests/apps/viz` specs (pointer selection, margin click, hover readout, keyboard arrow+Return, `expect-accessible`, `Controlled` probe, dark appearance, empty plan) pass under `blueprint run check -- specs`.
 - [ ] `docs/data.adoc`, `docs/visualize.adoc`, `docs/ui.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

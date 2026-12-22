@@ -182,12 +182,23 @@ bytes are covered by the task in `tests/apps/workers/`.
   `(job-inputs "tests/fixtures/x.inputs")` out of this issue and add it
   alongside TCP replay fixtures where per-job byte recordings are needed.
 
+## Performance
+
+- **What can grow:** Clock reads and random draws in one job, and bytes drawn (up to 65,536). The cost of one read must not depend on the number of jobs.
+- **Record:** The clock and random specs of `tests/apps/workers`, a capture of Mandelbrot, the roc-star suite `tests/star/system/perf.roc` (decoding, linear), and a scenario in `bench/app` whose job makes 100, 1,000 and 10,000 reads.
+- **Expected cost:** Each read is one hosted call on the job's thread: at most one small list, no park, no hop to the main thread and no page work. A draw of `n` bytes is one list of `n` bytes. Nothing runs while no job asks.
+- **Look for:** A mark taken for each row of a band where one pair for each band answers the question. Random bytes drawn one at a time. An answer copied once more while it is decoded.
+- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `run_ms`), `allocations` and `compare`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `System.Mark` (with derived `is_eq : _`, `to_hash : _`, `is_lt`/`is_lte`/`is_gt`/`is_gte`, `to_inspect`, `elapsed_ms_since`), `read_wall_clock!`, `mark_time!`, and `draw_random_bytes!` are implemented across `platform/System.roc`, `platform/JobInputHost.roc`, and `host/workers/HostedSystem.swift` (glue regenerated via `blueprint run build -- glue`).
 - [ ] Calling any of the three from the page or `prepare!` returns `WrongContext` (`254`); `draw_random_bytes!(0)` returns `Ok([])` and `> 65_536` returns `Err(TooLarge)` (`108`); `elapsed_ms_since` returns `Err(OutOfOrder)` when `later < earlier`.
 - [ ] Specs pin virtual clocks atomically across threads (`(initial-time ...)`, `(advance-time ...)`) and deterministically seed SplitMix64 by submission order, while `(live-effects entropy)` selects real `arc4random_buf` (`cli/Spec.roc` copied to `scripts/src/Spec.roc`).
 - [ ] `tests/star/system/{correctness,perf}.roc` (`max_growth: Linear`), `System.roc` `expect`s, `tests/apps/workers/` specs, and `examples/mandelbrot/` (`timed!`) pass; `docs/` updates, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

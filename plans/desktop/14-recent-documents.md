@@ -112,6 +112,16 @@ Checksum (`examples/checksum`) records each verified file via `Launch.note_recen
 - **Back sandboxed `read_recents` with `BookmarkStore` matching and document bookmark pairing**: Under App Sandbox, `NSDocumentController.shared.recentDocumentURLs` lacks security scope across relaunches and fails direct `open()` with `EPERM`. Matching recent URLs against `BookmarkStore` (and documenting that sandboxed Open Recent pairs `note_recent` with `Files.bookmark` + `LocalStorage`) keeps `read_recents` functional inside sandboxed apps without weakening sandbox boundaries.
 - **Require and document `CFBundleDocumentTypes` for `noteNewRecentDocumentURL` in general**: `NSDocumentController.noteNewRecentDocumentURL` relies on matching `CFBundleDocumentTypes` (`document_types` in `macos.json`) to record recent documents at all, not only for the Dock recent-documents menu; document this requirement upfront in `docs/desktop.adoc` and `docs/services.adoc`.
 
+## Performance
+
+- **What can grow:** Recent files (at most 64) and how often the list is noted or read. Opening one file must not depend on the files the app has open.
+- **Record:** Checksum's Open Recent specs, and a scenario in `bench/app` that reads 1, 8 and 64 recents. The roc-star `recents` workload keeps linear growth.
+- **Expected cost:** One note is 1 turn to ask and 1 to answer. One read opens at most 64 files and releases the handles it replaces. No read at idle and no watching of the list. A menu update touches the rows that changed.
+- **Look for:** `read_recents` after every turn and not after a note, handles that pile up across reads, the whole Open Recent menu rebuilt for one new file, and bookmarks resolved again for entries already open.
+- **Queries:** `turns`, `effects`, `syncs`, `resources` and `slow_ticks` for the time spent opening files.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Launch.roc` exposes `note_recent`, `read_recents : () -> ...`, and `clear_recents : () -> ...`, refusing slices locally with `NotWholeFile`.
@@ -119,6 +129,7 @@ Checksum (`examples/checksum`) records each verified file via `Launch.note_recen
 - [ ] `host/interfaces.json` adds `NSDocumentController` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `tests/star/launch/correctness.roc`, `examples/checksum/tests/star/{correctness,perf}.roc` (`max_growth: Linear`), and Checksum Open Recent specs pass.
 - [ ] `docs/desktop.adoc` and `docs/services.adoc` (documenting `CFBundleDocumentTypes` as required for `noteNewRecentDocumentURL` in general and sandboxed `Files.bookmark` + `LocalStorage` / `BookmarkStore` pairing), `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

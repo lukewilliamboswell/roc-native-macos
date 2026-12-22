@@ -77,6 +77,16 @@ No home among the nine apps and no fixture of its own: no app's code changes. Th
 
 - **Forbid per-family background threads**: A hosted effect family may not spawn a dedicated thread (such as a child output pump thread). Any asynchronous work beside a job is started by a Swift helper that returns before parking, runs on a Dispatch queue or framework callback, and wakes the job through a runtime event (`zl_event_set`).
 
+## Performance
+
+- **What can grow:** Jobs and hosted file calls in a job. This moves code, so no cost may change at any size.
+- **Record:** The specs of `tests/apps/workers/`, Mandelbrot and Checksum, and the worker scenarios in `bench/app` at their three sizes, captured before and after.
+- **Expected cost:** Jobs, turns, command bytes and allocations for each job and for the page are identical. An idle pool still wakes no thread. `JobFilesTests` is the only addition to a smoke run, and the pull request states its time.
+- **Look for:** A new indirection or an allocation on each hosted call where `JobFiles` moved out of the thread, and per-job state made again for a family a job never uses.
+- **Queries:** `workers`, `allocations` and `compare`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `host/workers/Workers.swift` is split cleanly into `WorkFault.swift`, `WorkerContext.swift`, `Builders.swift`, `WorkerThread.swift`, `HostedFiles.swift`, and `WorkPool.swift` under `host/workers/`, with unique filenames and zero edits to `Workers.swift`'s wire or pool behavior.
@@ -84,6 +94,7 @@ No home among the nine apps and no fixture of its own: no app's code changes. Th
 - [ ] `host/tests/JobFilesTests.swift` tests `JobFiles` (`open`, `append`, `finish`, `size`, and error cases) without a thread or Roc instance, passing in plain, ASan, and TSan builds.
 - [ ] `models/worker_pool.qnt` capture validation still passes on `tests/apps/workers/`, `examples/mandelbrot/`, and `examples/checksum/` without spec or dump regressions.
 - [ ] `docs/architecture.adoc`, `docs/architecture-services.adoc`, `docs/extending.adoc`, and `docs/conventions.adoc` are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

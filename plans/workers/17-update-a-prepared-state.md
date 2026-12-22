@@ -182,6 +182,16 @@ that must be unique, needs a question first and an `Exactly` check after it.
 A fallible `apply` would make the version depend on the worker. This plan
 leaves it out.
 
+## Performance
+
+- **What can grow:** Records in the state, edits in the log and questions asked. An edit's cost and a question's cost on the page must depend on neither.
+- **Record:** The edit specs of `tests/apps/workers`, a capture of Contacts, and a scenario in `bench/app` at 1,000, 10,000 and 100,000 records with logs of 1 and 1,000 edits.
+- **Expected cost:** An edit is one command of the edit's size and no job. A question applies only the edits its holder lacks, and applying one allocates the same at every size of data. A preparation and a full replay happen only after a state is lost. Command bytes and allocation counts are bounds.
+- **Look for:** `apply` copying a list it could write in place; compare both `--specialize` settings. The log copied for each question. `rebase` encoding a large input on the main thread after every save.
+- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `prepare_alloc_calls`), `turns`, `allocations` and `compare`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance criteria
 
 - [ ] An edit and a question cost the page the same bytes at 1,000 and at
@@ -193,3 +203,4 @@ leaves it out.
   file it saved before.
 - [ ] A question for a version that has passed answers `Superseded`.
 - [ ] Contacts has no `on_cancel` and sends no list of edits.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

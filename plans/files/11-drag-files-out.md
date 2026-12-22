@@ -124,6 +124,16 @@ Contacts (`examples/contacts`) wraps its contact row in `Ui.drag_source`, keepin
 
 - **Copy-only drag operations**: Offer `.copy` only in `beginDraggingSession` rather than supporting `.move`, avoiding accidental deletion of user originals when no example needs drag-to-move.
 
+## Performance
+
+- **What can grow:** files in one drag (to 256), bytes in a promised file and drag sources in a list. A row that is not dragged must cost one container view and nothing in turns or wakeups.
+- **Record:** the drag specs in Contacts and `tests/apps/files`. Add a scenario in `bench/app` that drags 1, 32 and 256 files, and one with 100, 1,000 and 10,000 rows that are drag sources. The `drag request` workload in `tests/star/files/perf.roc` checks linear growth.
+- **Expected cost:** one `dragstart` turn and one answer turn for each drag, whatever the pointer then does. Command bytes linear in the files. A promise writes only when a receiver accepts it, off the main thread, in fixed chunks.
+- **Look for:** a file or card built for every row before any drag, a drag image rendered for each of 256 items, and a turn or `drag_out` for each mouse movement.
+- **Queries:** `turns`, `syncs`, `allocations`, `effects` and `input_latency` for the drag start on a real pointer. A spec copies files in place of an AppKit session, so record one real drag by hand.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Ui.drag_source` / `DragSourceProps` (`padding : Insets ?? Zero`) and `Files.drag_out` / `DragResult` / `DragError` enforce `[]` (`NoFiles`) and `> 256` (`TooManyFiles`) bounds in Roc before sending.
@@ -131,6 +141,7 @@ Contacts (`examples/contacts`) wraps its contact row in `Ui.drag_source`, keepin
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `NSDraggingItem` and `NSFilePromiseProvider`; `docs/wire-numbers.adoc` records `SERVICE_FX` `202` and answer tags `29`, `30`.
 - [ ] `models/file_drag_out.qnt`, `host/tests/FileDragOutModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` (`drag-out-wire`, `max_growth: Linear`) pass.
 - [ ] `(drag-out …)` specs in `examples/contacts` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

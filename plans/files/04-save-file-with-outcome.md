@@ -132,6 +132,16 @@ Music's specs test saved, cancelled, and failed exports; Checksum's `report` spe
 
 Music (`examples/starter`) exports presets via `Files.save_file(Copy(file), ...)` and displays either `"Exported <name>"` or an actionable sentence for every `SaveError`. `cli/Bundle.roc` is regenerated. Checksum (`examples/checksum`) adds Save Report… using `Files.save_file(Text(...), ...)`.
 
+## Performance
+
+- **What can grow:** the bytes of `Bytes` or `Text` (to 64 MiB), the size of a `Copy` source and the saves queued. Main thread work must not depend on the size of a `Copy`.
+- **Record:** Music's saved, cancelled and failed export specs, and Checksum's `report` spec. Add a scenario in `bench/app` that saves 64 KiB, 2 MiB and 16 MiB with each of the three `Contents`. The `save request` workload in `tests/star/files/perf.roc` checks linear building.
+- **Expected cost:** one turn to ask and one for the answer. A `Copy` sends a handle, so its command bytes and allocations are the same at every size, and it streams through one fixed buffer on `Files.queue`. `Bytes` and `Text` are copied once into the command and once to disk, never more. Bound the `Copy` step's `command-bytes`.
+- **Look for:** `Text` turned into a second byte list before encoding, the payload copied again on the main actor before the write, and a `Copy` read whole into memory.
+- **Queries:** `turns` (command bytes, `apply_ns`), `allocations`, `effects`, `slow_ticks` and `resources` for the footprint.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.save_file`, `Contents`, `SaveFileProps`, `SaveResult`, and `SaveError` enforce `suggested_name` and `64 MiB` bounds in Roc before sending; `File.save`, `SERVICE_CMD` `107`, and `ROC_SAVE_DIR` are removed.
@@ -139,6 +149,7 @@ Music (`examples/starter`) exports presets via `Files.save_file(Copy(file), ...)
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `rename` and `fsync` with POSIX provenance.
 - [ ] `models/file_panels.qnt` (`invReservationBalanced`, `invFailureLeavesDestination`, `invNoTemporaryLeft`), `host/tests/FilePanelsModelTests.swift`, capture validation, and `tests/star/files/{correctness,perf}.roc` (`save-file-wire`, `max_growth: Linear`) pass.
 - [ ] `examples/starter` (with `cli/Bundle.roc` regenerated), `examples/checksum`, `tests/apps/files`, `tests/apps/workers`, and `tests/apps/grants` specs pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

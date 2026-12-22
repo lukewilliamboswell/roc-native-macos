@@ -159,6 +159,16 @@ Ships with the HID pane in `tests/apps/system` (pure hex parser/formatter has `e
 - **Use IOKit `IOHIDManager` instead of `CoreHID`**: Swift-only `CoreHID` lacks open-source symbol declarations admissible under `host/PROVENANCE.md`, whereas IOKit exposes documented C symbols.
 - **Open devices shared without `kIOHIDOptionsTypeSeizeDevice`**: Avoid seizing HID devices away from other processes.
 
+## Performance
+
+- **What can grow:** Reports a second, report size, open devices and waiting readers. A device nobody reads must not grow memory or wake a job.
+- **Record:** The HID specs of `tests/apps/system`, the roc-star suite `tests/star/devices/perf.roc`, and a scenario in `bench/app` that reads 100, 1,000 and 10,000 reports from a fixture.
+- **Expected cost:** At most one wake for each report and one list for each read. The ring is allocated once and holds 64. No page turns unless the task streams or answers. The run loop thread sleeps while nothing arrives.
+- **Look for:** An allocation in the input callback for each report. A turn for each report when the page only needs the latest. A reading job that wakes each second on timeout for a silent device, longer than the app needs.
+- **Queries:** `workers`, `effects`, `turns`, `allocations` and `transitions` (`inputReport`, `park`, `resume`). Dropped reports are not counted in a capture: record them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Hid.roc`, `platform/DeviceHost.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc`, `platform/GrantHost.roc`, `cli/Entitlements.roc`, and `platform/Entitlements.roc` define `Hid` (including `Device.reports`, `Device.to_inspect`, derived `is_eq : _`, and `HandleWire` `encoder_for`/`parser_for` for kind `82`), `Grants.hid` (`1..16` unique `HidFilter`s), App Sandbox mapping (`hid` -> `com.apple.security.device.usb`), pure bounds validation, `SERVICE_FX` `321`, and `HandleKind` `82` in `docs/wire-numbers.adoc`.
@@ -166,6 +176,7 @@ Ships with the HID pane in `tests/apps/system` (pure hex parser/formatter has `e
 - [ ] `models/hid_reports.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 5 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/HidReportsModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/devices/{correctness,perf}.roc` and `tests/apps/system` HID specs pass.
 - [ ] `docs/services.adoc`, `docs/connections.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/security.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

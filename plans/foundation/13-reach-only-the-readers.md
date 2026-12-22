@@ -84,8 +84,33 @@ In this repository:
 - `growth.sql` judges it as `readers-tested`, beside the counts it has. The steps that change one thing in `breadth.scm` and `depth.scm` already declare `(expect-growth constant)`, so they hold the fix without a new spec.
 - Record the counter first, and see those steps fail before the index is written. If one passes, its page has no wide block, and the bench needs a scenario with many texts in one.
 
+## Performance
+
+- **What can grow:** Readers in one block, holes in a row template, rows,
+  layers and cells. A write of a fixed size must not depend on the width of any
+  block. What the index costs is in "What it costs".
+- **Record:** Counter's specs for ordinary use, and the breadth and depth
+  scenarios in `bench/app` at three widths each, with one for many texts in one
+  block. The roc-signals gates are in "How the gates count it".
+- **Expected cost:** `readers-tested` for a write is the same at every width,
+  as a `(expect-growth constant)` bound. Commands, turns and views do not
+  change. Mount stays linear, a narrow block requests no more bytes than now
+  and a turn does not allocate or write the index.
+- **Look for:** An index built or copied during a turn, one index for each row
+  where the template can share one, and positions merged into a new list for
+  each write.
+- **Queries:** `turns` (`readers_tested`, which this adds), `allocations` and
+  `compare` against a capture from before the change. Until the counter is
+  recorded, no capture shows this scan.
+
+The method is in [Show that it is
+efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Done when
 
 - A write to one cell tests the same number of readers at every width in the roc-signals gates and in `bench/app`.
 - The commands of every existing spec and fuzz example are the same bytes as before.
 - roc-signals' complexity budget no longer allows the width of a block under "Write a local state" and "Write a store cell".
+- Its captures show that it is efficient, as "Performance" asks: the pull
+  request names the largest costs that remain with their reasons, and the best
+  improvement left out.

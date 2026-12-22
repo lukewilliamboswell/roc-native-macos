@@ -302,6 +302,16 @@ None of the nine apps. `Pty` is covered by the `pty` specs of
   never frees a `zl_event` racing `zl_event_set`, and guard session state
   with `Synchronization.Mutex<State>` instead of a raw `os_unfair_lock`.
 
+## Performance
+
+- **What can grow:** Bytes of terminal output a second, keystrokes a second and sessions (up to 16). An idle session must cost nothing, and a flood must be held back before it reaches the page.
+- **Record:** The `pty` specs of `tests/apps/cmd`, the roc-star suite `tests/star/pty/perf.roc`, and a scenario in `bench/app` with 64 KiB, 1 MiB and 16 MiB of output and 100 keystrokes into a session.
+- **Expected cost:** One wake for each readiness, reads of up to 65,536 bytes, and at most one turn for each update the page takes. A keystroke is one turn and one short write job. A parked reader uses no CPU. The stream's bounds hold the child when the page is behind.
+- **Look for:** An update and a layout for every few bytes. The page appending each chunk to all the text so far; parsing escape codes belongs in the job. A Dispatch source that keeps firing while nobody reads.
+- **Queries:** `turns`, `syncs`, `effects`, `workers`, `allocations` and `input_latency` for real typing.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Pty.roc`, `platform/PtyHost.roc`, `platform/Grants.roc` (`Grants.pty`), and `platform/GrantHost.roc` expose `Pty.spawn!`, `Session` (including `to_inspect`), `Control`, `Size` (zero rejected as `InvalidSize`), `SpawnError`, and `IoError` (`Unavailable(Cmd.Cause)`), regenerating glue via `blueprint run build -- glue`.
@@ -309,6 +319,7 @@ None of the nine apps. `Pty` is covered by the `pty` specs of
 - [ ] `host/interfaces.json` adds `_openpty` and `_ioctl` with `Libc`/`xnu` provenance; `docs/wire-numbers.adoc` records `roc_pty_` and `Pty` codes alongside `HandleKind` `83`.
 - [ ] `models/pty_session.qnt` (all 6 invariants, 5 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`; `PtySessionModelTests.swift` and `PtyTests.swift` (`/dev/tty`, `stty size`, `cat` echo + `EIO`, concurrent two-job TSan) pass in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
 - [ ] `tests/star/pty/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Fixture.roc` + `tests/apps/cmd/` `pty` specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

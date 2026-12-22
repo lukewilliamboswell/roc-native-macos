@@ -97,12 +97,23 @@ Checksum (`examples/checksum`) maintains a bounded Recent list (10 folders max) 
 - **Assign `Files.open_bookmark` to folders and `Files.open_file_bookmark` to files**: Match Windows' `Files.open_bookmark` signature (which returns `Folder`) so Roc code ported from Windows compiles unchanged, consistent with `security/07-file-bookmarks.md`.
 - **Create read-write security-scoped folder bookmarks and start access before stale refresh**: Always create folder bookmarks with `[.withSecurityScope]` (never `.securityScopeAllowOnlyReadAccess`) so reopened folders support `files/06` writes, resolve with `[.withSecurityScope, .withoutUI, .withoutMounting]`, call `startAccessingSecurityScopedResource()` before refreshing stale bookmark data, and share the refcounted `ScopedAccess` with every opened child `FileEntry`.
 
+## Performance
+
+- **What can grow:** stored bookmarks (to 256), folders reopened at launch and children then opened. Reopening one must not depend on how many are stored, and reopening opens no children.
+- **Record:** Checksum's recent-folder specs, including `(reload)`. Add a scenario in `bench/app` that reopens 1, 16 and 256 remembered folders at launch.
+- **Expected cost:** one request and one answer turn for each reopened folder, linear in all. Resolution runs on `Files.queue`, and only the record lookup runs on the main thread. The record store is written only when a bookmark is made, refreshed or forgotten. Nothing watches or polls a folder afterwards.
+- **Look for:** all records decoded or written to `UserDefaults` for each request, `F_GETPATH` and `stat` of every record to deduplicate one, and a recent list drawn again once for each answer.
+- **Queries:** `effects`, `turns`, `allocations`, `syncs` and `slow_ticks` for launch.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Folder.bookmark`, `Files.open_bookmark`, and `ReopenError` (`WrongKind`) are exposed over `SERVICE_FX` kinds `49` and `50` with `Authority.grant(.files, denied: .answer([253]))`.
 - [ ] `host/effects/Bookmarks.swift` and `host/effects/Folders.swift` create folder bookmarks with `[.withSecurityScope]`, resolve with `[.withSecurityScope, .withoutUI, .withoutMounting]`, call `startAccessingSecurityScopedResource()` before checking `isStale` and refreshing bookmark data, enforce `.file`/`.folder` kind separation (`WrongKind`), deduplicate canonical folders, clean up on 10 s timeout/error/cancel/`forget_bookmark`, and retain refcounted `ScopedAccess` shared across the reopened `Folder` and its opened child `FileEntry` handles.
 - [ ] `models/bookmarks.qnt` (`invBookmarkKindKept`, `invReopenedFolderScoped`), `host/tests/BookmarksModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/correctness.roc` + `examples/checksum/tests/star/correctness.roc` pass.
 - [ ] `(bookmark …)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

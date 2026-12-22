@@ -102,6 +102,16 @@ What a reader learns from the changed code: a choice with a fixed set of answers
 - **Keep `Ui.hover`'s `Bool` out of scope**: `Ui.hover`'s `on_hover : HandlerOf(ctx, Bool)` (`platform/Ui.roc`) is left to the controls vocabulary refactor so all UI control `Bool`s are renamed together.
 - **Keep `Audio` as one playback session**: Retain the single-session model rather than introducing Windows-style `Track` handles, leaving one-shot SFX and worker PCM streaming to their own plans.
 
+## Performance
+
+- **What can grow:** Commands in an outbox, analysis bins, shader params and marks. A rename must not add work to any of them.
+- **Record:** Music's specs and the `eq` and `shader-*-metal` specs, recorded before and after, and the roc-star suites `tests/star/audio/perf.roc` and `tests/star/surface/perf.roc` (linear). No new stress scenario, because no new part can grow.
+- **Expected cost:** The same turns, commands, views and sizes asked as before. Command bytes and allocations stay equal or fall. A 17th subscription is refused at no cost to the others.
+- **Look for:** Shader source or params sent again when unchanged, because the new records are rebuilt on each update. An extra list made to turn params into text.
+- **Queries:** `compare`, `turns`, `syncs` and `allocations`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Audio.roc` uses `Processing : [Equalized, Bypassed]`, `Command.Process(Processing)`, `Eq.processing`, `WatchError : [TooManyWatches]`, and `events : () -> Engine.Ask(Event, WatchError)` with zero `Bool` flags, `[Some, None]` tags, or `{} ->` signatures.
@@ -109,6 +119,7 @@ What a reader learns from the changed code: a choice with a fixed set of answers
 - [ ] `host/audio/Audio.swift` enforces `Processing` tag bytes (`0`/`1`, `fatal` on invalid byte) and the 16-subscription limit per audio kind (`TooManyWatches` terminal frame, freed on cancel).
 - [ ] `tests/star/audio/{correctness,perf}.roc` and `tests/star/surface/{correctness,perf}.roc` pass all round-trip, malformed-input, and `max_growth: Linear` checks.
 - [ ] `examples/starter` (with regenerated `cli/Bundle.roc`), `tests/apps/audio`, `tests/apps/surface`, `docs/services.adoc`, `docs/ui.adoc`, `docs/architecture-media.adoc`, and `docs/specs.adoc` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

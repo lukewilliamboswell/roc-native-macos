@@ -106,12 +106,23 @@ Checksum (`examples/checksum`) opens Quick Look on Space and tracks selection ch
 - **Load `Quartz.framework` lazily via `NSBundle` instead of linking**: Load `Quartz.framework` at runtime on first `quick_look` call without static `import Quartz`, wiring `@objc` data-source selectors (`numberOfPreviewItemsInPreviewPanel:`, `previewPanel:previewItemAtIndex:`) via KVC rather than adding Quick Look UI symbols to `host/interfaces.json`. Apple's docs name the framework without identifying the backing binary cleanly for `host/PROVENANCE.md`, and lazy loading keeps launch cost zero for apps that never preview.
 - **Implement preview-panel control on `HostWindow` and `windowWillClose(_:)` on the KVC-wired delegate**: Putting `acceptsPreviewPanelControl`/`beginPreviewPanelControl`/`endPreviewPanelControl` on `HostWindow` ensures Quick Look works when `firstResponder === window`, and implementing `@objc func windowWillClose(_ notification: Notification)` on the KVC-wired `QLPreviewPanel` delegate distinguishes actual user dismissal (emitting `Closed`) from focus-change `endPreviewPanelControl` calls while still clearing `dataSource`/`delegate` in `endPreviewPanelControl(_:)` and requiring zero new `host/interfaces.json` symbols (avoiding uncataloged `_NSWindowWillCloseNotification`).
 
+## Performance
+
+- **What can grow:** files in the preview list (to 4,096) and how often the selection moves while the panel is open. Moving the selection with one file shown must not depend on how many files the app holds.
+- **Record:** Checksum's Space and arrow key specs. Add a scenario in `bench/app` that previews 16, 256 and 4,096 files and then moves the selection ten times. The `quick look request` workload in `tests/star/files/perf.roc` checks linear building.
+- **Expected cost:** one request for each change of the list, superseding the last, and one answer only on close. No turns, commands or wakeups while the panel rests. An app that never previews loads no framework and makes no allocation for it.
+- **Look for:** `F_GETPATH` for every file on the main thread when one selection changes, the whole list sent again to move one place, and `reloadData` when the entries are unchanged.
+- **Queries:** `turns`, `effects`, `allocations`, `slow_ticks` and `resources`. Specs never open the real panel, so record one session by hand for the footprint.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.quick_look` and `QuickLookError` refuse `[]` (`NotPreviewable`) in Roc before sending over `SERVICE_FX` `203` (answer tags `32`, `33` recorded in `docs/wire-numbers.adoc`).
 - [ ] `host/effects/QuickLook.swift` and `HostWindow` (`host/window/WindowHost.swift`) enforce `Authority.grant(.files, denied: .answer([253]))`, load `Quartz.framework` lazily without static `import Quartz`, expose `@objc` `numberOfPreviewItemsInPreviewPanel:`, `previewPanel:previewItemAtIndex:`, and `windowWillClose(_:)` on the KVC-wired `QLPreviewPanel` data source/delegate (requiring zero new `host/interfaces.json` symbols), implement `acceptsPreviewPanelControl`/`beginPreviewPanelControl`/`endPreviewPanelControl` on `HostWindow` (clearing `dataSource`/`delegate` in `endPreviewPanelControl(_:)`), filter slices/unbacked files (`NotPreviewable`), and handle `supersede`, `CANCEL`, and window close cleanly (with manual macOS 15 verification that Space, Escape, and Red-X dismissal all emit `Closed`).
 - [ ] `models/quick_look.qnt` (`invOneAnswerPerAsk`, `invNoAnswerAfterCancel`, `invPanelShowsOpenAsk`, `invEntriesHeld`, `invControlBalanced`), `host/tests/QuickLookModelTests.swift` (plain/ASan/TSan), and `tests/star/files/{correctness,perf}.roc` (`quick-look-wire`, `max_growth: Linear`) pass.
 - [ ] `(close-quick-look)` specs pass in `examples/checksum` and `tests/apps/files`; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

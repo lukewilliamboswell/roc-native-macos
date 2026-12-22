@@ -284,6 +284,16 @@ why. The `ticks` stream and the held-page specs stay in
   rather than a raw inline `os_unfair_lock`, avoiding Swift value-type
   copy and exclusivity undefined behaviour.
 
+## Performance
+
+- **What can grow:** Updates a second, bytes an update (up to 4 MiB), updates in a stream's life and open streams. The `Streaming` record, the queue and the wait of a click must not grow with the updates already sent.
+- **Record:** The `ticks` specs of `tests/apps/workers`, Checksum's hashing spec, the roc-star suite `tests/star/services/perf.roc`, and a scenario in `bench/app` with 100, 1,000 and 10,000 updates of 1 KiB, and 50 updates of 1 KiB, 32 KiB and 1 MiB.
+- **Expected cost:** At most one turn and one hop to the main thread for each delivered update, and one layout for what it changed. Name each copy of an update from `emit!` to the decoded value and add no other. A parked producer uses no CPU and wakes once for each time it parked. `(expect-work (roc-turn …))` bounds the turns.
+- **Look for:** Under `Latest`, a fast producer and a quick page giving a turn for every `emit!`, far more than the display shows. Updates that leave the view unchanged. A large update decoded on the main thread where the job could send a summary.
+- **Queries:** `turns`, `syncs`, `effects`, `workers`, `allocations` and `transitions` (`emit`, `wait`, `take`, `runTurn`).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Worker.stream`, `StreamProps`, `Streaming`, `stream_resource`, and `stream_resource_when` (record-argument forms) are implemented in `platform/Worker.roc`, `platform/WorkerRuntime.roc`, and `platform/StreamHost.roc` (`roc_stream_emit` excluded from `RocHostedFunctions` in `glue/SwiftGlue.roc`, regenerating `host/roc_swift_abi.h`, `host/RocGlueCore.swift`, and `host/RocGlueWorkers.swift`).
@@ -291,6 +301,7 @@ why. The `ticks` stream and the held-page specs stay in
 - [ ] `@MainActor` drains one update per turn via `Requests` generation checks, delivers `terminal = 0` tag-`192` frames in order before the final answer, and wakes/cancels parked producers cleanly on `CANCEL` or site disposal.
 - [ ] `models/stream_delivery.qnt` (all 8 invariants, 5 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/StreamDeliveryModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`, `examples/checksum/`, and the `stream` bench.
 - [ ] `tests/star/services/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/workers/` (`(hold-updates)` / `(release-updates N)` specs), `bench/workers/run.sh --smoke`, `examples/{checksum,mandelbrot}/` streams, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -115,3 +115,30 @@ Write the gates first, and see them fail on today's figures.
 2. Names, the attribute list and its size, in roc-signals.
 3. Defaults and single lists in `Ui.roc`, with the host test. This needs no engine release, and can land before step 2.
 4. The places in error messages, and commands without closures.
+
+## Performance
+
+- **What can grow:** Views mounted at once and in a `when` branch or a new row,
+  and attributes set on each. The cost of one more view must not depend on how
+  many views the page has.
+- **Record:** Counter's specs for ordinary use, and the mount scenario of "How
+  the gates hold it" in `bench/app` at 16, 64 and 256 views. The roc-star
+  `tests/star/ui` measure holds each builder.
+- **Expected cost:** Allocations, bytes and command bytes for one more view
+  stay within "What a view may cost", and mounting is `(expect-growth linear)`.
+  A mounted page costs nothing while idle. Views created do not change with
+  this plan.
+- **Look for:** A default sent and then applied by the host, a list joined or
+  copied while building one element, and a store's `cells` built again at each
+  use.
+- **Queries:** `turns`, `syncs` (`attr-apply`, `command-bytes`, `view-create`),
+  `allocations` and `compare` with a capture from before each step.
+
+The method is in [Show that it is
+efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
+## Done when
+
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull
+  request names the largest costs that remain with their reasons, and the best
+  improvement left out.

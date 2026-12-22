@@ -52,12 +52,23 @@ No app changes. The corpus is recorded from specs of Counter, To-Do, `tests/apps
 
 - **Keep worker-instance traffic out of the view command corpus**: Worker instances carry job payloads and service answers rather than UI command streams, and `tests/star/services/` plus `ServiceRequestsModelTests` already fuzz and model worker wire framing.
 
+## Performance
+
+- **What can grow:** Commands and bytes in a batch, batches in the corpus and mutations in a run. In an app, the new checks must be constant for each index and linear in the bytes read.
+- **Record:** The Counter and To-Do specs and the row scenarios in `bench/app` at their three sizes, captured before and after the decoder checks. No new bench.
+- **Expected cost:** Turns, commands, views and allocations in an app are unchanged, and each command is still decoded once. With no `wire-corpus` line, nothing is written. The pull request states what replay and mutation add to the gate and a smoke run, in particular the child processes.
+- **Look for:** A string validated twice or copied to be checked, a bounds check that scans a table, a child process for each mutation at a count that slows every run, and corpus files that grow with every recording.
+- **Queries:** `turns` (`apply_ns`), `allocations` and `compare`. Read the step times the check prints.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `ROC_SPEC` setup line `0\twire-corpus\t<dir>` (`host/driver/Spec.swift`, `host/app/Host.swift`) writes `<sequence>.bin` batches on `@MainActor`, and `blueprint run examples -- --update` refreshes `host/tests/corpus/` for Counter, To-Do, `tests/apps/builders`, and `tests/apps/files`.
 - [ ] `host/tests/` replays every corpus batch without Roc and verifies `dumpWindow()` matches the committed dump.
 - [ ] The seeded mutation test (plus `host/tests/corpus/regressions/`) verifies every mutated batch either succeeds or exits `1` with a `roc-native-macos:` `fatal` sentence (never trapping, hanging >2 s, or tripping ASan/TSan), and unchecked reads in `Host.swift` / `Reader.swift` are replaced with bounds-checked `fatal` diagnostics.
 - [ ] `docs/checking.adoc` and `docs/architecture.adoc` are updated; `cli/SpecRun.roc` and `scripts/src/SpecRun.roc` remain byte-identical; `blueprint run check` passes.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

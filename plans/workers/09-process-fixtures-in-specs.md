@@ -230,6 +230,16 @@ how `record-fixtures` refreshes them.
   platform-specific directives (`signal N` and `start not-executable` vs
   Windows-only lines) with a clear `ParseError` naming the line number.
 
+## Performance
+
+- **What can grow:** Fixture blocks, bytes of scripted output and jobs waiting on the virtual clock. This runs only in specs and in the tool, so a shipped app's work does not change.
+- **Record:** The fixture specs of `tests/apps/cmd`, Checksum's, and the roc-star suite `tests/star/fixture/perf.roc` (parsing, linear). There is no stress scenario for an app, because no app runs this.
+- **Expected cost:** Parsing is linear in the file. `(advance-time)` costs the jobs that fall due, and `(await-work)` returns on an event. No spec sleeps in real time. The pull request says what the new specs add to a smoke run.
+- **Look for:** `(await-work)` polling until the jobs settle. The player copying the rest of a script at each step. A `wait` that still takes wall time.
+- **Queries:** `spec_steps`, `workers` (`run_ms` of the simulated jobs) and `compare` for the existing Cmd specs.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `cli/Fixture.roc` parses and prints `roc-spec-io 1 process` fixtures (rejecting bad headers, unknown directives, steps after `exit`/`signal`, and invalid numbers with `ParseError`); `cli/Spec.roc` / `cli/SpecRun.roc` parse `(process-fixture ...)` and are copied byte-identically to `scripts/src/{Spec,SpecRun}.roc`.
@@ -237,6 +247,7 @@ how `record-fixtures` refreshes them.
 - [ ] `macos.roc record-fixtures` writes recorded fixture files atomically only when the full spec passes, failing in one sentence via `MacOS.explain` on errors.
 - [ ] `models/worker_pool.qnt` (virtual clock invariants/witnesses) and `models/cmd_process.qnt` (`invFixtureAskedLast`) pass `quint test` and `quint run --mbt`; `CmdProcessModelTests.swift` and `WorkerPoolModelTests.swift` pass in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
 - [ ] `tests/star/fixture/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` specs, `examples/checksum/` Check Signature fixture specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

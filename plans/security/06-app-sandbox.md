@@ -137,6 +137,16 @@ Releases (`examples/releases`) adopts `"sandbox": ["http"]` in `macos.json` with
 - **Check entitlements at launch with `SecTask`**: Query `SecTaskCreateFromSelf` / `SecTaskCopyValueForEntitlement` before opening any window instead of letting missing entitlements surface later as opaque network or file faults.
 - **Retain `ScopedAccess` for the full lifetime of `FileEntry` and `Folder`**: Implement `final class ScopedAccess: @unchecked Sendable` with a `Synchronization.Mutex`-guarded `[String: WeakScopedAccess]` canonical-URL deduplication table (checking object identity before removing on `deinit`) holding the exact resolved security-scoped `URL` (shared by folder children). Call `url.stopAccessingSecurityScopedResource()` synchronously in `deinit` if `Thread.isMainThread`, or hop via `MainActorHop.post` to `@MainActor` if the final reference drops on a worker or `Files.queue`. This keeps `HeldDescriptor.deinit` `@MainActor`-free while preserving `invGiveUpOnMainThread` and ensuring path-based sandbox operations (`Files.replace_file`, `Folder` child opens/writes, `Files.bookmark`, `Audio.load`, `Files.quick_look`, `Files.drag_out`) never fail with `EPERM`.
 
+## Performance
+
+- **What can grow:** security-scoped files held (to 4,096), children that share a folder's access, and reads in flight. Releasing one holder must not depend on how many there are, and a shared access starts and stops once.
+- **Record:** `tests/apps/sandbox` packaged and sandboxed, and the Releases specs. Add a scenario in `bench/app` that picks 16, 256 and 4,096 files, reads one and releases them all. Record it sandboxed and unsandboxed.
+- **Expected cost:** the same turns, commands and Roc allocations sandboxed as not. One entitlement read at launch. One table entry for each distinct URL, one hop only when the last holder drops off the main thread, and none while idle.
+- **Look for:** a main actor hop for every handle or read rather than the last one, entitlements queried for each request, and a mutex taken for each chunk read.
+- **Queries:** `compare`, `effects`, `slow_ticks`, `resources` and `allocations`. The capture does not count access starts and stops, so `SandboxAccessModelTests` counts them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `cli/Entitlements.roc` (byte-identical to `platform/Entitlements.roc`), `cli/Meta.roc`, `cli/Sign.roc`, and `cli/Package.roc` generate XML-escaped `.entitlements` plists cross-OS (`macos.roc build`/`package` on Linux/Windows/macOS) and pass them to `codesign`/`rcodesign` (failing in one sentence if no signer exists for a sandboxed app).
@@ -145,6 +155,7 @@ Releases (`examples/releases`) adopts `"sandbox": ["http"]` in `macos.json` with
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `Security.framework` (`SecTaskCreateFromSelf`, `SecTaskCopyValueForEntitlement`) and `NSTemporaryDirectory` with Apple documentation provenance.
 - [ ] `models/grants.qnt`, `models/sandbox_access.qnt` (splitting off-thread release into `giveUpPosted` -> `giveUpAccess`, preserving `invGiveUpOnMainThread`, and holding `invNoLeak` once pending `giveUpPosted` releases drain on `@MainActor`), `host/tests/{GrantsModelTests,SandboxAccessModelTests}.swift`, capture validation, and `tests/star/{tool,grants}/correctness.roc` pass.
 - [ ] `tests/apps/sandbox` (including `(expect-sandboxed)` and missing-entitlement launch failure in `bundle`), `examples/releases`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

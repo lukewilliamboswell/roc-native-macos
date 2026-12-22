@@ -100,6 +100,16 @@ roc-star: extends `tests/star/menus/`:
 
 Music (`examples/starter/src/Panels.roc` and `Editor.roc`) wraps queue rows in `Ui.context_menu` (`Play`, `Remove from Queue`) sharing `Ui.Command`s with the row buttons (`cli/Bundle.roc` regenerated), and replaces the Add Layer dropdown workaround with `Ui.menu_button`. Contacts (`examples/contacts/src/main.roc`) adds a Delete Contact context menu on its `table_list` rows.
 
+## Performance
+
+- **What can grow:** Elements with a context menu, rows of a list, items in a menu and menu buttons. Opening a row's menu must not depend on the number of rows, and a closed menu should cost little at mount.
+- **Record:** Music's and Contacts' menu specs, and a scenario in `bench/app` with rows that each have a menu at 64, 1,024 and 16,000 rows, and menus of 4, 32 and 256 items.
+- **Expected cost:** Rows in sight are the only rows with menu nodes, and a list has one native menu, filled when opened. Opening makes no turn, and choosing is 1 turn. A command's change updates the items that show it. Mount grows linearly in the menus mounted and not with the list's length.
+- **Look for:** An `NSMenu` built for every element that nobody opens, the shared row menu filled on each scroll or update, the same command signal read again for each row, and a whole popup rebuilt for one title.
+- **Queries:** `turns`, `syncs` (`view-create`, `attr-apply`, `row-materialize`) and `allocations`. No count records menu items built, so add one to `sync_work`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `context_menu`, `MenuButtonProps`, and `menu_button` with `##`-documented `expect`s.
@@ -107,6 +117,7 @@ Music (`examples/starter/src/Panels.roc` and `Editor.roc`) wraps queue rows in `
 - [ ] `models/menu_mirror.qnt` passes `quint test` and `quint run --mbt` (all owner/row invariants and witnesses); `host/tests/MenuMirrorModelTests.swift` passes under plain, ASan, and TSan builds.
 - [ ] `tests/star/menus/{correctness,perf}.roc` (`Linear` up to 2,048 rows), `(context-menu ...)`, `(menu-button ...)`, Music, Contacts, and `tests/apps/menus` specs pass.
 - [ ] `docs/ui.adoc`, `docs/commands.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, and `cli/Bundle.roc` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

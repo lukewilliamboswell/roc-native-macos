@@ -112,6 +112,16 @@ The README's "What the app may do" lists the three origins and links to "Follow 
 
 - Return refused headers as `RefusedHeader({ name })` rather than crashing at the host seam. Header names or values can come from user input or untrusted data, so an app handles a refused header as a typed `HttpFailure` rather than taking a fatal host crash.
 
+## Performance
+
+- **What can grow:** granted origins (to 64), header bytes (to 256 KiB), redirect hops and requests in flight. Checking a request must be linear in its headers and not repeat for each origin or hop.
+- **Record:** the redirect, denied and header specs in `tests/apps/http`, and the Releases download. Add a scenario in `bench/app` that sends a request with 4, 64 and 1,024 headers under a grant of 64 origins.
+- **Expected cost:** one pass over the headers and one origin lookup for each request, one more lookup for each hop, and no extra turn when a redirect is followed. A refusal is one turn and opens nothing. A followed redirect sends nothing to the page.
+- **Look for:** the grant's origins parsed or canonicalised again for each check, the header total recomputed for each header, and the checks run twice, once when held and again at transfer.
+- **Queries:** `effects`, `turns`, `allocations` and `compare` with a capture from before the checks.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `HttpFailure` in `platform/ServiceWire.roc` includes `NotGranted` (tag `253` / class `253`) and `RefusedHeader({ name })`, with `expect`s verifying decoding and malformed-UTF-8 rejection.
@@ -119,6 +129,7 @@ The README's "What the app may do" lists the three origins and links to "Follow 
 - [ ] `Http.redirectDecision(from:to:hops:grants:)` is shared by `willPerformHTTPRedirection` and `Simulated.swift` `(redirect-http ...)`, following same-origin redirects up to 20 hops, returning 3xx without forwarding headers for other granted origins, rejecting scheme downgrades/userinfo/ungranted origins with `NotGranted`, and rejecting non-HTTP schemes with `Redirect(NotHttp)`.
 - [ ] `models/http_transfer.qnt` passes `quint test` and `quint run --mbt` (`invOnlyGrantedOriginsContacted`, `invHeadersStayAtFirstOrigin`, `invDeniedTouchesNothing`, `invHopsBounded`, `invSpecAndLiveAgree`, and the 6 witnesses); `host/tests/HttpTransferModelTests.swift` and `host/tests/HttpHeaderRuleTests.swift` pass under plain/ASan/TSan; capture validation passes on `tests/apps/http` and `examples/releases`.
 - [ ] `tests/star/services/correctness.roc`, `tests/apps/http` (including downgrade, 21st hop, CRLF/Host refusal), `examples/releases` (`logic/` `Location` resolution + star property), and `docs/` (`services`, `connections`, `specs`, `architecture-services`, `security`, `wire-numbers`) pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

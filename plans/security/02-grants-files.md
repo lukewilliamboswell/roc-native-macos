@@ -79,12 +79,23 @@ Checksum (`examples/checksum`) and Music (`examples/starter`) both list `Grants.
 - **Require `Grants.files` for user-chosen files**: Keep `Grants.files` explicit rather than omitting a grant for picker/drop controls. It makes file capability visible in `grants`, maps one-to-one to the App Sandbox user-selected-files entitlement, and keeps one cross-platform name with Windows.
 - **Fail via `fatal` instead of disabling ungranted file controls**: Stop with a clear sentence when an app mounts a file picker or saves without `Grants.files` rather than silently dimming a button, surfacing missing declarations immediately in tests and development.
 
+## Performance
+
+- **What can grow:** file controls mounted and files delivered at once. The grant check must be a constant lookup, never work for each file or each sealed origin.
+- **Record:** the Checksum and Music specs that pick and drop files, as they stand, compared with a capture from before the change. A scenario in `bench/app` mounts 10, 100 and 1,000 rows that hold a drop zone or file button.
+- **Expected cost:** no new turns, commands, views, allocations or wakeups. `compare` against the earlier capture should show the same counts for mount and for delivery. The check is one set lookup when a control is made and one for each delivery.
+- **Look for:** the sealed table decoded again at each check, a check for every file inside a delivery, and a refusal message built when nothing is refused.
+- **Queries:** `compare`, `syncs`, `turns` and `allocations`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Grants.files` is exposed in `platform/Grants.roc`, sealed in `platform/GrantHost.roc`, and decoded by `GrantTable` (`host/core/GrantTable.swift`).
 - [ ] `ServiceTable` marks `File.save` (`107`) `.grant(.files, denied: .stop)` and keeps `11, 13, 14` `.free`; `FileButtonKind`, `DropZoneKind`, `PasteFilesKind`, and `Host.deliverFiles` stop via `fatal` when `Grants.files` is absent (including spec delivery).
 - [ ] `models/grants.qnt` (`invNoHandleWithoutGrant`, `specCannotDeliverFilesTest`), `host/tests/GrantsModelTests.swift`, and `tests/star/grants/correctness.roc` pass.
 - [ ] `tests/apps/grants/stops/` fails with exit code `1` and expected sentences; `examples/checksum`, `examples/starter` (with `cli/Bundle.roc` regenerated), and `tests/apps/*` specs pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

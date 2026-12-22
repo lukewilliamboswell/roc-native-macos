@@ -172,6 +172,16 @@ If Harbourline's map geometry pushes its build cost past what `tests/cost/` allo
 - **Generate Harbourline's map geometry as a pure Roc `Geometry.build` module**: Until "Open a packaged asset as a `File`" lands (since only `Ui.image` reads bundled image assets today), generate Harbourline's Natural Earth geometry as a Roc source module via a build-time script.
 - **Defer CLI geometry-asset validation until packaged `.rgeo` assets exist**: Add pure-Roc `.rgeo` validation in `cli/` (working across macOS, Linux, and Windows) alongside packaged asset loading rather than validating unused files now.
 
+## Performance
+
+- **What can grow:** Regions, vertices, labels, flows and pointer or gesture steps. A pan, a hover or a selection must not classify, project or lower the geometry again, and only the highlight layer may depend on the selection.
+- **Record:** The `tests/apps/viz` map specs, `bench/atlas` for a pan of the largest geometry, and a scenario in `bench/app` with 100, 1,000 and 5,000 regions that selects one and changes one value. `tests/star/geomap/perf.roc` as the plan says.
+- **Expected cost:** A pan step sends `view` attributes only. A selection sends the highlight layer only. A changed value classifies once and sends the choropleth layer, not the outlines. A zoom that culls labels again is `NLogN` in labels on every step and sends the label layer: cull at the end of a gesture or in zoom steps, and count how often it runs. Classifying and lowering large geometry belongs in a worker job.
+- **Look for:** `Geometry` built again at each reference from a top-level value with an open type (`UPSTREAM_COMPILER_BUGS.md`). Text widths measured again per zoom step. The legend and controls re-laid out while panning. Halo and fill labels doubling the text marks, at 4 points each.
+- **Queries:** `turns` and `allocations` per step, `syncs` for attributes, `workers` for classification jobs.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/GeoMap.roc` is exposed and `platform/Viz.roc` adds the 9 `Viz.Ink` map tags (`MapLand`..`MapScalebarInk`) with light, dark, and print swatches in `Viz.Palette`.
@@ -179,6 +189,7 @@ If Harbourline's map geometry pushes its build cost past what `tests/cost/` allo
 - [ ] Antimeridian crossings, polar latitude clamping (`±85.05112878°`), degenerate/empty polygons, `NaN`/`Inf`/zero-variance/empty `classify` inputs, and negative `proportional_diameters` inputs produce finite, crash-free results within the `65,536`-point and `1,024`-VoiceOver-region limits.
 - [ ] `tests/star/geomap/{correctness,perf}.roc` pass under `macos.roc star` (`NLogN` for `Quantile`/`NaturalBreaks`/label culling, `Linear` for `EqualInterval`/lowering/`build_flow_arcs`); `bench/atlas` reports scripted pan frame times.
 - [ ] `tests/apps/viz` map specs, `docs/data.adoc`, `docs/visualize.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

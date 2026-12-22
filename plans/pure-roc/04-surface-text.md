@@ -109,12 +109,23 @@ The contrived cases go to `tests/apps/surface`, the fixture the visualizer becom
 - Draw any surface whose scene contains a `Text` mark using Core Graphics and report `Fallback` via `on_shader`, matching a Mac without a Metal device (`platform/Ui.roc:943`). Charts and maps are `OnDemand` and never use Metal; textured glyph quads for Metal can be added later if a `Display`-paced shader surface needs in-scene labels.
 - Keep label collision culling in pure Roc planners rather than in the host. Planners call `Text.measure_labels!` and shorten or drop colliding labels explicitly, keeping drawn output deterministic from the scene alone.
 
+## Performance
+
+- **What can grow:** Marks and text marks in a scene, bytes of text, distinct labels and surfaces. Drawing an unchanged scene must not depend on any of these beyond the draw itself: no new layout for a label that did not change.
+- **Record:** A spec of `tests/apps/surface` that changes one label, and a scenario in `bench/app` with a scene of 100, 1,000 and 10,000 text marks, one label changed per step. `tests/star/ui/perf.roc` keeps `scene_text` `Linear` in marks.
+- **Expected cost:** One changed mark is one turn and one `attr-apply`, with no `view-create` and no `layout-pass`. The surface has one `scene` attribute, so command bytes and parsing grow with the whole scene, not with the change. The capture records no count of marks parsed, surface draws or text layouts for an on-demand surface. Add them to `sync_work` first, and bound draws at one per changed scene.
+- **Look for:** Every label shaped again because the cache is cleared on each scene change, as the plan says it is: an entry keyed on text and font can outlive the scene. A font looked up per mark. A scene sent or drawn again when nothing in it changed.
+- **Queries:** `turns` for command bytes and allocations, `syncs` for the native work, `slow_ticks` for draw time, which appears only as time outside host ticks today.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `TextAnchor`, `Scaling`, `SceneText` (with `??` defaults), and `Mark.Text(SceneText)`, normalizing `\r`, `\n`, `\t`, and C0 control bytes to spaces before emission.
 - [ ] `host/drawing/Drawing.swift` (`Scene.parse`) and `host/drawing/SurfaceText.swift` parse `text`, enforce the 1,024-byte limit, `size > 0` finite check, finite `turn`, and 4-point cost against `Scene.maxPoints` (65,536), draw via `NSAttributedString` with `Constant`/`WithScene` scaling and a bounded 4,096-entry cache, fall back to CG with `on_shader = Fallback` on Metal surfaces, and print text marks in `expect-dump`.
 - [ ] `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear` over 64..65,536), `host/tests/SurfaceTextTests.swift`, `tests/apps/surface` specs (anchors, scaling, 1,025-byte error, CJK/emoji, dark mode), and `examples/mandelbrot` pass.
 - [ ] `docs/ui.adoc`, `docs/architecture-media.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

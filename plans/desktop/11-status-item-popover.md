@@ -108,6 +108,16 @@ Stopwatch (`examples/stopwatch`) replaces its status menu with a popover showing
 - **Omit a programmatic `open` signal on `PopoverProps`**: Click toggling plus `Transient`/`Sticky` dismissal covers standard menu bar popovers without forcing the app to mirror AppKit's open/close state.
 - **Handle AppKit status-item popover quirks directly in `StatusItemKind`**: Guard `button.window != nil`, activate via `NSApp.activate()` + install/remove a global mouse monitor for cross-app `.transient` dismissal, toggle on `.leftMouseDown` (or event-number tracking) to prevent re-click bounce, and register `_NSPopoverWindow` with `Host` so shortcuts, focus, and edit commands work inside popovers.
 
+## Performance
+
+- **What can grow:** Views in the popover, turns a second while it is closed or open, and how often it is opened. A closed popover must cost no layout or measuring, whatever it holds.
+- **Record:** Stopwatch's popover specs, and a scenario in `bench/app` with 16, 128 and 1,024 views in a popover, ticking closed, then opening, ticking and closing.
+- **Expected cost:** While closed, a tick applies its changed attributes and runs no layout pass and asks no size. Opening does one layout pass. Closing and opening again create no views. The click monitor exists only while a transient popover is shown.
+- **Look for:** Constraint solves for a closed popover, the subtree mounted again on each open, a second copy of the window's readout computed for the popover, and a monitor left installed after close.
+- **Queries:** `turns`, `syncs` (`layout-pass`, `fitting-size`, `view-create`) and `resources`. A popover is not a window, so record its layout in the sync counts before this can be judged.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `PopoverDismissal`, `PopoverChange`, `PopoverProps`, and `StatusItemContent.Popover`.
@@ -116,6 +126,7 @@ Stopwatch (`examples/stopwatch`) replaces its status menu with a popover showing
 - [ ] `models/status_items.qnt` (all popover invariants and 4 witnesses) and `host/tests/StatusItemsModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `platform/Ui.roc` `expect`s and Stopwatch popover specs (`click`, `click-away`, unmount while open) pass.
 - [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/specs.adoc`, `docs/architecture-views.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

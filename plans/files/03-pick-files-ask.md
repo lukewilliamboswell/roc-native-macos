@@ -102,12 +102,23 @@ Checksum (`examples/checksum`) binds Command-O with `Ui.shortcut` to trigger `Fi
 
 - **Omit `message` and `prompt` panel strings initially**: Leave `NSSavePanel.message` and `prompt` out of `PickFilesProps` until an app needs custom dialog text; Windows has neither, and both can be added later as defaulted `?? ""` fields without breaking callers.
 
+## Performance
+
+- **What can grow:** files picked in one answer (to the handle cap), types in the request and picks queued on a window. A waiting or queued pick must cost nothing, and cancelling one must not depend on the queue's length.
+- **Record:** Checksum's Command-O pick and cancel specs, and `tests/apps/files` for two queued picks. Add a scenario in `bench/app` that answers `pick_files` with 64, 512 and 4,096 files. The `pick answer` workload in `tests/star/files/perf.roc` checks linear decoding.
+- **Expected cost:** one turn to ask and one for the answer, one request for each pick and one answer of linear size, with a fixed number of allocations for each file. A cancel stores nothing and sends no views. No turns or wakeups while the panel is open.
+- **Look for:** `open` for every chosen file on the main thread, a `PickedFiles` list copied once for each handle while decoding, and types resolved again for each queued pick.
+- **Queries:** `effects` (requested to delivered, without the person's choosing), `turns`, `allocations` and `slow_ticks`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.pick_files`, `PickFilesProps`, and `PickFilesResult` are exposed in `platform/Files.roc` / `platform/FileInternal.roc` over `SERVICE_FX` `59` with total decoding.
 - [ ] `FileService` enforces `Authority.grant(.files, denied: .answer([253]))`, queues panels per `WindowHost` (`Unavailable` when no window exists), cancels cleanly on `CANCEL` or window close, and mints handles via `deliverFiles`.
 - [ ] `models/file_panels.qnt` (`invSinglePanel`, `invOneAnswerPerAsk`, `invNoAnswerAfterCancel`, `invQueueOrder`, `invIdleMeansEmpty`), `host/tests/FilePanelsModelTests.swift`, and `tests/star/files/{correctness,perf}.roc` (`pick-files-wire`, `max_growth: Linear`) pass.
 - [ ] `(files …)` / `(cancel-pick)` specs pass in `examples/checksum` and `tests/apps/files`; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

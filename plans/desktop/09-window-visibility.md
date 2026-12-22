@@ -101,6 +101,16 @@ Stopwatch (`examples/stopwatch`) hides its window on close whenever a clock is r
 - **Suspend and re-present attached sheets across `Hidden` / `Visible`**: Calling `orderOut(nil)` while an AppKit sheet is attached can break AppKit's modal sheet session on re-show; ending the sheet on hide and re-presenting the still-mounted `ui-sheet` on show keeps both Roc state and AppKit sheet modality clean.
 - **Gate `DrawingSurface` display-link ticking via `WindowHost` delegate forwarding and scripted/driven occlusion exemption**: `orderOut` and `miniaturize` keep a view attached and unhidden, so `updateTicking()` requires `window.isVisible && !window.isMiniaturized` in all modes and gates `window.occlusionState.contains(.visible)` on `!Host.scripted && !Settings.current.driven` so headless macOS CI `(frame-clock display)` / `ROC_AV_TIMING=1` specs keep ticking. Forwarding from `WindowHost`'s `NSWindowDelegate` methods (`windowDidChangeOcclusionState(_:)`, `windowDidMiniaturize(_:)`, `windowDidDeminiaturize(_:)`) avoids observing uncataloged `NSWindow.*Notification` constants and adds zero symbols to `host/interfaces.json`.
 
+## Performance
+
+- **What can grow:** Views in a hidden window, and the turns a second that keep running while it is hidden. A hidden window must cost no layout, measuring or drawing, whatever it holds.
+- **Record:** Stopwatch's close-while-running spec, and a scenario in `bench/app` that hides a window of 64, 512 and 4,096 views, ticks it and shows it again.
+- **Expected cost:** Hiding and showing are 1 command each and create and remove no views. While hidden, a tick keeps its turns, with no layout pass, no fitting size asked and no surface frame. Showing does at most one layout pass for all that changed. An app with no timer of its own makes no turns.
+- **Look for:** Layout run on every tick for a window nobody sees, a display link left running after `orderOut`, and a remount or a full refit of every view on show.
+- **Queries:** `turns`, `syncs` (`layout-pass`, `fitting-size`, `view-create`) and `frames`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `WindowVisibility : [Visible, Hidden]` and `WindowProps.visibility ?? Engine.const(Visible)`.
@@ -108,6 +118,7 @@ Stopwatch (`examples/stopwatch`) hides its window on close whenever a clock is r
 - [ ] `models/window_ownership.qnt` (all new invariants and 4 witnesses) and `host/tests/WindowOwnershipModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `platform/Ui.roc` `expect`s, `tests/apps/windows` hide/mount-hidden specs, and Stopwatch close-while-running specs pass.
 - [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/specs.adoc`, and `docs/architecture.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

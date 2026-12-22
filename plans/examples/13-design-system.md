@@ -103,6 +103,16 @@ This is the example, AppKit Gallery (`examples/design-system`). It is the tenth 
 - **Name the directory `examples/design-system` and app `"AppKit Gallery"`**: Clearly distinguishes this living HIG & control showcase from the retired `tests/apps/builders` fixture (`examples/02-move-fixtures.md`) while matching `roc-native-windows/examples/fluent` ("Fluent 2 Gallery") in scope and UX polish (including `⌘K` Quick Jump, `⌘I` Inspector, Save/Revert/Reset appearance snapshots, and Compact/Unbounded window-bounds testing).
 - **Keep real macOS HIG content rather than synthetic test labels**: Use real semantic tokens, control taxonomies, and settings checklists across all eight categories so the gallery passes `examples/01-example-bar.md` Rules 1–16 without exceptions.
 
+## Performance
+
+- **What can grow:** Views in one category, rows in the token table and outline, tags and tiles. Only the shown category is mounted, and a change to one control must not touch the others.
+- **Record:** `controls.scm` and `keyboard.scm` for ordinary use. Each collection shown already has its own `bench/app` scenario, so add one only for switching through the eight categories 1, 8 and 64 times. The roc-star suite keeps the plan's growth.
+- **Expected cost:** A toggle or a slider step is 1 turn whose commands follow that control and its readouts. A category switch mounts that category and removes the last one, and heap is flat across repeats. An idle gallery makes no turns.
+- **Look for:** Views kept or signals run for hidden categories, the inspector rebuilt on every change, a simulated sync timer left running after leaving its screen, and token filtering run when the query did not change.
+- **Queries:** `turns`, `syncs` (`view-create`, `view-remove`, `attr-apply`, `layout-pass`), `allocations` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `examples/design-system/logic/{Gallery,Appearance,Tokens}.roc` (zero `pf.` imports) implement all 8 categories, quick-jump search, tri-state `Checklist`, lossless `Appearance.Settings` codec + Save/Revert/Reset session state, and `Tokens` filter/sort/reorder/rename/tag-normalization with `##`-documented `expect`s.
@@ -111,6 +121,7 @@ This is the example, AppKit Gallery (`examples/design-system`). It is the tenth 
 - [ ] `examples/design-system/tests/star/correctness.roc` and `perf.roc` (`filter_and_sort` `NLogN`, `normalize_tags` / `encode` / `search_categories` `Linear`) pass under `scripts/star.roc` and `macos.roc star`.
 - [ ] Portable specs (`appearance.scm`, `window-bounds.scm`, `controls.scm`, `keyboard.scm` with `expect-tab-order`, `expect-accessibility`, `Ui.announce`, and Reduce Motion, plus `demo.scm`) pass under `blueprint run check -- examples`, recording `docs/images/design-system.{gif,png}` and `docs/images/design-system-appearance.png`.
 - [ ] `docs/examples.adoc`, `docs/ui.adoc`, and `README.md` are updated; `blueprint run check`, `blueprint run check -- examples`, and `blueprint run docs` pass cleanly.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

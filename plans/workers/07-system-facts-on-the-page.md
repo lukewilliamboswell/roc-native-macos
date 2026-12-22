@@ -203,12 +203,23 @@ and HID screens (created by whichever of those issues lands first).
   adds a single `libSystem` entry with `Libc` man-page provenance instead
   of pulling IOKit into the catalog prematurely.
 
+## Performance
+
+- **What can grow:** Asks a turn, instants formatted (up to 64), random bytes and visible rows. The cost must not grow with the rows the app holds but does not show.
+- **Record:** The specs of `tests/apps/system`, a capture of Releases under `(locale "de-DE")`, the roc-star suite `tests/star/system/perf.roc`, and a scenario in `bench/app` formatting the visible rows of a list of 100, 1,000 and 10,000.
+- **Expected cost:** One request and one answer turn for each ask. `locale_info` once a launch and one `format_timestamps` for the rows that came into view, never one a row. No timer and no wakeups. `gethostuuid` can wait up to 1 s, so it must not run again for each ask.
+- **Look for:** A formatter built anew for every ask. The same instants formatted again on an unrelated update. A wait for the machine identifier on the main thread.
+- **Queries:** `turns`, `effects`, `syncs`, `allocations` and `slow_ticks`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `System` exposes `monotonic`, `regional_settings`, `locale_info`, `machine_id` (using `() ->` signatures), `format_timestamps`, and `secure_random` in `platform/System.roc`, handling empty inputs (`[]`, `0`), pre-1970 timestamps, and `> 64` / `> 65_536` `TooLarge` bounds.
 - [ ] `host/effects/SystemService.swift` (`Authority.free` on `SERVICE_FX` `350..355` in `docs/wire-numbers.adoc`) answers synchronously on `@MainActor`, hashing `gethostuuid` + bundle identifier for `machine_id` and obeying `(locale ...)`, `(time-zone ...)`, and `(machine-id ...)` in specs (`cli/Spec.roc` copied to `scripts/src/Spec.roc`).
 - [ ] `host/interfaces.json` adds `_gethostuuid` (`libSystem`, `gethostuuid(2)` evidence) and `NSDateFormatter`/`NSNumberFormatter`/`NSCalendar`/`Locale` entries with admissible open-source evidence.
 - [ ] `tests/star/system/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/system/` specs, `examples/releases/` `(locale "de-DE")` spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

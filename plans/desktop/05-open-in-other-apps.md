@@ -125,6 +125,16 @@ Release notes: "New module `Workspace`: open allowed URLs or held files in their
 - **Allow only `http`, `https`, and `mailto` by default, with `Grants.open_urls` for explicit extras**: Arbitrary schemes let untrusted content invoke local helper apps or script handlers; `file`, `javascript`, `vbscript`, `data`, `blob`, `about`, `applescript`, and `x-apple-script` stay unconditionally blocked.
 - **Keep link elements separate from `Workspace`**: `Ui.link` belongs in controls and emits a press event; apps use `Workspace.open_url` in an effect plan when pressed.
 
+## Performance
+
+- **What can grow:** Files passed to `reveal_files` (at most 256), the length of a URL (at most 4,096 bytes) and granted schemes (at most 64). Nothing depends on the app's own data.
+- **Record:** The `tests/apps/files`, Checksum and Releases specs, and a scenario in `bench/app` that reveals 1, 16 and 256 files. The roc-star `tests/star/workspace` workloads keep linear growth.
+- **Expected cost:** 1 turn to ask and 1 to answer, 1 `effects` row, no views, no layout and nothing while idle. Allocations are fixed for a URL and linear in the files.
+- **Look for:** Resolving a file's path more than once, rebuilding the granted scheme set for each request, and the main thread waiting on Launch Services to open an app.
+- **Queries:** `turns`, `effects`, `allocations` and `slow_ticks`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Workspace.roc` and `platform/Grants.roc` expose `open_url`, `open_file`, `reveal_files`, and `Grants.open_urls`, validating URL length (<= 4,096), RFC 3986 scheme syntax, forbidden schemes, whole files, and file counts (1..256) in pure Roc and `GrantHost`.
@@ -132,6 +142,7 @@ Release notes: "New module `Workspace`: open allowed URLs or held files in their
 - [ ] `host/interfaces.json` adds `NSWorkspace` and `NSWorkspaceOpenConfiguration` with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `tests/star/workspace/{correctness,perf}.roc` (`max_growth: Linear`), `tests/star/grants/correctness.roc`, `tests/apps/files` specs, and Checksum/Releases specs pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -196,6 +196,16 @@ Stopwatch (`examples/stopwatch`) requests notification permission on the user's 
 - **Require explicit `request_permission` rather than auto-prompting on `send`**: Keeping permission prompts separate lets the app ask only when the user takes a clear notification-related action.
 - **Leave Dock badge authorization out of `request_permission`**: Requesting `.alert` and `.sound` alone avoids asking for unused Dock badge privileges.
 
+## Performance
+
+- **What can grow:** Notifications sent a second, notifications delivered and not yet dismissed, and the length of each field. A send must not depend on how many are delivered.
+- **Record:** Stopwatch's notification specs, and a scenario in `bench/app` that sends and dismisses 1, 32 and 256 notifications.
+- **Expected cost:** 1 turn to ask and 1 to answer for each request, 1 settings read for each `send`, and no polling: permission is read only when asked. A countdown posts once, at zero. `dismiss_group` reads the delivered list once. A field refused in Roc makes no effect.
+- **Look for:** `Props` built or `send` called on every timer tick, one removal call for each notification of a group, and a permission read before every frame or render.
+- **Queries:** `turns`, `effects` and `allocations`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Notifications.roc` and `platform/Grants.roc` expose `Permission`, `Sound`, `Props`, `Field`, `SendError`, `request_permission`, `read_permission`, `send`, `dismiss`, `dismiss_group`, `dismiss_all`, and `Grants.notifications`, validating all field lengths/characters locally before sending `SERVICE_FX` `208..210`, `212..214`.
@@ -204,6 +214,7 @@ Stopwatch (`examples/stopwatch`) requests notification permission on the user's 
 - [ ] `models/notifications.qnt` (all 6 invariants, 5 witnesses, `restore`/`matches`), `host/tests/NotificationsModelTests.swift`, and capture validation on Stopwatch specs pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/notifications/{correctness,perf}.roc` (`max_growth: Linear`), `examples/stopwatch/tests/star/correctness.roc`, and Stopwatch notification specs pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

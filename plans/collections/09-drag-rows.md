@@ -154,6 +154,16 @@ Home: To-Do (`examples/todos`). Users drag one or more selected tasks to reorder
 - Report `DropPlace` by row key rather than row index: In filtered or windowed lists, host indices do not match `OrderedTable` positions; keys map directly to `OrderedTable.move` without index translation.
 - Report moves only (defer Option-drag copy): Restrict `setDraggingSourceOperationMask` to `.move` for local drags; if a future app needs drag-to-copy, add an explicit operation tag to `RowDrop` then.
 
+## Performance
+
+- **What can grow:** Rows held by a list, rows dragged at once, the length of their keys, lists on a page and pointer moves during a drag. A drag over a list must not depend on the size of its table, and costs no turn until the drop.
+- **Record:** To-Do's `reorder` spec, and a `drag-row` scenario in `bench/app` with a table of 1,000, 16,000 and 128,000 rows, dragging one row and then 1, 64 and 1,024 selected rows.
+- **Expected cost:** A drag and its validation make no turns and no commands. A drop is 1 turn, with payload bytes and allocations in proportion to the keys dragged, and commands for the rows that moved in sight only. A refused or cancelled drag costs no turn.
+- **Look for:** Reading every pasteboard item again on each pointer move, building the set of dragged keys for each candidate row, `apply_drop` scanning the table once for each key, and a list reload after a drop.
+- **Queries:** `turns`, `syncs` (`list-reload`, `row-materialize`, `command-bytes`), `allocations` and `input_latency`. No count records drop validation, so read `slow_ticks` for a slow drag.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `RowKey`, `RowDrag`, `DropPlace`, `RowDrop`, `AcceptDropsProps`, `ListDrops`, `RowProps.key/drag`, and `ListProps.drops`; `platform/ListWords.roc` encodes/decodes them and rejects invalid keys/channels.
@@ -161,6 +171,7 @@ Home: To-Do (`examples/todos`). Users drag one or more selected tasks to reorder
 - [ ] `models/row_drag.qnt` passes `quint test` and `quint run --mbt` (all 6 invariants and 5 witnesses), and `host/tests/RowDragModelTests.swift` passes plain, ASan, and TSan runs.
 - [ ] `tests/star/collections/{correctness,perf}.roc`, `examples/todos/tests/star/{correctness,perf}.roc`, `cli/Spec*.roc` + `scripts/src/Spec*.roc`, `tests/apps/builders` specs, and To-Do's `reorder` spec pass.
 - [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

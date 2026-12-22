@@ -83,6 +83,16 @@ Music (`examples/starter`) is the home. When paused, its visualizer switches `pa
 - **Keep unshaded `OnDemand` surfaces on Core Graphics**: Moving unshaded on-demand surfaces to Metal remains out of scope because Core Graphics is the spec baseline and unshaded on-demand surfaces already render only when dirty.
 - **Sync `presentsWithTransaction` only on on-demand transaction frames**: Enable `waitUntilScheduled()` only for on-demand resize/transaction commits so 120 Hz display-paced surfaces never block `@MainActor`.
 
+## Performance
+
+- **What can grow:** Shaded surfaces, their pixels and input changes a second. A still picture must cost no frames, ticks or turns.
+- **Record:** `shader-static-metal.scm`, Music's paused spec, and a scenario in `bench/app` with 1, 16 and 64 still shaded surfaces and one that changes.
+- **Expected cost:** One frame for each surface for each change to it, and none for a change elsewhere. `(expect-surfaces :ticking 0)` is the bound. Textures are held only for shown surfaces. A skipped frame is retried once, on a completion.
+- **Look for:** A retry that asks for display again at once and spins. Every surface marked due by an unrelated turn. Stages run again for an expose.
+- **Queries:** `frames`, `syncs`, `summary` and `resources`. `surface_frames` records display-paced frames only, so add on-demand frames or their number cannot be judged.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `host/drawing/Drawing.swift` and `host/drawing/SurfaceMetal.swift` enable Metal for shown `OnDemand` surfaces with `shaders.wanted`, synchronize resize transactions with `presentsWithTransaction`, release textures when hidden/unmounted/zero-sized, and retry skipped on-demand frames from completion handlers without CPU spin.
@@ -90,6 +100,7 @@ Music (`examples/starter`) is the home. When paused, its visualizer switches `pa
 - [ ] `models/surface_frames.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceFramesModelTests.swift` and `blueprint run check -- models` capture validation pass.
 - [ ] `tests/apps/surface` (`shader-static-metal.scm`, `Display` -> `OnDemand`, `cg` fallback) and `examples/starter` paused-visualizer specs pass (`cli/Bundle.roc` regenerated).
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -134,6 +134,16 @@ Covered by `tests/apps/menubar` (and `docs/desktop.adoc` includes its source). N
 - **Support both ad-hoc and Developer ID `.app` bundles; map signature failures to `Failed`**: `SMAppService.mainApp` registers both ad-hoc and Developer ID bundles locally on macOS 15+ without special entitlements, while unsigned or invalidly signed bundles return a system error mapped cleanly to `Failed`.
 - **Keep launch-at-login window visibility controlled by `presence: "menu_bar"` and `WindowProps.visibility`**: Menu bar apps already mount hidden without separate launch-at-login flags.
 
+## Performance
+
+- **What can grow:** Nothing a user can make large. There is one app and one state, so only repeated requests grow, and no three-size bench is needed.
+- **Record:** The `tests/apps/menubar` login item specs, with a step that reads and toggles many times.
+- **Expected cost:** 1 turn to ask and 1 to answer, 1 `effects` row each, and nothing while idle: the state is read when asked and never polled. `SMAppService` is called off the main thread. Heap is flat after the repeats.
+- **Look for:** A timer or a read on every menu open to keep the state fresh, the call made on `@MainActor`, and a queue of requests that outlives a reload.
+- **Queries:** `turns`, `effects`, `allocations` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/LoginItem.roc` and `platform/Grants.roc` expose `State`, `Error`, `read`, `enable`, `disable`, `open_settings`, and `Grants.login_item`, using `()` for all zero-argument functions.
@@ -142,6 +152,7 @@ Covered by `tests/apps/menubar` (and `docs/desktop.adoc` includes its source). N
 - [ ] `models/login_item.qnt` (all 5 invariants, 5 witnesses, `restore`/`matches`), `host/tests/LoginItemModelTests.swift`, and capture validation on `tests/apps/menubar` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/login_item/correctness.roc` and `tests/apps/menubar` login-item specs pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

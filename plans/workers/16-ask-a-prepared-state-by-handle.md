@@ -85,6 +85,16 @@ kind's cap.
 The `Lab` tab of `tests/apps/workers`. Contacts keys its preparation by a
 `File` and does not need this.
 
+## Performance
+
+- **What can grow:** The kept input's rows and bytes, the questions asked of it and the inputs kept. A question's cost on the page must not depend on the input.
+- **Record:** The `Lab` spec of `tests/apps/workers`, and a scenario in `bench/app` with questions over a kept input of 1,000, 10,000 and 100,000 rows.
+- **Expected cost:** `keep` encodes the input once, on the main thread, linear in its size. After it, each question has the same command bytes, page allocations and host hashing at all three sizes, bounded by `expect-work` and `expect-allocated-bytes-at-most`. One preparation for each worker that holds the state, and none after a drop.
+- **Look for:** A question that still encodes the value. A copy of the kept bytes for each job order. States or bytes held after the last copy is dropped.
+- **Queries:** `turns`, `workers` (`prepare_alloc_calls` shows each preparation), `effects`, `allocations` and `resources`. `expect-workers` has no count of preparations, so add one.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance criteria
 
 - [ ] A question over a kept input encodes, copies and hashes only the
@@ -93,3 +103,4 @@ The `Lab` tab of `tests/apps/workers`. Contacts keys its preparation by a
   go. Quitting and reloading do too.
 - [ ] The answer equals the one over the value, including a preparation
   that fails.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

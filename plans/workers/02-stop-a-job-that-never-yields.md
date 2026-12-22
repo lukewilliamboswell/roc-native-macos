@@ -322,12 +322,23 @@ today's tests live in `tests/apps/workers/`.
   cooperative-stop, atomic `stopFlag`, lock, and queue tests under TSan
   and ASan.
 
+## Performance
+
+- **What can grow:** Jobs stopped at once, spinning jobs, and cancels a second. The time to stop one job must not depend on how many others run, wait or are queued.
+- **Record:** The cancel, timeout and stopped-in-a-read specs of `tests/apps/workers`. A scenario in `bench/app` that stops spinning and parked jobs, at 10, 100 and 1,000 jobs.
+- **Expected cost:** One outcome for each stopped job, and `:live 0` as a spec bound. One signal for a running job, repeated only while it has not unwound, and none once it has. The trampolines add a few atomic accesses to each allocation and hosted call, so a job's `alloc_calls` and `alloc_bytes` do not change. No page turn or command is added.
+- **Look for:** The 10 ms resend timer still running after the last job unwound. The boundary stores slowing a job that allocates in a tight loop. A stopped job's heap or descriptor that is not released.
+- **Queries:** `workers`, `effects` (cancel to end of job), `transitions` (`stopRequest`, `signal`, `stopped`), `allocations` and `compare` on an allocating job.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `host/zig/src/stop.zig`, `host/zig/include/zl.h` (`zl_stop_init(roc_text_start, roc_text_end)`, `zl_stop_signal`, plain `uint8_t *` with zero C11 `_Atomic` in Clang-imported headers), `host/app/Boot.swift`, `glue/SwiftGlue.roc` (`host/RocGlueCore.swift`, `host/RocGlueWorkers.swift`, `host/roc_swift_abi.h`), and `host/abi/Runtime.swift` keep `roc_alloc`/`roc_dealloc`/`roc_realloc`/`roc_dbg`/`roc_expect_failed`/`roc_crashed` dispatching via `Runtime.swift`'s nullable BSS `workerHooks` table (preserving `Grants.none` dead-stripping of `zl_zcu.o`, with `Runtime.o` outside `[rocTextStart, rocTextEnd)`), put their C/Zig `inRoc` trampolines behind `workerHooks` and `roc_task_*` trampolines in `host/zig/` with `__atomic_signal_fence`, access `WorkerThread.stopFlag` via `__atomic_load_n`/`__atomic_store_n` and `Synchronization.Atomic<UInt8>` / inline C helpers, and pass `Build.park_check`.
 - [ ] `SIGUSR1` unwinds spinning Roc jobs via `_longjmp` on coroutine stacks only when all five handler checks hold (including `pc` in `[rocTextStart, rocTextEnd)` from day one), preventing `_longjmp` out of Swift epilogues, `Runtime.o`, stack-canary checks, or `libSystem` (`memcpy`/`memmove`), and returns resources cleanly across cross-thread resumes.
 - [ ] `models/worker_pool.qnt` (with `inRoc`, `signal`, `interrupt`, all 6 invariants, and 6 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR1` `_longjmp` tests in plain builds (excluded from both `-sanitize=thread` and `-sanitize=address`) while running cooperative-stop, lock, and queue tests under TSan and ASan, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the `stop` bench.
 - [ ] The million-signal tight-allocation host test, PC-outside-Roc refusal test, all-executors spinner host test, `bench/workers/run.sh --smoke` (`stop`), `tests/apps/workers/` specs, and `examples/mandelbrot/` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

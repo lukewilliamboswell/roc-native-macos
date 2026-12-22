@@ -84,6 +84,16 @@ Harbourline (`examples/business-dashboard`) lays its Service plans out in a job 
 - Measure at regular weight and proportional design without adding weight/design fields to `Text.Label`, matching `roc-native-windows` and the chart planners' label rendering.
 - Keep `measure_labels!` as a synchronous hosted call rather than a service request. Planning runs inside worker jobs that cannot await page turns, and Core Text runs thread-safely inside the job's own call while preserving `Viz.layout_with` parity with Windows.
 
+## Performance
+
+- **What can grow:** Labels per call (to 4,096), bytes of text and calls per job. The page thread must do no measuring, and a call's font count must depend on the distinct sizes, not on the labels.
+- **Record:** The `tests/apps/workers` spec, a capture of Harbourline's Service screen, and a scenario in `bench/app` with a job that measures 64, 512 and 4,096 labels. `tests/star/ui/perf.roc` checks the pre-flight `Linear`.
+- **Expected cost:** One hosted call per batch, not one per label. One `CTFont` per distinct size in a call and one line per label. A change to one row lays out the plan again in one job and sends one result to the page. A plan or a row list that crosses the worker boundary through the derived codec may copy quadratically without specialization (`UPSTREAM_COMPILER_BUGS.md`, the boxed record lists): measure the job's bytes allocated at all three sizes in the shipped profile.
+- **Look for:** One `measure_labels!` call per label. The same text and size measured twice because `Viz.requests` was not used. Text normalized into a new list when no byte needed changing. A job started again on a hover or a selection.
+- **Queries:** `workers` for jobs and run time, `allocations` for the job's heap. The capture does not count labels measured; add it beside the job if the calls must be bounded.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Text.roc`, `platform/Hosted.roc`, and `platform/main.roc` expose `Text.Label`, `MeasureError` (`WrongContext`, `TooMany`, `InvalidSize`), and `measure_labels!`, validating batch counts (`<= 4,096`), UTF-8 bytes (`<= 1 MiB`), and `size` (`0 < size <= 10,000` finite) and normalizing line breaks before calling `roc_task_measure_labels` (glue regenerated via `blueprint run build -- glue`).
@@ -91,6 +101,7 @@ Harbourline (`examples/business-dashboard`) lays its Service plans out in a job 
 - [ ] `host/workers/TextMeasure.swift` measures labels thread-safely with a per-call font cache, handles `""` (`0.0`), rejects page/`prepare!` calls with `WrongContext` (`254`), charges allocations to the job's heap, and returns deterministic `0.6 * size * unicodeScalars.count` in spec mode.
 - [ ] `host/tests/TextMeasureTests.swift` (plain/ASan/TSan, including CG-vs-CoreText width agreement and concurrent threads), `tests/star/ui/{correctness,perf}.roc` (`max_growth: Linear`), `Text.roc` `expect`s, `examples/business-dashboard` (updating `grants` to include `Grants.workers`), and `tests/apps/workers` specs pass.
 - [ ] `docs/services.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/visualize.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

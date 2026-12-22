@@ -136,12 +136,23 @@ No app writes layers by hand. Harbourline (`examples/business-dashboard`) gets t
 - Redraw `InScene` vector layers directly under new `view` transforms without a bitmap pan preview. Redrawing vectors under an updated `Transform` is exact and avoids a second bitmap-preview reconciliation path; if `bench/atlas` later fails to hold 60 fps on its largest fixture, a bitmap gesture preview can be added as a measured follow-up.
 - Enforce one 65,536-point frame budget across all `Shown` layers rather than 16x per layer until a benchmark justifies raising it.
 
+## Performance
+
+- **What can grow:** Layers (up to 16), marks per layer, gesture steps per second and backing pixels. A crosshair move must not depend on the marks of other layers, and a view change must not parse, encode or send a scene.
+- **Record:** A spec of `tests/apps/surface` with two layers that moves the crosshair and pans, and a scenario in `bench/app` with 1,000, 10,000 and 60,000 marks under a crosshair. The `Constant` workload in `tests/star/ui/perf.roc` is as the plan says.
+- **Expected cost:** A crosshair move is one turn, one `attr-apply`, command bytes independent of the data, and one layer redrawn. A pan is one turn and one `view` attribute per panned layer, at most 16, and no scene bytes. The pan still redraws every `InScene` mark on the main thread on each step. Put the per-layer redraws and marks drawn in the capture: `expect-dump` shows redraws but no query can read them.
+- **Look for:** All layers redrawn because a key compares too little. Sixteen full-surface pictures held when most layers never change. A picture drawn for a display-paced surface, or kept for a hidden layer or a closed window.
+- **Queries:** `turns` for command bytes, `syncs` for attributes, `frames` for display pacing, `resources` for the memory of the pictures.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `Transform`, `LayerSpace`, `LayerKey` (including `from_str`, `from_quote`, `to_str`, `to_inspect`, `is_eq : _`, `to_hash : _`), `Layer`, and `layered_surface`, validating `<= 16` layers, `[a-z0-9-]` `1..32`-byte keys, and O(N) key uniqueness via `Dict`.
 - [ ] `host/drawing/SurfaceLayers.swift`, `host/drawing/SurfacePick.swift`, and `host/elements/SurfaceKind.swift` handle `layers`, `scene.KEY`, `view.KEY`, and `shown.KEY`, cache at most 16 `Shown` layer pictures keyed on `(scene, view, size, scale, appearance)`, evict pictures on `Hidden`/unmount, enforce 65,536 points across `Shown` layers, skip hit-testing cleanly on singular `Transform`s (`|det| < 1e-12`), and print per-layer redraw counts in `expect-dump`.
 - [ ] `models/surface_layers.qnt` passes `quint test` and `quint run --mbt` (all invariants and 2 witnesses); `host/tests/SurfaceLayersModelTests.swift` and `host/tests/SurfaceLayersTests.swift` pass under plain/ASan/TSan.
 - [ ] `tests/star/ui/{correctness,perf}.roc` (`max_growth: Constant` for `view` changes over `64..65,536` marks) and `tests/apps/surface` specs pass; `docs/` (`ui`, `media`, `architecture-media`, `specs`, `conventions`, `models/README.md`, `docs/search-config.tsv`) and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

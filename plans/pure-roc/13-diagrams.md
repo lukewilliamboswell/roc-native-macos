@@ -145,6 +145,16 @@ This issue writes the chart code of the diagram screens into the shell that "Add
 - **Alias `roc-graph-layout` `0.4.0` as `graph:` in `platform/main.roc` and `platform/test.roc`**: Only the seven internal diagram modules import it, and `graph:` avoids visual confusion with the platform's exposed `Layout` module.
 - **Accept the one-time `roc-graph-layout` fetch and measure build impact in `tests/cost/`**: Report any first-build and type-check cost in "Check that unused visualization modules add nothing to an app" (`21-visualization-cost.md`).
 
+## Performance
+
+- **What can grow:** Nodes (to 4,096), edges (to 16,384), labels, lanes and schedule days. A selection or a hover must not lay the graph out again, and the working calendar must not walk every day once per task.
+- **Record:** `tests/star/diagrams/perf.roc` with the plan's `Linear` workloads and one at the caps. A capture of Harbourline's diagram screen once `Viz.view` shows it.
+- **Expected cost:** One layout per change of nodes, edges or frame. Edge routing is bounded per edge by its step budget, so total routing grows with edges. A layout near the caps is work that grows with the user's data: run it in a worker job and keep the plan in state.
+- **Look for:** Every component laid out again when one label changed. Each routed edge testing every card, which is `nodes * edges` and which the `Linear` workloads must include to catch. Graph conversions that copy the node list per stage.
+- **Queries:** `workers` for the layout job, `turns` and `allocations` for the page's part.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/main.roc` and `platform/test.roc` pin `graph: ...roc-graph-layout/releases/download/0.4.0/...`, `THIRD_PARTY_LICENSES.md` and `sbom/composition.json` list it, and `blueprint run check -- pins` passes.
@@ -152,6 +162,7 @@ This issue writes the chart code of the diagram screens into the shell that "Add
 - [ ] Cyclic/disconnected graphs work in `directed`/`transitions`, cycles return closed walks in `tree`/`organisation`/`roadmap`, and unrouted edges fall back to `plan.rows` + `plan.issues`.
 - [ ] `tests/star/diagrams/{correctness,perf}.roc` pass under `macos.roc star` / `blueprint run check -- star`, including Warshall oracle checks and all 13 `max_growth: Linear` workloads.
 - [ ] All 40+ `expect`s (with `##` doc comments), `docs/data.adoc`, `docs/visualize.adoc`, `docs/architecture.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

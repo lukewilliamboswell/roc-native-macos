@@ -120,6 +120,16 @@ No home among the nine apps: no app's code changes. `tests/apps/http/` gains the
 - **Scope `timeoutTask` inside the request task with `defer { timeoutTask?.cancel() }`**: Starting the timeout child task inside the request task and cancelling it via `defer` guarantees completed or failed requests never leave sleeping 600 s timer tasks behind.
 - **Carry `Data` in `HttpEvent.done` with a fast-path UTF-8 check**: Passing copy-on-write `Sendable` `Data` instead of `[UInt8]` and validating UTF-8 directly over contiguous storage eliminates four redundant 16 MiB body copies on large responses.
 
+## Performance
+
+- **What can grow:** Response bytes, chunks, requests in flight and progress events a second. Work on the main thread must not grow with the chunks, and the body should be copied as few times as the plan says.
+- **Record:** The Releases specs and the live loopback specs of `tests/apps/http/`, and a scenario in `bench/app` with bodies of 64 KiB, 1 MiB and 16 MiB and with 1, 8 and 64 requests at once.
+- **Expected cost:** 1 terminal answer for each request and at most one progress answer a period. One task and at most one timeout task for each request, and none after it ends. No timer while nothing is in flight. Allocation calls do not follow the number of chunks.
+- **Look for:** A main actor wake for every chunk's progress event, a stream buffer that grows behind a slow consumer, the body copied or checked as UTF-8 more than once, and encoding a large answer on the main thread.
+- **Queries:** `effects`, `turns`, `allocations`, `slow_ticks` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `HttpEvent` (`Sendable`, AppKit-free in `host/core/HttpEvent.swift`, carrying `Data` in `.done` with a fast-path UTF-8 check to avoid redundant body copies), `HttpTransporting` / `HttpTransport` (`host/effects/HttpTransport.swift`), and task-based `HttpService` (`host/effects/HttpService.swift` via `Requests`) replace transfer `===` checks, manual cancel bookkeeping, and sampler `Timer`s without changing `GrantTable` or `max_bytes` semantics.
@@ -127,6 +137,7 @@ No home among the nine apps: no app's code changes. `tests/apps/http/` gains the
 - [ ] `host/interfaces.json` records any `AsyncThrowingStream` symbols from `swiftlang/swift` not yet catalogued; `host/core/` remains AppKit-free under `swiftc -typecheck`.
 - [ ] `models/http_transfer.qnt` (with `progressHttp`, `invProgressBeforeLast`, and `progressThenCancelTest`) passes `quint test` and `quint run --mbt`; `host/tests/HttpTransferModelTests.swift` passes in plain, ASan, and TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/http/` and `examples/releases/`.
 - [ ] `tests/apps/http/` mid-body cancel spec, `docs/architecture.adoc`, `docs/architecture-services.adoc`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

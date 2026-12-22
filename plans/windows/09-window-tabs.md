@@ -97,6 +97,16 @@ Contacts (`examples/contacts`, after "Open several windows over one store with U
 
 `newWindowForTab(_:)` is exposed via a dedicated `NewTabWindowController` (`window.windowController`) attached iff `on_new_tab` is `Handle(...)`, avoiding dynamic `responds(to:)` overrides on `HostWindow` while dynamically showing or hiding the tab bar's `+` button. Because `NSWindow.windowController` is `unowned(unsafe)`, `WindowHost` retains `var newTabController: NewTabWindowController?` strongly (while the controller holds `weak var windowHost: WindowHost?`) and breaks both links in order (`window.windowController = nil; newTabController?.window = nil; newTabController = nil`) on `NoNewTab` or unmount/retire to prevent dangling-pointer crashes.
 
+## Performance
+
+- **What can grow:** Windows in a tab group and groups. Opening or switching a tab must not depend on how many tabs are already open.
+- **Record:** Contacts' `new-tab` spec, and a scenario in `bench/app` that opens a tab with 1, 8 and 32 tabs open and switches between them.
+- **Expected cost:** A press of the plus button is 1 turn, plus the mount of one window. A switch is at most the activate turn. Views created equal the new window's own, and the other windows get no command, attribute or layout pass. Nothing while idle.
+- **Look for:** The tab mode and identifier written on every update of every window, the other tabs laid out again when one is added, and an asker kept after the turn settles.
+- **Queries:** `turns`, `syncs` (read by window: `view-create`, `attr-apply`, `layout-pass`, `window-resize`) and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` and `platform/UiWords.roc` define `TabMerge`, `WindowTabs`, `WindowNewTab`, `WindowProps.{tabs,on_new_tab}`, `encode_window_tabs`, and `decode_window_tabs` with `##`-documented happy and negative `expect`s.
@@ -105,6 +115,7 @@ Contacts (`examples/contacts`, after "Open several windows over one store with U
 - [ ] `models/window_ownership.qnt` passes `quint test` and `quint run --mbt` (all tab invariants and 4 witnesses); `host/tests/WindowOwnershipModelTests.swift` and `host/tests/WindowTabsTests.swift` pass under plain, ASan, and TSan builds.
 - [ ] `tests/star/window/{correctness,perf}.roc` (`Linear`), `examples/contacts/tests/star/correctness.roc`, `(new-tab ...)`, `:tabs` dumps, Contacts specs, and `tests/apps/windows` specs pass.
 - [ ] `docs/ui.adoc`, `docs/windows.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

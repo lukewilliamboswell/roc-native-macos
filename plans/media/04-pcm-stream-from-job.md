@@ -122,6 +122,16 @@ Ships with the tone screen in `tests/apps/audio` (example set remains closed).
 - **Construct `AVAudioSourceNodeRenderBlock` in a `nonisolated static` factory over a C/Zig `UnsafeMutableRawPointer`**: Pass only the raw pointer to the C/Zig-allocated SPSC + trace ring state and invoke `zl_audio_pcm_render` directly, guaranteeing zero Swift class captures, zero ARC retain/release, zero `os_unfair_lock`, and zero Swift 6 `@MainActor` `swift_task_isCurrentExecutor` (`exit 133`) traps on Core Audio's render thread.
 - **Cancel the trace-drain timer and stop `AVAudioEngine` before freeing ring memory**: Run `[weak self]` `DispatchSourceTimer` cancellation and `engine.stop()` on the stream's serial queue before freeing either the SPSC ring or the trace ring, eliminating teardown races between the render thread, the drain timer, and deallocation.
 
+## Performance
+
+- **What can grow:** Sample rate, channels, samples a write, streams (up to 4) and playing time. The page's work and the stream's memory must not grow with any of them over time.
+- **Record:** The tone specs of `tests/apps/audio`, the roc-star suite `tests/star/audio/perf.roc`, and a scenario in `bench/app` that plays in writes of 480, 4,800 and 48,000 samples.
+- **Expected cost:** No page turns while a stream plays. Samples are copied once into the ring, with no host allocation for each write and none on the render thread. A full ring parks the writer, which by this design wakes every 2 ms to look: count those wakes and justify them.
+- **Look for:** The 2 ms poll, about 500 wakes a second for each full stream; a wait sized to the room needed wakes far less. The trace timer running with no recording. Silence rendered for a stream nobody writes to.
+- **Queries:** `workers`, `allocations`, `resources` and `transitions` (`waitForRoom`, `resume`, `renderPosted` with its silent frames). The capture has no count of underruns or wakes outside transitions, so add them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Audio.roc` and `platform/AudioHost.roc` expose `PcmProps`, `StreamError` (with `NotGranted`, `WrongContext`), `WriteError`, `PcmStream` (including `to_inspect`), `open_pcm!`, `write_samples!`, and `finish!`, with `AudioHost` (`open!`, `boxed!`, `write!`, `finish!`, no `close!`) in `glue/SwiftGlue.roc` (`roc_audio_*` and `HandleKind` `80` in `docs/wire-numbers.adoc`).
@@ -129,6 +139,7 @@ Ships with the tone screen in `tests/apps/audio` (example set remains closed).
 - [ ] `models/pcm_stream.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 5 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/PcmStreamModelTests.swift` passes plain, ASan, and TSan runs; `blueprint run check -- models` passes.
 - [ ] `tests/star/audio/{correctness,perf}.roc` and `tests/apps/audio` PCM specs pass; `AVAudioSourceNode` is cataloged in `host/interfaces.json`.
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-services.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

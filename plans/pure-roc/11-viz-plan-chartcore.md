@@ -167,6 +167,16 @@ No example changes with this issue: a plan cannot be seen in a window until "Sho
 - **Use the `Ink` tag union instead of string colour tokens**: Convert the ~130 call sites mechanically rather than carrying a token-string parser and unknown-token fallback into every draw.
 - **Expose `Palette` and `default_palette` publicly**: Authors customize chart colours for brand and contrast; keep `Palette` public with light, dark, and print swatches.
 
+## Performance
+
+- **What can grow:** Rows, marks, labels, samples before decimation, palette inks and bytes of SVG. `decimate_*` output must not depend on the input's size beyond its target, and nothing may compare every label with every other.
+- **Record:** `tests/star/viz/perf.roc` with the plan's `Linear` workloads, plus `requests` and `layout_with` over 64, 1,024 and 16,384 labels. There is no app to capture until `Viz.view` or an export command shows a plan.
+- **Expected cost:** `requests`, `layout` and `reflow` grow linearly and allocate by output, not per pair. `svg` allocates output bytes in proportion to its rows, within `4096 + 1024 * n`. These are pure calls: an app that runs one over a large table, or writes its SVG, should do it in a worker job, and a signal should not run `svg` until the person asks to export.
+- **Look for:** `Viz.layout` collecting all pairs, or `requests` deduplicating by a linear search. SVG built by repeated string concatenation or escaped twice. The suite is built with `--debug` alone (`scripts/star.roc`), so check the shipped profile for list copies before relying on it.
+- **Queries:** The suite judges growth. In the first app capture, `turns` and `allocations` for the handler that plans or exports.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Viz.roc` and `platform/ChartCore.roc` are exposed from `platform/main.roc` and `platform/test.roc` with all types (`Palette`, `PaletteSwatch`, `TextProps`, `ReflowProps`, `Rect`, `Point`, `Ink`, `Shape`, `Mark`, `Plan`) defined without `Bool` flags, `[Some, None]`, or unlabelled adjacent `F32` arguments.
@@ -174,6 +184,7 @@ No example changes with this issue: a plan cannot be seen in a window until "Sho
 - [ ] Scales, `histogram_bins`, `decimate_*`, `snap_nearest_x`, `Viz.layout_with`, and `Viz.Plan` handle empty, single-point, zero-variance, `NaN`/`Inf`, and mismatched-width inputs without dividing by zero or crashing.
 - [ ] `tests/star/viz/{correctness,perf}.roc` pass under `macos.roc star` / `blueprint run check -- star`, including `max_growth: Linear` across all workloads and the `4096 + 1024 * n` byte SVG bound.
 - [ ] `Viz` and `ChartCore` `expect`s (with `##` doc comments), `docs/data.adoc`, `docs/visualize.adoc`, `docs/architecture.adoc`, `docs/extending.adoc`, `docs/checking.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

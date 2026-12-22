@@ -103,12 +103,23 @@ Music (`examples/starter`) gets the archive-only `macos.roc` entry at archive ti
 
 - **Use shared package cache ordering (`examples/starter/macos.roc` last in `spec.json`)**: Avoids adding a hidden environment variable to `cli/App.roc` just for `release-package test-archive` (which passes no custom env vars per-case); `Release.suite` enforces the order statically and dry runs fail loudly if Roc's cache behavior ever changes.
 
+## Performance
+
+- **What can grow:** The tool's output and the number of specs in Music. No app code changes, so there is no capture to record and no bench.
+- **Record:** Nothing with the observatory. The pull request states what the gate's `tool` stage and the release roc-star suite add to a smoke run.
+- **Expected cost:** One check of stdout in the gate and one pure property. Capturing child output holds it in proportion to what `roc` prints, and it is forwarded once. The three suite cases run in the release and the nightly, not in a smoke run.
+- **Look for:** A second build or test run made only to compare stdout, and child output held back until the child ends, so a long build looks stuck.
+- **Queries:** None. Read the step times the check prints.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `cli/Cases.roc` (`test`) and `cli/App.roc` (`build`) route all progress lines and child `roc` stdout/stderr to `Stderr`, leaving only deterministic verdict lines on `Stdout`.
 - [ ] `scripts/release.roc archive` and `Release.suite` include the tool application as the final entry in `spec.json` (`test`, `build`, `init my-app`) with `stderr_match: "ignore"`.
 - [ ] `tests/star/release/correctness.roc`, `cli/` `expect`s, the gate `tool` stage stdout check, and `release-suite` on `macos-15` and `macos-15-intel` pass.
 - [ ] `docs/tool.adoc`, `docs/test.adoc`, and `docs/releasing.adoc` are updated; `blueprint run check` passes.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

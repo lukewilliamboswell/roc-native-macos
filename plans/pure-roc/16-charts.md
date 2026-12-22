@@ -136,12 +136,23 @@ Charts over fixed data, for the specs, go to `tests/apps/viz`.
 - **Draw the hover readout on a `Screen` layer instead of a native popover**: Keeping the readout inside `Canvas` ensures exports (`Viz.svg` / `Ui.export_surface`) preserve the readout, tracks the pointer without a child window, and avoids coupling `Charts` to popover controls.
 - **Keep `Charts` as one module matching `roc-native-windows`**: Preserve one entry-point module for authors and verify in "Check that unused visualization modules add nothing to an app" (`21-visualization-cost.md`) whether type-check time warrants splitting micro-charts out later.
 
+## Performance
+
+- **What can grow:** Samples per series (the plan checks 100,000), series, categories, charts on one screen and pointer moves. A hover must not filter, decimate or lay out the series, and drawn points must depend on the chart's width, not on the samples.
+- **Record:** The `tests/apps/viz` chart specs, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 samples that hovers, appends one point and zooms. `tests/star/charts/perf.roc` as the plan says.
+- **Expected cost:** A hover is one turn that changes the crosshair and readout layers only, with the same command bytes and allocations at all three sizes. Finding the nearest sample should be a binary search on sorted `x`; `snap_nearest_x` over the raw series is linear on every move. One new point runs one filter and decimation pass, linear in samples, and sends at most `2 * width + 16` points per series. Those passes are over the user's data: at large sizes they belong in a worker job.
+- **Look for:** Decimation run again on a hover, a legend toggle of another series or a resize that keeps the width. Sparklines re-planned in every row when one row changed. The crosshair sharing a layer with the data. `Canvas` as planned gives no pointer-move handler, so confirm how the crosshair learns the position before recording it.
+- **Queries:** `turns` and `allocations` for hover and append, `syncs` for which layers changed, `input_latency` for moves.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Charts.roc` and the six canvas-typed `ChartCore` functions (`crosshair_layers`, `step_brush`, `viewport_for_brush`, `viewport_for_brush_clamped`, `clamp_viewport_zoom`, `series_channel`) are exposed, converting all 17 `Bool` props to closed tag unions (`DecimateMode`, `ScaleKind`, `PointsMode`, `Orientation`, `BarLayout`) and reusing `DiagramSchedule` Gantt types + `roc-time` formatting.
 - [ ] Empty, single-point, zero-variance, `NaN`/`Inf`, duplicate-category (`O(N)` via `Dict`), negative-normalized, and `bin_count == 0` inputs return typed errors (`BarError`, `[Empty]`) or clamp safely without division by zero; `AutoDecimate` bounds rendered points to `c * w + d`.
 - [ ] `tests/star/charts/{correctness,perf}.roc` pass under `macos.roc star`, including the `step_brush` `Model` machine, `AutoDecimate` 100k-sample bound, `3n + 32` bar-plan bound, and all `Linear` workloads.
 - [ ] `tests/apps/viz` specs, `docs/data.adoc`, `docs/visualize.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

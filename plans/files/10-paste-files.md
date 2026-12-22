@@ -81,12 +81,23 @@ Checksum (`examples/checksum`) accepts pasted files: copying files in Finder and
 
 - **Handle `paste(_:)` and `validateMenuItem(_:)` on `HostWindow` alongside `EditCommand(Paste)`**: Placing paste handling on `ContentView` with `NSUserInterfaceValidations` is skipped whenever `firstResponder === window` and shadowed by `menus/07`'s `HostWindow.validateMenuItem(_:)`. Keeping both on `HostWindow` guarantees Edit > Paste works regardless of initial focus and establishes clear precedence: focused text controls first, then `ui-paste-files` when the pasteboard carries file URLs, then `EditCommand(Paste)` for non-file pasteboard payloads.
 
+## Performance
+
+- **What can grow:** files on the pasteboard and mounted `ui-paste-files` nodes. Menu validation and a paste into a text field must not depend on either.
+- **Record:** Checksum's paste spec and `tests/apps/files`. Add a scenario in `bench/app` that pastes 16, 256 and 4,096 files.
+- **Expected cost:** one turn for each paste, allocations linear in the files with a fixed number for each, and none when nothing is delivered. Validation asks the pasteboard for a type and reads no URLs. The element draws nothing, so `view-create` is 0 for it, and it causes no wakeups while idle.
+- **Look for:** all URLs read during menu validation, `fileEntry` for thousands of files on the main thread inside the paste action, and a walk of the whole tree to find the last handler.
+- **Queries:** `turns`, `allocations`, `slow_ticks` and `spec_steps` for the paste step. Menu validation is not counted in the capture, so `PasteFilesKindTests` should count pasteboard reads.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Ui.paste_files` and `Ui.PasteFilesProps` in `platform/Ui.roc` emit `ui-paste-files` with a `Paste` files listener.
 - [ ] `host/elements/PasteFilesKind.swift` and `HostWindow` (`host/window/WindowHost.swift`) implement unified `validateMenuItem(_:)` and `paste(_:)` (working when `firstResponder === window` and coexisting cleanly with `menus/07` `EditCommand(Paste)`), yielding to focused text controls, giving `ui-paste-files` precedence on file URLs and `EditCommand(Paste)` on non-file payloads, selecting the last mounted `ui-paste-files` node in tree order (sheet over window), filtering via `fileEntry`, and enforcing `Grants.files` once `security/02` lands.
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` record `NSPasteboard` and `NSPasteboardURLReadingFileURLsOnlyKey` if not already added by desktop pasteboard plans.
 - [ ] `host/tests/PasteFilesKindTests.swift`, `(paste-files …)` specs in `tests/apps/files` (including text-focus refusal, missing-handler refusal, and sheet override) and `examples/checksum` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

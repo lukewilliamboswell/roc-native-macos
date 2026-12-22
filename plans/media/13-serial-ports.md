@@ -193,6 +193,16 @@ Ships with `tests/apps/system` (pure line-splitter has `expect`s covering split 
 - **Reuse shared `host/workers/ZlEvent.swift` and `Synchronization.Mutex<State>`**: Reuse the shared ARC-managed `ZlEvent` defined in `workers/03` and retain it in both the port resource and in-flight `DispatchSource`/unplug callbacks so `close()` never frees `zl_event` racing `zl_event_set`, and guard mutable state with `Synchronization.Mutex<State>` rather than raw inline `os_unfair_lock`.
 - **Assign `HandleKind` `85` (`serial`)**: Reserve `85` in `docs/wire-numbers.adoc` beside `80..84`.
 
+## Performance
+
+- **What can grow:** Bytes a second, chunk and line length (up to 1 MiB), open ports and waiting reads. A quiet port must cost no CPU.
+- **Record:** The serial specs of `tests/apps/system`, the roc-star suite `tests/star/devices/perf.roc` (line splitting, linear), and a scenario in `bench/app` that reads 64 KiB, 1 MiB and 16 MiB from a device fixture.
+- **Expected cost:** A parked read wakes once for data, its timeout, unplug or stop. One read takes all that has arrived up to `max`. No page turns unless the task streams or answers. `flush!` looks every 2 ms only while bytes remain.
+- **Look for:** A wake and an update for every few bytes at a low baud rate. The line splitter copying its pending bytes at each chunk. A Dispatch source or the fallback poll running with nobody reading.
+- **Queries:** `workers`, `effects`, `turns`, `allocations` and `transitions` (`park`, `wake`, `read`).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Serial.roc`, `platform/DeviceHost.roc`, `platform/DeviceWire.roc`, `platform/Grants.roc`, `platform/GrantHost.roc`, `cli/Entitlements.roc`, and `platform/Entitlements.roc` define `Serial` (including `LineError`, `Port.chunks`, `Port.lines`, `Port.to_inspect`, derived `is_eq : _`, and `HandleWire` `encoder_for`/`parser_for` for kind `85`), `Grants.serial`, App Sandbox mapping (`serial` -> `com.apple.security.device.serial`), pure bounds/path validation, `SERVICE_FX` `320`, `roc_device_` hosted symbols, and `HandleKind` `85` in `docs/wire-numbers.adoc`.
@@ -200,6 +210,7 @@ Ships with `tests/apps/system` (pure line-splitter has `expect`s covering split 
 - [ ] `models/serial_ports.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 6 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SerialPortsModelTests.swift` (with PTY wakeup/cancel/pin tests) and `blueprint run check -- models` pass.
 - [ ] `tests/star/devices/{correctness,perf}.roc` and `tests/apps/system` serial specs pass.
 - [ ] `docs/services.adoc`, `docs/connections.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/security.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

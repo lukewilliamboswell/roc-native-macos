@@ -113,6 +113,16 @@ Home: Contacts (`examples/contacts`), wired in `examples/12-contacts-window.md` 
 - Keep sidebar/inspector collapse uncontrolled by the app (report via `on_change` only): Letting Roc drive `isCollapsed` fights `NSSplitViewController`'s narrow-window auto-collapse and overlay modes; user toggles use standard toolbar/menu items.
 - Defer `contentListWithViewController:` (three-column Mail layout) out of `Ui.panes`: Nesting `Ui.split` inside the content region already provides a split list + detail without adding a fourth special-cased role.
 
+## Performance
+
+- **What can grow:** Rows in the sidebar list, views in the content and the inspector, and resize or divider events a second. Toggling a pane must not depend on how much the panes hold.
+- **Record:** The panes specs in `tests/apps/windows`, and a scenario in `bench/app` that toggles each pane and narrows the window with 64, 512 and 4,096 views in the content.
+- **Expected cost:** A user toggle or an automatic collapse is at most 1 `pane-change` turn for each pane, and none when `on_change` is ignored. No view is created or removed, no list reloads and no window resize is asked. A collapsed pane adds nothing to later layout passes, and an idle window makes no turns.
+- **Look for:** A turn for each step of a divider drag or a live resize, rebuilding a pane's subtree on expand, and laying out or measuring a collapsed pane on every update.
+- **Queries:** `turns`, `syncs` (`view-create`, `layout-pass`, `fitting-size`, `list-reload`) and `input_latency`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `PaneState`, `SidePaneProps`, `SidePane`, `PanesProps`, and `panes`; `platform/ListWords.roc` encodes/decodes pane states and roles and rejects empty `Remember("")`.
@@ -120,6 +130,7 @@ Home: Contacts (`examples/contacts`), wired in `examples/12-contacts-window.md` 
 - [ ] `models/window_panes.qnt` passes `quint test` and `quint run --mbt` (all 4 invariants and 3 witnesses), and `host/tests/WindowPanesModelTests.swift` passes plain, ASan, and TSan runs.
 - [ ] `tests/star/collections/correctness.roc` (`pane-words`), `cli/Spec*.roc` + `scripts/src/Spec*.roc`, and `tests/apps/windows` panes specs pass.
 - [ ] `docs/ui.adoc`, `docs/windows.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

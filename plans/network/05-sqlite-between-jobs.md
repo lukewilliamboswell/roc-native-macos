@@ -96,12 +96,23 @@ The README does not change. A stopped slow query and a use after a send are spec
 - Require `Db` to be idle (autocommit on, no statement in flight) across job boundaries, rejecting a `Db` sent mid-transaction with `Lost(Contract)` rather than carrying open transaction state between jobs. This keeps `transaction!` strictly scoped to a single job execution.
 - Keep a single `sqlite3_progress_handler` registration with `nil` `userData` (reading `zl_current()` directly for the active job's stop flag) rather than re-registering per move, eliminating any dangling pointer to the opening job after it ends.
 
+## Performance
+
+- **What can grow:** searches typed one after another, open databases (to 16) and rows answered with the `Db`. Moving a `Db` must cost the same whatever the database's size, and must open nothing.
+- **Record:** Contacts' `search-select` spec, which types three searches, and the cancel spec in `tests/apps/sqlite`. Add a scenario in `bench/app` that runs 1, 10 and 100 searches on one kept `Db`.
+- **Expected cost:** one open for the session, checked with `(expect-databases :open 1)`. Each search is one job and one answer turn, with one handle moved and allocations the same for the tenth search as for the first. A superseded search reopens once. No close or checkpoint on the main thread.
+- **Look for:** a reopen on every search because a superseded job dropped the connection, the answered `Db` kept beside the old cell value, and rows copied again to travel with the handle.
+- **Queries:** `workers`, `effects`, `turns` and `allocations`. `transitions` counts `open` and `closerRuns` in a lossless capture.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Sqlite.Db` exposes derived `is_eq : _`, `encoder_for`, and `parser_for` matching `HandleWire` for handle kind `84` (`Sending.moves`).
 - [ ] `host/effects/Sqlite.swift` and `host/workers/Workers.swift` reject moving a `Db` with an active transaction (`sqlite3_get_autocommit == 0`) with `Lost(Contract)`, enforce the 4-per-job / 16-per-app caps on move, rely on `sqlite3_progress_handler` with `nil` `userData` reading `zl_current()` so moved handles hold no dangling pointer to the opening job, return `Closed` on use-after-move and `WrongContext` (`254`) on page calls, and close on page drop via `roc-native-macos.sqlite-close`.
 - [ ] `models/sqlite_db.qnt` passes `quint test` and `quint run --mbt` (all 5 new invariants and 5 witnesses); `host/tests/SqliteDbModelTests.swift` and `host/tests/SqliteTests.swift` (including stopping a moved `Db` mid-query after the opening job has ended) pass under plain/ASan/TSan; capture validation passes on `examples/contacts` and `tests/apps/sqlite`.
 - [ ] `tests/star/sqlite/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Spec.roc` / `scripts/src/Spec.roc` (`expect-databases`), `examples/contacts`, and `tests/apps/sqlite` specs pass; `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

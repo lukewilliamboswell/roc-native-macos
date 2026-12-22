@@ -120,12 +120,23 @@ Harbourline (`examples/business-dashboard`) is the app that shows picking: selec
 - Run mark hit-testing inside `host/drawing/SurfacePick.swift` rather than duplicating geometry in Roc, because the host already owns the transformed paths, Core Text string boxes, and native-source outlines.
 - Retain the 65,536-point frame cap for picking; bounding-box culling rejects most groups in O(1), and layered surfaces (`pure-roc/07`) let dense charts separate pickable marks onto their own layer.
 
+## Performance
+
+- **What can grow:** Pick groups, points per group and pointer moves per second. One pointer move must not parse the scene, rebuild outlines, run a Roc turn when the group under it is unchanged, or grow with the marks outside pick groups.
+- **Record:** The pointer specs of `tests/apps/surface`, and a scenario in `bench/app` with 100, 1,000 and 10,000 groups and a scripted run of pointer moves. `tests/star/ui/perf.roc` as the plan says.
+- **Expected cost:** A move inside one group, or over empty space, is zero turns, zero command bytes and no draw: `expect-work (roc-turn = 0)`. A move to a new group is at most one turn each for `Left` and `Entered`. The walk over bounding boxes is linear in groups; record the boxes and outlines tested per move, which the capture cannot count today, and index the groups if the count grows with the data.
+- **Look for:** A stroked outline built with `CGPath.copy` on every move instead of once per scene. A hit test on moves coalesced away. The whole pick table rebuilt when only the pointer moved, or for a surface with no handled `on_mark`.
+- **Queries:** `turns` and `input_latency` for moves, `syncs` to show a move did no native work.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `PickHit`, `PickProps`, `Mark.Pick`, `Mark.EndPick`, `MarkChange`, `MarkEvent`, and `PointerProps.on_mark`, and strictly parses `surface-mark` payloads at the door.
 - [ ] `host/drawing/Drawing.swift` (`Scene.parse`) and `host/drawing/SurfacePick.swift` reject nested, unmatched, unclosed, or duplicate-id pick groups, test fills/strokes (8-point floor)/texts/clipped regions/native shapes back-to-front on the main thread coalesced to display refresh, and handle scene replacement and window exit cleanly.
 - [ ] `models/surface_pick.qnt` passes `quint test` and `quint run --mbt` (all invariants and 2 witnesses); `host/tests/SurfacePickModelTests.swift` and `host/tests/SurfacePickTests.swift` pass under plain/ASan/TSan.
 - [ ] `tests/star/ui/{correctness,perf}.roc` and `tests/apps/surface` specs pass; `docs/ui.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, `docs/conventions.adoc`, `models/README.md`, `docs/search-config.tsv`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

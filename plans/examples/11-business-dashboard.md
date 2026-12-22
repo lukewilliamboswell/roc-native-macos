@@ -105,6 +105,16 @@ This is the example, Harbourline (`examples/business-dashboard`). Its code teach
 - **Keep `logic/` free of `pf.` imports using integer `Money` cents and basis points**: `logic/{Harbourline,Ledger,Geography}.roc` run under both `platform/main.roc` and `roc-star`, using exact `I128` cents and basis points (`0..=10_000`); `src/` adapts them to builtin `Dec` (for `Reports` and `Forms`) and `Viz`/`Plots`/`Charts`/`GeoMap` inputs.
 - **Export `Grants.none` in the shell issue; add capability grants with their feature issues**: Keep `grants = Grants.none` while Harbourline renders pure Roc views, and update `grants` incrementally as capabilities land ("Measure label widths in a worker job" adds `Grants.workers`, "Export a drawing surface as a PNG or PDF file" adds `Grants.files`, and "Pair a canvas with a data table, and copy or export it" adds `Grants.clipboard` and `Grants.files`).
 
+## Performance
+
+- **What can grow:** Rows in each table, postings the user adds and territory vertices. The dataset is fixed, so changing week or tab must cost what is shown, not what the quarter holds.
+- **Record:** The `weekly`, `drivers`, `service` and `keyboard` specs for ordinary use. The roc-star suite keeps linear growth for `advance_quarter` and `reconcile_ledger` and NLogN for `classify_services`. A `bench/app` scenario is needed only if a screen shows a part no other scenario covers.
+- **Expected cost:** Only the shown tab is mounted. A week advance is 1 turn whose commands follow the cells that changed, and lists materialize only rows in sight. A tab change creates the views of that screen. Nothing while idle.
+- **Look for:** Ledger and scorecard totals recomputed for hidden screens, the 13-week dataset rebuilt at each reference, whole tables reloaded on a week change, and geometry classified again when only the week moved.
+- **Queries:** `turns`, `syncs` (`view-create`, `list-reload`, `row-materialize`), `allocations` and `transitions`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `examples/business-dashboard/logic/{Harbourline,Ledger,Geography}.roc` (zero `pf.` imports) implement the 13-week x 3-depot deterministic dataset, exact integer `Money` / half-even ratio ledger, and 15-territory geometry/classification/lasso helpers with `##`-documented `expect`s.
@@ -114,6 +124,7 @@ This is the example, Harbourline (`examples/business-dashboard`). Its code teach
 - [ ] Build one plot's ordered `Ui.Region` list from its table rows in a commented helper. Record `expect-accessibility` and check that each bar's label and value agree with the table after a week change.
 - [ ] Shell specs (`weekly`, `drivers`, `service`, `validation`, `keyboard`, `demo`) pass under `blueprint run check -- examples` (at least one portable spec), refreshing `docs/images/business-dashboard.{gif,png}`.
 - [ ] `docs/visualize.adoc`, `docs/data.adoc`, `docs/examples.adoc`, and `README.md` are updated and pass `blueprint run check -- manual`, `blueprint run docs`, and `blueprint run check`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

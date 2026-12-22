@@ -93,6 +93,16 @@ Checksum (`examples/checksum`) adds a spec verifying a promised file against a p
 
 Checksum (`examples/checksum`) verifies an attachment dragged straight from Mail. No app logic changes, demonstrating that `Ui.drop_zone` uses one handler for Finder drags and promised files; a comment on Checksum's drop zone notes that a promised file is a temporary copy. Contrived multi-promise and failure cases live in `tests/apps/files`.
 
+## Performance
+
+- **What can grow:** promises in one drop, bytes in each promised file and drops in flight. One arrival must cost the same whatever the number of promises, and no file's bytes enter the page.
+- **Record:** Checksum's promised-file spec and the mixed and failed specs in `tests/apps/files`. Add a scenario in `bench/app` that drops 4, 64 and 512 promised files.
+- **Expected cost:** one hop to the main actor for each arrival, constant work in it, and one `drop` turn for the whole drop with allocations linear in the files. One sleeping task for the timeout, cancelled on delivery, and at most four writers. Bound one turn per drop in the spec.
+- **Look for:** a scan of all slots on each arrival to see whether the drop is complete, a turn for each file, and deleting or validating a large surplus on the main thread.
+- **Queries:** `turns`, `allocations`, `slow_ticks` for the hops and `resources`. `transitions` counts arrivals and deliveries in a lossless capture.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `DropZoneView` (`host/elements/DropZoneKind.swift`) registers for `[.fileURL] + NSFilePromiseReceiver.readableDraggedTypes` and routes promised drags through `FileService` and `Host.deliverFiles(_:refusedOffset:type:at:)` on `@MainActor` (delivering `{ files: [], refused: N }` when all promises fail or time out per `invOneEventPerDrop`, and gating on `Grants.files` once `security/02-grants-files.md` lands).
@@ -100,6 +110,7 @@ Checksum (`examples/checksum`) verifies an attachment dragged straight from Mail
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `_OBJC_CLASS_$_NSFilePromiseReceiver`, `_OBJC_CLASS_$_NSFileManager`, `_NSTemporaryDirectory`, `_open`, `_fstat`, and `_fstat$INODE64` (`"only": ["x86_64-macos"]`) with Apple/POSIX provenance.
 - [ ] `models/file_drops.qnt` (`invOneEventPerDrop`, `invRefusedCounted`, `invTemporaryOwnedOrDeleted`, `invLateArrivalDiscarded`), `host/tests/FileDropsModelTests.swift` (plain/ASan/TSan), and capture validation pass.
 - [ ] `:promised` and `(promised … :fails)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -309,6 +309,16 @@ itself ships with the fixture alone, the builder spec of
   instance (`file.cap = 64`), matching Windows' default cap until an app
   requires more, while enforcing `perApp` caps across instances.
 
+## Performance
+
+- **What can grow:** Handles a job opens and drops, resources held across the app, and jobs holding them. Mint, drop and pin must be constant time, whatever the other instances hold.
+- **Record:** The builder spec of `tests/apps/workers` and the specs of the first job-held kind. A scenario in `bench/app` with 10, 100 and 1,000 jobs that open, drop and keep handles.
+- **Expected cost:** No allocation in `roc_dealloc`. One short lock of the app-wide count for each mint and release. A dropped non-file resource closes by the job's next hosted call, and a job's end costs what it still holds. No work moves to the main thread for a job's handles. Nothing live or leaked at the end is a bound.
+- **Look for:** Counting the app's handles by walking every table. A slot kept to the end of a long job. A `close()` that waits.
+- **Queries:** `workers`, `allocations`, `resources` and `transitions` (`mint`, `release`, `hostedCall`). The capture has no count of live handles or open descriptors, so add one before judging the caps from anything but a lossless recording.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `HostResource` (`kind`, `close()`), per-kind `perJob`/`perApp` caps (guarded by `Synchronization.Mutex<State>` across executors, with `Synchronization` permitted by `Build.core_import_check` alongside `Foundation`), `live`/`retired`/`inFlight` pin-during-wait state, mid-job retirement at the next hosted call, and `discard()`/`teardownWorkers()` cleanup are implemented in `host/core/HandleTable.swift` and `host/workers/`.
@@ -316,6 +326,7 @@ itself ships with the fixture alone, the builder spec of
 - [ ] `host/interfaces.json` adds `_getrlimit` and `_setrlimit` under `libSystem` with `getrlimit(2)` provenance.
 - [ ] `models/handle_table.qnt` (all 8 new invariants, 7 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/HandleTableModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the 40-job `handles` bench.
 - [ ] `bench/workers/run.sh --smoke` (`handles`, `alloc`), the 1,000-descriptor host test, and the builder-stop spec in `tests/apps/workers/` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

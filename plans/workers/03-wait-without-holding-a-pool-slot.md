@@ -458,6 +458,16 @@ the fixture alone, the `nap` task of `tests/apps/workers/`.
   it across both resources and in-flight callback closures without
   `close()`/`zl_event_set` use-after-free races.
 
+## Performance
+
+- **What can grow:** Waiting jobs (up to 10,000), wakes a second and queued jobs. Threads, the CPU a waiter uses and the pool's work for each transition must not grow with them.
+- **Record:** The `nap` specs of `tests/apps/workers`, and a scenario in `bench/app` with jobs waiting at 100, 1,000 and 10,000.
+- **Expected cost:** A waiting job holds no executor and uses no CPU. Threads stay bounded by the executors, fewer than 32 at 10,000 waiters. Memory for each waiter is the same at all three sizes. One park and one wake for each wait, and the page's turns and commands for each job are as before. `:waiting` is a spec bound.
+- **Look for:** A timer or poll for each waiter. A scan over all instances to find a job or a free one. Stacks and heaps kept after a burst has ended. The capture counts neither operating system threads nor wakeups (`threads_live` counts only threads the recorder knows), so add both counts.
+- **Queries:** `workers`, `resources` (footprint and `workers_running`), `effects` (queue, run, delivery) and `transitions` (`park`, `wake`, `resume`).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `System.sleep!` and `WaitHost.sleep!` (`roc_wait_sleep`, `host/zig/src/wait.zig`) wait via `zl_sleep` / `zl_event_wait`, clamp durations `> 4_294_967_295` without `u64` overflow, yield cleanly on `0`, and answer `WrongContext` (`254`) on the page and inside `prepare!`.
@@ -465,6 +475,7 @@ the fixture alone, the `nap` task of `tests/apps/workers/`.
 - [ ] `WorkerThread` runs on `zio` coroutines with 64 MiB committed-whole stacks, `WorkerContext.current` reads `zl_current()`, stack reservation failures report `Lost(ResourceLimit)` cleanly, and 10,000 concurrent `sleep!` jobs complete on `< 32` threads without losing jobs.
 - [ ] `models/worker_pool.qnt` (with `park`, `wake`, `resume`, `restore`/`matches`, all 8 new invariants and 8 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` (`nap` specs with `(expect-workers :waiting ...)`) and the 200-job waiting bench.
 - [ ] `bench/workers/run.sh --smoke` (`crawl`, `wake`, `park`, `startend`, `stack`, `mixed`), 10-second post-burst `footprint_delta_mib` tracking, Intel CI smoke, `docs/` + `AGENTS.md` updates, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

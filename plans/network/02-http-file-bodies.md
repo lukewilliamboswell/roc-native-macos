@@ -131,6 +131,16 @@ The upload ask ships with a fixture and no example. Releases has nothing to send
 - Copy non-empty file slices to a temporary file on `Files.queue` and call `URLSession.uploadTask(with:fromFile:)` instead of implementing a streaming `needNewBodyStream` delegate. `uploadTask(with:fromFile:)` leaves disk streaming and back-pressure to `URLSession` for a rare sub-slice case, while whole files upload directly without copying.
 - Name fetched files from the sanitized final path component of the URL (defaulting to `"download"`) instead of parsing `Content-Disposition`, matching `roc-signals` 0.10.0 (`platform/runtime.mjs`). Apps that want another save name pass `suggested_name` to `Files.save_file`.
 
+## Performance
+
+- **What can grow:** bytes uploaded or downloaded (to 256 MiB), transfers in flight and progress samples. The page's work and memory must not depend on the file's size.
+- **Record:** the Releases download specs and `tests/apps/http` under `(live-effects http)`. Add a scenario in `bench/app` that uploads and fetches 64 KiB, 4 MiB and 64 MiB against the loopback server.
+- **Expected cost:** one request, one answer turn and one handle for each transfer. Command bytes, Roc allocations and `roc_live_bytes` are equal at all sizes. Progress turns are bounded by the sampling rate, not by the number of chunks, and each updates only the progress views. A whole file uploads with no temporary copy.
+- **Look for:** the body passing through memory or the answer, a hop to the main thread for each `didWriteData`, the slice copy run on the main actor, and the whole release list redrawn for one bar.
+- **Queries:** `effects` (progress events, bytes, outcomes), `turns`, `syncs`, `allocations` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/FileInternal.roc` and `platform/Engine.roc` expose `Engine.upload`, `Engine.fetch`, `UploadProps`, `FetchProps`, `Fetched`, and `HttpFailure` tags `FileUnreadable` and `TooManyFiles({ limit })`.
@@ -138,6 +148,7 @@ The upload ask ships with a fixture and no example. Releases has nothing to send
 - [ ] `host/driver/Simulated.swift`, `cli/Spec.roc`, and `scripts/src/Spec.roc` (byte-identical) hold kinds `12` and `15` and support `:file` in `stub-http` and `expect-request`.
 - [ ] `models/http_transfer.qnt` passes `quint test` and `quint run --mbt` (including `invTempFileHasOneHolder`, `invNoTempFileAtRest`, `invHandleOnlyWithAnswer`, `invUploadReadsResolvedFile`, and the 4 new witnesses), `host/tests/HttpTransferModelTests.swift` leaves zero temp files in `TMPDIR`, `host/tests/HttpFileTransferTests.swift` passes under plain/ASan/TSan, and capture validation passes on `tests/apps/http` under `(live-effects http)` and `examples/releases`.
 - [ ] `tests/star/services/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/http` upload/fetch specs, and `examples/releases` download specs pass; `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, `docs/search-config.tsv`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

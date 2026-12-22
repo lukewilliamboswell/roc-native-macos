@@ -131,6 +131,16 @@ None in Milestone 5; multi-page printing and image pages are covered by `tests/a
 - **Capture pages upfront into memory rather than streaming during draw**: Capping documents at 256 pages (reusing duplicate targets) and images at 32 MiB keeps memory bounded while isolating the print job from mid-panel UI edits; streaming capture can be added later without changing the public API.
 - **Draw `NSPDFImageRep` and `NSImage` with `respectFlipped: true` in flipped `PagesPrintDocumentView` and catalog `_OBJC_CLASS_$_NSPDFImageRep`**: Flipping the multi-page view keeps page geometry top-down while `draw(in:from:operation:fraction:respectFlipped:hints:)` with `respectFlipped: true` prevents inverted output, and `_OBJC_CLASS_$_NSPDFImageRep` is explicitly catalogued in `host/interfaces.json`.
 
+## Performance
+
+- **What can grow:** Pages (at most 256), targets, image bytes (at most 32 MiB a file) and repeats of one page. A repeated target or image must be captured or decoded once.
+- **Record:** The multi-page specs in `tests/apps/windows`, and a scenario in `bench/app` that exports 4, 32 and 256 pages of mixed targets and images. The roc-star `tests/star/print` encoding keeps linear growth.
+- **Expected cost:** 1 turn to ask and 1 to answer, one capture for each distinct target and one decode for each distinct image. Work, output bytes and peak memory grow no faster than the pages, and the memory is released when the job ends.
+- **Look for:** Every image held decoded at once, one scan of the node table for each page, captures made again when the panel redraws, and decoding on the main thread.
+- **Queries:** `effects`, `slow_ticks` and `resources`. No count records captures or images decoded, so record them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Print.roc` exposes `Page`, `PagesProps`, `PagesError`, `ExportPagesError`, `pages`, and `export_pages_pdf`, rejecting `[]` (`NoPages`), `> 256` (`TooManyPages({ limit: 256 })`), slices (`NotWholeFile`), and invalid options locally before sending `SERVICE_FX` `217` / `219`.
@@ -139,6 +149,7 @@ None in Milestone 5; multi-page printing and image pages are covered by `tests/a
 - [ ] `models/print_job.qnt` (all multi-page invariants and 4 witnesses) and `host/tests/PrintJobModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/print/{correctness,perf}.roc` (`max_growth: Linear`) and `tests/apps/windows` multi-page specs pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

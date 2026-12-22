@@ -89,12 +89,23 @@ Specs open real files from an app's `assets/` directory:
 
 Music (`examples/starter`) ships its default song in `assets/` and opens it with `Files.open_asset` at launch. The song enters the queue through the same `Engine.File` path as a dropped song, removing the separate `Bundled` branch from `examples/starter/src/Media.roc`. Comments explain why audio uses `open_asset` while small lyrics text stays compiled in with `import`. `cli/Bundle.roc` is regenerated via `blueprint run check -- tool --update`.
 
+## Performance
+
+- **What can grow:** the asset's bytes, the assets opened and the handles held. Opening an asset must not depend on its size or on how many files `assets/` holds.
+- **Record:** Music's launch spec and `tests/apps/assets`. Add a scenario in `bench/app` that opens a 64 KiB, a 4 MiB and a 64 MiB asset. The `asset name` workload in `tests/star/files/perf.roc` checks linear validation.
+- **Expected cost:** one request and one answer turn, one `open` and one `fstat`, and no bytes of the file read. Command bytes, allocations and footprint are equal at all three sizes. An app that reads nothing does no more work.
+- **Look for:** the file read to find its size or type, the asset opened again on each page update, and Music holding both the old compiled-in copy and the opened one.
+- **Queries:** `turns`, `effects`, `allocations` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.open_asset` and `AssetError` enforce the 1..1,024-byte relative-name rules in Roc (`platform/Files.roc` / `platform/FileInternal.roc`) before sending over `SERVICE_FX` `204`, with total decoding for success tag `23` and error tag `13`.
 - [ ] `FileService` and `Assets.lookup` (`host/elements/Assets.swift`, `host/effects/FileService.swift`) open assets with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC` and `fstat` `S_ISREG`, mark entries `isAsset = true`, mint via `pageHandles` (`Authority.free`), and clean up handles/FDs if cancelled before `@MainActor` delivery.
 - [ ] `docs/wire-numbers.adoc` records `SERVICE_FX` `204` and active tag `23`; `tests/star/files/{correctness,perf}.roc` pass `asset-names` and `max_growth: Linear`; `host/tests/AssetLookupTests.swift` passes against shared vectors.
 - [ ] `examples/starter` (with `cli/Bundle.roc` regenerated) and `tests/apps/assets` specs pass; `blueprint run check` and `blueprint run docs` (`docs/services.adoc`, `docs/files.adoc`, `docs/architecture-services.adoc`) pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

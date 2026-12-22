@@ -164,6 +164,16 @@ Checksum (`examples/checksum`) watches `Clipboard.watch_changes()` while mounted
 - **Poll every 250 ms**: `NSPasteboard.changeCount` is a single cheap ObjC read and 250 ms reacts promptly without waking the main thread unnecessarily.
 - **Avoid macOS 15.4+ Pasteboard Privacy prompt storms by reading on user click**: Because macOS 15.4+ defaults `NSPasteboard.accessBehavior` to `.ask`, auto-calling `Clipboard.read_text()` from `watch_changes` pops a system paste alert whenever the user copies in any other app. Keep `read_*` callable from any effect plan so apps retain flexibility (for example explicit buttons or gating opportunistic reads on `.alwaysAllow`), make Checksum call `read_text()` only when the user clicks "Check Copied Text", and document this rule prominently in `docs/desktop.adoc`.
 
+## Performance
+
+- **What can grow:** Bytes of text and images read, files on the pasteboard, types on one change and changes a second. An unchanged pasteboard must cost no turn, and `watch_changes` must never read content.
+- **Record:** Checksum's specs and the pasteboard screen of `tests/apps/files`, and a scenario in `bench/app` with images at three sizes, 1, 64 and 1,024 files, and 1, 32 and 1,024 types.
+- **Expected cost:** One `changeCount` read for each timer period while a subscription is mounted, and no timer with none. A change is at most 1 turn with at most 32 formats, however often the pasteboard changed within the period. A read is 1 turn to ask and 1 to answer. Image conversion is off the main thread, and no more files are opened than there are free handles.
+- **Look for:** A timer left running after the last cancel, reading data or re-reading types when the count is unchanged, image bytes copied through the page, and files past the handle cap opened before they are counted.
+- **Queries:** `turns`, `effects`, `allocations` and `slow_ticks`. A tick that finds nothing makes no turn and no row, so the idle wakeups need a host test that counts them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Clipboard.roc` and `platform/Grants.roc` expose `Format` (`is_eq : _`, `to_hash : _`), `Change`, `ReadError`, `ReadImageError`, `read_text`, `read_image`, `read_files`, `watch_changes`, and `Grants.clipboard_read`, validating UTF-8 with `Str.from_utf8` and using `()` for zero-arg calls.
@@ -171,6 +181,7 @@ Checksum (`examples/checksum`) watches `Clipboard.watch_changes()` while mounted
 - [ ] `models/pasteboard_watch.qnt` (all 5 invariants and 4 witnesses) and `host/tests/PasteboardWatchModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), `examples/checksum/tests/star/correctness.roc`, `tests/apps/files` pasteboard read/watch specs, and Checksum specs (showing "Check Copied Text" on `PlainText` without auto-reading, then calling `read_text` on user click) pass.
 - [ ] `docs/desktop.adoc` (clearly documenting macOS 15.4+ Pasteboard Privacy behavior and why apps do not auto-read from `watch_changes`), `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

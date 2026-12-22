@@ -110,12 +110,23 @@ This ships with a fixture and no example. The specs and fixture files of `tests/
 
 - Use typed `Cause` tags (`NoFixture`, `FixtureExhausted`, `FixtureMismatch`) rather than numeric Win32-style codes. Numeric codes in `Unavailable` look like `errno` values on macOS, whereas named tags match `Cmd.Cause` (`workers/08`) and let apps and fixtures inspect spec failures directly.
 
+## Performance
+
+- **What can grow:** fixture blocks, lines and bytes, and spec clock steps. Serving one block or matching one write must not depend on the blocks before it.
+- **Record:** the specs in `tests/apps/tcp` that name a fixture. Add a scenario in `bench/app` whose fixture sends 100, 1,000 and 10,000 lines. The two parsing workloads in `tests/star/fixture/perf.roc` check linear growth.
+- **Expected cost:** the app's captured reads, parks and allocations have the same growth with a fixture as over a real connection. `(advance-time)` wakes only the jobs that are due. A shipped run reads no fixture and does no work for one. The tool's parsing is linear and runs outside the app.
+- **Look for:** the script copied or searched from its start on each step, `recv` bytes compared again from the first chunk, and a player that waits in real time or polls the spec clock.
+- **Queries:** `workers`, `allocations`, `transitions` and `spec_steps`. A smoke run gains the fixture specs and the parsing suite.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `cli/Fixture.roc`, `cli/Spec.roc`, `cli/SpecRun.roc` (copied byte-identically to `scripts/src/{Spec,SpecRun}.roc`) parse `(tcp-fixture ...)` and `roc-spec-io 1 tcp` files, reject malformed syntax/delays on any OS with line-numbered errors, and reject lowered fixtures over 256 KiB in `MacOS.explain`.
 - [ ] `platform/Tcp.roc` adds `FixtureExhausted` and `FixtureMismatch` to `Tcp.Cause`; `host/effects/Tcp.swift` and `host/core/TcpState.swift` run context, endpoint, grant, and cap checks before consuming a block, match `recv` across arbitrary write chunking, and drive `wait`/`after`/deadlines deterministically on the spec clock.
 - [ ] `models/tcp_connection.qnt` passes `quint test` and `quint run --mbt` (`invFixtureAskedLast`, `invBlocksInOrderOnce`, `invSimulatedOpensNothing`, and all 5 new witnesses); `host/tests/TcpConnectionModelTests.swift` passes under plain/ASan/TSan; capture validation passes on `tests/apps/tcp`.
 - [ ] `tests/star/fixture/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Fixture.roc` / `cli/Spec.roc` `expect`s, and `tests/apps/tcp` specs pass; `docs/specs.adoc`, `docs/test.adoc`, `docs/tool.adoc`, `docs/services.adoc`, `docs/architecture-services.adoc`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

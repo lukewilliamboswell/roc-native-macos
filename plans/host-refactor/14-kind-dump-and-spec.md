@@ -73,12 +73,23 @@ None. Zero app, fixture, or dump changes.
 - **Return `(String, [DumpItem])?` from `ElementKind.dump`**: Let kinds supply custom `DumpItem` lists (`ListKind`, `DrawingSurfaceKind`) rather than returning only a header string, removing the final view-class switch from `host/driver/Dump.swift`.
 - **Keep run-level and coordinate verbs in `host/driver/Spec.swift`**: Leave pointer/window/clock/worker/tree verbs in `Spec.swift` while delegating control-targeted verbs, locators, `shown`, and `enabled` to `ElementKind`.
 
+## Performance
+
+- **What can grow:** Nodes on a page, which a locator and a dump walk, and element kinds. Nothing here runs in an app outside a spec.
+- **Record:** The existing example and fixture specs, captured before and after. No new bench: `bench/app` scenarios already show a spec's steps at three sizes.
+- **Expected cost:** Turns, commands, views, sync work and allocations are identical before and after. A locator visits each node at most once. `ElementKindTests` is the only addition to a smoke run, and the pull request states its time.
+- **Look for:** A locator that walks the tree once for each kind, a `locators` list built for every node visited, and a dump that materializes list rows to print them.
+- **Queries:** `compare`, `spec_steps` and `syncs`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `ElementKind` implements `dump`, `shown`, `locators`, `matches`, `enabled`, and `perform` across `host/elements/*.swift`, and `host/driver/Dump.swift` and `host/driver/Spec.swift` contain zero AppKit view-class or element-name switches for controls (deleting `Host.controls`).
 - [ ] `host/tests/ElementKindTests.swift` asserts that every control kind declares at least one locator, answers `shown`, dumps cleanly, and rejects unsupported verbs cleanly (passing in plain, ASan, and TSan `host-tests`).
 - [ ] All existing examples and fixture specs pass with zero byte diffs in recorded dumps.
 - [ ] `docs/{architecture,extending,specs}.adoc` are updated (`blueprint run check -- manual` and `blueprint run docs` pass), and `blueprint run check` passes.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -156,6 +156,16 @@ Ships with `tests/apps/system` (no tenth example added).
 - **Keep `cpu_per_core_percent` uniform across P/E cores**: Leave performance/efficiency core tags out until an app needs them.
 - **Clamp `WatchProps.interval_ms` to `250...60_000` ms**: Prevent timer overload below 250 ms and `DispatchTimeInterval` overflow at the top end.
 
+## Performance
+
+- **What can grow:** Processes (up to 2,048), cores, watches and samples a second. No watch must mean no timer, and reading the system must stay off the main thread.
+- **Record:** The specs of `tests/apps/system`, the roc-star suite `tests/star/telemetry/perf.roc` (linear), and a scenario in `bench/app` with 64, 512 and 2,048 processes. The simulated list has three rows, so it needs a size setting.
+- **Expected cost:** One turn a sample for each watch, at no less than 250 ms apart. Bytes and decode linear in cores and processes. One shared timer. The view updates only the rows that changed, so syncs follow what changed and is shown.
+- **Look for:** Every row of 2,048 rebuilt each second. Sampling on while the window that shows it is closed. A process list decoded on the main thread more often than a person can read it.
+- **Queries:** `turns`, `syncs`, `effects`, `allocations` and `resources`. The capture does not measure the sampler queue's CPU time: register that thread.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Telemetry.roc`, `platform/Grants.roc`, and `platform/GrantHost.roc` define `Telemetry` (`sample_system`, `watch_system`, `list_processes`, `Error` with `NotGranted`), `Grants.telemetry`, and binary `ServiceWire` codecs (`SERVICE_FX` `300..302` in `docs/wire-numbers.adoc`, `.grant(.telemetry, denied: .answer([253]))` in `ServiceTable`).
@@ -163,6 +173,7 @@ Ships with `tests/apps/system` (no tenth example added).
 - [ ] `models/telemetry_sampler.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/TelemetrySamplerModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/telemetry/{correctness,perf}.roc`, host unit reader tests (verifying valid bounds and zero Mach VM leaks), and `tests/apps/system` telemetry specs pass.
 - [ ] `docs/services.adoc`, `docs/desktop.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/security.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

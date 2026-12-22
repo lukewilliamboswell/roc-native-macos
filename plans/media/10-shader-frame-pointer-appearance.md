@@ -86,6 +86,16 @@ Music's README gains no section: the walkthrough is the how-to in the manual.
 - **`f.pointer_down` tracks only presses over the surface**: `f.pointer_down` is `1.0` only while the primary button is held and `f.pointer` is over the surface (`0 <= x, y <= 1`). It takes no capture state, which matches what hover highlights need.
 - **Keep `RocUniforms` 8-byte aligned at 72 bytes**: Include explicit 4-byte tail padding after `scale` (`18` `Float`s total) so Swift's `setFragmentBytes` buffer size always matches Metal's struct stride.
 
+## Performance
+
+- **What can grow:** Shaded surfaces, frames a second and views in the window. Moving the pointer must add no turns or commands.
+- **Record:** The `Frame` specs of `tests/apps/surface`, Music's `Ripple Pool`, and a scenario in `bench/app` with 1, 16 and 64 shaded surfaces among many views.
+- **Expected cost:** Zero turns, commands and allocations of Roc from the four values. Each frame reads them in constant time and sends 72 bytes of uniforms. An on-demand surface draws no extra frame.
+- **Look for:** A window lookup and a hit test through the view tree for every surface on every tick. The appearance resolved anew each frame where its change already marks the surface due.
+- **Queries:** `frames` (`draw_ns`), `turns` and `compare` with the same scene before the change.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `RocUniforms` and `Frame` in `host/drawing/SurfaceShaders.swift` expose `pointer`, `pointer_down`, `dark`, and `scale` with 72-byte Metal alignment (`18` `Float`s), and `ShaderFrame` populates them on `@MainActor` from the view's bounds, `effectiveAppearance`/`Settings.current`, and `drawingScale`.
@@ -93,6 +103,7 @@ Music's README gains no section: the walkthrough is the how-to in the manual.
 - [ ] `host/tests/` verifies the 72-byte `RocUniforms` struct layout against Metal compilation and boundary clamping; `tests/apps/surface` Metal specs verify `f.pointer`, `f.pointer_down`, `(appearance dark)`/`(appearance light)`, and `f.scale`.
 - [ ] `examples/starter` updates `Ripple Pool`, `Liquid Drift`, and scale-dependent presets, and `cli/Bundle.roc` is regenerated (`blueprint run check -- tool --update`).
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

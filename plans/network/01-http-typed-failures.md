@@ -154,6 +154,16 @@ The README stays a front door: its "What the app may do" names the bound, and it
 - Remove `Network(Str)` immediately rather than keeping a compatibility variant beside the new `HttpFailure` tags. Breaking changes are allowed before 1.0, and removing the untyped string error forces every call site to match concrete failure tags cleanly.
 - Enforce the 256 MiB ceiling on page-held text bodies by bounding every request to `min(max_bytes, Settings.current.maxFileBytes)` (`256 MiB` default), matching `roc-signals` 0.10.0 (`maxFileBytes`). Larger or binary bodies belong on disk via `Engine.fetch`.
 
+## Performance
+
+- **What can grow:** body bytes (to `max_bytes`, 256 MiB at most), requests in flight and response headers. A failure must cost the same however much arrived, and the host must never hold much more than the limit.
+- **Record:** the Releases request specs and `tests/apps/http` under `(live-effects http)`. Add a scenario in `bench/app` that fetches text bodies of 64 KiB, 1 MiB and 8 MiB, and one that passes its limit. The body and header workloads in `tests/star/services/perf.roc` check linear growth.
+- **Expected cost:** one request and one answer turn for each request. Command bytes for a request do not depend on `max_bytes`. The body is appended once on the transfer queue, encoded once there and decoded once by the page. An oversize answer is a few bytes. No timer of the host's own polls a transfer.
+- **Look for:** the body copied again for the BOM, the lossy decode or the envelope; the decode of a large body on the main thread; and partial bytes encoded or kept after `TooLarge`.
+- **Queries:** `effects` (bytes, run, delivery), `turns` for the answer turn's time and allocations, `allocations`, `resources` and `slow_ticks`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `HttpProps` exposes `max_bytes : U64 ?? 8_388_608` and `HttpFailure` replaces `Network(Str)` with typed tags (`InvalidUrl`, `Offline`, `NameNotFound`, `ConnectFailed`, `ConnectionLost`, `Tls(...)`, `InsecureLoadBlocked`, `Redirect(...)`, `TooLarge({ limit })`, `Timeout`, `Refused`, `Unavailable({ domain, code })`), with `ServiceWire.http_answer` decoding every class byte and crashing on unknown wire classes.
@@ -161,6 +171,7 @@ The README stays a front door: its "What the app may do" names the bound, and it
 - [ ] `models/http_transfer.qnt` passes `quint test` and `quint run --mbt` (all four invariants and five witnesses), `host/tests/HttpTransferModelTests.swift` and `host/tests/HttpFailureTests.swift` pass in plain, ASan, and TSan builds, and capture validation passes on `tests/apps/http` under `(live-effects http)` and `examples/releases`.
 - [ ] `tests/star/services/correctness.roc` and `tests/star/services/perf.roc` (`max_growth: Linear` for body decode and header encode) pass, `cli/Spec.roc` and `scripts/src/Spec.roc` remain byte-identical with updated `fail-http` / `:max-bytes`, and `tests/apps/http` and `examples/releases` specs pass.
 - [ ] `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/conventions.adoc`, `models/README.md`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

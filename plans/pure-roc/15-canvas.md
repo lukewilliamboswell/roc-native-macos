@@ -228,6 +228,16 @@ Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Fi
 - **Zoom on mouse wheel (`unit: Lines`), pan on trackpad scroll (`unit: Pixels`)**: Make device-distinguished wheel zoom the default so mouse users can zoom maps and plots naturally without holding modifier keys.
 - **Keep `InteractionProps` `Controlled` (`viewport` + `on_viewport`)**: Leave optional `Local` viewport state as future work so there is one source of truth until a zero-state zoomable widget needs it.
 
+## Performance
+
+- **What can grow:** Marks per layer (to the 65,536-point frame), layers, lasso vertices and gesture steps per second. A pan or zoom must not depend on the marks, a hover must not either, and one changed column must not rebuild other layers.
+- **Record:** The `tests/apps/viz` scatter spec, and a scenario in `bench/app` with 1,000, 10,000 and 30,000 symbols that pans, hovers and changes one point. `tests/star/canvas/perf.roc` as the plan says.
+- **Expected cost:** A pan step is one turn, one `view` attribute per `World` layer and no scene bytes: bound `command-bytes` and allocations at all three sizes. A new point re-lowers, sends and parses its own layer only, which is linear in that layer. A brush step sends the reserved layer alone. Symbol sizes in points under a view transform need either host support or a new scene per zoom; the second breaks the constant pan and zoom bound.
+- **Look for:** `PerMark` columns zipped and copied on every viewport change because one signal combines view and data. Pick ids and names rebuilt per step. Lasso membership computed on every move when only `Ended` needs the ids.
+- **Queries:** `turns` and `allocations` per gesture step, `syncs` for attributes, `input_latency` for drags.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Canvas.roc` is exposed from `platform/main.roc` and `platform/test.roc` with all referenced types (`PenStyle`, `SymbolMarks`, `LabelMarks`, `AxisLock`, `PanBounds`, `ZoomLimits`, `BrushAxis`, `BrushPhase`, `BrushEvent`, `LassoEvent`, `MarkEvent`, `ViewState`, `ScaleBarProps`, `HudProps`) explicitly defined and `hud` taking `{ content, overlay }`.
@@ -235,6 +245,7 @@ Harbourline (`examples/business-dashboard`) is the first app on a canvas. Its Fi
 - [ ] `models/surface_layers.qnt` includes `panRedrawsInSceneLayersTest` and passes `quint test` + `host/tests/SurfaceLayersModelTests.swift`.
 - [ ] `tests/star/canvas/{correctness,perf}.roc` pass under `macos.roc star`, including viewport/drag `Model` machines, `to_world`/`zoom_about` invariants, column mismatch checks, `Linear` lowering, and `Constant` viewport-update cost.
 - [ ] `tests/apps/viz` specs, `docs/data.adoc`, `docs/visualize.adoc`, `docs/architecture-media.adoc`, `docs/ui.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

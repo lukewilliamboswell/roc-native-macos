@@ -62,6 +62,16 @@ None. The variants under `tests/cost/` are fixtures isolating single modules' bi
 - **Enforce a strict `0`-byte `unused` vs `base` gate check; keep compile-time budgets advisory in `build/viz-cost.json`**: Fail CI immediately if any unused import adds a single byte of executable or `__TEXT,__text` code, while recording median cold/warm `roc check` and build times without flaking CI on runner CPU variance.
 - **Keep visualization and form modules inside `platform/` unless warm `roc check` regresses past 500 ms**: Port into `platform/` first and extract a separate package only if three consecutive releases show warm `roc check` on `unused` exceeding `base` by more than 500 ms.
 
+## Performance
+
+- **What can grow:** This change runs no code in an app, so there is nothing to record. What grows is the gate's time, with the number of variants built.
+- **Record:** No spec, bench or capture. The pull request states what the `cost` stage adds to a full run and to a smoke run, and whether a smoke run lists it as not run.
+- **Expected cost:** The gate needs `base` and `unused` to judge its rule. The feature variants and the three-run timings are a report, and the timings stay in `blueprint run cost`. A rerun with unchanged inputs should build nothing. `tests/star/cost/perf.roc` checks the parser `Linear`.
+- **Look for:** Every variant built at `--opt=speed` in a smoke run. A build that bypasses reuse of unchanged results. Timings compared or kept in the repository.
+- **Queries:** None. The times each run prints answer it.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `scripts/viz_cost.roc` parses 64-bit `arm64` and `x86_64` Mach-O load commands in pure Roc (zero Xcode/SDK binaries), measures total bytes and `__TEXT,__text` bytes/SHA-256 across `--opt=speed --specialize=no` builds (`base`, `unused`, `plan`, `diagram`, `chart`, `map`, `form`), and writes `build/viz-cost.json`.
@@ -69,6 +79,7 @@ None. The variants under `tests/cost/` are fixtures isolating single modules' bi
 - [ ] `blueprint run cost` records 3-run median cold (`--no-cache`) and warm timings for `roc check`, `--opt=speed --specialize=no`, and `--opt=dev` on `base` and `unused`.
 - [ ] `tests/star/cost/{correctness,perf}.roc` and `scripts` `expect`s (with `##` doc comments) pass for valid `arm64`/`x86_64` headers, malformed/truncated headers, and `max_growth: Linear` load-command scanning.
 - [ ] `docs/conventions.adoc`, `docs/checking.adoc`, and `docs/data.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

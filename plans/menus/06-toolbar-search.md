@@ -79,6 +79,16 @@ roc-star: extends `tests/star/menus/correctness.roc` (`toolbar` target): `System
 
 Tested in `tests/apps/menus` here. Contacts (`examples/contacts`) moves its search field into the toolbar in "Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar".
 
+## Performance
+
+- **What can grow:** The length of the text, keys a second and the data the app filters with it. The field's own cost must not depend on the data or on other toolbar items.
+- **Record:** The `tests/apps/menus` search spec, and a scenario in `bench/app` that types into the field while filtering 1,000, 16,000 and 128,000 rows.
+- **Expected cost:** A key is 1 turn, and no `value` command comes back for text the app accepted. No window layout, no toolbar item rebuilt and no timer. Command-F costs no turn. Commands for a filter follow the rows in sight.
+- **Look for:** The value echoed back on every key, the toolbar rebuilt when `value` changes, and the app's filter running over all its data on the page for each key.
+- **Queries:** `turns`, `syncs` (`attr-apply`, `layout-pass`, `command-bytes`), `allocations` and `input_latency`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `SearchPlaceholder`, `ToolbarSearchProps`, and `toolbar_search` with `##`-documented `expect`s.
@@ -86,6 +96,7 @@ Tested in `tests/apps/menus` here. Contacts (`examples/contacts`) moves its sear
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `_OBJC_CLASS_$_NSSearchToolbarItem` (and `_OBJC_CLASS_$_NSSearchField` if referenced) from Apple documentation without reading SDK `.tbd`s or headers.
 - [ ] `models/toolbar_items.qnt` passes `quint test` and `quint run --mbt` (all search invariants and witnesses); `host/tests/ToolbarItemsModelTests.swift` passes under plain, ASan, and TSan builds.
 - [ ] `tests/star/menus/correctness.roc`, `(toolbar-search)`, `tests/apps/menus` specs, `docs/`, `docs/search-config.tsv`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

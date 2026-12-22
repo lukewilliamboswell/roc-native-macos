@@ -153,11 +153,22 @@ issue. One Mandelbrot spec zooms at the finest tile size, and
   Do not add a batched multi-event engine entry point in roc-signals now;
   measure engine turn time separately in `bench/answers/` first.
 
+## Performance
+
+- **What can grow:** Answers arriving together, their size and the handles they carry. The work for one answer must not grow with the answers still queued.
+- **Record:** The specs of `tests/apps/workers`, Mandelbrot's zoom spec, and a scenario in `bench/app` with 100, 1,000 and 10,000 answers.
+- **Expected cost:** One main-actor task when the queue stops being empty, not one a reply. One layout pass a batch of at most 256 answers or 8 ms. One turn and one command batch an answer, as the engine takes one event. The bench bounds layout passes and the largest batch by count.
+- **Look for:** Removing from the front of the queue by moving the rest. A sync inside each turn of a batch. A drain task scheduled for every append.
+- **Queries:** `turns`, `syncs`, `effects` (delivery), `slow_ticks` and `transitions` (`postAnswer`, `deliverBatch`).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `ReplyQueue` batches replies under `Synchronization.Mutex<State>` outside `WorkerThread.swift` (keeping `WorkerThread.o` clean under `Build.park_check`), drains at most `8 ms` or `256` answers per `@MainActor` pass, preserves `Requests` generation checks, handles uncommitted handle cleanup on cancel, and runs one `WindowHost` layout pass per batch.
 - [ ] `models/worker_pool.qnt` (with `ReplyQueue`, `deliverBatch`, all 6 invariants, and 5 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and `bench/answers/`.
 - [ ] `bench/answers/` (`blueprint run check -- bench`, 1,000-job count check, and 10,000-job reporting), `examples/mandelbrot/` zoom spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

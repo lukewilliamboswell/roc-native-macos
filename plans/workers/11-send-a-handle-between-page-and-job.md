@@ -188,6 +188,16 @@ database's kind arrives with "Keep a SQLite database open between jobs",
 which uses the move this issue adds; this issue ships with `Process` and
 the specs of `tests/apps/cmd/`.
 
+## Performance
+
+- **What can grow:** Handles in a message (up to 64) and turns in a conversation with one program. A move must cost the same whatever the program has written or how often it has moved.
+- **Record:** The round-trip specs of `tests/apps/cmd`, the roc-star suite `tests/star/services/perf.roc`, and a scenario in `bench/app` that sends 1, 8 and 64 handles in one request.
+- **Expected cost:** A move is constant work for each handle: no new process, descriptor or buffer. The request's command bytes grow with the handle count only, and are a bound in a spec. The tenth round trip allocates what the first did.
+- **Look for:** A scan of the page's table for each token. Buffered output copied when its owner changes. A table slot that stays behind on every trip.
+- **Queries:** `turns`, `effects`, `workers`, `allocations` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Cmd.Process` implements `encoder_for` and `parser_for` in `platform/Cmd.roc` via `HandleWire`, and `WorkerRuntime` enforces the 64-handle message cap and rejects moved handles in `prepare!` (`Lost(ExclusiveInPreparation)`) and stale/moved tokens (`Lost(HandleUnavailable)`).
@@ -195,6 +205,7 @@ the specs of `tests/apps/cmd/`.
 - [ ] `AGENTS.md` and `docs/architecture-services.adoc` update the crossing rule to include moved exclusive resources.
 - [ ] `models/handle_table.qnt` (with `Moved`, all 6 invariants, and 5 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/HandleTableModelTests.swift` passes in plain/ASan/TSan builds; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/cmd/`.
 - [ ] `tests/star/services/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` round-trip/closed/prep/drop/cancel specs, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

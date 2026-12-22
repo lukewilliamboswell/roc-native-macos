@@ -130,6 +130,16 @@ Checksum (`examples/checksum`) adds Create Checksums… (hashing every file and 
 - **Provide both `delete_file` and `trash_file`**: Keep `delete_file` for app-managed temp/cache cleanup and `trash_file` for user files so apps never pollute the user's Trash with internal artifacts or silently bypass Trash for user data.
 - **Omit folder deletion and trashing**: Leave recursive directory deletion and folder trashing out of `Files.Folder` (matching Windows), avoiding high-blast-radius destructive tree operations.
 
+## Performance
+
+- **What can grow:** the bytes written (to 32 MiB), the size of a copied file, path depth and writes in flight. Renaming, deleting and trashing must not depend on the file's size or on how many files the folder holds.
+- **Record:** Checksum's Create Checksums and trash specs, and `tests/apps/files`. Add a scenario in `bench/app` that writes and copies 64 KiB, 2 MiB and 16 MiB files into a scratch folder, and renames one among 16, 256 and 4,096 others. The `write request` workload in `tests/star/files/perf.roc` checks linear building.
+- **Expected cost:** one request and one answer turn for each operation. `write_file` and `copy_file` send handles or paths, so their command bytes are the same at every size. `write_bytes` copies its payload once into the command. All disk work is on `Files.queue`, in fixed chunks.
+- **Look for:** bytes copied again on the main actor before the write, a copied file read whole into memory, and a full listing taken again after each write by the example.
+- **Queries:** `turns`, `allocations`, `effects`, `slow_ticks` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.Folder` write methods (`create_dir`, `write_bytes`, `write_file`, `copy_file`, `rename_file`, `delete_file`, `trash_file`), `ConflictPolicy`, `validate_relative_path` (`InvalidPath`), and `32 MiB` `write_bytes` cap (`TooLarge`) pass in Roc before sending.
@@ -137,6 +147,7 @@ Checksum (`examples/checksum`) adds Create Checksums… (hashing every file and 
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `mkdirat`, `unlinkat`, `renameat`, `renameatx_np`, `linkat`, `fsync`, and `NSFileManager`; `docs/wire-numbers.adoc` records `SERVICE_FX` `200` (`trash_file`) and answer tag `24`.
 - [ ] `models/file_capabilities.qnt`, `host/tests/FileCapabilitiesModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` + `examples/checksum/tests/star/correctness.roc` pass.
 - [ ] `:scratch` / `(expect-folder-file …)` specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

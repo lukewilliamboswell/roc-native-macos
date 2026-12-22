@@ -151,6 +151,16 @@ HTML, PNG, and file copies are covered in `tests/apps/files`. Each modified exam
 - **Write multi-representation payloads through one `NSPasteboardItem`**: Attach both representations (`html`+`string` or `png`+`tiff`) to one `NSPasteboardItem` and write via `NSPasteboard.general.writeObjects([item])`, because sequential `setString`/`setData` calls directly on `NSPasteboard` drop the second representation.
 - **Keep `Grants.clipboard` despite macOS requiring no write prompt**: Requiring `Grants.clipboard` keeps capability declarations explicit in `grants` and consistent across macOS and Windows.
 
+## Performance
+
+- **What can grow:** Bytes of text, HTML and PNG, and the number of files. The cost of a copy follows the payload copied and nothing else on the page.
+- **Record:** Checksum's copy spec, and a copy scenario in `bench/app` with text of 1 KiB, 64 KiB and 1 MiB, a PNG at three sizes and 1, 16 and 256 files. The roc-star `tests/star/clipboard` workloads keep linear growth.
+- **Expected cost:** 1 turn to ask and 1 to answer, 1 `effects` row for each copy and nothing while idle. Allocation calls stay the same at every payload size, and allocated bytes grow with the payload. PNG conversion is off the main thread, and the main thread only writes the pasteboard.
+- **Look for:** The payload copied several times on its way (encoder, command buffer, host buffer, `String`), one allocation for each byte chunk or file, and TIFF made on the main thread.
+- **Queries:** `turns`, `allocations`, `effects` and `slow_ticks`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Clipboard.roc` and `platform/Grants.roc` expose `copy_text`, `copy_html`, `copy_png`, `copy_files`, and `Grants.clipboard`, enforcing all size/count/header/whole-file bounds locally before sending `SERVICE_FX` kinds `19`, `64`, and `261`.
@@ -158,6 +168,7 @@ HTML, PNG, and file copies are covered in `tests/apps/files`. Each modified exam
 - [ ] `host/interfaces.json` adds `NSPasteboard`, `NSPasteboardItem` (`_OBJC_CLASS_$_NSPasteboardItem`), and the four AppKit pasteboard type constants with Apple doc provenance; `blueprint run build -- host --reproduce` passes.
 - [ ] `platform/Clipboard.roc` `expect`s, `tests/star/clipboard/{correctness,perf}.roc` (`max_growth: Linear`), Checksum's copy spec, and `tests/apps/files` pasteboard specs (`expect-clipboard`, `expect-clipboard-types`, `clipboard-busy`, `NotGranted`) pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, `docs/search-config.tsv`, and `docs/index.adoc` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

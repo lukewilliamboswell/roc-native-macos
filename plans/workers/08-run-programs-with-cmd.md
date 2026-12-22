@@ -415,6 +415,16 @@ ship with macOS. A comment at the call says why the file is passed with
   frees a `zl_event` racing `zl_event_set`, and synchronize process state
   and pipe buffers with `Synchronization.Mutex<State>`.
 
+## Performance
+
+- **What can grow:** Bytes and lines a program writes, processes running (up to 256) and jobs waiting on them. Threads and the page's work must not grow with a program's silence or with output nobody reads.
+- **Record:** The specs of `tests/apps/cmd`, a capture of Checksum's Check Signature, the roc-star suite `tests/star/cmd/perf.roc` (line splitting, linear), and a scenario in `bench/app` with 10, 100 and 250 processes and with 64 KiB, 1 MiB and 16 MiB of output.
+- **Expected cost:** A job waiting on a child uses no CPU. One wake for each readiness of a pipe, and one read takes up to 65,536 bytes. Output is copied from pipe to buffer to Roc list and no more. The page takes turns only for what the task streams or answers.
+- **Look for:** Taking from the front of a 16 MiB buffer by moving the rest. A wake for every small write of a chatty child. One update and one turn for each line when a read holds hundreds.
+- **Queries:** `workers`, `effects`, `turns`, `allocations` and `transitions` (`drain`, `read`, `wait`).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Cmd.roc`, `platform/CmdHost.roc`, `platform/Grants.roc` (`Grants.cmd`), and `platform/GrantHost.roc` expose the `Cmd` API (with record-typed `env : Command, { name : Str, value : Str } -> Command`, `Process.to_inspect`, `Exit`, `Cause`, `RunError`, `IoError`, `LineError`), regenerating `host/roc_swift_abi.h`, `host/RocGlueCore.swift`, and `host/RocGlueCmd.swift` via `blueprint run build -- glue`.
@@ -422,6 +432,7 @@ ship with macOS. A comment at the call says why the file is passed with
 - [ ] `host/interfaces.json` adds `_posix_spawn*`, `_waitpid`, `_killpg`, `_access`, and `DispatchSource` entries with `xnu`/`libdispatch`/POSIX provenance; `docs/wire-numbers.adoc` records `83`, `roc_cmd_`, and `160`/`254`.
 - [ ] `models/cmd_process.qnt` (all 8 invariants, 6 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/CmdProcessModelTests.swift` and `CmdTests.swift` (200 exit-before-wait races, 256 sleepers on `< 32` threads, 8 MiB full-stderr stop) pass in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
 - [ ] `tests/star/cmd/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` specs, `bench/workers/run.sh --smoke` (`procs`), `examples/checksum/` Check Signature, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

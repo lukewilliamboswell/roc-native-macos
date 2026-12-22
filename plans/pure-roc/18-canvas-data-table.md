@@ -171,12 +171,23 @@ A twelve-bar chart with its table, for the specs, goes to `tests/apps/viz`.
 - **Put both PDF and PNG on the pasteboard in `Canvas.copy_picture`**: Keynote and Pages paste the vector PDF sharply while chat apps take the PNG.
 - **Keep search and pinned totals rows outside `Canvas.data_table`**: Apps place a `Ui.text_field` above the table to filter and compute totals in app state rather than duplicating table machinery.
 
+## Performance
+
+- **What can grow:** Rows, columns, selected ids and picture size. A selection must not rebuild rows, the drawing must not be lowered again for a selection, and only the rows in view may be built as views.
+- **Record:** The paired-table specs of `tests/apps/viz`, and a scenario in `bench/app` with 1,000, 10,000 and 100,000 rows that selects a row, selects a mark and changes one cell. `tests/star/canvas/perf.roc` as the plan says.
+- **Expected cost:** Selecting a row is one turn, the list's selection and the highlight layer, with the same `row-materialize`, `attr-apply` and command bytes at all three sizes. One changed cell updates one row (`list-row-reload`, not `list-reload`). Applying `k` selected ids is linear in `n` as the plan says, which is still linear for one click: keep the mapping from id to row so one click costs `k`. CSV export encodes every row and belongs in a worker job. `copy_picture` draws on the main thread and encodes off it.
+- **Look for:** Columns zipped into new rows on every selection. CSV text built on each data change instead of on the export command. The hidden table of a `chart_card` kept up to date.
+- **Queries:** `turns`, `syncs` and `allocations` for selection and cell edits, `effects` for copy and export.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Canvas.data_table`, `Canvas.with_table` (taking `{ canvas, table }`), `Canvas.export`, `Canvas.copy_picture` (`SERVICE_FX` `241` via `host/effects/Pasteboard.swift` + `host/drawing/SurfaceExport.swift`, `NSPasteboardTypePDF` in `host/interfaces.json`, `Authority.grant(.clipboard, denied: .answer([253]))`), `Viz.table`, `Charts.chart_card`, and `GeoMap`'s `TableMode` are implemented with complete prop and error types.
 - [ ] `data_table` preserves `ids` row order, pads short columns with `""` without shifting rows, uses `O(N)` `Set` selection lookup, neutralizes CSV formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`), and `examples/business-dashboard` declares `Grants.clipboard` and `Grants.files` in `grants`.
 - [ ] `models/surface_export.qnt` + `host/tests/SurfaceExportModelTests.swift` cover cancel-before-pasteboard-write, and `tests/star/{canvas,clipboard}/{correctness,perf}.roc` pass under `macos.roc star` (`SERVICE_FX` `241` codec, linked-selection `Model`, column mismatch/CSV properties, `Linear` row building and selection application).
 - [ ] `tests/apps/viz` paired-table specs, `docs/data.adoc`, `docs/wire-numbers.adoc`, `docs/visualize.adoc`, `docs/accessibility.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

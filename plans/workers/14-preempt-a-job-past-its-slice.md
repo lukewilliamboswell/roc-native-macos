@@ -443,6 +443,16 @@ in `tests/apps/workers/` holds the measurement.
   wait by the 10 ms slice keeps the fast path free of cross-thread
   interrupts on every `zl_event_set`.
 
+## Performance
+
+- **What can grow:** Computing jobs, woken jobs and preemptions a second. A job alone must never be preempted, and the watcher must not wake while no job runs.
+- **Record:** The `spin` and `nap` spec of `tests/apps/workers`, and a scenario in `bench/app` with 1, 8 and 64 computing jobs beside short ones.
+- **Expected cost:** About one preemption a slice for each executor, and only while another job is ready. A job's allocations are unchanged by preemption. No page turns or commands. The cooperative check is a load and a branch.
+- **Look for:** A watcher that ticks while every job is parked. Signals sent again every tick to a job that stays in host code. A preemption with nothing ready to run.
+- **Queries:** `workers`, `transitions` (`sliceDue`, `preempt`, `resume`) and `compare`. `worker_jobs.slices` is zero and `preempt_ticker` is unavailable on macOS today: fill them, so preemptions and watcher ticks are counted.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `host/zig/build.zig.zon` retains the pinned `lukewilliamboswell/zio` `main` commit `c1c5371a019260a585064ac2c143aaeb080caef4` (with `yieldBehind` merged at `de166562`), `host/zig/build.zig` keeps `bundle_compiler_rt = false`, `strip = true`, `link_libc = true`, and `ReleaseSafe`, and every coroutine stack is committed whole at 64 MiB.
@@ -450,6 +460,7 @@ in `tests/apps/workers/` holds the measurement.
 - [ ] `host/interfaces.json` adds `_mach_wait_until`, `_mach_timebase_info`, and `_getsectiondata`/`__dyld_get_image_header` (or Mach-O load-command reader, if not already added in `workers/02`) with `xnu`/`dyld`/`cctools` provenance.
 - [ ] `models/worker_pool.qnt` (with `Preempted(how)`, `sliceDue`, `preempt`, `resume`, all 8 invariants, and 8 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR2` signal-handler and `zio` stack-switch tests in plain builds (excluded from `-sanitize=thread` and `-sanitize=address`) while cooperative-tier (`zl_preempt_yield_if_wanted`) and lock/queue tests pass under TSan; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the `preempt` scenario.
 - [ ] `bench/workers/run.sh --smoke` (`preempt` phases `numbers`, `canary`, `churn`, `switch`, `stop`, `edge`, and `wake` with zero starved probes on arm64), all real-host preemption tests, `examples/checksum/` Check Signature spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -100,12 +100,23 @@ This ships with a fixture and no example. The fixture `tests/apps/tcp` gains Sen
 
 - Allow moving connections that have an outstanding `nw_connection_receive`, while forbidding moves when a call is pinned. Network.framework cannot cancel a single receive independently of closing the connection, so an unpinned receive left behind by a timed-out `read!` travels safely in `TcpState` into the inbox for the next holder, whereas an active call pins the slot and cannot move.
 
+## Performance
+
+- **What can grow:** requests sent on one connection, bytes waiting while the page holds it and connections held. Moving one must cost the same whatever its inbox holds, and a resting connection costs no thread, turn or wakeup.
+- **Record:** the reuse, closed and cancel specs in `tests/apps/tcp`. Add a scenario in `bench/app` that sends 1, 10 and 100 requests on one kept connection, and one that holds 1, 8 and 64 idle.
+- **Expected cost:** one connect for the session, checked with `(expect-connections :open 1)`. Each request is one job and one answer turn with one handle moved, and the hundredth allocates what the first did. The inbox stops at 1 MiB and is never copied by a move.
+- **Look for:** the inbox copied on each move, a new event or queue for each holder, and a reconnect after every superseded request.
+- **Queries:** `workers`, `turns`, `allocations`, `resources` (threads and CPU at rest) and `transitions` for connects and moves.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Tcp.Connection` exposes derived `is_eq : _`, `encoder_for`, and `parser_for` matching `HandleWire` for handle kind `24` (`Sending.moves`).
 - [ ] `host/effects/Tcp.swift`, `host/core/TcpState.swift`, and `host/workers/Workers.swift` reject moving pinned connections (`Lost(Contract)`), enforce the 16-per-job / 64-per-app caps on move, preserve buffered inbox bytes and outstanding receives across moves, support moving `StartTls` connections in `PlainUpgradable` or `Protected` phases, return `Closed` on use-after-move and `WrongContext` (`254`) on page calls, and cancel without blocking on page drop.
 - [ ] `models/tcp_connection.qnt` passes `quint test` and `quint run --mbt` (all 7 new invariants and 6 witnesses); `host/tests/TcpConnectionModelTests.swift` and `host/tests/TcpTests.swift` pass under plain/ASan/TSan; capture validation passes on loopback host tests and `tests/apps/tcp`.
 - [ ] `tests/star/tcp/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Spec.roc` / `scripts/src/Spec.roc` (`expect-connections`), and `tests/apps/tcp` specs pass; `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

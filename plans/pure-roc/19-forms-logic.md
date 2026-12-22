@@ -157,12 +157,23 @@ Contacts' editor checks, phone mask, and undo arrive with "Build Forms fields, m
 - **Keep `DateRange` and presets in `FormsDateRange` for now**: Define ranges and relative presets here because `roc-time` `0.6.1` has none, and move them upstream only if `roc-time` adopts them later.
 - **Compute `DateRange.days` via `GregorianDate.to_civil_day` (with fallback verified by `expect`)**: Call the day-count method on the returned `CivilDay` value (or `PosixBoundary` day count if `CivilDay` is opaque/unexported), verified by compile-time `expect`s across years 1..9999 in `FormsDateRange.roc`.
 
+## Performance
+
+- **What can grow:** Fields in a check, characters typed, options searched (to 16,384) and undo entries. A keystroke must not depend on the undo history, and scoring one option must not depend on the others.
+- **Record:** `tests/star/forms/perf.roc` as the plan says, and a capture of Contacts typing in its search with 100, 1,000 and 10,000 contacts, as a scenario in `bench/app`.
+- **Expected cost:** A search keystroke scores each option once, sorts the matches and keeps `limit`; the list updates at most `limit` rows. The options are lowercased once when they change, not on each keystroke. At thousands of options this is per-keystroke work that grows with the user's data: run the ranking in a worker job and drop a stale answer. `UndoStack.push` at `max_depth` allocates a fixed amount.
+- **Look for:** `filter_options` sorting every option including non-matches. Eviction that copies the whole history on each push. A check of the whole record run again for a field that did not change.
+- **Queries:** `turns` and `allocations` per keystroke, `input_latency` for typing, `workers` if ranking moves to a job.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Forms`, `FormsValidation`, `FormsMask`, `FormsNumber`, `FormsDateRange`, `FormsChoice`, and `FormsHistory` are exposed/integrated in `platform/main.roc` and `platform/test.roc` using record builders (`Check.map2`), `GregorianDate`, `FieldRef`, closed tag unions (zero `[Some, None]` or `Bool` options), and typed errors.
 - [ ] `UndoStack` enforces `max_depth` (`>= 1`, default `100`) in `O(1)` amortized push; `wizard_next_step` aggregates every field error on the active step; `parse_number` and `apply_mask` handle empty, non-finite, division-by-zero, overflow, and multi-byte scalar inputs without crashing.
 - [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star`, covering `Check`, `Mask`, `Number`, `DateRange`, `Choice`, `UndoStack` `Model`, wizard `Model`, `NLogN` `filter_options`, `Linear` mask/number/check, and `Constant` capped undo push.
 - [ ] Module `expect`s (with `##` doc comments), `examples/contacts/logic/` + its `tests/star/correctness.roc`, `docs/data.adoc`, `docs/controls.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

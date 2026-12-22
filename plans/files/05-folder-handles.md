@@ -203,6 +203,16 @@ Checksum (`examples/checksum`) verifies unpacked release folders: users pick or 
 - **Keep `files` beside `children`**: Retain `Folder.files` as a convenience sibling to `Folder.children` for Windows parity, omitting subdirectories cleanly on the host.
 - **Classify macOS packages as `ChildFolder`**: Report `.app` and `.rtfd` bundles as `ChildFolder` because they are directories on disk; apps wishing Finder-style treatment can inspect suffixes in Roc.
 
+## Performance
+
+- **What can grow:** entries in a folder (to 65,536), children in a page (to 256), folder depth and handles held. A page must send and mint only its own children, and opening one path must not depend on the folder's size.
+- **Record:** Checksum's chosen, dropped and multi-page folder specs. Add a scenario in `bench/app` over folders of 256, 2,048 and 16,384 entries that lists the first page, the next page and one nested file. The `path check` and `listing answer` workloads in `tests/star/files/perf.roc` check linear growth.
+- **Expected cost:** one request and one answer turn for each page, with command bytes and allocations set by the page's limit and equal at all three sizes. Listing runs on `Files.queue`, holds one descriptor, and opens no child until it is read. Walking every page should cost in proportion to the entries.
+- **Look for:** reading, `fstatat`ing and sorting the whole folder again for each page, which makes a full walk quadratic; a descriptor or an `open` for each listed child; and rows rebuilt for the pages already shown.
+- **Queries:** `effects` (queue and run time by page), `turns`, `allocations`, `syncs` and `resources`. The capture does not count entries scanned, so record that count first and bound it for a full walk.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.Folder` (`is_eq : _`, `to_hash : _`, `to_inspect : Folder -> Str`, `rest : [Complete, More]`), `Ui.folder_button`, `DropZoneProps.on_folders`, `pick_folder : () -> ...`, `validate_relative_path`, and `limit` clamping (`1..256`) match the Roc style guide.
@@ -210,6 +220,7 @@ Checksum (`examples/checksum`) verifies unpacked release folders: users pick or 
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `fdopendir`, `readdir`, `closedir`, `fstatat`, `dup`, and `x86_64-macos` `$INODE64` entries with POSIX evidence.
 - [ ] `models/file_capabilities.qnt`, `host/tests/FileCapabilitiesModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` + `examples/checksum/tests/star/correctness.roc` pass.
 - [ ] Specs in `examples/checksum` and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

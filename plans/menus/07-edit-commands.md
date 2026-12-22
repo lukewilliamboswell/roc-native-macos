@@ -108,6 +108,16 @@ To-Do (`examples/todos`, after "Polish todos into a to-do list a person would ke
 
 AppKit's responder order stays unchanged rather than overriding focused text fields. Standard Edit shortcuts inside focused text fields or text areas act on the text being typed; apps wanting list-wide actions while searching use explicit focus movement or distinct menu shortcuts. The seven Edit selectors (`undo:`, `redo:`, `cut:`, `copy:`, `paste:`, `delete:`, `selectAll:`) and `validateMenuItem(_:)` live on `HostWindow` instead of `ContentView` because AppKit skips `contentView` when `firstResponder === window`, which would otherwise grey out Edit items whenever no control has focus. `HostWindow` also unifies `paste(_:)` and `validateMenuItem(_:)` with `files/10-paste-files.md` under clear precedence (focused text editor > mounted `ui-paste-files` when the pasteboard holds file URLs > newest mounted `ui-edit-command(Paste)` > disabled) so both features share one responder-chain entry point without conflicting validation overrides.
 
+## Performance
+
+- **What can grow:** Mounted `ui-edit-command` nodes, windows, and the length of To-Do's list and of its undo history. Validating an Edit item must not depend on the app's data.
+- **Record:** To-Do's undo specs, and a scenario in `bench/app` that removes and undoes one row in lists of 128, 1,024 and 16,000, after 1, 64 and 1,024 earlier edits.
+- **Expected cost:** Opening a menu makes no turn. A choice is 1 turn. A change of `enabled` or `title` is one attribute command, and none when unchanged. Undo sends commands for the row restored. Views created and command bytes stay flat across the list sizes, and memory per history step does not grow with the list.
+- **Look for:** A whole list copied into each history entry, history with no limit, the title built on every turn though it did not change, and the pasteboard read during validation beyond a type check.
+- **Queries:** `turns`, `syncs` (`attr-apply`, `view-create`, `list-reload`), `allocations` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` and `platform/UiWords.roc` expose `EditCommand`, `EditTitle`, `EditCommandProps`, `edit_command`, and pure `encode_edit_command` / `decode_edit_command` with `##`-documented happy and negative `expect`s.
@@ -115,6 +125,7 @@ AppKit's responder order stays unchanged rather than overriding focused text fie
 - [ ] `models/edit_commands.qnt` and `models/key_dispatch.qnt` pass `quint test` and `quint run --mbt`; `host/tests/EditCommandsModelTests.swift` passes (including `firstResponder === window` and `ui-paste-files` vs `ui-edit-command(Paste)` precedence tests) under plain, ASan, and TSan builds.
 - [ ] `tests/star/menus/correctness.roc`, `examples/todos/tests/star/{correctness,perf}.roc` (`Linear` up to 2,048 to-dos), To-Do specs, `tests/apps/menus` specs, and manual text-field verification pass.
 - [ ] `docs/ui.adoc`, `docs/commands.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/conventions.adoc`, `docs/search-config.tsv`, and `models/README.md` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

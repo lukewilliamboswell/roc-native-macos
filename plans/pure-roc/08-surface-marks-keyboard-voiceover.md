@@ -94,12 +94,23 @@ Every app with a selectable drawing gains from it without a line of its own code
 - Move arrow-key focus in scene emission order (matching VoiceOver's reading order) rather than computing spatial nearest-neighbor jumps, so chart planners control traversal order deterministically.
 - Keep `Named(...)` opt-in (`Unnamed` default) on `PickProps` here and enforce accessibility coverage through the separate label-audit gate ("Require a label on every control that has no title of its own").
 
+## Performance
+
+- **What can grow:** Named pick groups (child regions up to 1,024), scene changes per second and arrow-key repeats. A focus move must not depend on the marks in the scene, and an unnamed scene must create no accessibility elements.
+- **Record:** The keyboard and `expect-accessible` specs of `tests/apps/surface`, and a scenario in `bench/app` with 100, 500 and 1,000 named groups that moves focus and then changes one value.
+- **Expected cost:** A focus move is at most one turn for `Unfocused` and one for `Focused`, and one focus ring change, with no scene bytes unless the app changes its scene in reply. A scene change that keeps the same ids reuses the child elements and updates frames and names that changed. The capture has no count of accessibility elements created: add it, and bound it at zero for an unchanged set of names.
+- **Look for:** Every `NSAccessibilityElement` rebuilt on each scene change. A linear search for the focused id on each key. Child regions built while the combined count is over 1,024, then thrown away.
+- **Queries:** `turns` for the focus events, `syncs` for the scene that follows, `allocations` for the pick line with its names.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` adds `PickProps.name : [Unnamed, Named(Str)] ?? Unnamed` (normalizing `\r`, `\n`, `\t`, C0 controls and collapsing `Named("")` to `Unnamed`) and `MarkChange.Focused` / `Unfocused`.
 - [ ] `host/drawing/SurfacePick.swift`, `host/elements/SurfaceKind.swift`, and `host/window/SurfaceAccessibility.swift` support arrow/Home/End/Return/Space/Escape focus traversal, `drawFocusRingMask()`, `Focused`/`Unfocused` on scene replacement and `resignFirstResponder`, button-role `NSAccessibilityElement` children with `accessibilityPerformPress()`, and collapse to a single `image` element above 1,024 combined regions/marks.
 - [ ] `models/surface_pick.qnt` passes `quint test` and `quint run --mbt` (all invariants and witnesses including `focusedIdDroppedTest` and `capOver1024CollapsesToImageTest`); `host/tests/SurfacePickModelTests.swift` and `host/tests/SurfacePickTests.swift` pass under plain/ASan/TSan.
 - [ ] `tests/star/ui/correctness.roc`, `tests/apps/surface` specs, and `examples/business-dashboard` pass; `docs/` (`ui`, `accessibility`, `specs`, `architecture-media`, `docs/search-config.tsv`) and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

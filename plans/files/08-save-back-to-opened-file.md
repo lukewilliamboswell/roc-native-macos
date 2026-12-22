@@ -122,6 +122,16 @@ Music (`examples/starter`) adds Command-S Save to its preset editor for presets 
 - **Open the refreshed `HeldDescriptor` inside the coordinator block on `Files.queue`**: Reopen from the `URL` returned by `replaceItemAt` before leaving `NSFileCoordinator` on `Files.queue` and hand the `Sendable` `HeldDescriptor` back to `@MainActor` to mint the handle, avoiding both disk I/O on `@MainActor` and a post-coordination race.
 - **Omit `access : [Read, ReadWrite]` on pickers**: Keep macOS file pickers free of an access-mode parameter because `com.apple.security.files.user-selected.read-write` covers both reading and saving back.
 
+## Performance
+
+- **What can grow:** the bytes of the contents (to 64 MiB), the size of a `Copy` source and saves made one after another. The check for a changed file must not depend on the file's size.
+- **Record:** Music's open, edit, save and save again specs, and `tests/apps/files` for `Copy`. Add a scenario in `bench/app` that replaces files with 64 KiB, 2 MiB and 16 MiB of text. The `replace request` workload in `tests/star/files/perf.roc` checks linear building.
+- **Expected cost:** one request and one answer turn for each save. The conflict check is two `stat` calls and reads no bytes. `Copy` command bytes are the same at every size. Coordination, writing, the swap and the reopen run on `Files.queue`, and editing without saving encodes nothing.
+- **Look for:** the whole document encoded on each keystroke to decide whether it is dirty, the payload copied again on the main actor, and the old handle kept so that each save adds one.
+- **Queries:** `turns`, `allocations`, `effects`, `slow_ticks` and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.replace_file`, `ReplaceProps`, and `ReplaceError` enforce `64 MiB` bounds in Roc over `SERVICE_FX` `201` (answer tags `27`, `28` recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))`.
@@ -129,6 +139,7 @@ Music (`examples/starter`) adds Command-S Save to its preset editor for presets 
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `NSFileCoordinator` (and `NSFileManager` if needed).
 - [ ] `models/file_replace.qnt`, `host/tests/FileReplaceModelTests.swift` (plain/ASan/TSan), capture validation, `tests/star/files/{correctness,perf}.roc`, and `examples/starter/tests/star/correctness.roc` pass.
 - [ ] `:scratch` / `(expect-scratch-text …)` specs in `examples/starter` (with `cli/Bundle.roc` regenerated) and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

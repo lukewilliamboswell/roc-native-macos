@@ -68,11 +68,22 @@ roc-star: `tests/star/system/correctness.roc` gains one target. For any `System.
 - Retain `short_date_pattern` and `short_time_pattern` as raw fields on `System.LocaleInfo` without adding a custom pattern date formatter, leaving localized date formatting to `roc-time`.
 - Omit list separators from `Format.LocaleInfo`, because CSV writing belongs to `roc-parser` (`roc-parser/package/CSV.roc:380-392`), which always uses a comma and needs no locale delimiter.
 
+## Performance
+
+- **What can grow:** Very little: two group sizes and one currency pattern. The number of formatted values must not change how often the conventions are asked for or converted.
+- **Record:** The `de-DE` spec of Checksum and the `en-IN` spec of Releases. No roc-star growth workload, as the plan says.
+- **Expected cost:** One ask at mount and no further request or wakeup afterwards. `format_locale` should run once per answer: the app should keep the `Format.LocaleInfo` in state. The API example calls `System.format_locale(info)` at each use, which scans the pattern once per formatted value; a capture of a list of values shows it in the allocations.
+- **Look for:** The pattern scanned per row or per turn. A new grouping list allocated for each value shown. A second ask when a view is shown again.
+- **Queries:** `effects` for the one request, `allocations` for the turns that format.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/System.roc` defines `format_locale : LocaleInfo -> Format.LocaleInfo`, parsing unquoted Unicode currency patterns (`¤`, ` `, U+00A0, U+202F), building `1..9`-bounded `grouping` lists, and clamping `currency_decimals` (`0..9`) without crashing on empty or malformed inputs.
 - [ ] `System.roc` `expect`s (with `##` doc comments) verify all 8 `Format` presets and edge cases; `tests/star/system/correctness.roc` passes totality and grouping/position invariants over arbitrary UTF-8 and `U8` inputs.
 - [ ] `examples/checksum` (`(locale "de-DE")` -> `1,2 MB`) and `examples/releases` (`(locale "en-IN")` -> `12,34,567`) specs pass; `docs/services.adoc`, `docs/controls.adoc`, `docs/search-config.tsv`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -115,6 +115,16 @@ This ships with a fixture and no example. The fixture `tests/apps/tcp` gains a M
 - Require `upgrade: StartTls` at connect time (`upgrade : [Never, StartTls] ?? Never` on `ConnectProps`) rather than wrapping every plain TCP connection in a framer. Wrapping every plain connection puts ordinary non-TLS traffic through an undocumented framer path, whereas opt-in keeps plain connections simple and gives explicit `NotUpgradable` feedback.
 - Gate implementation on the macOS 15 framer prototype (`host/tests/TcpStartTlsTests.swift`) without a Secure Transport fallback; if Apple's runtime rejects `nw_framer_prepend_application_protocol`, hold the feature rather than linking legacy Secure Transport.
 
+## Performance
+
+- **What can grow:** bytes in the plain phase, reads after the upgrade and connections upgrading together. A connection that never asks for `StartTls` must cost what it cost before.
+- **Record:** the `starttls` specs in `tests/apps/tcp` and the handshake test against a loopback listener. Add a scenario in `bench/app`, or a live loopback run, that moves 64 KiB, 1 MiB and 16 MiB after an upgrade, with and without the framer.
+- **Expected cost:** one park and one resume for the handshake, one switch, and one trust evaluation. Plain connections have no framer, so their counts do not change (`compare`). After the switch, copies and allocations for each read match `connect_tls!`.
+- **Look for:** an extra copy of every byte through the framer after the switch, a parse scheduled when the inbox is full or in a loop, and the roots' certificates decoded again for the upgrade.
+- **Queries:** `compare`, `workers`, `allocations`, `resources` and `transitions`. A scripted peer records no handshake, so take that from the live run.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Tcp.roc` and `platform/TcpHost.roc` expose `ConnectProps.upgrade`, `StartTlsError`, and `start_tls!`, with `host/zig/include/zl.h` (via `host/bridging.h`) and `host/zig/src/tcp.zig` implementing `roc_tcp_start_tls` and `@_cdecl("zl_host_tcp_start_tls")` / `zl_host_tcp_poll_start_tls` (passing `Build.defined_for_zig`, `Build.park_check`, `WrongContext` `254`, slot pinning, timeout cancellation, and `_longjmp` unwind).
@@ -122,6 +132,7 @@ This ships with a fixture and no example. The fixture `tests/apps/tcp` gains a M
 - [ ] `host/effects/TcpFramer.swift` and `host/core/TcpState.swift` enforce `NotUpgradable`, `AlreadyTls`, atomic `UnreadPlaintext` check inside `nw_framer_async`, TLS >= 1.2 + `TcpTrust` verification, and closing on failed/timed-out handshake.
 - [ ] `models/tcp_connection.qnt` passes `quint test` and `quint run --mbt` (all 5 new invariants and 6 witnesses); `host/tests/TcpConnectionModelTests.swift`, `host/tests/TcpStartTlsGuardTests.swift`, and `host/tests/TcpStartTlsTests.swift` pass under plain/ASan/TSan; capture validation passes.
 - [ ] `tests/star/tcp/correctness.roc`, `cli/Fixture.roc` (`starttls` lines), `tests/apps/tcp` specs, and `docs/` (`services`, `connections`, `specs`, `architecture-services`, `security`, `wire-numbers`, `search-config.tsv`) pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

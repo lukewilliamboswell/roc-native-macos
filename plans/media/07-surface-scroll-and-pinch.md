@@ -89,6 +89,16 @@ Mandelbrot (`examples/mandelbrot`) is the home. A pinch zooms about the fingers,
 - **Use custom text payloads instead of waiting for a new engine event**: Keeping `surface-scroll` and `surface-zoom` parsing private inside `platform/Ui.roc` avoids blocking on a `roc-signals` release and lets future typed engine events drop in with zero app breakage.
 - **Leave `rotate(with:)` and `smartMagnify(with:)` out**: Add rotation and smart-zoom handlers later when an example needs them.
 
+## Performance
+
+- **What can grow:** Wheel and pinch events, including momentum, and the marks an app redraws for them. Turns must follow the display, not the event rate.
+- **Record:** The `wheel` and `pinch` specs of `tests/apps/surface`, Mandelbrot's pinch, and a scenario in `bench/app` with 3, 30 and 300 wheel events before one frame.
+- **Expected cost:** At most one scroll turn and one zoom turn for each surface and refresh, the same at all three sizes. A zero delta gives no turn. The payload is small and fixed. No frame clock once nothing waits.
+- **Look for:** A flush that keeps ticking after momentum ends. An ignored scroll still accumulated. The app recomputing data in the turn where only a transform changed.
+- **Queries:** `turns`, `syncs`, `allocations` and `input_latency` (real gestures).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `SurfacePoint`, `SurfaceScroll`, `SurfaceZoom`, `PointerProps.on_scroll`, `PointerProps.on_zoom`, and pure non-crashing `parse_scroll`/`parse_zoom` decoders (rejecting `NaN`/`Inf`, `factor <= 0`, and out-of-range coordinates).
@@ -96,6 +106,7 @@ Mandelbrot (`examples/mandelbrot`) is the home. A pinch zooms about the fingers,
 - [ ] `models/surface_input.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceInputModelTests.swift` passes.
 - [ ] `tests/star/surface/correctness.roc`, `examples/mandelbrot/tests/star/correctness.roc`, and specs in `tests/apps/surface` and `examples/mandelbrot` pass.
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, `docs/examples.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

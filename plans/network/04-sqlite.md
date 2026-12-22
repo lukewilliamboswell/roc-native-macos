@@ -278,6 +278,16 @@ Reading a database a person picked, the refusals, a statement that is not prepar
 - Run statements synchronously on the worker executor via `sqlite3_progress_handler` (checking the stop flag every 1,000 VM steps with `busy_timeout = 250 ms`), rather than dispatching statements onto a separate host queue and parking at `zl_event_wait`. Parking under `SQLITE_OPEN_FULLMUTEX` would hold SQLite's frames and internal connection mutex across thread migration; if `bench/workers` shows statement starvation later, moving statements off-coroutine is a clean follow-up.
 - When `open_app_db!` runs outside an `.app` bundle with no bundle identifier, store databases under `~/Library/Application Support/<executable name>/databases/`.
 
+## Performance
+
+- **What can grow:** rows in a table and in a result, bytes in a cell, parameters, statements in a transaction, pages scrolled and open databases. One page must not cost more because the table or the offset is larger, and nothing may run on the main thread.
+- **Record:** Contacts' `search-select`, `import`, `add-edit-delete` and `saved` specs, and `tests/apps/sqlite`. Add a scenario in `bench/app` over 1,000, 10,000 and 100,000 rows that reads the first page, a late page and one search, and saves one row. The three workloads in `tests/star/sqlite/perf.roc` and Contacts' rows to contacts workload check linear growth.
+- **Expected cost:** one job and one answer turn for each search or save. Job allocations and answer bytes linear in the rows returned and equal across table sizes. The job that reads a page allocates nothing for a skipped row. One transaction for an import. No wakeups while a database rests.
+- **Look for:** `skip_rows` stepping every earlier row, which makes scrolling a whole book quadratic; a statement prepared again for each of 10,000 rows; and the database opened and its schema checked on every search.
+- **Queries:** `workers` and `effects`, `turns`, `allocations` and `resources`. `transitions` counts prepares and steps in a lossless capture. The capture does not count rows stepped, so record that before bounding a late page.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Sqlite.roc` and `platform/SqliteHost.roc` expose `Db` (including `to_inspect`), `DbName` (including `from_quote` delegating to `from_str`, and `to_inspect`), `Cell`, `QueryResult` (kept as a structural record for Windows parity), `QueryProps`, `ExecuteProps`, `Refusal`, `OpenError`, `QueryError`, `open_memory!`, `open_app_db!`, `open_readonly_file!`, `query!`, `execute!`, `transaction!`, and `close!`, with `Grants.sqlite` added to `platform/Grants.roc` and `platform/GrantHost.roc`.
@@ -285,6 +295,7 @@ Reading a database a person picked, the refusals, a statement that is not prepar
 - [ ] `host/effects/Sqlite.swift` enforces `Grants.sqlite` (`NotGranted` `253`), `WrongContext` (`254`), `HandleKind` `84` caps (4 per job, 16 per app), `SQLITE_OPEN_FULLMUTEX`, `WAL`, `foreign_keys=ON`, `trusted_schema=OFF`, `busy_timeout(250)`, `sqlite3_limit` bounds, authorizer allow-list, bound parameters only (`SQLITE_TRANSIENT`), 0-byte blobs via a real static 1-byte sentinel (distinct from `NULL` and ASan-clean), strict UTF-8 decoding (`BadUtf8`), O(1)-memory `skip_rows`, 16 MiB / 100k row caps, `sqlite3_progress_handler` registered with `nil` `userData` reading `zl_current()` directly, and non-blocking `sqlite-close` queue cleanup.
 - [ ] `models/sqlite_db.qnt` passes `quint test` and `quint run --mbt` (all 6 invariants and 5 witnesses); `host/tests/SqliteDbModelTests.swift`, `host/tests/SqliteFloorTests.swift` (on `macos-15`), and `host/tests/SqliteTests.swift` pass under plain/ASan/TSan; capture validation passes on `examples/contacts` and `tests/apps/sqlite`.
 - [ ] `tests/star/sqlite/{correctness,perf}.roc` (`max_growth: Linear`), `examples/contacts` (`logic/Book.roc` + star suite + specs), `tests/apps/sqlite` specs, and `docs/` (`services`, `connections`, `grants`, `tool`, `architecture-services`, `architecture-build`, `security`, `wire-numbers`, `conventions`, `checking`, `models/README.md`, `docs/search-config.tsv`) pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

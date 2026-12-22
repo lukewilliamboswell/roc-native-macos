@@ -115,12 +115,23 @@ roc-star: none. This issue deletes `select` / `download` from `scripts/workflow.
 
 No app code changes; all nine apps in the archive are built nightly.
 
+## Performance
+
+- **What can grow:** Nothing in an app: this changes a CI workflow, scripts and documents. It runs no app code, so there is no spec, bench or capture to record.
+- **Record:** Nothing. The pull request says so, as the method asks.
+- **Expected cost:** Nothing is added to a smoke run. Removing `select` and `download` leaves the scripts stage with less to check. The nightly run's own time on the runners must stay inside its per-case limit.
+- **Look for:** A second job or script kept beside the shared workflow that does the same work, and a suite case that builds the same app twice.
+- **Queries:** None. Read the workflow run's step times after the manual dispatch.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `.github/workflows/nightly.yml` uses the canonical single-job `roc-automation` `nightly-compatibility.yml` caller at the pinned SHA with `["macos-15", "macos-15-intel"]` and `case-timeout-ms: '300000'`.
 - [ ] `scripts/workflow.roc` and `scripts/src/Workflow.roc` remove `select` and `download` cleanly with passing `expect`s and `scripts` gate check.
 - [ ] `README.md`, `docs/get-started.adoc`, `docs/releasing.adoc`, and `docs/conventions.adoc` are updated, `roc-policy check` passes, and manual workflow dispatch + badge endpoints succeed.
 - [ ] `blueprint run check` passes.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

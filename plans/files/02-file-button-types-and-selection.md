@@ -129,6 +129,16 @@ Fixtures calling `file_button` (`tests/apps/files`, `tests/apps/audio`, `tests/a
 - **Use `UTTypeReference` over deprecated `allowedFileTypes`**: Use `UniformTypeIdentifiers`'s `UTType` (`UTTypeReference`) rather than `NSSavePanel.allowedFileTypes`, which Apple lists under deprecated symbols; this adds one catalog entry with clean Apple documentation provenance.
 - **Keep the static `mimeType` table**: Retain the host's static extension-to-MIME table instead of delegating to `UTType.preferredMIMEType` so media-type strings stay deterministic across macOS releases and spec assertions (`examples/checksum` / `tests/apps/files`).
 
+## Performance
+
+- **What can grow:** the types in one button's list, the buttons in a window and the files the user then picks. A signal that does not change the types must send nothing, whatever the list's length.
+- **Record:** `tests/apps/files` for a single and a multiple pick, and Music for its three buttons. Add a scenario in `bench/app` with a row of file buttons at 10, 100 and 1,000 rows, each with a list of types, that updates one title. The `types` workload in `tests/star/files/perf.roc` covers 64 to 2,048 types, linearly.
+- **Expected cost:** the `types` and `multiple` attributes are built and applied once, when a button mounts. A button at its defaults sends neither. A later title change applies one attribute at every size (`expect-work`). Nothing resolves a `UTType` until the button is pressed.
+- **Look for:** the attribute text rebuilt on every page update, types parsed into `UTType` values at mount or on each apply, and a constant type list allocated once for each row.
+- **Queries:** `syncs` for `attr-apply`, `turns` for command bytes, and `allocations`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.FileType` (`from_quote`, `identifier`, `to_inspect`, `is_eq : _`, `to_hash : _`) and `Ui.FileButtonProps` (`selection : [SingleFile, MultipleFiles] ?? SingleFile`, `types : List(Files.FileType) ?? []`) enforce all length and byte rules at compile time or at the door.
@@ -136,6 +146,7 @@ Fixtures calling `file_button` (`tests/apps/files`, `tests/apps/audio`, `tests/a
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `UniformTypeIdentifiers.framework` (`_OBJC_CLASS_$_UTType`) with no Swift overlay symbol and no Apple SDK material.
 - [ ] `tests/star/files/{correctness,perf}.roc` pass `file-types` properties and `max_growth: Linear` (`64..2048` types); `host/tests/FileButtonKindTests.swift` passes; `(files …)` rejects `>1` path on `SingleFile` and `0` paths in `tests/apps/files`.
 - [ ] `examples/starter` (with `cli/Bundle.roc` regenerated), `examples/checksum`, and all `tests/apps/*` fixtures pass specs and dumps; `blueprint run check` and `blueprint run docs` (`docs/ui.adoc`, `docs/services.adoc`, `docs/files.adoc`, `docs/architecture-services.adoc`) pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -527,6 +527,44 @@ Pure Roc code has its growth checked by a roc-star suite, in
 `tests/star/perf.roc`. Choose sizes small enough for a bench to run in every
 smoke check, because one that runs rarely finds a problem too late.
 
+[#show-that-it-is-efficient]
+== Show that it is efficient
+
+A change is finished when its recordings show that it does little work that
+could be avoided. Passing its bounds is not enough, because a bound only says
+that the cost did not get worse. Whoever makes the change does this before
+the review:
+
+. Record it at work with the observatory: in an app's spec for ordinary use,
+  and in a bench at three sizes for each part whose cost can grow.
+. Read the captures with the queries that app authors use, through
+  `roc run macos observe`. Start with `summary`, then read `turns`, `syncs`
+  and `allocations`, and `workers` or `effects` where they apply.
+. List the largest costs of the turns and updates that the change adds or
+  touches. For each, ask what it is for. Work for something that did not
+  change, that nobody sees or that is thrown away in the same turn is waste.
+. Remove the waste at its source, record again, and repeat.
+
+The change is efficient when all of these hold:
+
+* Its work grows no faster than xref:conventions.adoc#stress-benches[Stress
+  benches] allows, and its turns meet their targets.
+* Nothing in the captures is waste as described above.
+* Each large cost that remains has a reason: it is the work the person asked
+  for, or it belongs to AppKit or to an upstream defect that has an issue.
+* The best improvement left would save less than about a tenth of the turn's
+  time or allocations, or would make the code harder to follow than the
+  saving is worth. Name it, and say which.
+
+The pull request says what was recorded, the largest costs that remain with
+their reasons, and the best improvement that was left out. The reviewer reads
+the same captures and looks for one that was missed. Counts that should stay
+low become bounds in the spec. Timings stay out of the repository.
+
+A change that runs no code in an app, such as one to the manual or to a
+script, says so in place of the recordings. If it runs in the check gate, it
+says what it adds to the time of a smoke run.
+
 [#what-a-builder-must-meet]
 == What a builder must meet
 

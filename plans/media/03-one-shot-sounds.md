@@ -90,6 +90,16 @@ Stopwatch (`examples/stopwatch`) is the home. Its Timer tab plays a packaged chi
 - **Document AIFF, WAV, MP3, and AAC; test WAV and AIFF**: Rely on Core Audio formats supported by `NSSound` and pin deterministic PCM fixtures (`WAV`/`AIFF`) in specs.
 - **Clamp non-finite `PlaySound` volume to `0.0`**: Ensure `NaN` or `Inf` volume never plays at full volume; both the Roc encoder and host enforce `0.0...1.0`.
 
+## Performance
+
+- **What can grow:** Sounds a second, distinct assets and their size. At most 16 copies may be live, however many are played.
+- **Record:** The sound specs of `tests/apps/audio`, Stopwatch's timer spec, and a scenario in `bench/app` with 10, 100 and 1,000 `PlaySound` commands.
+- **Expected cost:** One command in the turn that asked, and no further turn, event or timer. An asset is read once for each name, on the main thread at its first play, so that play costs the file's size. Memory is flat after the sounds end.
+- **Look for:** The file read again at each play. A large asset loaded on the main thread during a click. Finished copies still held.
+- **Queries:** `turns`, `slow_ticks`, `resources` and `transitions` (`playSound`, `soundFinished`). The capture has no count of sounds live, so add one if the transitions cannot answer it.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Audio.roc` adds `Sound : [Asset(Str), SystemAlert]`, `Command.PlaySound`, and `Command.StopSounds` with binary codecs clamping non-finite volumes to `0.0` and out-of-range volumes to `0.0...1.0`.
@@ -97,6 +107,7 @@ Stopwatch (`examples/stopwatch`) is the home. Its Timer tab plays a packaged chi
 - [ ] `models/audio_session.qnt` passes `quint parse`, `quint typecheck`, `quint test` (both new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/AudioSessionModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/audio/{correctness,perf}.roc`, `examples/stopwatch/tests/star/correctness.roc`, `tests/apps/audio` sound specs, and `examples/stopwatch` timer spec pass.
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

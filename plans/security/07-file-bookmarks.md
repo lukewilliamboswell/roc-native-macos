@@ -139,12 +139,23 @@ Music (`examples/starter`) persists its queue tokens in local storage, reopens t
 - **Name the file opener `Files.open_file_bookmark`**: Reserve `Files.open_bookmark` for folders (`files/07-folder-bookmarks.md`) to match Windows (`Folder.bookmark` / `Files.open_bookmark`) and avoid renaming an exported symbol six changes later.
 - **Create and resolve sandboxed bookmarks with read-write `.withSecurityScope`, starting access before stale refresh**: Omit `.securityScopeAllowOnlyReadAccess` at creation so reopened files remain writable via `Files.replace_file`, pass `[.withSecurityScope, .withoutUI, .withoutMounting]` at resolution so `startAccessingSecurityScopedResource()` succeeds, call `startAccessingSecurityScopedResource()` immediately after resolution before checking `isStale` (preventing `NSFileReadNoPermissionError` 257 on refresh), and balance `stopAccessingSecurityScopedResource()` on that exact `URL` object on `@MainActor` (via `MainActorHop.post` on `Files.queue` failure or through `ScopedAccess` per `files/01` and `security/06`) across every error, cancel, forget, and release path.
 
+## Performance
+
+- **What can grow:** stored bookmarks (to 256), files reopened at launch and their bytes. Making or opening one must not depend on the others, and neither reads the file's bytes.
+- **Record:** Music's bookmark, reload and forget specs, and `tests/apps/sandbox`. Add a scenario in `bench/app` that bookmarks and reopens a queue of 8, 64 and 256 files. The `from_str` workload in `tests/star/files/perf.roc` stays constant for a wrong length.
+- **Expected cost:** one request and one answer turn for each file, linear over a queue. Creation and resolution run on `Files.queue`. One store write when a record changes, none when a file is only opened. No polling for a missing volume.
+- **Look for:** every record written to `UserDefaults` for each insert, which makes a queue quadratic in bytes; the whole queue bookmarked again when one song changes; and the list drawn again once for each answer.
+- **Queries:** `effects`, `turns`, `allocations`, `syncs` and `slow_ticks` for launch. The capture does not count bytes written to the bookmark store, so record that before judging the store.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Files.Bookmark` (`from_str`, `to_str`, redacted `to_inspect : Bookmark -> Str` returning `"Files.Bookmark(<redacted>)"`, no `from_quote`, `is_eq : _`, `to_hash : _`), `Files.bookmark`, `Files.open_file_bookmark`, `Files.forget_bookmark`, `RememberError`, and `ReopenError` are exposed over `SERVICE_FX` kinds `205..207` (answer tags `34..39` recorded in `docs/wire-numbers.adoc`) with `Authority.grant(.files, denied: .answer([253]))`.
 - [ ] `host/core/BookmarkStore.swift`, `host/effects/Bookmarks.swift`, and `cli/Entitlements.roc`/`platform/Entitlements.roc` (`com.apple.security.files.bookmarks.app-scope`) enforce the 256-record cap with canonical file deduplication, `NotWholeFile` rejections, sandboxed creation with `[.withSecurityScope]` (no `.securityScopeAllowOnlyReadAccess`), sandboxed resolution with `[.withSecurityScope, .withoutUI, .withoutMounting]`, `startAccessingSecurityScopedResource()` immediately after resolution before `isStale` refresh, stale refresh skipping forgotten tokens, and balanced `stopAccessingSecurityScopedResource()` on the exact resolved `URL` on `@MainActor` (via `MainActorHop.post` for `Files.queue` errors or through `ScopedAccess` per `files/01` and `security/06`) across every error, cancel, forget, and handle-release path.
 - [ ] `models/bookmarks.qnt`, `host/tests/BookmarksModelTests.swift` (plain/ASan/TSan), capture validation, and `tests/star/files/{correctness,perf}.roc` (`bookmark-tokens`, `from_str`) pass.
 - [ ] Specs in `examples/starter` (with `cli/Bundle.roc` regenerated), `tests/apps/sandbox`, and `tests/apps/files` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

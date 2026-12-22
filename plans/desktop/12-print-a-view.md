@@ -170,6 +170,16 @@ Contacts (`examples/contacts`) adds File > Print… (`Command-P`) and "Export as
 - **Keep `Command-P` / File > Print… in the app via `Ui.menu_bar`**: Menu items belong in `Ui.menu_bar` rather than hardcoded in `Print`, so the app binds `Command-P` directly to its `Print.view` effect plan.
 - **Verify specs by deterministic page count without linking `PDFKit`**: Checking rendered page count on fixed 612x792 pt US Letter paper verifies layout pagination without adding `PDFKit` to `host/interfaces.json`.
 
+## Performance
+
+- **What can grow:** Views and height of the printed target, pages, and nodes scanned to find `print-target`. Updates and ordinary turns must not pay for targets that are not being printed.
+- **Record:** Contacts' print specs, and a scenario in `bench/app` that exports a target of 1, 16 and 128 pages.
+- **Expected cost:** 1 turn to ask and 1 to answer, one snapshot capture and one pass over the nodes for each job, and no attribute applied to the window's views to print them. The work and the PDF's size grow linearly with the pages. No timer, and nothing while the panel is open.
+- **Look for:** A capture or a scan repeated for preview changes, the PDF data copied for each page, a whole window relayout for the appearance change, and the main thread held while a long document is rendered.
+- **Queries:** `effects` for the time from request to answer, `slow_ticks`, `syncs` and `resources`. No count records pages or PDF bytes, so record them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Print.roc` and `platform/Grants.roc` expose `Orientation`, `Fit`, `Appearance`, `Margins`, `ViewProps`, `Destination`, `Printed`, `OptionProblem`, `PrintError`, `ExportError`, `target`, `view`, `export_pdf`, and `Grants.print`, enforcing all option bounds locally.
@@ -178,6 +188,7 @@ Contacts (`examples/contacts`) adds File > Print… (`Command-P`) and "Export as
 - [ ] `models/print_job.qnt` (all 7 invariants and 7 witnesses) and `host/tests/PrintJobModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/print/correctness.roc`, `tests/apps/windows` print/export specs, and Contacts print specs pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -130,6 +130,16 @@ Stopwatch (`examples/stopwatch`) shows elapsed time beside a `stopwatch` SF Symb
 - **Omit click reporting when `StatusItemContent` is `Menu(...)`**: AppKit opens an assigned `NSMenu` directly on mouse-down before an application handler runs; apps needing click-only behavior use `Press(...)`.
 - **Keep `Grants.status_item`**: Requiring `Grants.status_item` keeps capability declarations explicit in `grants` and consistent with `Grants.tray` on Windows.
 
+## Performance
+
+- **What can grow:** Menu entries, status items and how often a signal changes a title. A title change must not depend on the menu's size, and a mounted item that nothing changes costs nothing.
+- **Record:** Stopwatch's status item specs, and a scenario in `bench/app` with menus of 8, 64 and 512 entries, ticking a title and toggling one entry.
+- **Expected cost:** A tick that changes the title is 1 turn and 1 attribute command. A tick whose formatted title is the same sends nothing. It builds no menu item, loads no image and runs no window layout. A menu change touches the entries that changed. No timer of the host's own.
+- **Look for:** Rebuilding the whole `NSMenu` for one change, loading the symbol or asset again on each update, sending the unchanged title on every clock tick, and work on the window's page caused by a menu bar change.
+- **Queries:** `turns`, `syncs` (`attr-apply`, `layout-pass`, `command-bytes`) and `allocations`. No count records menu items built, so add one to `sync_work`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` and `platform/Grants.roc` expose `StatusIcon`, `StatusItemProps`, `StatusItemContent`, `status_item`, and `Grants.status_item`.
@@ -138,6 +148,7 @@ Stopwatch (`examples/stopwatch`) shows elapsed time beside a `stopwatch` SF Symb
 - [ ] `models/status_items.qnt` (all 5 invariants and 4 witnesses) and `host/tests/StatusItemsModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `platform/Ui.roc` `expect`s, `examples/stopwatch/tests/star/correctness.roc`, Stopwatch specs, and missing-grant fatal check pass.
 - [ ] `docs/ui.adoc`, `docs/desktop.adoc`, `docs/grants.adoc`, `docs/specs.adoc`, `docs/architecture-views.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

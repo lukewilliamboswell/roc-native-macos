@@ -121,6 +121,16 @@ The arithmetic lives in `logic/View.roc`. `examples/mandelbrot/tests/star/correc
 - **Keep `Ui.raster_image` non-interactive here**: `Ui.raster_image` input handling is left to a follow-up if needed, while Mandelbrot overlays a transparent interactive `Ui.surface` over its raster image.
 - **Report tablet pen events as mouse**: Map tablet pointer events onto mouse pointer ID `1` until `Engine.Pointer` gains pressure and tilt fields.
 
+## Performance
+
+- **What can grow:** Mouse events a second, interactive surfaces and marks on them. A surface without a listener, and other surfaces, must cost nothing when the pointer moves.
+- **Record:** The pointer specs of `tests/apps/surface`, Mandelbrot's drag, the roc-star suite `tests/star/surface/perf.roc`, and a scenario in `bench/app` that drags over 1, 16 and 256 surfaces.
+- **Expected cost:** `ReadOnly` gives no turns. `EveryMove` gives one turn a move and `LatestMove` at most one a display refresh. A turn sends only what the app changed. No frame clock runs once no move waits. `(expect-work (roc-turn …))` bounds a drag.
+- **Look for:** The frame clock left running after a release. The whole scene rebuilt and sent for one dragged point. A walk over every view for each `mouseMoved`.
+- **Queries:** `turns`, `syncs`, `frames` and `input_latency` (real input only, as driven steps record no input).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `SurfaceInput`, `PointerProps`, and `SurfaceProps.input` exist in `platform/Ui.roc`, and `scripts/src/Facade.roc` / `platform/Engine.roc` expose `pointer_zone` (`Prop` 3) if not already exported.
@@ -128,6 +138,7 @@ The arithmetic lives in `logic/View.roc`. `examples/mandelbrot/tests/star/correc
 - [ ] `models/surface_input.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceInputModelTests.swift` passes plain, ASan, and TSan runs.
 - [ ] `tests/star/surface/{correctness,perf}.roc` verify listener policy bits and `max_growth: Linear`; `tests/apps/surface` and `examples/mandelbrot` pointer specs and `examples/mandelbrot/tests/star/correctness.roc` pass.
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/specs.adoc`, `docs/examples.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

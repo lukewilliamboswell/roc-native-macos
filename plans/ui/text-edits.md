@@ -210,3 +210,33 @@ the text, so it moves to a worker job, or runs when the user stops typing.
   here are small, so the copy has a fixed bound. Confirm it with the bench.
 - NSTextView lays out text itself, and no count in the capture shows that
   work. Look at the turn times at the largest size once the counts are flat.
+
+## Performance
+
+- **What can grow:** Characters and lines in one text, the size of one edit,
+  keys a second and the number of text areas. A key must not depend on the
+  length of the text.
+- **Record:** A spec of the starter's preset editor for ordinary use, and
+  `text.scm` in `bench/app` typing at three lengths up to 128,000 characters,
+  at the start, middle and end. The roc-star `replace` suite keeps logarithmic
+  growth.
+- **Expected cost:** An accepted key is 1 turn, a payload the size of the edit
+  and no command back. Allocations and bytes stay flat across the sizes, apart
+  from the deeper tree. No request for the whole text outside composition,
+  which the spec bounds. A save or a job input is one linear pass.
+- **Look for:** The host or the engine still comparing or copying the whole
+  string, `to_str` or a parse run by an example on every key, the journal or
+  the Undo history growing without limit, and `changes` falling back to reading
+  the bytes.
+- **Queries:** `turns` (payload and command bytes), `syncs`, `allocations`,
+  `input_latency` and, for the starter's parse, `workers`. No count shows
+  `NSTextView`'s own layout, so read turn times at the largest size.
+
+The method is in [Show that it is
+efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
+## Done when
+
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull
+  request names the largest costs that remain with their reasons, and the best
+  improvement left out.

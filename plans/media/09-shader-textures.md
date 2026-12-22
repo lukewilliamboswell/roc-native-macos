@@ -102,6 +102,16 @@ Music (`examples/starter`) is the home. A preset can reference bundled textures 
 - **Generate mipmaps for textures larger than 256 px a side**: Run `MTLBlitCommandEncoder.generateMipmaps(for:)` during off-thread upload for textures `> 256` px and sample with `mip_filter::linear` to prevent minification shimmer on high-res photos.
 - **Escape newlines in `shader-textures`**: Percent-escape `\n`, `\r`, and `%` in asset paths inside `platform/Ui.roc` so arbitrary paths cannot inject extra binding lines.
 
+## Performance
+
+- **What can grow:** Textures a surface (up to 4), cached textures (up to 64), their pixels and the surfaces sharing them. A param change must not upload or compile anything.
+- **Record:** The texture specs of `tests/apps/surface`, Music's `shaders.scm`, the roc-star suite `tests/star/surface/perf.roc`, and a scenario in `bench/app` with 1, 16 and 64 surfaces that share and swap textures.
+- **Expected cost:** One upload for each distinct picture, off the main thread. Swapping pictures compiles nothing. A changed param sends the params and no pixels. A raster's bytes cross once for each binding.
+- **Look for:** Upload or mipmaps repeated for each surface or update. A texture evicted and uploaded again as a signal toggles. The same raster sent once for each surface.
+- **Queries:** `frames`, `syncs`, `turns` (command bytes), `resources` and `transitions` (`uploadFinished`). The capture counts no shader compiles, uploads or texture bytes: add them.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `ShaderTexture`, `ShaderTextureBinding`, and `ShaderProps.textures`, escaping asset paths in `shader-textures` so newlines cannot forge bindings.
@@ -109,6 +119,7 @@ Music (`examples/starter`) is the home. A preset can reference bundled textures 
 - [ ] `models/surface_frames.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceFramesModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/surface/{correctness,perf}.roc`, `examples/starter/tests/star/correctness.roc`, `tests/apps/surface` texture specs, and `examples/starter` `shaders.scm` pass (`cli/Bundle.roc` regenerated).
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

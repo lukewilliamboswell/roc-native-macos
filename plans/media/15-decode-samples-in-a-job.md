@@ -118,12 +118,23 @@ Music (`examples/starter`) replaces `src/Export.roc` (presets save directly from
 - **Keep `open_decoder!` sequential without seek or resampling**: Leave `framePosition` seeking, `AVAudioConverter` resampling, `vDSP` host peak math, and ID3/artwork tag extraction out of scope here.
 - **Synchronous `AVAudioFile` reads verified by `decoderReadFromOtherThreads`**: Keep `roc_audio_decode_*` in Swift without a per-decoder thread unless `decoderReadFromOtherThreads` reveals thread affinity.
 
+## Performance
+
+- **What can grow:** Track length in frames, channels, frames a read (up to 65,536) and tracks scanned. A job's live memory and its answer must not grow with the track.
+- **Record:** The scan specs of `tests/apps/audio`, Music's `waveform.scm`, the roc-star suite for the peak fold (linear), and a scenario in `bench/app` with files of 10, 100 and 1,000 seconds.
+- **Expected cost:** Job allocations and time grow linearly, with one list for each read and one reused decode buffer. The answer is 1,000 buckets whatever the length. The page takes one turn for each scanned track.
+- **Look for:** Samples kept across reads. A peak list that is copied at every chunk. A track scanned again on each visit, or its 1,000 marks sent again at each playback position.
+- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `run_ms`), `turns`, `syncs` and `resources`. The capture has no peak live bytes for a job, so record it to show the scan streams.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Audio.roc` and `platform/AudioDecodeHost.roc` expose `DecodeProps`, `DecoderError`, `ReadError`, `Decoder`, `open_decoder!`, `format`, `read_frames!`, `chunks` (`Stream.custom` validating `1..65_536`, stopping on EOF, yielding errors as final item), and `to_inspect`, with `AudioDecodeHost` (`open!`, `boxed!`, `read!`, `status!`); `glue/SwiftGlue.roc` supports `List(F32)` returns with `RocF32`/`RocList(F32)` `_Static_assert` layout checks, `releaseFloats` in `host/RocGlueCore.swift`, and `AudioDecodeHost` glue in `host/RocGlueAudioDecode.swift` (`blueprint run build -- glue`); `roc_audio_decode_*` and `HandleKind` `81` are recorded in `docs/wire-numbers.adoc`.
 - [ ] `host/audio/AudioDecode.swift` and `host/workers/HostedAudioDecode.swift` validate whole files, `1..65_536` frame bounds, `4`/`16` caps, non-finite float sanitization (`NaN`/`Inf -> 0`), truncated-stream `DecodeFailed` latching, `WrongContext` (`254`), and allocate-before-lookup unwind safety.
 - [ ] `host/tests/` (`decoderReadFromOtherThreads`, multi-executor migration, truncated container, drop/stop cleanup), `tests/star/audio/correctness.roc`, `tests/apps/audio` scan specs, and `examples/starter` `waveform.scm` + `roc-star` suites pass (`cli/Bundle.roc` regenerated).
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/get-started.adoc`, `docs/architecture-services.adoc`, `docs/architecture-media.adoc`, `docs/wire-numbers.adoc`, `docs/examples.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

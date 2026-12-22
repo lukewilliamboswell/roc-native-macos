@@ -207,6 +207,16 @@ roc-star: `tests/star/forms/correctness.roc` gains the field glue logic:
 - **Port `wizard` as Go Back / Continue pages driven by `Forms.wizard_next_step`**: Keep the UI minimal without a WinUI numbered step header while retaining multi-step validation and error aggregation.
 - **Parse and format `number_field` in pure Roc rather than host `NumberFormatter`**: Pure Roc parsing supports expressions, emits typed `NumberParseError` tags, and produces identical results across specs regardless of machine locale.
 
+## Performance
+
+- **What can grow:** Fields in a form, options in a suggest or combo field, tokens and wizard pages. A keystroke in one field must not update another field, and hidden wizard pages must cost nothing.
+- **Record:** The form specs of `tests/apps/builders` and Contacts' editor, and a scenario in `bench/app` with 5, 50 and 200 fields, and one with 100, 1,000 and 10,000 suggest options. `tests/star/forms/perf.roc` as the plan says.
+- **Expected cost:** A keystroke is one turn, one text write at most, and `attr-apply` only for the field and its message: the same at all three form sizes, with `view-create = 0`. A `layout-pass` happens only when a message appears or goes. A masked keystroke is linear in that field's length. Ranking thousands of suggest options on each keystroke is work on the main thread: run it in a worker job.
+- **Look for:** `visible_feedback` recomputed for every field because all read one `FormMeta` or draft record. A combo box given its whole option list again while its text changes. A VoiceOver announcement or tooltip set again with the same text.
+- **Queries:** `turns`, `syncs` and `allocations` per keystroke, `input_latency` for typing.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Forms` fields (`field`, `section`, `number_field`, `masked_text_field`, `date_range_field`, `date_time_field`, `suggest_field`, `combo_box`, `token_field`, `focus_first_invalid`, `unsaved_guard`, `wizard`) are exposed with complete prop types and zero `Bool` flags.
@@ -214,6 +224,7 @@ roc-star: `tests/star/forms/correctness.roc` gains the field glue logic:
 - [ ] `wizard` aggregates all `FieldError`s per step and focuses the first invalid field; `token_field` deduplicates in `O(N)` up to `max_tokens`; `UndoStack` wires through `Ui.menu_bar` Edit commands.
 - [ ] `tests/star/forms/{correctness,perf}.roc` pass under `macos.roc star` (`number_field` and `unsaved_guard` `Model`s, token paste, `NLogN` suggest, `Linear` mask/token deduplication).
 - [ ] `tests/apps/builders`, `examples/contacts`, `examples/business-dashboard`, `docs/data.adoc`, `docs/controls.adoc`, `docs/ui.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

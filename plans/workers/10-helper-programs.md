@@ -155,6 +155,16 @@ document app.
 - **Accept command-line executables only in `helpers/`**: Do not support
   nested `.app` bundles or XPC services inside `helpers/`.
 
+## Performance
+
+- **What can grow:** Helpers in an app, their size and starts a second. A start must not grow with the number of helpers or their bytes.
+- **Record:** The `(live-effects cmd)` spec that runs `echo-args`, and the roc-star suite `tests/star/tool/perf.roc`. Starts at scale are the process scenario of `bench/app` from the `Cmd` plan, so no new one.
+- **Expected cost:** Resolving a name is a few file system calls on the job's thread and none on the main thread. `build` and `package` are linear in the helpers' bytes, the header check is constant, and signing is one step a helper. The pull request says what compiling and signing the helper add to a smoke run.
+- **Look for:** Listing `helpers/` at each start. `build` reading a whole helper to check its header, or reading it twice.
+- **Queries:** `workers` and `effects` for the start, and `compare` with a `Cmd.new` start of the same program.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Cmd.helper` in `platform/Cmd.roc` and `host/workers/Cmd.swift` validates single-component helper names (rejecting `""`, `.`, `..`, `/`, `\`, NUL, and symlink escapes with `InvalidProgram`) and resolves `helpers/` using `Settings.current.assetsDir` and bundle layout.
@@ -162,6 +172,7 @@ document app.
 - [ ] `tests/star/tool/{correctness,perf}.roc` (`max_growth: Constant` Mach-O header read, `Linear` signing steps) and `cli/` `expect`s pass.
 - [ ] `tests/apps/cmd/` builds `helpers/echo-args` via `scripts/build.roc` (never committed), passes `(live-effects cmd)` and fixture specs, and passes `bundle` zip-mode + `codesign --verify --strict` checks.
 - [ ] `docs/` updates pass `blueprint run docs`, and `blueprint run check` passes.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

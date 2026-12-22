@@ -115,12 +115,23 @@ Harbourline (`examples/business-dashboard`) freezes the quarter under review int
 - Expose `Geometry` immediately alongside the other data modules rather than holding it for `Canvas`, because it has zero host dependencies, `Viz` and plot planners use `WorldRect` and `Viewport`, and its 25 `expect`s run in the gate early.
 - Keep formula-injection escaping (`=`, `+`, `-`, `@`, `\t`, `\r` prefixed with `'`) inside `Reports.table` for frozen reports while leaving general CSV escaping in `roc-parser` (`roc-parser/package/CSV.roc:380-392`).
 
+## Performance
+
+- **What can grow:** Rows sorted, rows frozen into a report, vertices, SVG path bytes, `Geometry` bytes and marks given ids. No cost may depend on the pairs of marks or rows, and reading one feature must not rebuild the whole `Geometry`.
+- **Record:** The suite `tests/star/data/perf.roc`, `Linear` from 64 to 65,536 items, with a workload for `to_bytes` and `from_bytes` and one for `Reports.freeze`. The capture is of the first app that calls these modules (Harbourline); until then there is no app to record.
+- **Expected cost:** `Radix.order` allocates a fixed number of buffers per pass, not one per element. A `.collect()` of `Snapshot.iter` or `Geometry.iter` allocates its list once. In an app these run once when their input changes and never on a hover or a selection. A sort or a geometry build over a large table belongs in a worker job.
+- **Look for:** A key function or an `identity` string built again on every radix pass. `List` copies in `Reports.freeze` and `Geometry.build` because a list is still shared when it is appended to. A top-level `Geometry` with an open type, which is built again at every reference (`UPSTREAM_COMPILER_BUGS.md`).
+- **Queries:** The suite judges growth. In the app capture, `allocations` and `turns` for the handler that freezes or exports, and `workers` if it runs in a job.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/{Radix,Evidence,Reports,MarkIds,Geometry}.roc` are exposed by `platform/main.roc` and `platform/test.roc`, using builtin `Dec` with `Reports.RoundingMode` and `Reports.round_dec`, opaque `::` validated types (`Reports.Snapshot` and `Geometry` with `iter` using `Iter.custom` + `Ok(exact_count)` and `to_inspect`), derived `is_eq : _`, `is_same` predicate naming, and explicit error tag unions.
 - [ ] All modules handle boundary inputs cleanly without crashing: `Radix.float` total-orders `-0.0/+0.0`, `±Inf`, and `NaN`; `Reports.round_dec` enforces `scale <= 18` and `Overflow` across all five `RoundingMode`s; `Reports.table` neutralizes formula prefixes; `Geometry` rejects non-finite coordinates, corrupt bytes, and >1,000,000 vertices; `MarkIds.assign` runs in O(N) expected time.
 - [ ] Module `expect`s (with `##` doc comments) and `tests/star/data/{correctness,perf}.roc` (`max_growth: Linear` over 64..65,536 for `Radix.order`, `Reports.table`, `Geometry.build`, `Geometry.from_svg`, and `MarkIds.assign`) pass.
 - [ ] `docs/data.adoc` (created and included via `manual --update`), `docs/controls.adoc`, `docs/search-config.tsv`, and release notes are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

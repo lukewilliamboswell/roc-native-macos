@@ -98,6 +98,16 @@ Checksum (`examples/checksum`) verifies releases of hundreds of files in one dro
 - **Keep `HeldDescriptor.deinit` thread-safe and `@MainActor`-free while honoring `invGiveUpOnMainThread`**: Do not assume the last `HeldDescriptor` reference is always released on `@MainActor`, since `cancelRead`, `reload()`, and worker copies can drop the final reference on background threads. `HeldDescriptor.deinit` closes `fd` safely on any thread, and `ScopedAccess.deinit` calls `url.stopAccessingSecurityScopedResource()` synchronously when `Thread.isMainThread` or dispatches it via `MainActorHop.post` (`Task { @MainActor [url] in url.stopAccessingSecurityScopedResource() }`) when off-main.
 - **Raise the page file-handle cap to 4,096**: Raise `HandleKind.file.cap` on the page from 64 to 4,096 (matching Windows) while keeping worker instances at 64. Folder listings return up to 256 handles per page, which overflows a 64-slot page table.
 
+## Performance
+
+- **What can grow:** files held (to 4,096), files in one drop, bytes per file and reads in flight. The cost to mint, release or read one handle must not depend on how many are held.
+- **Record:** `tests/apps/files` for picking 65 files, renaming and reading, and Checksum for ordinary hashing. Add a scenario in `bench/app` that drops 64, 512 and 4,096 files, then reads and releases one of them.
+- **Expected cost:** one delivery turn per drop, with allocations and command bytes linear in the files offered and a fixed number for each file. Reading or releasing one costs the same at all three sizes. No file is opened again for a later read, and an idle app does nothing for held files. Bound the one-file step with `expect-work` and `expect-allocations-at-most`.
+- **Look for:** `open` and `fstat` of a whole drop on the main thread, a scan of the handle table to mint or release, and a read copied into a second buffer on its way to Roc.
+- **Queries:** `turns`, `allocations`, `effects`, `slow_ticks` for the delivery tick, and `resources`. The capture does not count open descriptors, so the host test that checks them with `fcntl` covers that.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `FileEntry` holds `HeldDescriptor` (`open` with `O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC`, `fstat` `S_ISREG`, thread-safe `@MainActor`-free `deinit`, and `final class ScopedAccess: @unchecked Sendable` holding `let url: URL` with a `Synchronization.Mutex`-guarded `[String: WeakScopedAccess]` identity-checked dedup table whose `deinit` calls `url.stopAccessingSecurityScopedResource()` synchronously if `Thread.isMainThread` and via `MainActorHop.post` otherwise), `Files.chunks` uses overflow-checked `pread` + pre/post `fstat` stamp checks and `Settings.current.maxFileBytes`, and `F_GETPATH` resolves current paths for `object_url`, `Audio`, and `save`.
@@ -105,6 +115,7 @@ Checksum (`examples/checksum`) verifies releases of hundreds of files in one dro
 - [ ] `host/interfaces.json` and `host/PROVENANCE.md` add `open`, `fstat`, `fcntl`, `getrlimit`, `setrlimit`, and `fstat$INODE64` (`x86_64-macos` only) with POSIX/Apple provenance.
 - [ ] `models/handle_table.qnt` (`invReadIsSnapshotOrUnreadable`, `invDescriptorOwned`, `invRefusedCounted`, `invFreeListConsistent`), `host/tests/HandleTableModelTests.swift` (plain/ASan/TSan), and capture validation on Checksum, `tests/apps/files`, and `tests/apps/workers` pass.
 - [ ] `:scratch`, `rename-scratch`, and `rewrite-scratch` specs pass in `tests/apps/files` (including 65 files with 0 refused) and `examples/checksum`; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

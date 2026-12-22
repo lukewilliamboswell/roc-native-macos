@@ -2,6 +2,8 @@
 
 This directory holds the plan for the work that lands on the `integration` branch: one file a change, grouped by area, each written as the issue it would be (what a person can do after it, the proposed API, the host work, modelling, tests, documentation, examples, open questions). The front matter of each file names what it depends on by title. `spike/` holds the reports of spikes the plans rest on.
 
+Each plan has a "Performance" section, and its acceptance depends on it. The section says what can grow, what to record with the observatory and what the change should cost. The method, and what counts as efficient enough, is [Show that it is efficient](../docs/conventions.adoc#show-that-it-is-efficient). A new plan has this section from the start.
+
 A plan is deleted in the change that implements it, and its row leaves the table below. When the work is done this directory is gone.
 
 Where a plan names a chapter of the manual and [the manual's map](../docs/conventions.adoc#add-to-the-manual) puts that section elsewhere, the map is right: a plan was written against the tree of its day, and whoever implements it writes the section at its row in the map.

@@ -121,6 +121,16 @@ Music's `logic/` package gains `Outputs.choose` and route persistence in `Prefs`
 - **Keep `Audio.outputs` behind `Grants.audio` via `.stop`**: Consistent with `SERVICE_FX` `341..343` in `ServiceTable`, missing `Grants.audio` is a startup/dispatch stop rather than a per-call error variant.
 - **Keep render callbacks RT-safe and teardown leak-free**: Keep `AudioAnalysis`'s `AURenderCallback` `nonisolated` with zero `@MainActor` thunks, zero ARC retain/release, zero allocations, and no spinning lock retries on realtime Core Audio threads (immediate try-once drop on contention), and release all Core Audio listener blocks, notification observers, worker threads, and `AudioAnalysis` raw buffers during `AudioService`/`AudioAnalysis` teardown.
 
+## Performance
+
+- **What can grow:** Output devices, device changes and subscriptions (up to 16). An idle app must do nothing, and a change must cost in proportion to the devices.
+- **Record:** The output specs of `tests/apps/audio`, Music's spec that picks an output, the roc-star suite `tests/star/audio/perf.roc`, and a scenario in `bench/app` with 1, 16 and 256 simulated devices.
+- **Expected cost:** No timer and no polling: listeners only. One frame for each change to each subscription, with only the newest waiting. `PlayTo` is one command and one restart. An unplug gives one `OutputLost`.
+- **Look for:** An unchanged list sent because Core Audio notified twice. The engine graph rebuilt twice for one change. The whole player redrawn for a `Status` that differs only in position.
+- **Queries:** `turns`, `syncs`, `effects`, `allocations` and `transitions` (`deviceRemoved`, `configurationChanged`, `playTo`).
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Audio.roc` adds `Route`, `PlayTo(Route)`, `Outputs`, `outputs : () -> Engine.Ask(Outputs, WatchError)`, `OutputLost`, and `Status.route`, with binary `ServiceWire` codecs (`SERVICE_FX` `344` in `docs/wire-numbers.adoc`) and `.grant(.audio, denied: .stop)` in `ServiceTable`.
@@ -128,6 +138,7 @@ Music's `logic/` package gains `Outputs.choose` and route persistence in `Prefs`
 - [ ] `models/audio_session.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/AudioSessionModelTests.swift` and `blueprint run check -- models` (capture validation on Music and `tests/apps/audio`) pass.
 - [ ] `tests/star/audio/{correctness,perf}.roc` and `examples/starter/tests/star/correctness.roc` pass; `tests/apps/audio` and `examples/starter` specs pass (with `cli/Bundle.roc` regenerated).
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/tool.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

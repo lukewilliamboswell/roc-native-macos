@@ -85,6 +85,16 @@ The audit walks all nine apps (`examples/counter`, `examples/starter`, `examples
 
 - **Baseline across oldest supported and current macOS**: Run the walkthrough on both the minimum macOS version the host targets and the current release (e.g., `macos-15`), since VoiceOver's reading of `NSTableView` rows and groups has changed between releases.
 
+## Performance
+
+- **What can grow:** Nothing, because the audit changes no code. What it may find slow is VoiceOver walking a long list or a large tree, such as the rows of Contacts or of `bench/rows`.
+- **Record:** No new spec or bench, and nothing is added to a smoke run. When a step stalls or lags with VoiceOver on, capture it with `--observe`, repeat it with VoiceOver off and attach both to the defect's issue.
+- **Expected cost:** No bound changes. The pull request says that no code runs, and lists each stall it saw. With VoiceOver on, rows materialized and views created should follow the rows in sight, never the length of the list.
+- **Look for:** A stall that comes from building every row to answer an accessibility request, and announcements repeated by ordinary updates.
+- **Queries:** `compare` on the pair of captures, then `slow_ticks`, `syncs` (`row-materialize`, `view-create`) and `resources`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] Walkthrough completed on both the oldest supported macOS release and current macOS with VoiceOver and Accessibility Inspector across all existing examples, `tests/apps/`, and a fresh `macos.roc init` app, with hardware, OS versions, Keyboard navigation, and VoiceOver verbosity recorded.
@@ -92,6 +102,7 @@ The audit walks all nine apps (`examples/counter`, `examples/starter`, `examples
 - [ ] `docs/accessibility.adoc` documents any differences observed between `expect-accessibility` and Accessibility Inspector, and updates "Check an app with VoiceOver".
 - [ ] `docs/releasing.adoc` ("Checks by hand") gains `[#accessibility-by-hand]`, and every uncovered defect has a tracked follow-up issue.
 - [ ] `blueprint run check -- manual` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

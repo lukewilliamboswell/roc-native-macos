@@ -147,6 +147,16 @@ Ships with `tests/apps/video` (no example app added; keeping `examples/starter` 
 - **Use `AVPlayerLayer` instead of `AVPlayerView` (AVKit)**: App controls live in Roc UI rather than AVKit chrome, leaving PiP and AirPlay out of scope.
 - **Clean up `AVPlayer` and all observer tokens in explicit `@MainActor` `detach()`/`teardown()`, never `deinit`**: Capture `[weak view]` on periodic time, KVO, and `NotificationCenter` observers, extract plain `Sendable` values on background AVFoundation threads before `MainActorHop.post`, and call `removeTimeObserver` on the exact `AVPlayer` plus invalidate KVO/NotificationCenter tokens in `@MainActor` `detach()`/`teardown()`, because `deinit` is `nonisolated` under Swift 6 on macOS 15.0.
 
+## Performance
+
+- **What can grow:** Video views, clip length and size, and seeks while scrubbing. No frame of video may pass through the app, and a still view must cost nothing.
+- **Record:** The specs of `tests/apps/video`, its real playback under `ROC_AV_TIMING=1`, the roc-star suite `tests/star/video/perf.roc`, and a scenario in `bench/app` with 1, 4 and 16 views.
+- **Expected cost:** At most 10 status turns a second for each playing view with a handler, and none paused or ended. One seek in flight and one waiting. A status turn changes only what shows the position. Turns do not depend on clip length or size.
+- **Look for:** An unchanged status sent. An observer running with `on_status: Ignored` or after `detach`. A chosen file read whole, or players and items left after a source change.
+- **Queries:** `turns`, `syncs`, `allocations` and `resources`. Dropped video frames are not recorded, so add a count if playback is in doubt.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Video.roc` defines `Source`, `Playback`, `Fit`, `Error`, `SeekRequest`, `Status`, `ViewProps`, `view`, pure decoders/clampers, and `SERVICE_CMD` `347` (`.free` `Authority`, recorded in `docs/wire-numbers.adoc`).
@@ -154,6 +164,7 @@ Ships with `tests/apps/video` (no example app added; keeping `examples/starter` 
 - [ ] `models/video_view.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/VideoViewModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/video/{correctness,perf}.roc` and `tests/apps/video` specs (simulated playback without hardware, plus `(require-av-timing)` path under `ROC_AV_TIMING=1`) pass.
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/tool.adoc`, `docs/wire-numbers.adoc`, `docs/releasing.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

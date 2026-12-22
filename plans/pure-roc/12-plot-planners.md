@@ -147,12 +147,23 @@ A plot of each constructor over empty or invalid data is a screen no app shows; 
 - **Expose `Plots`, `ComparisonPlots`, and `Scorecards`; keep `Plot*` internal**: Match `roc-native-windows`'s `platform/main.roc` package exports so app authors have three entry-point modules instead of thirteen.
 - **Port into `platform/` now and verify zero unused binary cost separately**: Land the 3,366 lines in `platform/` and enforce zero dead-code cost in "Check that unused visualization modules add nothing to an app" rather than splitting into a separate package prematurely.
 
+## Performance
+
+- **What can grow:** Observations, series and categories in one plot, and plots on one screen. One plan's cost must not depend on other plots, and a change of selection or hover must not run a planner again.
+- **Record:** `tests/star/plots/perf.roc` and `tests/star/comparisons/perf.roc`, all `Linear`. Harbourline's specs are the app capture, once its screens show plans.
+- **Expected cost:** A planner runs once per change of its rows or frame, and only for the plots on the screen shown. Its marks are bounded where the plan says so (`3n + 8`, `2n + 6`). One new observation re-plans the whole plot, which is linear; say so in the capture's notes, and move the planner to a worker job if a turn misses its target at the size the app holds.
+- **Look for:** A signal that plans every screen's plots on each week's advance. Rows sorted once per mark or once per series. A `Format` call per tick repeated for a plot whose data did not change.
+- **Queries:** `turns` by node and handler to see which signals planned, `allocations` per planning turn.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Plots`, `ComparisonPlots`, and `Scorecards` are exposed from `platform/main.roc` and `platform/test.roc` (with `Plot*` and `Comparisons` kept internal), using `GregorianDate` for `CalendarDay`, `Viz.Ink` tags, and closed tag unions in place of `Bool` props.
 - [ ] Every planner validates frame bounds (`[240, 100_000]` x `[160, 100_000]`), finite values, duplicate keys (`O(N)` via `Dict`), negative area/stage inputs, and empty/zero-variance data with typed `PlotFrame.Error` values and zero `NaN` geometry.
 - [ ] `tests/star/plots/{correctness,perf}.roc` and `tests/star/comparisons/{correctness,perf}.roc` pass all correctness invariants and all 34 `max_growth: Linear` workloads, plus `3n + 8` / `2n + 6` mark-count `expect`s.
 - [ ] All 38+ module `expect`s (with `##` doc comments), `examples/business-dashboard/logic/` + its `tests/star/correctness.roc`, `docs/data.adoc`, `docs/visualize.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

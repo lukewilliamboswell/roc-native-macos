@@ -64,6 +64,16 @@ This is Contacts (`examples/contacts`). Splitting `src/` into `Sidebar.roc`, `Li
 - **Group only companies with 3 or more contacts**: Prevents sidebar clutter from dozens of single-contact companies while guaranteeing deterministic non-trivial groups in the 200-person sample book; contacts with empty/whitespace company names stay in `AllContacts`.
 - **Keep all six root-layout builders in one coordinated Contacts refactor**: Rewriting `examples/contacts/src/` once after all six builders exist avoids five intermediate throwaway layouts and re-recording every Contacts spec six times.
 
+## Performance
+
+- **What can grow:** Contacts, companies in the sidebar and keys typed into the search. Selecting a contact or typing must not build views or copy data for the whole book.
+- **Record:** `search-select`, `groups` and `toolbar-search` for ordinary use, and the Contacts list scenario in `bench/app` at 1,000, 10,000 and 100,000 contacts. The roc-star `Book.groups` workload keeps NLogN growth.
+- **Expected cost:** A selection is 1 turn that updates the card and at most two rows. A search key or a group change sends commands for the rows in sight only. `groups` runs when contacts change and not on selection, search or resize. Sidebar, split and pane changes create no list views.
+- **Look for:** `groups` or the filter recomputed on each selection, one pass over the book for each sidebar group, the status count made by building the filtered list again, and grouping or filtering left on the page.
+- **Queries:** `turns`, `syncs` (`view-create`, `row-materialize`, `list-reload`), `allocations` and `workers`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `examples/contacts/src/` is split into `main.roc`, `Sidebar.roc`, `List.roc`, `Card.roc`, `Editor.roc`, and `Toolbar.roc` composing `Ui.window` (`status_bar`), `Ui.panes`, `Ui.split`, `Ui.toolbar`, `Ui.toolbar_search`, and `Ui.sheet`, each with `##` doc comments.
@@ -71,6 +81,7 @@ This is Contacts (`examples/contacts`). Splitting `src/` into `Sidebar.roc`, `Li
 - [ ] `examples/contacts/tests/star/correctness.roc` and `perf.roc` (`Book.groups` `max_growth: NLogN` over 250..16,000 contacts) pass under `scripts/star.roc` and `macos.roc star`.
 - [ ] All existing and new specs (`groups`, `sheet`, `divider`, `toolbar-search`, `keyboard`, `demo`) pass under `blueprint run check -- examples` (at least one portable spec), refreshing `docs/images/contacts.{gif,png}`.
 - [ ] `docs/lists.adoc` and `README.md` are updated and pass `blueprint run check -- manual`, `blueprint run docs`, and `blueprint run check`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

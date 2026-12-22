@@ -122,12 +122,23 @@ This ships with the fixture `tests/apps/http` rather than an example app: Releas
 - **Keep `http://` origins in `Grants.http` with ATS cross-check**: Support `http://` origins alongside `insecure_http_hosts` because local-network hardware commonly lacks TLS certificates, while catching missing ATS plist entries at `.app` launch.
 - **Per-host `NSExceptionDomains` only, never `NSAllowsLocalNetworking`**: Emit explicit per-host exception dictionaries with `NSIncludesSubdomains: false` instead of a blanket `NSAllowsLocalNetworking` flag so ATS scope matches `Grants.http` per host.
 
+## Performance
+
+- **What can grow:** hosts in `insecure_http_hosts` (to 64) and granted origins (to 64). No request may pay for either list after launch.
+- **Record:** the launch of `tests/apps/http` packaged as an `.app`, with the exception list, against a capture without it. The `Meta.from_json` and `App.info_plist` workload in `tests/star/tool/perf.roc` covers 1 to 64 hosts, linearly.
+- **Expected cost:** one pass over the granted origins at seal, before the first window, and only inside a `.app`. No turns, commands, Roc allocations or wakeups are added, and request steps count the same as before.
+- **Look for:** `Bundle.main.infoDictionary` read again for each request or host, and a search of every exception for every origin where a set would do.
+- **Queries:** `compare`, `summary`, `turns` and `allocations`. The tool's own work runs no code in an app and adds only the suite above to a smoke run.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `cli/Meta.roc` and `cli/App.roc` expose `InsecureHost` (including `from_str`, `from_quote`, `to_str`, `to_inspect`, `is_eq : _`, `to_hash : _`), parse and validate `insecure_http_hosts` (0..64 hosts matching `GrantHost`'s DNS/IPv4 grammar, `Dict` deduplication) and `usage.local_network` (rejecting unknown keys, empty, control chars, `> 1024` bytes), escaping XML cleanly (`&`, `<`, `>`, `"`, `'`) on all OSes (Linux/Windows/macOS).
 - [ ] `GrantTable.missingExceptions(atsDict:)` (`host/core/GrantTable.swift`) and `Grants.seal` (`host/app/Grants.swift`) stop via `fatal` when a `.app` bundle grants an `http://` origin missing from `NSExceptionDomains` while leaving extra exceptions blocked by `NotGranted` (`253`).
 - [ ] `models/grants.qnt` (`missingTransportExceptionStopsTest`), `host/tests/GrantsModelTests.swift`, and `host/tests/HttpOriginTests.swift` pass in plain, ASan, and TSan builds.
 - [ ] `tests/star/tool/{correctness,perf}.roc` (`transport-hosts` and `max_growth: Linear` over 1..64 hosts), `tests/apps/http` launch checks in `bundle`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

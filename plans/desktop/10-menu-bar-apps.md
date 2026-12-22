@@ -117,6 +117,16 @@ Covered by `tests/apps/menubar` (and `docs/desktop.adoc` includes its source). S
 - **Keep `--presence` CLI override via `Meta.flag_field`**: Leaving `Meta`'s flat-field rule uniform keeps CLI overrides predictable without special-case exceptions.
 - **Defer runtime switching between Dock and accessory modes**: Changing activation policy live needs persisted user preferences and dynamic menu-bar rebuilding; a dedicated follow-up plan can add it if an app needs a "Show Dock icon" toggle.
 
+## Performance
+
+- **What can grow:** Turns while no window shows, and how long the app stays running, which is days. Memory and wakeups must not grow with the running time.
+- **Record:** The `tests/apps/menubar` specs, and a long idle run of that fixture. Visibility and status item growth are recorded by their own scenarios, so this needs a `bench/app` scenario only for 1, 16 and 256 hide and show cycles from the status menu.
+- **Expected cost:** An idle app with a mounted status item and a hidden window makes no turns, no syncs and no timer of the host's. Each quit command is 1 turn. Heap and views stay flat across the cycles.
+- **Look for:** A layout or a drawing pass for the hidden window, a main menu rebuilt on each turn though it is never shown, and views or monitors left behind by each show.
+- **Queries:** `turns`, `syncs`, `resources` and `allocations`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `cli/Meta.roc` and `cli/App.roc` parse `presence` (`Dock` / `MenuBar`), support `--presence`, reject invalid values via `MacOS.explain`, and emit `<key>LSUIElement</key><true/>` only for `MenuBar`.
@@ -125,6 +135,7 @@ Covered by `tests/apps/menubar` (and `docs/desktop.adoc` includes its source). S
 - [ ] `models/window_ownership.qnt` (extended invariants and 3 witnesses) and `host/tests/WindowOwnershipModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `cli/Meta.roc` / `cli/App.roc` `expect`s, `tests/star/tool/correctness.roc`, and `tests/apps/menubar` specs pass.
 - [ ] `docs/desktop.adoc`, `docs/tool.adoc`, `docs/specs.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/architecture.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

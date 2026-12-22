@@ -78,11 +78,22 @@ None. The chapter cites code readers can inspect directly in `examples/releases`
 
 - **Document dead-stripping and retained components accurately without waiting on upstream `-dead_strip_dylibs`**: State plainly in `docs/security.adoc` (alongside `security/06-app-sandbox.md`'s `"The App Sandbox"` section) that ungranted optional services are dead-stripped from the Mach-O binary (verified by the gate's `nm -U` check), that the core spec driver stays linked by design ("test what you fly"), and that `otool -L` still lists sysroot framework `.tbd` load commands until upstream `roc-lang/roc` passes `-dead_strip_dylibs`.
 
+## Performance
+
+- **What can grow:** nothing in an app. This change is to the manual and repository notes, and runs no code in an app.
+- **Record:** no captures. The pull request says so in place of recordings.
+- **Expected cost:** no change to any app's turns, allocations or binary. A smoke run gains only the checking of the new chapter and its links.
+- **Look for:** a claim in the chapter that costs a new check or build step where an existing test already proves it.
+- **Queries:** none. The check gate's times for the manual stage show what the chapter adds.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `docs/security.adoc` (`:form: explanation`, `:audience: author`) completes the chapter with `"Trust boundaries and threat model"` (accurately documenting Mach-O dead-stripping of ungranted services, retained core spec driver, and upstream `-dead_strip_dylibs` status for `otool -L`), `"What each grant lets an app learn"`, accurate post-M1/M2/M3 symbol names and bounds (`4,096` page / `64` worker handles, `64` origins, `16 MiB` HTTP, `256 MiB` read/worker, `8..64` workers), Mermaid boundary diagram, and the invariant/suite/`nm -U` verification table.
 - [ ] `SECURITY.md`, `AGENTS.md`, `docs/index.adoc`, `docs/grants.adoc`, `docs/services.adoc`, and `docs/extending.adoc` ("Review a feature's authority") link cleanly with zero broken `xref:` targets or stale `docs/apps.adoc`/`docs/ui.adoc` Grant references.
 - [ ] `blueprint run check` and `blueprint run docs` pass cleanly.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

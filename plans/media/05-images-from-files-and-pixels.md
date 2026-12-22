@@ -140,6 +140,16 @@ Mandelbrot (`examples/mandelbrot`) renders bands into RGBA bytes shown by `Ui.ra
 - **Use ImageIO thumbnail API rather than `NSBitmapImageRep`**: `NSBitmapImageRep` decodes full 48 MP photos (~190 MB) before scaling and ignores EXIF orientation, whereas `CGImageSourceCreateThumbnailAtIndex` downscales and rotates in one pass.
 - **Show first frame of animated GIFs**: Animated image playback is left out until an example needs it.
 
+## Performance
+
+- **What can grow:** Pixels of an image (up to 8,192 a side), images held (up to 64) and views showing them. An update that changes no picture must send and copy no pixels.
+- **Record:** The specs of `tests/apps/assets`, Music's cover spec, Mandelbrot's, the roc-star suite `tests/star/raster/perf.roc`, and a scenario in `bench/app` with images of 64, 512 and 2,048 pixels a side and with 1, 16 and 64 of them.
+- **Expected cost:** Decoding is off the main thread and its answer is a token. Pixels the app builds cross once for each binding, as `width * height * 4` command bytes, and are copied into the `CGImage` on the main thread. `(expect-work (command-bytes …))` after an unrelated click shows they are not sent again.
+- **Look for:** The same RGBA sent again for a second view or a re-render. Up to 32 MiB copied on the main thread in one turn. A picture decoded at full size and then scaled, or an old `CGImage` kept after a swap.
+- **Queries:** `turns`, `syncs`, `effects`, `allocations`, `resources` and `slow_ticks`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `Raster`, `RasterProps`, `RasterError`, `Ui.raster` (`U64` overflow-safe checks), `DecodeProps`, `DecodeError`, `decode_image`, `ImageSource`, `RasterImageProps`, and `raster_image`, with `SERVICE_FX` `345`, `SERVICE_CMD` `346`, and `HandleKind` `86` recorded in `docs/wire-numbers.adoc` (`.free` `Authority`).
@@ -147,6 +157,7 @@ Mandelbrot (`examples/mandelbrot`) renders bands into RGBA bytes shown by `Ui.ra
 - [ ] `models/raster_store.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/RasterStoreModelTests.swift` and capture validation (`blueprint run check -- models`) pass.
 - [ ] `tests/star/raster/{correctness,perf}.roc`, `examples/starter` and `examples/mandelbrot` `roc-star` suites, and all specs in `tests/apps/assets`, `examples/starter`, and `examples/mandelbrot` pass (`cli/Bundle.roc` regenerated).
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-services.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

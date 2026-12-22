@@ -120,12 +120,23 @@ The held encode and the error cases go to `tests/apps/surface`.
 - Back `SurfaceProps.reference` with the same mounted-element reference registry used by `Print.target` (`desktop/12`), while keeping `export_surface` (single-page surface vector/raster export, no grant) separate from `Print` (paginated view print, requires `Grants.print`).
 - Use `examples/business-dashboard` as the sole example home for `export_surface`; Mandelbrot's Save Picture exports its raw pixel buffer directly under `media/05`.
 
+## Performance
+
+- **What can grow:** Surface area times scale (to 16,384 pixels a side), marks in the scene and exports in flight. The page's turn must not depend on the pixels encoded, and an app that never exports pays nothing.
+- **Record:** The export specs of `tests/apps/surface` and Harbourline, and a scenario in `bench/app` that exports a scene of 100, 1,000 and 10,000 marks as PNG and as PDF. Record the growth with area as well.
+- **Expected cost:** One export is one request and one answer, with a few dozen command bytes. The scene is drawn once per export on the main thread; PNG encoding and both file writes happen off it. No copy of the file's bytes enters the Roc heap. The draw itself grows with marks and pixels on the main thread, and a PDF is drawn there too: measure both at the largest size, since a large bitmap may stall a turn.
+- **Look for:** The bitmap copied again between the draw and the encoder. The scene parsed a second time to export it. Bitmaps or temporary files held after the answer or after a cancel.
+- **Queries:** `effects` for the request's wait and run times, `slow_ticks` for the main-thread draw, `resources` for peak memory. The `effects` family does not count pixels drawn.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` exposes `SurfaceProps.reference`, `ExportFormat`, `ExportProps`, `ExportError` (`NotFound`, `EmptyBounds`, `InvalidScale`, `TooLarge`, `EncodeFailed`, `Refused`), and `export_surface`.
 - [ ] `host/drawing/SurfaceExport.swift` and `host/elements/SurfaceKind.swift` serve `SERVICE_FX` kind `240` (`docs/wire-numbers.adoc`), validate bounds/scale (`<= 16,384` px, finite `scale > 0`), render light/AsShown CG scenes into sRGB PNG or PDF on main thread, write `0600` sanitized `TempFile`s on a background queue, mint `HandleKind.file` (`1`) on `@MainActor`, and delete temp files on cancel, teardown, or handle exhaustion.
 - [ ] `models/surface_export.qnt` passes `quint test` and `quint run --mbt` (all 4 invariants and 2 witnesses); `host/tests/SurfaceExportModelTests.swift` and `host/tests/SurfaceExportTests.swift` pass under plain/ASan/TSan; capture validation passes on `tests/apps/surface`, `examples/business-dashboard`, and threaded tests.
 - [ ] `tests/star/ui/correctness.roc`, `tests/apps/surface` specs (`expect-export`, `hold-export`, `release-export`), and `examples/business-dashboard` (updating `grants` to include `Grants.files` for `Files.save_file`) specs pass; `docs/` (`ui`, `media`, `architecture`, `architecture-media`, `specs`, `wire-numbers`, `conventions`, `models/README.md`, `docs/search-config.tsv`) and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

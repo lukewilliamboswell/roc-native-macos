@@ -138,6 +138,16 @@ screen is added for it.
   arbitrary fraction of physical memory would break legitimate
   memory-heavy tasks without warning.
 
+## Performance
+
+- **What can grow:** Allocations in a job, its live bytes and its builder bytes. The check must be constant time however many blocks are live.
+- **Record:** The memory specs of `tests/apps/workers`, a capture of Checksum, and a scenario in `bench/app` with jobs of 1,000, 10,000 and 100,000 allocations under a limit.
+- **Expected cost:** One comparison for each allocation and none added: a job's `alloc_calls` and `alloc_bytes` are as before. The request is four bytes longer. A job over the limit costs its unwind and the release of its blocks, and `:lost 1` is the spec bound.
+- **Look for:** Adding up the live blocks at each check. Builder files left after the fault. A prepared state rebuilt by every job because the limit sits just under it.
+- **Queries:** `workers`, `allocations`, `resources` and `compare`. The capture has no peak live bytes for a job, so an author cannot choose a limit from it: record that count.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `Worker.TaskProps` and `PreparedTaskProps` expose `memory_limit : MemoryLimit ?? Unlimited`, and `WorkerRuntime.checked_memory_mib` accepts `Unlimited` and `Mib(1)..Mib(1_048_576)` while rejecting `Mib(0)` and `Mib(1_048_577+)` as contract errors.
@@ -145,6 +155,7 @@ screen is added for it.
 - [ ] Prepared tasks enforce `memory_limit` over combined prepared state + job heap and rebuild cleanly on a subsequent job after `Lost(OutOfMemory)`.
 - [ ] `tests/star/services/correctness.roc`, `WorkerRuntime.roc` `expect`s, `host/tests/WorkerMemoryTests.swift`, and `tests/apps/workers/` specs pass; `examples/checksum/` sets `memory_limit: Mib(256)`.
 - [ ] `docs/services.adoc` and `docs/architecture-services.adoc` are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

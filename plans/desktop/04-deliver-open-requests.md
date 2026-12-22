@@ -126,6 +126,16 @@ Stopwatch adopts `Reopened` once "Hide a window without closing it, and show it 
 - **Return `true` from `applicationShouldHandleReopen` for miniaturized non-hidden windows and unsubscribed non-hidden apps**: Returning `false` unconditionally breaks standard Dock un-minimize and default reopen behavior in apps without a `Launch.events` subscriber. Returning `false` only when no non-hidden window is miniaturized and either a subscriber is mounted or a window is intentionally `Hidden` keeps both Dock un-minimize and `WindowProps.visibility` intact.
 - **Keep `macos.roc run` spawning `Contents/MacOS/<name>` directly**: Direct execution preserves inherited stdio and exit codes; authors testing LaunchServices URL routing use Finder or `open` once to register the bundle.
 
+## Performance
+
+- **What can grow:** Files in one open request, the length of a URL and requests queued before mount. A delivery must not depend on what the app already shows.
+- **Record:** The launch specs of To-Do and Checksum, and a scenario in `bench/app` that opens 1, 32 and 256 files. The roc-star `tests/star/launch` workloads keep linear growth.
+- **Expected cost:** 1 turn for each event, at most 16 queued, and nothing while no event arrives: no timer. Payload bytes and allocations grow linearly with the files, and no file past the free handle slots is opened.
+- **Look for:** One turn or one hop for each file instead of one for the request, opening files that will be refused or have no subscriber, and the file records copied again for each step to Roc.
+- **Queries:** `turns`, `allocations`, `effects` and `slow_ticks` for the time the main thread spends opening files.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Launch.roc` exposes `WindowPresence`, `Event`, and `events : () -> Engine.Ask(Event, [Refused])`, enforcing UTF-8 decoding (`Str.from_utf8`) and the 4,096-byte URL limit.
@@ -133,6 +143,7 @@ Stopwatch adopts `Reopened` once "Hide a window without closing it, and show it 
 - [ ] `models/pending_events.qnt` (all 6 invariants and 4 witnesses) and `host/tests/PendingEventsModelTests.swift` pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/launch/{correctness,perf}.roc` (`max_growth: Linear`), `examples/todos/tests/star/{correctness,perf}.roc`, and specs for To-Do, Checksum, and launch setup/steps pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/ui.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

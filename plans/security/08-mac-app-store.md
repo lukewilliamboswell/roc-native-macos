@@ -59,12 +59,23 @@ None committed. The trial submits `examples/releases` under a temporary private 
 - **Defer `package --store` automation until after the trial**: Record the exact manual macOS submission steps first and file a scoped follow-up only after measuring which steps `rcodesign` vs `productbuild` require.
 - **Ship documentation before 1.0**: Provide the complete Mac App Store submission guide now and defer automated `.pkg` generation until requested by app authors.
 
+## Performance
+
+- **What can grow:** nothing new in an app. This is a trial submission and documentation, apart from the version stamp applied before signing.
+- **Record:** run the Releases specs on the stamped binary and `compare` with an unstamped one, since a newer recorded SDK can change how AppKit behaves. There is no new bench.
+- **Expected cost:** the same turns, views, layout passes and allocations before and after the stamp. The stamp is one pass over the binary at package time and adds nothing to `run`, `test` or a smoke run.
+- **Look for:** new layout or view work that the newer SDK turns on, and any stamp step that runs on every build.
+- **Queries:** `compare`, `syncs`, `turns` and `resources`. The pull request says that the manual changes run no code.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] Prerequisite `LC_BUILD_VERSION.sdk` update (via upstream `roc-lang/roc` `-platform_version macos <minos> <sdk>` or a post-link Mach-O SDK version stamp applied before signing and verified with `otool -l` / `vtool -show-build`) is in place so the binary clears App Store Connect's `ITMS-90725` minimum SDK check.
 - [ ] Trial submission of sandboxed `examples/releases` reaches TestFlight processing (or records every Apple refusal) with concrete answers to all four remaining trial questions (private API scan against `host/interfaces.json`, `rcodesign` vs `productbuild`, ATS justification, and hardened runtime / `RocDevelopmentVariables` lockout).
 - [ ] Follow-up issues are filed for every discovered tool/host gap (`LC_BUILD_VERSION.sdk` upstream/tool integration if stamped post-link, `ITSAppUsesNonExemptEncryption`, store entitlements, `com.apple.quarantine` check in `bundle`, and optional `--store` flag).
 - [ ] `docs/ship.adoc` ("Submit to the Mac App Store") and `docs/security.adoc` ("The App Sandbox") document the complete workflow, macOS-only vs cross-OS boundaries, and threat boundaries; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

@@ -133,6 +133,16 @@ Stopwatch (`examples/stopwatch`) adds Repeat and +1 Minute `Background` buttons 
 - **Persist up to 64 registered categories in `UserDefaults`**: Re-registering cached categories during `applicationWillFinishLaunching` ensures action buttons on notifications from a previous run work if the user clicks them after the app restarts.
 - **Defer text-reply actions (`UNTextInputNotificationAction`) out of scope**: Adding an inline reply text field changes `Activated` across both macOS and Windows and belongs in a separate plan.
 
+## Performance
+
+- **What can grow:** Action buttons (at most 5), distinct action sets (at most 64 kept), queued events (at most 16) and clicks. A click must not depend on the number of notifications or categories.
+- **Record:** Stopwatch's interaction specs, and a scenario in `bench/app` that sends with 1, 16 and 64 distinct action sets and activates them.
+- **Expected cost:** 1 turn for each event and none while idle. A send with a set already known registers nothing and writes no preference. The categories are read from the system once in a run. The fallback timer exists only while a completion handler is held.
+- **Look for:** Registering and persisting the whole category table on every send, hashing and sorting it again each time, and a fallback timer that stays scheduled after the handler ran.
+- **Queries:** `turns`, `effects`, `allocations` and `slow_ticks` for the launch that re-registers the categories.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Notifications.roc` exposes `Activation`, `Emphasis`, `Action`, `Trigger`, `Event`, `events : () -> Engine.Ask(Event, [NotGranted, NoBundle, Refused])`, and `Props.actions`, validating `<= 5` actions, `id`, `label`, and duplicate IDs locally.
@@ -141,6 +151,7 @@ Stopwatch (`examples/stopwatch`) adds Repeat and +1 Minute `Background` buttons 
 - [ ] `models/notifications.qnt` (extended invariants and witnesses), `host/tests/NotificationsModelTests.swift`, and capture validation on Stopwatch specs pass in plain, ASan, and TSan runs.
 - [ ] `tests/star/notifications/correctness.roc`, `examples/stopwatch/tests/star/correctness.roc`, and Stopwatch notification interaction specs pass.
 - [ ] `docs/desktop.adoc`, `docs/services.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated; `blueprint run check` and `blueprint run docs` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 

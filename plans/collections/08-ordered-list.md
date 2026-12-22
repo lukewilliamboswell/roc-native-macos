@@ -85,6 +85,16 @@ roc-star.
 
 Home: To-Do (`examples/todos`). Tasks live in an `Engine.OrderedTable` rendered with `Ui.ordered_list`, with Move Up and Move Down buttons and keyboard shortcuts. This plan owns the one rework of To-Do's rows (and integrates `07-edit-cell-text.md` or `09-drag-rows.md` if already landed; before 1.0, any older saved table format is dropped). Comments explain `OrderedTable` declaration and `Place` moves (`Before` / `After` / `First` / `Last`).
 
+## Performance
+
+- **What can grow:** Rows in the table, rows a filter drops and moves made in one handler. The cost of a move and the views held must not depend on the number of rows.
+- **Record:** To-Do's `reorder` spec, and the plan's ordered mode as a scenario in `bench/app` at 2,000, 20,000 and 200,000 rows, with and without the filter. The roc-star `move one item` workload keeps its logarithmic growth.
+- **Expected cost:** A move in sight is 1 turn and 1 move command, and a move out of sight is 1 turn and no commands, as spec bounds. Rows materialized and views created stay at the window's size, and command bytes and allocations for one move stay the same at all three sizes. Mount builds the window only.
+- **Look for:** A whole-table copy or a second ordered view rebuilt for one move, `keep` run again over every row when one row moved, and a list reload where a move command would do.
+- **Queries:** `turns`, `syncs` (`row-materialize`, `view-create`, `list-reload`, `command-bytes`) and `allocations`.
+
+The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
+
 ## Acceptance Criteria
 
 - [ ] `platform/Ui.roc` defines `RowKeep`, `OrderedSource`, `OrderedView`, `ordered_list`, and `ordered_list_where` as 2-argument functions taking record descriptors with zero `Bool` flags in public APIs.
@@ -92,6 +102,7 @@ Home: To-Do (`examples/todos`). Tasks live in an `Engine.OrderedTable` rendered 
 - [ ] `tests/star/collections/correctness.roc` (`row-keep`) and `examples/todos/tests/star/{correctness,perf}.roc` (`move one item` with `max_growth: Logarithmic` up to 64,000 items) pass.
 - [ ] `bench/rows` ordered mode at 200,000 rows passes (`1` turn / `1` command in-window; `1` turn / `0` commands out-of-window), and To-Do's `reorder` spec passes.
 - [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
+- [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 
