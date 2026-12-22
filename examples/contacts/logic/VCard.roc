@@ -355,10 +355,11 @@ render_name_part = |part| match part {
 
 ## Escape vCard TEXT punctuation and newlines before rendering. Most
 ## fields have none, and a replacement copies the text even without a match.
+## Every line break becomes a newline first, since a raw CR cannot be read back.
 escape : Str -> Str
 escape = |text|
-	if text.contains("\\") or text.contains(",") or text.contains(";") or text.contains("\n") {
-		text.replace_each("\\", "\\\\").replace_each(",", "\\,").replace_each(";", "\\;").replace_each("\n", "\\n")
+	if text.contains("\\") or text.contains(",") or text.contains(";") or text.contains("\n") or text.contains("\r") {
+		text.replace_each("\r\n", "\n").replace_each("\r", "\n").replace_each("\\", "\\\\").replace_each(",", "\\,").replace_each(";", "\\;").replace_each("\n", "\\n")
 	} else {
 		text
 	}
@@ -490,3 +491,18 @@ expect {
 	render(letters(70)).contains("\r\nNOTE:${letters(70)}\r\n")
 		and render(letters(71)).contains("\r\nNOTE:${letters(67)}\r\n ${letters(4)}\r\n")
 }
+
+## vCard has one escape for a line break, so CRLF and a lone CR are both
+## written as a newline. A raw CR would make the saved book unreadable.
+expect ["a\rb", "a\r\nb"].all(
+	|text| {
+		contact = Contact.validate({ name: text, company: text, email: text, phone: text, city: text, note: text }) ?? crash "The name is present."
+		line = "a\nb"
+		match VCard.parse(VCard.render([contact.with_tags([text])])) {
+			Ok([loaded]) =>
+				loaded.draft() == { name: line, company: line, email: line, phone: line, city: line, note: line }
+					and loaded.name_parts.family == [line] and loaded.tags == [line]
+			_ => Bool.False
+		}
+	},
+)
