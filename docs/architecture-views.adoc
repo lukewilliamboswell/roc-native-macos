@@ -701,7 +701,7 @@ constraints; any other keeps its frame through those. Only the outermost
 framed stack takes part in Auto Layout. `sync` arranges the deepest stacks
 first and again until none changes, so a stack sees its children's sizes.
 A grid of 10,000 fixed-size boxes lays out in 0.09 s instead of 3.2 s
-(`bench/grid`). A box draws its fill and solid border as its layer's
+(measured when framed stacks were introduced). A box draws its fill and solid border as its layer's
 properties (`updateLayer`), so it has no backing store.
 
 A batch that only repaints (`fill, border, radius, color`, a
@@ -942,11 +942,11 @@ sequenceDiagram
     Rows->>List: Reload or refresh stale prepared rows
 ----
 
-`bench/rows` measures a list of 10,000 to 1,000,000 rows, windowed and not:
+The `list` and `table` scenarios of `bench/app` run at 1,000 to 64,000 rows:
 selecting, scrolling and repainting a written row cost the same at every
-size. Windowed, mounting the list and clearing a filter cost the window in
+size. Mounting the list and clearing a filter cost the window in
 the host and the engine's build of the view (the query over the table),
-not a node per row; see `bench/rows/README.adoc`.
+not a node per row.
 
 === How a cell keeps its draft
 
@@ -981,7 +981,7 @@ AppKit is the row's `Node`, which retains its identity across moves.
 
 The index reads attributes directly from template values. That keeps
 the visible nodes available for tree navigation without creating
-every cell. The 20,000-entry outline in `bench/rows` checks this
+every cell. The `outline` scenario of `bench/app` checks this
 distinction. A collapsed subtree has no entries in the index.
 
 [mermaid]

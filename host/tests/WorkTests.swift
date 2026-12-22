@@ -64,7 +64,7 @@ enum WorkTests {
             for op in WorkOp.allCases { all[op] = Int64.max }
             try check(WorkBudget.judge(all, changed: .max, views: .max, duration: 0, mount: false).isEmpty, "The allowance overflowed.")
             all.viewRemove = 1000
-            try check(WorkBudget.judge(all, changed: 0, views: 0, duration: 16_000_001, mount: false).count == 13,
+            try check(WorkBudget.judge(all, changed: 0, views: 0, duration: 16_000_001, mount: false).count == 14,
                       "A relayout without changed nodes did not check every budget.")
             // Both of AppKit's counters follow the window. Only size
             // requests also follow the number of changes.

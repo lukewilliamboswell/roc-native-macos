@@ -31,7 +31,7 @@ Repo := [].{
 		{ stage: "star", part: Part, what: "10,000 inputs a property (500 here) and growth ceilings" },
 		{ stage: "examples", part: Part, what: "speed builds, judged allocation bounds and the recorder, symbol and run-mode checks" },
 		{ stage: "fixtures", part: Part, what: "speed builds and judged allocation bounds" },
-		{ stage: "bench", part: Part, what: "speed builds, judged allocation bounds, timed sessions and scaling checks" },
+		{ stage: "bench", part: Part, what: "speed builds, judged allocation bounds, the work sentry, allocation sampling rates and timing statistics" },
 		{ stage: "models", part: Part, what: "2,000 simulations a model and 100 replays of 40 steps (20 and 10 of 20 here), and validation of real captures" },
 		{ stage: "matrix", part: Whole, what: "every --opt, --specialize and Mac target" },
 		{ stage: "bundle", part: Whole, what: "the platform bundle and an author's first steps" },
@@ -47,6 +47,11 @@ Repo := [].{
 
 	smoke_stages : List(Str)
 	smoke_stages = Repo.stages.drop_if(|stage| Repo.smoke_omits.any(|omit| omit.stage == stage and omit.part == Whole))
+
+	## Whether a run writes, runs or removes the apps' programs, or writes
+	## captures. Two such runs in one checkout must take turns.
+	shares_programs : List(Str) -> Bool
+	shares_programs = |chosen| chosen.any(|stage| ["build", "test", "examples", "fixtures", "bench"].contains(stage))
 
 	## Every stage and part of a stage that this run did not cover.
 	not_run : Tier, List(Str) -> List(Str)
@@ -605,7 +610,7 @@ Repo := [].{
 		)
 	}
 
-	## Where an example or a bench harness keeps its specs, relative to its
+	## Where an example or a bench keeps its specs, relative to its
 	## directory; the files they use are in `tests/fixtures/`, and the
 	## starter's roc-star suites in `tests/star/`.
 	specs : Str
@@ -1108,6 +1113,7 @@ Repo := [].{
 	}
 }
 
+expect Repo.shares_programs(["pins", "build"]) and Repo.shares_programs(["test"]) and !Repo.shares_programs(["pins", "manual", "star"])
 expect Repo.selection([]) == Ok({ stages: Repo.stages, update: Bool.False, tier: Full })
 expect Repo.selection(["--", "examples", "--update"]) == Ok({ stages: ["examples"], update: Bool.True, tier: Full })
 expect Repo.selection(["test", "build"]) == Ok({ stages: ["build", "test"], update: Bool.False, tier: Full })

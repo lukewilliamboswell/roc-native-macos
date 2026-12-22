@@ -341,6 +341,7 @@ enum MenuMirrorModelTests {
             }
         },
         Case("MenuMirrorModelTests.seededWalk") { try seededWalk() },
+        Case("MenuMirrorModelTests.onlyMovedItemsGoIn") { try onlyMovedItemsGoIn() },
         Case("MenuMirrorModelTests.templateMovesRouteToClone") { try templateMovesRouteToClone() },
         Case("MenuMirrorModelTests.deleteKeyEquivalents") { try deleteKeyEquivalents() },
         Case("MenuMirrorModelTests.unmodifiedBackspaceIsFatal", fatalMessage: "invalid menu key \"Backspace\"") {
@@ -496,6 +497,73 @@ enum MenuMirrorModelTests {
             host.apply([0] + AlertTests.remove(3))
             try check(group.items.map(\.title) == ["Two"] && NSApp.sendAction(action, to: sender.target, from: sender) &&
                       AlertTests.events.count == 1, "A removed clone still dispatched while its menu was open.")
+        }
+    }
+
+    /// Put random orders of items in the standard Window menu, where AppKit
+    /// adds its own, and in a menu of the app. Each new or moved item goes in
+    /// once, and nothing else does.
+    private static func onlyMovedItemsGoIn() throws {
+        let bar = NSMenu(), window = NSMenu(title: "Window")
+        bar.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = window
+        let zoom = window.addItem(withTitle: "Zoom", action: nil, keyEquivalent: "")
+        window.addItem(withTitle: "Bring All to Front", action: nil, keyEquivalent: "")
+        let mirror = Menus.Mirror(standard: .init(bar: bar, slots: ["window": .init(menu: window, anchor: zoom, afterAnchor: true)], items: [:]),
+                                  blocked: { _ in false }, dispatch: { _, _, _ in true })
+        defer { mirror.retire() }
+        func node(_ name: String, in parent: Node?, _ attrs: [String: String] = [:]) -> Node {
+            let node = Node(.element(name))
+            node.attrs = attrs
+            parent?.append(node)
+            mirror.mount(node)
+            return node
+        }
+        let declared = node("ui-menu-bar", in: nil)
+        defer { declared.walk { $0.parent = nil } }
+        let slot = node("ui-menu", in: declared, ["slot": "window"])
+        let own = node("ui-menu", in: declared, ["title": "Own"])
+        var held: [ObjectIdentifier: [String]] = [:]
+        mirror.rebuildMarked()
+        try check(mirror.takeInsertions() == 1, "The app's own menu did not go into the bar once.")
+        var seed: UInt64 = 271
+        func draw(_ bound: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1
+            return Int((seed >> 32) % UInt64(bound))
+        }
+        for step in 0..<400 {
+            for parent in [slot, own] where draw(2) == 0 {
+                let old = held[ObjectIdentifier(parent), default: []]
+                for child in parent.children where draw(4) == 0 {
+                    child.detach()
+                    mirror.mark(parent)
+                    mirror.forget(child)
+                }
+                for child in parent.children where draw(4) == 0 {
+                    child.detach()
+                    parent.insert(child, before: parent.children.isEmpty ? nil : parent.children[draw(parent.children.count)])
+                    mirror.mark(parent)
+                }
+                for count in 0..<draw(4) where parent.children.count < 9 {
+                    _ = node("ui-menu-item", in: parent, ["title": "\(step).\(count)"])
+                }
+                mirror.rebuildMarked()
+                let wanted = parent.children.compactMap { $0.attrs["title"] }
+                held[ObjectIdentifier(parent)] = wanted
+                // The most items that can stay, by trying every choice.
+                let places = wanted.map { old.firstIndex(of: $0) }
+                let most = (0..<(1 << places.count)).filter { choice in
+                    let run = places.indices.filter { choice & (1 << $0) != 0 }.map { places[$0] }
+                    return !run.contains(nil) && zip(run, run.dropFirst()).allSatisfy { $0! < $1! }
+                }.map(\.nonzeroBitCount).max() ?? 0
+                let inserted = Int(mirror.takeInsertions())
+                let native = parent === slot ? window : try require(mirror.item(own)?.submenu, "Missing the app's menu.")
+                let shown = native.items.map(\.title).filter { $0.contains(".") }
+                try check(shown == wanted, "The menu shows \(shown), and the page has \(wanted).")
+                try check(inserted == wanted.count - most,
+                          "\(inserted) items went into the menu to get from \(old) to \(wanted).")
+            }
+            if step % 40 == 20 { window.insertItem(withTitle: "AppKit \(step)", action: nil, keyEquivalent: "", at: draw(window.numberOfItems + 1)) }
+            try check(window.items.first { $0 === zoom } != nil && window.items.contains { $0.title == "Bring All to Front" }, "A standing item left the menu.")
         }
     }
 

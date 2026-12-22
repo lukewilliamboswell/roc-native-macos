@@ -1,0 +1,740 @@
+app [grants, main] { pf: platform "../../../platform/main.roc" }
+
+import Bench exposing [Config]
+import pf.Engine exposing [Elem, File, Signal, State]
+import pf.Files
+import pf.Grants
+import pf.Ui
+import pf.Worker
+
+## One app with a scenario for each part of the platform whose cost can
+## grow. Boot storage picks the scenario and its size, and every scenario
+## has the same commands. Its specs make the same change at three sizes, so
+## that a cost which grows faster than the size is found (README.adoc).
+main : Engine.Program(_)
+main = Engine.program_store(
+	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight: 4096 },
+	|boot| {
+		config = Bench.from_boot(boot)
+		filled = store.with_initial(cells.items, Bench.items(config)).with_initial(cells.shown, config.scenario != Windows)
+		match config.scenario {
+			LongText => filled.with_initial(cells.text, Bench.prose(config.size))
+			MixedText => filled.with_initial(cells.text, Bench.mixed_prose(config.size))
+			Tags => filled.with_initial(cells.tags, Bench.tags(config.size))
+			_ => filled
+		}
+	},
+	|boot| view(Bench.from_boot(boot)),
+).with_workers([cache.registration([churn.registration()]), make_files.registration(), return_files.registration()])
+
+grants = Grants.use([Grants.workers])
+
+store = Engine.store(
+	Stress,
+	{
+		items: Engine.table(Engine.Table.empty({})),
+		query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
+		ticking: Engine.cell(Bool.False),
+		held: Engine.cell([]),
+		pile: Engine.cell(no_files),
+		reading: Engine.cell(NoFile),
+		asked: Engine.cell({ round: 0.U64, files: [] }),
+		shown: Engine.cell(Bool.True),
+		open: Engine.cell(Bool.False),
+		dark: Engine.cell(Bool.False),
+		round: Engine.cell(0.U64),
+		selected: Engine.cell(Nobody),
+		chosen: Engine.table(Engine.Table.empty({})),
+		text: Engine.cell(""),
+		tags: Engine.cell([]),
+		wanted: Engine.cell({ start: 0, count: 100 }),
+		windows: Engine.cell(0.U64),
+		spans: Engine.cell([]),
+	}.Engine.Cells,
+)
+
+## The empty tables, lists and tags of the store leave its type open, and Roc
+## 0.1.0 then builds the store again at each reference to `cells`.
+# TODO(open-top-level)
+cells : {
+	items : Engine.Cell(_, Engine.Table(U64, U64)),
+	query : Engine.Cell(_, Bench.Query),
+	ticking : Engine.Cell(_, Bool),
+	held : Engine.Cell(_, List(File)),
+	pile : Engine.Cell(_, Pile),
+	reading : Engine.Cell(_, [NoFile, ReadIt(File)]),
+	asked : Engine.Cell(_, { round : U64, files : List(File) }),
+	shown : Engine.Cell(_, Bool),
+	open : Engine.Cell(_, Bool),
+	dark : Engine.Cell(_, Bool),
+	round : Engine.Cell(_, U64),
+	selected : Engine.Cell(_, [Nobody, Picked(U64)]),
+	chosen : Engine.Cell(_, Engine.Table(U64, {})),
+	text : Engine.Cell(_, Str),
+	tags : Engine.Cell(_, List(Str)),
+	wanted : Engine.Cell(_, Engine.Window),
+	windows : Engine.Cell(_, U64),
+	spans : Engine.Cell(_, List(Engine.Window)),
+}
+cells = store.cells()
+
+view : Config -> Elem(Engine.StoreRoot(_))
+view = |config| match config.scenario {
+	Windows => Ui.windows([
+		bench_window(config),
+		Engine.when(
+			cells.shown.signal(),
+			|| rows(
+				|key, item| Ui.window(
+					{
+						title: key.map(|id| Title("Window ${id.to_str()}")),
+						startup: { size: Size({ width: 320, height: 200 }) },
+						close: Handle(Engine.handle_by(key, |id, _| [cells.items.update(|table| table.remove(id))])),
+					},
+					Ui.text(item_label(key, item), {}),
+				),
+			),
+			Ui.empty,
+		),
+	])
+	_ => bench_window(config)
+}
+
+bench_window : Config -> Elem(Engine.StoreRoot(_))
+bench_window = |config| Ui.window(
+	{
+		title: Engine.const(Title("Bench")),
+		appearance: cells.dark.signal().map(|dark| Ui.WindowAppearance.{ scheme: if (dark) Dark else Light }),
+		startup: { size: Size({ width: 900, height: 640 }) },
+		close: Handle(Engine.handle_by(Engine.const({}), |_, _| [])),
+	},
+	Ui.vstack(
+		{ spacing: 8, padding: All(12), align: Leading },
+		[
+			Ui.hstack(
+				{ spacing: 6 },
+				[
+					command("Change one", [cells.items.update(Bench.change_one)]),
+					command("Change tenth", [cells.items.update(Bench.change_tenth)]),
+					command("Change all", [cells.items.update(Bench.change_all), cells.round.update(|n| n + 1)]),
+					command("Reorder", [cells.query.update(|query| { ..query, reverse: !query.reverse })]),
+					command("Filter", [cells.query.update(|query| { ..query, evens: !query.evens })]),
+					command("Toggle", [cells.shown.update(Bool.not)]),
+					command("Open", [cells.open.update(Bool.not)]),
+					command("Switch appearance", [cells.dark.update(Bool.not)]),
+				],
+			),
+			scenario(config),
+		],
+	),
+)
+
+# TODO(omitted-signals)
+command : Str, List(_) -> Elem(Engine.StoreRoot(_))
+command = |caption, writes| Ui.button(Engine.const(caption), { enabled: Engine.const(Bool.True), on_press: Engine.does(writes), size: Small })
+
+## Every row in the query's order, all of them mounted.
+rows : _ -> Elem(Engine.StoreRoot(_))
+rows = |template| Engine.table_view(
+	cells.items,
+	{ query: cells.query.signal(), plan: Bench.plan, window: Engine.const(Engine.every_row) },
+	template,
+)
+
+item_label : Signal(r, U64), State(r, U64) -> Signal(r, Str)
+item_label = |key, item| key.map2(item.signal(), Bench.label)
+
+scenario : Config -> Elem(Engine.StoreRoot(_))
+scenario = |{ scenario: chosen, size }| match chosen {
+	Rows => list_rows()
+	TableRows => table_rows()
+	Paged => paged_rows(size)
+	Outline => outline_rows()
+	Tiles => tile_rows()
+	Breadth => Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])
+	Depth => nest(size)
+	Inserts => Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.button("Insert all", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.update(|_| Bench.inserted(size))]) }),
+			Ui.text(cells.items.signal().map(|table| "${table.len().to_str()} rows"), {}),
+		],
+	)
+	LongText => long_text(320, |round| Bench.prose(size + round))
+	MixedText => long_text(48, |round| Bench.mixed_prose(size + round * 40))
+	Combo => combo()
+	Handles => handles(size)
+	Tags => Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.token_field(cells.tags.signal(), { label: "Tags", enabled: Engine.const(Bool.True), width: Fixed(600), on_change: Engine.handle(|asked| [cells.tags.set(asked)]) }),
+			Ui.text(cells.tags.signal().map(|tags| "The last is ${tags.last() ?? "missing"}"), {}),
+		],
+	)
+	FormFields => form_fields()
+	Grid => Ui.grid({ columns: FixedColumns(40), width: Fixed(480), spacing_x: 0, spacing_y: 0 }, [rows(cell)])
+	Windows => Ui.text("Every row has its own window.", {})
+	Sheet => Ui.sheet(
+		{ presentation: cells.open.signal().map(|open| if (open) Presented else Dismissed), on_cancel: Engine.does([cells.open.set(Bool.False)]), label: "Bench sheet" },
+		Ui.vstack({ spacing: 2, padding: All(12) }, [Ui.button("Close", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.open.set(Bool.False)]) }), Ui.button("Change first", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.update(Bench.change_one)]) }), rows(|key, item| Ui.text(item_label(key, item), {}))]),
+	)
+	Popover => Ui.popover(
+		{
+			presentation: cells.open.signal().map(|open| if (open) Presented else Dismissed),
+			on_dismiss: Engine.does([cells.open.set(Bool.False)]),
+			label: "Bench popover",
+			content: || Ui.vstack({ spacing: 2, padding: All(12) }, [rows(|key, item| Ui.text(item_label(key, item), {}))]),
+		},
+		Ui.text("Anchor", {}),
+	)
+	Images => Ui.grid(
+		{ columns: FixedColumns(32), width: Fixed(640) },
+		[rows(|key, item| Ui.asset_image_s("tile.png", key.map2(item.signal(), |id, value| Ui.AssetImageProps.{ description: Described(Bench.label(id, value)), width: Fixed(16), height: Fixed(16), scaling: if (value % 2 == 0) Fit else Stretch })))],
+	)
+	Surface => Ui.surface(cells.items.signal().map(Bench.marks), { description: Described({ label: Engine.const("Bench drawing") }), width: Fixed(480), height: Fixed(320) })
+	Churn => Engine.when(
+		cells.shown.signal(),
+		|| Ui.vstack(
+			{ spacing: 2 },
+			[
+				rows(
+					|key, item| Ui.hstack(
+						{ spacing: 4 },
+						[
+							Ui.text(item_label(key, item), {}),
+							Ui.checkbox("Keep", { enabled: Engine.const(Bool.True), checked: item.signal().map(|value| value % 2 == 1), on_change: Engine.does([]) }),
+						],
+					),
+				),
+			],
+		),
+		|| Ui.text("Rows hidden", {}),
+	)
+	Jobs => jobs(size)
+	Timers => timers()
+	Menus => menus(size)
+	Files => held_files(size)
+	Wasteful => wasteful()
+}
+
+# ------------------------------------------------------------------- menus
+
+## Every row is an item in a menu of the app's own and one in the standard
+## File menu, and Open puts one more item in each. A menu item from a row
+## cannot have a key of its own, so the commands with keys are a fixed list.
+menus : U64 -> Elem(Engine.StoreRoot(_))
+menus = |size| {
+	keyed = (0.U64).until(size).fold(
+		List.with_capacity(size),
+		|all, id| all.append(
+			Ui.menu_action({ title: Engine.const("Command ${id.to_str()}"), enabled: Engine.const(Bool.True), on_run: Engine.does([cells.selected.set(Picked(id))]), key: Bench.menu_key(id) }),
+		),
+	)
+	pick = |key| Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))])
+	extra = |title| Engine.when(cells.open.signal(), || Ui.menu_action({ title: Engine.const(title), enabled: Engine.const(Bool.True), on_run: Engine.does([cells.selected.set(Nobody)]) }), Ui.empty)
+	bar = || Ui.menu_bar(
+		{
+			file: [
+				extra("Open Another"),
+				rows(|key, item| Ui.menu_action({ title: item_label(key, item).map(|label| "Open ${label}"), enabled: Engine.const(Bool.True), on_run: pick(key) })),
+			],
+		},
+		[
+			Ui.menu(Engine.const("Commands"), keyed),
+			Ui.menu(
+				Engine.const("Items"),
+				[
+					extra("Another"),
+					rows(|key, item| Ui.menu_action({ title: item_label(key, item), enabled: Engine.const(Bool.True), on_run: pick(key) })),
+				],
+			),
+		],
+	)
+	Ui.vstack(
+		{ spacing: 4 },
+		[
+			Engine.when(cells.shown.signal(), bar, Ui.empty),
+			Ui.text(
+				cells.selected.signal().map(
+					|choice| match choice {
+						Nobody => "None chosen"
+						Picked(id) => "Chose ${id.to_str()}"
+					},
+				),
+				{},
+			),
+		],
+	)
+}
+
+# ------------------------------------------------------------------- lists
+
+picked_row = || Engine.keyed_maybe(
+	cells.selected.signal().map(
+		|choice| match choice {
+			Nobody => Unselected
+			Picked(id) => Selected(id)
+		},
+	),
+	Selected,
+	Unselected,
+)
+
+## One selected row, and a summary that reads it. The field filters the
+## rows as a person types, and Tick writes three rows at each interval.
+list_rows : () -> Elem(Engine.StoreRoot(_))
+list_rows = || {
+	selected = picked_row()
+	Ui.vstack(
+		{ spacing: 4, align: Fill, width: Fixed(520) },
+		[
+			Ui.hstack(
+				{ spacing: 6 },
+				[
+					Ui.text_field(
+						cells.query.signal().map(|query| query.search),
+						{ label: "Filter rows", enabled: Engine.const(Bool.True), on_input: Engine.handle(|typed| [cells.query.update(|query| { ..query, search: typed })]) },
+					),
+					Ui.checkbox("Tick", { enabled: Engine.const(Bool.True), checked: cells.ticking.signal(), on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
+				],
+			),
+			Engine.watch_latest(
+				cells.ticking.signal(),
+				|on| if (on) [Engine.interval(100)] else [],
+				Engine.react(|_, _| [cells.items.update(Bench.change_three)]),
+			),
+			Ui.table_list(
+				{ label: "Bench rows", opening_height: 420, sort: Engine.const(Unsorted) },
+				cells.items,
+				{ query: cells.query.signal(), plan: Bench.plan },
+				|key, item| Ui.row(
+					{ kind: Engine.const(Item), selected: selected.lift().select(), on_select: cells.selected.state().update_by(key, |_, id| Picked(id)) },
+					[Ui.text(item_label(key, item), {}), Ui.spacer(), Ui.text(item.signal().map(U64.to_str), { design: MonospacedDigits })],
+				),
+			),
+			Ui.text(
+				cells.selected.signal().map(
+					|choice| match choice {
+						Nobody => "None selected"
+						Picked(id) => "Selected ${id.to_str()}"
+					},
+				),
+				{},
+			),
+		],
+	)
+}
+
+## Three columns, a sort, and a selection of many rows. Each row reads its
+## own entry of `chosen`, so a range costs the rows in it.
+table_rows : () -> Elem(Engine.StoreRoot(_))
+table_rows = || {
+	chosen = Engine.keyed_table(cells.chosen, |held| if (held.is_ok()) Selected else Unselected)
+	chosen_count = cells.chosen.signal().map(|keys| keys.len())
+	Ui.vstack(
+		{ spacing: 4, align: Fill, width: Fixed(520) },
+		[
+			Ui.table_list(
+				{
+					label: "Bench table",
+					opening_height: 420,
+					columns: Columns([
+						{ key: "name", heading: "Name", width: 225, align: Leading },
+						{ key: "key", heading: "Key", width: 130, align: Trailing, sort: Sortable },
+						{ key: "value", heading: "Value", width: 130, align: Trailing },
+					]),
+					sort: cells.query.signal().map(|query| if (query.reverse) Descending("key") else Ascending("key")),
+					on_sort: Handled(Engine.handle(|asked| [cells.query.update(|query| { ..query, reverse: asked == Descending("key") })])),
+					selection: Many({
+						count: chosen_count,
+						on_select_range: Engine.handle(|change| [cells.chosen.update(|keys| Bench.with_range(keys, change))]),
+						on_select_all: Handled(Engine.handle_by(cells.items.signal(), |items, _| [cells.chosen.set(Bench.every_key(items))])),
+					}),
+					on_deselect: Handled(Engine.does([cells.chosen.set(Engine.Table.empty({}))])),
+				},
+				cells.items,
+				{ query: cells.query.signal(), plan: Bench.plan },
+				|key, item| Ui.row(
+					{
+						kind: Engine.const(Item),
+						selected: chosen.lift().select(),
+						on_select: Engine.handle_by(
+							key,
+							|id, change|
+								match change {
+									Replaced => [cells.chosen.set(Engine.Table.empty({}).insert(id, {}))]
+									Added => [cells.chosen.update(|keys| keys.insert(id, {}))]
+									Removed => [cells.chosen.update(|keys| keys.remove(id))]
+								},
+						),
+					},
+					[
+						Ui.text(item_label(key, item), {}),
+						Ui.text(key.map(U64.to_str), { design: MonospacedDigits }),
+						Ui.text(item.signal().map(U64.to_str), { design: MonospacedDigits }),
+					],
+				),
+			),
+			Ui.text(chosen_count.map2(cells.items.signal().map(|table| table.len()), Bench.chosen_text), {}),
+		],
+	)
+}
+
+## Rows of a collection the page never holds. Each request makes its page
+## from the positions asked for, as a worker would read them.
+paged_rows : U64 -> Elem(Engine.StoreRoot(_))
+paged_rows = |total| {
+	chosen_count = cells.spans.signal().map(|spans| spans.fold(0, |sum, { count, .. }| sum + count))
+	Ui.vstack(
+		{ spacing: 4, align: Fill, width: Fixed(520) },
+		[
+			Ui.paged_list(
+				{
+					label: "Bench pages",
+					opening_height: 420,
+					sort: Engine.const(Unsorted),
+					selection: Many({ count: chosen_count, on_select_range: Engine.handle(|{ change, .. }| [cells.spans.update(|spans| Bench.with_rows(spans, change))]) }),
+				},
+				{
+					page: cells.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, total) }),
+					on_window: Engine.handle(|window| [cells.wanted.set(window), cells.windows.update(|count| count + 1)]),
+				},
+				page_row,
+			),
+			Ui.text(chosen_count.map(|count| "${count.to_str()} selected"), {}),
+			Ui.text(cells.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
+		],
+	)
+}
+
+page_row : Engine.RowRef(Engine.StoreRoot(_), U64) -> Elem(Engine.Row(Engine.StoreRoot(_), U64))
+page_row = |entry| {
+	item = entry.item()
+	Ui.row(
+		{
+			selected: item.map2(cells.spans.signal().lift_row(), |id, spans| if (Bench.in_spans(spans, id)) Selected else Unselected),
+			on_select: Engine.handle_by(
+				item,
+				|id, change| match change {
+					Replaced => [cells.spans.set([{ start: id, count: 1 }])]
+					Added => [cells.spans.update(|spans| Bench.with_span(spans, { start: id, count: 1 }))]
+					Removed => [cells.spans.update(|spans| Bench.without(spans, { start: id, count: 1 }))]
+				},
+			),
+		},
+		[Ui.text(item.map(|id| Bench.label(id, 0)), {})],
+	)
+}
+
+## One folder that holds every other row. Toggle closes and opens it.
+outline_rows : () -> Elem(Engine.StoreRoot(_))
+outline_rows = || {
+	selected = picked_row()
+	folder = cells.shown.signal()
+	Ui.outline(
+		{ label: "Bench outline", opening_height: 420, height: Fixed(420) },
+		Engine.table_view(
+			cells.items,
+			{
+				query: cells.query.signal().map2(folder, |query, open| { query, open }),
+				plan: |{ query, open }| {
+					inner = Bench.plan(query)
+					{ keep: |key, value| key == 0 or (open and (inner.keep)(key, value)), sort: |key, value| if (key == 0) 0 else (inner.sort)(key, value) }
+				},
+				window: Engine.const(Engine.every_row),
+			},
+			|key, item| Ui.outline_row(
+				{
+					depth: key.map(|id| if (id == 0) 0 else 1),
+					disclosure: key.map2(cells.shown.signal(), |id, open| if (id != 0) Leaf else if (open) Expanded else Collapsed),
+					on_disclose: Engine.does([cells.shown.update(Bool.not)]),
+					selected: selected.select(),
+					on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]),
+				},
+				[Ui.text(item_label(key, item), {})],
+			),
+		),
+	)
+}
+
+tile_rows : () -> Elem(Engine.StoreRoot(_))
+tile_rows = || {
+	selected = picked_row()
+	Ui.table_tiles(
+		{
+			label: "Bench tiles",
+			tile_size: { width: 96, height: 72 },
+			height: Fixed(360),
+			on_deselect: Handled(Engine.does([cells.selected.set(Nobody)])),
+		},
+		{
+			table: cells.items,
+			view: { query: cells.query.signal(), plan: Bench.plan },
+			tile: |key, item| Ui.tile(
+				{ selected: selected.lift().select(), on_select: Engine.handle_by(key, |id, _| [cells.selected.set(Picked(id))]) },
+				[Ui.text(item_label(key, item), {})],
+			),
+		},
+	)
+}
+
+# ------------------------------------------------------- views and controls
+
+## `depth` stacks, one inside the next. Change one writes the innermost
+## text, and Change all also writes the text of every level.
+nest : U64 -> Elem(Engine.StoreRoot(_))
+nest = |depth| {
+	innermost = Ui.text(cells.items.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {})
+	(0.U64).until(depth).fold(
+		innermost,
+		|inside, level| Ui.vstack({ spacing: 0 }, [inside, Ui.text(cells.round.signal().map(|round| if (round == 0) "." else "${level.to_str()}.${round.to_str()}"), {})]),
+	)
+}
+
+## The label's text is its own, so an edit costs what the editor costs. AppKit
+## makes a view for each line in sight, so even the shortest text has to fill
+## the editor's `height`.
+long_text : U32, (U64 -> Str) -> Elem(Engine.StoreRoot(_))
+long_text = |height, label| Ui.vstack(
+	{ spacing: 4, width: Fixed(520) },
+	[
+		Ui.text(cells.round.signal().map(label), { width: Fixed(500), height: Fixed(40) }),
+		Ui.text_area(cells.text.signal(), { label: "Bench text", on_input: Engine.handle(|typed| [cells.text.set(typed)]), width: Fixed(500), height: Fixed(height) }),
+	],
+)
+
+## Suggestions are one value, as they are when each key a person types asks
+## for new ones.
+combo : () -> Elem(Engine.StoreRoot(_))
+combo = || Ui.combo_box(
+	cells.text.signal(),
+	{
+		label: "Options",
+		suggestions: cells.items.signal().map(|table| table.to_list().map(|{ key, row }| Bench.label(key, row))),
+		on_input: Engine.handle(|typed| [cells.text.set(typed)]),
+	},
+)
+
+form_fields : () -> Elem(Engine.StoreRoot(_))
+form_fields = || Ui.form(
+	{ on_submit: Engine.does([]) },
+	[
+		Ui.form_grid(
+			{},
+			[
+				rows(
+					|key, item| Ui.form_row([
+						Ui.text(key.map(|id| "Field ${id.to_str()}"), {}),
+						Ui.text_field(
+							item.signal().map(U64.to_str),
+							{ label: key.map(|id| "Field ${id.to_str()}"), enabled: Engine.const(Bool.True), on_input: Engine.handle_by(key, |id, typed| [cells.items.update(|table| table.update(id, |value| U64.from_str(typed) ?? value))]) },
+						),
+					]),
+				),
+			],
+		),
+	],
+)
+
+## A cell turns hot under the pointer, and its own timer cools it. The
+## latest entry's timer is the one that counts. A row's template must be an
+## element, so the state sits inside a plain box.
+cell : Signal(r, U64), State(r, U64) -> Elem(r)
+cell = |_, item| {
+	even = item.signal().map(|value| value % 2 == 0)
+	Ui.box(
+		{ fill: Clear, radius: 0, padding: Zero, width: Fixed(12), height: Fixed(12) },
+		Engine.state(
+			{ hot: Bool.False, entered: 0.U64 },
+			|st| {
+				now = st.signal()
+				Ui.hover(
+					{ on_hover: st.set_value(|v, inside| if (inside) { hot: Bool.True, entered: v.entered + 1 } else v) },
+					Ui.box_s(
+						now.map2(even.lift(), |v, plain| Ui.BoxProps.{ fill: if (v.hot) Orange else if (plain) ControlBackground else Blue, radius: 0, padding: Zero, width: Fixed(12), height: Fixed(12) }),
+						Engine.watch_latest(
+							now.map(|v| v.entered),
+							|entered| if (entered == 0) [] else [Engine.timer(500)],
+							st.on_result(|v, entered, _fired| if (v.entered == entered) { ..v, hot: Bool.False } else v),
+						),
+					),
+				)
+			},
+		),
+	)
+}
+
+# ---------------------------------------------------------- jobs and timers
+
+## Open asks for one job an item. Each job reads its worker's prepared
+## table and allocates scratch lists from it.
+jobs : U64 -> Elem(Engine.StoreRoot(_))
+jobs = |size| {
+	questions = (0.U64).until(size).fold([], |all, n| all.append({ init: n % 8, input: 500.U64 }))
+	Worker.gather(
+		churn,
+		cells.open.signal().map(|open| if (open) questions else []),
+		|gathered| Ui.text(
+			gathered.map(
+				|result| match result.all.answered() {
+					Ok(sums) => if (sums.is_empty()) "None asked" else "All answered"
+					Err(_) => "Waiting"
+				},
+			),
+			{},
+		),
+	)
+}
+
+cache : Worker.Preparation(U64, List(U64), Worker.Never)
+cache = Worker.preparation({
+	name: "bench/app/cache",
+	prepare!: |shard| Ok((0.U64).until(32768).fold(List.with_capacity(32768), |table, i| table.append(i + shard))),
+})
+
+churn : Worker.PreparedTask(U64, List(U64), U64, U64, Worker.Never)
+churn = cache.task({ name: "bench/app/churn", run!: |table, iterations| Ok(work(table, iterations)) })
+
+## The first press has a job make `size` files, which the page then holds.
+## Each later one sends them all to a job, which sends them all back.
+handles : U64 -> Elem(Engine.StoreRoot(_))
+handles = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.button("Send", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.held.signal(), |held, _| [cells.asked.update(|asked| { round: asked.round + 1, files: held })]) }),
+		Engine.watch_latest(
+			cells.asked.signal(),
+			|{ round, files }| if (round == 0) [] else if (files.is_empty()) [make_files.ask(size)] else [return_files.ask(files)],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(files) => [cells.held.set(files), cells.round.update(|round| round + 1)]
+					Err(problem) => [cells.text.set("No answer: ${Str.inspect(problem)}")]
+				},
+			),
+		),
+		Ui.text(cells.round.signal().map(|round| "Files came ${round.to_str()} times"), {}),
+		Ui.text(cells.held.signal().map(|held| held.first().map_ok(|file| file.name()) ?? "No files"), {}),
+		Ui.text(cells.text.signal(), {}),
+	],
+)
+
+make_files : Worker.Task(U64, List(File), [Unwritable])
+make_files = Worker.task({
+	name: "bench/app/make-files",
+	run!: |count| {
+		var $files = []
+		for n in (0.U64).until(count) {
+			out = Files.build!({ name: "file-${n.to_str()}.txt" })
+			out.append!("Bench".to_utf8()).map_err(|_| Unwritable)?
+			$files = $files.append(out.finish!())
+		}
+		Ok($files)
+	},
+})
+
+return_files : Worker.Task(List(File), List(File), [Unwritable])
+return_files = Worker.task({ name: "bench/app/return-files", run!: |files| Ok(files) })
+
+# ------------------------------------------------------------------- files
+
+## Files that a person gives, up to the 4,096 a page can hold. The page shows
+## only how many, so what a step costs is the cost of their handles.
+held_files : U64 -> Elem(Engine.StoreRoot(_))
+held_files = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.file_button("Hold files…", { on_files: Engine.handle(|given| [cells.pile.update(|pile| with_files(pile, given))]) }),
+		Ui.button("Read one", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.pile.signal(), |pile, _| [cells.reading.set(last_of(pile))]) }),
+		command("Release one", [cells.pile.update(without_last)]),
+		command("Release all", [cells.pile.set(no_files)]),
+		Engine.watch_changes(
+			cells.reading.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [file.read_bytes({})]
+				NoFile => []
+			},
+			Engine.react(
+				|_, result| match result {
+					Ok(bytes) => [cells.text.set("${bytes.len().to_str()} bytes")]
+					Err(_) => [cells.text.set("Unreadable")]
+				},
+			),
+		),
+		Ui.text(cells.text.signal(), {}),
+		Ui.text(cells.pile.signal().map(|pile| Bench.held_text(pile.count, size)), {}),
+		Ui.text(cells.pile.signal().map(|pile| "${pile.refused.to_str()} refused"), {}),
+	],
+)
+
+## Holding or releasing one more file costs the same however many are held. A
+## list would be copied, and a slice of one keeps the file that it left out.
+Pile : { count : U64, refused : U64, files : Stack }
+
+Stack := [Nothing, Last({ file : File, rest : Stack })]
+
+no_files : Pile
+no_files = { count: 0, refused: 0, files: Nothing }
+
+last_of : Pile -> [NoFile, ReadIt(File)]
+last_of = |{ files, .. }| match files {
+	Last({ file, .. }) => ReadIt(file)
+	Nothing => NoFile
+}
+
+without_last : Pile -> Pile
+without_last = |pile| match pile.files {
+	Last({ rest, .. }) => { ..pile, count: pile.count - 1, files: rest }
+	Nothing => pile
+}
+
+with_files : Pile, Engine.Received -> Pile
+with_files = |pile, { files, refused }| files.fold({ ..pile, refused }, |held, file| { ..held, count: held.count + 1, files: Last({ file, rest: held.files }) })
+
+# -------------------------------------------------------------------- jobs
+
+## The answer depends on the scratch storage of every iteration.
+work : List(U64), U64 -> U64
+work = |table, iterations| (0.U64).until(iterations).fold(
+	0,
+	|sum, i| {
+		entry = table.get(i % table.len()) ?? 0
+		width = 4 + entry % 16
+		scratch = List.repeat(entry, width).append(i)
+		sum + (scratch.get(entry % (width + 1)) ?? 0)
+	},
+)
+
+## An interval in every row. The first row's has a period of its own, so a
+## spec can tick it alone.
+timers : () -> Elem(Engine.StoreRoot(_))
+timers = || Engine.when(
+	cells.shown.signal(),
+	|| Ui.vstack(
+		{ spacing: 2 },
+		[
+			rows(
+				|key, item| Ui.hstack(
+					{ spacing: 4 },
+					[
+						Ui.text(item_label(key, item), {}),
+						Engine.watch(
+							key,
+							|id| [Engine.interval(if (id == 0) 250 else 1000)],
+							Engine.react_by(key, |id, _, _| [cells.items.update(|table| table.update(id, |value| value + 1))]),
+						),
+					],
+				),
+			),
+		],
+	),
+	|| Ui.text("Stopped", {}),
+)
+
+## Sixteen labels with twenty bindings each that paint the same colour. The
+## work sentry must name this waste, and nothing else in the turn.
+wasteful : () -> Elem(Engine.StoreRoot(_))
+wasteful = || {
+	color = cells.shown.signal().map(|on| if (on) "label" else "accent")
+	label = Engine.element("ui-text", List.repeat(Engine.attr_s("color", color), 20), [Engine.text("Row")])
+	Ui.vstack({ spacing: 2 }, List.repeat(label, 16))
+}

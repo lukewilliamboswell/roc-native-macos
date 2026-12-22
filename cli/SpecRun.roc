@@ -58,6 +58,51 @@ SpecRun := [].{
 	## It can also set the program's arguments and extra environment.
 	Run : { program : Str, dir : Str, spec : Str, update : Bool, bounds : Spec.Bounds, metrics : Bool, failure_shot : Spec.FailureShot, args : List(Str), env : List((Str, Str)) }
 
+	## The runs of a spec file: itself, or one for each of its sizes, named
+	## `list@1000.scm` for `list.scm`. A file that cannot be read or parsed
+	## has one run, which reports why.
+	runs! : Str => List(Str)
+	runs! = |path|
+		match SpecRun.load!(path) {
+			Ok({ parsed: Ok({ setup: { sizes: Each({ small, medium, large, .. }), .. }, .. }), .. }) => [small, medium, large].map(|size| "${path.drop_suffix(".scm")}@${size.to_str()}.scm")
+			_ => [path]
+		}
+
+	## The file a run's spec is in, without the size its name may end with.
+	source_file : Str -> Str
+	source_file = |run|
+		match sized(run) {
+			Ok({ path, .. }) => path
+			Err(Whole) => run
+		}
+
+	## The size a run's name ends with, or 0 for a spec that has none.
+	run_size : Str -> I64
+	run_size = |run| sized(run).map_ok(|named| named.size) ?? 0
+
+	## Read a run's spec, and parse it at the run's size.
+	load! : Str => Try({ source : Str, parsed : Try(Spec.Parsed, Spec.Problem) }, _)
+	load! = |run| {
+		source = Path.read_utf8!(Path.utf8(SpecRun.source_file(run)))?
+		parsed = match sized(run) {
+			Ok({ size, .. }) => Spec.parse(source).map_ok(|spec| Spec.at_size(spec, size))
+			Err(Whole) => Spec.parse(source)
+		}
+		Ok({ source, parsed })
+	}
+
+	## What a tab-separated row of `growth.sql` found wrong with a sized spec.
+	growth_problem : Str, Str -> Try(Str, [Fine])
+	growth_problem = |spec, row|
+		match row.split_on("\t") {
+			[_, _, "ok", ..] | [_, _, "accepted", ..] => Err(Fine)
+			[_, _, "no work", step, line, action, ..] => Ok("${spec}:${line}: ${action} did nothing at one of its sizes, so its cost says nothing (growth step ${step})")
+			[_, _, "unneeded", step, line, _, _, count, ..] => Ok("${spec}:${line}: ${count} no longer grows at growth step ${step}, so remove its limit")
+			[_, evidence, "not comparable", step, _, action, ..] => Ok("${spec}: its three recordings are not complete runs of the same steps at three sizes, at growth step ${step} (${action}; ${evidence})")
+			[_, _, _, step, line, action, declared, count, small, medium, large, growth] => Ok("${spec}:${line}: ${action} should be ${declared}, but ${count} went ${small}, ${medium}, ${large} (growth ${growth}, growth step ${step})")
+			_ => Ok("${spec}: unexpected growth row ${Str.inspect(row)}")
+		}
+
 	## Parse a spec file, for `--check`: its problem as `file:line:col: …`.
 	check! : Str, Str => Try({}, Str)
 	check! = |dir, spec| {
@@ -111,23 +156,42 @@ SpecRun := [].{
 
 	## Run with a spec path as seen by the tool. The app starts in dir.
 	run_at! : Run, Path.Path => Try(Result, _)
-	run_at! = |run, path| {
-		relative = match SpecRun.spec_output(path) {
-			Ok(out) => out
-			Err(_) => return Ok({ outcome: Failed(["${run.spec}: choose a filename with a name before .scm"]), reported: [], shots: [], stderr: "" })
+	run_at! = |run, path|
+		match SpecRun.start!(run, path)? {
+			Ended(result) => Ok(result)
+			Started(running) => SpecRun.end!(running)
 		}
-		match SpecRun.prepare!(run.dir, relative) {
+
+	## A spec whose app is running, and what is needed to judge it.
+	Running : { run : Run, path : Path.Path, source : Str, parsed : Spec.Parsed, out : Str, child : Cmd.Child }
+
+	## Start a spec's app. A spec that cannot run has ended with its result.
+	start! : Run, Path.Path => Try([Ended(Result), Started(Running)], _)
+	start! = |run, path| {
+		out = match SpecRun.spec_output(path) {
+			Ok(found) => found
+			Err(_) => return Ok(Ended(refused("${run.spec}: choose a filename with a name before .scm")))
+		}
+		match SpecRun.prepare!(run.dir, out) {
 			Ok({}) => {}
-			Err(problem) => return Ok({ outcome: Failed(["${run.spec}: ${problem}"]), reported: [], shots: [], stderr: "" })
+			Err(problem) => return Ok(Ended(refused("${run.spec}: ${problem}")))
 		}
-		source = Path.read_utf8!(path)?
-		match Spec.parse(source) {
-			Ok(parsed) => {
-				result = SpecRun.run_parsed!(run, path, source, parsed, relative)?
-				SpecRun.finish!(run, result, relative)
-			}
-			Err(problem) => Ok({ outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], shots: [], stderr: "" })
+		{ source, parsed: loaded } = SpecRun.load!(path.display())?
+		match loaded {
+			Ok(parsed) =>
+				match SpecRun.launch!(run, parsed, out)? {
+					Refused(result) => Ok(Ended(SpecRun.finish!(run, result, out)?))
+					Launched(child) => Ok(Started({ run, path, source, parsed, out, child }))
+				}
+			Err(problem) => Ok(Ended(refused(SpecRun.located(run.spec, problem))))
 		}
+	}
+
+	## Wait for a started spec's app and judge what it printed.
+	end! : Running => Try(Result, _)
+	end! = |{ run, path, source, parsed, out, child }| {
+		result = SpecRun.settle!(run, path, source, parsed, out, child)?
+		SpecRun.finish!(run, result, out)
 	}
 
 	## Keep the failure image only for a final failure, including any
@@ -147,7 +211,14 @@ SpecRun := [].{
 
 	## Run the same parsed source that the caller validated before preparing outputs.
 	run_parsed! : Run, Path.Path, Str, Spec.Parsed, Str => Try(Result, _)
-	run_parsed! = |{ program, dir, spec, update, bounds, metrics, failure_shot, args, env }, path, source, parsed, out| {
+	run_parsed! = |run, path, source, parsed, out|
+		match SpecRun.launch!(run, parsed, out)? {
+			Refused(result) => Ok(result)
+			Launched(child) => SpecRun.settle!(run, path, source, parsed, out, child)
+		}
+
+	launch! : Run, Spec.Parsed, Str => Try([Launched(Cmd.Child), Refused(Result)], _)
+	launch! = |{ program, dir, spec, metrics, failure_shot, args, env, .. }, parsed, out| {
 		# Only runs that may take screenshots need an image directory.
 		capture = failure_shot == SaveFailureShot or parsed.steps.any(
 			|step| match step.op {
@@ -158,7 +229,7 @@ SpecRun := [].{
 		if capture {
 			frames = match SpecRun.recorded_frames!("${dir}/${out}") {
 				Ok(found) => found
-				Err(problem) => return Ok({ outcome: Failed(["${spec}: ${problem}"]), reported: [], shots: [], stderr: "" })
+				Err(problem) => return Ok(Refused(refused("${spec}: ${problem}")))
 			}
 			for step in parsed.steps {
 				match step.op {
@@ -166,7 +237,7 @@ SpecRun := [].{
 						file = "${Spec.ShotName.to_str(name)}.png"
 						if frames.contains(file.with_ascii_lowercased()) {
 							problem = { pos: step.pos, message: "the screenshot would replace a demo frame at ${out}/${file}" }
-							return Ok({ outcome: Failed([SpecRun.located(spec, problem)]), reported: [], shots: [], stderr: "" })
+							return Ok(Refused(refused(SpecRun.located(spec, problem))))
 						}
 					}
 					_ => {}
@@ -182,7 +253,7 @@ SpecRun := [].{
 			Spec.lower_with(parsed, { out: setup_out, failure_shot, metrics, recording: NoRecording })
 		}
 		if observe and input.count_utf8_bytes() > Spec.input_limit {
-			return Ok({ outcome: Failed(["${spec}: the observed spec steps exceed the 1 MiB input limit"]), reported: [], shots: [], stderr: "" })
+			return Ok(Refused(refused("${spec}: the observed spec steps exceed the 1 MiB input limit")))
 		}
 		command = Cmd.new(OsStr.from_str(program))
 			.args(SpecRun.arguments(args).map(OsStr.from_str))
@@ -190,10 +261,22 @@ SpecRun := [].{
 			.envs(env.map(|(k, v)| (OsStr.from_str(k), OsStr.from_str(v))))
 			.stdin(Bytes(input.to_utf8()))
 			.timeout(Duration.seconds(120))
-		output = match command.run!() {
+		match command.stdout(Capture).stderr(Capture).spawn!() {
+			Ok(child) => Ok(Launched(child))
+			Err(CmdErr(error)) => Ok(Refused(refused("${spec}: the app did not start: ${Str.inspect(error)}")))
+			Err(Interrupted) => Ok(Refused(refused("${spec}: interrupted")))
+		}
+	}
+
+	settle! : Run, Path.Path, Str, Spec.Parsed, Str, Cmd.Child => Try(Result, _)
+	settle! = |{ spec, update: asked, bounds, metrics, .. }, path, source, parsed, out, child| {
+		# One size's trees and counts would not hold at the others.
+		update = asked and parsed.setup.sizes == Once
+		output = match child.wait!() {
 			Ok(done) => done
-			Err(CmdErr(error)) => return Ok({ outcome: Failed(["${spec}: the app did not finish: ${Str.inspect(error)}"]), reported: [], shots: [], stderr: "" })
-			Err(Interrupted) => return Ok({ outcome: Failed(["${spec}: interrupted"]), reported: [], shots: [], stderr: "" })
+			Err(CmdErr(error)) => return Ok(refused("${spec}: the app did not finish: ${Str.inspect(error)}"))
+			Err(Interrupted) => return Ok(refused("${spec}: interrupted"))
+			Err(Closed) => return Ok(refused("${spec}: the app was closed before it finished"))
 		}
 		stderr = Str.from_utf8_lossy(output.stderr_bytes)
 		run = Spec.read_run(Str.from_utf8_lossy(output.stdout_bytes))
@@ -276,19 +359,41 @@ SpecRun := [].{
 			Err(_) => Bool.False
 		}
 
-	## The tests among `specs`, paths relative to `dir`, in order: every one but
-	## the demos.
+	## The runs of the tests among `specs`, paths relative to `dir`, in
+	## order: every size of every one but the demos.
 	tests! : Str, List(Str) => List(Str)
 	tests! = |dir, specs| {
 		var $kept = []
 		for spec in specs {
 			if !SpecRun.is_demo!("${dir}/${spec}") {
-				$kept = $kept.append(spec)
+				$kept = $kept.concat(SpecRun.runs!("${dir}/${spec}").map(|run| run.drop_prefix("${dir}/")))
 			}
 		}
 		$kept
 	}
 }
+
+refused : Str -> SpecRun.Result
+refused = |problem| { outcome: Failed([problem]), reported: [], shots: [], stderr: "" }
+
+## A run's file and its size, when its name ends with `@` and a number.
+sized : Str -> Try({ path : Str, size : I64 }, [Whole])
+sized = |run| {
+	parts = run.drop_suffix(".scm").split_on("@")
+	match parts {
+		[.. as before, last] if !before.is_empty() and !last.is_empty() and last.to_utf8().all(|byte| byte >= '0' and byte <= '9') => {
+			size = I64.from_str(last) ? |_| Whole
+			Ok({ path: "${Str.join_with(before, "@")}.scm", size })
+		}
+		_ => Err(Whole)
+	}
+}
+
+expect sized("tests/specs/list@1000.scm") == Ok({ path: "tests/specs/list.scm", size: 1000 })
+expect ["tests/specs/list.scm", "a@b/list.scm", "list@.scm"].all(|run| SpecRun.source_file(run) == run)
+
+expect SpecRun.growth_problem("list.scm", "complete\tevery family is complete\tok\t1\t9\t(click)\tconstant\tattr-apply\t1\t1\t2\t0.0") == Err(Fine)
+expect SpecRun.growth_problem("list.scm", "complete\tevery family is complete\tgrows\t2\t9\t(click)\tconstant\tattr-apply\t10\t40\t160\t1.0") == Ok("list.scm:9: (click) should be constant, but attr-apply went 10, 40, 160 (growth 1.0, growth step 2)")
 
 ## Clear screenshot PNGs, preserving the frames listed by a demo's index.
 ## Leave the observatory database in place and never follow redirected directories.

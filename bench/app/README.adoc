@@ -1,0 +1,115 @@
+= The stress bench
+
+One app with a scenario for each part of the platform whose cost can grow.
+A spec picks the scenario and runs it at three sizes, and the counts it
+records must grow no faster than the size. See
+link:../../docs/conventions.adoc#stress-benches[Stress benches] for the rules
+and link:../../docs/specs.adoc#growth[Growth] for the spec steps.
+
+[source,shell]
+----
+blueprint run check -- --smoke bench
+----
+
+To work on one scenario, run its spec from this directory.
+
+[source,shell]
+----
+roc ../../cli/main.roc test --skip-expects --observe list
+----
+
+To see every count of its steps, compare the three recordings.
+
+[source,shell]
+----
+roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
+  growth .macos/specs/list@8000/observatory.db .macos/specs/list@64000/observatory.db
+----
+
+== Scenarios
+
+[cols="1,3",options="header"]
+|===
+| Scenario | What grows
+| `list, table, tiles` | rows of a table, of which the window shows a few
+| `paged` | rows of a collection that the page never holds, a page at a time
+| `outline` | open items, of which the window shows a few
+| `breadth` | mounted text views in one stack
+| `depth` | stacks inside stacks
+| `text` | characters in a label and an editor
+| `mixed` | the same with scripts that need other fonts, run right to left or join characters
+| `combo` | suggestions of a combo box
+| `tags` | tokens in one field
+| `form` | labelled text fields
+| `grid` | cells with their own state, hover handler and timer
+| `windows` | open windows
+| `sheet, popover` | views inside
+| `images` | pictures from one asset
+| `surface` | marks in one drawing
+| `churn` | rows mounted and unmounted again and again
+| `jobs` | worker jobs waiting and answered
+| `handles` | files that jobs make, the page holds and other jobs return
+| `files` | files that a person gave and the page holds
+| `timers` | running intervals
+| `inserts` | rows put into a table one at a time
+| `menus` | items of a menu, of the standard File menu, and of a menu whose items have keys
+| `wasteful` | nothing. It repeats writes on purpose, and the work sentry must say so (`tests/specs/sentry/`)
+|===
+
+Every scenario has the same buttons: change one row, a tenth, or all, and
+reorder, filter, hide and show, open, and switch appearance. `list` also has a
+field that filters as a person types, and an interval that writes three rows
+of the window (`tests/specs/interval.scm`).
+
+== Sizes
+
+The largest size is one that a real page could hold, and at least 16 times the
+smallest. A freeze at any size fails, unless a limit in the spec names the plan
+that will remove it.
+
+* `list`, `table` and `tiles` stop at 64,000 rows. A plain list needs a table of
+  every row on the main thread, so its mount grows with the rows and is a
+  freeze somewhat below 200,000. Tens of thousands of rows are what a plain list
+  is for. More belong in a worker, with a page that asks for the rows in sight.
+  `far.scm` and `accessibility.scm` keep the larger mounts, 200,000 and a
+  million rows, in view, with a limit that names that plan.
+* The `range` specs and `select-all` select rows of a table of up to 200,000,
+  because one gesture can select far more rows than the page shows. Their limits
+  name the plan that keeps a selection as ranges
+  (`plans/collections/16-selection-ranges.md`).
+* Some of their steps read every row on the main thread, to measure how that
+  work grows. An app must not do it: sort, filter and rewrite that much data in
+  a link:../../docs/architecture-services.adoc#workers[worker].
+* `inserts` stops at 8,192 rows, because no app puts more into a table one at a
+  time in one turn.
+* `grid` stops at 640 cells for now. A page may well show 1,600, but mounting or
+  changing that many is a freeze in the engine. The change that makes a new view
+  cheap (`plans/foundation/15-cost-of-a-new-view.md`) takes it back to 100, 400
+  and 1,600.
+* `churn` stops at 192 rows for now. At 32, 128 and 512 its middle size is a
+  freeze in the layout as well, and a limit holds only at the largest. The change
+  that lays out only what moved
+  (`plans/foundation/14-lay-out-only-what-changed.md`) takes it back to those.
+* `windows` stops at 48 windows. More is rare in an app, and AppKit then spends
+  most of the turn ordering them, once for each window
+  (`plans/foundation/18-order-windows-as-a-group.md`). It uses 3, 12 and 48,
+  because two lists double their capacity while the windows close, and between
+  16 and 64 both steps fall in one interval and read as growth, although each
+  doubling from 32 to 512 windows adds the same 944 bytes for each added window.
+
+* `files` stops at 4,000 files, because a page can hold 4,096.
+  `files-limit.scm` goes past that.
+* `menus` stops at 256 items in each menu. An app has no more than about 200
+  keys to give them, so the last 48 have none. It uses 16, 64 and 256, because
+  the lists behind a menu double their capacity. Below 16 items they keep their
+  smallest one, so 12, 48 and 192 read as growth in `Toggle`, although the
+  bytes for each added item level off.
+
+== Add a scenario
+
+. Add its name to `Bench.names` and its view to `scenario` in `main.roc`.
+. Write `tests/specs/NAME.scm` with three sizes, each four times the last or
+  more. The part that depends on the size must outweigh the fixed cost.
+. Say what each step should cost, not what it costs today, and check after it
+  that the page shows what the step did.
+. Make the cost superlinear once, on purpose, and check that the bench says so.

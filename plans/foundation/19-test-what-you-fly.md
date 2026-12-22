@@ -37,6 +37,7 @@ These are edges already, and stay as sources of values: the clock and environmen
 A key press takes the same path for a menu item, and still differs in these ways:
 
 - `press` sends fixed ANSI key positions, so a shortcut on another keyboard layout is not tested.
+- AppKit reads the person's own key bindings, `~/Library/KeyBindings/DefaultKeyBinding.dict`, in a spec too. A key in a text view can then run another command than on a Mac without that file, and the spec's result differs. Apple's page on the text system's defaults names none that turns the file off, so the way to give a spec the standard bindings is still to be found.
 - Paste is available when the person's clipboard has text, because the text view that answers reads it. Give the spec's window a pasteboard of its own.
 - With a sheet open, `press` looks for a target in the sheet and then in the app. AppKit also looks in the main window behind it.
 - A key in a popover goes to its owner's window, because the popover is not shown. A `Ui.shortcut` there is also judged by that window: whether Close Window has its key depends on the owner and not on the popover. Judge it by the popover's own window once that is shown.
@@ -114,6 +115,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] No spec brings a window to the front of a person's screen or takes keyboard focus.
 - [ ] An app cannot tell a spec from a launch by its boot facts.
 - [ ] A shortcut in a popover is judged by the popover's own window, and a spec shows it with the key of Close Window.
+- [ ] A text view in a spec has the standard key bindings, whatever file the person keeps.
 - [ ] The key model covers Reload, which hears a key after every command of the app, and its replay passes.
 - [ ] A Checksum spec shows "Changed or unreadable" for a file that `rewrite-scratch` edited before its digest was read, the same on every run.
 - [ ] Each bug found on the way has a spec that fails without its fix.

@@ -644,6 +644,12 @@ def check_rises(capture, directory):
         assert counted(4, 4) == set()
         assert counted(100, 200, "command_bytes") == {("fails", "more work", "command-bytes")}
         counted(0, 0, "command_bytes")
+        # The same number of allocations can each hold more.
+        assert counted(20000, 22000, "alloc_bytes") == set()
+        assert counted(20000, 22001, "alloc_bytes") == {("fails", "more work", "allocated-bytes")}
+        assert counted(100, 1123, "alloc_bytes") == set(), "less than ten usual allocations"
+        assert counted(100, 1124, "alloc_bytes") == {("fails", "more work", "allocated-bytes")}
+        counted(0, 0, "alloc_bytes")
 
         # An operation the earlier recording counted and never saw is new
         # work. One it did not count is named, and is no rise.
@@ -768,6 +774,14 @@ def check_query_growth(capture, directory):
             db.execute("INSERT INTO findings (sync_id, kind, op, value, per_node) SELECT id, 'per-node', 'attr-apply', 300, 256 FROM syncs")
             db.commit()
             db.execute("ATTACH DATABASE ? AS other", (str(path),))
+            if name == "growth":
+                # Every tenth turn has a step of its own.
+                db.execute("DELETE FROM spec_steps")
+                db.execute("INSERT INTO spec_steps SELECT id, 'a@1.scm', 'a', '(click)', id, 1, start_ns, end_ns, 1, '(expect-growth constant)', NULL "
+                           "FROM turns WHERE id > 1000000 AND id % 10 = 0")
+                db.commit()
+                for other in ("medium", "large"):
+                    db.execute(f"ATTACH DATABASE ? AS {other}", (str(path),))
             count = 0
 
             def tick_of_work():
@@ -781,7 +795,7 @@ def check_query_growth(capture, directory):
                 assert len(rows) >= 3 * turns, (turns, len(rows))
             return count
 
-    for name in ("findings", "rises"):
+    for name in ("findings", "rises", "growth"):
         for one_tick in (True, False):
             small, large = steps(1000, name, one_tick), steps(4000, name, one_tick)
             assert large < 5 * small, f"{name}.sql took {small} units of work for 1,000 turns and {large} for 4,000, in one tick: {one_tick}"
@@ -902,6 +916,97 @@ def check_old_spec_steps(db, directory):
     assert not result.stdout, result
 
 
+def check_growth(capture, directory):
+    """Costs of known growth, at three sizes of one spec."""
+    def sized(*counts):
+        return dict(zip((100, 400, 1600), counts)).get
+
+    steps = [
+        ("constant", {"attr-apply": lambda n: 5, "view-create": lambda n: n, "refresh": lambda n: n // 800,
+                      "arrange": lambda n: 40 if n == 1600 else 0}),
+        # The fixed cost outweighs the quadratic part at the smaller sizes.
+        ("linear", {"attr-apply": lambda n: 5000 + 3 * n, "view-create": lambda n: 5000 + n * n // 100,
+                    "arrange": lambda n: 400 if n == 1600 else 0}),
+        ("constant", {"attr-apply": lambda n: 7}),
+        # A small cost an item under a large fixed one, whose first rise is small.
+        ("constant", {"attr-apply": lambda n: 2000 + n // 50}),
+        # Growth between two sizes only, up to the largest or the middle one.
+        ("constant", {"attr-apply": lambda n: 12 if n == 1600 else 0, "view-create": lambda n: 8 if n == 1600 else 0,
+                      "arrange": lambda n: 900 if n == 400 else 10, "refresh": lambda n: 100 if n == 100 else 104}),
+        ("linear", {"attr-apply": lambda n: 90 * n if n == 400 else n, "view-create": lambda n: n if n == 400 else n // 2}),
+        # A count that levels off is judged by its first rise, and one more or
+        # one less at the largest size changes nothing.
+        ("linear", {"attr-apply": sized(16, 1000, 999), "view-create": sized(16, 1000, 1001), "arrange": sized(16, 1000, 2000),
+                    "refresh": sized(10, 60, 59), "layout-pass": sized(10, 60, 60), "size-request": sized(16, 256, 4096),
+                    # Work that starts only at the middle size needs other sizes.
+                    "list-reload": sized(0, 100, 100),
+                    # One less of a count in proportion is still in proportion.
+                    "constraint-pass": sized(20, 320, 1520), "display-forced": sized(20, 320, 1519), "fitting-size": sized(5, 305, 1504)}),
+        # The smallest size does not fill the window.
+        ("constant", {"attr-apply": sized(16, 24, 24), "view-create": sized(100, 124, 124), "arrange": sized(16, 24, 23),
+                      "refresh": sized(16000, 24000, 24040), "layout-pass": sized(16, 24, 36), "size-request": sized(10, 900, 900),
+                      "list-reload": sized(16, 24, 12), "constraint-pass": sized(100, 700, 700), "fitting-size": sized(100, 400, 400)}),
+    ]
+    paths = {}
+    for n in (100, 400, 1600):
+        paths[n] = str(directory / f"growth-{n}.db")
+        with closing(sqlite3.connect(paths[n])) as db:
+            capture.backup(db)
+            for table in ("spec_step_work", "spec_step_spans", "spec_steps"):
+                db.execute(f"DELETE FROM {table}")
+            db.execute("UPDATE measurement_status SET status='complete' "
+                       "WHERE family IN ('turns','spec_steps','spec_step_work','spec_rules')")
+            for step, (declared, counts) in enumerate(steps, 1):
+                db.execute("INSERT INTO spec_steps VALUES (?,?,'list','(click)',?,1,-2,-1,1,?,NULL)",
+                           (step, f"tests/specs/list@{n}.scm", step, f"(expect-growth {declared})"))
+                db.executemany("INSERT INTO spec_step_work VALUES (?,?,?)",
+                               [(step, name, count(n)) for name, count in counts.items() if count(n)])
+            db.commit()
+
+    def judge(small, medium, large, limits=()):
+        with closing(sqlite3.connect(paths[large])) as db:
+            db.execute("DELETE FROM spec_rules")
+            db.executemany("INSERT INTO spec_rules (rule, place, measure, most, fix) VALUES ('limit', ?, ?, ?, 'a.md')", limits)
+            db.commit()
+        with closing(sqlite3.connect(paths[small])) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("ATTACH DATABASE ? AS medium", (paths[medium],))
+            db.execute("ATTACH DATABASE ? AS large", (paths[large],))
+            (rows,) = reports(db, "growth")
+            return {(row["step"], row["count"]): (row["verdict"], row["growth"]) for row in rows}
+
+    found = judge(100, 400, 1600)
+    assert found == {
+        (1, "view-create"): ("grows", 1), (1, "arrange"): ("grows", 1.16), (1, "refresh"): ("ok", 0),
+        (2, "view-create"): ("superlinear", 2), (2, "arrange"): ("superlinear", 2.82), (2, "attr-apply"): ("ok", 1),
+        (3, None): ("ok", None), (4, "attr-apply"): ("grows", 0.79),
+        (5, "attr-apply"): ("grows", 0.29), (5, "view-create"): ("ok", 0), (5, "arrange"): ("grows", 3.25),
+        (5, "refresh"): ("ok", 0), (6, "attr-apply"): ("superlinear", 4.25), (6, "view-create"): ("ok", 1.5),
+        (7, "attr-apply"): ("superlinear", 2.98), (7, "view-create"): ("superlinear", 2.98), (7, "arrange"): ("superlinear", 2.98),
+        (7, "refresh"): ("ok", 1.29), (7, "layout-pass"): ("ok", 1.29), (7, "size-request"): ("superlinear", 2),
+        (7, "list-reload"): ("superlinear", 1.82), (7, "constraint-pass"): ("ok", 1), (7, "display-forced"): ("ok", 1), (7, "fitting-size"): ("ok", 1),
+        (8, "attr-apply"): ("ok", 0.29), (8, "view-create"): ("ok", 0.16), (8, "arrange"): ("ok", 0.29), (8, "refresh"): ("ok", 0.29),
+        (8, "constraint-pass"): ("grows", 1.4), (8, "fitting-size"): ("ok", 1),
+        (8, "layout-pass"): ("grows", 0.29), (8, "size-request"): ("grows", 3.25), (8, "list-reload"): ("grows", 0.29),
+    }, found
+    limits = [("growth 1", "view-create", 1), ("growth 2", "view-create", 1.9), ("growth 2", "attr-apply", 1.2),
+              ("growth 9", "arrange", 1), ("event 1", "whole-turn", 40)]
+    limited = judge(100, 400, 1600, limits)
+    assert {key: verdict for key, (verdict, _) in limited.items() if found.get(key, ("",))[0] != verdict} == {
+        (1, "view-create"): "accepted", (9, "arrange"): "unneeded"}, limited
+    assert (2, "view-create") in limited and limited[2, "view-create"][0] == "superlinear", "it grows faster than its ceiling"
+    # A step that did nothing at one size says nothing about its cost.
+    with closing(sqlite3.connect(paths[100])) as db:
+        db.execute("DELETE FROM spec_step_work WHERE step_id=3")
+        db.commit()
+    assert judge(100, 400, 1600)[3, None] == ("no work", None)
+    assert {verdict for verdict, _ in judge(100, 100, 1600).values()} == {"not comparable"}
+    with closing(sqlite3.connect(paths[400])) as db:
+        db.execute("UPDATE measurement_status SET status='partial' WHERE family='turns'")
+        db.commit()
+    assert {verdict for verdict, _ in judge(100, 400, 1600).values()} == {"not comparable"}
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--workers":
         check_worker_capture(Path(sys.argv[2]).resolve())
@@ -921,4 +1026,5 @@ if __name__ == "__main__":
         check_mount_owners(db, Path(tmp) / "mounts.db")
         check_comparison(db, Path(tmp))
         check_old_spec_steps(db, Path(tmp))
+        check_growth(db, Path(tmp))
     print("Observatory phase timings, measurement evidence and comparison values passed.")

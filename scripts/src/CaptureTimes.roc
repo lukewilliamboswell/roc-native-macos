@@ -53,9 +53,13 @@ CaptureTimes := [].{
 	same_steps : Str, Str -> Bool
 	same_steps = |a, b|
 		match (Spec.parse(a), Spec.parse(b)) {
-			(Ok(before), Ok(after)) => Spec.lower(before) == Spec.lower(after)
+			(Ok(before), Ok(after)) => before.setup.sizes == after.setup.sizes and Spec.lower(before) == Spec.lower(after)
 			_ => Bool.False
 		}
+
+	## The spec's file, whichever of its sizes this run had.
+	source_path : SpecCase.Recording -> Str
+	source_path = |run| "${run.example}/${SpecRun.source_file(run.spec)}"
 
 	git! : List(Str) => Try(Str, Str)
 	git! = |args| Cmd.new("git").args(args.map(OsStr.from_str)).capture!().map_ok(Str.trim).map_err(|_| "git ${Str.join_with(args, " ")} failed.")
@@ -116,7 +120,7 @@ CaptureTimes := [].{
 		}
 		# Opening a recording as immutable leaves no files beside it.
 		before = "file:${CaptureTimes.in_set(set, run).replace_each("%", "%25").replace_each("?", "%3f").replace_each("#", "%23")}?immutable=1"
-		match CaptureTimes.git!(["show", "${set.commit}:${CaptureTimes.shown(run)}"]) {
+		match CaptureTimes.git!(["show", "${set.commit}:${CaptureTimes.source_path(run)}"]) {
 			Ok(earlier) if CaptureTimes.same_steps(earlier, source) => {}
 			Ok(_) => return Ok(Ok(NotComparable("the spec's steps changed")))
 			Err(_) => return Ok(Ok(NotComparable("${set.commit} has no such spec")))
@@ -158,7 +162,7 @@ CaptureTimes := [].{
 
 	judge! : Kept, SpecCase.Recording => Try(Judged, _)
 	judge! = |set, run| {
-		source = Path.read_utf8!(Path.utf8(CaptureTimes.shown(run)))?
+		source = Path.read_utf8!(Path.utf8(CaptureTimes.source_path(run)))?
 		sql = Path.read_utf8!(Path.utf8("observatory/queries/findings.sql"))?
 		found = match SpecCase.query!(run.capture_path, sql) {
 			Ok(rows) => SpecRun.findings(rows)
@@ -240,10 +244,12 @@ CaptureTimes := [].{
 		if !set.found {
 			return Ok([])
 		}
+		kept = (Path.list!(Path.utf8(set.path)) ?? []).map(|path| path.display().split_on("/").last() ?? "")
+		stem = |name| SpecRun.source_file("${name.drop_suffix(".db")}.scm")
 		for path in (CaptureTimes.git!(["ls-tree", "-r", "--name-only", set.commit, "--", "examples", "bench", "tests/apps"]) ?? "").split_on("\n").keep_if(|line| line.ends_with(".scm")) {
 			if !(Path.exists!(Path.utf8(path))?) {
 				match path.split_first("/tests/specs/") {
-					Ok({ before, after }) if Path.exists!(Path.utf8(CaptureTimes.in_set(set, SpecCase.metadata(".", before, "tests/specs/${after}"))))? => {
+					Ok({ before, after }) if kept.any(|name| stem(name) == stem(SpecCase.capture(before, "tests/specs/${after}"))) => {
 						$gone = $gone.append("  ${path}")
 					}
 					_ => {}

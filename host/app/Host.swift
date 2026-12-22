@@ -911,6 +911,12 @@ package final class Host: NSObject {
         }
         if !turnQueue.retired {
             menuKeysMoved = menuMirror.rebuildMarked()
+            // The page can open its first window after this, or none at all.
+            if let owner = eventWindow ?? activeWindow {
+                owner.work.menuItemInsert += menuMirror.takeInsertions()
+            } else {
+                pendingTurnWork.menuItemInsert += menuMirror.takeInsertions()
+            }
             updateWindowDeclaration()
             recordBatch()
             for window in windows { window.toolbar.reconcile() }

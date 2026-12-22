@@ -12,14 +12,12 @@ The pool has a place for each job that computes and one more.
 In both, as many jobs then wait four times each and answer, which needs the
 threads back.
 
-[source,sh]
+[source,shell]
 ----
-blueprint run build -- --platform
-blueprint shell
-bench/waits/run.sh
+blueprint run check -- --smoke bench
 ----
 
-The `bench` stage of the check records each spec and compares the recordings:
+The `bench` stage records each spec and compares the recordings:
 
 * Jobs run on at most `2 * limit + 2` threads, however many wait.
 * A job that answers makes the same allocations and lets its thread go four

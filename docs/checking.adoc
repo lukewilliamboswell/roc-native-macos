@@ -116,11 +116,11 @@ roc-stable scripts/lower_spec.roc -- '(test "t" (setup (live-effects)) (steps (f
 ----
 
 The run prints each expectation's observation on standard output (`@3 obs`,
-then its lines). The bench harnesses drive their timed sessions the same way.
+then its lines).
 
 The `pins` stage checks the host, tool and scripts for extra recorder
 switches and wall-clock duration measurements. The `bench` stage records
-a short Grid sweep and compares each operation's printed median, 95th
+a short sweep over the bench's grid and compares each operation's printed median, 95th
 percentile and maximum against the capture's ticks. It also compares the
 trace's turn times and byte counts with the turn rows.
 
@@ -133,7 +133,7 @@ window should still list your to-do. Remove that to-do when done.
 [#specs]
 == Write and check specs
 
-Every example, fixture app and bench harness keeps its tests as an app does, under
+Every example, fixture app and bench keeps its tests as an app does, under
 `tests/`: its specs in `tests/specs/<name>.scm`
 (xref:test.adoc#test-an-app[Test an app]), the files they open or drop in
 `tests/fixtures/`, named relative to the example, and its
@@ -315,15 +315,15 @@ The closest healthy update is a new toolbar, in
 requests. If a check reports it on another macOS version, look at AppKit
 first: AppKit lays out the toolbar's items, and its own count can differ.
 
-Run `blueprint run check -- bench` to exercise the Rows fixture. To
-inspect its warning after building the harness, run these commands
+Run `blueprint run check -- bench` to exercise the bench's
+`wasteful` scenario. To inspect its warning, run these commands
 from the repository root.
 
 [source,shell]
 ----
-cd bench/rows
-roc run macos test --skip-expects --specs tests/specs/sentry --observe=sentry budget
-roc run macos observe .macos/specs/budget/observatory.db syncs
+cd bench/app
+roc run macos test --skip-expects --specs tests/specs/sentry --observe=sentry wasteful
+roc run macos observe .macos/specs/wasteful/observatory.db syncs
 ----
 
 Find the `attr-apply` row with a value of 320. The benchmark repeats
@@ -630,5 +630,5 @@ currently produce capture traces.
 
 The `models` gate validates at most 2,000 transitions per model, taking
 whole windows and reporting how many steps it skipped. The *Deep check* workflow
-validates the full spec and threaded captures along with captures from the
-Grid and Rows harnesses. Use the uninstrumented runs to measure bench timings.
+validates the full spec and threaded captures. The bench's recordings reach
+the models through the gate, under the same limit.

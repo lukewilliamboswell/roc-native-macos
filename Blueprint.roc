@@ -81,9 +81,9 @@ config = [
 			# `python3` serves the bundle to its consumer tests (scripts/bundle.roc,
 			# scripts/release.roc), `shasum` takes the digests the checks,
 			# fingerprints and release files need, `git` lists the tracked files
-			# the checks read, `zip` and `unzip` write and read the app
-			# archives and `bash` runs the bench harnesses.
-			Expect(["bash", "env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "sqlite3", "lockf", "shasum", "git", "zip", "unzip"]),
+			# the checks read, and `zip` and `unzip` write and read the app
+			# archives.
+			Expect(["env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "sqlite3", "lockf", "shasum", "git", "zip", "unzip"]),
 		],
 	),
 	# The manual (docs/index.adoc) as a website, static Markdown and two PDFs,

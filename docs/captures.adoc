@@ -122,7 +122,8 @@ query, the tool shows `health`, `summary` and `findings`. Use
 Each report uses its query name as the SQL filename in
 `observatory/queries/`, with a `.sql` extension. The sequence lookup
 (`--seq SEQ`) uses `transition_at.sql`, and `compare` also runs
-`rises.sql`. Pass the other capture path as `OTHER` when running `compare`.
+`rises.sql`. Pass the other capture path as `OTHER` when running `compare`,
+and the captures of the two larger sizes when running `growth`.
 
 [cols="1,3",options="header"]
 |===
@@ -145,6 +146,7 @@ Each report uses its query name as the SQL filename in
 | `spec_steps` | Native counters, timings and peak resident memory for each measured spec step
 | `transitions` | Actions observed per model and instance, counts, first and last sequences, and snapshot counts
 | `compare OTHER` | How timing percentiles, work and handler totals changed from the first capture to the second, then which turns do more work or have become slow
+| `growth MEDIUM LARGE` | Which steps cost more than their size allows, across a spec's three sizes, the first capture being the smallest
 | `--seq SEQ` | The ten transitions before a positive sequence number in ascending order, across threads, with turn, tick and handler where available
 |===
 
@@ -158,6 +160,70 @@ while leaving unmeasured paint or allocation columns blank. Comparison
 rows describe the families needed for each metric, and percentage changes
 use the recorded values before rounding the displayed times. For a lossless capture, it notes that timings
 include time producers spent waiting for the writer.
+
+[#growth]
+== How growth is judged
+
+`growth` compares the captures of one spec at the three sizes its setup
+gives (xref:specs.adoc#growth[Growth]). For each `expect-growth` step it
+takes every native counter, and the payload bytes, allocations and allocated bytes of the
+turns that began within the step. It prints a row for each count that changed
+between the sizes, with the count at each size.
+
+`growth` is the power of the size that the count follows. It is 0 for a count
+that stays the same, 1 for one in proportion and 2 for a quadratic one. Three
+measurements give it:
+
+* what each added item costs from the middle size to the large one, against
+  what it costs from the small size to the middle one. A fixed cost cancels
+  out and cannot hide growth.
+* the least-squares slope of the count against the size, both as logarithms.
+* the same slope of each rise of at least 8 from one size to the next.
+
+[cols="1,3",options="header"]
+|===
+| Declared | Fails when
+
+| `constant` | either slope is above 0.15, or the count rises by at least 8 to the
+  largest size and each added item costs something. `growth` is the greatest of
+  the three measurements.
+| `linear` | the first measurement is above 1.15
+|===
+
+A count can level off after the middle size. In a `constant` step it then stays
+the same to the largest size, by the bounds above, as when the smallest size
+does not fill a window. In a `linear` step the first measurement is then 0.5 or
+less. `growth` is the slope of the rise to the middle size, and nothing else
+counts. A `constant` step fails when it is above 1.15, so such a rise may follow
+the size. A `linear` step fails when it is above 1.5, because no third size can
+take a fixed part out of that slope.
+
+A count below 8 is taken as 8, because the slope between counts such as 0, 1
+and 2 means nothing. So 0, 0 and 8 pass as `constant`, and 0, 0 and 12 fail.
+
+Three sizes cannot tell everything apart. A cost of 1000n + n² passes as
+`linear` while the first part is the larger one, so choose a largest size
+that a person could really have. A count that follows the size up to the middle
+one and then stays passes as `constant` with a `growth` of 1, so choose a
+smallest size that fills the window. A cost of n log n fails as `linear` at small
+sizes such as 16, 64 and 256, and passes at larger ones.
+
+[cols="1,3",options="header"]
+|===
+| Verdict | Meaning
+
+| `ok` | The count grows no faster than declared.
+| `grows` | A `constant` step whose count grows.
+| `superlinear` | A `linear` step whose count grows faster than the size.
+| `accepted` | One of those two, within the ceiling of a
+  xref:specs.adoc#limits[limit] of the spec.
+| `unneeded` | A limit for a count that no longer grows. Remove it.
+| `no work` | The step did nothing at one of the sizes, so its cost says nothing.
+| `not comparable` | A capture is incomplete, or the three are not the same
+  steps at three sizes.
+|===
+
+Times are never judged. Compare allocations within one build profile.
 
 [#capture-threads]
 == Threads
@@ -390,6 +456,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `list-reload` | Whole-table reload calls
 | `list-row-reload` | Table reload calls for individual rows
 | `row-materialize` | Deferred list rows built from their templates
+| `menu-item-insert` | Items the host puts into a native menu, because they are new or moved
 | `display-forced` | Display requests forced by the benchmark driver after turns
 | `analysis-wake` | Times the worker that measures audio woke. The main window has the count, in `idle_work` alone
 |===
@@ -479,6 +546,11 @@ Mac, so a slower or busier one has more misses.
 xref:specs.adoc#limits[limit] in the recording's spec accepts it. A miss is worth a
 `look`. Native work out of proportion to its change `fails` too.
 
+`compare` calls it more work when a count rose by over a tenth and by at least
+10 allocations, 1,024 allocated bytes, 64 command bytes or one native operation.
+A turn that repeats the same work allocates exactly the same bytes, so a
+smaller rise is real too, and only not worth a look.
+
 `compare` counts the answers of each kind of effect together. When requests were
 answered in another order, it takes all the answers as one group. The group fails
 when a count rose by over a tenth in more than half of the answers and in their
@@ -510,7 +582,7 @@ recording can be judged without the spec's file. Another recording has no rows.
 == Measured spec steps
 
 At all capture detail levels, `spec_steps` holds one row per
-`expect-work` observation in a spec launched with `test --observe`.
+`expect-work` or `expect-growth` observation in a spec launched with `test --observe`.
 Multiple assertions about the same action have separate rows.
 
 [cols="1,3",options="header"]

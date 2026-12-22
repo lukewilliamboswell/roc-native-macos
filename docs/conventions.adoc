@@ -38,7 +38,7 @@ the Xcode tools. The stages run in the order shown.
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
 | `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
-| `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. It compares the jobs of `bench/waits` at three sizes: up to 256 that wait at once and 128 that are stopped at once. The harnesses' timing ratios are reported as diagnostics and never fail
+| `bench` | the stress benches under `bench/`: each spec at the three sizes in its setup, with the growth of every step's counts judged from the recordings (xref:conventions.adoc#stress-benches[Stress benches]). It also compares the jobs of `bench/waits` at three sizes: up to 256 that wait at once and 128 that are stopped at once. The full gate also checks that the work sentry names a planted waste, that sampled allocations add up at each rate, and that `ROC_BENCH=1` statistics agree with a capture
 | `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `tests/apps/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed, size, dev, interpreter`) and `--specialize` (`yes, no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (see "Large stores compile slowly with specialization" in `UPSTREAM_COMPILER_BUGS.md`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
 | `bundle` | the bundle from the `build` stage's inputs, and its consumer test: `roc install macos`, then `roc run macos` with `init, build, test` in the `dev` and `speed` profiles, `star --check` and `ci package` against it
@@ -92,7 +92,8 @@ and `rises` compares the recording with one of an earlier commit. The
 | A freeze | It is over ten times its target, unless a
   xref:specs.adoc#limits[limit] in the spec accepts it. An old freeze needs one
   as a new one does.
-| More work | A count of a turn rose by over a tenth. The answers of each
+| More work | A count of a turn, or the bytes it allocates, rose by over a
+  tenth. The answers of each
   kind of effect are counted together. When requests were answered in
   another order, all the answers are one group, which fails when a count rose by
   over a tenth in more than half of them and in their sum, or when the sum more
@@ -661,9 +662,18 @@ A bench that is worth keeping follows these rules:
   100,000 must cost what it costs in 1,000.
 * It judges counts: allocations, command bytes, views created, layout and
   constraint passes, rows drawn. Counts hold on a busy machine and on CI.
-  Times are for people to read.
+  A freeze fails the check too, at every size and in every step, `linear`
+  ones as well, because AppKit can do work that no count shows. A limit
+  accepts it only at the largest size, and names what will remove it.
+* Its largest size is one that a real app could show, and at least 16 times
+  the smallest. Where a freeze is only the result of a size that no app shows
+  at once, use a smaller one, and say so in `bench/app/README.adoc`.
+* It shows that each step did something, with an expectation that fails when
+  the action had no effect.
 * Its sizes are far enough apart to tell linear work from worse, and the
   part that depends on the size outweighs the fixed cost.
+* A `linear` step over a windowed list also caps the rows it makes. Rows made
+  out of sight can grow in proportion too, and growth alone would hide them.
 * It has been seen to fail. Make the work superlinear on purpose once, and
   check that the bench reports it.
 
@@ -673,6 +683,28 @@ proportion to it. Anything steeper is a defect in the platform.
 
 Benches record captures and are judged as in
 xref:conventions.adoc#one-system-for-recordings[One system for recordings].
+A spec gives its sizes in setup and says after each action whether the cost
+may depend on them (xref:specs.adoc#growth[Growth]). An app author checks an
+app the same way. Declare what an action should cost, not what it costs
+today.
+
+A new bench may find a defect that was already in the platform. Accept it in
+the spec with a xref:specs.adoc#limits[limit], as
+xref:conventions.adoc#fix-the-cause[Fix the cause at its source] allows:
+
+----
+(limits
+  (growth 2 :command-bytes 1.1 :allocations 1 :fix "plans/AREA/NN-NAME.md"))
+----
+
+The fix is a plan, an issue or a section of `UPSTREAM_COMPILER_BUGS.md`, and
+the `specs` stage fails when it does not exist. The `bench` stage fails when a
+named count grows faster than its ceiling, and when it no longer grows, so the
+change that fixes the cause also removes the limit. A change never adds a
+limit for growth that it brings itself.
+
+Add a scenario to `bench/app` rather than a new app, so that all of them
+share one build. `bench/app/README.adoc` lists the scenarios.
 Pure Roc code has its growth checked by a roc-star suite, in
 `tests/star/perf.roc`. Choose sizes small enough for a bench to run in every
 smoke check, because one that runs rarely finds a problem too late.

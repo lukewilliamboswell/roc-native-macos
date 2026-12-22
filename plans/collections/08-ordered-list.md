@@ -73,7 +73,7 @@ roc-star.
 
 ## Tests
 
-`tests/apps/builders` adds specs for `ordered_list` (moving a row up and checking the new order) and `ordered_list_where` (filtering with `RowKeep` and moving a kept item). To-Do's `reorder` spec moves a task with the Move Up / Move Down buttons and shortcuts. A scenario `ordered` in `bench/app` runs at 2,000, 20,000 and 200,000 rows, with and without a filter. At each size an in-window move is `1` turn and `1` move command, and an out-of-window move is `1` turn and `0` commands. `growth` judges both as `constant`, allocations included.
+`tests/apps/builders` adds specs for `ordered_list` (moving a row up and checking the new order) and `ordered_list_where` (filtering with `RowKeep` and moving a kept item). To-Do's `reorder` spec moves a task with the Move Up / Move Down buttons and shortcuts. A scenario `ordered` in `bench/app` runs at 1,000, 8,000 and 64,000 rows, with and without a filter. At each size an in-window move is `1` turn and `1` move command, and an out-of-window move is `1` turn and `0` commands. `growth` judges both as `constant`, allocations included.
 
 ## Documentation
 

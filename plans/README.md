@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-133 plans: 27 small, 68 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+139 plans: 30 small, 71 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -36,10 +36,10 @@ a row that the app no longer has selected.
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
-| 4. Apps and native UI | 18 | 5 | 7 | 6 |
+| 4. Apps and native UI | 20 | 6 | 8 | 6 |
 | 5. Files, desktop and security | 35 | 7 | 24 | 4 |
-| 6. Workers, network and media | 41 | 6 | 21 | 14 |
-| 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
+| 6. Workers, network and media | 44 | 8 | 22 | 14 |
+| 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
 
@@ -78,10 +78,12 @@ Split the list's row model first, then give each element kind one file, so every
 |---|---|---|---|---|
 | 278 | [Keep the page and the selection of a paged list in one platform helper](collections/18-ask-a-worker-for-a-page.md) | collections | M |  |
 | 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
-| 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 1 |
+| 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 2 |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
 | 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |
 | 244 | [Bench a paged list at a million records, a canvas and coalesced effects](collections/14-bench-a-million-records.md) | collections | S |  |
+| 245 | [Measure a long label in proportion to its text](foundation/17-measure-a-long-label-in-proportion.md) | foundation | M |  |
+| 251 | [Order the windows of one turn as a group](foundation/18-order-windows-as-a-group.md) | foundation | S |  |
 | 272 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
 | 273 | [Find why a row's cells leave the table, and stop reloading the list to edit](collections/15-keep-a-rows-cells-attached.md) | collections | S |  |
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 2 |
@@ -129,7 +131,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
-| 278 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
+| 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
 | 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 261 | [Read a file's contents in jobs only](files/15-read-contents-in-jobs.md) | files | M | 1 |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
@@ -158,6 +160,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
+| 246 | [Gather answers in proportion to their number](workers/18-gather-answers-in-proportion.md) | workers | S |  |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 9 |
 | 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
@@ -183,7 +186,9 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S |  |
 | 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
 | 138 | [Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar](examples/12-contacts-window.md) | examples | M |  |
-| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
+| 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L | 1 |
+| 239 | [Send only the tag that changed](foundation/11-send-only-changed-tags.md) | foundation | S |  |
+| 249 | [Make outline items only for what is in sight](collections/15-make-outline-items-in-sight.md) | collections | M |  |
 
 ### 7. Visualization and Harbourline
 
@@ -191,6 +196,7 @@ The surface work has no dependency on the ports and can run beside them; the fir
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
+| 247 | [Send a surface only the marks that changed](pure-roc/22-send-only-the-marks-that-changed.md) | pure-roc | M | 1 |
 | 215 | [Draw text on a drawing surface](pure-roc/04-surface-text.md) | pure-roc | M | 7 |
 | 216 | [Port Radix, Evidence, Reports, MarkIds and Geometry](pure-roc/01-pure-data-modules.md) | pure-roc | M | 4 |
 | 217 | [Port Format with its locale presets](pure-roc/02-format.md) | pure-roc | M | 4 |

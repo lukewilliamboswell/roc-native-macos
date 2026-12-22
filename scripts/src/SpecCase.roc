@@ -3,6 +3,7 @@ import cli.Duration
 import cli.Env
 import cli.OsStr
 import cli.Path
+import cli.Sleep
 import cli.Stdout
 import Icon
 import Jobs
@@ -69,11 +70,59 @@ SpecCase := [].{
 		Ok({})
 	}
 
-	run! : Run => Try(Try([Passed, Recorded], Str), _)
-	run! = |{ dir, spec, program, bounds, metrics, how }| {
+	Verdict : Try([Passed, Recorded], Str)
+
+	run! : Run => Try(Verdict, _)
+	run! = |run| {
+		started = SpecCase.start!(run)?
+		SpecCase.end!(run, started)
+	}
+
+	## Run specs that share nothing but their program, at most `limit` at
+	## once. Give the verdicts in the order the runs ended.
+	run_all! : U64, List(Run) => Try(List((Run, Verdict)), _)
+	run_all! = |limit, runs| {
+		var $ended = []
+		var $waiting = runs
+		var $running = []
+		while !$waiting.is_empty() or !$running.is_empty() {
+			while $running.len() < limit and !$waiting.is_empty() {
+				for run in $waiting.take_first(1) {
+					$running = $running.append((run, SpecCase.start!(run)?))
+				}
+				$waiting = $waiting.drop_first(1)
+			}
+			var $still = []
+			for (run, started) in $running {
+				if SpecCase.is_running!(started) {
+					$still = $still.append((run, started))
+				} else {
+					$ended = $ended.append((run, SpecCase.end!(run, started)?))
+				}
+			}
+			$running = $still
+			if !$running.is_empty() {
+				Sleep.millis!(5)?
+			}
+		}
+		Ok($ended)
+	}
+
+	is_running! : [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Bool
+	is_running! = |started|
+		match started {
+			Begun(Started({ child, .. })) => match child.poll!() {
+				Ok(Running) => Bool.True
+				_ => Bool.False
+			}
+			_ => Bool.False
+		}
+
+	start! : Run => Try([Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])], _)
+	start! = |{ dir, spec, program, bounds, metrics, how }| {
 		root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 		if how != RunMode and !(Path.exists!(Path.utf8(program))?) {
-			return Ok(Err("${program} is not built: run the `build` stage first"))
+			return Ok(Unbuilt("${program} is not built: run the `build` stage first"))
 		}
 		recording = SpecCase.metadata(root, dir, spec)
 		observe = if (how == RunMode) [] else [SpecCase.settings(recording)]
@@ -81,16 +130,27 @@ SpecCase := [].{
 		apart = !program.starts_with("${dir}/")
 		assets = if (apart and (Path.is_dir!(Path.utf8("${dir}/assets")) ?? Bool.False)) [("ROC_ASSETS", "${root}/${dir}/assets")] else []
 		(runner, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else ("${root}/${program}", [])
-		surface_shot = dir == "tests/apps/surface" and spec.starts_with("tests/specs/screenshot-")
 		# Give the effects fixture a synthetic process value so the spec must isolate it.
 		env = if dir == "tests/apps/effects" {
 			[("MACOS_FIXTURE_FLAG", "from the process")]
-		} else if surface_shot {
+		} else if is_surface_shot(dir, spec) {
 			[("ROC_APPEARANCE", "light")]
 		} else {
 			[]
 		}
-		{ outcome, shots, stderr, .. } = SpecRun.run!({ program: runner, dir: "${root}/${dir}", spec, update: how == Update, bounds, metrics: how != RunMode and metrics, failure_shot: NoFailureShot, args, env: env.concat(assets).concat(observe) })?
+		app_dir = "${root}/${dir}"
+		Ok(Begun(SpecRun.start!({ program: runner, dir: app_dir, spec, update: how == Update, bounds, metrics: how != RunMode and metrics, failure_shot: NoFailureShot, args, env: env.concat(assets).concat(observe) }, Path.utf8("${app_dir}/${spec}"))?))
+	}
+
+	end! : Run, [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Try(Verdict, _)
+	end! = |{ dir, spec, how, .. }, started| {
+		{ outcome, shots, stderr, .. } = match started {
+			Unbuilt(problem) => return Ok(Err(problem))
+			Begun(Ended(result)) => result
+			Begun(Started(running)) => SpecRun.end!(running)?
+		}
+		root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
+		recording = SpecCase.metadata(root, dir, spec)
 		if !is_failed(outcome) {
 			if how != RunMode {
 				match SpecCase.check_peak!(recording.capture_path, stderr) {
@@ -103,7 +163,7 @@ SpecCase := [].{
 					Ok({}) => {}
 					Err(problem) => return Ok(Err(problem))
 				}
-				if surface_shot {
+				if is_surface_shot(dir, spec) {
 					match check_surface_screenshot!("${dir}/${shot.path}") {
 						Ok({}) => {}
 						Err(problem) => return Ok(Err(problem))
@@ -130,6 +190,9 @@ SpecCase := [].{
 		}
 	}
 }
+
+is_surface_shot : Str, Str -> Bool
+is_surface_shot = |dir, spec| dir == "tests/apps/surface" and spec.starts_with("tests/specs/screenshot-")
 
 is_failed : SpecRun.Outcome -> Bool
 is_failed = |outcome|

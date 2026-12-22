@@ -92,11 +92,9 @@ import src/Repo
 ##   against the stubs, and must pass the same.
 ## - `fixtures`: the specs of test apps under tests/apps/, optionally
 ##   selected with FIXTURES and recorded with --update.
-## - `bench`: every harness under `bench/` (`bench/<name>/run.sh --smoke`),
-##   built and run at a token size, so it never goes stale, then its specs
-##   (`bench/<name>/tests/specs/*.scm`): the work a turn does, counted, at two
-##   sizes. The rows selection counts must also match across both sizes in
-##   a capture. The grid hovers must skip layout. Timings are only reported.
+## - `bench`: the stress benches under `bench/`. Each spec runs at the three
+##   sizes in its setup and leaves a recording of each, and growth.sql judges
+##   how the counts of every step grow. No time is judged.
 ## - `models`: simulate each Quint model at seed 1, then replay generated
 ##   and saved traces against the Swift host and validate these same spec captures.
 ## - `matrix`: every build an author can ask `roc build` for. Each of
@@ -147,7 +145,7 @@ main! = |raw_args| {
 	var $unbuilt = Bool.False
 	var $passes = []
 	record = chosen.stages.any(|stage| ["examples", "fixtures", "bench"].contains(stage))
-	if record {
+	if Repo.shares_programs(chosen.stages) {
 		marker = "ROC_MACOS_CAPTURE_CHECK_LOCK"
 		if (Env.var_str!(OsStr.from_str(marker)) ?? "") != "1" {
 			return HostTestLock.locked!("scripts/check_all.roc", raw_args, "build/observatory.lock", marker)
@@ -707,7 +705,7 @@ due_specs! = |tier, specs| {
 	var $files = Dict.empty()
 	var $subjects = []
 	for { dir, spec } in specs {
-		files = match $files.get(dir) {
+		listed_files = match $files.get(dir) {
 			Ok(found) => found
 			Err(_) => {
 				listed = tracked!([dir])?.keep_if(|path| !path.ends_with(".roc") and !path.ends_with(".md"))
@@ -715,6 +713,9 @@ due_specs! = |tier, specs| {
 				listed
 			}
 		}
+		# Another spec of the app is no input of this one.
+		own = "${dir}/${SpecRun.source_file(spec)}"
+		files = listed_files.keep_if(|path| path == own or !path.ends_with(".scm"))
 		$subjects = $subjects.append({
 			name: CaptureRun.result_name(dir, spec),
 			roots: ["scripts/src/SpecCase.roc"],
@@ -883,65 +884,85 @@ check_workloads! = |runs| {
 		$problems = $problems.concat(check_capture_queries!(capture)?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/observe_queries.py", "--workers", capture])?)
 	}
-	if runs.any(|run| run.example == "bench/rows") {
-		$problems = $problems.concat(capture_rows_allocations!(cwd)?)
+	# Hovers and their timers fill all three, whichever size ran.
+	for run in runs.keep_if(|run| run.example == "bench/app" and SpecRun.source_file(run.spec) == "tests/specs/grid.scm").take_first(1) {
+		work_queries!(run.capture_path)?
 	}
-	if runs.any(|run| run.example == "bench/grid") {
-		$problems = $problems.concat(capture_grid_work!(cwd)?)
-	}
+	$problems = $problems.concat(CaptureRun.growth!(runs)?)
 	if runs.any(|run| run.example == "bench/waits") {
 		$problems = $problems.concat(capture_waits_work!(cwd)?)
 	}
 	Ok($problems)
 }
 
-## Every harness under `bench/`: built and run at a token size with
-## `run.sh --smoke`, which fails unless the run does what it measures, and
-## then its specs against the program `run.sh` built, each of which counts
-## the work a turn does (`expect-metric-delta-at-most`) with the same bounds
-## at a small size and a large one.
+## The benches under `bench/`: build each one, then run its specs. A spec
+## with `sizes` runs once at each, and `CaptureRun.growth!` judges how its
+## counts grow from one recording to the next.
 bench! : Repo.Tier, Bool => Try(CaptureRun.Stage, _)
 bench! = |tier, update| {
-	harnesses = tracked!(["bench"])?.keep_if(|path| path.ends_with("/run.sh"))
+	dirs = tracked!(["bench"])?.keep_if(|path| path.ends_with("/src/main.roc")).map(|path| path.drop_suffix("/src/main.roc"))
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
-	var $problems = []
-	var $ran = []
-	if tier == Smoke {
-		unbuilt = programs!(harnesses.map(|script| Repo.app_program(Smoke, script.drop_suffix("/run.sh"), "src/main.roc")))?
-		if !unbuilt.is_empty() {
-			return Ok(CaptureRun.none(unbuilt))
-		}
+	unbuilt = programs!(dirs.map(|dir| Repo.app_program(tier, dir, "src/main.roc")))?
+	if !unbuilt.is_empty() {
+		return Ok(CaptureRun.none(unbuilt))
 	}
 	names! = |dir| SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")
 	var $specs = []
-	for script in harnesses {
-		dir = script.drop_suffix("/run.sh")
+	for dir in dirs {
 		$specs = $specs.concat(SpecRun.tests!(dir, names!(dir)).map(|spec| { dir, spec }))
 	}
 	{ due, reused, passes } = due_specs!(tier, $specs)?
-	for script in harnesses {
-		if tier == Full {
-			$problems = $problems.concat(run_with!(Cmd.new("bash").args([script, "--smoke"].map(OsStr.from_str)).env("ROC", "roc"), "${script} --smoke")?)
-		}
-		dir = script.drop_suffix("/run.sh")
-		for { spec, .. } in due.keep_if(|item| item.dir == dir) {
-			$ran = $ran.append(SpecCase.metadata(root, dir, spec))
-			match run_spec!(dir, spec, tier, if (update) Update else Built)? {
-				Ok(Passed) => note!("PASS ${dir}/${spec}")
-				Ok(Recorded) => note!("SAVE ${dir}/${spec}")
-				Err(problem) => {
-					note!("FAIL ${dir}/${spec}")
-					$problems = $problems.append("${dir}/${spec}: ${problem}")
-				}
+	var $problems = []
+	var $ran = []
+	metrics = measuring!()
+	verdicts = SpecCase.run_all!(Jobs.machine!().light, due.map(|{ dir, spec }| spec_case(dir, spec, tier, if (update) Update else Built, metrics)))?
+	for ({ dir, spec, .. }, verdict) in verdicts {
+		$ran = $ran.append(SpecCase.metadata(root, dir, spec))
+		match verdict {
+			Ok(Passed) => note!("PASS ${dir}/${spec}")
+			Ok(Recorded) => note!("SAVE ${dir}/${spec}")
+			Err(problem) => {
+				note!("FAIL ${dir}/${spec}")
+				$problems = $problems.append("${dir}/${spec}: ${problem}")
 			}
 		}
 	}
 	if tier == Full and !update {
-		$problems = $problems.concat(check_sentry!("bench/rows", "rows", "sentry/budget", Bool.True)?)
-		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--grid"])?)
-		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--rows"])?)
+		$problems = $problems.concat(check_sentry!("bench/app", "app", "sentry/wasteful", Bool.True)?)
+		$problems = $problems.concat(allocation_rates!()?)
+		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--bench"])?)
 	}
 	Ok({ problems: $problems, ran: $ran, reused, passes })
+}
+
+## Eight jobs, each on a worker of its own, at each rate the recorder can
+## sample allocations. The default rate must lose nothing and estimate the
+## live heap within a tenth, and a lossless recording of every call must
+## hold every call.
+allocation_rates! : () => Try(List(Str), _)
+allocation_rates! = || {
+	root = Env.cwd!()?.display()
+	dir = "${root}/bench/app"
+	jobs = "WITH jobs AS (SELECT j.id, j.thread_id, a.allocs+a.reallocs+a.frees AS calls, a.allocs, a.frees, a.allocated_bytes-a.released_bytes AS live FROM worker_jobs AS j JOIN alloc_totals AS a ON a.thread_id=j.thread_id AND a.turn_id=j.id WHERE j.task='bench/app/churn' AND j.outcome='ok')"
+	churned = "(SELECT COUNT(DISTINCT thread_id)=8 AND MIN(allocs)>=500 AND MIN(frees)>=500 FROM jobs) AND EXISTS (SELECT 1 FROM allocations)"
+	estimated = "(SELECT SUM(a.weight*a.bytes-a.prior_weight*COALESCE(a.prior_bytes,0)) FROM jobs AS j JOIN allocations AS a ON a.thread_id=j.thread_id AND a.turn_id=j.id)"
+	cases = [
+		{ detail: "full", rate: "64", holds: "NOT EXISTS (SELECT 1 FROM gaps) AND ${estimated} BETWEEN 0.9*(SELECT SUM(live) FROM jobs) AND 1.1*(SELECT SUM(live) FROM jobs)" },
+		{ detail: "full,sample=1", rate: "1", holds: "1" },
+		{ detail: "full,lossless,sample=1", rate: "1", holds: "NOT EXISTS (SELECT 1 FROM jobs AS j WHERE j.calls<>(SELECT COUNT(*) FROM allocations AS a WHERE a.thread_id=j.thread_id AND a.turn_id=j.id))" },
+	]
+	var $problems = []
+	for { detail, rate, holds } in cases {
+		path = "${root}/build/jobs-allocations-${Random.seed_u64!()?.to_str()}.db"
+		run = SpecRun.run!({ program: "${dir}/app", dir, spec: "tests/specs/jobs@8.scm", update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [("ROC_HOST_OBSERVE", "${detail},to=${path}")] })?
+		read = allocation_query!(path, "${jobs} SELECT ${churned}, ${holds}, (SELECT value FROM metadata WHERE key='alloc_sample_rate');")?
+		if run.outcome == Passed and read == "1|1|${rate}\n" {
+			allocation_pass!(path, "eight jobs recorded their allocations with ${detail}")?
+		} else {
+			$problems = $problems.append("the jobs' allocations did not add up with ${detail} in ${path}: ${Str.inspect(run.outcome)}, ${Str.inspect(read)}")
+		}
+	}
+	Ok($problems)
 }
 
 ## The examples: every directory under `examples/` with a `src/main.roc`,
@@ -1248,33 +1269,6 @@ work_queries! = |path| {
 	Ok({})
 }
 
-capture_grid_work! : Str => Try(List(Str), _)
-capture_grid_work! = |root| {
-	path = SpecCase.metadata(root, "bench/grid", "tests/specs/grid-60.scm").capture_path
-	sql = Str.join_with(
-		[
-			"WITH hovers AS (SELECT s.id FROM syncs s WHERE s.is_mount=0 AND EXISTS (SELECT 1 FROM turns t WHERE t.tick_id=s.tick_id AND t.kind='event'))",
-			"SELECT COUNT(*), COUNT(a.sync_id), COUNT(l.sync_id) FROM hovers h",
-			"LEFT JOIN sync_work a ON a.sync_id=h.id AND a.op='attr-apply'",
-			"LEFT JOIN sync_work l ON l.sync_id=h.id AND l.op='layout-pass';",
-			"SELECT status FROM measurement_status WHERE family='sync_work';",
-			"PRAGMA foreign_key_check;",
-		],
-		"\n",
-	)
-	read = allocation_query!(path, sql)?
-	if read != "3|3|0\ncomplete\n" {
-		return Ok(["Grid-60 did not record three hover syncs applying attributes without layout in ${path}: ${Str.inspect(read)}"])
-	}
-	work = allocation_query!(path, "SELECT COUNT(*) FROM spec_steps s JOIN spec_step_work w ON w.step_id=s.id WHERE s.test_name='grid-60' AND s.expectation='(expect-work (layout-pass = 0))' AND w.op='attr-apply' AND w.count>0 AND NOT EXISTS (SELECT 1 FROM spec_step_work l WHERE l.step_id=s.id AND l.op='layout-pass');")?
-	if work != "1\n" {
-		return Ok(["Grid-60 did not capture the hover's measured step in ${path}: ${Str.inspect(work)}"])
-	}
-	work_queries!(path)?
-	note!("PASS Grid-60 recorded native attribute work without hover layout")
-	Ok([])
-}
-
 capture_worker_allocations! : Str => Try(List(Str), _)
 capture_worker_allocations! = |root| {
 	path = SpecCase.metadata(root, "tests/apps/workers", "tests/specs/crash.scm").capture_path
@@ -1424,29 +1418,6 @@ check_code_sections! = |program| {
 		Ok([])
 	} else {
 		Ok(["${program} has host code beside Roc's, so a stop could jump out of it: ${Str.join_with($mixed.take_first(5), ", ")}"])
-	}
-}
-
-capture_rows_allocations! : Str => Try(List(Str), _)
-capture_rows_allocations! = |root| {
-	var $results = []
-	for name in ["rows-2000", "rows-200000"] {
-		path = SpecCase.metadata(root, "bench/rows", "tests/specs/${name}.scm").capture_path
-		sql = "SELECT alloc_calls FROM turns WHERE kind='event' ORDER BY start_ns DESC LIMIT 1;"
-		read = allocation_query!(path, sql)?
-		result = read.trim()
-		if !U64.from_str(result).is_ok() or result == "0" {
-			return Ok(["${name} selection did not report allocations in ${path}: ${Str.inspect(read)}"])
-		}
-		$results = $results.append((path, result))
-	}
-	match $results {
-		[(_, first), (_, second)] if first == second => {
-			note!("PASS Rows selection at 2,000 rows allocated ${first} blocks")
-			note!("PASS Rows selection at 200,000 rows allocated ${second} blocks")
-			Ok([])
-		}
-		_ => Ok(["Rows selection did not allocate the same number of blocks at both sizes: ${Str.inspect($results)}"])
 	}
 }
 
@@ -1690,6 +1661,7 @@ check_capture_queries! = |capture| {
 	for { filename, sql } in files {
 		setup = match filename {
 			"compare.sql" | "rises.sql" => "ATTACH '${capture.replace_each("'", "''")}' AS other;\n"
+			"growth.sql" => Str.join_with(["medium", "large"].map(|name| "ATTACH '${capture.replace_each("'", "''")}' AS ${name};\n"), "")
 			"transition_at.sql" => ".parameter set @seq 10\n"
 			_ => ""
 		}
@@ -1968,9 +1940,13 @@ names_in! = |dir|
 	}
 
 ## One spec against the tier's program.
-run_spec! : Str, Str, Repo.Tier, [Built, Update, RunMode] => Try(Try([Passed, Recorded], Str), _)
+run_spec! : Str, Str, Repo.Tier, [Built, Update, RunMode] => Try(SpecCase.Verdict, _)
 run_spec! = |dir, spec, tier, how|
-	SpecCase.run!({ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile(tier)), metrics: measuring!(), how })
+	SpecCase.run!(spec_case(dir, spec, tier, how, measuring!()))
+
+spec_case : Str, Str, Repo.Tier, [Built, Update, RunMode], Bool -> SpecCase.Run
+spec_case = |dir, spec, tier, how, metrics|
+	{ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile(tier)), metrics, how }
 
 ## Run a spec through `roc src/main.roc`.
 run_mode! : Str, Str, Repo.Tier => Try(List(Str), _)

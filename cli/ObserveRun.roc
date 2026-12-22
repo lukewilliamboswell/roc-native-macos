@@ -17,6 +17,7 @@ ObserveRun := [].{
 				primary = check_file!(capture, CaptureNotFound(capture))?
 				captures = match reading {
 					Compare({ other }) => [primary, check_file!(other, CompareTargetNotFound(other))?]
+					Growth({ medium, large }) => [primary, check_file!(medium, CaptureNotFound(medium))?, check_file!(large, CaptureNotFound(large))?]
 					_ => [primary]
 				}
 				write_queries!(captures)?
@@ -51,6 +52,17 @@ ObserveRun := [].{
 			},
 		)
 	}
+
+	## Judge a spec's recordings at its three sizes, for `test --observe`.
+	growth! : Str, { small : Str, medium : Str, large : Str } => Try(List(Str), Observe.Error)
+	growth! = |spec, { small, medium, large }| {
+		reading = Growth({ medium, large })
+		write_queries!([])?
+		verify_capture!(small, reading)?
+		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs"].concat(Observe.setup_args(reading)).concat([Observe.file_arg(small), ".read ${Observe.queries_dir}/growth.sql"])
+		output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "growth")?
+		Ok(Str.from_utf8_lossy(output.stdout_bytes).split_on("\n").drop_if(Str.is_empty).keep_oks(|row| SpecRun.growth_problem(spec, row)))
+	}
 }
 
 query_list =
@@ -71,6 +83,8 @@ query_list =
 	\\spec_steps     What native work did each measured spec step do?
 	\\transitions    Which model actions ran, and how often?
 	\\compare OTHER  How did timings and work change between captures?
+	\\growth MEDIUM LARGE
+	\\               Which steps cost more than their size allows, over three sizes?
 	\\--seq SEQ      What were the ten transitions before this sequence?
 
 check_file! : Str, Observe.Error => Try(Path.Path, Observe.Error)
@@ -128,6 +142,7 @@ verify_capture! = |capture, reading| {
 	primary = "SELECT COALESCE((SELECT value FROM main.metadata WHERE key='schema_version'), 'missing')"
 	(sql, expected, setup) = match reading {
 		Compare(_) => ("${primary} UNION ALL SELECT COALESCE((SELECT value FROM other.metadata WHERE key='schema_version'), 'missing');", "${capture_schema}\n${capture_schema}", Observe.setup_args(reading))
+		Growth(_) => ("${primary} UNION ALL SELECT COALESCE((SELECT value FROM medium.metadata WHERE key='schema_version'), 'missing') UNION ALL SELECT COALESCE((SELECT value FROM large.metadata WHERE key='schema_version'), 'missing');", "${capture_schema}\n${capture_schema}\n${capture_schema}", Observe.setup_args(reading))
 		One(Frames) => ("${primary} UNION ALL SELECT EXISTS(SELECT 1 FROM pragma_table_info('surface_frames') WHERE name='surface_id');", "${capture_schema}\n1", [])
 		One(SpecSteps) => ("${primary} UNION ALL ${spec_steps_shape};", "${capture_schema}\n1", [])
 		_ => ("${primary};", capture_schema, [])

@@ -84,6 +84,7 @@ run! = |args| {
 	)
 	keep = if (mode == Smoke) Reuse else Rerun
 	passed(Programs.run!(keep, widths.light, checks)?)?
+	check_trim!()?
 	match native {
 		CheckOnly => Ok({})
 		RunNative(suffix) => {
@@ -169,6 +170,33 @@ report_files = ["report.json", "summary.md", "run.log", "*.sqlite"]
 trim_args : Str -> List(Str)
 trim_args = |reports| [reports, "-type", "f"].concat(report_files.map(|file| ["!", "-name", file]).join()).append("-delete")
 
+## Trim a small report of each kind of file, and look at what is left.
+check_trim! : () => Try({}, Str)
+check_trim! = || {
+	root = "build/star/trim-check"
+	stays = ["reports/1-2/report.json", "reports/1-2/run.log", "reports/1-2/summary.md", "reports/search.sqlite"]
+	goes = ["reports/1-2/example-0.bin", "reports/1-2/example-0.json", "reports/1-2/example-0.shared", "reports/1-2/failures/crash-1", "reports/1-2/original-trace.json"]
+	outside = "beside.bin"
+	Path.delete_all!(Path.utf8(root)) ?? {}
+	Path.create_all!(Path.utf8("${root}/reports/1-2/failures")) ? |_| "Could not make ${root}."
+	for file in stays.concat(goes).append(outside) {
+		Path.write_utf8!(Path.utf8("${root}/${file}"), "x") ? |_| "Could not write ${root}/${file}."
+	}
+	Jobs.check(Jobs.run!(1, [{ name: root, steps: [Jobs.step("find", trim_args("${root}/reports"))] }])?)?
+	for file in stays.append(outside) {
+		if !(Path.is_file!(Path.utf8("${root}/${file}")) ?? Bool.False) {
+			return Err("Trimming a report removed ${file}.")
+		}
+	}
+	for file in goes {
+		if Path.is_file!(Path.utf8("${root}/${file}")) ?? Bool.True {
+			return Err("Trimming a report left ${file}.")
+		}
+	}
+	Path.delete_all!(Path.utf8(root)) ? |_| "Could not remove ${root}."
+	Ok({})
+}
+
 ## Growth is a ratio of measured costs, so each workload runs alone, and
 ## every time: one lucky pass must not stand for later runs.
 growth! : Mode, U64, Str => Try({}, Str)
@@ -247,6 +275,3 @@ expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=m
 
 ## Reuse follows a suite's sources from the checkout's root.
 expect suites.map(|suite| entry(suite, "perf.roc")).contains("examples/starter/tests/star/perf.roc") and suites.map(|suite| entry(suite, "perf.roc")).contains("tests/star/spec/perf.roc")
-
-## Only the four kinds of file that a person reads are spared.
-expect trim_args("build/star/spec/.roc-star/reports") == ["build/star/spec/.roc-star/reports", "-type", "f", "!", "-name", "report.json", "!", "-name", "summary.md", "!", "-name", "run.log", "!", "-name", "*.sqlite", "-delete"]

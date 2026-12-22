@@ -110,6 +110,7 @@ Write the gates first, and see them fail on today's figures.
 - Every existing engine test, fuzz example and spec passes. The commands change only where a default is no longer sent.
 - A name given in capitals still becomes lower case on an HTML element and stays as written on an SVG one. Two attributes that differ only in case are still refused where they are today.
 - Each construction error keeps its text and its place.
+- `grid` in `bench/app` runs at 100, 400 and 1,600 cells again. It stops at 640 because a mount of 1,600 cells is a freeze, and so is changing them all. Neither is the layout: the time is in the engine. A new cell costs 169 allocations and about 30,000 bytes, and a changed one about 18 allocations and 3,900 bytes. If changing them all is still a freeze once the mount is not, it gets a plan of its own.
 - A signal prop that starts at its default and changes, and one that returns to its default, both show in the view.
 
 ## Order
@@ -142,6 +143,7 @@ efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Done when
 
+- [ ] A level of nesting costs the same bytes at any depth, and the mount in `depth.scm` of `bench/app` loses its limit. Today its allocations grow in proportion and their bytes faster. The cause is not known. Either something is copied that gets longer with the depth, or lists that double their capacity make it look so at the bench's three sizes. If it is the second, the sizes change and not the engine.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull
   request names the largest costs that remain with their reasons, and the best
   improvement left out.

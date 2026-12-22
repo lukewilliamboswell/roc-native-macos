@@ -15,8 +15,8 @@
 --           not comparable  the recordings do not have the same turns, so
 --                           no other row is given. what names the reason.
 -- change    more work     a count rose by over a tenth, and by enough to
---                         matter: 10 allocations, 64 command bytes or one
---                         native operation. Repeated runs of the same code
+--                         matter: 10 allocations, 1,024 allocated bytes, 64
+--                         command bytes or one native operation. Repeated runs of the same code
 --                         agree on counts, so look at the change you made.
 --           new miss      time was within its target (see findings.sql) and
 --                         is now at least twice it.
@@ -63,12 +63,12 @@ evidence AS (
         COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
     FROM statuses
 ),
-turned (side, id, kind, place, total, engine, rest, allocs, bytes, tick_id, start_ns, end_ns, answers) AS MATERIALIZED (
+turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, answers) AS MATERIALIZED (
     SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
         MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0), t.engine_ns,
         CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
             WHEN 1 THEN k.end_ns - k.start_ns - k.suspended_ns - MAX(t.end_ns - t.start_ns) OVER (PARTITION BY t.tick_id) END,
-        t.alloc_calls, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
         CASE t.kind WHEN 'effect-answer' THEN 'effect-answers of kind ' || COALESCE(e.kind, 'unknown') END
     FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
     LEFT JOIN (SELECT turn_id, MIN(kind) AS kind FROM main.effects WHERE event = 'delivered' GROUP BY turn_id) AS e ON e.turn_id = t.id
@@ -77,7 +77,7 @@ turned (side, id, kind, place, total, engine, rest, allocs, bytes, tick_id, star
         MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0), t.engine_ns,
         CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
             WHEN 1 THEN k.end_ns - k.start_ns - k.suspended_ns - MAX(t.end_ns - t.start_ns) OVER (PARTITION BY t.tick_id) END,
-        t.alloc_calls, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
         CASE t.kind WHEN 'effect-answer' THEN 'effect-answers of kind ' || COALESCE(e.kind, 'unknown') END
     FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
     LEFT JOIN (SELECT turn_id, MIN(kind) AS kind FROM other.effects WHERE event = 'delivered' GROUP BY turn_id) AS e ON e.turn_id = t.id
@@ -138,6 +138,7 @@ gaps (op, gap) AS (
 ),
 operations (side, place, what, value, floor) AS (
     SELECT side, place, 'allocations', allocs, 10 FROM turned
+    UNION ALL SELECT side, place, 'allocated-bytes', alloc_bytes, 1024 FROM turned
     UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
     UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
     UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
@@ -178,13 +179,17 @@ most (what, floor, a, b) AS (
     GROUP BY what, floor, answers HAVING COUNT(*) * 2 > answers
 ),
 -- Jobs run beside each other, so those of one task are counted together.
-jobs (task, what, a_jobs, b_jobs, a, b) AS (
-    SELECT task, what, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
+jobs (task, what, floor, a_jobs, b_jobs, a, b) AS (
+    SELECT task, what, CASE WHEN what LIKE '%bytes' THEN 1024 ELSE 10 END, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
     FROM (
         SELECT 'a' AS side, task, 'allocations' AS what, 1 AS ran, alloc_calls AS calls FROM main.worker_jobs WHERE outcome = 'ok'
         UNION ALL SELECT 'b', task, 'allocations', 1, alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+        UNION ALL SELECT 'a', task, 'allocated-bytes', 1, alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
+        UNION ALL SELECT 'b', task, 'allocated-bytes', 1, alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
         UNION ALL SELECT 'a', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM main.worker_jobs WHERE outcome = 'ok'
         UNION ALL SELECT 'b', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+        UNION ALL SELECT 'a', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
+        UNION ALL SELECT 'b', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
     ) GROUP BY task, what
 ),
 openings AS (
@@ -217,8 +222,8 @@ report (verdict, change, place, turn_id, what, before, after, rank, ratio) AS (
     SELECT 'fails', 'more work', 'most effect-answers', NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
     FROM most WHERE NOT EXISTS (SELECT 1 FROM unlike)
     UNION ALL
-    SELECT 'fails', 'more work', 'jobs of ' || task, NULL, what, a, b, 1, 1.0 * b / MAX(a, 10)
-    FROM jobs WHERE a_jobs = b_jobs AND b * 10 > a * 11 AND b - a >= 10 AND NOT EXISTS (SELECT 1 FROM unlike)
+    SELECT 'fails', 'more work', 'jobs of ' || task, NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
+    FROM jobs WHERE a_jobs = b_jobs AND b * 10 > a * 11 AND b - a >= floor AND NOT EXISTS (SELECT 1 FROM unlike)
     UNION ALL
     SELECT 'look', 'other jobs', 'jobs of ' || task, NULL, what || ', by number of jobs', a_jobs, b_jobs, 4, NULL
     FROM jobs WHERE a_jobs <> b_jobs AND NOT EXISTS (SELECT 1 FROM unlike)

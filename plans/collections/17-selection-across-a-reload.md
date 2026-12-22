@@ -45,7 +45,7 @@ The code that keeps the row at the top stays for these.
 ## Performance
 
 - **What can grow:** Rows in the list, and rows in sight.
-- **Record:** `bench/rows` with a filter typed a letter at a time over 2,000, 20,000 and 200,000 rows, the `paged-questions` spec of `tests/apps/paged`, and the second drop of the `sums-file` spec of `examples/checksum`.
+- **Record:** `list` in `bench/app` with a filter typed a letter at a time over 2,000, 20,000 and 200,000 rows, the `paged-questions` spec of `tests/apps/paged`, and the second drop of the `sums-file` spec of `examples/checksum`.
 - **Expected cost:** No `list-reload` for a change of length. Rows refreshed and views created stay at the prepared rows, equal at the three sizes, and no more than today.
 - **Look for:** A height asked for every row, and a refresh of rows that did not change.
 - **Queries:** `syncs` (`list-reload`, `list-row-reload`, `row-materialize`, `view-create`) and `idle_work`.

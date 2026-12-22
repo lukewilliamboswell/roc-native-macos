@@ -48,7 +48,7 @@ evidence AS (
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
 limits (place, measure, most) AS (
-    SELECT place, measure, most FROM spec_rules WHERE rule = 'limit'
+    SELECT place, measure, most FROM spec_rules WHERE rule = 'limit' AND place NOT LIKE 'growth %'
 ),
 -- A nested run loop suspends the tick that started it.
 named AS MATERIALIZED (

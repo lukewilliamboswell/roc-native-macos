@@ -173,15 +173,25 @@ def verify_grid(db, output):
     print("PASS Grid stats and trace agree with the recorded ticks and turns")
 
 
+def run_bench(setup, steps, capture, **settings):
+    """Drive the built bench app through one spec that is not kept as a file."""
+    wire = subprocess.check_output([
+        "roc-stable", "scripts/lower_spec.roc", "--",
+        f'(test "timing" (setup {setup}) (steps {steps}))',
+    ], text=True)
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("ROC_STORAGE_SUITE", "ROC_BENCH", "ROC_TRACE", "ROC_POISON")}
+    env.update(settings, ROC_HOST_OBSERVE=f"lossless,to={capture}")
+    return subprocess.run(["bench/app/app", "--spec", "bench/app"], env=env, input=wire, text=True,
+                          timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
 def grid():
     with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as tmp:
         capture = Path(tmp) / "grid.db"
-        env = dict(os.environ, NO_BUILD="1", NO_SCALING="1", ROC_TRACE="1", ROC_POISON="1",
-                   ROC_HOST_OBSERVE=f"lossless,to={capture}")
-        for key in ("STEPS", "BIN", "LIVE"):
-            env.pop(key, None)
-        run = subprocess.run(["bash", "bench/grid/run.sh", "--smoke"], env=env, text=True,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        run = run_bench('(live-effects) (local-storage "bench-scenario" "grid") (local-storage "bench-size" "400")',
+                        '(wait 100) (sweep 40 60 200 150 12 5) (wait 700) (stats)', capture,
+                        ROC_BENCH="1", ROC_TRACE="1", ROC_POISON="1")
         try:
             run.check_returncode()
             with sqlite3.connect(capture.as_uri() + "?mode=ro", uri=True) as db:
@@ -232,21 +242,9 @@ def rows():
         for forced in (True, False):
             scrolls = "(scroll 30) (scroll 70) (scroll 160) (scroll 0)"
             steps = f'(phase "scroll") {scrolls} (stats)' if forced else scrolls
-            wire = subprocess.check_output([
-                "roc-stable", "scripts/lower_spec.roc", "--",
-                '(test "rows timing" (setup (live-effects) (local-storage "rows-n" "200")'
-                ' (local-storage "rows-list" "window") (local-storage "rows-build" "bulk"))'
-                f' (steps {steps}))',
-            ], text=True)
             capture = Path(tmp) / f"rows-{forced}.db"
-            env = dict(os.environ, ROC_HOST_OBSERVE=f"lossless,to={capture}")
-            env.pop("ROC_STORAGE_SUITE", None)
-            env.pop("ROC_BENCH", None)
-            if forced:
-                env["ROC_BENCH"] = "1"
-            run = subprocess.run(["bench/rows/rows", "--spec", "bench/rows"], env=env,
-                                 input=wire, text=True, timeout=60, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT)
+            run = run_bench('(live-effects) (local-storage "bench-scenario" "list") (local-storage "bench-size" "200")',
+                            steps, capture, **({"ROC_BENCH": "1"} if forced else {}))
             try:
                 run.check_returncode()
                 with sqlite3.connect(capture.as_uri() + "?mode=ro", uri=True) as db:
@@ -259,9 +257,8 @@ def rows():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--grid"]:
+    if sys.argv[1:] == ["--bench"]:
         grid()
-    elif sys.argv[1:] == ["--rows"]:
         rows()
     else:
         check_sources()

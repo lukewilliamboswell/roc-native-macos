@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: []
 needs_roc_signals_release: yes
-touches: [platform/Engine.roc, platform/Ui.roc, platform/ListWords.roc, bench/rows, examples/contacts, tests/apps/paged, tests/star/collections, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc]
+touches: [platform/Engine.roc, platform/Ui.roc, platform/ListWords.roc, bench/app, examples/contacts, tests/apps/paged, tests/star/collections, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc]
 ---
 
 A person can select every row of a million-row list, sort it, search it and delete the selection, and the selection adds little to any of these steps. Today a gesture is one turn at any size, but its handler receives a key for every row and the app adds each to a table. That work grows with the selection, in the handler and in the table.
@@ -59,7 +59,7 @@ A gesture names positions and the order's version, as today. The engine turns th
 
 **A selection knows its cell and epoch,** and the engine stops with a message if either differs, such as for a list that was given another table's selection. The epoch rises with every replacement, also while the set is empty.
 
-**No work is spread over several turns.** Each step above is at most one pass over the rows, in a turn that already sorts, filters or hashes them or was asked for all of them. `bench/rows` compares each with the same turn without a selection. Where a turn is too long, the list belongs in a `paged_list`.
+**No work is spread over several turns.** Each step above is at most one pass over the rows, in a turn that already sorts, filters or hashes them or was asked for all of them. `bench/app` compares each with the same turn without a selection. Where a turn is too long, the list belongs in a `paged_list`.
 
 ### What was tried
 
@@ -157,7 +157,7 @@ The bytes of the table's part are counted, as above. What is left:
 
 ## Tests
 
-- `bench/rows`: the range specs and Select All at 3,000, 50,000 and 1,000,000 rows, each followed by a sort, a filter, an insert between the ends and a delete of the selection.
+- `bench/app`: the range specs and Select All at 3,000, 50,000 and 1,000,000 rows, each followed by a sort, a filter, an insert between the ends and a delete of the selection.
 - `tests/apps/paged`: Select All over 1,000,000 rows the page never holds, then a sort, then a delete in the worker.
 - Host tests: one announcement for a range of 50,000, the selected state of a row that scrolls into sight, and the length of `NSAccessibilitySelectedRows`. A person listens with VoiceOver before the plan is accepted.
 - `examples/contacts`: select a range, sort by city, and see the same people selected.
@@ -172,14 +172,14 @@ The bytes of the table's part are counted, as above. What is left:
 - **An ordered table with a long turn:** delete 50,000 selected rows of 200,000 in one turn. Nothing stays selected and the count is 0.
 - **What a selection costs a table:** a keyed write copies no more bytes than in a table without a selection, and neither does `replace_all` beyond the new table.
 - **Select Next:** a command selects a row outside the window, and a Shift-click starts from it.
-- **Memory**, in `bench/rows`: select every row, then insert and delete as many rows as the table has, several times over. The bytes held stay within one empty entry for each 4,096 serials used.
+- **Memory**, in `bench/app`: select every row, then insert and delete as many rows as the table has, several times over. The bytes held stay within one empty entry for each 4,096 serials used.
 - **An app that allows at most three rows:** a range of five leaves three selected, no command shows a fourth, and the next range starts at a selected row.
 - **An order that did not change:** rewrite the table with new values in the same places, and the anchor stays and a range on its way is answered. Swap two rows with equal sort keys, and the range is refused.
 
 ## Performance
 
 - **What can grow:** Rows in the list, rows selected, and serials used since the table was made.
-- **Record:** The `bench/rows` and `tests/apps/paged` specs above, in dev and speed builds.
+- **Record:** The `bench/app` and `tests/apps/paged` specs above, in dev and speed builds.
 - **Expected cost:** A range and Select All make the same number of turns, commands and allocations at 3,000 and at 1,000,000 rows, and a click costs the same. Their time grows with the rows they cover and stays small beside a sort of the same rows. A sort or a search costs what it costs with nothing selected. Specs bound the allocated bytes once their grammar can say how bytes may grow.
 - **Look for:** A list of keys built in a turn, a chunk or the list of chunks copied once for each row or old rows copied when they move into the new table (`generic-record-write` and `generic-closure-write` in `UPSTREAM_COMPILER_BUGS.md`), every row in sight asked again when one row changed, and an order that is new although no row moved.
 - **Queries:** `turns`, `allocations`, `syncs` and `jobs`.
@@ -191,7 +191,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] The rules module agrees with its model in roc-star, and its allocations are equal at three sizes, also in the build we ship.
 - [ ] The specs under "Tests" pass, and each new one failed first on the code it corrects.
 - [ ] A command's handler gets the selected rows that are shown. Where hidden rows are included, the name says so.
-- [ ] `rows-many-50000` and `rows-many-all-200000` in `bench/rows` lose their limits.
+- [ ] No limit in `bench/app/tests/specs/` names this plan.
 - [ ] A range and Select All have equal turns, commands and allocations at 3,000, 50,000 and 1,000,000 rows, as spec bounds.
 - [ ] Click row 5, scroll 1,000 rows away, and press the app's "Select Next", which selects row 6 instead and doesn't scroll. A Shift-click on row 1,010 then selects rows 6 to 1,010. A spec in `tests/apps/paged` and one for `table_list` show it.
 - [ ] An app that refuses a range keeps its selection, and the next range starts from what the app has selected, also after a scroll. It also holds for a gesture that changes only rows outside the window. A spec shows it.

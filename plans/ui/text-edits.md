@@ -200,9 +200,9 @@ is waiting. The host's model test replays it.
   and the file equals the control's text.
 - `tests/apps/builders`: a spec each for refusal, a further change, Undo and
   Redo after each, and an app write during composition.
-- `bench/app/tests/specs/text.scm`: remove its `limit growth 3` comment. The
-  step declares `(expect-growth constant)`. The tree can be a level deeper at
-  the largest size, and that step allows a small rise.
+- `bench/app/tests/specs/text.scm`: remove its `growth 2` limit, and the one
+  in `mixed.scm`. Each step declares `(expect-growth constant)`. The tree can be a level deeper at
+  the largest size, and the step allows a small rise.
 
 ## Documentation
 

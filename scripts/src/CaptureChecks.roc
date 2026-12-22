@@ -91,9 +91,10 @@ CaptureChecks := [].{
 		required = Set.from_list($paths)
 		$paths = $paths.concat(recorded.drop_if(|path| required.contains(path)))
 		if mode == Full {
-			for (bench, size) in [("grid", "64"), ("rows", "2000")] {
-				recordings = CaptureChecks.bench!(dir, bench, size)?
-				$paths = $paths.concat(recordings)
+			for name in ["grid@100", "list@1000", "jobs@8"] {
+				path = "${dir}/bench-${name}.db"
+				CaptureChecks.spec!(root, "bench/app", "app", name, path)?
+				$paths = $paths.append(path)
 			}
 		}
 		cap = if (mode == Gate) Capped(2000) else Uncapped
@@ -232,25 +233,6 @@ CaptureChecks := [].{
 			Passed => Ok({})
 			Failed(problems) => Err("${app_dir}/${spec} failed during capture collection.\n${Str.join_with(problems, "\n")}")
 			_ => Err("${app_dir}/${spec} did not judge the captured run.")
-		}
-	}
-
-	bench! : Str, Str, Str => Try(List(Str), Str)
-	bench! = |dir, bench, size| {
-		out = "${dir}/${bench}"
-		Validate.create_dir!(out)?
-		result = Cmd.new("bash").args(["bench/${bench}/run.sh", size].map(OsStr.from_str))
-			.env("ROC_HOST_OBSERVE", OsStr.from_str("lossless,to=${out}/"))
-			.inherit_stdio().run!() ? |_| "Could not start the ${bench} lossless benchmark."
-		if result.status != Exited(0) {
-			return Err("The ${bench} lossless benchmark failed with ${Str.inspect(result.status)}.")
-		}
-		files = Path.list!(Path.utf8(out)) ? |_| "Could not list ${out}."
-		captures = files.map(Path.display).keep_if(|path| path.ends_with(".db"))
-		if captures.is_empty() {
-			Err("The ${bench} benchmark wrote no database in ${out}.")
-		} else {
-			Ok(captures)
 		}
 	}
 

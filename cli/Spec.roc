@@ -30,7 +30,7 @@ Spec := [].{
 	Problem : { pos : Pos, message : Str }
 
 	## The native work counters measured on the spec's window.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, WindowResize, ListReload, ListRowReload, RowMaterialize, DisplayForced, AnalysisWake]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -285,8 +285,8 @@ Spec := [].{
 		MenuAction(List(Str)),
 		ToolbarMenu(Loc, Str),
 		Focus(Loc),
-		Files(Loc, List(Str)),
-		Drop(Loc, List(Str)),
+		Files(Loc, Paths),
+		Drop(Loc, Paths),
 		ScratchFile(Str),
 		RenameScratch(Str, Str),
 		RewriteScratch(Str, Str),
@@ -344,10 +344,11 @@ Spec := [].{
 		ExpectEffectState(I64, Str),
 		MarkMetrics,
 		ExpectWork(List(WorkRule)),
+		ExpectGrowth(Growth),
 		ExpectMetricDelta(Str, I64),
 		ExpectMetricDeltaAtMost(Str, I64, Pos),
-		ExpectAllocationsAtMost(I64, Pos),
-		ExpectAllocatedBytesAtMost(I64, Pos),
+		ExpectAllocationsAtMost(Caps),
+		ExpectAllocatedBytesAtMost(Caps),
 		ExpectNoNewLiveAllocations,
 		Frame(I64),
 		FrameClock(Str),
@@ -393,30 +394,47 @@ Spec := [].{
 
 	LiveEffects : [None, All, HttpOnly, TimeOnly]
 
+	## What the cost of an action may depend on: nothing, or the size the
+	## spec runs at. `observatory/queries/growth.sql` judges it.
+	Growth : [Constant, Linear]
+
+	## Paths to give, all of them that many times over. EachSize is the size
+	## of the run, which at_size puts in its place.
+	Paths : { once : List(Str), times : [Count(U64), EachSize] }
+
+	## A spec runs once, or once at each of three sizes, small to large,
+	## with the size in local storage under `key`.
+	Sizes : [Once, Each({ key : Str, small : I64, medium : I64, large : I64 })]
+
 	## The setup gives the worker count, virtual time in Unix milliseconds,
 	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)] }
+	Setup : { pool : U64, time : I64, storage : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
 	Parsed : { name : Str, demo : Bool, setup : Setup, limits : List(Limit), jobs : List(ExpectedJobs), steps : List(Step) }
 
 	## What a spec accepts in its recording until `fix` lands. `place` is a
-	## turn, such as `event 4`, `measure` is what it accepts there, and `most`
-	## the largest multiple of the time's target.
+	## turn, such as `event 4`, or a growth step, such as `growth 2`. `measure`
+	## is what it accepts there, and `most` the largest multiple of a time's
+	## target, or the steepest growth of a count.
 	Limit : { place : Str, measure : Str, most : Dec, fix : Str, pos : Pos }
 
 	## How many worker jobs of the recording end in another way than well.
 	ExpectedJobs : { outcome : Str, count : I64 }
 
-	## Turns by their kind in a recording.
+	## Turns by their kind in a recording, and the steps whose growth is judged.
 	limit_places : List(Str)
-	limit_places = ["mount", "event", "handles", "effect-answer", "opportunity", "private"]
+	limit_places = ["mount", "event", "handles", "effect-answer", "opportunity", "private", "growth"]
 
 	## What findings.sql measures of a turn. A wait outside the app belongs to
 	## no turn, so no limit accepts it.
 	limit_measures : List(Str)
 	limit_measures = ["engine-and-roc", "whole-turn", "mount-or-window", "main-thread"]
+
+	## The counts that growth.sql judges.
+	growth_measures : List(Str)
+	growth_measures = work_counters_by_name.map(|(name, _)| name).concat(["allocations", "allocated-bytes", "payload-bytes"])
 
 	job_outcomes : List(Str)
 	job_outcomes = ["lost-crash", "lost-memory", "failed", "timeout", "cancelled"]
@@ -439,7 +457,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen }
+				var $setup = { pool: 0, time: 0, storage: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -511,12 +529,49 @@ Spec := [].{
 				if !$saw_steps {
 					return Err({ pos, message: "the ${kind} has no (steps …) section" })
 				}
+				match $limits.find_first(|limit| limit.place.starts_with("growth ")) {
+					Ok(limit) if $setup.sizes == Once => return Err({ pos: limit.pos, message: "a limit on growth holds between three sizes, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE)" })
+					_ => {}
+				}
+				match $steps.find_first(gives_each_size) {
+					Ok(step) if (
+						match $setup.sizes {
+							Each({ large, .. }) => large > most_times
+							Once => Bool.True
+						}
+					) => return Err({ pos: step.pos, message: ":times size gives as many as the run's size, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE), with at most ${most_times.to_str()}" })
+					_ => {}
+				}
+				grows = $steps.find_first(
+					|step| match step.op {
+						ExpectGrowth(_) => Bool.True
+						_ => Bool.False
+					},
+				)
+				match grows {
+					Ok(step) if $setup.sizes == Once => return Err({ pos: step.pos, message: "(expect-growth …) compares three sizes, so the setup needs (sizes \"key\" SMALL MEDIUM LARGE)" })
+					Err(_) if $setup.sizes != Once => return Err({ pos, message: "(sizes …) runs the spec at three sizes to compare them, so it needs an (expect-growth …) step" })
+					_ => {}
+				}
 				Ok({ name, demo, setup: $setup, limits: $limits, jobs: $jobs, steps: $steps })
 			}
 			[other, ..] => Err({ pos: pos_of(other), message: "the ${kind}'s name is a string" })
 			[] => Err({ pos, message: "the ${kind} has no name: (${kind} \"name\" (steps …))" })
 		}
 	}
+
+	## The spec as it runs at one of its sizes. Its limits hold only at the
+	## largest, so the same turn at a smaller size is still judged.
+	at_size : Parsed, I64 -> Parsed
+	at_size = |parsed, size|
+		match parsed.setup.sizes {
+			Once => parsed
+			Each({ key, large, .. }) => {
+				setup = parsed.setup
+				limits = if (size == large) parsed.limits else []
+				{ ..parsed, limits, steps: parsed.steps.map(|step| { ..step, op: op_at_size(step.op, size) }), setup: { ..setup, storage: setup.storage.append((key, size.to_str())) } }
+			}
+		}
 
 	## Keep each action and the observations suitable for byte-for-byte
 	## replay. Measurements tied to a build or a timing bound are omitted.
@@ -536,7 +591,7 @@ Spec := [].{
 				RequireAvTiming => return Err(Unportable("the spec requires ROC_AV_TIMING=1"))
 				Phase(_) | Stats => return Err(Unportable("the spec requires ROC_BENCH=1"))
 				Sweep(_) | Window | BenchSurfaces(_) => return Err(Unportable("the spec prints machine-dependent diagnostics"))
-				MarkMetrics | ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => {}
+				MarkMetrics | ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => {}
 				MarkAvTiming | ExpectAvOffset(_) | ExpectFramePacing(_) | Screenshot(_) => {}
 				ExpectProbe(_, _, _, fields) if fields.any(|field| field.field == "tolerance" and (I64.from_str(field.value) ?? 0) > 0) => {}
 				_ => {
@@ -630,8 +685,8 @@ Spec := [].{
 		var $acting = mount_source
 		var $sent_source = Bool.False
 		for step in steps {
-			fields = match (capture, step.op) {
-				(Capture({ detail: FullSource, .. }), ExpectWork(_)) => {
+			fields = match (capture, is_work_expectation(step.op)) {
+				(Capture({ detail: FullSource, .. }), Bool.True) => {
 					expectation_text = bounded_source(step.text, 16_384)
 					if $sent_source {
 						["metrics", expectation_text]
@@ -640,11 +695,11 @@ Spec := [].{
 						["metrics", $acting.pos.line.to_str(), $acting.pos.column.to_str(), bounded_source($acting.text, 16_384), expectation_text]
 					}
 				}
-				(Capture({ detail: Positions, .. }), ExpectWork(_)) if !$sent_source => {
+				(Capture({ detail: Positions, .. }), Bool.True) if !$sent_source => {
 					$sent_source = Bool.True
 					["work", $acting.pos.line.to_str(), $acting.pos.column.to_str()]
 				}
-				(Capture(_), ExpectWork(_)) => ["work"]
+				(Capture(_), Bool.True) => ["work"]
 				_ => lowered(step.op)
 			}
 			$lines = $lines.append(Str.join_with([step.number.to_str()].concat(fields.map(escape)), "\t"))
@@ -794,10 +849,18 @@ Spec := [].{
 		{ observed: close($observed, $current), failed: $failed, skipped: $skipped, done: $done }
 	}
 
-	## Whether allocation bounds are judged or only measured for this profile.
+	## An allocation bound and where it is written.
+	Cap : [NoCap, AtMost(I64, Pos)]
+
+	## A dev build allocates more than the one that ships, so each profile
+	## is held only to a bound that was measured in it.
+	Caps : { speed : Cap, dev : Cap }
+
+	## Which allocation bounds are judged. The rest are only measured.
 	Bounds : [Judged, Reported(BuildProfile.Profile)]
 
-	## The shipping profile is the one whose allocation bounds are judged.
+	## The shipping profile's bounds have no name of their own in a spec. A dev
+	## build is held to the ones marked `:dev`.
 	bounds : BuildProfile.Profile -> Bounds
 	bounds = |profile| if (profile == Speed) Judged else Reported(profile)
 
@@ -835,9 +898,24 @@ Spec := [].{
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
-			reported = if (bounds_mode == Judged) Err(NotABound) else bound_of(step.op)
-			match reported {
-				Ok({ name, most, .. }) => {
+			match bound_of(step.op, bounds_mode) {
+				Ok({ name, cap: AtMost(most, _), .. }) => {
+					held = match seen {
+						Ok(lines) => metric_delta(name, lines, $mark, |d| d <= most, "at most ${most.to_str()}")
+						Err(Missing) => expectation(step.op, seen, $mark)
+					}
+					match held {
+						Ok({}) => {}
+						Err(message) => {
+							$result = { ..$result, problems: $result.problems.append({ pos: step.pos, message }) }
+						}
+					}
+				}
+				Ok({ name, cap: NoCap, other }) => {
+					bound = match other {
+						AtMost(most, _) => "bound ${most.to_str()} not judged"
+						NoCap => "no bound"
+					}
 					measured = match seen {
 						Ok(lines) => {
 							(delta, since) = change(name, counters_of(lines), $mark)
@@ -845,7 +923,7 @@ Spec := [].{
 						}
 						Err(Missing) => "the host printed no observation for ${name}"
 					}
-					$result = { ..$result, reported: $result.reported.append({ pos: step.pos, message: "${measured} (bound ${most.to_str()} not judged)" }) }
+					$result = { ..$result, reported: $result.reported.append({ pos: step.pos, message: "${measured} (${bound})" }) }
 				}
 				Err(NotABound) =>
 					match (step.op, seen) {
@@ -881,7 +959,7 @@ Spec := [].{
 	## column, and each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
 	## and `expect-metric-delta-at-most` of `allocations`, `reallocations` or
-	## `allocated_bytes`) lowered under `Judged` when the run saw less. A
+	## `allocated_bytes`) of the build's profile lowered when the run saw less. A
 	## bound is never raised: a run that saw more fails. Nothing else changes.
 	update : Str, Parsed, Run, Bounds -> Str
 	update = |source, { steps, .. }, run, bounds_mode| {
@@ -933,16 +1011,16 @@ Spec := [].{
 						_ => {}
 					}
 				}
-				(op, Ok(lines)) if bounds_mode == Judged =>
-					match bound_of(op) {
-						Ok({ name, most, pos }) => {
+				(op, Ok(lines)) =>
+					match bound_of(op, bounds_mode) {
+						Ok({ name, cap: AtMost(most, pos), .. }) => {
 							(seen_value, _) = change(name, counters_of(lines), $mark)
 							if seen_value >= 0 and seen_value < most {
 								start = offset_of(bytes, pos)
 								$edits = $edits.append({ start, end: number_end(bytes, start), text: seen_value.to_str() })
 							}
 						}
-						Err(_) => {}
+						_ => {}
 					}
 				_ => {}
 			}
@@ -996,7 +1074,7 @@ Spec := [].{
 					}
 					$out = $out.append({ pos: step.pos, text })
 				}
-				Ok(lines) if observes(step.op) and (bound_of(step.op).is_ok() or is_metric(step.op)) => {
+				Ok(lines) if observes(step.op) and (bound_of(step.op, Judged).is_ok() or is_metric(step.op)) => {
 					$out = $out.append({ pos: step.pos, text: shown(lines, $mark) })
 				}
 				_ => {}
@@ -1028,7 +1106,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1222,7 +1300,7 @@ acts = |op|
 is_work_expectation : Spec.Op -> Bool
 is_work_expectation = |op|
 	match op {
-		ExpectWork(_) => Bool.True
+		ExpectWork(_) | ExpectGrowth(_) => Bool.True
 		_ => Bool.False
 	}
 
@@ -1244,6 +1322,7 @@ work_counters_by_name = [
 	("list-reload", ListReload),
 	("list-row-reload", ListRowReload),
 	("row-materialize", RowMaterialize),
+	("menu-item-insert", MenuItemInsert),
 	("display-forced", DisplayForced),
 	("analysis-wake", AnalysisWake),
 ]
@@ -1467,6 +1546,8 @@ limit_form : Spec.Sx -> Try(List(Spec.Limit), Spec.Problem)
 limit_form = |form|
 	match form {
 		List([Sym(kind, pos), Int(number, _), .. as fields], _) if Spec.limit_places.contains(kind) and number >= 1 => {
+			growth = kind == "growth"
+			measures = if (growth) Spec.growth_measures else Spec.limit_measures
 			var $fix = ""
 			var $most = []
 			var $rest = fields
@@ -1481,16 +1562,16 @@ limit_form = |form|
 					}
 					[Sym(key, key_pos), ceiling, .. as after] if key.starts_with(":") and key != ":fix" => {
 						measure = key.drop_prefix(":")
-						if !Spec.limit_measures.contains(measure) {
-							return Err({ pos: key_pos, message: "unknown measure ${key}; a limit of a turn takes ${Str.join_with(Spec.limit_measures.map(|name| ":${name}"), ", ")}" })
+						if !measures.contains(measure) {
+							return Err({ pos: key_pos, message: "unknown measure ${key}; a limit of a ${if (growth) "growth step" else "turn"} takes ${Str.join_with(measures.map(|name| ":${name}"), ", ")}" })
 						}
 						most = match ceiling {
 							Int(n, _) => Dec.from_str(n.to_str()) ?? 0
 							Sym(text, _) if text.to_utf8().all(|b| (b >= '0' and b <= '9') or b == '.') => Dec.from_str(text) ?? 0
 							_ => 0
 						}
-						if most <= 10 {
-							return Err({ pos: pos_of(ceiling), message: "a ceiling is a multiple of the time target over 10, because that is where a freeze starts" })
+						if most <= (if (growth) 0 else 10) {
+							return Err({ pos: pos_of(ceiling), message: if (growth) "the steepest growth must be a number over 0" else "a ceiling is a multiple of the time target over 10, because that is where a freeze starts" })
 						}
 						if $most.any(|known| known.measure == measure) {
 							return Err({ pos: key_pos, message: "${key} is given twice" })
@@ -1508,7 +1589,7 @@ limit_form = |form|
 			fix = $fix
 			Ok($most.map(|{ measure, most }| { place: "${kind} ${number.to_str()}", measure, most, fix, pos }))
 		}
-		other => Err({ pos: pos_of(other), message: "a limit starts with a turn and its number, as in ${limit_example}; they are ${Str.join_with(Spec.limit_places, ", ")}" })
+		other => Err({ pos: pos_of(other), message: "a limit starts with a turn or a growth step and its number, as in ${limit_example}; they are ${Str.join_with(Spec.limit_places, ", ")}" })
 	}
 
 names_fix : Str -> Bool
@@ -1600,6 +1681,11 @@ setup_form = |setup, form|
 		List([Sym("local-storage", p), ..], _) => Err({ pos: p, message: "(local-storage \"key\" \"value\") seeds one pair" })
 		List([Sym("session-storage", _), Text(key, _), Text(value, _)], _) => Ok({ ..setup, session: setup.session.append((key, value)) })
 		List([Sym("session-storage", p), ..], _) => Err({ pos: p, message: "(session-storage \"key\" \"value\") seeds one pair" })
+		List([Sym("sizes", pos), .. as args], _) =>
+			match args {
+				[Text(key, _), Int(small, _), Int(medium, _), Int(large, _)] if setup.sizes == Once and small >= 1 and medium >= small * 2 and large >= medium * 2 => Ok({ ..setup, sizes: Each({ key, small, medium, large }) })
+				_ => Err({ pos, message: "(sizes \"key\" SMALL MEDIUM LARGE) comes once, and each size is at least double the one before" })
+			}
 		List([Sym("env", _), Text(key, pos), Text(value, _)], _) => {
 			if key.is_empty() or key.contains("=") or key.to_utf8().contains(0) {
 				return Err({ pos, message: "an environment variable name must be nonempty and contain no equals sign or NUL" })
@@ -1616,7 +1702,7 @@ setup_form = |setup, form|
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, screen-size, initial-media, local-storage, session-storage, env, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, env, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
 
@@ -1880,16 +1966,23 @@ step_form = |form, number, source_bytes| {
 			ExpectWork($rules)
 		}
 		("expect-work", _) => return usage("(expect-work (COUNTER BOUND N) …), with at least one bound")
+		("expect-growth", [Sym("constant", _)]) => ExpectGrowth(Constant)
+		("expect-growth", [Sym("linear", _)]) => ExpectGrowth(Linear)
+		("expect-growth", _) => return usage("(expect-growth constant) or (expect-growth linear)")
 		("mark-metrics", []) => MarkMetrics
 		("mark-metrics", _) => return usage("(mark-metrics)")
 		("expect-metric-delta", [Sym(name, np), Int(n, _)]) if n >= 0 => ExpectMetricDelta(metric_name(name, np)?, n)
 		("expect-metric-delta", _) => return usage("(expect-metric-delta METRIC N)")
 		("expect-metric-delta-at-most", [Sym(name, np), Int(n, bp)]) if n >= 0 => ExpectMetricDeltaAtMost(metric_name(name, np)?, n, bp)
 		("expect-metric-delta-at-most", _) => return usage("(expect-metric-delta-at-most METRIC N)")
-		("expect-allocations-at-most", [Int(n, bp)]) if n >= 0 => ExpectAllocationsAtMost(n, bp)
-		("expect-allocations-at-most", _) => return usage("(expect-allocations-at-most N)")
-		("expect-allocated-bytes-at-most", [Int(n, bp)]) if n >= 0 => ExpectAllocatedBytesAtMost(n, bp)
-		("expect-allocated-bytes-at-most", _) => return usage("(expect-allocated-bytes-at-most N)")
+		("expect-allocations-at-most", _) => match caps(args) {
+			Ok(found) => ExpectAllocationsAtMost(found)
+			Err(BadCaps) => return usage("(expect-allocations-at-most N), with :dev N after it or alone for a dev build")
+		}
+		("expect-allocated-bytes-at-most", _) => match caps(args) {
+			Ok(found) => ExpectAllocatedBytesAtMost(found)
+			Err(BadCaps) => return usage("(expect-allocated-bytes-at-most N), with :dev N after it or alone for a dev build")
+		}
 		("expect-no-new-live-allocations", []) => ExpectNoNewLiveAllocations
 		("expect-no-new-live-allocations", _) => return usage("(expect-no-new-live-allocations)")
 		("frame", []) => Frame(-1)
@@ -2042,16 +2135,36 @@ texts = |args, shape| {
 }
 
 ## Paths, all of them given `:times` over when the step ends with it.
-file_paths : List(Spec.Sx), Str -> Try(List(Str), Spec.Problem)
+file_paths : List(Spec.Sx), Str -> Try(Spec.Paths, Spec.Problem)
 file_paths = |args, shape| match args {
 	[.. as given, Sym(":times", pos), count] => match count {
-		Int(n, _) if n >= 1 and n <= 10_000 => {
-			once = texts(given, shape)?
-			Ok(List.repeat(once, n.to_u64_wrap()).join_map(|again| again))
-		}
-		_ => Err({ pos, message: ":times takes a count from 1 to 10000: ${shape}" })
+		Int(n, _) if n >= 1 and n <= most_times => Ok({ once: texts(given, shape)?, times: Count(n.to_u64_wrap()) })
+		Sym("size", _) => Ok({ once: texts(given, shape)?, times: EachSize })
+		_ => Err({ pos, message: ":times takes a count from 1 to ${most_times.to_str()}, or size: ${shape}" })
 	}
-	_ => texts(args, shape)
+	_ => Ok({ once: texts(args, shape)?, times: Count(1) })
+}
+
+most_times : I64
+most_times = 10_000
+
+gives_each_size : Spec.Step -> Bool
+gives_each_size = |step| match step.op {
+	Files(_, { times: EachSize, .. }) | Drop(_, { times: EachSize, .. }) => Bool.True
+	_ => Bool.False
+}
+
+op_at_size : Spec.Op, I64 -> Spec.Op
+op_at_size = |op, size| match op {
+	Files(at, { once, times: EachSize }) => Files(at, { once, times: Count(size.to_u64_wrap()) })
+	Drop(at, { once, times: EachSize }) => Drop(at, { once, times: Count(size.to_u64_wrap()) })
+	_ => op
+}
+
+every_path : Spec.Paths -> List(Str)
+every_path = |{ once, times }| match times {
+	Count(n) => List.repeat(once, n).join_map(|again| again)
+	EachSize => once
 }
 
 ints : List(Spec.Sx), Str -> Try(List(I64), Spec.Problem)
@@ -2749,10 +2862,10 @@ lowered = |op|
 		MenuAction(path) => ["menu"].concat(path)
 		ToolbarMenu(l, title) => ["toolbar-menu"].concat(loc_fields(l)).append(title)
 		Press({ key, heard }) => ["press", key.to_str(), if (heard == Any) "" else "observe"]
-		Files([], paths) => ["files"].concat(paths)
-		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(paths)
-		Drop([], paths) => ["drop"].concat(paths)
-		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(paths)
+		Files([], paths) => ["files"].concat(every_path(paths))
+		Files(l, paths) => ["files-at"].concat(loc_fields(l)).concat(every_path(paths))
+		Drop([], paths) => ["drop"].concat(every_path(paths))
+		Drop(l, paths) => ["drop-at"].concat(loc_fields(l)).concat(every_path(paths))
 		ScratchFile(path) => ["scratch-file", path]
 		RenameScratch(path, name) => ["rename-scratch", path, name]
 		RewriteScratch(path, text) => ["rewrite-scratch", path, text]
@@ -2807,11 +2920,11 @@ lowered = |op|
 		ExpectInterval(_, _) => ["effects"]
 		ExpectRequest(_, _) => ["effects"]
 		ExpectEffectState(_, _) => ["effects"]
-		MarkMetrics | ExpectWork(_) => ["metrics"]
+		MarkMetrics | ExpectWork(_) | ExpectGrowth(_) => ["metrics"]
 		ExpectMetricDelta(_, _) => ["metrics"]
 		ExpectMetricDeltaAtMost(_, _, _) => ["metrics"]
-		ExpectAllocationsAtMost(_, _) => ["metrics"]
-		ExpectAllocatedBytesAtMost(_, _) => ["metrics"]
+		ExpectAllocationsAtMost(_) => ["metrics"]
+		ExpectAllocatedBytesAtMost(_) => ["metrics"]
 		ExpectNoNewLiveAllocations => ["metrics"]
 		Frame(ms) => ["frame", if (ms < 0) "" else ms.to_str()]
 		FrameClock(c) => ["frame-clock", c]
@@ -2940,7 +3053,7 @@ observes = |op|
 		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) => Bool.True
 		Picker(_, { set, .. }) => !set
 		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
-		ExpectWork(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
+		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
 		ExpectAnnouncement(_, _, _) | ExpectAnnouncements(_) => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
 		ExpectProbe(_, _, _, _) | ExpectSurfaces(_) | ExpectAudioStatus(_) | ExpectTone(_, _) | ExpectEq(_) | ExpectSnapshot(_) | ExpectHistory(_) | ExpectSources(_) => Bool.True
@@ -3140,8 +3253,8 @@ expectation = |op, seen, mark| {
 		}
 		ExpectMetricDelta(name, want) => metric_delta(name, lines, mark, |d| d == want, "exactly ${want.to_str()}")
 		ExpectMetricDeltaAtMost(name, most, _) => metric_delta(name, lines, mark, |d| d <= most, "at most ${most.to_str()}")
-		ExpectAllocationsAtMost(most, _) => metric_delta("allocations", lines, mark, |d| d <= most, "at most ${most.to_str()}")
-		ExpectAllocatedBytesAtMost(most, _) => metric_delta("allocated_bytes", lines, mark, |d| d <= most, "at most ${most.to_str()}")
+		# `judge` holds these to the bound of the build's profile.
+		ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) => Ok({})
 		ExpectNoNewLiveAllocations => metric_delta("live_allocations", lines, mark, |d| d <= 0, "at most 0 (nothing left behind)")
 		ExpectMediaSubscriptions(query, want) => match lines {
 			[line] => match line.split_on(" ") {
@@ -3390,19 +3503,34 @@ metric_delta = |name, lines, mark, holds, wanted| {
 is_metric : Spec.Op -> Bool
 is_metric = |op|
 	match op {
-		ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_, _) | ExpectAllocatedBytesAtMost(_, _) | ExpectNoNewLiveAllocations => Bool.True
+		ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
 		_ => Bool.False
 	}
 
-## A ratcheted bound's metric, its bound and where the bound is written.
-bound_of : Spec.Op -> Try({ name : Str, most : I64, pos : Spec.Pos }, [NotABound])
-bound_of = |op|
+## The bounds of an allocation step, one for each profile that has one.
+caps : List(Spec.Sx) -> Try(Spec.Caps, [BadCaps])
+caps = |args| match args {
+	[Int(n, pos)] if n >= 0 => Ok({ speed: AtMost(n, pos), dev: NoCap })
+	[Sym(":dev", _), Int(n, pos)] if n >= 0 => Ok({ speed: NoCap, dev: AtMost(n, pos) })
+	[Int(n, pos), Sym(":dev", _), Int(m, dev_pos)] if n >= 0 and m >= 0 => Ok({ speed: AtMost(n, pos), dev: AtMost(m, dev_pos) })
+	_ => Err(BadCaps)
+}
+
+## A ratcheted bound's metric, and its bound in this build's profile.
+bound_of : Spec.Op, Spec.Bounds -> Try({ name : Str, cap : Spec.Cap, other : Spec.Cap }, [NotABound])
+bound_of = |op, bounds_mode| {
+	chosen = |name, { speed, dev }| match bounds_mode {
+		Judged => Ok({ name, cap: speed, other: dev })
+		Reported(Dev) => Ok({ name, cap: dev, other: speed })
+		Reported(_) => Ok({ name, cap: NoCap, other: speed })
+	}
 	match op {
-		ExpectMetricDeltaAtMost(name, most, pos) if Spec.ratcheted.contains(name) => Ok({ name, most, pos })
-		ExpectAllocationsAtMost(most, pos) => Ok({ name: "allocations", most, pos })
-		ExpectAllocatedBytesAtMost(most, pos) => Ok({ name: "allocated_bytes", most, pos })
+		ExpectMetricDeltaAtMost(name, most, pos) if Spec.ratcheted.contains(name) => chosen(name, { speed: AtMost(most, pos), dev: NoCap })
+		ExpectAllocationsAtMost(both) => chosen("allocations", both)
+		ExpectAllocatedBytesAtMost(both) => chosen("allocated_bytes", both)
 		_ => Err(NotABound)
 	}
+}
 
 ## The byte offset of a position in the source, counted as the reader counts.
 offset_of : List(U8), Spec.Pos -> U64
@@ -3980,6 +4108,26 @@ expect {
 		Err(_) => Bool.False
 	}
 }
+
+## A dev build is held to the bounds marked `:dev`, and only reports the others.
+expect {
+	source = "(test \"both\" (steps (expect-allocations-at-most 3 :dev 9) (expect-allocations-at-most :dev 7) (expect-allocated-bytes-at-most 5)))"
+	run = Spec.read_run("@1 obs\n|heap allocations 8\n@2 obs\n|heap allocations 8\n@3 obs\n|heap allocated_bytes 6\n@done\n")
+	judged = |mode| Spec.parse(source).map_ok(
+		|p| {
+			seen_by = Spec.judge(p, run, mode)
+			(seen_by.problems.map(|x| x.message), seen_by.reported.map(|x| x.message))
+		},
+	)
+	updated = Spec.parse(source).map_ok(|p| Spec.update(source, p, run, Reported(Dev)))
+	judged(Reported(Dev)) == Ok((["expected allocations to change by at most 7 since the window mounted, saw 8"], ["allocated_bytes changed by 6 since the window mounted (bound 5 not judged)"]))
+		and judged(Judged).map_ok(|(problems, reported)| (problems.len(), reported.len())) == Ok((2, 1))
+		and updated == Ok(source.replace_each(":dev 9", ":dev 8"))
+}
+expect ["", "\"a\"", ":dev", "3 :dev", "3 4", ":dev -1", "3 :speed 4"].all(|given| Spec.parse("(test \"x\" (steps (expect-allocations-at-most ${given})))").is_err())
+
+## Sizes and growth steps mean nothing without each other.
+expect Spec.parse("(test \"x\" (steps (click (button \"+\")) (expect-growth constant)))").is_err() and Spec.parse("(test \"x\" (setup (sizes \"n\" 1 4 16)) (steps (click (button \"+\"))))").is_err()
 
 ## Both modes judge dumps, text, work metrics and live allocations.
 expect {
@@ -4972,10 +5120,13 @@ expect Spec.parse("(test \"tools\" (steps (click (toolbar-item))))").is_err()
 
 ## Limits and expected jobs reach the host only for a recording.
 expect {
-	source = "(test \"x\" (setup (worker-pool 2)) (limits (event 04 :whole-turn 25 :main-thread 30 :fix \"plans/a/01-b.md\")) (expect-jobs :timeout 1 :cancelled 8) (steps (wait 1)))"
-	lines = "0\tlimit\tevent 4\twhole-turn\t25.0\tplans/a/01-b.md\n0\tlimit\tevent 4\tmain-thread\t30.0\tplans/a/01-b.md\n0\texpect-jobs\ttimeout\t1\n0\texpect-jobs\tcancelled\t8\n"
+	source = "(test \"x\" (setup (worker-pool 2) (sizes \"n\" 1 4 16)) (limits (event 04 :whole-turn 25 :main-thread 30 :fix \"plans/a/01-b.md\") (growth 2 :allocations 1.2 :fix \"o/r#12\")) (expect-jobs :timeout 1 :cancelled 8) (steps (wait 1) (expect-growth constant)))"
+	lines = "0\tlimit\tevent 4\twhole-turn\t25.0\tplans/a/01-b.md\n0\tlimit\tevent 4\tmain-thread\t30.0\tplans/a/01-b.md\n0\tlimit\tgrowth 2\tallocations\t1.2\to/r#12\n0\texpect-jobs\ttimeout\t1\n0\texpect-jobs\tcancelled\t8\n"
 	match Spec.parse(source) {
-		Ok(parsed) => Spec.lower_observed(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x.scm" }).contains(lines) and !Spec.lower(parsed).contains("limit")
+		Ok(parsed) => {
+			sent = |size| Spec.lower_observed(Spec.at_size(parsed, size), { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "x.scm" })
+			sent(16).contains(lines) and !sent(4).contains("limit") and !Spec.lower(parsed).contains("limit")
+		}
 		Err(_) => Bool.False
 	}
 }
@@ -4996,13 +5147,17 @@ expect [
 	"(limits (event 7 :whole-turn 40 :fix \"a.md\")) (limits (event 8 :whole-turn 40 :fix \"a.md\"))",
 	"(limits (event 0 :whole-turn 40 :fix \"a.md\"))",
 	"(limits (evnt 7 :whole-turn 40 :fix \"a.md\"))",
-	"(limits (growth 2 :allocations 20 :fix \"a.md\"))",
+	"(limits (growth 2 :allocations 1.2 :fix \"a.md\"))",
 	"(expect-jobs)",
 	"(expect-jobs :timeout 0)",
 	"(expect-jobs :ok 1)",
 	"(expect-jobs :timeout 1 :timeout 2)",
 	"(expect-jobs timeout 1)",
 ].keep_if(|section| Spec.parse("(test \"x\" ${section} (steps (wait 1)))").is_ok()) == []
+expect {
+	growth = |fields| Spec.parse("(test \"x\" (setup (sizes \"n\" 1 4 16)) (limits (growth 2 ${fields} :fix \"a.md\")) (steps (wait 1) (expect-growth constant)))").is_ok()
+	growth(":allocations 1.2") and growth(":view-create 0.5") and ![":allocations 0", ":alocations 1.2", ": 1.2", ":whole-turn 20"].any(growth)
+}
 expect Spec.parse("(test \"x\" (steps (wait 1)) (expect-jobs :timeout 1))").is_err() and Spec.parse("(demo \"x\" (expect-jobs :timeout 1) (steps (wait 1)))").is_err()
 
 ## A comment that once set a limit is an error at its own place.
@@ -5011,3 +5166,26 @@ expect {
 	[";", ";;", "; ;;\t", ";;;   "].all(|mark| old("; why\n(test \"x\" ${mark} capture : timeout 1\n (steps (wait 1)))") == Err((2, 11)))
 		and old("(test \"x; capture: y\" (steps (wait 1))) ; captured: well").is_ok()
 }
+
+## Each size reaches the app through local storage, and growth steps are
+## recorded like the other work expectations.
+expect {
+	source = "(test \"rows\" (setup (sizes \"n\" 10 40 160)) (steps (click (button \"+\")) (expect-growth constant)))"
+	Spec.parse(source).map_ok(
+		|parsed| Spec.lower_observed(Spec.at_size(parsed, 40), { out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "rows@40.scm" }),
+	) == Ok("roc-spec 1\n0\ttime\t0\n0\tlocal-storage\tn\t40\n0\tspec-source\trows@40.scm\trows\n1\tclick\t1\tbutton\t+\n2\tmetrics\t1\t51\t(click (button \"+\"))\t(expect-growth constant)\n")
+}
+
+## `:times size` gives a file for each of the run's size.
+expect {
+	sized = |given, step| Spec.parse("(test \"x\" (setup ${given}) (steps ${step} (expect-growth linear)))")
+	steps = |step| sized("(sizes \"n\" 2 4 8)", step).map_ok(|parsed| Spec.lower(Spec.at_size(parsed, 4)))
+	steps("(files \"a\" \"b\" :times size)") == steps("(files \"a\" \"b\" :times 4)")
+		and steps("(drop \"a\" :times size)") == steps("(drop \"a\" :times 4)")
+		and sized("(sizes \"n\" 100 1000 20000)", "(drop \"a\" :times size)").is_err()
+		and Spec.parse("(test \"x\" (steps (drop \"a\" :times size)))").is_err()
+}
+
+expect ["\"n\" 10 40", "\"n\" 10 19 40", "\"n\" 0 10 40", "10 20 40"].all(
+	|given| Spec.parse("(test \"x\" (setup (sizes ${given})) (steps (reload)))").is_err(),
+)

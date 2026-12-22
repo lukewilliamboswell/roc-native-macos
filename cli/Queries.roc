@@ -9,6 +9,7 @@ Queries := [].{
 		{ name: "effects", filename: "effects.sql", sql: sql_effects },
 		{ name: "findings", filename: "findings.sql", sql: sql_findings },
 		{ name: "frames", filename: "frames.sql", sql: sql_frames },
+		{ name: "growth", filename: "growth.sql", sql: sql_growth },
 		{ name: "health", filename: "health.sql", sql: sql_health },
 		{ name: "idle_work", filename: "idle_work.sql", sql: sql_idle_work },
 		{ name: "input_latency", filename: "input_latency.sql", sql: sql_input_latency },
@@ -927,7 +928,7 @@ sql_findings =
 	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
 	\\),
 	\\limits (place, measure, most) AS (
-	\\    SELECT place, measure, most FROM spec_rules WHERE rule = 'limit'
+	\\    SELECT place, measure, most FROM spec_rules WHERE rule = 'limit' AND place NOT LIKE 'growth %'
 	\\),
 	\\-- A nested run loop suspends the tick that started it.
 	\\named AS MATERIALIZED (
@@ -1168,6 +1169,238 @@ sql_frames =
 	\\LEFT JOIN latest AS f ON e.evidence_status <> 'not known'
 	\\LEFT JOIN ranked AS r ON r.frame_id = f.id AND r.rn = 1
 	\\ORDER BY f.presented_ns DESC, f.id DESC;
+	\\
+
+sql_growth =
+	\\-- growth.sql: does a step's cost grow faster than the size it runs at?
+	\\--
+	\\--   sqlite3 -readonly -header -column \\
+	\\--     -cmd "ATTACH 'medium.db' AS medium" -cmd "ATTACH 'large.db' AS large" \\
+	\\--     small.db < observatory/queries/growth.sql
+	\\--
+	\\-- The three captures are one spec's runs at the sizes its setup gives with
+	\\-- (sizes "key" SMALL MEDIUM LARGE). A run's size is at the end of its spec
+	\\-- name, as in tests/specs/list@1000.scm.
+	\\--
+	\\-- Each (expect-growth constant) or (expect-growth linear) step declares
+	\\-- what the action before it may cost. The report has a row for each count of
+	\\-- each such step that changed between the sizes, and a row for each step
+	\\-- in which none did:
+	\\--
+	\\--   growth is the power of the size that the cost follows: 0 for a cost
+	\\--   that stays the same, 1 for one in proportion, 2 for a quadratic one.
+	\\--   It compares what each added item costs in the two steps from one size
+	\\--   to the next, so a fixed cost cannot hide growth. A `constant` step is
+	\\--   also judged by the least-squares slope of ln(count) on ln(size) and by
+	\\--   the slope of each rise of 8 or more from one size to the next, and growth
+	\\--   is the greatest of them.
+	\\--
+	\\--   A count can also level off after the middle size, as when the smallest
+	\\--   size does not fill a window. In a `constant` step it then stays the same
+	\\--   to the largest size, by the same bounds. In a `linear` step the added
+	\\--   items follow a power of 0.5 or less. Then growth is the slope of the rise
+	\\--   to the middle size. A `constant` step may rise there in proportion, up to
+	\\--   1.15. In a `linear` step no third size can take a fixed part out of that
+	\\--   slope, so it may be up to 1.5.
+	\\--
+	\\-- A count below 8 is taken as 8, because the slope between counts such as
+	\\-- 0, 1 and 2 means nothing. The verdicts are:
+	\\--
+	\\--   grows           a constant step with a slope above 0.15, or whose added
+	\\--                   items each cost something, or above 1.15 where it levels
+	\\--                   off
+	\\--   superlinear     a linear step above 1.15, or above 1.5 where it levels off
+	\\--
+	\\-- Three sizes cannot tell everything apart. 1000n + n^2 passes as linear while
+	\\-- the first part is the larger, and n ln(n) is above 1.15 at sizes such as 16,
+	\\-- 64 and 256. A constant step whose count follows the size up to the middle one
+	\\-- and then stays passes, so the smallest size should fill the window.
+	\\--
+	\\-- The other verdicts are:
+	\\--
+	\\--   accepted        one of those two, within the ceiling of a limit
+	\\--   unneeded        a limit for a count that no longer grows
+	\\--   no work         a step that did nothing at some size, so its cost says
+	\\--                   nothing
+	\\--   not comparable  a capture lost rows, or they are not three sizes of the
+	\\--                   same steps
+	\\--   ok              anything else
+	\\--
+	\\-- The spec's limits on growth are in the largest run's spec_rules, with a
+	\\-- place such as 'growth 2', the count as measure and its ceiling as most.
+	\\--
+	\\-- Only counts are judged, never times. Allocations are those of the turns
+	\\-- in the step, so compare captures of one build profile. payload-bytes is
+	\\-- what those turns were given: typed text, a reply or a selection.
+	\\WITH
+	\\limits (step, name, most) AS (
+	\\    SELECT CAST(substr(place, 8) AS INTEGER), measure, most
+	\\    FROM large.spec_rules WHERE rule = 'limit' AND place LIKE 'growth %'
+	\\),
+	\\steps (part, id, file, step, action, line, declared, start_ns, end_ns) AS MATERIALIZED (
+	\\    SELECT 1, id, spec_file, row_number() OVER (ORDER BY id), step_text, line, expectation, start_ns, end_ns
+	\\    FROM main.spec_steps WHERE expectation LIKE '(expect-growth %'
+	\\    UNION ALL
+	\\    SELECT 2, id, spec_file, row_number() OVER (ORDER BY id), step_text, line, expectation, start_ns, end_ns
+	\\    FROM medium.spec_steps WHERE expectation LIKE '(expect-growth %'
+	\\    UNION ALL
+	\\    SELECT 3, id, spec_file, row_number() OVER (ORDER BY id), step_text, line, expectation, start_ns, end_ns
+	\\    FROM large.spec_steps WHERE expectation LIKE '(expect-growth %'
+	\\),
+	\\stems (part, stem) AS (
+	\\    SELECT part, substr(min(file), 1, length(min(file)) - 4) FROM steps GROUP BY part
+	\\),
+	\\runs (part, name, size) AS (
+	\\    SELECT part, rtrim(stem, '0123456789'), CAST(substr(stem, length(rtrim(stem, '0123456789')) + 1) AS INTEGER)
+	\\    FROM stems
+	\\),
+	\\sizes (small, medium, large) AS (
+	\\    SELECT max(CASE part WHEN 1 THEN size END), max(CASE part WHEN 2 THEN size END), max(CASE part WHEN 3 THEN size END)
+	\\    FROM runs
+	\\    HAVING count(*) = 3 AND count(DISTINCT name) = 1
+	\\),
+	\\-- A family that lost rows cannot give its true count.
+	\\statuses (run, family, status, omitted) AS (
+	\\    SELECT r.column1, f.column1, m.status, m.omitted_events
+	\\    FROM (VALUES ('small'), ('medium'), ('large')) AS r
+	\\    CROSS JOIN (VALUES ('turns'), ('spec_steps'), ('spec_step_work'), ('spec_rules')) AS f
+	\\    LEFT JOIN (
+	\\        SELECT 'small' AS run, family, status, omitted_events FROM main.measurement_status
+	\\        UNION ALL SELECT 'medium', family, status, omitted_events FROM medium.measurement_status
+	\\        UNION ALL SELECT 'large', family, status, omitted_events FROM large.measurement_status
+	\\    ) AS m ON m.run = r.column1 AND m.family = f.column1
+	\\),
+	\\evidence AS (
+	\\    SELECT
+	\\        CASE
+	\\            WHEN SUM(status IS NULL OR status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+	\\            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(omitted) || ' omitted'
+	\\            ELSE 'complete'
+	\\        END AS evidence_status,
+	\\        COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN run || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
+	\\    FROM statuses
+	\\),
+	\\-- One row a step, with what does not match between the runs.
+	\\plan (step, action, line, declared, matched) AS MATERIALIZED (
+	\\    SELECT s.step, min(s.action), min(s.line), min(s.declared),
+	\\           count(*) = 3 AND count(DISTINCT s.action) = 1 AND count(DISTINCT s.declared) = 1
+	\\           AND (SELECT evidence_status = 'complete' FROM evidence)
+	\\           AND COALESCE((SELECT z.small > 0 AND z.small < z.medium AND z.medium < z.large FROM sizes AS z), 0)
+	\\    FROM steps AS s GROUP BY s.step
+	\\),
+	\\-- Each turn with when the last action before it began, in one pass over both.
+	\\-- Two steps may follow one action, the second after (await-work). The cast lets
+	\\-- SQLite look the action up by that time.
+	\\owned (part, began, is_turn, at_ns, allocs, bytes, payload) AS (
+	\\    SELECT part, CAST(max(CASE WHEN is_turn THEN NULL ELSE at_ns END) OVER (PARTITION BY part ORDER BY at_ns, is_turn ROWS UNBOUNDED PRECEDING) AS INTEGER), is_turn, at_ns, allocs, bytes, payload
+	\\    FROM (
+	\\        SELECT part, 0 AS is_turn, start_ns AS at_ns, 0 AS allocs, 0 AS bytes, 0 AS payload FROM steps
+	\\        UNION ALL SELECT 1, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes FROM main.turns
+	\\        UNION ALL SELECT 2, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes FROM medium.turns
+	\\        UNION ALL SELECT 3, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes FROM large.turns
+	\\    )
+	\\),
+	\\counts (part, step, name, count) AS MATERIALIZED (
+	\\    SELECT s.part, s.step, w.op, w.count
+	\\    FROM steps AS s JOIN main.spec_step_work AS w ON w.step_id = s.id WHERE s.part = 1
+	\\    UNION ALL
+	\\    SELECT s.part, s.step, w.op, w.count
+	\\    FROM steps AS s JOIN medium.spec_step_work AS w ON w.step_id = s.id WHERE s.part = 2
+	\\    UNION ALL
+	\\    SELECT s.part, s.step, w.op, w.count
+	\\    FROM steps AS s JOIN large.spec_step_work AS w ON w.step_id = s.id WHERE s.part = 3
+	\\    UNION ALL
+	\\    SELECT s.part, s.step, c.name, sum(CASE c.name WHEN 'allocations' THEN o.allocs WHEN 'payload-bytes' THEN o.payload ELSE o.bytes END)
+	\\    FROM owned AS o JOIN steps AS s ON s.part = o.part AND s.start_ns = o.began AND o.at_ns <= s.end_ns
+	\\    CROSS JOIN (SELECT 'allocations' AS name UNION ALL SELECT 'allocated-bytes' UNION ALL SELECT 'payload-bytes') AS c
+	\\    WHERE o.is_turn
+	\\    GROUP BY s.part, s.step, c.name
+	\\),
+	\\sides (step, name, small, medium, large) AS (
+	\\    SELECT step, name,
+	\\           sum(CASE part WHEN 1 THEN count ELSE 0 END),
+	\\           sum(CASE part WHEN 2 THEN count ELSE 0 END),
+	\\           sum(CASE part WHEN 3 THEN count ELSE 0 END)
+	\\    FROM counts GROUP BY step, name
+	\\),
+	\\-- Steps that recorded nothing at one of the sizes.
+	\\idle (step) AS (
+	\\    SELECT step FROM plan
+	\\    WHERE step NOT IN (SELECT step FROM counts WHERE count > 0 GROUP BY step HAVING count(DISTINCT part) = 3)
+	\\),
+	\\logs (step, name, a, b, c, x, y, z, first, second, up, further) AS (
+	\\    SELECT s.step, s.name,
+	\\           ln(max(s.small, 8)), ln(max(s.medium, 8)), ln(max(s.large, 8)),
+	\\           ln(z.small), ln(z.medium), ln(z.large),
+	\\           -- What the added items cost, each rise against the items added.
+	\\           max(s.medium - s.small, 8) * 1.0 / (z.medium - z.small),
+	\\           max(s.large - s.medium, 0) * 1.0 / (z.large - z.medium),
+	\\           s.medium - s.small, s.large - s.medium
+	\\    FROM sides AS s CROSS JOIN sizes AS z
+	\\    WHERE s.small <> s.medium OR s.medium <> s.large
+	\\),
+	\\-- to_medium and to_large are the slopes of the two rises, 0 for one below 8.
+	\\rates (step, name, constant, slope, added, to_medium, to_large, last, further) AS (
+	\\    SELECT l.step, l.name, p.declared LIKE '(expect-growth constant%',
+	\\           (3 * (l.a * l.x + l.b * l.y + l.c * l.z) - (l.a + l.b + l.c) * (l.x + l.y + l.z))
+	\\           / (3 * (l.x * l.x + l.y * l.y + l.z * l.z) - (l.x + l.y + l.z) * (l.x + l.y + l.z)),
+	\\           CASE WHEN l.second <= 0 THEN 0 ELSE max(0, 1 + ln(l.second / l.first) * 2 / (l.z - l.x)) END,
+	\\           CASE WHEN l.up >= 8 THEN round((l.b - l.a) / (l.y - l.x), 2) ELSE 0 END,
+	\\           CASE WHEN l.further >= 8 THEN (l.c - l.b) / (l.z - l.y) ELSE 0 END,
+	\\           (l.c - l.b) / (l.z - l.y), l.further
+	\\    FROM logs AS l JOIN plan AS p ON p.step = l.step
+	\\),
+	\\-- Whether the count levels off after the middle size, so that only its first
+	\\-- rise is left to judge. A constant count does when it stays level over the
+	\\-- last step, and a linear one when its added items cost much less than before.
+	\\levels (step, name, constant, slope, added, to_medium, to_large, further, levelled) AS (
+	\\    SELECT step, name, constant, slope, added, to_medium, to_large, further,
+	\\           CASE WHEN constant THEN abs(last) <= 0.15 AND NOT (further >= 8 AND added > 0.5) ELSE added <= 0.5 END
+	\\    FROM rates
+	\\),
+	\\-- A constant step's added items count only when the last rise is real. A cost
+	\\-- that follows the logarithm of the size stays near 0 there.
+	\\grown (step, name, growth, over) AS MATERIALIZED (
+	\\    SELECT step, name,
+	\\           CASE WHEN levelled THEN to_medium
+	\\                WHEN constant THEN max(slope, to_medium, to_large, CASE WHEN further >= 8 THEN added ELSE 0 END)
+	\\                ELSE added END,
+	\\           CASE WHEN levelled THEN to_medium > CASE WHEN constant THEN 1.15 ELSE 1.5 END
+	\\                WHEN constant THEN max(slope, to_medium, to_large) > 0.15 OR (further >= 8 AND added > 0.5)
+	\\                ELSE added > 1.15 END
+	\\    FROM levels
+	\\),
+	\\report (step, line, action, declared, name, small, medium, large, growth, verdict) AS (
+	\\    SELECT p.step, p.line, p.action, substr(p.declared, 16, length(p.declared) - 16),
+	\\           s.name, s.small, s.medium, s.large, round(g.growth, 2),
+	\\           CASE
+	\\               WHEN NOT p.matched THEN 'not comparable'
+	\\               WHEN p.step IN (SELECT step FROM idle) THEN 'no work'
+	\\               WHEN g.over AND round(g.growth, 2) <= m.most THEN 'accepted'
+	\\               WHEN g.over AND p.declared LIKE '(expect-growth constant%' THEN 'grows'
+	\\               WHEN g.over THEN 'superlinear'
+	\\               ELSE 'ok'
+	\\           END
+	\\    FROM plan AS p
+	\\    LEFT JOIN grown AS g ON g.step = p.step AND p.matched AND p.step NOT IN (SELECT step FROM idle)
+	\\    LEFT JOIN sides AS s ON s.step = g.step AND s.name = g.name
+	\\    LEFT JOIN limits AS m ON m.step = g.step AND m.name = g.name
+	\\    UNION ALL
+	\\    SELECT m.step, COALESCE(p.line, 0), COALESCE(p.action, 'no such growth step'), COALESCE(substr(p.declared, 16, length(p.declared) - 16), ''),
+	\\           m.name, NULL, NULL, NULL, NULL, 'unneeded'
+	\\    FROM limits AS m LEFT JOIN plan AS p ON p.step = m.step
+	\\    WHERE COALESCE(p.matched, 1) AND m.step NOT IN (SELECT step FROM idle)
+	\\      AND NOT EXISTS (SELECT 1 FROM grown AS g WHERE g.step = m.step AND g.name = m.name AND g.over)
+	\\    UNION ALL
+	\\    SELECT 0, 0, 'no expect-growth step was recorded', '', NULL, NULL, NULL, NULL, NULL, 'not comparable'
+	\\    WHERE NOT EXISTS (SELECT 1 FROM steps)
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, r.verdict, r.step, r.line,
+	\\       replace(replace(r.action, char(10), ' '), char(9), ' ') AS action,
+	\\       r.declared, r.name AS count, r.small, r.medium, r.large, r.growth
+	\\FROM evidence AS e
+	\\LEFT JOIN report AS r ON 1
+	\\ORDER BY r.verdict IN ('ok', 'accepted'), r.verdict = 'ok', r.step, r.growth DESC;
 	\\
 
 sql_health =
@@ -1549,8 +1782,8 @@ sql_rises =
 	\\--           not comparable  the recordings do not have the same turns, so
 	\\--                           no other row is given. what names the reason.
 	\\-- change    more work     a count rose by over a tenth, and by enough to
-	\\--                         matter: 10 allocations, 64 command bytes or one
-	\\--                         native operation. Repeated runs of the same code
+	\\--                         matter: 10 allocations, 1,024 allocated bytes, 64
+	\\--                         command bytes or one native operation. Repeated runs of the same code
 	\\--                         agree on counts, so look at the change you made.
 	\\--           new miss      time was within its target (see findings.sql) and
 	\\--                         is now at least twice it.
@@ -1597,12 +1830,12 @@ sql_rises =
 	\\        COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
 	\\    FROM statuses
 	\\),
-	\\turned (side, id, kind, place, total, engine, rest, allocs, bytes, tick_id, start_ns, end_ns, answers) AS MATERIALIZED (
+	\\turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, answers) AS MATERIALIZED (
 	\\    SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
 	\\        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0), t.engine_ns,
 	\\        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
 	\\            WHEN 1 THEN k.end_ns - k.start_ns - k.suspended_ns - MAX(t.end_ns - t.start_ns) OVER (PARTITION BY t.tick_id) END,
-	\\        t.alloc_calls, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+	\\        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
 	\\        CASE t.kind WHEN 'effect-answer' THEN 'effect-answers of kind ' || COALESCE(e.kind, 'unknown') END
 	\\    FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
 	\\    LEFT JOIN (SELECT turn_id, MIN(kind) AS kind FROM main.effects WHERE event = 'delivered' GROUP BY turn_id) AS e ON e.turn_id = t.id
@@ -1611,7 +1844,7 @@ sql_rises =
 	\\        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0), t.engine_ns,
 	\\        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
 	\\            WHEN 1 THEN k.end_ns - k.start_ns - k.suspended_ns - MAX(t.end_ns - t.start_ns) OVER (PARTITION BY t.tick_id) END,
-	\\        t.alloc_calls, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+	\\        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
 	\\        CASE t.kind WHEN 'effect-answer' THEN 'effect-answers of kind ' || COALESCE(e.kind, 'unknown') END
 	\\    FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
 	\\    LEFT JOIN (SELECT turn_id, MIN(kind) AS kind FROM other.effects WHERE event = 'delivered' GROUP BY turn_id) AS e ON e.turn_id = t.id
@@ -1672,6 +1905,7 @@ sql_rises =
 	\\),
 	\\operations (side, place, what, value, floor) AS (
 	\\    SELECT side, place, 'allocations', allocs, 10 FROM turned
+	\\    UNION ALL SELECT side, place, 'allocated-bytes', alloc_bytes, 1024 FROM turned
 	\\    UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
 	\\    UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
 	\\    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
@@ -1712,13 +1946,17 @@ sql_rises =
 	\\    GROUP BY what, floor, answers HAVING COUNT(*) * 2 > answers
 	\\),
 	\\-- Jobs run beside each other, so those of one task are counted together.
-	\\jobs (task, what, a_jobs, b_jobs, a, b) AS (
-	\\    SELECT task, what, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
+	\\jobs (task, what, floor, a_jobs, b_jobs, a, b) AS (
+	\\    SELECT task, what, CASE WHEN what LIKE '%bytes' THEN 1024 ELSE 10 END, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
 	\\    FROM (
 	\\        SELECT 'a' AS side, task, 'allocations' AS what, 1 AS ran, alloc_calls AS calls FROM main.worker_jobs WHERE outcome = 'ok'
 	\\        UNION ALL SELECT 'b', task, 'allocations', 1, alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'a', task, 'allocated-bytes', 1, alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'b', task, 'allocated-bytes', 1, alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
 	\\        UNION ALL SELECT 'a', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM main.worker_jobs WHERE outcome = 'ok'
 	\\        UNION ALL SELECT 'b', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'a', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
+	\\        UNION ALL SELECT 'b', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
 	\\    ) GROUP BY task, what
 	\\),
 	\\openings AS (
@@ -1751,8 +1989,8 @@ sql_rises =
 	\\    SELECT 'fails', 'more work', 'most effect-answers', NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
 	\\    FROM most WHERE NOT EXISTS (SELECT 1 FROM unlike)
 	\\    UNION ALL
-	\\    SELECT 'fails', 'more work', 'jobs of ' || task, NULL, what, a, b, 1, 1.0 * b / MAX(a, 10)
-	\\    FROM jobs WHERE a_jobs = b_jobs AND b * 10 > a * 11 AND b - a >= 10 AND NOT EXISTS (SELECT 1 FROM unlike)
+	\\    SELECT 'fails', 'more work', 'jobs of ' || task, NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
+	\\    FROM jobs WHERE a_jobs = b_jobs AND b * 10 > a * 11 AND b - a >= floor AND NOT EXISTS (SELECT 1 FROM unlike)
 	\\    UNION ALL
 	\\    SELECT 'look', 'other jobs', 'jobs of ' || task, NULL, what || ', by number of jobs', a_jobs, b_jobs, 4, NULL
 	\\    FROM jobs WHERE a_jobs <> b_jobs AND NOT EXISTS (SELECT 1 FROM unlike)

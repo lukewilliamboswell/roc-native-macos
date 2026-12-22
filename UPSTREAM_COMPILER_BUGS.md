@@ -19,7 +19,7 @@ version to "Seen with".
 
 - Name: `omitted-signals`
 - Seen with: 0.1.0
-- Marked in: `bench/rows/src/main.roc`, `docs/ui.adoc`,
+- Marked in: `bench/app/src/main.roc`, `docs/ui.adoc`,
   `examples/counter/src/main.roc`, `examples/mandelbrot/src/main.roc`,
   `examples/starter/src/Commands.roc`, `examples/todos/src/main.roc`,
   `platform/Ui.roc`, `tests/apps/builders/src/main.roc`,
@@ -51,7 +51,8 @@ avoids these crashes for apps built with the tool (see "Large stores compile
 slowly with specialization").
 
 Run each command from the checkout root with the platform built, unless it
-changes directory. First remove the signals it names.
+changes directory. First remove the signals it names. Rows was a bench that
+`bench/app` replaced, so check out 7ac19965 for its commands.
 
 | Remove | Failing command |
 |---|---|
@@ -72,14 +73,9 @@ changes directory. First remove the signals it names.
 
 Run `blueprint run prepare-star` before the commands under `tests/star/`.
 
-Rows needs its explicit signals even though `--specialize=no` builds it,
-because each write then copies the table (see "An unspecialized build copies a
-list written through a generic record").
-
 Before removing the signals, repeat every command with the new compiler. Then
 run the specs of those apps, `blueprint run check -- star bench fixtures
-matrix` and `blueprint run check -- glue`. Five ticks of Rows must keep the same
-allocation bounds at both sizes, and the stop fixtures must still stop with
+matrix` and `blueprint run check -- glue`. The stop fixtures must still stop with
 their own diagnostics.
 
 ## Specialized builds of some apps crash
@@ -178,7 +174,9 @@ input must pass too.
 
 - Name: `slow-lambda-sets`
 - Seen with: 0.1.0
-- Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
+- Marked in: `.github/workflows/release.yml`,
+  `bench/app/tests/specs/grid.scm`, `bench/app/tests/specs/interval.scm`,
+  `bench/app/tests/specs/list.scm`, `cli/BuildProfile.roc`,
   `docs/tool.adoc`, `examples/stopwatch/tests/specs/start-stop-reset.scm`,
   `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`
 
@@ -189,12 +187,13 @@ values in "Specialized optimized builds can write the wrong cell". Fixing one of
 them is not enough to remove it.
 
 `BuildProfile.specialization` holds the option. The tool, the roc-star
-campaigns, the demo recordings and `bench/alloc` take it from there. The release
+campaigns and the demo recordings take it from there. The release
 workflow repeats it, because its job has no checkout. `Repo.matrix_apps` builds
 `workers` for this Mac only, because a specialized build of it takes minutes.
 `docs/tool.adoc` explains the option to authors. Change them all together.
-Then record the speed bounds again, those of the Stopwatch spec listed above
-among them.
+Then record the speed bounds again, those of the specs listed above among them.
+The benches that `bench/app` replaced had lower ones: 14 allocations for a
+selection, 81 for five intervals and 50 for three hovers.
 
 To reproduce the original compile-time cost on an independent basic-cli program,
 generate the 64-cell, 64-handler case from the repository history and
@@ -581,7 +580,7 @@ the program above.
 
 - Name: `open-top-level`
 - Seen with: 0.1.0
-- Marked in: `bench/files/src/main.roc`, `bench/rows/src/main.roc`, `docs/develop.adoc`,
+- Marked in: `bench/app/src/main.roc`, `docs/develop.adoc`,
   `docs/first-app.adoc`, `examples/checksum/src/main.roc`,
   `examples/contacts/src/main.roc`, `examples/mandelbrot/src/main.roc`,
   `examples/releases/src/main.roc`, `examples/stopwatch/src/main.roc`,
@@ -703,8 +702,11 @@ requests none. With nightly-2026-12-21-7b8f42a both request none, and so does
 either compiler with `--specialize=yes`.
 
 The engine writes a table through such a record, so a write of one row copies
-the table's column. One tick of `bench/rows` changes three rows. These are the
-bytes one tick allocates with `--opt=dev`, from a capture of five ticks:
+the table's column. The specs of `bench/app` show it: a step that writes one
+row allocates bytes in proportion to the rows, although the number of
+allocations does not grow. Each such step has a `growth` limit for
+`:allocated-bytes` that names this section. These are the bytes that one write
+of three rows allocates with `--opt=dev`, measured with an earlier bench:
 
 | Compiler | 2,000 rows | 200,000 rows |
 |---|---|---|
@@ -712,12 +714,23 @@ bytes one tick allocates with `--opt=dev`, from a capture of five ticks:
 | nightly-2026-12-21-7b8f42a | 39,884 | 39,884 |
 
 The app and the engine are the same in both rows, and with the nightly nothing
-in a tick follows the number of rows. So the growth comes from the compiler,
+in a write follows the number of rows. So the growth comes from the compiler,
 and the engine has no copy of its own to remove. Whether this defect alone
-causes it, or it and others that the nightly also fixes, is not known.
+causes it, or it and others that the nightly also fixes, is not known: "A
+closure returned from a generic function copies the list it holds" has the
+same effect. The scenarios tried with `--specialize=yes` (list, outline,
+timers, windows and handles) no longer grow, or grow only in proportion where
+each row must be written.
 
-Nothing here works around it, so the Rows specs fail their bounds in the Speed
-profile. Judge them again with the next compiler.
+A speed build copies the table too, because it does not specialize either. Five
+intervals that each write three rows allocate at most these bytes in one turn:
+77,282 at 1,000 rows, 245,282 at 8,000 and 1,589,282 at 64,000. So
+`interval.scm` has no fixed bound on bytes, only its `growth` limit.
+
+Nothing here works around it. With the next compiler, run
+`blueprint run check -- bench`, which reports each limit that no step needs any
+more. Remove those, and name the closure section in the ones that remain if the
+defect here is gone.
 
 ## A closure returned from a generic function copies the list it holds
 

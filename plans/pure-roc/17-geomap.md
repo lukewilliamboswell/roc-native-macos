@@ -188,7 +188,7 @@ roc-star: a new family `tests/star/geomap/`. `roc-native-windows` has no suite f
 - Selecting a region has `mark-decode` and `layer-draw` 0.
 - A region with `Missing` data is drawn in the no-data ink (`MapLand`).
 
-`bench/atlas` draws the largest geometry Harbourline ships and records a scripted pan with `ROC_BENCH=1`, beside `bench/grid` and `bench/rows`. It bounds the main thread's part of a pan step as `constant` in the geometry, whose picture is drawn off it ("Build a large drawing in a worker job").
+`bench/atlas` draws the largest geometry Harbourline ships and records a scripted pan with `ROC_BENCH=1`, beside `bench/app`. It bounds the main thread's part of a pan step as `constant` in the geometry, whose picture is drawn off it ("Build a large drawing in a worker job").
 
 ## Documentation
 

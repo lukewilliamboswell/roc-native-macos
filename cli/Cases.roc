@@ -51,7 +51,7 @@ Cases := [].{
 		for path in paths {
 			if !names.is_empty() or !SpecRun.is_demo!(path.display()) {
 				_ = SpecRun.spec_output(path)?
-				$cases = $cases.append(path)
+				$cases = $cases.concat(SpecRun.runs!(path.display()).map(Path.utf8))
 			}
 		}
 		if $cases.is_empty() {
@@ -69,7 +69,7 @@ Cases := [].{
 			Stdout.line!("Measuring specs in a ${profile_name} build.")?
 		}
 		if update and bounds != Judged {
-			Stdout.line!("To lower allocation bounds, rerun this update with `--profile speed` and the same spec names and directory.")?
+			Stdout.line!("${if (profile == Dev) "This lowers only the bounds given with `:dev`. " else ""}To lower ${if (profile == Dev) "the other" else "allocation"} bounds, rerun this update with `--profile speed` and the same spec names and directory.")?
 		}
 		if expects == RunExpects {
 			test_expects!(entry, WarningsFail, replacements, selection)?
@@ -98,6 +98,7 @@ Cases := [].{
 		Stdout.line!("Running ${total.to_str()} specs${rewrite}...")?
 		var $failed = []
 		var $reported = 0.U64
+		var $sized = []
 		for path in $cases {
 			spec = path.display()
 			run = { program: executable, dir: root, spec, update, bounds, metrics, failure_shot, args: [], env }
@@ -148,6 +149,9 @@ Cases := [].{
 					Stdout.line!("  ${line}")?
 				}
 			}
+			if SpecRun.source_file(spec) != spec {
+				$sized = $sized.append({ spec, capture })
+			}
 			for shot in shots {
 				Stdout.line!("  Screenshot: ${shot.path}")?
 			}
@@ -155,6 +159,28 @@ Cases := [].{
 				Stdout.line!("  ${line}")?
 			}
 			$reported = $reported + reported.len()
+		}
+		# The runs of one spec are together, small to large.
+		if !metrics {
+			for runs in $sized.chunks_of(3) {
+				match runs {
+					[small, medium, large] if ![small, medium, large].any(|run| run.capture.is_empty()) => {
+						file = SpecRun.source_file(small.spec)
+						problems = ObserveRun.growth!(file, { small: small.capture, medium: medium.capture, large: large.capture }) ? |problem| ObserveFailed(problem)
+						for problem in problems {
+							Stdout.line!("  ${problem}")?
+						}
+						if problems.is_empty() {
+							Stdout.line!("PASS ${file} grows as it says")?
+						} else {
+							Stdout.line!("FAIL ${file} grows faster than it says")?
+							$failed = $failed.append(file)
+						}
+					}
+					[{ spec, .. }, ..] => Stdout.line!("  ${SpecRun.source_file(spec)}: its growth was not judged. Add `--observe` to record and compare its sizes.")?
+					[] => {}
+				}
+			}
 		}
 		if metrics {
 			if observing != Unrecorded and !$failed.is_empty() {
@@ -200,8 +226,8 @@ expect {
 ## Parse the source before touching an earlier capture, then run that same source.
 run_one! : SpecRun.Run, Path.Path, Observing.Observing => Try({ capture : Str, result : SpecRun.Result }, _)
 run_one! = |run, path, observing| {
-	source = Path.read_utf8!(path)?
-	parsed = match Spec.parse(source) {
+	{ source, parsed: loaded } = SpecRun.load!(path.display())?
+	parsed = match loaded {
 		Ok(good) => good
 		Err(problem) => return Ok({ capture: "", result: { outcome: Failed([SpecRun.located(run.spec, problem)]), reported: [], shots: [], stderr: "" } })
 	}

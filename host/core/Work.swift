@@ -2,7 +2,7 @@ import Foundation
 
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
-    case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, windowResize, listReload, listRowReload, rowMaterialize, displayForced
+    case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake
 
     package var name: String {
@@ -23,6 +23,7 @@ package enum WorkOp: Int, CaseIterable {
         case .listReload: "list-reload"
         case .listRowReload: "list-row-reload"
         case .rowMaterialize: "row-materialize"
+        case .menuItemInsert: "menu-item-insert"
         case .displayForced: "display-forced"
         case .analysisWake: "analysis-wake"
         }
@@ -50,6 +51,7 @@ package struct WorkCounters {
     package var listReload: Int64 = 0
     package var listRowReload: Int64 = 0
     package var rowMaterialize: Int64 = 0
+    package var menuItemInsert: Int64 = 0
     package var displayForced: Int64 = 0
     package var analysisWake: Int64 = 0
 
@@ -58,7 +60,7 @@ package struct WorkCounters {
                  constraintPass: Int64 = 0, sizeRequest: Int64 = 0, viewMeasure: Int64 = 0,
                  fittingSize: Int64 = 0, windowResize: Int64 = 0,
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
-                 displayForced: Int64 = 0, analysisWake: Int64 = 0) {
+                 menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -75,6 +77,7 @@ package struct WorkCounters {
         self.listReload = listReload
         self.listRowReload = listRowReload
         self.rowMaterialize = rowMaterialize
+        self.menuItemInsert = menuItemInsert
         self.displayForced = displayForced
         self.analysisWake = analysisWake
     }
@@ -98,6 +101,7 @@ package struct WorkCounters {
             case .listReload: listReload
             case .listRowReload: listRowReload
             case .rowMaterialize: rowMaterialize
+            case .menuItemInsert: menuItemInsert
             case .displayForced: displayForced
             case .analysisWake: analysisWake
             }
@@ -120,6 +124,7 @@ package struct WorkCounters {
             case .listReload: listReload = newValue
             case .listRowReload: listRowReload = newValue
             case .rowMaterialize: rowMaterialize = newValue
+            case .menuItemInsert: menuItemInsert = newValue
             case .displayForced: displayForced = newValue
             case .analysisWake: analysisWake = newValue
             }
@@ -146,7 +151,7 @@ package enum WorkBudget {
     package static let frame: Int64 = 16_000_000
     static let judged: [WorkOp] = [
         .viewCreate, .viewRemove, .attrApply, .refresh, .arrange,
-        .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize,
+        .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize, .menuItemInsert,
     ]
     /// AppKit's own work. The manual gives its allowance and the reasons
     /// (docs/checking.adoc, "Watch a running app's budget").

@@ -4,7 +4,7 @@
 // and height, and the stack's alignment and spacing between neighbours, all
 // solved by the window's one Auto Layout engine. That is what made a grid of
 // 10,000 fixed-size boxes take seconds and gigabytes to open
-// (bench/grid/README.adoc). When every child of a stack has a size known
+// (docs/architecture-views.adoc). When every child of a stack has a size known
 // without solving anything, the stack places them itself: the children keep
 // their frames (`translatesAutoresizingMaskIntoConstraints`), carry no
 // constraints of the host's, and the stack reports the total as its

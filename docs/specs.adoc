@@ -431,8 +431,8 @@ Check the question with the alert locator and each answer by its title.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
 | `(focus LOC)` | makes the control the window's first responder and brings it into view
 | `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers `ctrl, opt, shift, cmd` appear in any order. `alt` is an alias for `opt`. An unknown modifier fails when the spec is read. Use `:heard true` to check that an app menu item ran or a key handler prevented native delivery. Use `:heard false` when neither occurred. A key that nothing takes makes no sound. A key that would run a standard menu item outside the app, open the Character Viewer or open Look Up fails the step
-| `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory. End the step with `:times N` to give the paths `N` times over, for a large selection.
-| `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone. `:times N` works as in `files`.
+| `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory. End the step with `:times N` to give the paths `N` times over, for a large selection, or with `:times size` for as many times as the size of the run (xref:specs.adoc#growth[Growth]).
+| `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone. `:times` works as in `files`.
 | `(scratch-file "path")` | copies a fixture to a temporary directory of this run. From then on `files` and `drop` give the copy in place of the fixture at that path, so the spec can change it
 | `(rename-scratch "path" "new name")` | renames the copy, as the user might in Finder while the app holds it
 | `(rewrite-scratch "path" "text")` | replaces the copy's contents in place, as an editor that keeps the file does
@@ -715,6 +715,53 @@ counter that moved.
 expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
 ----
 
+[#growth]
+=== Growth
+
+A cost that looks harmless at one size can still grow too fast. Run a spec
+at three sizes and say what each action's cost may depend on.
+
+[source,scheme]
+----
+(test "contacts"
+  (setup (sizes "contact-count" 100 400 1600))
+  (steps
+    (select (list-row 3))
+    (expect-growth constant)
+    (click (button "Select All"))
+    (expect-growth linear)))
+----
+
+`(sizes "key" SMALL MEDIUM LARGE)` runs the spec once at each size, and puts
+the size in local storage under `key` before the app starts. The app reads it
+as it reads any stored value and prepares that much data. Each size is at
+least double the one before. Four times apart shows growth well. The runs
+are named `contacts@100`, `contacts@400` and `contacts@1600`, so do not end a
+spec's own filename with `@` and a number. A step gives that many files with
+`:times size`. `--update` leaves these specs as
+they are, because a count from one size would not hold at another.
+
+A spec with `sizes` has at least one `expect-growth`, and the other way round.
+Either alone is refused.
+
+`(expect-growth constant)` belongs after an action that changes a fixed
+amount, such as one row. `(expect-growth linear)` belongs after an action that
+must reach all the data. Like `expect-work`, each covers the action before
+it, and before the first action it covers the mount. Declare what the action
+should cost, even when it costs more today.
+
+Growth is judged from recordings, so run `roc run macos test --observe`.
+Without recordings the runs still check everything else, and the tool says
+that growth was not judged. A failure names the count and its three values.
+
+[source,text]
+----
+tests/specs/contacts.scm:5: (select (list-row 3)) should be constant, but attr-apply went 204, 804, 3204 (growth 0.99, growth step 1)
+----
+
+The judged counts are the native work, and the payload bytes, allocations and allocated bytes of the
+turns in the step. See xref:captures.adoc#growth[How growth is judged].
+
 [#allocations]
 == Allocations
 
@@ -750,6 +797,7 @@ which also records worker jobs. Spec metrics are measured from a
 
 | `(expect-allocations-at-most N)` | at most `N` allocations since the mark
 | `(expect-allocated-bytes-at-most N)` | at most `N` bytes asked for since the mark
+| `(expect-allocations-at-most N :dev M)` | at most `N` in a `speed` build and `M` in a `dev` build. `:dev M` may stand alone, and `expect-allocated-bytes-at-most` takes it too
 | `(expect-no-new-live-allocations)` | no more is held than at the mark: the steps since leave nothing behind
 | `(expect-metric-delta-at-most allocations N)` | the same as the first, and so for every metric above
 |===
@@ -799,6 +847,7 @@ changing the compiler and record the bounds with the profile that ships.
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it
 | `(local-storage "key" "value")` | a pair in local storage at mount, which starts empty
+| `(sizes "key" SMALL MEDIUM LARGE)` | runs the spec once at each of three sizes, with the size in local storage (xref:specs.adoc#growth[Growth])
 | `(session-storage "key" "value")` | a pair in session storage at mount. Use strings for both fields. If a key repeats, the last value wins
 | `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
 | `(live-effects)` | runs HTTP requests, timers and intervals for real
@@ -819,11 +868,12 @@ using the virtual clock. Live timers and intervals report real wall time.
 [#limits]
 == Limits
 
-A limit accepts a freeze in the spec's recording until its cause is fixed.
-`roc run macos test --observe` prints the freezes of each recording and fails a
-spec that has one without a limit. With the variable `CI` set it only prints
-them, because CI Macs are shared. The recording keeps the limits, so
-`observe CAPTURE findings` applies them too.
+A limit accepts a freeze in the spec's recording, or a cost that grows too
+fast, until its cause is fixed. `roc run macos test --observe` prints the
+freezes of each recording and fails a spec that has one without a limit. With
+the variable `CI` set it only prints them, because CI Macs are shared. It fails
+a spec whose cost grows too fast there as well. The recording keeps the limits,
+so `observe CAPTURE findings` and `observe CAPTURE growth` apply them too.
 
 `limits` comes once in a test, before `steps`:
 
@@ -854,7 +904,23 @@ them, because CI Macs are shared. The recording keeps the limits, so
 
 A limit accepts only the measure it names, and none accepts a wait `outside the
 app`. A freeze over its ceiling still has the verdict `fails`.
-A limit that no turn needs any more is `unneeded`, so remove it.
+A limit that no turn needs any more is `unneeded`, so remove it. In a spec
+that runs at three sizes, only the recording of the largest has the limits, so
+the same freeze at a smaller size still fails.
+
+A limit can also accept a count that grows faster than an `expect-growth` step
+declares. Name the step by its number among the spec's growth steps, as
+`observe growth` prints it, and give each count the steepest growth it may have:
+
+----
+(limits
+  (growth 2 :command-bytes 1.1 :allocations 1 :fix "OWNER/REPO#12"))
+----
+
+It accepts only the counts it names: a counter that `expect-work` knows,
+`allocations`, `allocated-bytes` or `payload-bytes`. A count that grows faster
+than its ceiling still fails, and so does a limit for a count that no longer
+grows.
 
 [#expect-jobs]
 == Worker jobs that end badly

@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: [Keep a selection by row, so it survives a search and stays cheap]
 needs_roc_signals_release: no
-touches: [platform, tests/apps/paged, bench/rows, docs/lists.adoc, docs/services.adoc]
+touches: [platform, tests/apps/paged, bench/app, docs/lists.adoc, docs/services.adoc]
 ---
 
 An author shows a million rows from a worker by naming two tasks: one that answers a question with a page, and one that applies a gesture to the selection. Everything between them and `Ui.paged_list` is the platform's.
@@ -29,7 +29,7 @@ Today `tests/apps/paged` does that by hand, and an author would have to copy it:
 ## Performance
 
 - **What can grow:** Rows in the data, rows selected and gestures that wait.
-- **Record:** The specs of `tests/apps/paged` and `rows-paged-10000`, `rows-paged-100000` and `rows-paged-1000000` in `bench/rows`.
+- **Record:** The specs of `tests/apps/paged` and `paged` in `bench/app`.
 - **Expected cost:** No more turns, jobs or allocations than the code it replaces, at each size.
 - **Look for:** A job for a gesture that needs none, and a selection sent whole with each question.
 - **Queries:** `turns`, `allocations` and `jobs`.

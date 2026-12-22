@@ -36,6 +36,7 @@ bench/*/*
 !bench/*/*.roc
 !bench/*/*.adoc
 !bench/*/*.sh
+!bench/*/assets/
 !bench/*/src/
 !bench/*/tests/
 

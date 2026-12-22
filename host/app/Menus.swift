@@ -239,6 +239,29 @@ enum Menus {
         return enabledMenu.performKeyEquivalent(with: event) && actions.handled
     }
 
+    /// The positions of the longest run of `places` that rises, so that
+    /// everything else moves around it. A nil place is never in the run.
+    static func longestRise(_ places: [Int?]) -> [Int] {
+        // `ends[n]` ends the best run of n + 1 places found so far.
+        var ends: [Int] = [], before = [Int?](repeating: nil, count: places.count)
+        for (index, place) in places.enumerated() {
+            guard let place else { continue }
+            var low = 0, high = ends.count
+            while low < high {
+                let middle = (low + high) / 2
+                if places[ends[middle]]! < place { low = middle + 1 } else { high = middle }
+            }
+            before[index] = low > 0 ? ends[low - 1] : nil
+            if low < ends.count { ends[low] = index } else { ends.append(index) }
+        }
+        var run: [Int] = [], next = ends.last
+        while let index = next {
+            run.append(index)
+            next = before[index]
+        }
+        return run.reversed()
+    }
+
     private static func addMenu(to parent: NSMenu, title: String) -> NSMenu {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: title)
@@ -373,7 +396,9 @@ extension Menus {
         private var marked: [ObjectIdentifier: Node] = [:]
         private var barChanged = false
         private var keysChanged = false
-        private var projected: [(NSMenu, NSMenuItem)] = []
+        /// The app's items in each standing menu, in menu order.
+        private var projected: [ObjectIdentifier: (slot: Slot, items: [NSMenuItem])] = [:]
+        private var insertions: Int64 = 0
         private(set) var tracking: Set<ObjectIdentifier> = []
         private var retired = false
         /// The items that have a key and whose problem was not reported.
@@ -556,10 +581,7 @@ extension Menus {
                     continue
                 }
                 guard let menu = item(node)?.submenu else { continue }
-                menu.removeAllItems()
-                for child in node.children {
-                    if let item = item(child) { menu.addItem(item) }
-                }
+                arrange(node.children.compactMap(item), in: Slot(menu: menu, anchor: nil), replacing: menu.items)
             }
             if barChanged {
                 barChanged = false
@@ -624,27 +646,66 @@ extension Menus {
         }
 
         private func projectActiveBar() {
-            for (menu, item) in projected.reversed() { menu.removeItem(item) }
-            projected.removeAll()
-            guard let standard, let activeBar else { return }
-            for node in activeBar.children {
-                if let name = node.attrs["slot"], let slot = standard.slots[name] {
-                    insert(node.children.compactMap(item), into: slot.menu, at: slot.anchor, after: slot.afterAnchor)
-                } else if let item = item(node) {
-                    let window = standard.slots["window"]?.menu
-                    let anchor = standard.bar.items.first { $0.submenu === window }
-                    insert([item], into: standard.bar, at: anchor)
+            var wanted: [ObjectIdentifier: (slot: Slot, items: [NSMenuItem])] = [:]
+            func add(_ items: [NSMenuItem], to slot: Slot) {
+                wanted[ObjectIdentifier(slot.menu), default: (slot, [])].items += items
+            }
+            if let standard, let activeBar {
+                let window = standard.slots["window"]?.menu
+                let anchor = standard.bar.items.first { $0.submenu === window }
+                for node in activeBar.children {
+                    if let name = node.attrs["slot"], let slot = standard.slots[name] {
+                        add(node.children.compactMap(item), to: slot)
+                    } else if let item = item(node) {
+                        add([item], to: Slot(menu: standard.bar, anchor: anchor))
+                    }
                 }
             }
+            // An item can go to another menu, so every menu lets go first.
+            for (menu, held) in projected {
+                let staying = Set((wanted[menu]?.items ?? []).map(ObjectIdentifier.init))
+                for item in held.items where !staying.contains(ObjectIdentifier(item)) { held.slot.menu.removeItem(item) }
+                projected[menu]?.items.removeAll { !staying.contains(ObjectIdentifier($0)) }
+            }
+            for (menu, next) in wanted { arrange(next.items, in: next.slot, replacing: projected[menu]?.items ?? []) }
+            projected = wanted
         }
 
-        private func insert(_ items: [NSMenuItem], into menu: NSMenu, at anchor: NSMenuItem?, after: Bool = false) {
-            let index = anchor.flatMap { anchor in menu.items.firstIndex { $0 === anchor } }
-                .map { $0 + (after ? 1 : 0) } ?? menu.items.count
-            for (offset, item) in items.enumerated() {
-                menu.insertItem(item, at: index + offset)
-                projected.append((menu, item))
+        private static func positions(_ items: [NSMenuItem]) -> [ObjectIdentifier: Int] {
+            var places: [ObjectIdentifier: Int] = [:]
+            for (place, item) in items.enumerated() { places[ObjectIdentifier(item)] = place }
+            return places
+        }
+
+        /// Put `items` at the slot's anchor in place of `held`, which are
+        /// there now. Only the items that are new or moved go in.
+        private func arrange(_ items: [NSMenuItem], in slot: Slot, replacing held: [NSMenuItem]) {
+            let places = Self.positions(held)
+            let kept = Menus.longestRise(items.map { places[ObjectIdentifier($0)] })
+            let staying = Set(kept.map { ObjectIdentifier(items[$0]) })
+            for item in held where !staying.contains(ObjectIdentifier(item)) { slot.menu.removeItem(item) }
+            // AppKit adds items of its own to a standing menu, so go by the
+            // items that stay and not by a distance from the anchor.
+            let now = Self.positions(slot.menu.items)
+            let anchor = slot.anchor.flatMap { now[ObjectIdentifier($0)] }.map { slot.afterAnchor ? $0 + 1 : $0 }
+            var next = kept.first.flatMap { now[ObjectIdentifier(items[$0])] } ?? anchor ?? slot.menu.numberOfItems
+            var added = 0
+            for item in items {
+                if staying.contains(ObjectIdentifier(item)), let place = now[ObjectIdentifier(item)] {
+                    next = place + added + 1
+                } else {
+                    slot.menu.insertItem(item, at: next)
+                    next += 1
+                    added += 1
+                }
             }
+            insertions += Int64(added)
+        }
+
+        /// The items put into menus since the last call.
+        func takeInsertions() -> Int64 {
+            defer { insertions = 0 }
+            return insertions
         }
 
         func retire() {

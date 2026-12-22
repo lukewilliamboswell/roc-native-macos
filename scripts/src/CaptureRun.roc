@@ -9,6 +9,7 @@ import CaptureCheck
 import Programs
 import Reuse
 import SpecCase
+import SpecRun
 
 ## Only the gate owns this directory. Standalone model validation has its
 ## own temporary directory and cannot supply recordings to a later check.
@@ -31,8 +32,9 @@ CaptureRun := [].{
 	result_name = |dir, spec| "spec/${SpecCase.capture(dir, spec)}"
 
 	## The gate starts with an empty directory. A smoke run keeps the
-	## recording of each spec that passed before and still exists. Give the
-	## recordings that were kept, for `inventory!`.
+	## recording of each spec that passed before and still exists, at the
+	## sizes it still lists. Give the recordings that were kept, for
+	## `inventory!`.
 	prepare! : Programs.Keep => Try(List(Str), _)
 	prepare! = |keep| {
 		dir = Path.utf8(SpecCase.directory)
@@ -49,8 +51,9 @@ CaptureRun := [].{
 		var $kept = []
 		for path in Path.list!(dir)? {
 			name = Path.filename(path).map_ok(Path.display) ?? ""
-			spec = (Reuse.recorded!("spec/${database(name)}") ?? "").split_on("\n").first() ?? ""
-			if spec.starts_with("spec ") and (Path.is_file!(Path.utf8(spec.drop_prefix("spec "))) ?? Bool.False) {
+			run = CaptureRun.recorded_run(Reuse.recorded!("spec/${database(name)}") ?? "") ?? ""
+			source = SpecRun.source_file(run)
+			if !run.is_empty() and (Path.is_file!(Path.utf8(source)) ?? Bool.False) and SpecRun.runs!(source).contains(run) {
 				$kept = $kept.append(name)
 			} else {
 				Path.delete!(path)?
@@ -58,6 +61,15 @@ CaptureRun := [].{
 		}
 		Ok($kept)
 	}
+
+	## The run that left a recorded result. A spec with sizes leaves one for
+	## each, such as `list@1000.scm`, all from one file.
+	recorded_run : Str -> Try(Str, [NotASpec])
+	recorded_run = |result|
+		match (result.split_on("\n").first() ?? "").split_first("spec ") {
+			Ok({ before: "", after }) => Ok(after)
+			_ => Err(NotASpec)
+		}
 
 	## Where the recording of a spec that failed on time stays when the spec
 	## runs again.
@@ -184,6 +196,46 @@ CaptureRun := [].{
 		Ok({ problems: $problems, writer_ns: $writer, check_ms: 0 })
 	}
 
+	## Judge each spec that ran at three sizes by how its counts grow, with
+	## the query that `roc run macos observe` gives an app author. A run
+	## with fewer than its three sizes is not judged, and says so.
+	growth! : List(SpecCase.Recording) => Try(List(Str), _)
+	growth! = |runs| {
+		sql = Path.read_utf8!(Path.utf8("observatory/queries/growth.sql"))?
+		sized = runs.keep_if(|run| SpecRun.source_file(run.spec) != run.spec)
+		var $problems = []
+		var $judged = 0.U64
+		var $rest = sized
+		while !$rest.is_empty() {
+			{ example, spec, .. } = $rest.first() ?? { example: "", spec: "", capture_path: "" }
+			file = SpecRun.source_file(spec)
+			same = |run| run.example == example and SpecRun.source_file(run.spec) == file
+			sizes = $rest.keep_if(same).sort_with(|a, b| if (SpecRun.run_size(a.spec) < SpecRun.run_size(b.spec)) Before else After)
+			$rest = $rest.drop_if(same)
+			match sizes {
+				[small, medium, large] => {
+					attach = |path, name| "ATTACH '${path.replace_each("'", "''")}' AS ${name};"
+					match SpecCase.query!(small.capture_path, Str.join_with([attach(medium.capture_path, "medium"), attach(large.capture_path, "large"), sql], "\n")) {
+						Err(message) => {
+							$problems = $problems.append("${example}/${file}: could not compare its sizes (${message})")
+						}
+						Ok(found) => {
+							$judged = $judged + 1
+							$problems = $problems.concat(found.keep_oks(|row| SpecRun.growth_problem("${example}/${file}", row)))
+						}
+					}
+				}
+				_ => {
+					$problems = $problems.append("${example}/${file}: ${sizes.len().to_str()} of its three sizes left a recording")
+				}
+			}
+		}
+		if $judged > 0 {
+			Stdout.line!("Growth: judged ${$judged.to_str()} specs at three sizes each.")?
+		}
+		Ok($problems)
+	}
+
 	## Music reads the very same clicks.lrc bytes as the first lrc parse
 	## case. A turn includes the rest of the app and the engine, too.
 	allocations! : List(SpecCase.Recording) => Try(List(Str), _)
@@ -222,3 +274,7 @@ CaptureRun := [].{
 ## The database a file belongs to: itself, or the one it accompanies.
 database : Str -> Str
 database = |name| name.drop_suffix("-shm").drop_suffix("-wal")
+
+expect
+	["spec bench/app/tests/specs/list@64000.scm\nbounds", "spec examples/counter/tests/specs/reset.scm", "tool roc 0.1.0", ""].map(CaptureRun.recorded_run)
+		== [Ok("bench/app/tests/specs/list@64000.scm"), Ok("examples/counter/tests/specs/reset.scm"), Err(NotASpec), Err(NotASpec)]

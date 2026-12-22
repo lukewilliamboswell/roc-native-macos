@@ -1,11 +1,11 @@
 ## Read a finished observatory capture using the embedded query pack.
 Observe := [].{
 	Query : [Health, Summary, Findings, SlowTicks, Turns, Syncs, Mounts, IdleWork, Effects, Workers, Frames, InputLatency, Resources, Allocations, SpecSteps, Transitions]
-	Reading : [Overview, One(Query), Compare({ other : Str }), Around({ seq : U64 }), ListQueries]
+	Reading : [Overview, One(Query), Compare({ other : Str }), Growth({ medium : Str, large : Str }), Around({ seq : U64 }), ListQueries]
 	Request : { capture : Str, reading : Reading }
 	Invocation : [ListOnly, Inspect(Request)]
 
-	Error : [MissingCapture, CaptureNotFound(Str), CaptureIsDirectory(Str), CompareTargetNotFound(Str), UnknownQuery(Str), InvalidSeq(Str), FramesUnavailable, SpecStepsUnavailable, UnexpectedArguments(List(Str)), SqliteMissing, QueryFailed({ query : Str, exit_code : I32, stderr : Str }), QueryFilesFailed(Str)]
+	Error : [MissingCapture, CaptureNotFound(Str), CaptureIsDirectory(Str), CompareTargetNotFound(Str), GrowthSizesMissing, UnknownQuery(Str), InvalidSeq(Str), FramesUnavailable, SpecStepsUnavailable, UnexpectedArguments(List(Str)), SqliteMissing, QueryFailed({ query : Str, exit_code : I32, stderr : Str }), QueryFilesFailed(Str)]
 
 	queries : List(Query)
 	queries = [Health, Summary, Findings, SlowTicks, Turns, Syncs, Mounts, IdleWork, Effects, Workers, Frames, InputLatency, Resources, Allocations, SpecSteps, Transitions]
@@ -32,7 +32,7 @@ Observe := [].{
 		}
 
 	query_names : List(Str)
-	query_names = Observe.queries.map(Observe.query_name).append("compare")
+	query_names = Observe.queries.map(Observe.query_name).concat(["compare", "growth"])
 
 	parse : List(Str) -> Try(Invocation, Error)
 	parse = |args|
@@ -49,6 +49,8 @@ Observe := [].{
 			[] => Ok(Overview)
 			["compare"] | ["compare", ""] => Err(CompareTargetNotFound(""))
 			["compare", path] => Ok(Compare({ other: path }))
+			["growth", medium, large] if !medium.is_empty() and !large.is_empty() => Ok(Growth({ medium, large }))
+			["growth", ..] => Err(GrowthSizesMissing)
 			["--seq"] => Err(InvalidSeq(""))
 			["--seq", raw] => {
 				if raw.is_empty() or !raw.to_utf8().all(|byte| byte >= '0' and byte <= '9') {
@@ -72,7 +74,8 @@ Observe := [].{
 	setup_args : Reading -> List(Str)
 	setup_args = |reading|
 		match reading {
-			Compare({ other: other }) => ["-cmd", "ATTACH '${Observe.file_arg(other).replace_each("'", "''")}' AS other"]
+			Compare({ other: other }) => attached(other, "other")
+			Growth({ medium, large }) => attached(medium, "medium").concat(attached(large, "large"))
 			Around({ seq: seq }) => ["-cmd", ".parameter set @seq ${seq.to_str()}"]
 			_ => []
 		}
@@ -94,11 +97,18 @@ Observe := [].{
 			Overview => ["health", "summary", "findings"]
 			One(query) => [Observe.query_name(query)]
 			Compare(_) => ["compare", "rises"]
+			Growth(_) => ["growth"]
 			Around(_) => ["transition_at"]
 			ListQueries => []
 		}
 }
 
+attached : Str, Str -> List(Str)
+attached = |path, name| ["-cmd", "ATTACH '${Observe.file_arg(path).replace_each("'", "''")}' AS ${name}"]
+
+expect Observe.parse(["s.db", "growth", "m.db", "l.db"]) == Ok(Inspect({ capture: "s.db", reading: Growth({ medium: "m.db", large: "l.db" }) }))
+expect [["growth"], ["growth", "m.db"], ["growth", "m.db", ""], ["growth", "a", "b", "c"]].all(|rest| Observe.parse(["s.db"].concat(rest)) == Err(GrowthSizesMissing))
+expect Observe.setup_args(Growth({ medium: "m's.db", large: "l.db" })) == ["-cmd", "ATTACH 'm''s.db' AS medium", "-cmd", "ATTACH 'l.db' AS large"]
 expect Observe.parse([]) == Err(MissingCapture)
 expect Observe.parse(["--list"]) == Ok(ListOnly)
 expect Observe.parse(["--list", "extra"]) == Err(UnexpectedArguments(["extra"]))

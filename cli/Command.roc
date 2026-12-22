@@ -586,6 +586,7 @@ Command := [].{
 			CaptureNotFound(path) => "The capture ${Command.quote(path)} does not exist."
 			CaptureIsDirectory(path) => "The capture path ${Command.quote(path)} is a directory, so give a SQLite file."
 			CompareTargetNotFound(path) if path.is_empty() => "Give `observe CAPTURE compare` the path to a second capture."
+			GrowthSizesMissing => "Give `observe SMALL growth MEDIUM LARGE` the captures of one spec at its three sizes."
 			CompareTargetNotFound(path) => "The comparison capture ${Command.quote(path)} does not exist."
 			UnknownQuery(name) => "The observatory query ${Command.quote(name)} is unknown, so choose ${Str.join_with(Observe.query_names, ", ")} or use `--seq SEQ`."
 			InvalidSeq(raw) => "Give `--seq` a positive whole number up to 18446744073709551615, since ${Command.quote(raw)} is invalid."
