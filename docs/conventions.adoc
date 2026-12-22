@@ -407,6 +407,30 @@ path relative; `libtool -static -D` over the sorted objects with
 `ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
 same bundle.
 
+[#one-system-for-recordings]
+== One system for recordings
+
+The observatory is the platform's only system for instrumentation. App
+authors use it to find out what their app did and to verify it end to end.
+The check gate uses it in the same way, so a problem the gate can find is
+one an author can find too, and there is one system to maintain.
+
+Before you add a check on performance or behaviour, find its place here:
+
+[cols="1,2",options="header"]
+|===
+| What the check needs | Where it goes
+| A fact the host does not record yet | A column or table in xref:captures.adoc[the capture]
+| A judgement about one recording | A query in `observatory/queries/`, or a row in xref:captures.adoc#capture-findings[`findings`]
+| A comparison with an earlier run | `compare`, with the earlier capture
+| A limit for one step | A bound in the spec, such as `expect-work`
+| How work grows with the data | Bounds in specs at two or more sizes
+| An accepted miss | A comment in the spec it concerns, with the reason
+|===
+
+The scripts only record, run the queries and print the result. Do not keep
+measurements, baselines or exceptions in files of their own.
+
 [#what-a-builder-must-meet]
 == What a builder must meet
 

@@ -70,6 +70,15 @@ a pull request.
   or encoding, belongs in a worker job or a host service. The page applies a
   result in proportion to what it shows. Examples follow this rule because
   they teach it. When the platform cannot yet support it, fix the platform.
+- **There is one system for instrumentation and recordings: the observatory.**
+  The host records into the SQLite capture, and the queries in
+  `observatory/queries/` and the bounds in specs judge it. The check gate uses
+  the same captures, queries and specs that app authors use to verify their
+  own apps end to end. When a check needs more, record it in the capture or
+  improve a query. Do not add a second recorder, baseline table, history file
+  or list of exceptions. The same holds elsewhere: improve the system that
+  exists before you add another. See
+  [One system for recordings](docs/conventions.adoc#one-system-for-recordings).
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
   - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift`,
