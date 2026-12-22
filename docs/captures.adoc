@@ -415,6 +415,12 @@ one of the two counters and its positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
 
+In a spec, each visible window draws what is pending before the next step, as
+it has by the time a person acts. AppKit adds some views, such as the
+background of a selected row, only to a row that was drawn. The layout of that
+draw counts in `idle_work`, and its time belongs to the run loop pass, outside
+every host tick. The next step and its turns start after it.
+
 For `sync_work`, `measurement_status.rows_recorded` counts counter rows and
 `measurement_status.dropped` counts lost syncs.
 

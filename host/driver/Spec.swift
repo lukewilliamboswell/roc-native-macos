@@ -319,14 +319,20 @@ extension Host {
     }
 
     /// The entire engine can reload while callbacks run. Settle layout and
-    /// any work it posts before observing the current windows.
+    /// any work it posts before observing the current windows. A person acts
+    /// on a window that is drawn, and AppKit finishes some views, such as the
+    /// background of a selected row, only once they are.
     private static func settleSpec(_ currentHost: () -> Host?, steps: SpecSteps) async -> Host? {
         while !Task.isCancelled, let host = currentHost(), host.specSteps === steps, host.canTurn() {
             await FrameClock.shared.settled()
             await host.pending.settled(.posted)
             guard !Task.isCancelled else { return nil }
             guard host.canTurn() else { continue }
-            for owner in host.windows { owner.window.contentView?.layoutSubtreeIfNeeded() }
+            for owner in host.windows {
+                let window = owner.window
+                window.contentView?.layoutSubtreeIfNeeded()
+                if window.isVisible, window.viewsNeedDisplay { window.displayIfNeeded() }
+            }
             if host.pending.posted == 0, host.canTurn() { return host }
         }
         return nil
