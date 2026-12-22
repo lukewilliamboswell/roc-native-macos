@@ -206,8 +206,9 @@ Import pure tool and script modules through `cli/test.roc` and
 `build/star/platform/test.roc`. The task copies the platform modules
 and substitutes `tests/star/host/Hosted.roc`, whose calls crash if the
 suite reaches a macOS effect. Use app specs for behaviour that needs
-AppKit. Add a new family or example to the suite lists in
-`scripts/star.roc` and use the roc-star release pinned in `Blueprint.roc`.
+AppKit. The runner finds each family and example by its folder, and a folder
+without `correctness.roc` is an error. Use the roc-star release pinned in
+`Blueprint.roc`.
 
 [source,sh]
 ----

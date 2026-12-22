@@ -497,8 +497,13 @@ tool! = |update| {
 	if !unbuilt.is_empty() {
 		return Ok($problems.concat(unbuilt))
 	}
-	for name in ["variants", "dev_bundle", "platform_override"] {
-		$problems = $problems.concat(run!("python3", ["tests/tool/${name}.py", launcher])?)
+	# Every test in this folder takes the compiled tool as its argument.
+	launched = tracked!(["tests/tool/launcher"])?.keep_if(|path| path.ends_with(".py"))
+	if launched.is_empty() {
+		return Ok($problems.append("tests/tool/launcher/ holds no test of the compiled tool."))
+	}
+	for path in launched {
+		$problems = $problems.concat(run!("python3", [path, launcher])?)
 	}
 	Ok($problems)
 }

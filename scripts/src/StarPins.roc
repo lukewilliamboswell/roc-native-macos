@@ -31,6 +31,46 @@ StarPins := [].{
 			_ => Bool.False
 		}
 
+	Suite : { name : Str, cwd : Str, dir : Str, files : List(Str) }
+
+	## Every suite among the repository's files: a family of `tests/star/`, and
+	## an example's own, which runs in the example's directory. `host` holds
+	## stand-ins for the platform's effects. Any other folder needs properties,
+	## and growth ceilings only when its work can grow.
+	suites : List(Str) -> Try(List(Suite), Str)
+	suites = |paths| {
+		var $found = []
+		for path in paths {
+			place = match path.split_on("/") {
+				["tests", "star", "host", ..] => Err({})
+				["tests", "star", family, file, ..] => Ok({ name: family, cwd: ".", dir: "tests/star/${family}", file })
+				["examples", example, "tests", "star", file] => Ok({ name: example, cwd: "examples/${example}", dir: "tests/star", file })
+				_ => Err({})
+			}
+			match place {
+				Ok({ name, cwd, dir, file }) => {
+					files = if (StarPins.suite(path)) [file] else []
+					known = $found.find_first(|one| one.cwd == cwd and one.dir == dir)
+					merged = match known {
+						Ok(earlier) => { ..earlier, files: earlier.files.concat(files) }
+						Err(_) => { name, cwd, dir, files }
+					}
+					$found = $found.drop_if(|one| one.cwd == cwd and one.dir == dir).append(merged)
+				}
+				Err(_) => {}
+			}
+		}
+		for folder in $found {
+			if !folder.files.contains("correctness.roc") {
+				return Err("${if (folder.cwd == ".") "" else "${folder.cwd}/"}${folder.dir}/ has no correctness.roc, so none of it would run.")
+			}
+			if $found.count_if(|other| other.name == folder.name) > 1 {
+				return Err("A family and an example are both named ${folder.name}, and they would share build/star/${folder.name}/.")
+			}
+		}
+		if ($found.is_empty()) Err("No roc-star suite is in tests/star/ or examples/.") else Ok($found)
+	}
+
 	matches : Str, Str -> Bool
 	matches = |text, url| Release.platform_of(StarPins.source(text)) == Ok(url)
 }
@@ -45,5 +85,17 @@ expect {
 		and !StarPins.matches("# star: platform \"${url}\"\napp [target] { star: platform \"old\" }", url)
 }
 
-## Check even a new family's suites before it is added to the runner.
+## Only a suite's two roots name the runner.
 expect StarPins.suite("tests/star/future/correctness.roc") and StarPins.suite("examples/music/tests/star/perf.roc") and !StarPins.suite("tests/star/host/Hosted.roc")
+
+expect StarPins.suites(["examples/todos/tests/star/correctness.roc", "tests/star/host/Hosted.roc", "tests/star/ui/correctness.roc", "tests/star/ui/perf.roc", "examples/todos/main.roc"])
+	== Ok([
+		{ name: "todos", cwd: "examples/todos", dir: "tests/star", files: ["correctness.roc"] },
+		{ name: "ui", cwd: ".", dir: "tests/star/ui", files: ["correctness.roc", "perf.roc"] },
+	])
+
+## A folder that would run nothing, or would share another's output, is a mistake.
+expect StarPins.suites(["tests/star/new/perf.roc"]) == Err("tests/star/new/ has no correctness.roc, so none of it would run.")
+	and StarPins.suites(["tests/star/new/Model.roc"]) == Err("tests/star/new/ has no correctness.roc, so none of it would run.")
+	and StarPins.suites(["tests/star/a/correctness.roc", "examples/a/tests/star/correctness.roc"]).is_err()
+	and StarPins.suites([]).is_err()

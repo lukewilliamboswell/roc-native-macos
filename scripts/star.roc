@@ -15,20 +15,7 @@ import src/HostTestLock
 import src/Jobs
 import src/Programs
 import src/Reuse
-
-## Each family has correctness properties. Families with meaningful growth
-## ceilings also declare performance workloads. Examples
-## exercise the same package their app imports, in their own directory.
-star_families : List(Str)
-star_families = ["spec", "spec-work", "tool", "tool-args", "scripts", "release", "packages", "services", "system-facts", "collections", "controls", "menus", "ui", "text", "window", "grants", "observe", "capture-check"]
-
-star_examples : List(Str)
-star_examples = ["checksum", "contacts", "mandelbrot", "releases", "starter", "stopwatch", "todos"]
-
-Suite : { name : Str, cwd : Str, dir : Str }
-
-suites : List(Suite)
-suites = star_families.map(|name| { name, cwd: ".", dir: "tests/star/${name}" }).concat(star_examples.map(|name| { name, cwd: "examples/${name}", dir: "tests/star" }))
+import src/StarPins
 
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
@@ -70,6 +57,7 @@ run! = |args| {
 		(Windows(_), X64) => RunNative(".exe")
 		_ => return Err("Run on a Mac, Linux x64 or Windows x64.")
 	}
+	suites = StarPins.suites(tracked!()?)?
 	widths = Jobs.machine!()
 	# Check the roots directly even before a suite needs their first module.
 	roots = ["build/star/platform/test.roc", "scripts/src/test.roc", "cli/test.roc"].map(|path| { name: path, steps: [Jobs.step("roc", ["check", path])] })
@@ -77,9 +65,9 @@ run! = |args| {
 	compiler = Reuse.tool!("roc", ["version"])?
 	checks = suites.map(
 		|suite| {
-			subject: { name: "star/${suite.name}/checks", roots: files(suite).map(|file| entry(suite, file)), files: [], facts: [compiler] },
+			subject: { name: "star/${suite.name}/checks", roots: suite.files.map(|file| entry(suite, file)), files: [], facts: [compiler] },
 			output: "",
-			steps: files(suite).map(|file| ["check", "test"].map(|action| at(suite.cwd, "roc", [action, "${suite.dir}/${file}"]))).join(),
+			steps: suite.files.map(|file| ["check", "test"].map(|action| at(suite.cwd, "roc", [action, "${suite.dir}/${file}"]))).join(),
 		},
 	)
 	keep = if (mode == Smoke) Reuse else Rerun
@@ -89,19 +77,23 @@ run! = |args| {
 		CheckOnly => Ok({})
 		RunNative(suffix) => {
 			if mode != Profile {
-				campaigns!(mode, keep, widths, suffix)?
+				campaigns!(suites, mode, keep, widths, suffix)?
 			}
-			if (mode == Smoke) Ok({}) else growth!(mode, widths.heavy, suffix)
+			if (mode == Smoke) Ok({}) else growth!(suites, mode, widths.heavy, suffix)
 		}
 	}
 }
 
-## These suites have no growth workloads.
-files : Suite -> List(Str)
-files = |suite| if (["release", "packages"].contains(suite.name)) ["correctness.roc"] else ["correctness.roc", "perf.roc"]
+## The files that git tracks or would track, so a folder that only holds an old
+## run's reports is not a suite.
+tracked! : () => Try(List(Str), Str)
+tracked! = || {
+	listed = Cmd.new("git").args(["ls-files", "--cached", "--others", "--exclude-standard", "--", "tests/star", "examples"].map(OsStr.from_str)).capture!() ? |_| "Could not list the suites with git."
+	Ok(listed.split_on("\n").map(|line| line.drop_suffix("\r")).drop_if(Str.is_empty))
+}
 
 ## A suite's root from the checkout's root.
-entry : Suite, Str -> Str
+entry : StarPins.Suite, Str -> Str
 entry = |suite, file| if (suite.cwd == ".") "${suite.dir}/${file}" else "${suite.cwd}/${suite.dir}/${file}"
 
 at : Str, Str, List(Str) -> Jobs.Step
@@ -119,8 +111,8 @@ passed = |problems| match problems.first() {
 ## Build every suite, then run each one's properties in order beside other
 ## suites. A campaign repeats exactly for the same program and seed, so a
 ## smoke run keeps one that passed until its program or options change.
-campaigns! : Mode, Programs.Keep, Jobs.Widths, Str => Try({}, Str)
-campaigns! = |mode, keep, widths, suffix| {
+campaigns! : List(StarPins.Suite), Mode, Programs.Keep, Jobs.Widths, Str => Try({}, Str)
+campaigns! = |suites, mode, keep, widths, suffix| {
 	name = "campaign${suffix}"
 	runs = if (mode == Smoke) 500 else 10000
 	passed(Programs.build!("roc", widths.heavy, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: campaign_flags }))?)?
@@ -199,9 +191,9 @@ check_trim! = || {
 
 ## Growth is a ratio of measured costs, so each workload runs alone, and
 ## every time: one lucky pass must not stand for later runs.
-growth! : Mode, U64, Str => Try({}, Str)
-growth! = |mode, width, suffix| {
-	measured = suites.keep_if(|suite| files(suite).contains("perf.roc"))
+growth! : List(StarPins.Suite), Mode, U64, Str => Try({}, Str)
+growth! = |suites, mode, width, suffix| {
+	measured = suites.keep_if(|suite| suite.files.contains("perf.roc"))
 	name = "measure${suffix}"
 	passed(Programs.build!("roc", width, measured.map(|suite| { entry: entry(suite, "perf.roc"), output: "build/star/${suite.name}/${name}", flags: growth_flags }))?)?
 	var $work = []
@@ -260,9 +252,6 @@ bench_args = |long|
 		["bench", "--time=0.75", "--min-time=0.2", "--fail-on=max-growth", "--agent"]
 	}
 
-## Families and examples must not share an output directory.
-expect suites.all(|suite| suites.keep_if(|other| other.name == suite.name).len() == 1)
-
 ## Key the corpus by the target name so suite order and path separators
 ## cannot redirect a campaign to another property's inputs.
 expect target_args("parse", 10000) == Ok(["--target=parse", "run", ".roc-star/corpus/30c471f6aafbca7085640653eeef555e85eb0df1602c98a662814c27767d1188", "--seed=1", "--runs=10000", "--agent"]) and target_args("parse\tbench workload", 10000) == Err(UnknownKind)
@@ -274,4 +263,4 @@ expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale"
 expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=max-growth"))
 
 ## Reuse follows a suite's sources from the checkout's root.
-expect suites.map(|suite| entry(suite, "perf.roc")).contains("examples/starter/tests/star/perf.roc") and suites.map(|suite| entry(suite, "perf.roc")).contains("tests/star/spec/perf.roc")
+expect entry({ name: "starter", cwd: "examples/starter", dir: "tests/star", files: [] }, "perf.roc") == "examples/starter/tests/star/perf.roc" and entry({ name: "spec", cwd: ".", dir: "tests/star/spec", files: [] }, "perf.roc") == "tests/star/spec/perf.roc"
