@@ -5,7 +5,7 @@ kind: refactor
 size: M
 depends_on: ["Give the host's handle table a kind for each resource", "Let a worker job wait without holding a pool slot", "Check host state machines with Quint models in the gate", "Validate logs of real host runs against the Quint models", "Unit-test the Swift host in the check gate"]
 needs_roc_signals_release: no
-touches: [host/core/HandleTable.swift, host/effects/Files.swift, host/workers/WorkerContext.swift, host/workers/Builders.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, host/app/Boot.swift, host/interfaces.json, scripts/src/Build.roc, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, bench/workers/, tests/apps/workers/, examples/contacts/, docs/architecture.adoc, docs/extending.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
+touches: [host/core/HandleTable.swift, host/effects/Files.swift, host/workers/WorkerContext.swift, host/workers/Builders.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, host/app/Boot.swift, host/interfaces.json, scripts/src/Build.roc, models/handle_table.qnt, host/tests/HandleTableModelTests.swift, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/contacts/, docs/architecture.adoc, docs/extending.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
 ---
 
 A resource a job opens belongs to the host, in a typed heap. Roc holds a
@@ -149,8 +149,7 @@ quit. A child process is sent `SIGKILL` and reaped later, and a
 Network.framework connection is cancelled. A descriptor watched by a
 Dispatch source is closed by cancelling the source, whose cancellation
 handler closes it. No resource registers a descriptor with the runtime's
-event loop, since closing one there parks the job (2.9 ms at worst in
-the spike).
+event loop, since closing one there parks the job.
 
 Open files. A launched app starts with a soft `RLIMIT_NOFILE` of 256, and
 in the spike 122 of 1,000 jobs that each held a socket got one before the
@@ -231,9 +230,8 @@ which `models/worker_pool.qnt` records, so this model has none to split.
 `Observe.snapshot` writes the model bounds (`CAPACITY`, `PER_APP_CAP`,
 `JOBS`) first for `restore` and `matches`, and `scripts/src/Trace.roc`
 validates captures in 200-step `.then()` windows (`ROC_HOST_OBSERVE=lossless`).
-Captures come from the builder spec in `tests/apps/workers/`, from
-Contacts' specs once the database handle lands, and from the `handles`
-bench at 40 jobs (keeping to a few hundred slots per capture).
+Captures come from the builder spec in `tests/apps/workers/`, and
+from Contacts' specs once the database handle lands.
 
 From Windows, as precedent: `roc-native-windows/models/host_handles.qnt`
 supplies `invDestroyedOnce`, `invCapCountsLiveAndRetired`,
@@ -260,12 +258,20 @@ temporary file is gone. The first job-held kind brings its own specs: one
 each for the per-job cap, the app cap, a drop mid-job, and a job stopped
 while it holds one.
 
-The `handles` and `alloc` scenarios join `bench/workers/`. In the gate,
-small, by count: `minted` equals `released`, nothing live or leaked at
-the end, every stale token refused, every job one past a cap faulted.
-Reported: mints and drops a second (5.6 million in the spike), the cost
-of finding the running instance beside an allocation (1.3 to 2.0 ns
-beside 24.6 ns).
+**The bench.** The scenario `handles` in `bench/app` opens, drops and keeps
+handles in 8, 32 and 128 jobs. It is `linear`, and after its last step no
+handle of a job is open.
+
+**What the recordings lack.** "Stream updates from a worker task to the page"
+adds `handles_live` to each sample. This issue splits it by kind
+(`handle_samples`: sample, kind, open) and adds the process's open
+descriptors (`fds_open`), so the caps can be judged from any capture.
+`resources` shows both, and a spec bounds them with
+`(expect-handles KIND N)`.
+
+**Below AppKit.** A stale token, a drop while an operation is in flight and
+the caps under several threads are cases of the host's model test, which
+sanitizers also run. They need no bench.
 
 A host test opens 1,000 descriptors after start, which fails at 256
 without the raised limit.
@@ -282,6 +288,8 @@ without the raised limit.
 - `docs/extending.adoc` (how-to): "Add a kind of resource a job can hold":
   conform to `HostResource`, take a number in `docs/wire-numbers.adoc`,
   pin in each operation, add the row, add its cap specs.
+- `docs/captures.adoc` and `docs/specs.adoc` (reference): the counts of open
+  handles and `expect-handles`.
 - `docs/wire-numbers.adoc` (reference): confirm `1`, `24`, `80..86` kinds (adding `85` serial and `86` raster).
 - Release notes: nothing, since no behaviour changes for an app.
 
@@ -312,10 +320,10 @@ itself ships with the fixture alone, the builder spec of
 ## Performance
 
 - **What can grow:** Handles a job opens and drops, resources held across the app, and jobs holding them. Mint, drop and pin must be constant time, whatever the other instances hold.
-- **Record:** The builder spec of `tests/apps/workers` and the specs of the first job-held kind. A scenario in `bench/app` with 10, 100 and 1,000 jobs that open, drop and keep handles.
+- **Record:** The builder spec of `tests/apps/workers` and the specs of the first job-held kind. The scenario `handles` in `bench/app` with 8, 32 and 128 jobs.
 - **Expected cost:** No allocation in `roc_dealloc`. One short lock of the app-wide count for each mint and release. A dropped non-file resource closes by the job's next hosted call, and a job's end costs what it still holds. No work moves to the main thread for a job's handles. Nothing live or leaked at the end is a bound.
 - **Look for:** Counting the app's handles by walking every table. A slot kept to the end of a long job. A `close()` that waits.
-- **Queries:** `workers`, `allocations`, `resources` and `transitions` (`mint`, `release`, `hostedCall`). The capture has no count of live handles or open descriptors, so add one before judging the caps from anything but a lossless recording.
+- **Queries:** `growth`, `workers`, `allocations`, `resources` (open handles by kind, open descriptors) and `transitions` (`mint`, `release`, `hostedCall`).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -324,14 +332,14 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `HostResource` (`kind`, `close()`), per-kind `perJob`/`perApp` caps (guarded by `Synchronization.Mutex<State>` across executors, with `Synchronization` permitted by `Build.core_import_check` alongside `Foundation`), `live`/`retired`/`inFlight` pin-during-wait state, mid-job retirement at the next hosted call, and `discard()`/`teardownWorkers()` cleanup are implemented in `host/core/HandleTable.swift` and `host/workers/`.
 - [ ] `HandleKind` wire numbers match `docs/wire-numbers.adoc` (`1` file, `24` tcp, `80..86` audio/hid/cmd_pty/sqlite/serial/raster); `moves` kinds answer `Closed` on stale/missing tokens and fault if returned before `workers/11` lands; `host/app/Boot.swift` raises `RLIMIT_NOFILE` to `min(OPEN_MAX, rlim_max)`.
 - [ ] `host/interfaces.json` adds `_getrlimit` and `_setrlimit` under `libSystem` with `getrlimit(2)` provenance.
-- [ ] `models/handle_table.qnt` (all 8 new invariants, 7 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/HandleTableModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the 40-job `handles` bench.
-- [ ] `bench/workers/run.sh --smoke` (`handles`, `alloc`), the 1,000-descriptor host test, and the builder-stop spec in `tests/apps/workers/` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] `models/handle_table.qnt` (all 8 new invariants, 7 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/HandleTableModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
+- [ ] The recordings count open handles by kind and open descriptors. The `handles` scenario of `bench/app`, the 1,000-descriptor host test, and the builder-stop spec in `tests/apps/workers/` pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 
 - The spike: `plans/spike/worker-coroutines.md`,
-  "The typed heap" and bench 6.
+  "The typed heap".
 - "Give the host's handle table a kind for each resource" (the
   `foundation` area).
 - roc-native-windows `host/crates/host-handles/src/slot.rs` (`KindSpec`,

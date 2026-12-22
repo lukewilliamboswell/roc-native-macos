@@ -209,7 +209,7 @@ and HID screens (created by whichever of those issues lands first).
 - **Record:** The specs of `tests/apps/system`, a capture of Releases under `(locale "de-DE")`, the roc-star suite `tests/star/system/perf.roc`, and a scenario in `bench/app` formatting the visible rows of a list of 100, 1,000 and 10,000.
 - **Expected cost:** One request and one answer turn for each ask. `locale_info` once a launch and one `format_timestamps` for the rows that came into view, never one a row. No timer and no wakeups. `gethostuuid` can wait up to 1 s, so it must not run again for each ask.
 - **Look for:** A formatter built anew for every ask. The same instants formatted again on an unrelated update. A wait for the machine identifier on the main thread.
-- **Queries:** `turns`, `effects`, `syncs`, `allocations` and `slow_ticks`.
+- **Queries:** `growth`, `turns`, `effects`, `syncs`, `allocations` and `slow_ticks`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

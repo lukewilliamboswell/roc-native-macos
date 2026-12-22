@@ -134,7 +134,7 @@ Reading and writing. A `Session` is a `HostResource` of kind `83`
 (`HandleKind.cmdPty` in `docs/wire-numbers.adoc`, shared with `Cmd` while
 `Pty` enforces its own `16` per-app / `8` per-job session cap). It owns
 one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`, from
-`workers/03`), retained by both the session resource and every in-flight
+`workers/06`), retained by both the session resource and every in-flight
 Dispatch source callback so `close()` never frees the underlying
 `zl_event` while a callback races `zl_event_set(event.raw)`. `output`
 reads up to `65_536` bytes and `write!` loops/parks until all bytes are
@@ -297,7 +297,7 @@ None of the nine apps. `Pty` is covered by the `pty` specs of
   `HostResource.close()` must never block; an app wanting graceful shell
   shutdown writes `exit` or Control-D and awaits `wait!`.
 - **Adopt shared `ZlEvent` and `Synchronization.Mutex<State>`**: Retain
-  `host/workers/ZlEvent.swift` (from `workers/03`) across both the
+  `host/workers/ZlEvent.swift` (from `workers/06`) across both the
   `Session` resource and in-flight Dispatch source callbacks so `close()`
   never frees a `zl_event` racing `zl_event_set`, and guard session state
   with `Synchronization.Mutex<State>` instead of a raw `os_unfair_lock`.

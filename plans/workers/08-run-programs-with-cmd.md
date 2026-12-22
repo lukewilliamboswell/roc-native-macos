@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Give a job's handles kinds, caps and a close when the job ends", "Let a worker job wait without holding a pool slot", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Cmd.roc, platform/CmdHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Cmd.swift (new), host/zig/src/cmd.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueCmd.swift, models/cmd_process.qnt, host/tests/CmdProcessModelTests.swift, host/tests/CmdTests.swift, tests/star/cmd/, tests/star/host/CmdHost.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, examples/checksum/, bench/workers/, docs/background.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/services.adoc, docs/grants.adoc, docs/wire-numbers.adoc, docs/index.adoc]
+touches: [platform/Cmd.roc, platform/CmdHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Cmd.swift (new), host/zig/src/cmd.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueCmd.swift, models/cmd_process.qnt, host/tests/CmdProcessModelTests.swift, host/tests/CmdTests.swift, tests/star/cmd/, tests/star/host/CmdHost.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, examples/checksum/, bench/app/, docs/background.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/services.adoc, docs/grants.adoc, docs/wire-numbers.adoc, docs/index.adoc]
 ---
 
 Once this lands a worker task can run a program on the Mac, read its output
@@ -182,7 +182,7 @@ Reading and waiting. A `Process` is a `HostResource` of kind `83`
 (`HandleKind.cmdPty` in `docs/wire-numbers.adoc`, shared with `Pty` while
 `Cmd` enforces its own `256` per-app / `16` per-job process cap). It owns
 one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`, from
-`workers/03`) and four Dispatch sources on one serial queue `Cmd` owns:
+`workers/06`) and four Dispatch sources on one serial queue `Cmd` owns:
 a read source on each output pipe, a write source on the input pipe, and
 a process source (`DISPATCH_SOURCE_TYPE_PROC`, `DISPATCH_PROC_EXIT`) for
 the child's exit. Both the process resource and every in-flight Dispatch
@@ -352,9 +352,11 @@ spike did not run:
 - a child that writes 8 MiB to a job that never reads is suspended at
   1 MiB and ends when the job is stopped.
 
-A `procs` scenario joins `bench/workers/`: jobs that each run
-`/usr/bin/true` and wait for it. In the gate, by count: every exit seen
-once and no child left. Reported: programs run a second.
+**The bench.** A scenario `procs` in `bench/app` runs 4, 16 and 64 programs,
+each `/usr/bin/true` in a job that waits for it, then one program that writes
+64 KiB, 1 MiB and 16 MiB to a job that counts its bytes. Every exit is seen
+once and no child is left. The races between an exit and a wait need chosen
+interleavings and sanitizers, so they stay in the host tests above.
 
 ## Documentation
 
@@ -410,7 +412,7 @@ ship with macOS. A comment at the call says why the file is passed with
   `docs/background.adoc` rather than spawning a supervisory watcher
   process per app.
 - **Adopt shared `ZlEvent` and `Synchronization.Mutex<State>`**: Retain
-  `host/workers/ZlEvent.swift` (from `workers/03`) in both the `Process`
+  `host/workers/ZlEvent.swift` (from `workers/06`) in both the `Process`
   resource and every in-flight Dispatch source callback so `close()` never
   frees a `zl_event` racing `zl_event_set`, and synchronize process state
   and pipe buffers with `Synchronization.Mutex<State>`.
@@ -418,10 +420,10 @@ ship with macOS. A comment at the call says why the file is passed with
 ## Performance
 
 - **What can grow:** Bytes and lines a program writes, processes running (up to 256) and jobs waiting on them. Threads and the page's work must not grow with a program's silence or with output nobody reads.
-- **Record:** The specs of `tests/apps/cmd`, a capture of Checksum's Check Signature, the roc-star suite `tests/star/cmd/perf.roc` (line splitting, linear), and a scenario in `bench/app` with 10, 100 and 250 processes and with 64 KiB, 1 MiB and 16 MiB of output.
+- **Record:** The specs of `tests/apps/cmd`, a capture of Checksum's Check Signature, the roc-star suite `tests/star/cmd/perf.roc` (line splitting, linear), and the scenario `procs` in `bench/app`.
 - **Expected cost:** A job waiting on a child uses no CPU. One wake for each readiness of a pipe, and one read takes up to 65,536 bytes. Output is copied from pipe to buffer to Roc list and no more. The page takes turns only for what the task streams or answers.
-- **Look for:** Taking from the front of a 16 MiB buffer by moving the rest. A wake for every small write of a chatty child. One update and one turn for each line when a read holds hundreds.
-- **Queries:** `workers`, `effects`, `turns`, `allocations` and `transitions` (`drain`, `read`, `wait`).
+- **Look for:** Taking from the front of a 16 MiB buffer by moving the rest. A wake for every small write of a chatty child. An update for each byte or each write where a line is what the page shows. The stream already gives the page all waiting lines in one turn.
+- **Queries:** `growth`, `workers`, `effects`, `turns`, `allocations`, `resources` (`threads_os`, `idle_wakeups`, open handles) and `transitions` (`drain`, `read`, `wait`).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -431,7 +433,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `host/workers/Cmd.swift` and `host/zig/src/cmd.zig` implement `posix_spawn` (clean signals, `POSIX_SPAWN_CLOEXEC_DEFAULT`, `POSIX_SPAWN_SETPGROUP`, `PATH` lookup skipping relative/empty entries, NUL/`ARG_MAX` validation, `16 MiB` `output!` / `1 MiB` `spawn!` pipe caps, `F_SETNOSIGPIPE`, `waitpid` + deferred reap, `killpg` cleanup on stop/drop/quit, `256` app / `16` job limits), retain shared `host/workers/ZlEvent.swift` across both the process resource and in-flight Dispatch source callbacks (zero `close()`/`zl_event_set` races), synchronize state and buffers with `Synchronization.Mutex<State>`, use `HandleKind` `83` (`cmd_pty`), and pass `Build.park_check`.
 - [ ] `host/interfaces.json` adds `_posix_spawn*`, `_waitpid`, `_killpg`, `_access`, and `DispatchSource` entries with `xnu`/`libdispatch`/POSIX provenance; `docs/wire-numbers.adoc` records `83`, `roc_cmd_`, and `160`/`254`.
 - [ ] `models/cmd_process.qnt` (all 8 invariants, 6 witnesses, `restore`/`matches`) passes `quint test` and `quint run --mbt`, `host/tests/CmdProcessModelTests.swift` and `CmdTests.swift` (200 exit-before-wait races, 256 sleepers on `< 32` threads, 8 MiB full-stderr stop) pass in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures.
-- [ ] `tests/star/cmd/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` specs, `bench/workers/run.sh --smoke` (`procs`), `examples/checksum/` Check Signature, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] `tests/star/cmd/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/cmd/` specs, the `procs` scenario of `bench/app`, `examples/checksum/` Check Signature, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

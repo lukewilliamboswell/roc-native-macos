@@ -5,19 +5,16 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/include/zl.h, host/zig/build.zig, host/zig/build.zig.zon, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/workers/WorkerContext.swift, host/abi/Runtime.swift, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, bench/workers/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/include/zl.h, host/zig/build.zig, host/zig/build.zig.zon, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerThread.swift, host/workers/WorkerContext.swift, host/abi/Runtime.swift, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlue.swift, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
 ---
 
 Once this lands, jobs that only compute share the executors with every
 other job: a job that has run for 10 ms gives way, so a woken job runs
 within about a slice however many jobs are computing. zio's scheduler
 never takes a thread from a job. In the first spike, with a computing job
-on each of 7 executors, none of 7 woken jobs ran for the whole window
-that was measured. A second spike built preemption in its bench host on
-one arm64 Mac: with a 10 ms slice no probe starved and a wake was
-answered in 2 ms at the median and 12.8 ms at the 95th percentile. With
-computing jobs of 2 s each, a short job's median wait fell from 0.95 s to
-1.6 ms, and the computing jobs finished as many rounds as before. Windows
+on each of 7 executors, none of 7 woken jobs ran at all. A second spike built
+preemption in its bench host on one arm64 Mac: every woken job ran within
+about a slice, and the computing jobs finished as many rounds as before. Windows
 shares its worker threads with 10 ms slices
 (roc-native-windows `host/crates/host-scheduler/src/scheduler.rs:66`).
 
@@ -68,12 +65,12 @@ uint64_t zl_preempt_stat(uint32_t which);
   counts.
 
 Three parts of this are the plan and were not built or measured by the
-spike. Its watcher preempts whether or not anything waits, which cost a
-computing job 0.4% of its throughput. It has no bound on how long woken
+spike. Its watcher preempts whether or not anything waits, which a computing
+job alone on a free machine should not pay for. It has no bound on how long woken
 jobs run ahead of preempted ones; zio's tick budget is what limits a
 batch there. It preempts at the tick and never at a wake, so the wait
 under full load is bounded by the slice. The first two are built here
-and measured by the benches below.
+and counted in the recordings below.
 
 An instance is still in one place at a time, which is why the `AGENTS.md`
 invariant already says an instance may resume on another thread "at the
@@ -97,8 +94,7 @@ and a branch. When a job's slice ends the watcher sets a flag, `want`, in
 the executor's slot, and the job yields via `yieldBehind` at its next
 `roc_alloc` or `roc_realloc` called from Roc, or on its return from a
 hosted call (after `inRoc` is cleared and before it returns to Roc,
-assuming no operation pin is held). The allocation path measured 24.2 ns
-a pair without the flag and 24.4 ns with it. Alone, this tier never
+assuming no operation pin is held). Alone, this tier never
 reaches a job that neither allocates nor calls the host: with it alone
 the spike's 7 probes all starved.
 
@@ -113,8 +109,7 @@ for a slice gets `want` set if another job is ready and no executor is
 idle. If it is still in that run a tick later, the watcher sends the
 executor's thread `SIGUSR2` with `pthread_kill`. Between ticks it sleeps
 with `mach_wait_until`. When no executor has had a job for 8 ticks it
-sleeps on an event until a job starts, costing zero CPU while idle; while
-any job runs it uses ~0.6% of one core.
+sleeps on an event until a job starts, so it never wakes an idle app.
 
 The handler is installed with `sigaction`, `SA_SIGINFO | SA_NODEFER`, an
 empty mask, and no `SA_ONSTACK`. It is strictly async-signal-safe (zero
@@ -174,8 +169,7 @@ releases or stack-protector epilogues.
   `ReleaseSafe`.
 - Every coroutine stack committed whole (`64 MiB`), never fault-grown.
   Pushing a signal frame onto an uncommitted fault-grown page kills the
-  process with `SIGILL` (exit `132` within 1,024 bytes of the edge in bench
-  14); committed whole, signals succeed up to the 64 MiB stack guard.
+  process with `SIGILL` (exit `132` near the edge in the spike); committed whole, signals succeed up to the 64 MiB stack guard.
 - The range `[rocTextStart, rocTextEnd)` verified at startup in
   `host/app/Boot.swift` (established from day one in `workers/02` and
   reused here). A dev build puts Roc code in `__ROC_TEXT,__text`;
@@ -201,13 +195,12 @@ was Zig). This issue verifies the `inRoc` guard around Swift's
 real host under tight allocation-plus-signal stress.
 
 Intel (`x86_64-macos`). Nothing has run on `x86_64`. Before enabling the
-signal tier on Intel, `canary` must verify whether AVX / AVX-512
+signal tier on Intel, a host test must show whether AVX / AVX-512
 lazy-state differences across threads break the second-signal `ucontext`
-copy. Until an Intel Mac passes the `preempt` scenario, `x86_64` builds
+copy. Until an Intel Mac passes the host tests of the signal tier, `x86_64` builds
 run the cooperative tier alone (`want` checked at `roc_alloc`,
 `roc_realloc`, and hosted call returns); `docs/services.adoc` documents
-this, and the `wake` gate check for signal-tier preemption is skipped on
-`x86_64`.
+this, and those tests are skipped on `x86_64`.
 
 Also note: `Observation` / `Observe.transition` records `preempt` outside
 the signal handler (or via a lock-free pre-reserved trace slot) so the
@@ -296,10 +289,10 @@ word and sends a signal.
 The spike validated one such capture: 5,685 lines from a small run on
 two executors, with 2,645 preemptions (2,499 by the signal), 10 resumes
 on another thread and 5 jobs stopped while preempted, accepted whole in
-3 chunks and 11.9 s. Three changed logs were each rejected at the changed
+3 chunks. Three changed logs were each rejected at the changed
 line: a resume removed, a preempt recorded by a thread that was not the
 job's, and a preempt put between a `use` and its `useEnd`. Captures here
-come from the spec below and from the `preempt` scenario's small case.
+come from the spec below.
 The model cannot find the two defects the spike found by running, the
 refused return on another thread and the signal at a stack's edge; the
 host tests below hold those.
@@ -342,54 +335,34 @@ signal handler breaks TSan's `in_signal_handler` tracking, and ASan lacks
 (`zl_preempt_yield_if_wanted`) tests and lock/queue tests continue to run
 under TSan.
 
-The `preempt` scenario joins `bench/workers/`, with the spike's phases
-`numbers`, `canary`, `churn`, `switch`, `stop` and `edge`, run with a
-preemption every 50 µs. In the gate, small, by count: every `_wrong`
-count is 0, the job's allocations are unchanged across every preemption,
-nothing is live or leaked at the end, and the `edge` case returns on a
-stack committed whole.
+**Below AppKit.** The spike's phases become cases of the host tests and of
+`zig build test`, in plain builds, with a preemption far more often than a
+slice: the registers and vector state after a switch, a stop while away, a
+signal at the edge of a stack, and a computing job on every executor while
+others wake. They need chosen instructions and C jobs, which no app gives.
+They check counts: no wrong answer, the job's allocations unchanged across
+every preemption, nothing live at the end, and no woken job left unanswered.
 
-Expected numbers. These are the spike's: one arm64 Mac (Mac14,2, M2, 8
-cores, macOS 26.3.1), its standalone bench host, medians of three runs,
-7 executors, a 10 ms slice. They are the benches' baselines. The real
-host is expected to match them, and has not been measured.
+**The bench.** A scenario `spin` in `bench/app` runs 4, 16 and 64 computing
+jobs of a fixed count beside one that waits and answers. It is `linear`. The
+short job answers while the others still compute.
 
-| Bench | Measure | Unpreempted | 10 ms slice |
-|---|---|---:|---:|
-| `wake`, a spinner on every executor | probes never answered | 7 of 7 | 0 |
-| | wake to running, median | none | 1.9 ms |
-| | wake to running, 95th percentile | none | 12.8 ms |
-| | worst | none | 19 ms |
-| `mixed`, computing jobs of 2 s | short job's wait, median | 0.95 s | 1.6 ms |
-| | short jobs started, of 20,000 | 5,544 | 20,000 |
-| | waiters' worst lateness | 2.4 s | 75 ms |
-| | waiter wakes in 20 s | 77,881 | 1,743,123 |
-| | computing rounds finished | 112 | 112 |
-| `mixed`, computing jobs of 20 ms | short job's wait, median | 1.2 ms | 0.95 ms |
-| `preempt` | a computing job's lost throughput | | 0.4% (1.8% at 1 ms) |
-| | a signal taken and returned | | 1.55 µs |
-| | the yield and back, nothing else to run | | 0.15 µs |
-| | watcher, any job running | | 0.6% of a core |
-| | watcher, no job running | | 0 |
-| `alloc` | allocate and free | 24.2 ns | 24.4 ns |
-| `park` | yield and back | 93 ns | 103 ns |
-
-In the gate, from `wake`: no probe goes unanswered. Everything else in
-the table is reported and gates nothing. The 95th percentile under full
-load is the slice plus the two ticks it takes to flag and then signal,
-so a figure far above 12 ms on the reference machine means a tier is not
-working.
+**What the recordings lack.** `worker_jobs.slices` is
+always zero, and `worker_slices` and `preempt_ticker` are unavailable.
+This issue fills them: how often each job was preempted, and by which tier,
+and how often the watcher ticked. The handler counts in the executor's slot,
+and the executor adds that to the job after the switch. `workers` shows the
+preemptions of each task, and those made with nothing else ready, which must
+be zero. `(expect-workers :preempted N)` is a spec's bound, at zero for a job
+that runs alone.
 
 Acceptance:
 
-- the `preempt` scenario's counts and the host tests above pass in the
-  real host on arm64;
-- `wake` has no unanswered probe there;
-- the two refinements are built, with `mixed` showing a computing job
-  alone on a free machine is never preempted;
+- the host tests above pass in the real host on arm64;
+- the two refinements are built, and a capture of one computing job alone
+  shows no preemption;
 - an Intel build runs the cooperative tier alone until an Intel Mac has
-  passed the `preempt` scenario, the `canary` phase with AVX state
-  included.
+  passed the signal tier's host tests, vector state included.
 
 ## Documentation
 
@@ -416,7 +389,7 @@ Signature at the same time. The hashing jobs fill the executors, and the
 lines of `codesign` keep arriving because the job that reads them is given
 a slice. No code is added to Checksum for this issue. One Checksum spec
 shows it, a long hash that does not hold up Check Signature, and the spec
-in `tests/apps/workers/` holds the measurement.
+in `tests/apps/workers/` holds the counts.
 
 ## Decisions
 
@@ -432,9 +405,8 @@ in `tests/apps/workers/` holds the measurement.
   builds while running cooperative-tier (`zl_preempt_yield_if_wanted`)
   and lock/queue tests under TSan.
 - **Start with 10 ms slices, 1 ms watcher ticks, and an `IO_BURST` of 8**:
-  Adopt Windows' proven parameters (`0.4%` throughput cost, `0.6%` core
-  watcher cost in the spike) and adjust only if `bench/workers/` `mixed`
-  runs justify tuning.
+  Adopt Windows' proven parameters, and adjust them only when a capture shows a
+  reason.
 - **Keep the watcher polling at 1 ms while any job runs**: Sleep the
   watcher when no executor has run a job for 8 ticks (`0` idle CPU),
   deferring slice-long watcher sleeping unless energy profiles show a
@@ -446,27 +418,27 @@ in `tests/apps/workers/` holds the measurement.
 ## Performance
 
 - **What can grow:** Computing jobs, woken jobs and preemptions a second. A job alone must never be preempted, and the watcher must not wake while no job runs.
-- **Record:** The `spin` and `nap` spec of `tests/apps/workers`, and a scenario in `bench/app` with 1, 8 and 64 computing jobs beside short ones.
+- **Record:** The `spin` and `nap` spec of `tests/apps/workers`, and the scenario `spin` in `bench/app` with 4, 16 and 64 computing jobs.
 - **Expected cost:** About one preemption a slice for each executor, and only while another job is ready. A job's allocations are unchanged by preemption. No page turns or commands. The cooperative check is a load and a branch.
 - **Look for:** A watcher that ticks while every job is parked. Signals sent again every tick to a job that stays in host code. A preemption with nothing ready to run.
-- **Queries:** `workers`, `transitions` (`sliceDue`, `preempt`, `resume`) and `compare`. `worker_jobs.slices` is zero and `preempt_ticker` is unavailable on macOS today: fill them, so preemptions and watcher ticks are counted.
+- **Queries:** `growth`, `workers` (preemptions of each task), `resources` (`idle_wakeups`), `transitions` (`sliceDue`, `preempt`, `resume`) and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `host/zig/build.zig.zon` retains the pinned `lukewilliamboswell/zio` `main` commit `c1c5371a019260a585064ac2c143aaeb080caef4` (with `yieldBehind` merged at `de166562`), `host/zig/build.zig` keeps `bundle_compiler_rt = false`, `strip = true`, `link_libc = true`, and `ReleaseSafe`, and every coroutine stack is committed whole at 64 MiB.
-- [ ] `host/zig/src/preempt.zig`, `host/zig/include/zl.h`, `host/abi/Runtime.swift`, and `glue/SwiftGlue.roc` keep `inRoc` strictly in C/Zig trampolines with `atomic_signal_fence(memory_order_release/acquire)` (aligned with `workers/02`) and implement the cooperative `want` tier (`zl_preempt_yield_if_wanted` at `roc_alloc`/`roc_realloc`/hosted return) and `SIGUSR2` signal tier (4 handler checks, `[rocTextStart, rocTextEnd)` verified at startup, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip), while `x86_64` runs the cooperative tier until Intel `preempt` `canary` passes.
+- [ ] `host/zig/src/preempt.zig`, `host/zig/include/zl.h`, `host/abi/Runtime.swift`, and `glue/SwiftGlue.roc` keep `inRoc` strictly in C/Zig trampolines with `atomic_signal_fence(memory_order_release/acquire)` (aligned with `workers/02`) and implement the cooperative `want` tier (`zl_preempt_yield_if_wanted` at `roc_alloc`/`roc_realloc`/hosted return) and `SIGUSR2` signal tier (4 handler checks, `[rocTextStart, rocTextEnd)` verified at startup, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip), while `x86_64` runs the cooperative tier until the signal tier's host tests pass on Intel.
 - [ ] `host/interfaces.json` adds `_mach_wait_until`, `_mach_timebase_info`, and `_getsectiondata`/`__dyld_get_image_header` (or Mach-O load-command reader, if not already added in `workers/02`) with `xnu`/`dyld`/`cctools` provenance.
-- [ ] `models/worker_pool.qnt` (with `Preempted(how)`, `sliceDue`, `preempt`, `resume`, all 8 invariants, and 8 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR2` signal-handler and `zio` stack-switch tests in plain builds (excluded from `-sanitize=thread` and `-sanitize=address`) while cooperative-tier (`zl_preempt_yield_if_wanted`) and lock/queue tests pass under TSan; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the `preempt` scenario.
-- [ ] `bench/workers/run.sh --smoke` (`preempt` phases `numbers`, `canary`, `churn`, `switch`, `stop`, `edge`, and `wake` with zero starved probes on arm64), all real-host preemption tests, `examples/checksum/` Check Signature spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] `models/worker_pool.qnt` (with `Preempted(how)`, `sliceDue`, `preempt`, `resume`, all 8 invariants, and 8 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR2` signal-handler and `zio` stack-switch tests in plain builds (excluded from `-sanitize=thread` and `-sanitize=address`) while cooperative-tier (`zl_preempt_yield_if_wanted`) and lock/queue tests pass under TSan; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
+- [ ] The recordings count each job's preemptions and the watcher's ticks, and `workers` shows none with nothing else ready.
+- [ ] The `spin` scenario of `bench/app`, all real-host preemption tests, `examples/checksum/` Check Signature spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 
 - The spike: `plans/spike/worker-coroutines.md`, "Preemption" (the three
-  candidates, the hard cases, benches 2, 4, 5, 12, 13 and 14, the zio
-  patch and "What failed, and what was not reached"), and "The strongest
+  candidates, the hard cases, the zio patch and "What failed, and what was not reached"), and "The strongest
   reason against" for the starvation.
 - roc-native-windows `docs/architecture.adoc`, "Stopping a job that never
   yields" (lines 25-43); `host/crates/host-scheduler/src/scheduler.rs:66`

@@ -194,7 +194,7 @@ the specs of `tests/apps/cmd/`.
 - **Record:** The round-trip specs of `tests/apps/cmd`, the roc-star suite `tests/star/services/perf.roc`, and a scenario in `bench/app` that sends 1, 8 and 64 handles in one request.
 - **Expected cost:** A move is constant work for each handle: no new process, descriptor or buffer. The request's command bytes grow with the handle count only, and are a bound in a spec. The tenth round trip allocates what the first did.
 - **Look for:** A scan of the page's table for each token. Buffered output copied when its owner changes. A table slot that stays behind on every trip.
-- **Queries:** `turns`, `effects`, `workers`, `allocations` and `resources`.
+- **Queries:** `growth`, `turns`, `effects`, `workers`, `allocations` and `resources` (open handles by kind, which each round trip leaves as it was).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

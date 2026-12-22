@@ -5,16 +5,16 @@ kind: feature
 size: S
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
-touches: [platform/Worker.roc, platform/WorkerRuntime.roc, host/workers/Workers.swift, host/tests/WorkerMemoryTests.swift (new), tests/star/services/, tests/apps/workers/, examples/checksum/, docs/services.adoc, docs/architecture-services.adoc]
+touches: [platform/Worker.roc, platform/WorkerRuntime.roc, host/workers/WorkerContext.swift, host/workers/Builders.swift, host/workers/WorkPool.swift, host/observe/, observatory/queries/, bench/app/, host/tests/WorkerMemoryTests.swift (new), tests/star/services/, tests/apps/workers/, examples/checksum/, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
 Once this lands a task can say how much memory one of its jobs may use,
 and a job that passes the figure is stopped with `Lost(OutOfMemory)` while
 the app and its other jobs carry on. Today a job's heap is bounded only by
-the machine: `allocate` reports `outOfMemory` when `posix_memalign` fails
-(`host/workers/Workers.swift`), which on macOS is long after the system has
+the machine: `allocate` reports `outOfMemory` when
+`posix_memalign` fails (`host/workers/WorkerContext.swift`), which on macOS is long after the system has
 begun compressing and swapping. The host already counts every instance's
-live bytes (`host/workers/Workers.swift`), so the check costs one
+live bytes (`host/workers/WorkerContext.swift`), so the check costs one
 comparison per allocation.
 
 ## Proposed API
@@ -56,7 +56,7 @@ and this issue does not add one, so the three are left out.
 for `Mib(0)` or `n > 1_048_576`, which turns into `Lost(Contract)` before
 the request enters the host) and appends the `u32` limit in MiB to a
 job's request, as Windows' `request_payload` does. `startWork` reads it
-into `WorkJob` and `JobOrder` (`host/workers/Workers.swift`), rejecting
+into `WorkJob` and `JobOrder` (`host/workers/WorkPool.swift`), rejecting
 non-zero values above `1_048_576` at decode with `fatal`.
 
 The instance computes `limitBytes = mib == 0 ? UInt64.max : UInt64(mib) << 20`
@@ -113,6 +113,17 @@ performance suite: the encoder adds four bytes.
   toward `limitBytes`, that `reallocate` does not double-count `oldSize`,
   and that `UInt64` overflow triggers `outOfMemory` without wrapping.
 
+**What the recordings lack.** An author cannot choose a limit without knowing
+what a job uses. The instance keeps the most live bytes a job has had, its
+heap and its builders together, and a prepared state is counted apart. They
+fill `worker_jobs.peak_bytes` and `retained_bytes`, which are zero today.
+`workers` shows the largest peak of each task beside its limit, and
+`(expect-workers :peak-mib-at-most N)` bounds it in a spec. The peak is one
+comparison where the live count grows, on the same path as the limit's check.
+
+**The bench.** A scenario `memory` in `bench/app` runs a job that allocates
+1,000, 10,000 and 100,000 blocks under a limit. It is `linear`.
+
 ## Documentation
 
 - `docs/services.adoc`, "Workers" (reference): `memory_limit` in the task
@@ -141,20 +152,21 @@ screen is added for it.
 ## Performance
 
 - **What can grow:** Allocations in a job, its live bytes and its builder bytes. The check must be constant time however many blocks are live.
-- **Record:** The memory specs of `tests/apps/workers`, a capture of Checksum, and a scenario in `bench/app` with jobs of 1,000, 10,000 and 100,000 allocations under a limit.
-- **Expected cost:** One comparison for each allocation and none added: a job's `alloc_calls` and `alloc_bytes` are as before. The request is four bytes longer. A job over the limit costs its unwind and the release of its blocks, and `:lost 1` is the spec bound.
+- **Record:** The memory specs of `tests/apps/workers`, a capture of Checksum, and the scenario `memory` in `bench/app`.
+- **Expected cost:** Two comparisons for each allocation, for the limit and the peak, and no allocation added: a job's `alloc_calls` and `alloc_bytes` are as before. The request is four bytes longer. A job over the limit costs its unwind and the release of its blocks, and `:lost 1` is the spec bound.
 - **Look for:** Adding up the live blocks at each check. Builder files left after the fault. A prepared state rebuilt by every job because the limit sits just under it.
-- **Queries:** `workers`, `allocations`, `resources` and `compare`. The capture has no peak live bytes for a job, so an author cannot choose a limit from it: record that count.
+- **Queries:** `growth`, `workers` (the peak beside the limit), `allocations`, `resources` and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `Worker.TaskProps` and `PreparedTaskProps` expose `memory_limit : MemoryLimit ?? Unlimited`, and `WorkerRuntime.checked_memory_mib` accepts `Unlimited` and `Mib(1)..Mib(1_048_576)` while rejecting `Mib(0)` and `Mib(1_048_577+)` as contract errors.
-- [ ] `host/workers/Workers.swift` decodes the limit into 64-bit `limitBytes`, enforces it on `allocate`, `reallocate` (without double-counting `oldSize`), and temp-builder writes with overflow-safe `UInt64` arithmetic, and unwinds via `fault(.outOfMemory, ...)` leaving zero leaked heap or builder allocations.
+- [ ] `host/workers/` decodes the limit into 64-bit `limitBytes`, enforces it on `allocate`, `reallocate` (without double-counting `oldSize`), and temp-builder writes with overflow-safe `UInt64` arithmetic, and unwinds via `fault(.outOfMemory, ...)` leaving zero leaked heap or builder allocations.
 - [ ] Prepared tasks enforce `memory_limit` over combined prepared state + job heap and rebuild cleanly on a subsequent job after `Lost(OutOfMemory)`.
 - [ ] `tests/star/services/correctness.roc`, `WorkerRuntime.roc` `expect`s, `host/tests/WorkerMemoryTests.swift`, and `tests/apps/workers/` specs pass; `examples/checksum/` sets `memory_limit: Mib(256)`.
-- [ ] `docs/services.adoc` and `docs/architecture-services.adoc` are updated, and `blueprint run check` and `blueprint run docs` pass.
+- [ ] A capture gives each job's peak live bytes, `workers` shows it beside the limit, and a spec can bound it.
+- [ ] `docs/services.adoc`, `docs/captures.adoc`, `docs/specs.adoc` and `docs/architecture-services.adoc` are updated, and `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

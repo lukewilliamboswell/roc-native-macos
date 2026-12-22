@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Build the Zig worker runtime on zio into libhost.a", "Model the worker pool's placement, cancel and timeout in Quint", "Write the host's standing rules and layout into the architecture chapter", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites", "Split Workers.swift so a hosted effect family is one file"]
 needs_roc_signals_release: no
-touches: [platform/System.roc, platform/WaitHost.roc, platform/main.roc, platform/Engine.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueWorkers.swift, host/bridging.h, host/zig/include/zl.h, host/zig/src/wait.zig, host/workers/ZlEvent.swift (new), host/workers/WorkerThread.swift, host/workers/WorkerContext.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, tests/star/host/WaitHost.roc, bench/workers/, tests/apps/workers/, examples/checksum/, cli/Spec.roc, scripts/src/Spec.roc, docs/architecture.adoc, docs/services.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/extending.adoc, docs/checking.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, AGENTS.md]
+touches: [platform/System.roc, platform/WaitHost.roc, platform/main.roc, platform/Engine.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueWorkers.swift, host/bridging.h, host/zig/include/zl.h, host/zig/src/wait.zig, host/zig/src/timers.zig (new), host/zig/src/jobs.zig (new), host/workers/WorkerMailbox.swift (new), host/workers/WorkerWaits.swift (new), host/workers/WorkerThread.swift, host/workers/WorkerContext.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, host/tests/WorkerWaitTests.swift (new), host/observe/, observatory/queries/, tests/star/host/WaitHost.roc, bench/app/, tests/apps/worker-waits/ (new), cli/Spec.roc, scripts/src/Spec.roc, docs/architecture.adoc, docs/services.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/captures.adoc, docs/extending.adoc, docs/checking.adoc, docs/conventions.adoc, docs/wire-numbers.adoc, AGENTS.md]
 ---
 
 Once this lands a job can call an effect that waits, and while it waits it
@@ -24,9 +24,8 @@ A worker instance now runs on a coroutine of the Zig `0.17.1` / `zio`
 runtime that "Build the Zig worker runtime on zio into libhost.a" adds.
 The spike that settled this held 10,000 jobs waiting in a hosted call in
 the real host on 15 threads, at about 26 KiB each, and all 10,000
-answered. Note that delivering 10,000 simultaneous answers on the page
-side can stall the main thread (7.4 s in the spike) until "Deliver
-worker answers in batches" lands.
+answered. Ten thousand answers that arrive at the page together still
+freeze it, until "Deliver worker answers in batches" lands.
 
 ## Proposed API
 
@@ -46,7 +45,7 @@ back_off! = |attempt| System.sleep!(250 * attempt)
 ```
 
 The name and shape are Windows' (`platform/System.roc`, `sleep!`).
-`WaitHost.sleep! : U64 => List(U8)`, bound as `roc_wait_sleep` (the
+`WaitHost.sleep! : U64 => U8`, bound as `roc_wait_sleep` (the
 `roc_wait_` prefix in `docs/wire-numbers.adoc`), clamps durations above
 `4_294_967_295` (`U32` max) to `4_294_967_295` before multiplying to
 nanoseconds so `u64` arithmetic in Zig never overflows, treats `0` as a
@@ -66,7 +65,7 @@ time: it runs on one executor, and after a wait it may resume on another.
 In the spike 7,158 of 10,000 woken jobs resumed on a thread other than the
 one they parked on.
 
-What follows from that, each measured in the spike:
+What follows from that, each tried in the spike:
 
 - The instance's heap, handle table (`host/core/HandleTable.swift`) and
   jump buffer are already the instance's own. Only the thread key in
@@ -74,8 +73,7 @@ What follows from that, each measured in the spike:
   coroutine each executor is running, and `WorkerContext.current` reads
   `zl_current()` via `host/bridging.h`. Nothing in Swift sets or clears a
   key around a park. With 10,000 instances on 7 executors no allocation
-  reached another instance's heap, and the lookup cost 1.3 to 2.0 ns
-  against 24.6 ns for an allocation and its free.
+  reached another instance's heap.
 - An idle instance waits for its next order at an event, parked. The
   `NSCondition` mailbox goes, and an idle instance holds no thread
   either.
@@ -117,34 +115,23 @@ uint8_t zl_event_wait(zl_event *event, uint64_t deadline_ms);
 void zl_event_set(zl_event *event);
 ```
 
-To prevent use-after-free races when a resource closes while a Dispatch
-source or framework callback is in flight on another queue calling
-`zl_event_set`, Swift defines one shared ARC-managed wrapper in
-`host/workers/ZlEvent.swift`:
-
-```swift
-// Safe across threads: `raw` is immutable and `zl_event_set`/`zl_event_free`
-// are thread-safe, non-parking Zig runtime entry points.
-final class ZlEvent: @unchecked Sendable {
-    let raw: OpaquePointer
-    init() { raw = zl_event_new() }
-    deinit { zl_event_free(raw) }
-}
-```
-
-Every waiting hosted effect family (`Cmd`, `Pty`, `Tcp`, `HostedStreams`)
-retains a `ZlEvent` both in its resource and in every in-flight callback
-closure, never calling `zl_event_free` manually in `close()`. Because
-ARC's final release can run on any callback queue or `@MainActor`,
-`zl_event_free` in `host/zig/src/wait.zig` is explicitly required to be
-thread-safe and non-parking.
+A hosted function's Swift half needs an owner for such an event, because a
+callback can still be in flight when the resource closes. `System.sleep!` has
+no Swift half, so that owner arrives with its first user, "Stream updates from
+a worker task to the page". This issue makes `zl_event_free` safe to call from
+any thread and never waiting, which the owner relies on.
 
 Every wait in the host is one of the two. Whatever knows that the thing a
 job waits for is ready sets the job's event: a Network.framework
 completion handler, a Dispatch source on a descriptor or a child process,
 the main thread for a stream. The runtime's own event loop is asked to
-watch no descriptor, so no descriptor has to be closed through it, which
-in the spike parked the closing job for up to 2.9 ms.
+watch no descriptor, because closing one through it parks the job that
+closes it.
+
+One timer thread serves every sleep and deadline. It holds them in one heap
+and waits for the nearest, so it wakes when a wait ends and at no other
+time. zio's own timer lives on the executor that armed it, and there a job
+that computes would delay every sleep armed beside it.
 
 The contract every waiting hosted function keeps:
 
@@ -183,10 +170,12 @@ man-page evidence).
 
 ### What the pool counts
 
-`limit` is the number of executors, with today's value and today's
+`limit` is the number of jobs that may be runnable, with today's value and today's
 switches in `Settings.current` (`host/core/Settings.swift`):
 `max(1, min(8, cores - 1))`, `ROC_WORKERS` (`1...64`) and a spec's
-`(worker-pool N)`. It no longer bounds instances.
+`(worker-pool N)`. It no longer bounds instances. The
+runtime has `2 * limit + 2` executors, so that a job that blocks its thread
+in a file read, or a woken job while others compute, still finds one.
 
 - A queued job starts while fewer than `limit` jobs are runnable. A job is
   runnable from its start to its end, less the time it waits.
@@ -213,10 +202,9 @@ running one (`host/workers/WorkPool.swift`): `@MainActor` sets the job's
 stop flag and cancels the coroutine (`zl_cancel`), the wait returns `1`,
 and the job unwinds, discards its heap and closes its handles. The job's
 timer on `@MainActor` is unchanged, so a timeout counts the time spent
-waiting. In the spike's real host a job with a 300 ms timeout parked in a
-5 s wait answered `Timeout`, and leaving a screen stopped 3,000 parked
-jobs within a second. Standalone, 10,000 parked jobs that each held four
-handles and a list of a thousand strings were stopped and freed in 132 ms.
+waiting. The spike stopped 3,000 parked jobs of the real host by leaving
+their screen, and standalone it freed 10,000 that each held four handles and
+a list of a thousand strings.
 
 ### A job that cannot start
 
@@ -263,9 +251,9 @@ job's thread until it finishes. A prototype ran that, and every waiting
 job kept its thread: `pthread_create` refused the 4,090th job. A custom
 executor chooses which thread runs a task and cannot set aside frames
 Swift did not build: on an actor whose executor was one thread, a call
-sent while a job waited 300 ms inside a hosted function ran at 317 ms, and
-at 55 ms when the wait was an `async` method with no Roc frames beneath
-it. A job cannot block on Swift's shared pool either, which has one thread
+sent while a job waited inside a hosted function ran only after that wait,
+and ran at once when the wait was an `async` method with no Roc frames
+beneath it. A job cannot block on Swift's shared pool either, which has one thread
 a core.
 
 So Roc's frames have to be on a stack that belongs to the job, which is a
@@ -316,19 +304,16 @@ What the host records, through `Observe.transition` under
 Two crossings are split. A wake is `wake` where it is posted and `resume`
 where it is delivered. A stop is `stopRequest` and `stopped`. A completion
 handler and the runtime's timer never wait for the recorder: a record is
-one atomic add and a store into memory reserved up front, as in the
-spike's trace, which added nothing measurable to parking 10,000 jobs
-(48.5 ms with and without). Every kind of wait records its wake. The
+one atomic add and a store into memory reserved up front. Every kind of wait records its wake. The
 spike's trace recorded wakes for events only, so its "no lost wake" was
 never checked for a sleep or a socket. The model takes its bounds as
 constants (`JOBS`, `EXECUTORS`, `LIMIT`, `WAITING_CAP`) and defines
 `restore` and `matches`.
 
-Captures come from the `nap` specs of `tests/apps/workers`, Checksum's
-Check Signature spec once `Cmd` lands, and the waiting bench at 200 jobs.
+Captures come from the specs of `tests/apps/worker-waits` and Checksum's
+Check Signature spec once `Cmd` lands.
 The spike's findings bound them. A capture holds at most 200 jobs, because
-checking keeps about 5 KB for each job at each step and 2,400 steps of 200
-jobs took 2.5 GB. A log is cut into chunks of 100 to 2,000 steps at seam
+checking keeps memory for each job at each step. A log is cut into chunks of 100 to 2,000 steps at seam
 states. A chunk is run as a tree of 16-step runs, because a flat chain of
 `.then()` failed at 100 steps.
 
@@ -351,57 +336,53 @@ hosted module that crashes if called, so later suites can load
 
 ## Tests
 
-`tests/apps/workers` gains a `nap` task that sleeps and answers. Specs,
-each with `(worker-pool 1)`:
+A fixture app, `tests/apps/worker-waits`, has a `nap` task that sleeps and
+answers. Specs, each with `(worker-pool 1)`:
 
-- four naps of 300 ms and one compute job: the compute job answers while
+- four naps and one compute job: the compute job answers while
   `(expect-workers :waiting 4)` still holds, then all five answer;
 - a nap cancelled while it sleeps: `:stopped 1`, and the next job runs;
-- a nap with `timeout: Ms(50)` answers `Timeout`;
+- a nap with a `timeout` shorter than its sleep answers `Timeout`;
 - `sleep!` called from a preparation answers `WrongContext`.
 
 `expect-workers` gains `:waiting`. A sleep takes real time in a spec, as on
 Windows, so the specs keep them short. Every example's specs run on
-coroutines in the gate from this issue on; the spike ran only the six of
-`examples/workers`.
+coroutines in the gate from this issue on.
 
-Host tests: 10,000 naps wait on fewer than 32 threads and all answer; an
-instance whose stack cannot be reserved answers `Lost` with
-`resource_limit`; a wake set before its park ends the wait.
+**Below AppKit.** Some of this cannot be judged from an app: 10,000 jobs
+waiting at once, which no page asks for, a wake set before its park, a stack
+that cannot be reserved, and the sanitizers. The host tests do it with jobs
+that are C functions and with the real pool, and `zig build test` does it for
+the waits and the timer alone. They check counts: 10,000 naps wait on fewer
+than 40 threads, all of them answer and nothing is left live. Nothing here
+needs a second Roc platform or a Zig host, so the spike's benches do not
+move into the repository.
 
-The standing performance suite. The spike's benches move to
-`bench/workers/`: a small Roc platform, Roc job bodies and a Zig host over
-the same runtime, with no AppKit, run by `bench/workers/run.sh` as
-`bench/grid` and `bench/rows` are by theirs. Its Roc is built with
-`--opt=speed --specialize=no`, the level an app ships at. This issue
-brings `crawl` (waiting at scale), `wake` (delay from an event
-to the job running), `park` (the cost of a switch), `startend`, `stack`
-and `mixed`; later issues add theirs. Its one-thread-a-job baseline is not
-carried over.
+**The bench.** A scenario `waits` in `bench/app` starts 16, 64 and 256 jobs
+that wait, stops them and starts them again, and its captures are judged for
+growth. A page that starts 10,000 jobs belongs to "Deliver worker answers in
+batches".
 
-- In the gate: `run.sh --smoke`, a stage of `blueprint run check`, each
-  scenario once and small, checking counts
-  that do not depend on the machine: every job answered, none refused,
-  `live_resources=0`, `leaked_allocs=0`, `fds_left=0`, and for `crawl` at
-  10,000 fewer than 32 threads and under 64 KiB a waiter.
-- Reported and not gated: every time and rate (the herd's wake, cancel-all,
-  switches a second, job starts a second, memory after a burst), written
-  as a table to `build/bench/workers/` and printed by the nightly
-  workflow (`.github/workflows/nightly.yml`), which fails on none of
-  them.
+**What the recordings lack.** The capture knows only the threads that
+register with the recorder. This issue adds to each row of `samples` the
+threads the process has (`threads_os`) and the times it has been woken from
+idle so far (`idle_wakeups`), both from the system's own counts for the
+process, and a worker job's count of waits to `worker_jobs`. `resources` and
+`workers` show them. `growth` compares `threads_os` at its highest in the
+step, and the allocations and bytes of the worker jobs that started in it,
+which it leaves out today. The later worker plans rest on that. The schema
+version goes up once.
 
-What is still unknown, and the run that settles it:
+What is still unknown, and what settles it:
 
-- Whether RSS memory returns after a burst: `zio`'s `stack_pool.zig` held
-  250 MiB after 10,000 jobs ended in bench 7. `stop`'s `footprint_delta_mib`
-  measured 10 s after the burst settles it, and any decay/trim fix belongs
-  on `main` of `lukewilliamboswell/zio`.
-- Intel (`x86_64-macos`): the runtime cross-compiles and passes `--reproduce`,
-  and the Intel CI job's `bench/workers/run.sh --smoke` settles live
-  execution on x86_64.
-- What a debugger and a crash report show: parked coroutines are not OS
-  threads, so `bt all` and crash reports show only currently executing
-  jobs; `docs/checking.adoc` records the observed output.
+- Whether memory returns after a burst. zio keeps a pool of stacks. The
+  `waits` capture shows the footprint after the last job has ended. If it
+  stays high, the fix belongs in zio's `stack_pool.zig`.
+- Intel (`x86_64-macos`): the runtime cross-compiles, and the Intel CI job's
+  host tests settle live execution.
+- What a debugger and a crash report show. Parked coroutines are not system
+  threads, so both show only the jobs that run. `docs/checking.adoc` records
+  the observed output.
 
 ## Documentation
 
@@ -421,9 +402,9 @@ What is still unknown, and the run that settles it:
 - `docs/specs.adoc`, "Expectations" (reference): `:waiting`.
 - `docs/extending.adoc` (how-to): "Write a hosted function that waits"
   (Zig in `host/zig/src/`, `glue/SwiftGlue.roc` exclusion, `zl.h`,
-  `Build.park_check`). `docs/checking.adoc` (how-to): "Run the worker
-  benches". `docs/conventions.adoc` (reference): update `models/worker_pool.qnt`
-  entry and `bench/workers` gate smoke run.
+  `Build.park_check`). `docs/captures.adoc` (reference): the new columns and
+  what `growth` compares. `docs/conventions.adoc` (reference): the
+  `models/worker_pool.qnt` entry.
 - `docs/wire-numbers.adoc` (reference): `roc_wait_` prefix and answer byte
   `254` (`WrongContext`).
 - `AGENTS.md`: update "Roc runs on the main thread, or on its own worker
@@ -438,49 +419,43 @@ What is still unknown, and the run that settles it:
 Checksum (`examples/checksum/`): its Check Signature job waits on
 `codesign` and `spctl` while the window stays live, which arrives with
 "Run other programs from a worker task with `Cmd`". This issue ships with
-the fixture alone, the `nap` task of `tests/apps/workers/`.
+the fixture alone.
 
 ## Decisions
 
 - **Keep `limit` at `max(1, min(8, cores - 1))` for runnable jobs**: Do
-  not raise `limit` automatically when moving waits off slots; use
-  `bench/workers`'s `mixed` benchmark once preemption lands as the evidence
-  for any change.
+  not raise `limit` because waits left the slots. Once preemption lands,
+  captures of an app that computes and waits at once are the evidence for any
+  change.
 - **No shared waiter memory budget**: Bound each job individually via
   `memory_limit` (`workers/13`) rather than reserving half a worker memory
   budget for waiters as Windows does; 10,000 parked waiters held 343 MiB
   in the spike.
-- **Define one shared ARC-managed `ZlEvent` with thread-safe, non-parking `zl_event_free`**:
-  Place `final class ZlEvent: @unchecked Sendable` once in
-  `host/workers/ZlEvent.swift` and require `zl_event_free` in
-  `host/zig/src/wait.zig` to be thread-safe and non-parking so every
-  waiting effect family (`Cmd`, `Pty`, `Tcp`, `HostedStreams`) can retain
-  it across both resources and in-flight callback closures without
-  `close()`/`zl_event_set` use-after-free races.
 
 ## Performance
 
 - **What can grow:** Waiting jobs (up to 10,000), wakes a second and queued jobs. Threads, the CPU a waiter uses and the pool's work for each transition must not grow with them.
-- **Record:** The `nap` specs of `tests/apps/workers`, and a scenario in `bench/app` with jobs waiting at 100, 1,000 and 10,000.
-- **Expected cost:** A waiting job holds no executor and uses no CPU. Threads stay bounded by the executors, fewer than 32 at 10,000 waiters. Memory for each waiter is the same at all three sizes. One park and one wake for each wait, and the page's turns and commands for each job are as before. `:waiting` is a spec bound.
-- **Look for:** A timer or poll for each waiter. A scan over all instances to find a job or a free one. Stacks and heaps kept after a burst has ended. The capture counts neither operating system threads nor wakeups (`threads_live` counts only threads the recorder knows), so add both counts.
-- **Queries:** `workers`, `resources` (footprint and `workers_running`), `effects` (queue, run, delivery) and `transitions` (`park`, `wake`, `resume`).
+- **Record:** The specs of `tests/apps/worker-waits`, and the scenario `waits` in `bench/app` with 16, 64 and 256 jobs waiting. The host test holds the counts at 10,000.
+- **Expected cost:** A waiting job holds no executor and uses no CPU. Threads are the executors, the timer and the host's own few, the same number at every size. While every job waits, the process wakes only when a wait ends. Memory for each waiter is the same at all three sizes. One park and one wake for each wait, and the page's turns and commands for each job are as before. `:waiting` is a spec bound.
+- **Look for:** A timer or poll for each waiter. A scan over all instances to find a job or a free one. Stacks and heaps kept after a burst has ended. Idle wakeups that go on while nothing is due.
+- **Queries:** `growth`, `workers`, `resources` (footprint, `threads_os`, `idle_wakeups` and `workers_running`), `effects` (queue, run, delivery) and `transitions` (`park`, `wake`, `resume`).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `System.sleep!` and `WaitHost.sleep!` (`roc_wait_sleep`, `host/zig/src/wait.zig`) wait via `zl_sleep` / `zl_event_wait`, clamp durations `> 4_294_967_295` without `u64` overflow, yield cleanly on `0`, and answer `WrongContext` (`254`) on the page and inside `prepare!`.
-- [ ] `glue/SwiftGlue.roc` excludes Zig-implemented hosted modules from `RocHostedFunctions` (regenerating `host/roc_swift_abi.h`, `host/RocGlueCore.swift`, and `host/RocGlueWorkers.swift`); `host/zig/include/zl.h` declares `zl_sleep`, `zl_event_wait`, `zl_event_set`, `zl_event_new`, `zl_event_free`, and `zl_cancel`; `host/workers/ZlEvent.swift` defines the shared ARC-managed `final class ZlEvent: @unchecked Sendable` and `host/zig/src/wait.zig` implements `zl_event_free` as thread-safe and non-parking; `Build.park_check` enforces `_zl_sleep`/`_zl_event_wait` in `Build.parking` and `WorkerThread.o` in `Build.beneath_roc`.
-- [ ] `WorkerThread` runs on `zio` coroutines with 64 MiB committed-whole stacks, `WorkerContext.current` reads `zl_current()`, stack reservation failures report `Lost(ResourceLimit)` cleanly, and 10,000 concurrent `sleep!` jobs complete on `< 32` threads without losing jobs.
-- [ ] `models/worker_pool.qnt` (with `park`, `wake`, `resume`, `restore`/`matches`, all 8 new invariants and 8 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` (`nap` specs with `(expect-workers :waiting ...)`) and the 200-job waiting bench.
-- [ ] `bench/workers/run.sh --smoke` (`crawl`, `wake`, `park`, `startend`, `stack`, `mixed`), 10-second post-burst `footprint_delta_mib` tracking, Intel CI smoke, `docs/` + `AGENTS.md` updates, `blueprint run check`, and `blueprint run docs` pass.
+- [ ] `glue/SwiftGlue.roc` excludes Zig-implemented hosted modules from `RocHostedFunctions` (regenerating `host/roc_swift_abi.h`, `host/RocGlueCore.swift`, and `host/RocGlueWorkers.swift`); `host/zig/include/zl.h` declares `zl_sleep`, `zl_event_wait`, `zl_event_set`, `zl_event_new`, `zl_event_free`, and `zl_cancel`; `host/zig/src/wait.zig` implements `zl_event_free` as thread-safe and non-parking; `Build.park_check` enforces `_zl_sleep`/`_zl_event_wait` in `Build.parking` and `WorkerThread.o` in `Build.beneath_roc`.
+- [ ] `WorkerThread` runs on `zio` coroutines with 64 MiB committed-whole stacks, `WorkerContext.current` reads `zl_current()`, stack reservation failures report `Lost(ResourceLimit)` cleanly, and 10,000 concurrent `sleep!` jobs complete on fewer than 40 threads without losing jobs.
+- [ ] `models/worker_pool.qnt` (with `park`, `wake`, `resume`, `restore`/`matches`, all 8 new invariants and 8 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` passes in plain/ASan/TSan builds, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/worker-waits/`.
+- [ ] `samples` has `threads_os` and `idle_wakeups`, `growth` compares threads and worker allocations, and the `waits` scenario of `bench/app` passes: starting the jobs is `linear`, and an action while they wait is `constant`, threads included.
+- [ ] `docs/` and `AGENTS.md` updates, `blueprint run check`, and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References
 
 - The spike: `plans/spike/worker-coroutines.md`,
-  stages A to C, benches 1, 2, 4, 7, 8, 9 and 12, and "Trace validation".
+  stages A to C and "Trace validation".
 - roc-native-windows `docs/architecture.adoc`, "Effects that wait" (lines
   176-217); `platform/WaitHost.roc`; `host/src/effects/preempt.rs`
   (`wait_park`, line 2740);
@@ -491,5 +466,5 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - The task allocator, `swift_task_alloc`:
   https://github.com/swiftlang/swift/blob/main/stdlib/public/Concurrency/TaskAlloc.cpp
 - zio: https://github.com/lukewilliamboswell/zio (`main`, pinned at `c1c5371a019260a585064ac2c143aaeb080caef4`)
-- The Swift prototype behind the `async` numbers: `proto/main.swift`,
+- The Swift prototype behind the `async` section: `proto/main.swift`,
   `proto/refused.swift` and `proto/roc_standin.h` beside this draft.

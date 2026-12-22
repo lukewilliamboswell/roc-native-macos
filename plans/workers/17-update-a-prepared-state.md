@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Model the worker pool's placement, cancel and timeout in Quint", "Ask a prepared state by handle, without encoding its input again", "Keep a `File` between launches"]
 needs_roc_signals_release: no
-touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/WorkerWire.roc, host/core/WorkerSchedule.swift, host/effects/WorkService.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, models/worker_pool.qnt, host/tests/, tests/apps/workers/, tests/star/services/, bench/, examples/contacts/, docs/background.adoc, docs/services.adoc, docs/architecture-services.adoc]
+touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/WorkerWire.roc, host/core/WorkerSchedule.swift, host/effects/WorkService.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, models/worker_pool.qnt, host/tests/, tests/apps/workers/, tests/star/services/, bench/app/, examples/contacts/, docs/background.adoc, docs/services.adoc, docs/architecture-services.adoc]
 ---
 
 Once this lands, an app can keep a document in a worker, edit it there and
@@ -44,7 +44,8 @@ Worker.editable : {
 Worker.edit : Kept(init, edit), edit -> Engine.Command
 
 ## The input now holds every edit up to `through`, as after a save. The host
-## drops those edits and keeps the state it has.
+## drops those edits and keeps the state it has. The input is what `keep`
+## takes, at most 64 KiB beside its files: after a save, the new `File`.
 Worker.rebase : Kept(init, edit), { input : init, through : U64 } -> Engine.Command
 
 ## Ask at the latest version, or only if the version is still the one named.
@@ -90,7 +91,7 @@ ask : EditableTask(..), Question(..) -> Engine.Ask({ version : U64, value : outp
 **What bounds the log.** `rebase` empties it, and an app rebases after each
 save. If saves fail, it grows with the edits the user makes, and a rebuild
 costs that many `apply` calls. The host bounds the log by the number of edits, which bounds
-a rebuild, and by the byte limit of a kept input. After it refuses one edit
+a rebuild, and by its bytes, 4 MiB for one input. After it refuses one edit
 it refuses every later one until a rebase, so the log never has a gap.
 A question at `Latest` then answers `TooManyEdits` with the last version
 accepted, because the page has made edits that it would not see. A question at
@@ -129,6 +130,16 @@ The page keeps the file (`files/14`), then rebases with that version. Edits
 made during the save have higher versions and stay in the log. If the write
 fails, the page does not rebase and nothing is lost.
 
+Nothing of the document is encoded on the page, at a save or at any other
+time. The rebase names the file. The worker that wrote it already holds the
+state it describes and keeps it, so it does not read its own file back.
+
+**What the page may still send that is large.** An edit is what a person did:
+a character typed, a contact changed, a selection deleted. Two edits can be
+long, a paste and a selection of very many separate clicks. Each is encoded
+once, when it is made, up to the byte limit of the log, and no question sends
+it again. A paste of more than that is a file, not an edit.
+
 ## Modelling
 
 The log is a pure value of its own in `host/core`: the input, the base version
@@ -154,9 +165,10 @@ replacement, fault, timeout and stop.
   edit. `expect-workers` shows one preparation for ten edits and questions.
 - roc-star: for any input, edits, rebases and losses of the state, an answer
   equals the one from a plain fold of the edits.
-- A bench at three sizes of data, and at three lengths of log: the bytes of an
-  edit and of a question stay the same, applying an edit allocates in
-  proportion to the edit, and no question prepares again.
+- **The bench.** A scenario `edits` in `bench/app` at 1,000, 10,000 and 100,000
+  records. An edit, a question and a rebase are each `constant`, on the page
+  and in the worker's job, and `expect-workers :prepared 1` holds to the end.
+  A second spec does the same with 16, 128 and 1,024 edits in the log.
 - Contacts: roc-star checks that preparing a saved book gives the book that
   was saved, which `rebase` relies on.
 
@@ -185,17 +197,17 @@ leaves it out.
 ## Performance
 
 - **What can grow:** Records in the state, edits in the log and questions asked. An edit's cost and a question's cost on the page must depend on neither.
-- **Record:** The edit specs of `tests/apps/workers`, a capture of Contacts, and a scenario in `bench/app` at 1,000, 10,000 and 100,000 records with logs of 1 and 1,000 edits.
+- **Record:** The edit specs of `tests/apps/workers`, a capture of Contacts, and the two specs of the scenario `edits` in `bench/app`.
 - **Expected cost:** An edit is one command of the edit's size and no job. A question applies only the edits its holder lacks, and applying one allocates the same at every size of data. A preparation and a full replay happen only after a state is lost. Command bytes and allocation counts are bounds.
-- **Look for:** `apply` copying a list it could write in place; compare both `--specialize` settings. The log copied for each question. `rebase` encoding a large input on the main thread after every save.
-- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `prepare_alloc_calls`), `turns`, `allocations` and `compare`.
+- **Look for:** `apply` copying a list it could write in place; compare both `--specialize` settings. The log copied for each question. A worker that reads back the file it has just written.
+- **Queries:** `growth`, `workers` (`alloc_calls`, `alloc_bytes`, `prepare_alloc_calls`), `turns`, `allocations` and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance criteria
 
-- [ ] An edit and a question cost the page the same bytes at 1,000 and at
-  100,000 records, and with 1 and 1,000 edits in the log.
+- [ ] An edit, a question and a rebase cost the page the same bytes at 1,000
+  and at 100,000 records, and with 16 and 1,024 edits in the log.
 - [ ] An edit whose worker is replaced, stopped or timed out is in the next
   answer. The model shows it and a spec does.
 - [ ] Applying one edit allocates the same at 1,000 and at 100,000 records.

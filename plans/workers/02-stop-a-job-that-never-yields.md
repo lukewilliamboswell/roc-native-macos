@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: ["Let a worker job wait without holding a pool slot", "Build the Zig worker runtime on zio into libhost.a", "Model the worker pool's placement, cancel and timeout in Quint", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/include/zl.h, host/zig/src/stop.zig (new), host/app/Boot.swift, host/workers/WorkerContext.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueWorkers.swift, host/bridging.h, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, bench/workers/, tests/apps/workers/, examples/mandelbrot/, docs/architecture-services.adoc, docs/services.adoc]
+touches: [host/zig/include/zl.h, host/zig/src/stop.zig (new), host/app/Boot.swift, host/workers/WorkerContext.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, host/abi/Runtime.swift, glue/SwiftGlue.roc, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueWorkers.swift, host/bridging.h, host/interfaces.json, models/worker_pool.qnt, host/tests/WorkerPoolModelTests.swift, bench/app/, tests/apps/workers/, examples/mandelbrot/, docs/architecture-services.adoc, docs/services.adoc]
 ---
 
 Once this lands, `timeout: Ms(n)` and `on_cancel: Stop` end any job within
@@ -37,8 +37,7 @@ Windows stops such a job with a ticker thread that interrupts the worker
 (roc-native-windows `docs/architecture.adoc`, "Stopping a job that never
 yields"). Here a signal sent to the executor that runs the job does it.
 The spike ran this on coroutine stacks, standalone: 7 of 7 spinning jobs
-unwound, 73 µs at the median from the request, and the executors ran jobs
-afterwards. The real host does not have it yet.
+unwound, and the executors ran jobs afterwards. The real host does not have it yet.
 
 A stop takes one of three paths, by where the job is:
 
@@ -46,7 +45,7 @@ A stop takes one of three paths, by where the job is:
   function unwinds, as "Let a worker job wait without holding a pool slot"
   describes. No signal is involved.
 - Running, and it allocates or calls the host. It sees the stop flag on
-  entry or return, as today (`1 µs` median in the spike).
+  entry or return, as today.
 - Running, and it does neither. This issue.
 
 `host/zig/include/zl.h` declares the Zig helper interface (`stop.zig`):
@@ -204,8 +203,7 @@ lands at its guard. The signal handler itself records nothing so it stays
 async-signal-safe; an `interrupt` that returns leaves no record and the
 model needs none. The stop is the crossing that is split: `stopRequest`
 is posted and `stopped` is delivered. `scripts/src/Trace.roc` validates
-captures under `ROC_HOST_OBSERVE=lossless` from the three specs below
-and from the `stop` bench at 200 jobs.
+captures under `ROC_HOST_OBSERVE=lossless` from the three specs below.
 
 From Windows, as precedent: the depth protocol, the late interrupt
 (`enterRocLowerThenRecheckAndLateApcTest`) and `invNothingOwnedAtSwitch`
@@ -246,11 +244,15 @@ signal handler and ASan lacks `zio` coroutine stack-switch annotations
 run in plain builds, while cooperative-stop, atomic `stopFlag`, lock, and
 queue tests run under TSan and ASan.
 
-The `stop` scenario joins `bench/workers/`. In the gate, small, by count:
-every spinner unwound, a job ran on each executor afterwards, nothing left
-live after parked jobs were stopped. Reported: the time from request to
-unwind for a spinning, an allocating and a parked job (73 µs, 1 µs and
-13 µs a job in the spike).
+**The bench.** A scenario `stop` in `bench/app` starts 8, 32 and 128 jobs,
+half of them spinning and half waiting, and stops them all. The step is
+`linear`. A second round then runs a job for each worker, which shows that
+no executor was lost.
+
+**Below AppKit.** A signal that lands at a chosen instruction, a million of
+them, and a check of the instance's heap afterwards cannot come from an app.
+They stay host tests with C jobs, and `zig build test` holds the handler's
+own cases. No other bench is needed.
 
 Unknown, and what settles it: whether the handler's five checks and
 C/Zig `inRoc` trampolines hold up in the real host, where `roc_alloc` is
@@ -325,10 +327,10 @@ today's tests live in `tests/apps/workers/`.
 ## Performance
 
 - **What can grow:** Jobs stopped at once, spinning jobs, and cancels a second. The time to stop one job must not depend on how many others run, wait or are queued.
-- **Record:** The cancel, timeout and stopped-in-a-read specs of `tests/apps/workers`. A scenario in `bench/app` that stops spinning and parked jobs, at 10, 100 and 1,000 jobs.
+- **Record:** The cancel, timeout and stopped-in-a-read specs of `tests/apps/workers`. The scenario `stop` in `bench/app` with 8, 32 and 128 jobs.
 - **Expected cost:** One outcome for each stopped job, and `:live 0` as a spec bound. One signal for a running job, repeated only while it has not unwound, and none once it has. The trampolines add a few atomic accesses to each allocation and hosted call, so a job's `alloc_calls` and `alloc_bytes` do not change. No page turn or command is added.
 - **Look for:** The 10 ms resend timer still running after the last job unwound. The boundary stores slowing a job that allocates in a tight loop. A stopped job's heap or descriptor that is not released.
-- **Queries:** `workers`, `effects` (cancel to end of job), `transitions` (`stopRequest`, `signal`, `stopped`), `allocations` and `compare` on an allocating job.
+- **Queries:** `growth`, `workers`, `effects` (cancel to end of job), `transitions` (`stopRequest`, `signal`, `stopped`), `allocations` and `compare` on an allocating job.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -336,8 +338,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `host/zig/src/stop.zig`, `host/zig/include/zl.h` (`zl_stop_init(roc_text_start, roc_text_end)`, `zl_stop_signal`, plain `uint8_t *` with zero C11 `_Atomic` in Clang-imported headers), `host/app/Boot.swift`, `glue/SwiftGlue.roc` (`host/RocGlueCore.swift`, `host/RocGlueWorkers.swift`, `host/roc_swift_abi.h`), and `host/abi/Runtime.swift` keep `roc_alloc`/`roc_dealloc`/`roc_realloc`/`roc_dbg`/`roc_expect_failed`/`roc_crashed` dispatching via `Runtime.swift`'s nullable BSS `workerHooks` table (preserving `Grants.none` dead-stripping of `zl_zcu.o`, with `Runtime.o` outside `[rocTextStart, rocTextEnd)`), put their C/Zig `inRoc` trampolines behind `workerHooks` and `roc_task_*` trampolines in `host/zig/` with `__atomic_signal_fence`, access `WorkerThread.stopFlag` via `__atomic_load_n`/`__atomic_store_n` and `Synchronization.Atomic<UInt8>` / inline C helpers, and pass `Build.park_check`.
 - [ ] `SIGUSR1` unwinds spinning Roc jobs via `_longjmp` on coroutine stacks only when all five handler checks hold (including `pc` in `[rocTextStart, rocTextEnd)` from day one), preventing `_longjmp` out of Swift epilogues, `Runtime.o`, stack-canary checks, or `libSystem` (`memcpy`/`memmove`), and returns resources cleanly across cross-thread resumes.
-- [ ] `models/worker_pool.qnt` (with `inRoc`, `signal`, `interrupt`, all 6 invariants, and 6 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR1` `_longjmp` tests in plain builds (excluded from both `-sanitize=thread` and `-sanitize=address`) while running cooperative-stop, lock, and queue tests under TSan and ASan, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/` and the `stop` bench.
-- [ ] The million-signal tight-allocation host test, PC-outside-Roc refusal test, all-executors spinner host test, `bench/workers/run.sh --smoke` (`stop`), `tests/apps/workers/` specs, and `examples/mandelbrot/` pass; `blueprint run check` and `blueprint run docs` pass.
+- [ ] `models/worker_pool.qnt` (with `inRoc`, `signal`, `interrupt`, all 6 invariants, and 6 witnesses) passes `quint test` and `quint run --mbt`, `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR1` `_longjmp` tests in plain builds (excluded from both `-sanitize=thread` and `-sanitize=address`) while running cooperative-stop, lock, and queue tests under TSan and ASan, and `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
+- [ ] The million-signal tight-allocation host test, PC-outside-Roc refusal test, all-executors spinner host test, the `stop` scenario of `bench/app`, `tests/apps/workers/` specs, and `examples/mandelbrot/` pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
 ## References

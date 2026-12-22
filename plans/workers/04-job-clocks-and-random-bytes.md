@@ -188,7 +188,7 @@ bytes are covered by the task in `tests/apps/workers/`.
 - **Record:** The clock and random specs of `tests/apps/workers`, a capture of Mandelbrot, the roc-star suite `tests/star/system/perf.roc` (decoding, linear), and a scenario in `bench/app` whose job makes 100, 1,000 and 10,000 reads.
 - **Expected cost:** Each read is one hosted call on the job's thread: at most one small list, no park, no hop to the main thread and no page work. A draw of `n` bytes is one list of `n` bytes. Nothing runs while no job asks.
 - **Look for:** A mark taken for each row of a band where one pair for each band answers the question. Random bytes drawn one at a time. An answer copied once more while it is decoded.
-- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `run_ms`), `allocations` and `compare`.
+- **Queries:** `growth`, `workers` (`alloc_calls`, `alloc_bytes`, `run_ms`), `allocations` and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
