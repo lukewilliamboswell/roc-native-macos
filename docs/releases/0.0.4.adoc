@@ -346,3 +346,6 @@ A window can open minimized, zoomed or in full screen and report its state.
 
 `Ui.window` now accepts `frame: Remember(name)` to reopen a window where
 the user left it. Specs can move a window with `(move-window X Y)`.
+
+The manual's PDF is now two: `roc-native-macos.pdf` for app authors, and
+`roc-native-macos-contributors.pdf` for people who change the platform.

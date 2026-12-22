@@ -29,7 +29,7 @@ the Xcode tools. The stages run in the order shown.
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests and synthetic capture checks using the host's schema
 | `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses
-| `manual` | the chapter map, headers, index includes, task evidence, manual references and print styles (`manual --update` writes the index includes)
+| `manual` | the chapter map, headers, index includes, task evidence, manual references and the preparation of the PDFs (`manual --update` writes the index includes). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limit each PDF uses. A smoke run builds them only when a chapter, a file that one includes, the script or the renderer changed
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and the launcher regression exercises variant selection and a conflicting universal build. The launcher builds Checksum against the local platform and checks its document type in `Info.plist`
@@ -131,7 +131,7 @@ when checking an example or scaffold.
 | `blueprint run release` | the release steps after the bundle: `tool, archive, record, test, notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
 | `blueprint run release-suite` | replay the examples ZIP in `build/release` with the shared release-package runner
 | `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate, select, download, files, summary`
-| `blueprint run docs` | this manual as a website, Markdown and `roc-native-macos.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
+| `blueprint run docs` | this manual as a website, Markdown, `roc-native-macos.pdf` and `roc-native-macos-contributors.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
 | `blueprint run docs-api` | the searchable Roc API reference, in `.docs-out/site/api/`
 | `blueprint run tooling-version` | the scripts' compiler version
 |===
@@ -141,18 +141,18 @@ every pull request and deploys `.docs-out/site` to GitHub Pages from `main`.
 The manual renderer takes a subset of AsciiDoc and refuses what it cannot
 render, such as a table too wide for the PDF page.
 
-Keep marking up code in every chapter. For print, `scripts/docs.py` uses
-Python 3 to stage a temporary copy of the manual. In paragraphs and table
-descriptions the PDF prints names such as `Ui.text`, `on_press` and
-`NSButton` in the body font. This saves space in the renderer's limit of
-16,384 text runs across the book. Listings, commands and table cells
-containing only code keep their formatting. Print links
-to screenshots with a description of what each shows.
+The site holds every chapter. Print is two books: `roc-native-macos.pdf`
+for app authors and `roc-native-macos-contributors.pdf` for contributors and
+maintainers. The `:audience:` in a chapter's header decides its book. A link
+to a chapter of the other book goes to the published site. The renderer
+accepts at most 16,384 text runs in a PDF, and each change of style starts a
+new run. The `manual` stage prints how much of that each book uses and warns
+above 90%. Print links to screenshots with a description of what each shows.
 
-The printed contents group chapters by topic. Look in the PDF outline
-for the sections within each chapter. This keeps the contents short as
-the book grows. A second pass builds the website and Markdown with the
-original chapter links, inline images and code formatting.
+`scripts/docs.py` stages a temporary copy of the manual for the site and for
+each book, and builds the three at the same time. The printed contents group
+chapters by topic. Look in the PDF outline for the sections within each
+chapter. This keeps the contents short as the book grows.
 
 Update the chapter rows in
 `docs/search-config.tsv` when the manual changes, and revisit the search terms

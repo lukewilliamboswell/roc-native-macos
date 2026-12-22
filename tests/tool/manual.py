@@ -1,5 +1,7 @@
-"""Check the print-only transformation used by blueprint run docs."""
+"""Check how `blueprint run docs` prepares the site and the two books."""
 
+from contextlib import redirect_stdout
+import io
 import os
 from pathlib import Path
 import sys
@@ -8,75 +10,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from docs import build, output_directory, print_chapters, print_styles, web_chapter
-
-
-class PrintStyles(unittest.TestCase):
-    def test_only_names_in_print_prose(self):
-        web = ("See `Ui.text`, `on_press`, `NSButton` and `src/main.roc`.\n"
-               "Type `roc run macos dev`, `--observe`, `True` or `x + y`.")
-        pdf = ("See Ui.text, on_press, NSButton and src/main.roc.\n"
-               "Type `roc run macos dev`, `--observe`, `True` or `x + y`.")
-        self.assertEqual(print_styles(web),
-                         f"ifndef::backend-pdf[]\n{web}\nendif::[]\n"
-                         f"ifdef::backend-pdf[]\n{pdf}\nendif::[]")
-
-    def test_names_in_table_prose_use_the_body_font_only_in_print(self):
-        row = "| `Ui.text` | Apply `on_press` to `NSButton`. | `src/main.roc`"
-        link = "| `example` | xref:tool.adoc#usage[`Ui.text`] and `Ui.text`."
-        table = f'|===\n| Name | Description | Source\n\n{row}\n{link}\n|==='
-        listing = f"[source,asciidoc]\n----\n{table}\n----"
-        chapter = f"= Tool\n\n[#usage]\n== Usage\n\n{table}\n\n{listing}\n"
-        _, book = print_chapters("= Book", {"tool": chapter})
-        self.assertIn("| `Ui.text` | Apply on_press to NSButton. | `src/main.roc`", book["tool"])
-        self.assertIn("[`Ui.text`] and Ui.text.", book["tool"])
-        self.assertIn(listing, book["tool"])
-        self.assertIn(table, web_chapter(chapter))
-
-    def test_literal_text_keeps_its_backticks(self):
-        for literal in (
-            "    roc run `examples/counter/src/main.roc`",
-            "\t`Ui.text`",
-            "[literal]\n--\nExpected exact code:\n\n`Ui.text`\n\n--",
-            "////\n\n`Ui.text`\n\n////",
-            "++++\n\n`Ui.text`\n\n++++",
-        ):
-            with self.subTest(literal=literal):
-                prose = "Call `Ui.text`."
-                self.assertEqual(print_styles(literal + "\n\n" + prose),
-                                 literal + "\n\n" + print_styles(prose))
-
-    def test_code_links_and_structure(self):
-        source = """= `Ui.text`
-:example: `on_press`
-
-[source,roc]
-----
-include::../examples/counter/src/main.roc[tag=counter-main]
-
-# example `on_press`
-----
-
-....
-
-`Ui.text`
-
-....
-
-[cols="1,2",options="header"]
-|===
-| Name | Purpose
-
-| `Ui.text` | Draw a label.
-|===
-
-xref:ui.adoc#builders[`Ui.text`] and https://example.org/[`on_press`].
-
-ifdef::backend-pdf[]
-`Ui.text`
-endif::[]
-"""
-        self.assertEqual(print_styles(source), source)
+from docs import (AUTHORS, CONTRIBUTORS, LISTING_ROW, PDF_RUNS, TextRuns, build, output_directory,
+                  print_chapters, runs_report, web_chapter)
 
 
 class ManualEditions(unittest.TestCase):
@@ -101,6 +36,13 @@ class ManualEditions(unittest.TestCase):
         self.assertIn(self.listing, sources["get-started"])
         self.assertIn("[#book-tool--the-tool]\n= Tool", sources["tool"])
         self.assertIn("[#book-tool--usage]\n== Usage\n\nSee xref:#book-tool--usage[Usage]", sources["tool"])
+
+    def test_links_into_the_other_book_go_to_the_site(self):
+        index, sources = print_chapters(self.index, {"get-started": self.chapters["get-started"]})
+        site = "link:https://lukewilliamboswell.github.io/roc-native-macos/tool.html"
+        self.assertIn(f"xref:#book-get-started[Start] and {site}[Tool]", index)
+        self.assertNotIn("include::tool.adoc", index)
+        self.assertIn(f"Also {site}#usage[Usage] and `xref:tool.adoc[Tool]`", sources["get-started"])
 
     def test_web_keeps_body_and_only_real_headings_in_the_outline(self):
         for chapter in self.chapters.values():
@@ -148,8 +90,10 @@ class ManualEditions(unittest.TestCase):
             site = output / "site"
             site.mkdir(parents=True)
             (site / "index.html").write_text("new")
+            chapters = [name for name in self.chapters
+                        if f"include::{name}.adoc" in Path(command[3], "index.adoc").read_text()]
             for folder in (output, site):
-                (folder / "guide.pdf").write_text(output.name)
+                (folder / AUTHORS).write_text(f"{output.name}: {chapters}")
             return int(failure == output.name)
 
         with tempfile.TemporaryDirectory() as folder:
@@ -159,33 +103,58 @@ class ManualEditions(unittest.TestCase):
                 Path("docs").mkdir()
                 Path("docs/index.adoc").write_text(self.index)
                 for name, source in self.chapters.items():
-                    Path(f"docs/{name}.adoc").write_text(source)
+                    reader = "author" if name == "get-started" else "contributor"
+                    Path(f"docs/{name}.adoc").write_text(
+                        source.replace("\n\n", f"\n:audience: {reader}\n\n", 1))
                 output = Path(".docs-out")
                 (output / "site").mkdir(parents=True)
                 (output / "site/index.html").write_text("old site")
-                (output / "guide.pdf").write_text("old book")
-                args = ["--pdf-filename", "guide.pdf"]
+                (output / AUTHORS).write_text("old book")
                 with patch("docs.subprocess.call", side_effect=renderer):
-                    for failure in ("web", "print", "advertise", None):
+                    for failure in ("web", AUTHORS, CONTRIBUTORS, "advertise", None):
                         target = "docs" if failure == "advertise" else "job.txt"
-                        with self.subTest(failure=failure), patch.dict(os.environ, GITHUB_OUTPUT=target):
+                        with self.subTest(failure=failure), patch.dict(os.environ, GITHUB_OUTPUT=target), \
+                                redirect_stdout(io.StringIO()):
                             if failure == "advertise":
                                 with self.assertRaises(OSError):
-                                    build(args)
+                                    build([])
                             else:
-                                self.assertEqual(build(args), int(bool(failure)))
+                                self.assertEqual(build([]), int(bool(failure)))
                             if failure:
                                 self.assertEqual((output / "site/index.html").read_text(), "old site")
-                                self.assertEqual((output / "guide.pdf").read_text(), "old book")
+                                self.assertEqual((output / AUTHORS).read_text(), "old book")
                                 self.assertEqual(set(os.listdir()), {"docs", ".docs-out"})
                 self.assertEqual((output / "site/index.html").read_text(), "new")
-                self.assertEqual((output / "guide.pdf").read_text(), "print")
-                self.assertEqual((output / "site/guide.pdf").read_text(), "print")
+                for book, chapter in ((AUTHORS, "get-started"), (CONTRIBUTORS, "tool")):
+                    for folder in (output, output / "site"):
+                        self.assertEqual((folder / book).read_text(), f"{book}: ['{chapter}']")
                 self.assertEqual(Path("job.txt").read_text().splitlines(),
-                                 [f"site-directory={output.absolute()}/site", f"pdf-path={output.absolute()}/guide.pdf"])
+                                 [f"site-directory={output.absolute()}/site", f"pdf-path={output.absolute()}/{AUTHORS}",
+                                  f"contributors-pdf-path={output.absolute()}/{CONTRIBUTORS}"])
                 self.assertEqual(Path("docs/index.adoc").read_text(), self.index)
             finally:
                 os.chdir(previous)
+
+
+class PdfLimit(unittest.TestCase):
+    def test_counts_runs_as_the_renderer_does(self):
+        for body, runs in (
+            ("<p>Call <code>Ui.text</code> once.</p>", 3),
+            ('<h2>Title<a class="anchor" href="#t">§</a></h2>', 1),
+            ("<ul><li>One</li><li><p>Two</p></li></ul>", 4),
+            (f"<pre><code>a <span>b</span>\n\n{'x' * (LISTING_ROW + 1)}\n</code></pre>", 3),
+        ):
+            with self.subTest(body=body):
+                counter = TextRuns()
+                counter.feed(f"<nav>Skipped</nav><main>{body}</main><p>Skipped</p>")
+                self.assertEqual(counter.count, runs)
+
+    def test_warns_above_nine_tenths(self):
+        page = lambda runs: "<main>" + "<p>x</p>" * runs + "</main>"
+        self.assertEqual(runs_report("a.pdf", page(PDF_RUNS // 2)),
+                         "a.pdf uses about 50% of the 16,384 text runs that roc-docs accepts.")
+        self.assertNotIn("WARNING", runs_report("a.pdf", page(PDF_RUNS * 9 // 10)))
+        self.assertIn("WARNING: a.pdf uses about 95% of the 16,384", runs_report("a.pdf", page(PDF_RUNS * 951 // 1000)))
 
 
 if __name__ == "__main__":

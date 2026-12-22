@@ -1,6 +1,8 @@
-"""Stage print typography for roc-docs without changing the web manual."""
+"""Build the manual's site and its two printed books with roc-docs."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 import os
 from pathlib import Path
 import re
@@ -10,47 +12,67 @@ import sys
 import tempfile
 
 
-def print_span(match):
-    # These names are recognisable in running text. Keep monospace for
-    # ordinary words used literally, commands, expressions and other syntax.
-    name = match[1]
-    if (name and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[._/-][A-Za-z0-9]+)*/?", name)
-            and re.search(r"[._/-]|[a-z][A-Z]|[A-Z][A-Z][a-z]|[A-Za-z][0-9]", name)):
-        return name
-    return match[0]
+# The most text runs that roc-docs accepts in one PDF.
+# TODO(roc-docs-run-limit)
+PDF_RUNS = 16384
+# The characters that fit on one printed line of a listing.
+LISTING_ROW = 87
 
 
-def print_styles(text):
-    # roc-docs 0.14.0 counts each styled run and its surrounding text
-    # against a single 16,384 occurrence budget across the whole PDF.
-    # Use the renderer's backend conditionals only around plain prose.
-    result = []
-    fence = None
-    for block in text.split("\n\n"):
-        protected = bool(fence)
-        # A wrapped list item indents its following lines for readability.
-        listing = block.startswith(("* ", ". "))
-        for line in block.splitlines():
-            if fence:
-                if line == fence:
-                    fence = None
-            elif re.fullmatch(r"--|/{4,}|\+{4,}|-{4,}|\.{4,}|\|={3,}", line):
-                fence = line
-                protected = True
-            elif line.startswith((" ", "\t")) and not (listing and re.match(r"^  \S", line)):
-                # An indented paragraph can be an undelimited literal.
-                protected = True
+AUTHORS = "roc-native-macos.pdf"
+CONTRIBUTORS = "roc-native-macos-contributors.pdf"
 
-        # Leave links, attributes, directives, headings and comments intact.
-        if not (protected or block.count("`") % 2
-                or re.search(r"(?m)^(?:\||=|//|:|\[|\w+::)", block)):
-            # Preserve cross-reference labels, linked API names and attributes.
-            printed = re.sub(r"\[[^]]*\]|`([^`]+)`", print_span, block)
-            if printed != block:
-                block = (f"ifndef::backend-pdf[]\n{block}\nendif::[]\n"
-                         f"ifdef::backend-pdf[]\n{printed}\nendif::[]")
-        result.append(block)
-    return "\n\n".join(result)
+
+class TextRuns(HTMLParser):
+    """Count a book's text runs from its page, to about 2%.
+
+    Each stretch of text in one style is a run, as is each list marker and
+    each printed line of a listing. The contents page is left out.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.count = 0
+        self.text = ""
+        self.inside = self.listing = self.anchor = False
+
+    def end_run(self):
+        self.count += bool(self.text.strip())
+        self.text = ""
+
+    def handle_starttag(self, tag, attrs):
+        self.inside |= tag == "main"
+        if self.inside and not self.listing:
+            self.end_run()
+            self.count += tag == "li"
+            self.listing = tag == "pre"
+            self.anchor = dict(attrs).get("class") == "anchor"
+
+    def handle_endtag(self, tag):
+        if tag == "pre":
+            for line in filter(str.strip, self.text.splitlines()):
+                self.count += -(-len(line.expandtabs(4)) // LISTING_ROW)
+            self.text = ""
+            self.listing = False
+        elif self.inside and not self.listing:
+            self.end_run()
+            self.anchor = False
+        self.inside &= tag != "main"
+
+    def handle_data(self, data):
+        if self.inside and not self.anchor:
+            self.text += data
+
+
+def runs_report(name, page):
+    """Say how much of the renderer's limit a book uses, and warn close to it."""
+    runs = TextRuns()
+    runs.feed(page)
+    used = runs.count * 100 // PDF_RUNS
+    report = f"{name} uses about {used}% of the {PDF_RUNS:,} text runs that roc-docs accepts."
+    if used <= 90:
+        return report
+    return f"WARNING: {report} Above the limit, the manual does not build."
 
 
 # The print contents page shows three levels. Put parts, topics and
@@ -89,6 +111,11 @@ def markup(text):
             yield not line.startswith(("//", "\t", "    ")), line
 
 
+def audience(source):
+    header = source.partition("\n\n")[0]
+    return re.search(r"(?m)^:audience: (\w+)$", header)[1]
+
+
 def book_links(text, name, titles):
     # roc-docs normally scopes anchors by the chapter at level one. The
     # grouped book has parts at that level, so qualify each anchor here.
@@ -99,6 +126,9 @@ def book_links(text, name, titles):
         if local:
             return f"<<book-{name}--{local}{ending}"
         chapter = chapter or name
+        if chapter not in titles:
+            # The chapter is in the other book, so the link goes to the site.
+            return f"link:{SITE}{chapter}.html" + (f"#{anchor}" if anchor else "") + "["
         anchor = anchor or titles[chapter]
         return f"xref:#book-{chapter}" + (f"--{anchor}" if anchor else "") + "["
 
@@ -111,23 +141,6 @@ def book_links(text, name, titles):
         return INLINE.sub(replace, line)
 
     return "".join(rewrite(line) if editable else line for editable, line in markup(text))
-
-
-def print_table_prose(text):
-    # Use the same body font for names in descriptions as in paragraphs.
-    # Leave isolated code cells, links, literal blocks and row structure
-    # alone. The web and Markdown editions use the original table.
-    in_table = False
-    for editable, line in markup(text):
-        if editable and line.rstrip() == "|===":
-            in_table = not in_table
-        if editable and in_table and line.startswith("| ") and line.count("`") % 2 == 0:
-            cells = line.split(" | ")
-            for i, cell in enumerate(cells):
-                if not re.fullmatch(r"(?:\| )?`[^`]+`\s*", cell):
-                    cells[i] = re.sub(r"\[[^]]*\]|`([^`]+)`", print_span, cell)
-            line = " | ".join(cells)
-        yield line
 
 
 def print_chapters(index, chapters):
@@ -145,10 +158,12 @@ def print_chapters(index, chapters):
         contents = TITLE.sub(lambda m: f"{m[0]}\n:idprefix: book-{name}--", contents, count=1)
         if not titles[name]:
             contents = f"[#book-{name}]\n{contents}"
-        book[name] = "".join(print_table_prose(print_styles(contents)))
+        book[name] = contents
 
     def chapter(match):
         name = match[1]
+        if name not in chapters:
+            return ""
         part, topic = TOPICS.get(name, ("", ""))
         header = f"== {part}\n\n" if part else ""
         if topic:
@@ -156,6 +171,10 @@ def print_chapters(index, chapters):
         return header + f"include::{name}.adoc[leveloffset=+3]"
 
     return INCLUDE.sub(chapter, book_links(index, "index", titles)), book
+
+
+def contributors_index(index):
+    return index.replace("= roc-native-macos\n", "= Work on roc-native-macos\n", 1)
 
 
 def web_chapter(text):
@@ -186,7 +205,7 @@ def output_directory(name):
     return path
 
 
-def publish(web, output, filename):
+def publish(web, output):
     """Install the assembled site as a unit and keep the previous build on failure."""
     output.parent.mkdir(parents=True, exist_ok=True)
     backup = output.with_name(output.name + ".roc-docs-backup")
@@ -198,12 +217,12 @@ def publish(web, output, filename):
             raise ValueError(f"{output} already exists and does not contain a manual.")
         output.rename(backup)
     site = output.absolute() / "site"
-    pdf = output.absolute() / filename
+    books = [output.absolute() / name for name in (AUTHORS, CONTRIBUTORS)]
     try:
         web.rename(output)
         if target := os.environ.get("GITHUB_OUTPUT"):
             with open(target, "a", encoding="utf-8") as job:
-                job.write(f"site-directory={site}\npdf-path={pdf}\n")
+                job.write(f"site-directory={site}\npdf-path={books[0]}\ncontributors-pdf-path={books[1]}\n")
     except BaseException:
         if not web.exists():
             output.rename(web)
@@ -212,54 +231,79 @@ def publish(web, output, filename):
         raise
     if previous:
         shutil.rmtree(backup)
-    print(f"Site: {site}/index.html\nManual: {pdf}")
+    print(f"Site: {site}/index.html\nFor app authors: {books[0]}\nFor contributors: {books[1]}")
+
+
+SITE = "https://lukewilliamboswell.github.io/roc-native-macos/"
+# The published manual's settings. The check renders with the same ones.
+PUBLISHED = ["--workspace", ".", "--pdf-image-dpi", "72", "--site-url", SITE,
+             "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"]
 
 
 def build(args):
     # Stage sources beside docs/ so includes still point at the real examples.
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--output-directory", default=".docs-out")
-    parser.add_argument("--pdf-filename", default="manual.pdf")
     options, rest = parser.parse_known_args(args)
     output = output_directory(options.output_directory)
-    with tempfile.TemporaryDirectory(prefix="docs-", dir=".") as folder, \
+    with tempfile.TemporaryDirectory(prefix="docs-", dir=".") as web_docs, \
+            tempfile.TemporaryDirectory(prefix="docs-", dir=".") as author_docs, \
+            tempfile.TemporaryDirectory(prefix="docs-", dir=".") as contributor_docs, \
             tempfile.TemporaryDirectory(prefix="editions-", dir=".") as editions:
-        root = Path(folder)
-        shutil.copytree("docs", root, dirs_exist_ok=True, symlinks=True)
-
         def read(name):
-            path = root / f"{name}.adoc"
+            path = Path("docs") / f"{name}.adoc"
             if path.is_symlink():
                 raise ValueError(f"Expected a regular file at docs/{path.name}")
             return path.read_text(encoding="utf-8")
 
         index = read("index")
         chapters = {name: read(name) for name in INCLUDE.findall(index)}
-        command = ["roc-docs", "build", "--docs-directory", root.name,
-                   "--pdf-filename", options.pdf_filename, *rest]
         # Advertise only paths in the finished build, never a staging directory.
         environment = os.environ.copy()
         environment.pop("GITHUB_OUTPUT", None)
 
-        def render(destination, contents, sources):
+        def render(folder, destination, contents, sources):
+            root = Path(folder)
+            shutil.copytree("docs", root, dirs_exist_ok=True, symlinks=True)
             (root / "index.adoc").write_text(contents, encoding="utf-8")
-            for name, text in sources.items():
-                (root / f"{name}.adoc").write_text(text, encoding="utf-8")
-            return subprocess.call([*command, "--output-directory", destination],
+            # The renderer reads every chapter that is there, so leave out those
+            # of the other book.
+            for name in chapters:
+                chapter = root / f"{name}.adoc"
+                if name in sources:
+                    chapter.write_text(sources[name], encoding="utf-8")
+                else:
+                    chapter.unlink()
+            return subprocess.call(["roc-docs", "build", "--docs-directory", root.name,
+                                    "--pdf-filename", AUTHORS, *PUBLISHED, *rest,
+                                    "--output-directory", destination],
                                    env=environment, stdout=subprocess.DEVNULL)
 
+        # Each chapter's header names its readers, and that decides its book.
+        books = {AUTHORS: (author_docs, index, {}), CONTRIBUTORS: (contributor_docs, contributors_index(index), {})}
+        for name, text in chapters.items():
+            books[AUTHORS if audience(text) == "author" else CONTRIBUTORS][2][name] = text
+        # Each edition can hold a fault that the others do not, so all are
+        # built, at the same time.
         web = Path(Path(editions).name) / "web"
-        paper = web.with_name("print")
-        result = render(web, index, {name: web_chapter(text) for name, text in chapters.items()})
-        if result:
-            return result
-        result = render(paper, *print_chapters(index, chapters))
-        if result:
-            return result
-        for location in (Path(), Path("site")):
-            path = location / options.pdf_filename
-            (paper / path).replace(web / path)
-        publish(web, output, options.pdf_filename)
+        with ThreadPoolExecutor() as pool:
+            results = [
+                pool.submit(render, web_docs, web, index,
+                            {name: web_chapter(text) for name, text in chapters.items()}),
+                *(pool.submit(render, folder, web.with_name(book), *print_chapters(opening, own))
+                  for book, (folder, opening, own) in books.items()),
+            ]
+        if failed := next((job.result() for job in results if job.result()), 0):
+            return failed
+        reports = []
+        for book in books:
+            paper = web.with_name(book)
+            # The first page of the site holds the whole book.
+            reports.append(runs_report(book, (paper / "site/index.html").read_text(encoding="utf-8")))
+            for location in (Path(), Path("site")):
+                (paper / location / AUTHORS).replace(web / location / book)
+        publish(web, output)
+        print("\n".join(reports))
         return 0
 
 

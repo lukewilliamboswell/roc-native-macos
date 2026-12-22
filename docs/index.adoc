@@ -26,6 +26,11 @@ xref:architecture.adoc#how-it-fits-together[Architecture] and look up
 allocations in xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers]. Maintainers
 publishing the platform can start with xref:releasing.adoc#releasing[Releasing].
 
+The manual is also two PDFs, one
+https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf[for app authors]
+and one
+https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos-contributors.pdf[for contributors].
+
 // BEGIN MANUAL INCLUDES
 include::get-started.adoc[leveloffset=+1]
 

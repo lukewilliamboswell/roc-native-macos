@@ -99,7 +99,9 @@ and controls in the [Ui reference](https://lukewilliamboswell.github.io/roc-nati
 Search the platform modules and manual chapters in the
 [API reference](https://lukewilliamboswell.github.io/roc-native-macos/api/).
 Read the [manual online](https://lukewilliamboswell.github.io/roc-native-macos/)
-or [download the PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf).
+or [download it as a PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf).
+To change the platform itself, take the
+[contributors' PDF](https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos-contributors.pdf).
 
 ## Examples
 

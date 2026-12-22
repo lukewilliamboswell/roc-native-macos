@@ -263,7 +263,11 @@ run_stage! = |stage, tier, update, colour, recordings|
 		"tool" => tool!(update)
 		"scripts" => scripts!()
 		"specs" => specs!()
-		"manual" => Ok(manual!(update)?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?))
+		"manual" => {
+			problems = manual!(update)?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
+			# The renderer would name the same faults again.
+			if (problems.is_empty() and !update) render_manual!(tier) else Ok(problems)
+		}
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
 		"build" => if (tier == Smoke) smoke_build!() else build!()
 		"host-tests" => {
@@ -427,6 +431,31 @@ specs! = || {
 	}
 	note!("${found.len().to_str()} specs parsed")
 	Ok($problems)
+}
+
+## Build both editions of the manual, because only the renderer knows which
+## AsciiDoc it accepts and how much fits in a PDF. A smoke run keeps a build
+## that passed with the same chapters, the files they include and renderer.
+render_manual! : Repo.Tier => Try(List(Str), _)
+render_manual! = |tier| {
+	docs = tracked!(["docs"])?
+	var $files = ["scripts/docs.py"]
+	for path in docs {
+		if Path.is_file!(Path.utf8(path)) ?? Bool.False {
+			$files = $files.append(path)
+			if path.ends_with(".adoc") {
+				$files = $files.concat(Manual.included(Path.read_utf8!(Path.utf8(path))?))
+			}
+		}
+	}
+	renderer = Reuse.tool!("roc-docs", ["--help"]) ? |problem| NoRenderer(problem)
+	args = ["-I", "scripts/docs.py", "--output-directory", "build/manual"]
+	work = {
+		subject: { name: "manual", roots: [], files: $files, facts: [renderer, "python3 ${Str.join_with(args, " ")}"] },
+		output: "build/manual/roc-native-macos-contributors.pdf",
+		steps: [Jobs.step("python3", args)],
+	}
+	Programs.run!(keep(tier), 1, [work]).map_err(|problem| ManualStopped(problem))
 }
 
 ## Check the manual using repository text and the same view of files as fmt.

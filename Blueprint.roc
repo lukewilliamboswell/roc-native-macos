@@ -34,6 +34,9 @@ tooling = { compiler: "0.1.0" }
 
 roc_stable_program = Fetch("roc-stable", Recipes.roc_release(tooling.compiler))
 
+# The manual's renderer, for `docs` and for `check`'s `manual` stage.
+roc_docs_program = Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-docs-{system}"))
+
 # The compiler-pin rules `check`'s `pins` stage enforces with roc-policy,
 # roc-automation's source-policy utility: every script under scripts/ pins
 # `roc-stable`, nothing the package compiler builds pins a compiler, and every
@@ -60,6 +63,7 @@ config = [
 			Programs([
 				roc_stable_program,
 				Fetch("roc", Recipes.roc_release(tooling.compiler)),
+				roc_docs_program,
 				Fetch("roc-policy", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-policy-{system}")),
 				Fetch("release-package", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/release-package-{system}")),
 			]),
@@ -82,13 +86,13 @@ config = [
 			Expect(["bash", "env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "sqlite3", "lockf", "shasum", "git", "zip", "unzip"]),
 		],
 	),
-	# The manual (docs/index.adoc) as a website, static Markdown and a PDF,
+	# The manual (docs/index.adoc) as a website, static Markdown and two PDFs,
 	# rendered by roc-automation's released roc-docs, locked by digest. It
 	# needs no compiler; docs.yml publishes .docs-out/site to GitHub Pages.
 	Environment(
 		"docs",
 		[
-			Programs([Fetch("roc-docs", Recipes.file("https://github.com/lukewilliamboswell/roc-automation/releases/download/tools-0.14.0/roc-docs-{system}"))]),
+			Programs([roc_docs_program]),
 			Expect(["sh", "realpath", "python3"]),
 		],
 	),
@@ -157,8 +161,9 @@ config = [
 	# (scripts/workflow.roc): `-- validate`, `-- select`, `-- download TAG DIR`,
 	# `-- files VERSION DIR` and `-- summary VERSION DIR NOTES`.
 	Task("workflow", [Use("github"), Run(["scripts/workflow.roc", "--"])]),
-	# The manual, into .docs-out/: `site/` and roc-native-macos.pdf.
-	Task("docs", [Use("docs"), Run(["python3", "-I", "scripts/docs.py", "--workspace", ".", "--pdf-filename", "roc-native-macos.pdf", "--pdf-image-dpi", "72", "--site-url", "https://lukewilliamboswell.github.io/roc-native-macos/", "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"])]),
+	# The manual, into .docs-out/: `site/`, roc-native-macos.pdf and
+	# roc-native-macos-contributors.pdf.
+	Task("docs", [Use("docs"), Run(["python3", "-I", "scripts/docs.py"])]),
 	Task("docs-api", [Use("dev"), Run(["roc", "docs", "--output=.docs-out/site/api", "--search-config=docs/search-config.tsv", "platform/main.roc"])]),
 	# The renderer's resolved path, for actions/blueprint-tool.
 	Task("docs-path", [Use("docs"), Run(["sh", "-c", "realpath \"$(command -v roc-docs)\""])]),

@@ -11,6 +11,13 @@ Manual := [].{
 	Source : { path : Str, text : Str }
 	ManualInput : { files : List(Source), stages : List(Str), tracked_specs : List(Str) }
 
+	## The files outside docs/ that a chapter includes, from the checkout's root.
+	included : Str -> List(Str)
+	included = |text|
+		text.split_on("\n").keep_oks(|line| line.drop_prefix("include::../").split_first("[").map_ok(|{ before, .. }| (line, before)))
+			.keep_if(|(line, _)| line.starts_with("include::../"))
+			.map(|(_, path)| path)
+
 	## Every problem in the chapter map, present chapters, index and links.
 	check : ManualInput -> List(Str)
 	check = |{ files, stages, tracked_specs }| {
@@ -486,6 +493,7 @@ test_edit = |path, old, new|
 expect test_check(test_files) == []
 
 ## The check compares include directives independently of blank lines.
+expect Manual.included(test_task) == ["examples/sample/src/main.roc"] and Manual.included(test_index) == []
 expect test_check(test_edit(index_path, "[leveloffset=+1]\n\ninclude::", "[leveloffset=+1]\ninclude::")) == []
 
 ## A heading with another table cannot stand in for the chapter table.
