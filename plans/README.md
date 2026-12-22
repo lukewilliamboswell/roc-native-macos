@@ -61,7 +61,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 275 | [Keep a selection as ranges, so its size costs nothing](collections/16-selection-ranges.md) | collections | L | 1 |
+| 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 1 |
 | 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 17 |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |

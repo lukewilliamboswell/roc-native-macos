@@ -3,7 +3,7 @@ title: Keep the page and the selection of a paged list in one platform helper
 area: collections
 kind: feature
 size: M
-depends_on: [Keep a selection as ranges, so its size costs nothing]
+depends_on: [Keep a selection by row, so it survives a search and stays cheap]
 needs_roc_signals_release: no
 touches: [platform, tests/apps/paged, bench/rows, docs/lists.adoc, docs/services.adoc]
 ---
