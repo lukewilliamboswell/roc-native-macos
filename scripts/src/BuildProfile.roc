@@ -13,13 +13,17 @@ BuildProfile := [].{
 
 	# TODO(slow-lambda-sets)
 	# TODO(specialized-crashes)
+	## The specialization setting of every optimized build.
+	specialization : List(Str)
+	specialization = ["--specialize=no"]
+
 	## The compiler flags for one profile.
 	flags : Profile -> List(Str)
 	flags = |profile|
 		match profile {
 			Dev => ["--opt=dev"]
 			Size => ["--opt=size"]
-			Speed => ["--opt=speed", "--specialize=no"]
+			Speed => ["--opt=speed"].concat(BuildProfile.specialization)
 		}
 }
 

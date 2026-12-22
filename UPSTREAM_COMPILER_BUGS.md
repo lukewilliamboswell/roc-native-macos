@@ -7,8 +7,9 @@ one exists. Run the checks in a disposable checkout with the workaround
 removed.
 
 Each section starts with its name, the versions it was seen with, and the files
-that have a `TODO(name)` for it. The `TODO` is only a pointer: write everything
-about the workaround here. The `pins` stage of the check compares the two, and
+that have a `TODO(name)` for it, with the number of marks after a file that has
+more than one, such as `main.roc` x2. The `TODO` is only a pointer: write
+everything about the workaround here. The `pins` stage of the check compares the two, and
 fails until every section above "Other upstream defects" names the Roc version
 that `Blueprint.roc` pins. So when you move that pin, try each workaround again
 with the new version. Then delete the section with its `TODO`s, or add the
@@ -85,7 +86,8 @@ their own diagnostics.
 
 - Name: `specialized-crashes`
 - Seen with: 0.1.0
-- Marked in: `cli/BuildProfile.roc`, `scripts/src/BuildProfile.roc`
+- Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
+  `scripts/src/BuildProfile.roc`
 
 These crash the compiler as they are, with their signals explicit, and build
 with `--opt=speed --specialize=no`. Each exits 139 with `SIGSEGV` in
@@ -116,18 +118,20 @@ every command here builds.
 
 - Name: `slow-lambda-sets`
 - Seen with: 0.1.0
-- Marked in: `cli/BuildProfile.roc`, `docs/tool.adoc`,
-  `examples/stopwatch/tests/specs/start-stop-reset.scm`,
-  `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`, `scripts/star.roc`
+- Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
+  `docs/tool.adoc`, `examples/stopwatch/tests/specs/start-stop-reset.scm`,
+  `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`
 
 The `speed` tool profile uses `--opt=speed --specialize=no`, for two reasons:
 the build time below, and the crashes in "Specialized builds of some apps
 crash" and "Omitted signal defaults crash lambda-set solving". Fixing one of
 them is not enough to remove it.
 
-`BuildProfile.flags` sets the option, `scripts/star.roc` passes it to the
-roc-star campaigns, and `Repo.matrix_apps` builds `workers` for this Mac only,
-because a specialized build of it takes minutes. Change all three together.
+`BuildProfile.specialization` holds the option. The tool, the roc-star
+campaigns, the demo recordings and `bench/alloc` take it from there. The release
+workflow repeats it, because its job has no checkout. `Repo.matrix_apps` builds
+`workers` for this Mac only, because a specialized build of it takes minutes.
+`docs/tool.adoc` explains the option to authors. Change them all together.
 Then record the speed bounds again, those of the Stopwatch spec listed above
 among them.
 
@@ -722,6 +726,38 @@ on macOS 26.3.
 sort, a restored state and a refused request included. Remove it when the
 script prints the right direction.
 
+## AppKit leaves a disclosure triangle's expanded property false
+
+- Name: `appkit-disclosure-expanded`
+- Seen with: macOS 26.3
+- Marked in: `host/elements/DisclosureKind.swift`
+
+VoiceOver reads a disclosure triangle from the button's cell. AppKit gives the
+cell's accessibility value the state, 0 or 1, but the cell's expanded property
+stays false when the triangle is open. Save this as `triangle.swift` and run
+`swift triangle.swift`. It shows no window.
+
+```swift
+import AppKit
+
+let button = NSButton(title: "Details", target: nil, action: nil)
+button.setButtonType(.pushOnPushOff)
+button.bezelStyle = .disclosure
+let cell = button.cell!
+for state in [NSControl.StateValue.off, .on] {
+	button.state = state
+	print(state.rawValue, "value:", cell.accessibilityValue() ?? "nil", "expanded:", cell.isAccessibilityExpanded())
+}
+cell.setAccessibilityExpanded(true)
+print("after setAccessibilityExpanded(true):", cell.isAccessibilityExpanded())
+```
+
+It prints `expanded: false` for both states, and `true` only after the call.
+
+`DisclosureKind` calls `setAccessibilityExpanded` on the cell after each change
+of the state, and `DisclosureGroupTests` checks both. Remove the call when the
+script prints `expanded: true` for state 1 without it.
+
 ## roc-docs refuses a manual of this size
 
 - Name: `roc-docs-run-limit`
@@ -740,9 +776,9 @@ The number is where the count crossed the limit, not the document's total. Each
 stretch of text in one style counts as one, so a sentence with one code name is
 three. Each list marker and each printed line of a listing counts too.
 
-The workaround is `print_styles` in `scripts/docs.py`, which prints names such
-as `Ui.text` in the body font. The manual then has about 16,200 runs, 99% of
-the limit. Adding code spans until it failed showed room for 80 more.
+The workaround prints the manual as two books, one for app authors and one for
+contributors, so that each stays under the limit. The `manual` stage counts the
+runs of each book in `scripts/docs.py` and warns above 90%.
 
 roc-pdf 0.4.0 has the limit as a constant, `facade_occurrences` in
 `package/Pdf.roc`. Since roc-pdf 0.5.0 it is an option with the same default,
@@ -773,4 +809,5 @@ budgets: {
 
 Only the first two were seen to be needed. This was an unoptimised build on
 Apple silicon, and only its exit code was checked, not the look of the pages.
-Remove `print_styles` when a roc-docs release builds the manual without it.
+When a roc-docs release builds the whole manual as one PDF, remove the count and
+its warning. The two books can stay, because each has its own readers.

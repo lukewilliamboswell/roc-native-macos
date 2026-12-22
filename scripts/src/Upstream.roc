@@ -2,9 +2,43 @@
 ## defect in another project. The code holds only `TODO(name)` marks.
 Upstream := [].{
 
+	## A file, and how many marks it has for one section.
+	Place : { path : Str, count : U64 }
+
 	## One section: its `##` heading, the three lines under it, and whether it
 	## is about the compiler, which the sections after `other` are not.
-	Section : { heading : Str, name : Str, seen : List(Str), marked : List(Str), compiler : Bool }
+	## `unread` holds the entries of "Marked in" that are not places.
+	Section : { heading : Str, name : Str, seen : List(Str), marked : List(Place), unread : List(Str), compiler : Bool }
+
+	## The word in lines that are not marks, as the exact text each file, or
+	## each file in a directory, may hold.
+	exempt : List({ path : Str, texts : List(Str) })
+	exempt = [
+		{ path: "AGENTS.md", texts: ["`TODO`"] },
+		{ path: "cli/App.roc", texts: ["\"todo_list\"", "\"todo-list\""] },
+		{ path: "cli/Init.roc", texts: ["\"# TODO(\""] },
+		{ path: "cli/Meta.roc", texts: Upstream.meta_texts },
+		{ path: "scripts/src/Meta.roc", texts: Upstream.meta_texts },
+		{ path: "cli/Scaffold.roc", texts: ["`TODO(name)`", "TODO(\")", "\"# TODO(omitted-signals)\\n\\t# TODO(a-b)\\nbody\\n# TODO: mine\\n\"", "\"body\\n# TODO: mine\\n\""] },
+		{ path: "docs/contributing.adoc", texts: ["`TODO`"] },
+		{ path: "docs/controls.adoc", texts: ["tag=todo-pickers"] },
+		{ path: "docs/conventions.adoc", texts: ["`TODO`", "`TODO(name)`", "# TODO(section-name)"] },
+		{ path: "docs/lists.adoc", texts: ["tag=todo-type", "`todo.set_value`"] },
+		{ path: "docs/test.adoc", texts: ["\"add a todo\"", "add-a-todo"] },
+		{ path: "docs/windows.adoc", texts: ["tag=todo-window"] },
+		{ path: "examples/todos/", texts: ["todo", "Todo"] },
+		{ path: "platform/Engine.roc", texts: ["todo", "Todo"] },
+		{ path: "scripts/check_all.roc", texts: ["`TODO(name)`", "\"todo\""] },
+		{ path: "plans/", texts: ["`TODO`", "\"todo\"", "todo_list", "|key, todo|", "todo_row(key, todo)", "title(todo)", "a TODO that"] },
+	]
+
+	meta_texts : List(Str)
+	meta_texts = ["\"Todo\"", "\"todo+2.v\"", "com.Example.todo"]
+
+	## Files whose every line may hold the word: the sections, and this check
+	## with its tests.
+	unread_files : List(Str)
+	unread_files = ["UPSTREAM_COMPILER_BUGS.md", "scripts/src/Upstream.roc"]
 
 	other : Str
 	other = "# Other upstream defects"
@@ -17,9 +51,9 @@ Upstream := [].{
 	field = |lines, label|
 		lines.find_first(|line| line.starts_with("- ${label}: ")).map_ok(|line| line.drop_prefix("- ${label}: ").trim()) ?? ""
 
-	## The quoted names or paths in a line, or the plain entries between commas.
+	## The entries between commas.
 	entries : Str -> List(Str)
-	entries = |text| text.split_on(",").map(|entry| entry.trim().replace_each("`", "")).drop_if(|entry| entry.is_empty() or entry == "nothing")
+	entries = |text| text.split_on(",").map(|entry| entry.trim()).drop_if(|entry| entry.is_empty())
 
 	sections : Str -> List(Section)
 	sections = |source| {
@@ -35,11 +69,13 @@ Upstream := [].{
 				{}
 			} else if line.starts_with("## ") or line == Upstream.other {
 				if !$heading.is_empty() {
+					places = Upstream.entries(Upstream.field($lines, "Marked in"))
 					$sections = $sections.append({
 						heading: $heading,
-						name: Upstream.entries(Upstream.field($lines, "Name")).first() ?? "",
+						name: Upstream.field($lines, "Name").replace_each("`", ""),
 						seen: Upstream.entries(Upstream.field($lines, "Seen with")),
-						marked: Upstream.entries(Upstream.field($lines, "Marked in")),
+						marked: places.keep_oks(Upstream.place),
+						unread: if (places == ["nothing"]) [] else if (places.is_empty()) ["(none)"] else places.keep_if(|entry| Upstream.place(entry).is_err()),
 						compiler: $compiler,
 					})
 				}
@@ -61,43 +97,99 @@ Upstream := [].{
 		$sections
 	}
 
-	## The marks in `git grep -n TODO` output: comment lines that start with
-	## `TODO`. Prose that speaks of a `TODO` is not one.
+	## An entry of "Marked in": `path`, or `path` x3 for three marks.
+	place : Str -> Try(Place, [BadPlace])
+	place = |entry|
+		match entry.split_on("`") {
+			["", path, ""] if !path.is_empty() => Ok({ path, count: 1 })
+			["", path, times] if !path.is_empty() and times.starts_with(" x") =>
+				match U64.from_str(times.drop_prefix(" x")) {
+					Ok(count) if count > 1 => Ok({ path, count })
+					_ => Err(BadPlace)
+				}
+			_ => Err(BadPlace)
+		}
+
+	## The comment sign of a file's language, or none where a mark would show.
+	sign : Str -> Try(Str, [NoComments])
+	sign = |path| {
+		ends = |endings| endings.any(|ending| path.ends_with(ending))
+		if ends([".swift", ".zig", ".h", ".c", ".adoc"]) {
+			Ok("//")
+		} else if path.ends_with(".scm") {
+			Ok(";")
+		} else if path.ends_with(".sql") {
+			Ok("--")
+		} else if ends([".roc", ".py", ".sh", ".yml", ".rb"]) {
+			Ok("#")
+		} else {
+			Err(NoComments)
+		}
+	}
+
+	letter : [First, Last], Str -> Bool
+	letter = |which, text| {
+		bytes = text.to_utf8()
+		byte = match which {
+			First => bytes.first() ?? 0
+			Last => bytes.last() ?? 0
+		}
+		(byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z')
+	}
+
+	## Whether a line has the word, in any spelling. `todos` is another word.
+	has_word : Str -> Bool
+	has_word = |text| {
+		parts = text.with_ascii_lowercased().split_on("todo")
+		List.map2(parts, parts.drop_first(1), |before, after| !Upstream.letter(Last, before) and !Upstream.letter(First, after)).any(|word| word)
+	}
+
+	## A line without the texts that its file may hold. A call-like spelling,
+	## such as `todo(name)`, is never one of them.
+	without_exempt : Str, Str -> Str
+	without_exempt = |path, text| {
+		var $text = text
+		for entry in Upstream.exempt {
+			if path == entry.path or (entry.path.ends_with("/") and path.starts_with(entry.path)) {
+				for allowed in entry.texts {
+					$text = $text.replace_each("${allowed}(", "TODO(").replace_each(allowed, "")
+				}
+			}
+		}
+		$text
+	}
+
+	## Every line of `git grep -n` output that holds the word is a mark, an
+	## exempt text or a problem. A mark is a comment of its own that says
+	## `TODO(name)` and nothing else.
 	marks : Str -> { found : List(Mark), problems : List(Str) }
 	marks = |listing| {
 		var $found = []
 		var $problems = []
-		for row in listing.split_on("\n") {
-			match row.split_first(":") {
-				Ok({ before: path, after }) =>
-					match after.split_first(":") {
-						Ok({ before: line, after: text }) => {
-							comment = text.trim()
-							words = comment.split_on(" ").drop_if(|word| word.is_empty())
-							match words {
-								[prefix, word, .. as rest] if Upstream.prefixes.contains(prefix) and word.starts_with("TODO") => {
-									name = word.drop_prefix("TODO(").drop_suffix(")")
-									if name == "section-name" {
-										{}
-									} else if rest.is_empty() and word == "TODO(${name})" and !name.is_empty() {
-										$found = $found.append({ path, line, name })
-									} else {
-										$problems = $problems.append("${path}:${line}: write only `TODO(name)`, and put the rest in that section of UPSTREAM_COMPILER_BUGS.md.")
-									}
-								}
-								_ => {}
-							}
-						}
-						Err(_) => {}
-					}
-				Err(_) => {}
+		for hit in listing.split_on("\n").drop_if(|line| line.is_empty()) {
+			{ path, line, text } = Upstream.hit_parts(hit)
+			if !Upstream.unread_files.contains(path) and Upstream.has_word(Upstream.without_exempt(path, text)) {
+				comment = text.trim()
+				name = match Upstream.sign(path) {
+					Ok(start) if comment.starts_with("${start} TODO(") and comment.ends_with(")") => comment.drop_prefix("${start} TODO(").drop_suffix(")")
+					_ => ""
+				}
+				if !name.is_empty() and name.to_utf8().all(|byte| (byte >= 'a' and byte <= 'z') or (byte >= '0' and byte <= '9') or byte == '-') {
+					$found = $found.append({ path, line, name })
+				} else {
+					$problems = $problems.append("${path}:${line}: a mark is a comment line of its own that says only `TODO(name)`. Put the rest in that section of UPSTREAM_COMPILER_BUGS.md. If the word is not a mark, add the text to `Upstream.exempt`.")
+				}
 			}
 		}
 		{ found: $found, problems: $problems }
 	}
 
-	prefixes : List(Str)
-	prefixes = ["#", "##", "//", "///", ";", ";;", "--"]
+	hit_parts : Str -> { path : Str, line : Str, text : Str }
+	hit_parts = |line|
+		match line.split_on(":") {
+			[path, number, .. as rest] => { path, line: number, text: Str.join_with(rest, ":") }
+			_ => { path: line, line: "?", text: "TODO" }
+		}
 
 	## The Roc version that `Blueprint.roc` pins.
 	pinned : Str -> Try(Str, [NoPin])
@@ -128,13 +220,17 @@ Upstream := [].{
 			} else if section.compiler and !section.seen.contains(roc) {
 				$problems = $problems.append("${title}: it does not say whether Roc ${roc} still has the defect. Try the workaround again without it, then delete the section and its marks, or add ${roc} to \"Seen with\".")
 			}
-			for path in section.marked {
-				if !found.any(|mark| mark.name == section.name and mark.path == path) {
-					$problems = $problems.append("${title}: ${path} has no `TODO(${section.name})`. Mark the place, or take the file off the list.")
+			for entry in section.unread {
+				$problems = $problems.append("${title}: \"Marked in\" has ${entry}. Write each file as `path`, or `path` x2 for two marks, or write nothing.")
+			}
+			for { path, count } in section.marked {
+				held = found.count_if(|mark| mark.name == section.name and mark.path == path)
+				if held != count {
+					$problems = $problems.append("${title}: \"Marked in\" counts ${count.to_str()} of `TODO(${section.name})` in ${path}, which has ${held.to_str()}. Mark each place, or correct the count.")
 				}
 			}
 			for mark in found {
-				if mark.name == section.name and !section.marked.contains(mark.path) {
+				if mark.name == section.name and !section.marked.any(|{ path, count: _ }| path == mark.path) {
 					$problems = $problems.append("${title}: add ${mark.path} to \"Marked in\", because line ${mark.line} has `TODO(${section.name})`.")
 				}
 			}
@@ -156,7 +252,7 @@ example_source =
 	\\
 	\\- Name: `a-crash`
 	\\- Seen with: 0.1.0, nightly-1
-	\\- Marked in: `a.roc`,
+	\\- Marked in: `a.roc` x2,
 	\\  `b.swift`
 	\\
 	\\```sh
@@ -178,17 +274,17 @@ example_source =
 	\\- Marked in: `c.py`
 
 example_listing : Str
-example_listing = "a.roc:3:\t# TODO(a-crash)\nb.swift:9:    // TODO(a-crash)\nc.py:1:# TODO(a-gap)\ndocs/x.adoc:4:carries a `TODO` that\ndocs/x.adoc:8:# TODO(section-name)\n"
+example_listing = "a.roc:3:\t# TODO(a-crash)\na.roc:7:# TODO(a-crash)\nb.swift:9:    // TODO(a-crash)\nc.py:1:# TODO(a-gap)\ndocs/conventions.adoc:8:# TODO(section-name)\nexamples/todos/x.roc:2:row(key, todo) == todos\n"
 
 ## The sections and marks agree, a list can wrap, fenced text is no heading,
 ## and only a compiler section needs the Roc version.
 expect Upstream.problems({ source: example_source, listing: example_listing, roc: "0.1.0" }) == []
 
 expect
-	Upstream.sections(example_source).map(|section| (section.name, section.marked, section.compiler)) == [
-		("a-crash", ["a.roc", "b.swift"], Bool.True),
+	Upstream.sections(example_source).map(|section| (section.name, section.marked.map(|place| (place.path, place.count)), section.compiler)) == [
+		("a-crash", [("a.roc", 2), ("b.swift", 1)], Bool.True),
 		("a-cost", [], Bool.True),
-		("a-gap", ["c.py"], Bool.False),
+		("a-gap", [("c.py", 1)], Bool.False),
 	]
 
 ## A new pin fails every compiler section until someone has tried it again.
@@ -200,19 +296,52 @@ expect {
 ## Whole entries count: a longer version is not the pinned one.
 expect Upstream.problems({ source: example_source, listing: example_listing, roc: "0.1" }).len() == 2
 
-## A mark without a section, a listed file without its mark, a marked file off
-## the list, and a mark that says more than the name each fail alone.
+## Each fault fails alone: a mark without a section, a listed file without its
+## mark, one of two marks gone, and a marked file off the list.
 expect
 	[
 		("${example_listing}d.roc:7:# TODO(gone)\n", "d.roc:7: UPSTREAM_COMPILER_BUGS.md has no section named `gone`."),
-		(example_listing.replace_each("b.swift:9:    // TODO(a-crash)\n", ""), "b.swift has no `TODO(a-crash)`"),
+		(example_listing.replace_each("b.swift:9:    // TODO(a-crash)\n", ""), "in b.swift, which has 0"),
+		(example_listing.replace_each("a.roc:7:# TODO(a-crash)\n", ""), "counts 2 of `TODO(a-crash)` in a.roc, which has 1"),
 		("${example_listing}d.roc:7:# TODO(a-cost)\n", "add d.roc to \"Marked in\""),
-		("${example_listing}d.roc:7:# TODO: later\n", "d.roc:7: write only `TODO(name)`"),
-		("${example_listing}d.roc:7:# TODO(a-cost): later\n", "d.roc:7: write only `TODO(name)`"),
 	].all(
 		|(listing, part)|
 			match Upstream.problems({ source: example_source, listing, roc: "0.1.0" }) {
 				[problem] => problem.contains(part)
+				_ => Bool.False
+			},
+	)
+
+## Any other spelling or position of the word is a problem, and so is a mark
+## in a language that would print it.
+expect
+	[
+		"d.roc:7:# TODO: later",
+		"d.roc:7:# TODO(a-cost): later",
+		"d.roc:7:x = 1 # TODO(a-cost)",
+		"d.roc:7:#TODO(a-cost)",
+		"d.roc:7:## TODO(a-cost)",
+		"d.roc:7:# todo(a-cost)",
+		"d.roc:7:# TODO()",
+		"d.roc:7:# TODO(a-cost) TODO(a-crash)",
+		"d.swift:7://! TODO(a-cost)",
+		"d.swift:7:/* TODO(a-cost) */",
+		"d.swift:7:# TODO(a-cost)",
+		"d.adoc:7:# TODO(a-cost)",
+		"d.md:7:<!-- TODO(a-cost) -->",
+		"d.json:7:\"TODO\"",
+		"examples/todos/x.roc:7:# todo(a-cost)",
+		"docs/conventions.adoc:7:a TODO(a-cost)",
+	].all(|line| Upstream.marks(line).found.is_empty() and Upstream.marks(line).problems.len() == 1)
+
+expect ["# Todos", "examples/todos/src", "methodology"].all(|text| !Upstream.has_word(text))
+
+## A section says where its marks are, in the form this check reads.
+expect
+	["", "- Marked in: a.roc\n", "- Marked in: `a.roc` x1\n", "- Marked in: `a.roc` twice\n"].all(
+		|line|
+			match Upstream.problems({ source: "## S\n\n- Name: `s`\n- Seen with: 0.1.0\n${line}", listing: "", roc: "0.1.0" }) {
+				[problem] => problem.contains("Write each file as")
 				_ => Bool.False
 			},
 	)

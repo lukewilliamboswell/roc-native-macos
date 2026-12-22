@@ -335,7 +335,7 @@ pins! = || {
 			$problems = $problems.append("Blueprint.roc has no `tooling = { compiler: \"...\" }` line to read the Roc version from.")
 		}
 		Ok(roc) => {
-			listing = Cmd.new("git").args(["grep", "--untracked", "-nI", "TODO", "--", ".", ":!plans", ":!UPSTREAM_COMPILER_BUGS.md", ":!scripts/src/Upstream.roc"].map(OsStr.from_str)).capture!()?
+			listing = Cmd.new("git").args(["grep", "--untracked", "-niI", "todo"].map(OsStr.from_str)).capture!()?
 			$problems = $problems.concat(Upstream.problems({ source: Path.read_utf8!(Path.utf8("UPSTREAM_COMPILER_BUGS.md"))?, listing, roc }))
 		}
 	}

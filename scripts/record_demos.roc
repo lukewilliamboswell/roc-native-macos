@@ -11,6 +11,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import src/BuildProfile
 import src/Demo
 import src/Spec
 import src/SpecRun
@@ -131,7 +132,7 @@ recording_build! = |root, source| {
 	}
 	output = Cmd.new("roc")
 		.cwd(dir)
-		.args(["build", "src/main.roc", "--opt=speed", "--specialize=no", "--output=releases"])
+		.args(["build", "src/main.roc", "--output=releases"].concat(BuildProfile.flags(Speed)).map(OsStr.from_str))
 		.stdin(Null)
 		.run!() ? |_| "could not start Roc for the Releases recording build"
 	if output.status != Exited(0) {

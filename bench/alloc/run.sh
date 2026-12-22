@@ -14,7 +14,8 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 if [[ -z ${NO_BUILD:-} ]]; then
-	(cd "$here" && "${ROC:-roc}" build src/main.roc --opt=speed --specialize=no --output="$here/alloc")
+	read -r -a flags <<<"$(roc-stable "$root/scripts/build_flags.roc" -- speed)"
+	(cd "$here" && "${ROC:-roc}" build src/main.roc "${flags[@]}" --output="$here/alloc")
 fi
 
 run() {

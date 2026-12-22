@@ -459,16 +459,17 @@ compiler, Zig or AppKit. Then:
   fixed. Link the existing issue if there is one.
 . Keep the workaround small and in one place.
 . Mark each place with a `TODO` that is only a pointer to the section, by its
-  name:
+  name, in a comment line of its own. One mark can cover the uses in one file,
+  and the section says how many marks each file has:
 +
 [source,roc]
 ----
 # TODO(section-name)
 ----
 
-The `pins` stage compares the marks with the sections. It also fails when a
-compiler section does not name the Roc version that `Blueprint.roc` pins, so
-whoever moves the pin tries every workaround again.
+The pins stage compares the marks with the sections, and fails on the word in
+any other form. It also fails when a compiler section does not name the pinned
+Roc version, so whoever moves the pin tries every workaround again.
 
 [#one-system-for-recordings]
 == One system for recordings

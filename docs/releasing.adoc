@@ -137,8 +137,8 @@ code it builds in one pull request.
 . Set the `roc:` header in every script under `scripts/` to that version.
   Run `blueprint run check -- pins` to find any you missed.
 . Try each workaround in `UPSTREAM_COMPILER_BUGS.md` again without it. Delete the
-  section and its `TODO` marks if the defect is gone, or add the version to its
-  "Seen with" line. The `pins` stage fails until every compiler section names
+  section and its marks if the defect is gone, or add the version to its
+  "Seen with" line. The pins stage fails until every compiler section names
   the new version.
 . Format the scripts with `roc-stable fmt` in the Blueprint environment.
   Run `blueprint run check` and fix any failures before merging.

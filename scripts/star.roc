@@ -10,6 +10,7 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import cli.System
+import src/BuildProfile
 import src/Jobs
 import src/Programs
 import src/Reuse
@@ -161,9 +162,8 @@ growth! = |mode, width, suffix| {
 	Jobs.check(Jobs.run!(1, $work)?)
 }
 
-# TODO(slow-lambda-sets)
 campaign_flags : List(Str)
-campaign_flags = ["--fuzz", "--specialize=no"]
+campaign_flags = ["--fuzz"].concat(BuildProfile.specialization)
 
 growth_flags : List(Str)
 growth_flags = ["--debug"]

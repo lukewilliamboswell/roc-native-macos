@@ -142,7 +142,6 @@ flags.
 
 | `dev` | `--opt=dev` | `run, test, dev --bundle`
 | `size` | `--opt=size` | Choose explicitly for a smaller program
-// TODO(slow-lambda-sets)
 | `speed` | `--opt=speed --specialize=no` | `build, package, ci package`
 |===
 
@@ -150,6 +149,8 @@ Plain `dev` runs `roc src/main.roc` for hot reloading, using Roc's
 development backend. `dev --bundle` fixes the profile to `dev` and
 builds for the Mac running the tool. `test --check` runs
 without a build.
+
+// TODO(slow-lambda-sets)
 
 The `speed` profile uses LLVM's speed optimizations. It disables Roc's
 lambda-set specialization because that pass can take several minutes
