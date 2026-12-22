@@ -1037,35 +1037,67 @@ enum WindowFrameModelTests {
                 try check(!surface.ticking, "Even driven surfaces must pause in an invisible window.")
             }
         },
-        // The frame's callbacks need the run loop, which does not run here.
-        // So the first frame stays on its way, as when a display takes none.
         Case("WindowFrameModelTests.metalDrawsAgainAfterOcclusion") {
             try withPresentationHost { host, window, app in
                 let renderer = SurfaceRenderer.choice
                 SurfaceRenderer.choice = .metal
-                defer { SurfaceRenderer.choice = renderer }
+                let layers = HeldLayers()
+                DrawingSurface.makeLayerForTest = layers.make
+                defer {
+                    SurfaceRenderer.choice = renderer
+                    DrawingSurface.makeLayerForTest = nil
+                }
                 mountWindow(host, child: "ui-surface")
                 host.apply([0] + attr("pacing", "display", 2))
                 let surface = try require(host.node(2).view as? DrawingSurface, "Missing native drawing surface.")
                 surface.setFrameSize(NSSize(width: 40, height: 30))
                 host.primaryWindow.shown()
-                guard let first = surface.metal else {
+                guard surface.metal != nil else {
                     try check(MetalRenderer.device == nil, "The visible surface did not choose Metal.")
                     return
                 }
-                @MainActor func tick(_ time: Double) -> Bool {
-                    let before = surface.frames
-                    surface.tick(at: time, link: (time - 0.016, time))
-                    return surface.frames == before + 1
+                // The display's own ticks may come between the test's.
+                @MainActor func sendFrame(_ time: Double) throws {
+                    try MainLoop.wait {
+                        surface.tick(at: time, link: (time - 0.016, time))
+                        return surface.metal?.awaiting == 1 && surface.metal?.inFlight == 0
+                    }
                 }
-                try check(tick(1) && !tick(2) && first.awaiting == 1, "The first frame should be on its way.")
+                try sendFrame(1)
                 let note = Notification(name: NSWindow.didChangeOcclusionStateNotification, object: window)
                 window.occludedForTest = true
                 app.windowDidChangeOcclusionState(note)
                 try check(surface.metal == nil, "A covered surface kept its layer.")
                 window.occludedForTest = false
                 app.windowDidChangeOcclusionState(note)
-                try check(surface.metal?.awaiting == 0 && tick(3), "The surface did not draw again when it was visible.")
+                // Each of these may mean that the display let go of a frame
+                // that it never reports.
+                var time = 2.0
+                @MainActor func drawsAgain(after name: String, _ returned: () -> Void) throws {
+                    try sendFrame(time)
+                    let count = layers.all.count
+                    returned()
+                    try check(layers.all.count == count, "The surface gave up a frame at once after \(name).")
+                    try MainLoop.wait {
+                        surface.tick(at: time, link: (time - 0.016, time))
+                        return layers.all.count > count
+                    }
+                    try check(layers.all.count == count + 1, "The surface took \(layers.all.count - count) layers after \(name).")
+                    time += 1
+                }
+                let center = NSWorkspace.shared.notificationCenter
+                try drawsAgain(after: "the window changed its screen") { app.windowDidChangeScreen(note) }
+                try drawsAgain(after: "the screens changed") { app.applicationDidChangeScreenParameters(note) }
+                try drawsAgain(after: "the app became active") { app.applicationDidBecomeActive(note) }
+                try drawsAgain(after: "a live resize ended") { surface.viewDidEndLiveResize() }
+                try drawsAgain(after: "the displays woke") { center.post(name: NSWorkspace.screensDidWakeNotification, object: nil) }
+                try drawsAgain(after: "the session came back") { center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil) }
+                try sendFrame(time)
+                let clock = FrameClock.shared
+                try check(!clock.manual, "The test needs the display's clock.")
+                clock.use(manual: true)
+                defer { clock.use(manual: false) }
+                try check(surface.metal?.awaiting == 0, "The stepped clock waits for a frame of the display.")
             }
         },
         Case("WindowFrameModelTests.rejectsFixedFullScreenStartup", fatalMessage: "a FixedSize window cannot open in FullScreen") {

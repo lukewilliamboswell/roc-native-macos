@@ -187,14 +187,35 @@ so the host build has no Metal step.
 The frame clock also says where finished frames go (`FrameScreen`). At the
 display's pace that is the layer's next drawable. With a stepped clock it is
 an image of the surface's own, which a frame reaches when the GPU has drawn
-it, so a spec never depends on whether the Mac's screen is on. All else is
-the same code.
+it, so a spec never depends on whether the Mac's screen is on.
 
-`nextDrawable` can wait up to a second when the display holds every drawable,
-as it can when it shows nothing. A surface asks for one only when Metal has
-reported its last frame. Besides that one, the display can still hold the
-drawable that it shows. A surface that is hidden, covered or minimized drops
-its layer, and gets a new one when it is visible.
+`nextDrawable` can wait up to a second when all of the layer's drawables are
+in use. Besides the one on the glass, a surface has at most one more on its
+way there, and it asks for the next only when that one has arrived. Until then
+it skips its frames. If the layer still has none, the main thread has waited
+once. For the rest of that stall the surface waits on another thread and skips
+its frames, and it draws again when a drawable is free. A later stall can hold
+the main thread once more. The other thread has the layer to itself while it
+waits, so a new size reaches the layer when that wait is over.
+
+A frame arrives when Metal calls its presented handler, with a time of 0 for a
+frame that was dropped. Apple does not promise that the call always comes, so
+a surface can wait for one that is lost. These events put it in doubt:
+
+* the displays wake, or the user's session is switched back in;
+* the app becomes active, as the front app does after an unlock. macOS has no
+  public notice for the unlock itself, and a visible window of another app gets
+  no activation;
+* the screens change, or the window moves to another one;
+* the user stops resizing the window.
+
+A healthy surface nearly always has a frame on its way, so an event alone
+changes nothing. If the same frame is still on its way eight ticks later, the
+surface starts with a fresh layer (`MetalSurface.renew`). When the frame clock
+changes its source, the surface does so at once. The last picture stays until
+the fresh layer has shown one. A frame that the GPU failed counts as arrived. A
+surface that is hidden, covered or minimized drops its layer, and gets a new
+one when it is visible.
 
 === Trails and their storage
 

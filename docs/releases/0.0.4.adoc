@@ -355,6 +355,10 @@ A capture records the host's native work for each layout pass.
 `ROC_TRACE` and `ROC_BENCH` report the turns that deliver files.
 A capture records every display-paced surface frame, with Metal's presented
 and GPU times. Use `roc run macos observe CAPTURE frames` to check pacing.
+A spec with `(renderer metal)` no longer waits for the Mac's screen, which
+could take a second for a frame while it was locked. Its frames go to an image,
+so `presented_ns` is NULL for each `(frame)` step.
+A display-paced surface draws again after its display was away.
 
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 

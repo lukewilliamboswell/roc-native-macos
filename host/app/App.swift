@@ -2,6 +2,7 @@
 
 import AppKit
 import HostCore
+import HostDrawing
 import HostObserve
 
 // MARK: - The application
@@ -190,13 +191,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidChangeScreen(_ note: Notification) {
         guard let window = note.object as? NSWindow else { return }
+        FrameClock.shared.displayReturned()
         host?.post { [weak host, weak window] in
             guard let host, host.canTurn(), let window else { return }
             host.window(for: window)?.refit()
         }
     }
 
+    /// The front app becomes active again after an unlock. A visible window of
+    /// another app gets no such call, and waits for the displays to wake.
+    func applicationDidBecomeActive(_ note: Notification) { FrameClock.shared.displayReturned() }
+
     func applicationDidChangeScreenParameters(_ note: Notification) {
+        FrameClock.shared.displayReturned()
         host?.post { [weak host] in
             guard let host, host.canTurn() else { return }
             for owner in host.windows { owner.refit() }

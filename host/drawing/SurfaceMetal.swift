@@ -564,12 +564,16 @@ final class MetalTarget {
 
 // MARK: - Where frames go
 
-/// Where a surface's finished frames appear. The frame clock says which one
-/// it is, because whatever paces the frames also takes them.
+/// Where a surface's finished frames appear. The frame clock supplies it
+/// (`FrameClock.screen`), because whatever paces the frames also takes them.
 @MainActor
 protocol FrameScreen: AnyObject {
     /// The image to put the next frame in, if there is one.
     func nextImage(width: Int, height: Int) -> (any FrameImage)?
+    /// Wait for a free image without holding the main thread, and say
+    /// whether there is one. Another thread uses the screen's layer until
+    /// `found` runs, so nothing else may change that layer before.
+    func awaitImage(_ found: @escaping @MainActor @Sendable (Bool) -> Void)
 }
 
 @MainActor
@@ -583,7 +587,7 @@ protocol FrameImage {
 /// The Mac's display, through the surface's layer. `nextDrawable` waits when
 /// every drawable of the layer is in use, so a surface asks for one only
 /// when its last frame has arrived.
-private final class DisplayScreen: FrameScreen {
+final class DisplayScreen: FrameScreen {
     private struct Image: FrameImage {
         let drawable: CAMetalDrawable
         var texture: MTLTexture { drawable.texture }
@@ -600,11 +604,26 @@ private final class DisplayScreen: FrameScreen {
     func nextImage(width: Int, height: Int) -> (any FrameImage)? {
         layer.nextDrawable().map(Image.init)
     }
+
+    private static let waiting = DispatchQueue(label: "roc-native-macos.drawables", qos: .userInitiated, attributes: .concurrent)
+
+    func awaitImage(_ found: @escaping @MainActor @Sendable (Bool) -> Void) {
+        // Safe because of what `awaitImage` asks of its caller.
+        nonisolated(unsafe) let layer = layer
+        DisplayScreen.waiting.async {
+            // The drawable is free again when it leaves the pool.
+            let isFree = autoreleasepool {
+                if case .some = layer.nextDrawable() { return true }
+                return false
+            }
+            MainActorHop.post { found(isFree) }
+        }
+    }
 }
 
 /// The screen of a clock that moves in steps: an image of its own, which a
 /// frame reaches when the GPU has drawn it.
-private final class SteppedScreen: FrameScreen {
+final class SteppedScreen: FrameScreen {
     private struct Image: FrameImage {
         let texture: MTLTexture
 
@@ -617,6 +636,9 @@ private final class SteppedScreen: FrameScreen {
     private var image: MTLTexture?
     init(_ device: MTLDevice) { self.device = device }
 
+    /// Its image is never in use.
+    func awaitImage(_ found: @escaping @MainActor @Sendable (Bool) -> Void) { MainActorHop.post { found(true) } }
+
     func nextImage(width: Int, height: Int) -> (any FrameImage)? {
         if let image, image.width == width, image.height == height { return Image(texture: image) }
         let made = MetalTarget.texture(device, width, height, MetalRenderer.colorFormat, samples: 1, usage: [.shaderRead])
@@ -627,35 +649,91 @@ private final class SteppedScreen: FrameScreen {
 
 // MARK: - A surface's layer
 
+/// One screen and the frame on its way there. A surface leaves it behind for
+/// a fresh one when the frame may never be reported.
+@MainActor
+final class FrameOutlet {
+    let screen: any FrameScreen
+    let layer: CAMetalLayer
+    /// The frame that has not arrived. The layer never holds a second one:
+    /// queued, every later frame reached the glass a refresh or two late,
+    /// and the picture lagged as much.
+    fileprivate(set) var pending: Int?
+    fileprivate var gaveImage = false
+    fileprivate var hasShown = false
+    /// A request found no image. The main thread does not ask again until
+    /// one is free.
+    fileprivate(set) var isEmpty = false
+    /// Another thread waits on the layer, so it must not change.
+    fileprivate(set) var isAsking = false
+    fileprivate var isDiscarded = false
+    /// The ticks since the display may have let go of what this outlet waits
+    /// for. Nil once that has come after all.
+    fileprivate var doubt: Int?
+
+    init(_ screen: any FrameScreen, _ layer: CAMetalLayer) {
+        self.screen = screen
+        self.layer = layer
+    }
+
+    var isFree: Bool { pending == nil && !isEmpty }
+
+    /// Take the layer off its surface, once no other thread waits on it.
+    fileprivate func discard() {
+        isDiscarded = true
+        if !isAsking { layer.removeFromSuperlayer() }
+    }
+
+    fileprivate func stoppedAsking() {
+        isAsking = false
+        if isDiscarded { layer.removeFromSuperlayer() }
+    }
+}
+
 /// A display-paced surface's Metal state: its layer over the view's own,
 /// and its target at the current size.
 @MainActor
 final class MetalSurface {
     let renderer: MetalRenderer
-    let layer: CAMetalLayer
+    /// Holds the layer that shows the frames and, until the first frame of a
+    /// fresh one is shown, the layer before it.
+    let stage = CALayer()
+    private var outgoing: FrameOutlet?
+    private let makeLayer: () -> CAMetalLayer
+    private(set) var outlet: FrameOutlet
     private(set) var target: MetalTarget?
-    private lazy var display = DisplayScreen(layer)
-    private lazy var stepped = SteppedScreen(renderer.device)
-    private var screen: any FrameScreen { FrameClock.shared.manual ? stepped : display }
 
     /// A Metal layer over `host`, or nil without a device.
-    static func make(over host: CALayer?, layer: CAMetalLayer = CAMetalLayer()) -> MetalSurface? {
+    static func make(over host: CALayer?, makeLayer: @escaping () -> CAMetalLayer = { CAMetalLayer() }) -> MetalSurface? {
         guard let renderer = MetalRenderer.acquire(), let host else { return nil }
-        return MetalSurface(renderer, layer, over: host)
+        return MetalSurface(renderer, makeLayer, over: host)
     }
 
-    private init(_ renderer: MetalRenderer, _ layer: CAMetalLayer, over host: CALayer) {
+    private init(_ renderer: MetalRenderer, _ makeLayer: @escaping () -> CAMetalLayer, over host: CALayer) {
         self.renderer = renderer
-        self.layer = layer
+        self.makeLayer = makeLayer
+        let layer = makeLayer()
+        outlet = FrameOutlet(FrameClock.shared.screen(on: layer, device: renderer.device), layer)
+        MetalSurface.withoutActions {
+            configure(layer)
+            stage.addSublayer(layer)
+            host.addSublayer(stage)
+        }
+    }
+
+    private static func withoutActions(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
+    }
+
+    private func configure(_ layer: CAMetalLayer) {
         layer.device = renderer.device
         layer.pixelFormat = MetalRenderer.colorFormat
         layer.framebufferOnly = false
         layer.isOpaque = false
         layer.colorspace = DrawingSurface.sRGB
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        host.addSublayer(layer)
-        CATransaction.commit()
     }
 
     private var laidOut = [0.0, 0.0, 0.0]
@@ -664,16 +742,61 @@ final class MetalSurface {
     func layout(width: Double, height: Double, scale: Double) {
         if laidOut == [width, height, scale], target != nil || width < 1 || height < 1 { return }
         laidOut = [width, height, scale]
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        layer.contentsScale = scale
-        CATransaction.commit()
-        let px = max(1, Int((width * scale).rounded())), py = max(1, Int((height * scale).rounded()))
-        layer.drawableSize = CGSize(width: Double(px), height: Double(py))
+        let (px, py) = pixels
         if target?.width != px || target?.height != py || target?.scale != scale {
             target = width >= 1 && height >= 1 ? MetalTarget(renderer: renderer, width: px, height: py, scale: scale) : nil
         }
+        MetalSurface.withoutActions(size)
+    }
+
+    private var pixels: (Int, Int) {
+        (max(1, Int((laidOut[0] * laidOut[2]).rounded())), max(1, Int((laidOut[1] * laidOut[2]).rounded())))
+    }
+
+    /// A layer that another thread waits on gets its size when that is over.
+    private func size() {
+        guard !outlet.isAsking else { return }
+        let layer = outlet.layer
+        layer.frame = CGRect(x: 0, y: 0, width: laidOut[0], height: laidOut[1])
+        layer.contentsScale = laidOut[2]
+        let (px, py) = pixels
+        layer.drawableSize = CGSize(width: Double(px), height: Double(py))
+    }
+
+    /// Start with a fresh layer and screen. What the old layer shows stays
+    /// until a frame is shown on the new one.
+    func renew() {
+        let old = outlet, layer = makeLayer()
+        outlet = FrameOutlet(FrameClock.shared.screen(on: layer, device: renderer.device), layer)
+        MetalSurface.withoutActions {
+            configure(layer)
+            if laidOut[2] > 0 { size() }
+            stage.addSublayer(layer)
+            if old.hasShown {
+                outgoing?.discard()
+                outgoing = old
+            } else {
+                old.discard()
+            }
+        }
+        resumeSettled()
+    }
+
+    /// The display may have let go of a frame without a report. A healthy
+    /// surface nearly always has one on its way, so this only starts to
+    /// count: `frame` takes a fresh layer if the same one stays away.
+    func displayReturned() {
+        if !outlet.isFree, outlet.doubt == nil { outlet.doubt = 0 }
+    }
+
+    /// The ticks that a frame in doubt has to arrive, once the GPU has drawn
+    /// it. A frame reaches the glass within two or three.
+    static let patience = 8
+
+    private func countDoubt() {
+        guard let ticks = outlet.doubt, inFlight == 0 else { return }
+        outlet.doubt = ticks + 1
+        if ticks + 1 >= MetalSurface.patience { renew() }
     }
 
     /// Forget the trail.
@@ -688,12 +811,13 @@ final class MetalSurface {
     /// Called on the main thread when the GPU fails a frame that ran a
     /// shader (the system's GPU watchdog stops one that runs too long).
     var onShaderFault: ((String) -> Void)?
-    /// Frames shown on the screen that have not arrived there yet: those
-    /// waiting for the glass. A frame due while one waits is skipped,
-    /// so the layer never queues a second frame: queued, every later frame
-    /// reached the glass a refresh or two late, and the picture lagged as much.
-    private(set) var awaiting = 0
-    static let maxAwaiting = 1
+    /// Frames on their way to the screen.
+    var awaiting: Int { outlet.pending == nil ? 0 : 1 }
+    private var frameNumber = 0
+    #if HOST_TEST
+    /// The GPU fails the next frame with this error.
+    var failureForTest: String?
+    #endif
     /// The last frames' presented time less the refresh they targeted, in
     /// seconds, newest last: how long after its display-link target a frame
     /// reaches the glass.
@@ -731,25 +855,28 @@ final class MetalSurface {
     @discardableResult
     func frame(_ scene: Tessellation, background: [Float], trail: Affine?, fade: Double, shaders: ShaderFrame? = nil,
                label: String = "", timing: Int = 0, aim: Double? = nil, observed: FrameRecords.Draw? = nil) -> Bool {
-        guard inFlight < MetalSurface.maxInFlight, awaiting < MetalSurface.maxAwaiting else {
+        countDoubt()
+        guard inFlight < MetalSurface.maxInFlight, outlet.isFree else {
+            if outlet.isEmpty { awaitImage() }
             if let observed { _ = record(observed, skipped: true) }
             return false
         }
         guard let target, let commands = target.render(scene, background: background, trail: trail, fade: fade, shaders: shaders) else { return false }
-        let image = screen.nextImage(width: target.width, height: target.height)
+        let image = nextImage(for: target)
         if let image { target.copy(into: commands, image.texture) }
         let frame = observed.flatMap { record($0, skipped: false) }
+        frameNumber += 1
+        let number = frameNumber, outlet = outlet
         if let image {
             // When the frame reached the glass (0 if it never did): how far
             // behind its target frames appear, and AVTiming's record.
             let aimed = aim
-            awaiting += 1
+            outlet.pending = number
             image.show(after: commands) { @Sendable [weak self] at in
                 frame?.step(.presentedPosted)
                 MainActorFIFO.shared.post { [weak self] in
                     frame?.presented(at: at)
-                    self?.presented(at: at, aimed: aimed)
-                    if timing != 0 { AVTiming.shared.presented(timing, at: at) }
+                    self?.arrived(number, on: outlet, at: at, aimed: aimed, timing: timing)
                 }
             }
         } else {
@@ -761,14 +888,25 @@ final class MetalSurface {
         let printing = Settings.current.surfaceTiming
         let size = (target.width, target.height)
         inFlight += 1
+        #if HOST_TEST
+        let failure = failureForTest
+        failureForTest = nil
+        #else
+        let failure: String? = nil
+        #endif
         commands.addCompletedHandler { @Sendable [weak self] done in
-            let failed = done.status == .error ? (done.error.map { $0.localizedDescription } ?? "the GPU failed the frame") : nil
+            let failed = done.status == .error ? (done.error.map { $0.localizedDescription } ?? "the GPU failed the frame") : failure
             let gpu = FrameRecords.gpuDuration(start: done.gpuStartTime, end: done.gpuEndTime)
             frame?.step(.gpuPosted)
             MainActorFIFO.shared.post { [weak self] in
                 frame?.gpu(duration: gpu)
                 guard let self else { return }
                 self.inFlight -= 1
+                if failed != nil {
+                    // The frame isn't shown, and a report may not come. The
+                    // capture has one only if it does.
+                    self.arrived(number, on: outlet, at: 0, aimed: nil, timing: timed)
+                }
                 self.resumeSettled()
                 if let failed, shaded { self.onShaderFault?(failed) }
                 if let gpu {
@@ -791,9 +929,48 @@ final class MetalSurface {
         return session.frames.metal(draw, surface: observation.surface, skipped: skipped)
     }
 
-    /// A frame's presented handler ran (main thread).
-    private func presented(at: Double, aimed: Double?) {
-        awaiting = max(0, awaiting - 1)
+    /// An image for the next frame. A layer that gave one before and has
+    /// none now may have lost them all, so the next goes to a fresh layer.
+    private func nextImage(for target: MetalTarget) -> (any FrameImage)? {
+        if let image = outlet.screen.nextImage(width: target.width, height: target.height) {
+            outlet.gaveImage = true
+            return image
+        }
+        if outlet.gaveImage { renew() }
+        outlet.isEmpty = true
+        awaitImage()
+        return nil
+    }
+
+    private func awaitImage() {
+        let outlet = outlet
+        guard !outlet.isAsking else { return }
+        outlet.isAsking = true
+        outlet.screen.awaitImage { [weak self] isFree in
+            if isFree {
+                outlet.isEmpty = false
+                outlet.doubt = nil
+            }
+            MetalSurface.withoutActions {
+                outlet.stoppedAsking()
+                if let self, self.outlet === outlet { self.size() }
+            }
+        }
+    }
+
+    /// A frame reached its screen, or never will (`at` 0). Only the first
+    /// report of a frame counts.
+    func arrived(_ number: Int, on outlet: FrameOutlet, at: Double, aimed: Double?, timing: Int) {
+        guard outlet.pending == number else { return }
+        outlet.pending = nil
+        outlet.doubt = nil
+        if timing != 0 { AVTiming.shared.presented(timing, at: at) }
+        guard outlet === self.outlet else { return }
+        if at > 0 { outlet.hasShown = true }
+        if at > 0, let outgoing {
+            MetalSurface.withoutActions(outgoing.discard)
+            self.outgoing = nil
+        }
         resumeSettled()
         guard at > 0, let aimed else { return }
         lags.append(min(max(at - aimed, 0), 0.1))
@@ -827,7 +1004,7 @@ final class MetalSurface {
         target = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.removeFromSuperlayer()
+        stage.removeFromSuperlayer()
         CATransaction.commit()
     }
 }

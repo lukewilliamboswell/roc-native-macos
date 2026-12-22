@@ -27,7 +27,7 @@ Worst first:
 | 7 | Token fields (`TokenField.reconcile`, `TokenFieldKind`) | Does not take focus back after a correction. Gives AppKit no completions | Editing after the app refuses a token, and the completion menu |
 | 8 | Saved layout (`Split.setAttribute`, `Lists.swift`) | `remember` is ignored, and saved columns are not restored | All of restoring. Storage is already empty in a spec, so the branch is not needed |
 | 9 | Colour wells and combo boxes (`ColorWellKind`, `TextFieldKind`) | Mouse, space and `performClick` do nothing. Arrow keys fail the step | Keyboard use of both controls |
-| 10 | Surfaces (`DrawingSurface.updateTicking`, `SurfaceRenderer.choice`, `MetalRenderer.program`) | Draws hidden windows, with Core Graphics, and compiles shaders at once | The Metal renderer unless a step asks for it, a shader that arrives late, `nextDrawable`, the copy to a drawable, presenting and its lag, skipped frames, and a surface whose frame Metal never reports |
+| 10 | Surfaces (`DrawingSurface.updateTicking`, `SurfaceRenderer.choice`, `MetalRenderer.program`) | Draws hidden windows, with Core Graphics, or with Metal into an image in place of the layer. Waits for each frame, and compiles shaders at once | The Metal renderer unless a step asks for it. `nextDrawable`, the copy into a drawable, presenting and its lag, and skipped frames, which only host tests cover. A shader that arrives late |
 | 11 | Announcements (`Host.swift` 948) | Kept in a list | The post to AppKit |
 | 12 | Recorded input (`Host.swift` 378 and 390) | Not recorded | Nothing the app sees. The recorder should take a step as its input |
 | 13 | Window title (`DocumentWindows.swift` 11) | "Roc" in place of the app's name | The default title |

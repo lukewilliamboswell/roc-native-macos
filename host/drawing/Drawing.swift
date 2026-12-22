@@ -500,6 +500,8 @@ package final class DrawingSurface: NSView {
     package var regionCount: Int { surfaceAccessibility.count }
     #if HOST_TEST
     var onAccessibilityLayoutChanged: (() -> Void)?
+    /// Makes the layers of the next Metal surface.
+    static var makeLayerForTest: (() -> CAMetalLayer)?
     #endif
     // A label may be truncated, repeated or changed while this view is alive.
     private var coreGraphicsID: Int64?
@@ -732,6 +734,12 @@ package final class DrawingSurface: NSView {
     /// How long after its display-link target a frame reaches the glass:
     /// Metal's measure of its last frames, 0 for Core Graphics.
     var presentLag: Double { metal?.presentLag ?? 0 }
+
+    /// The display is back, or another one shows the window.
+    package func displayReturned() { metal?.displayReturned() }
+
+    /// The clock's source changed, and with it the screen.
+    func clockChanged() { metal?.renew() }
 
     /// Every frame so far is drawn and on its screen.
     func framesSettled() async { await metal?.settled() }
@@ -1051,7 +1059,11 @@ package final class DrawingSurface: NSView {
     package func updateRenderer() {
         let wants = ticking && SurfaceRenderer.usesMetal
         if wants, metal == nil {
+            #if HOST_TEST
+            metal = MetalSurface.make(over: layer, makeLayer: DrawingSurface.makeLayerForTest ?? { CAMetalLayer() })
+            #else
             metal = MetalSurface.make(over: layer)
+            #endif
             metal?.onShaderFault = { [weak self] why in self?.shaderFault(why) }
             releaseHistory()
             layoutMetal()
@@ -1106,7 +1118,7 @@ package final class DrawingSurface: NSView {
         captureReadFailed = false
         guard wantsUpdateLayer else { return nil }
         let previous = layer?.contents
-        let metalLayer = metal?.layer
+        let metalLayer = metal?.stage
         let wasHidden = metalLayer?.isHidden ?? false
         capturing = true
         layer?.contents = nil
@@ -1163,6 +1175,13 @@ package final class DrawingSurface: NSView {
             clearHistory()
             layoutMetal()
         }
+    }
+
+    /// A frame may have been lost while the size changed. During the drag
+    /// one is often on its way, so a fresh layer then could stop the picture.
+    package override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        displayReturned()
     }
 
     package override func viewDidChangeBackingProperties() {
@@ -1355,6 +1374,22 @@ package final class FrameClock {
     init() {
         SyntheticSource.followsTime = !manual
         SyntheticSource.registerAll()
+        // A frame that was on its way when the display went may never be
+        // reported.
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { FrameClock.shared.displayReturned() }
+            }
+        }
+    }
+
+    package func displayReturned() {
+        for s in ticking { s.displayReturned() }
+    }
+
+    /// Where the frames that this clock paces appear.
+    func screen(on layer: CAMetalLayer, device: MTLDevice) -> any FrameScreen {
+        manual ? SteppedScreen(device) : DisplayScreen(layer)
     }
 
     /// The time a new frame is drawn at: monotonic seconds.
@@ -1402,7 +1437,10 @@ package final class FrameClock {
             manualUsesUptime = true
         }
         SyntheticSource.followsTime = !manual
-        for s in surfaces { start(s) }
+        for s in surfaces {
+            start(s)
+            s.clockChanged()
+        }
     }
 }
 

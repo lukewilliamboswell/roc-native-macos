@@ -3519,6 +3519,14 @@
           "evidence": "NSWindow.didEndSheetNotification, the AppKit notification when a sheet closes, used to restore the key equivalents of the sheet AppKit promotes (https://developer.apple.com/documentation/appkit/nswindow/didendsheetnotification)"
         },
         {
+          "name": "_NSWorkspaceScreensDidWakeNotification",
+          "evidence": "AppKit notification NSWorkspace.screensDidWakeNotification, referenced by host/drawing/Drawing.swift to give each drawing surface a fresh layer when the displays wake (https://developer.apple.com/documentation/appkit/nsworkspace/screensdidwakenotification)"
+        },
+        {
+          "name": "_NSWorkspaceSessionDidBecomeActiveNotification",
+          "evidence": "AppKit notification NSWorkspace.sessionDidBecomeActiveNotification, referenced by host/drawing/Drawing.swift to give each drawing surface a fresh layer when the user's session is switched back in (https://developer.apple.com/documentation/appkit/nsworkspace/sessiondidbecomeactivenotification)"
+        },
+        {
           "name": "_NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification",
           "evidence": "AppKit notification NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification, referenced by host/effects/Media.swift to observe accessibility settings (https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayoptionsdidchangenotification)"
         },
@@ -4418,6 +4426,10 @@
       "install_name": "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
       "evidence": "Core Animation, /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (https://developer.apple.com/documentation/quartzcore).",
       "symbols": [
+        {
+          "name": "_OBJC_CLASS_$_CALayer",
+          "evidence": "the Objective-C class CALayer, which host/drawing/SurfaceMetal.swift makes to hold a drawing surface's Metal layers (https://developer.apple.com/documentation/quartzcore/calayer)"
+        },
         {
           "name": "_OBJC_CLASS_$_CAMetalLayer",
           "evidence": "the Objective-C class CAMetalLayer (https://developer.apple.com/documentation/quartzcore/cametallayer)"
