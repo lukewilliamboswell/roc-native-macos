@@ -24,6 +24,9 @@ final class DisclosureKind: ElementHandler, ElementKind {
         switch name {
         case "checked":
             host.setChecked(button, value, mixed: false)
+            // Assistive apps read the cell. AppKit gives its value the state,
+            // but leaves its expanded property false.
+            button.cell?.setAccessibilityExpanded(button.state == .on)
         case "label": host.applyControlLabel(button, value)
         default: return host.applyButton(button, n, name, value)
         }
