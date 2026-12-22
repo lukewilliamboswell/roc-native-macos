@@ -97,7 +97,7 @@ and `rises` compares the recording with one of an earlier commit. The
   kind of effect are counted together. When requests were answered in
   another order, all the answers are one group, which fails when a count rose by
   over a tenth in more than half of them and in their sum, or when the sum more
-  than doubled.
+  than doubled. Allocated bytes must have risen in every one of them.
 | A new miss | A turn that was within its target takes at least twice it.
 | A slower turn | A turn over its target takes more than twice as long as
   before.

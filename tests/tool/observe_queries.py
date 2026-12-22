@@ -730,6 +730,16 @@ def check_rises(capture, directory):
         assert answered(100, 10000, 100) == {order, ("fails", "more work", "all effect-answers")}
         assert answered(120, 120, 120) == {order, ("fails", "more work", "most effect-answers")}, "work that every answer gained fails in any order"
 
+        def copied(*sizes):
+            db.execute("UPDATE other.turns SET alloc_calls=100")
+            for answer, before, after in zip(answers, (10000, 20000, 60000), sizes):
+                db.execute("UPDATE main.turns SET alloc_calls=100, alloc_bytes=? WHERE id=?", (before, answer))
+                db.execute("UPDATE other.turns SET alloc_bytes=? WHERE id=?", (after, answer))
+            return {(row["what"], row["place"]) for row in reports(db, "rises")[0] if row["verdict"] == "fails" and row["place"] in ("most effect-answers", "all effect-answers")}
+
+        assert copied(10000, 40000, 70000) == set(), "another order changes how much the answers copy"
+        assert copied(14000, 24000, 64000) == {("allocated-bytes", "most effect-answers")}, "every answer copied more"
+
         db.execute("UPDATE other.measurement_status SET status='partial', omitted_events=2 WHERE family='alloc_totals'")
         (found,) = reports(db, "rises")
         assert {row["evidence_status"] for row in found} == {"partial: 2 omitted"}, found

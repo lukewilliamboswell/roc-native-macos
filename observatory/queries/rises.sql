@@ -28,7 +28,9 @@
 --                         one group. It fails when more than half of them and
 --                         their sum rise by over a tenth, with the smallest
 --                         compared with the smallest and so on, or when the
---                         sum more than doubles.
+--                         sum more than doubles. Another order changes the
+--                         sum of allocated bytes, so there every one of the
+--                         answers must rise.
 --           other counters
 --                         an update has a counter that the other recording
 --                         does not have, or may not have, so it is not
@@ -167,6 +169,8 @@ answer_counts AS (
 -- the smallest answer with the smallest, the next with the next, and so on.
 -- Another order alone moves work between answers. It raises only a few of
 -- them, or it raises most while the sum stays or falls.
+-- Bytes differ: what an answer copies depends on those before it, so another
+-- order changes their sum too. Only a rise of every answer is then work.
 ranked (what, floor, a, b, answers, a_sum, b_sum) AS (
     SELECT what, floor, MAX(CASE side WHEN 'a' THEN value END), MAX(CASE side WHEN 'b' THEN value END),
         COUNT(*) OVER (PARTITION BY what),
@@ -175,8 +179,8 @@ ranked (what, floor, a, b, answers, a_sum, b_sum) AS (
     GROUP BY what, floor, nth
 ),
 most (what, floor, a, b) AS (
-    SELECT what, floor, SUM(a), SUM(b) FROM ranked WHERE b * 10 > a * 11 AND b - a >= floor AND b_sum * 10 > a_sum * 11
-    GROUP BY what, floor, answers HAVING COUNT(*) * 2 > answers
+    SELECT what, floor, SUM(a), SUM(b) FROM ranked WHERE (b * 10 > a * 11 OR what = 'allocated-bytes') AND b - a >= floor AND b_sum * 10 > a_sum * 11
+    GROUP BY what, floor, answers HAVING CASE what WHEN 'allocated-bytes' THEN COUNT(*) = answers ELSE COUNT(*) * 2 > answers END
 ),
 -- Jobs run beside each other, so those of one task are counted together.
 jobs (task, what, floor, a_jobs, b_jobs, a, b) AS (

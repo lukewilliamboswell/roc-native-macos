@@ -555,7 +555,9 @@ smaller rise is real too, and only not worth a look.
 answered in another order, it takes all the answers as one group. The group fails
 when a count rose by over a tenth in more than half of the answers and in their
 sum, or when the sum more than doubled. The smallest answer of one recording is compared
-with the smallest of the other, the next with the next, and so on.
+with the smallest of the other, the next with the next, and so on. What an answer
+copies depends on the answers before it, so another order also changes the sum of
+allocated bytes. There, every answer must have risen by at least 1,024 bytes.
 
 `place` names a turn by its kind and order, such as `event 3` for the
 app's third event. It stays the same when you repeat the same actions,
