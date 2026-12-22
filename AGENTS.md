@@ -94,6 +94,13 @@ a pull request.
   or encoding, belongs in a worker job or a host service. The page applies a
   result in proportion to what it shows. Examples follow this rule because
   they teach it. When the platform cannot yet support it, fix the platform.
+- **Never drop user input.** Every key press, click, edit, menu choice and
+  drop reaches the app, in the order in which it was made, and each gets its own
+  turn. Never merge, replace or give up on one. Input that must wait is kept in
+  a queue. When input comes faster than the app answers, make the turn faster.
+  Only a value that changes continuously, such as a pointer or scroll position,
+  may keep the latest, and its last value must arrive. See
+  [Never drop user input](docs/conventions.adoc#never-drop-user-input).
 - **Test what you fly.** A spec drives the app that ships, unmodified, and the
   app can't tell. Its Roc code sees input, time and the answers of services,
   and nothing says that a spec is running. The harness acts only at those

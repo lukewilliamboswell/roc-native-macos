@@ -597,6 +597,28 @@ Before you add a check on performance or behaviour, find its place here:
 The scripts only record, run the queries and print the result. Do not keep
 measurements, baselines or exceptions in files of their own.
 
+[#never-drop-user-input]
+== Never drop user input
+
+A person notices at once when a key press or a click does nothing. So each one
+reaches the app, in the order in which it was made, with a turn of its own.
+
+* **Keep what must wait.** Input can arrive during a turn, or before a row has
+  loaded. Put it in a queue. A single variable for "the pending one" loses the
+  first when the second comes, and so does a limit on how often to try again.
+* **Do not merge.** Three presses of the Down key are three turns, even if one
+  larger step would select the same row, because the app sees each of them.
+* **Make the turn faster.** When input comes faster than the app answers, the
+  turn is too slow. Merging hides that.
+* **Keep only the latest of a continuous value.** A pointer position, a scroll
+  offset or a slider that is being dragged may skip values in between. The last
+  one always arrives.
+* **Ignore only what has no meaning.** A click on a disabled control or a
+  heading does nothing, as in other Mac apps.
+
+A change that lets input wait has a spec that sends the next input before the
+first is answered, and expects both to count.
+
 [#test-what-you-fly]
 == Test what you fly
 
