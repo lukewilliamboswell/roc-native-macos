@@ -203,7 +203,11 @@ enum DatePickerModelTests {
         for (text, day) in references {
             try check(PickerWire.day(text) == day && PickerWire.dateText(day) == text, "Incorrect civil reference day \(text).")
         }
-        for day in PickerWire.firstDay...PickerWire.lastDay {
+        // The calendar repeats every 400 years, which are 146,097 days. Read each
+        // day of one period, and a few of every year up to the last.
+        let period = PickerWire.firstDay...(PickerWire.firstDay + 146_096)
+        let later = stride(from: PickerWire.lastDay, to: period.upperBound, by: -97)
+        for day in Array(period) + Array(later) {
             let (y, m, d) = PickerWire.civilFromDays(day)
             if PickerWire.daysFromCivil(y, m, d) != day { throw ItfProblem("Civil conversion failed at day \(day).") }
         }

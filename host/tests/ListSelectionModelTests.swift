@@ -769,18 +769,21 @@ enum ListSelectionModelTests {
         try witness([(String, Int)]()) { run in
             var seed: UInt64 = 1
             var current = 0
-            for _ in 0..<120 {
+            var walk = Coverage()
+            for _ in 0..<40 {
                 seed = seed &* 6364136223846793005 &+ 1
                 let candidate = Int(seed >> 32) % 2
                 try run.perform("userSelect", candidate)
                 try check(run.selected == current && run.events.count == (candidate == current ? 0 : 1),
                           "Selection changed before the app answered or echoed.")
+                walk.reach("\(candidate == current ? "the same" : "another") row, \(seed.isMultiple(of: 3) ? "refused" : "answered")")
                 if seed.isMultiple(of: 3) { continue }
                 try run.perform("engineSetSelected", candidate)
                 try run.perform("finish", 0)
                 current = candidate
                 try check(run.selected == current && run.events.isEmpty, "The engine answer echoed or failed to display.")
             }
+            try walk.requireAll(["the same", "another"].flatMap { row in ["refused", "answered"].map { "\(row) row, \($0)" } })
         }
     }
 
@@ -1192,7 +1195,7 @@ enum ListSelectionModelTests {
         var arrived = false
         var step = 0
         var seen: [Int] = []
-        let script = Timer(timeInterval: 0.03, repeats: true) { _ in
+        let script = Timer(timeInterval: 0.005, repeats: true) { _ in
             MainActor.assumeIsolated {
                 step += 1
                 switch step {
@@ -1429,7 +1432,8 @@ enum ListSelectionModelTests {
             var seed: UInt64 = 11
             var anchor: Int?
             var held: Set<Int> = [0]
-            for _ in 0..<400 {
+            var walk = Coverage()
+            for _ in 0..<150 {
                 seed = seed &* 6364136223846793005 &+ 1
                 let index = Int(seed >> 32) % 8
                 let known = held
@@ -1455,6 +1459,7 @@ enum ListSelectionModelTests {
                     held = [index]
                 }
                 let refuses = seed.isMultiple(of: 7)
+                walk.reach("\(action), \(refuses ? "refused" : "answered"), \(known == held ? "changes nothing" : "changes rows")")
                 run.app = refuses ? nil : IndexSet(known)
                 try run.perform(action, index)
                 try check(try run.answer(IndexSet(known)) == IndexSet(held),
@@ -1466,6 +1471,9 @@ enum ListSelectionModelTests {
                     if let row = anchor, !held.contains(row) { anchor = nil }
                 }
             }
+            try walk.requireAll(["userSelect", "userCommandClick", "userShiftClick"].flatMap { action in
+                ["refused", "answered"].map { "\(action), \($0), changes rows" }
+            } + ["userShiftClick, answered, changes nothing"])
         }
     }
 
@@ -1687,15 +1695,15 @@ enum ListSelectionModelTests {
     /// An app can refuse a range, or a part of it. Then the number or a row
     /// is not what the list expects, and the next range starts again.
     private static func refusedRowsEndTheAnchor() throws {
-        for kept in [IndexSet(900...1_010), [5]] { try many(total: 10_000, rows: 0..<1_020, app: []) { run in
+        for kept in [IndexSet(70...110), [5]] { try many(total: 1_000, rows: 0..<60, app: []) { run in
             var app = try run.after([]) { try $0.perform("userSelect", 5) }
-            try run.show(1_000..<1_040, app)
+            try run.show(100..<140, app)
             run.keeps = { _ in kept }
-            app = try run.after(app) { try $0.perform("userShiftClick", 1_010) }
+            app = try run.after(app) { try $0.perform("userShiftClick", 110) }
             run.keeps = { $0 }
             try check(run.box.rowModel.anchorRow == nil, "The list kept an anchor the app had refused.")
-            app = try run.after(app) { try $0.perform("userShiftClick", 1_005) }
-            try check(app == [1_005], "A range from a refused anchor left \(app.count) rows.")
+            app = try run.after(app) { try $0.perform("userShiftClick", 105) }
+            try check(app == [105], "A range from a refused anchor left \(app.count) rows.")
         } }
     }
 
@@ -1745,11 +1753,13 @@ enum ListSelectionModelTests {
             ("to the end", [.click(2), .command(10), .shift(12), .key("opt+shift+ArrowDown")], IndexSet(10...29)),
             ("to the start", [.click(2), .command(10), .shift(12), .key("opt+shift+ArrowUp")], IndexSet(0...12)),
         ]
-        for (name, acts, expected) in cases {
-            for total in [30, 100_000] where total == 30 || !name.hasPrefix("to the") {
-                // The app selected a row that the list never saw.
-                let away: IndexSet = total == 30 ? [] : [70_000]
-                try many(total: total, rows: 0..<30, app: away) { run in
+        // Each begins with a click, which replaces what the last one left.
+        for total in [30, 100_000] {
+            // The app selected a row that the list never saw.
+            let away: IndexSet = total == 30 ? [] : [70_000]
+            try many(total: total, rows: 0..<30, app: away) { run in
+                for (name, acts, expected) in cases where total == 30 || !name.hasPrefix("to the") {
+                    try run.show(0..<30, away)
                     var app = away
                     for act in acts {
                         app = try run.after(app) { run in
@@ -1764,11 +1774,6 @@ enum ListSelectionModelTests {
                     try check(app == expected, "A range \(name) of \(total) rows left \(Array(app.prefix(40))).")
                 }
             }
-        }
-        try many(total: 100_000, rows: 0..<30, app: [70_000]) { run in
-            var app = try run.after([70_000]) { try $0.perform("userCommandClick", 5) }
-            for row in [10, 7] { app = try run.after(app) { try $0.perform("userShiftClick", row) } }
-            try check(app == [5, 6, 7, 70_000], "A shorter range left \(Array(app)).")
         }
     }
 

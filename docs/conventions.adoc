@@ -711,6 +711,14 @@ in it is quick, and to really run each one, every time.
   random searches and sanitizers go behind `check -- --bench`, which the full
   gate includes. When one of them finds a fault, a small test of that fault goes
   into the smoke run.
+* **Stay within the limits.** In every run but `--bench`, a host case fails when
+  it uses more than 1 second of processor time, and a spec when it uses more
+  than 2, both counted for the whole process. Processor time is much the same on
+  a busy Mac. Each also fails after 5 seconds of elapsed time, so that a test
+  which waits is found too. One `roc test` may use 15 seconds, because the first
+  one after a platform change compiles the platform. The failure names the test.
+  Never raise a limit or except a test from it (`scripts/src/TestCost.roc`,
+  `host/tests/CaseCost.swift`).
 * **Build with `--opt=dev`,** unless the test is about another level. Every stage
   does (`Repo.profile`), except `matrix`, the `speed` step of `bundle`, and
   roc-star's campaigns, whose instrumented programs need LLVM.

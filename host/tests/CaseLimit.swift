@@ -6,12 +6,15 @@ final class CaseLimit: @unchecked Sendable {
     static let seconds = 120.0
 
     private let limit: Double
+    private let sampled: pid_t
     private let lock = NSLock()
     private let changed = DispatchSemaphore(value: 0)
     private var current: (name: String, deadline: DispatchTime)?
 
-    init(seconds: Double = CaseLimit.seconds) {
+    /// The process that `sampled` names has its stacks printed.
+    init(seconds: Double = CaseLimit.seconds, sampling sampled: pid_t = getpid()) {
         limit = seconds
+        self.sampled = sampled
         let thread = Thread { [self] in watch() }
         thread.name = "host-test case limit"
         thread.start()
@@ -40,18 +43,18 @@ final class CaseLimit: @unchecked Sendable {
             if changed.wait(timeout: deadline) == .success { continue }
             // The lock stays held, so a case that ends now cannot go on.
             lock.lock()
-            if let current, current.deadline <= .now() { Self.end(current.name, after: limit) }
+            if let current, current.deadline <= .now() { Self.end(current.name, after: limit, sampling: sampled) }
             lock.unlock()
         }
     }
 
     /// Name the case, print where every thread is, and stop the process
     /// without running anything that could wait for the stuck thread.
-    private static func end(_ name: String, after limit: Double) -> Never {
+    private static func end(_ name: String, after limit: Double, sampling sampled: pid_t) -> Never {
         write("FAIL \(name): did not end within \(limit.formatted(.number.grouping(.never))) seconds\n")
         let sample = Process()
         sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
-        sample.arguments = [String(getpid()), "1", "-mayDie", "-file", "/dev/stdout"]
+        sample.arguments = [String(sampled), "1", "-mayDie", "-file", "/dev/stdout"]
         sample.standardOutput = FileHandle.standardError
         sample.standardError = FileHandle.standardError
         let ended = DispatchSemaphore(value: 0)

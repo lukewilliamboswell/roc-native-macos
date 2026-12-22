@@ -155,7 +155,7 @@ enum NativeFieldsTests {
                           "Leftward scrolling must reach the outer start while focus stays on the inner area.")
             }
         },
-        Case("NativeFieldsTests.nativeFocusReferences") {
+        Case("NativeFieldsTests.nativeFocusReferences", process: .own) {
             try withFields(searchInScroll: true) { host in
                 let owner = host.primaryWindow
                 let window = owner.window

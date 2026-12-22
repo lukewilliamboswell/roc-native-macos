@@ -183,8 +183,8 @@ Build := [].{
 	host_test_build : Sanitizer -> { dir : Str, swift_flags : List(Str), clang_flags : List(Str), runtime : List((Str, Str)) }
 	host_test_build = |sanitizer| match sanitizer {
 		Plain => { dir: "build/host-tests/plain", swift_flags: [], clang_flags: [], runtime: [] }
-		Thread => { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
-		Address => { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
+		Thread => { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread", "-D", "HOST_TEST_SANITIZED"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
+		Address => { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_SANITIZED", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 	}
 
 	## Swift 6 is required even when trying an unpinned compiler.
@@ -1294,8 +1294,8 @@ expect Build.host_test_sanitizers(TraceDir("build/traces"), Default) == [Plain]
 expect Build.host_test_sanitizers(RunAll, Selected(Thread)) == [Thread]
 
 ## Sanitized builds get distinct output paths, compiler flags and fatal runtime options.
-expect Build.host_test_build(Thread) == { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
-expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
+expect Build.host_test_build(Thread) == { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread", "-D", "HOST_TEST_SANITIZED"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
+expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_SANITIZED", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 expect {
 	thread_args = Build.host_test_args({ target: x64, group: no_module, sanitizer: Thread })
 	address_args = Build.host_test_args({ target: x64, group: no_module, sanitizer: Address })

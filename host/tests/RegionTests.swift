@@ -49,19 +49,20 @@ enum RegionTests {
         // All 24 permutations include regions before the surface's label
         // and before its fitted coordinate space.
         let attrs = [attr("regions", sample), attr("label", "Plot"), attr("space", "fit 100 100"), attr("details", "Total 10")]
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
         for first in attrs.indices {
             for second in attrs.indices where second != first {
                 for third in attrs.indices where third != first && third != second {
                     let last = try require(attrs.indices.first { ![first, second, third].contains($0) },
                                            "The permutation needs a fourth attribute.")
-                    let host = HostSplitTests.makeHost()
-                    defer { host.stop() }
                     host.apply(mount + [first, second, third, last].flatMap { attrs[$0] })
                     let view = try surface(host)
                     let child = try require(children(view).first, "The surface's child was not mounted.")
                     let fact = try AccessibilityProbe.element(view).get()
                     try check(fact == #"(group "Plot" :help "Total 10" :enabled #f)"#, "Unexpected native plot. \(fact)")
                     try checkFrame(child, in: view, local: NSRect(x: 60, y: 20, width: 30, height: 15))
+                    host.apply([0] + AlertTests.remove(1))
                 }
             }
         }

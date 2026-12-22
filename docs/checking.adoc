@@ -396,13 +396,22 @@ and the tests with the pinned Xcode and Zig. Import the module a test needs
 with `@testable import`, which also opens its internal declarations.
 List a suite that needs only `HostCore` in `HostModules.core_suites`, and one
 that also needs only `HostObserve` in `HostModules.observe_suites`. Each list
-is a test module of its own. The other suites are in `HostTests`. Give
-a case that waits for a native sheet or a file panel to open or close
-`instantSheets: true`, which turns off AppKit's slide for that case alone.
-`AlertTests.nativeSheetsRetireAndAnswerAfterTheBatch` keeps the slide, so that
-one case answers and removes alerts while AppKit animates. Join commands into
-one batch with `commandBatch` instead of a long chain of `+`, which the compiler
-takes seconds to check. The full plain run also
+is a test module of its own. The other suites are in `HostTests`.
+
+Give a case `process: .own` when it changes what lasts as long as the process,
+such as an environment variable or a class's methods, or when it waits for
+AppKit to open or close a native sheet or a file panel, which nothing can make
+quicker. A case with a `fatalMessage` gets such a process too. The runner runs
+several of them at once, beside a few processes that divide the other cases, so
+a case can't rely on an earlier one. The limits apply to each case alone. To
+debug a case in one process, start the runner with `--case Suite.case`.
+
+A test that walks through random steps names what it reached in a `Coverage`,
+and requires every action and refusal of its model. Then a shorter walk that
+misses one fails. A run ends with its ten slowest cases.
+
+Join commands into one batch with `commandBatch` instead of a long chain of
+`+`, which the compiler takes seconds to check. The full plain run also
 runs `zig build test` against the C interface for the current architecture.
 The test runner replaces the app's
 `Main.swift` and a C stub provides the engine entry points. Sanitizer

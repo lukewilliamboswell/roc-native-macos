@@ -330,7 +330,7 @@ enum OutlineRowsModelTests {
 
                 run.box.scroll(toRow: 30)
                 table.layoutSubtreeIfNeeded()
-                HostSplitTests.waitUntil { table.nextKeyView === later }
+                try MainLoop.wait { table.nextKeyView === later }
                 let order = window.keyViewLoop()
                 try check(table.nextKeyView === later && order.contains { $0 === later } &&
                           !order.contains { $0 === first },
@@ -350,7 +350,7 @@ enum OutlineRowsModelTests {
 
                 run.insert(9, at: 0, depth: 0, editable: true)
                 run.finish()
-                HostSplitTests.waitUntil { owner.focusResponder === view }
+                try MainLoop.wait { owner.focusResponder === view }
                 try check(table.view(atColumn: 0, row: 2, makeIfNecessary: false) === cell &&
                           owner.focusResponder === view && owner.canFocus(view),
                           "Reloading did not retain and refocus the surviving cell at its new index.")
@@ -544,7 +544,7 @@ enum OutlineRowsModelTests {
             let allowed = expand ? box.outlineView(box.table, shouldExpandItem: row(key))
                 : box.outlineView(box.table, shouldCollapseItem: row(key))
             try check(!allowed, "AppKit was allowed to change an item's expansion.")
-            HostSplitTests.waitUntil { self.events.count > count }
+            try MainLoop.wait { self.events.count > count }
             try check(events.count == count + 1, "The delegate failed to send one disclosure request.")
         }
 
@@ -553,7 +553,7 @@ enum OutlineRowsModelTests {
             let window = host.primaryWindow.window
             try check(window.makeFirstResponder(box.table), "The native outline refused keyboard focus.")
             try sendArrow(right: expand)
-            HostSplitTests.waitUntil { self.events.count > count }
+            try MainLoop.wait { self.events.count > count }
             try check(events.count == count + 1, "The native arrow key did not send one disclosure request.")
         }
 
@@ -582,7 +582,7 @@ enum OutlineRowsModelTests {
             }
             NSApp.postEvent(try event(.leftMouseUp), atStart: true)
             window.sendEvent(try event(.leftMouseDown))
-            HostSplitTests.waitUntil { !self.events.isEmpty }
+            try MainLoop.wait { !self.events.isEmpty }
         }
 
         func checkTree(_ keys: [Int], open: Set<Int>, highlight: Set<Int> = []) throws {

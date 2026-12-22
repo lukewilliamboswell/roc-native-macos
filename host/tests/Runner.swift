@@ -1,3 +1,4 @@
+import AppKit
 import EngineStub
 import Foundation
 @testable import HostCore
@@ -8,14 +9,14 @@ import Foundation
 @MainActor
 enum Runner {
     private static let selfChecks: [Case] = RunnerTests.selfChecks
-    private static let childCases: [Case] = RunnerTests.childCases + [ActorIsolationTests.childCase]
-        + WorkerRecordingTests.childCases + EffectSpanTests.childCases + MenusTests.childCases + PopoverModelTests.childCases
-        + ColorWellTests.childCases
+    private static let childCases: [Case] = RunnerTests.childCases
 
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
         installFatalHandler()
-        Settings.start(observing: arguments != RocListTests.releaseArguments, allowsAlerts: false)
+        // Whole lines, because several processes write to one place.
+        setvbuf(__stdoutp, nil, _IOLBF, 0)
+        Settings.start(observing: !isChild(arguments) || arguments.last != RocListTests.releaseCase, allowsAlerts: false)
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
         for test in cases + selfChecks + childCases where !names.insert(test.name).inserted {
@@ -38,37 +39,125 @@ enum Runner {
                 break
             }
         }
-        var failed = false
-        var spent: [Substring: UInt64] = [:]
-        let limit = CaseLimit()
-        for test in select(cases, arguments) {
-            let started = DispatchTime.now().uptimeNanoseconds
-            defer { spent[test.name.prefix { $0 != "." }, default: 0] += DispatchTime.now().uptimeNanoseconds - started }
-            if let reason = test.sanitizerSkip, reason.isSkipped {
-                print("SKIP \(test.name): \(reason.rawValue)")
-                continue
-            }
-            roc_test_engine_reset()
-            limit.start(test.name)
-            defer { limit.stop() }
-            do {
-                // No run loop empties a pool here.
-                try autoreleasepool { try test.run(inProcess: arguments.first == "--case") }
-                print("PASS \(test.name)")
-            } catch let error as CheckFailure {
-                fputs("FAIL \(error.file):\(error.line): \(test.name): \(error.message)\n", __stderrp)
-                failed = true
-            } catch {
-                fputs("FAIL \(test.file):\(test.line): \(test.name): \(error)\n", __stderrp)
-                failed = true
-            }
+        if arguments.first == Share.option {
+            exit(run(Share(arguments), of: cases) ? 0 : 1)
         }
-        if arguments.isEmpty { reportSlowest(spent) }
-        if failed { exit(1) }
+        let selected = select(cases, arguments)
+        if isChild(arguments) {
+            exit(run(selected[0], limit: CaseLimit(), judged: arguments[0] == ChildRun.ownOption) == nil ? 1 : 0)
+        }
+        exit(supervise(selected, arguments) ? 0 : 1)
+    }
+
+    /// Run the cases with a process of their own beside a few processes that
+    /// share the others.
+    private static func supervise(_ cases: [Case], _ arguments: [String]) -> Bool {
+        let own = cases.filter(isAlone), shared = cases.filter { !isAlone($0) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("host-tests-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var passed = true
+        var times: [(name: String, elapsed: UInt64)] = []
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            let filter = arguments.count == 2 ? arguments[1] : ""
+            let shares = try Share.all(for: shared, filter: filter, in: directory).map { ($0, try $0.start()) }
+            // Longer than one case may run, so that a stuck child ends itself and names its case.
+            let ends = ChildRun.runEach(own.map(ChildRun.order), timeout: CaseLimit.seconds + 60)
+            for (test, end) in zip(own, ends) {
+                do {
+                    try test.judge(end)
+                    print("PASS \(test.name)")
+                } catch {
+                    report(error, test)
+                    passed = false
+                }
+                if let child = try? end.get() { times.append((test.name, child.elapsed)) }
+            }
+            for (share, process) in shares {
+                process.waitUntilExit()
+                let ended = try share.records()
+                times += ended
+                if process.terminationReason != .exit || process.terminationStatus != 0 { passed = false }
+                let expected = share.cases(of: shared)
+                if ended.count < expected.count {
+                    fputs("FAIL \(expected[ended.count].name): its process ended with status \(process.terminationStatus), and \(expected.count - ended.count - 1) cases after it did not run.\n", __stderrp)
+                    passed = false
+                }
+            }
+        } catch {
+            die("Could not run the host tests: \(error)")
+        }
+        if arguments.isEmpty { reportSlowest(times) }
+        printSlowest(times)
+        return passed
+    }
+
+    private static func isAlone(_ test: Case) -> Bool {
+        test.process != nil && test.sanitizerSkip?.isSkipped != true
+    }
+
+    private static func run(_ share: Share, of cases: [Case]) -> Bool {
+        let limit = CaseLimit()
+        var passed = true
+        for test in share.cases(of: select(cases, share.selection).filter { !isAlone($0) }) {
+            let elapsed = run(test, limit: limit, judged: true)
+            if elapsed == nil { passed = false }
+            share.record(test.name, elapsed ?? 0)
+        }
+        return passed
+    }
+
+    /// The time that the body took, or nil when the case failed.
+    private static func run(_ test: Case, limit: CaseLimit, judged: Bool) -> UInt64? {
+        if let reason = test.sanitizerSkip, reason.isSkipped {
+            print("SKIP \(test.name): \(reason.rawValue)")
+            return 0
+        }
+        roc_test_engine_reset()
+        // An event that the last case posted and nothing took would reach this one.
+        NSApp?.discardEvents(matching: .any, before: nil)
+        limit.start(test.name)
+        defer { limit.stop() }
+        let cost = CaseCost()
+        do {
+            // No run loop empties a pool here.
+            try autoreleasepool { try test.body() }
+        } catch {
+            report(error, test)
+            return nil
+        }
+        let elapsed = cost.elapsed
+        #if !HOST_TEST_SANITIZED
+        if judged, let problem = cost.problem(elapsed: elapsed) {
+            fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)
+            return nil
+        }
+        #endif
+        print("PASS \(test.name)")
+        return elapsed
+    }
+
+    private static func report(_ error: any Error, _ test: Case) {
+        if let error = error as? CheckFailure {
+            fputs("FAIL \(error.file):\(error.line): \(test.name): \(error.message)\n", __stderrp)
+        } else {
+            fputs("FAIL \(test.file):\(test.line): \(test.name): \(error)\n", __stderrp)
+        }
+    }
+
+    private static func isChild(_ arguments: [String]) -> Bool {
+        arguments.first == "--case" || arguments.first == ChildRun.ownOption
+    }
+
+    private static func printSlowest(_ times: [(name: String, elapsed: UInt64)]) {
+        for time in times.sorted(by: { ($0.elapsed, $1.name) > ($1.elapsed, $0.name) }).prefix(10) {
+            print("TIME \(time.name): \(time.elapsed / 1_000_000) ms")
+        }
     }
 
     /// Leave the slowest suites beside the runner for the gate's summary.
-    private static func reportSlowest(_ spent: [Substring: UInt64]) {
+    private static func reportSlowest(_ times: [(name: String, elapsed: UInt64)]) {
+        let spent = Dictionary(times.map { ($0.name.prefix { $0 != "." }, $0.elapsed) }, uniquingKeysWith: +)
         let slowest = spent.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(5)
         let text = slowest.map { "\($0.value / 1_000_000)\t\($0.key)\n" }.joined()
         do {
@@ -93,8 +182,8 @@ enum Runner {
                     if matches.isEmpty { die("No host test cases match '\(name)'.") }
                     return matches
                 }
-                if arguments[0] == "--case" {
-                    let available = cases + childCases
+                if isChild(arguments) {
+                    let available = arguments[0] == "--case" ? cases + childCases : cases + childCases + selfChecks
                     guard let test = available.first(where: { $0.name == name }) else {
                         die("No host test case named '\(name)'.")
                     }
@@ -105,7 +194,7 @@ enum Runner {
         }
     }
 
-    private static func die(_ message: String) -> Never {
+    fileprivate static func die(_ message: String) -> Never {
         fputs(message + "\n", __stderrp)
         exit(1)
     }
@@ -113,3 +202,66 @@ enum Runner {
 
 /// Foundation has a class of this name too.
 typealias Host = RocHost.Host
+
+/// One of the processes that divide the cases that need none of their own.
+/// Each takes every `count`th case, so that the work comes out even.
+@MainActor
+private struct Share {
+    static let option = "--share"
+    private static let most = 4
+
+    private let index: Int
+    private let count: Int
+    private let filter: String
+    private let file: URL
+
+    static func all(for cases: [Case], filter: String, in directory: URL) -> [Share] {
+        let count = min(most, cases.count)
+        return (0..<count).map { Share(index: $0, count: count, filter: filter, file: directory.appendingPathComponent("\($0)")) }
+    }
+
+    private init(index: Int, count: Int, filter: String, file: URL) {
+        (self.index, self.count, self.filter, self.file) = (index, count, filter, file)
+    }
+
+    init(_ arguments: [String]) {
+        guard arguments.count == 5, let index = Int(arguments[1]), let count = Int(arguments[2]) else {
+            Runner.die("A share needs its number, the number of shares, a filter and a file.")
+        }
+        self.init(index: index, count: count, filter: arguments[3], file: URL(fileURLWithPath: arguments[4]))
+    }
+
+    var selection: [String] { filter.isEmpty ? [] : ["--filter", filter] }
+
+    func cases(of shared: [Case]) -> [Case] {
+        stride(from: index, to: shared.count, by: count).map { shared[$0] }
+    }
+
+    func start() throws -> Process {
+        try Data().write(to: file)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        process.arguments = [Self.option, String(index), String(count), filter, file.path]
+        try process.run()
+        return process
+    }
+
+    /// Tell the runner that a case ended, which it can't see when a later one crashes.
+    func record(_ name: String, _ elapsed: UInt64) {
+        do {
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data("\(elapsed)\t\(name)\n".utf8))
+            try handle.close()
+        } catch {
+            Runner.die("Could not record \(name): \(error)")
+        }
+    }
+
+    func records() throws -> [(name: String, elapsed: UInt64)] {
+        try String(contentsOf: file, encoding: .utf8).split(separator: "\n").compactMap { line in
+            let fields = line.split(separator: "\t", maxSplits: 1)
+            return UInt64(fields[0]).map { (String(fields[1]), $0) }
+        }
+    }
+}

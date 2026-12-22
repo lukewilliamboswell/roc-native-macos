@@ -78,7 +78,7 @@ enum ProgressTests {
         func changePreference(to value: Bool, expecting commands: [Bool]) throws {
             reduced = value
             notifications.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-            HostSplitTests.waitUntil { view.commands == commands }
+            try MainLoop.wait { view.commands == commands }
             try check(view.commands == commands, "A preference change should control native animation.")
         }
 

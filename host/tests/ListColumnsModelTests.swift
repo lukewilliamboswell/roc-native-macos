@@ -217,7 +217,7 @@ enum ListColumnsModelTests {
                                    (0, 2, "four"), (0, 0, "five"), (1, 0, "six")])
             }
         },
-        Case("ListColumnsModelTests.selectedRowClickAndReturn") {
+        Case("ListColumnsModelTests.selectedRowClickAndReturn", process: .own) {
             try withRun(editing: true) { run in
                 let window = run.host.primaryWindow.window
                 let table = run.box.table

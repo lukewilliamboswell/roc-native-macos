@@ -129,15 +129,8 @@ enum ColorWellTests {
             fresh.stop()
             try check(!stopped.isActive, "Stopping should deactivate the remaining colour well.")
         },
-        Case("ColorWellTests.removingAnUnusedWellBuildsNoPanel") {
-            // The colour panel lasts as long as its process, so ask in a new one.
-            let child = try ChildRun.run(["--case", childCases[0].name])
-            try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-        },
-    ]
-
-    static let childCases: [Case] = [
-        Case("ColorWellTests.unusedWellChild") {
+        // The colour panel lasts as long as its process.
+        Case("ColorWellTests.removingAnUnusedWellBuildsNoPanel", process: .own) {
             let stub = HostSplitTests.mountStub()
             defer { stub.keys.releaseBytes() }
             roc_test_engine_set_results(stub)

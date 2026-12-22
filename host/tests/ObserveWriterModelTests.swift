@@ -535,7 +535,7 @@ enum ObserveWriterModelTests {
             messages.append(message)
             if message.contains("quit deadline expired") { diagnostic.signal() }
         }
-        let clock = ObserveQuitClock(notice: 5_000_000, deadline: 500_000_000)
+        let clock = ObserveQuitClock(notice: 5_000_000, deadline: 100_000_000)
         let writer = try ObserveWriter(lossless: true, report: report, clock: clock,
                                        makeSink: { try DelayedSummary(out, entered, resume, afterCommit: afterCommit) })
         defer { resume.signal() }
@@ -603,13 +603,15 @@ enum ObserveWriterModelTests {
     private static func crashDeadline() throws {
         let sink = Sink(.block)
         let messages = Messages()
+        try check(ObserveQuitClock().notice == 2_000_000_000, "A crash waits \(ObserveQuitClock().notice) ns for the writer.")
         let writer = try blockWriter(lossless: true, sink: sink,
-                                     report: ObserveReport(path: "/test.db", write: { messages.append($0) }))
+                                     report: ObserveReport(path: "/test.db", write: { messages.append($0) }),
+                                     clock: ObserveQuitClock(notice: 50_000_000))
         defer { sink.resume.signal(); writer.stop() }
         let before = DispatchTime.now().uptimeNanoseconds
         try check(writer.stop(crashed: true) == nil, "Crash wait completed while the first transaction was blocked.")
         let elapsed = DispatchTime.now().uptimeNanoseconds - before
-        try check((1_750_000_000...3_000_000_000).contains(elapsed), "Crash deadline was \(elapsed) ns.")
+        try check((50_000_000...1_000_000_000).contains(elapsed), "Crash deadline was \(elapsed) ns.")
         sink.resume.signal()
         try check(writer.stop() == .appCrashed, "Writer lost the crash state when its transaction finished.")
         try check(messages.lines == ["roc-native-macos: observatory capture at /test.db\n"], "A crash must print only the path.")
@@ -621,7 +623,7 @@ enum ObserveWriterModelTests {
         let writer = try ObserveWriter(lossless: lossless, capacity: 4096, makeSink: { sink })
         defer { writer.stop() }
         let group = DispatchGroup()
-        let total = 20_000
+        let total = 6_000
         for producer in 0..<3 {
             DispatchQueue.global().async(group: group) {
                 for index in stride(from: producer, to: total, by: 3) {

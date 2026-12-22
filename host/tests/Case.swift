@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Why a sanitizer's build leaves a test out.
 enum SanitizerSkip: String {
@@ -19,48 +20,52 @@ enum SanitizerSkip: String {
     }
 }
 
+/// Why a case has a process to itself: it changes what lasts as long as the
+/// process, it ends the process, or it waits so long for AppKit that other
+/// cases should run in the meantime. The runner starts these processes
+/// together, and the case's body runs in the child.
+struct OwnProcess {
+    var environment: [String: String] = [:]
+    /// Names a variable that gives the child a new directory, which is removed
+    /// after the child ends.
+    var directory: String?
+    /// Judges the child. Without one, the body has to pass in it.
+    var judge: (@MainActor (ChildRun) throws -> Void)?
+
+    static var own: OwnProcess { OwnProcess() }
+    static func own(_ judge: @escaping @MainActor (ChildRun) throws -> Void) -> OwnProcess { OwnProcess(judge: judge) }
+}
+
 @MainActor
 struct Case {
     let name: String
-    let fatalMessage: String?
+    let process: OwnProcess?
     let sanitizerSkip: SanitizerSkip?
-    let instantSheets: Bool
     let file: StaticString
     let line: UInt
     let body: @MainActor () throws -> Void
 
-    init(_ name: String, fatalMessage: String? = nil, sanitizerSkip: SanitizerSkip? = nil,
-         instantSheets: Bool = false,
+    init(_ name: String, process: OwnProcess? = nil, sanitizerSkip: SanitizerSkip? = nil,
          file: StaticString = #filePath, line: UInt = #line, _ body: @escaping @MainActor () throws -> Void) {
         self.name = name
-        self.fatalMessage = fatalMessage
+        self.process = process
         self.sanitizerSkip = sanitizerSkip
-        self.instantSheets = instantSheets
         self.file = file
         self.line = line
         self.body = body
     }
 
-    func run(inProcess: Bool) throws {
-        if !inProcess, let fatalMessage {
-            try ChildRun.run(["--case", name]).checkFatal(fatalMessage, file: file, line: line)
-        } else {
-            try instantSheets ? Self.withInstantSheets(body) : body()
-        }
+    /// The body must stop the host with this message.
+    init(_ name: String, fatalMessage: String, sanitizerSkip: SanitizerSkip? = nil,
+         file: StaticString = #filePath, line: UInt = #line, _ body: @escaping @MainActor () throws -> Void) {
+        self.init(name, process: .own { try $0.checkFatal(fatalMessage, file: file, line: line) },
+                  sanitizerSkip: sanitizerSkip, file: file, line: line, body)
     }
 
-    /// Run `body` while AppKit opens and closes sheets without sliding them.
-    /// Process arguments override every other default and are never saved.
-    private static func withInstantSheets(_ body: @MainActor () throws -> Void) throws {
-        let defaults = UserDefaults.standard
-        let arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        func set(_ values: [String: Any]) {
-            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
-            defaults.setVolatileDomain(values, forName: UserDefaults.argumentDomain)
-        }
-        set(arguments.merging(["NSWindowResizeTime": 0.001]) { $1 })
-        defer { set(arguments) }
-        try body()
+    /// Judge the child that ran the body.
+    func judge(_ child: Result<ChildRun, any Error>) throws {
+        let ended = try child.get()
+        if let judge = process?.judge { try judge(ended) } else { try ended.checkPassed(file: file, line: line) }
     }
 }
 
@@ -84,17 +89,59 @@ func corpusBytes(_ name: String) throws -> [UInt8] {
     return Array(try Data(contentsOf: directory.appendingPathComponent(name)))
 }
 
-struct ChildRun {
+struct ChildRun: Sendable {
     let reason: Process.TerminationReason
     let status: Int32
     let errorText: String
     let timedOut: Bool
+    let elapsed: UInt64
 
-    static func run(_ arguments: [String], timeout: TimeInterval = 10,
+    /// One case for a child to run.
+    struct Order: Sendable {
+        let arguments: [String]
+        let environment: [String: String]
+        let directory: String?
+    }
+
+    /// Tells a child that the runner started it for this case.
+    static let ownOption = "--own"
+
+    @MainActor
+    static func order(_ test: Case) -> Order {
+        Order(arguments: [ownOption, test.name], environment: test.process?.environment ?? [:],
+              directory: test.process?.directory)
+    }
+
+    private static func run(_ order: Order, timeout: TimeInterval) throws -> ChildRun {
+        var environment = order.environment
+        var made: URL?
+        defer { if let made { try? FileManager.default.removeItem(at: made) } }
+        if let name = order.directory {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            made = directory
+            environment[name] = directory.path
+        }
+        return try run(order.arguments, timeout: timeout, environment: environment)
+    }
+
+    /// Run several children at once, as many as there are processors, and
+    /// return each result in its place.
+    static func runEach(_ runs: [Order], timeout: TimeInterval) -> [Result<ChildRun, any Error>] {
+        let results = Mutex([Result<ChildRun, any Error>?](repeating: nil, count: runs.count))
+        DispatchQueue.concurrentPerform(iterations: runs.count) { index in
+            let result = Result { try run(runs[index], timeout: timeout) }
+            results.withLock { $0[index] = result }
+        }
+        return results.withLock { $0.map { $0! } }
+    }
+
+    static func run(_ arguments: [String], timeout: TimeInterval = 10, environment: [String: String] = [:],
                     executable: URL = URL(fileURLWithPath: CommandLine.arguments[0])) throws -> ChildRun {
         let child = Process()
         child.executableURL = executable
         child.arguments = arguments
+        if !environment.isEmpty { child.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 } }
         child.standardOutput = FileHandle.nullDevice
         let pipe = Pipe()
         child.standardError = pipe
@@ -105,7 +152,8 @@ struct ChildRun {
             if child.isRunning { kill(child.processIdentifier, SIGKILL) }
         }
 
-        let deadline = (DispatchTime.now() + timeout).uptimeNanoseconds
+        let started = DispatchTime.now()
+        let deadline = (started + timeout).uptimeNanoseconds
         var bytes: [UInt8] = []
         var buffer = [UInt8](repeating: 0, count: 4096)
         var stderrOpen = true
@@ -134,11 +182,17 @@ struct ChildRun {
         }
         child.waitUntilExit()
         return ChildRun(reason: child.terminationReason, status: child.terminationStatus,
-                        errorText: String(decoding: bytes, as: UTF8.self), timedOut: timedOut)
+                        errorText: String(decoding: bytes, as: UTF8.self), timedOut: timedOut,
+                        elapsed: DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds)
     }
 
     private static func posixError() -> POSIXError {
         POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    func checkPassed(file: StaticString = #filePath, line: UInt = #line) throws {
+        try check(!timedOut && reason == .exit && status == 0,
+                  "The child \(timedOut ? "timed out" : "ended with status \(status)").\n\(errorText)", file: file, line: line)
     }
 
     func checkFatal(_ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
@@ -160,9 +214,24 @@ enum MainLoop {
     static func wait(until done: () -> Bool) throws {
         let deadline = Date().addingTimeInterval(5)
         while !done(), Date() < deadline {
-            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
+            // Run what is ready, and wait only when nothing is.
+            _ = RunLoop.main.run(mode: .default, before: .distantPast)
+            if done() { break }
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.001))
         }
         try check(done(), "The main run loop did not deliver what the test waits for.")
+    }
+}
+
+/// What a random walk has done. The walk names what it must reach, so that a
+/// short one can't leave an action or a refusal out.
+struct Coverage {
+    private(set) var reached: Set<String> = []
+    mutating func reach(_ step: String) { reached.insert(step) }
+
+    func requireAll(_ steps: [String], file: StaticString = #filePath, line: UInt = #line) throws {
+        let missing = Set(steps).subtracting(reached).sorted()
+        try check(missing.isEmpty, "The walk never reached \(missing.joined(separator: ", ")).", file: file, line: line)
     }
 }
 

@@ -7,34 +7,25 @@ import EngineStub
 @MainActor
 enum MenusTests {
     static let cases: [Case] = [
-        Case("Standard menus are installed under regular and accessory activation") {
-            for test in startupCases {
-                let child = try ChildRun.run(["--case", test.name])
-                try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                          "\(test.name) failed.\n\(child.errorText)")
-            }
-        },
-        Case("MenusTests.nativeKeyDispatch") {
-            let child = try ChildRun.run(["--case", nativeDispatchChild.name])
-            try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                      "The native keyboard test failed.\n\(child.errorText)")
+        // AppKit registers the Services menu once, so each startup gets its own process.
+        Case("MenusTests.regular", process: .own) { try verifyMenus(policy: .regular, mode: .inPlace) },
+        Case("MenusTests.accessory", process: .own) { try verifyMenus(policy: .accessory, mode: .rebuild) },
+        Case("MenusTests.release", process: .own) { try verifyMenus(policy: .regular, mode: nil) },
+        Case("MenusTests.nativeKeyDispatch", process: .own { child in
+            try child.checkPassed()
             let warning = "the shortcut \"cmd+q\" runs the standard menu item \(Host.quote("Quit \(Menus.appName)")), so choose another key."
             let warnings = child.errorText.split(separator: "\n").filter { $0.hasPrefix("the shortcut ") }
             try check(warnings.map(String.init) == [warning],
                       "Expected one Quit warning for two mounts.\n\(child.errorText)")
-        },
-        Case("MenusTests.keysInOneProcessEach") {
-            for test in keyCases {
-                let child = try ChildRun.run(["--case", test.name])
-                try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                          "\(test.name) failed.\n\(child.errorText)")
-            }
-        },
-        Case("MenusTests.nativeToolbarVisibility") {
-            let child = try ChildRun.run(["--case", nativeToolbarVisibilityChild.name])
-            try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                      "The View toolbar command test failed.\n\(child.errorText)")
-        },
+        }) { try verifyNativeKeyDispatch() },
+        Case("MenusTests.appKeyBeatsReload", process: .own) { try verifyDevelopmentKey() },
+        Case("MenusTests.standardItemsFollowTheWindow", process: .own) { try verifyAvailability() },
+        Case("MenusTests.oneSearchForAKey", process: .own) { try verifyOneSearch(development: false) },
+        Case("MenusTests.oneSearchWithReload", process: .own) { try verifyOneSearch(development: true) },
+        Case("MenusTests.standardKeysAreReported", process: .own) { try verifyStandardKeys() },
+        Case("MenusTests.keysChosenInSystemSettings", process: .own) { try verifyUserKeys() },
+        Case("MenusTests.specRunsStandardCommands", process: .own) { try verifySpecCommands() },
+        Case("MenusTests.nativeToolbarVisibility", process: .own) { try verifyNativeToolbarVisibility() },
         Case("MenusTests.nativeToolbarOverflow") { try verifyNativeToolbarOverflow() },
         Case("Menus reject a command outside a menu", fatalMessage: "ui-menu-item cannot be mounted inside ui-vstack") {
             try AlertTests.withHost { host in
@@ -87,33 +78,6 @@ enum MenusTests {
                                     AlertTests.elem("ui-menu-item", 3, in: 2), AlertTests.attr("keymap-down", word, at: 3)))
         }
     }
-
-    // AppKit registers the Services menu once, so each startup gets its own process.
-    private static let startupCases: [Case] = [
-        Case("MenusTests.regular") { try verifyMenus(policy: .regular, mode: .inPlace) },
-        Case("MenusTests.accessory") { try verifyMenus(policy: .accessory, mode: .rebuild) },
-        Case("MenusTests.release") { try verifyMenus(policy: .regular, mode: nil) },
-    ]
-
-    private static let keyCases: [Case] = [
-        Case("MenusTests.appKeyBeatsReload") { try verifyDevelopmentKey() },
-        Case("MenusTests.standardItemsFollowTheWindow") { try verifyAvailability() },
-        Case("MenusTests.oneSearchForAKey") { try verifyOneSearch(development: false) },
-        Case("MenusTests.oneSearchWithReload") { try verifyOneSearch(development: true) },
-        Case("MenusTests.standardKeysAreReported") { try verifyStandardKeys() },
-        Case("MenusTests.keysChosenInSystemSettings") { try verifyUserKeys() },
-        Case("MenusTests.specRunsStandardCommands") { try verifySpecCommands() },
-    ]
-
-    private static let nativeDispatchChild = Case("MenusTests.nativeKeyDispatchChild") {
-        try verifyNativeKeyDispatch()
-    }
-
-    private static let nativeToolbarVisibilityChild = Case("MenusTests.nativeToolbarVisibilityChild") {
-        try verifyNativeToolbarVisibility()
-    }
-
-    static let childCases: [Case] = startupCases + keyCases + [nativeDispatchChild, nativeToolbarVisibilityChild]
 
     private static var receivedKeys: [UInt32] = []
 

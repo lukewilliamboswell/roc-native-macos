@@ -261,12 +261,16 @@ final class AudioAnalysis: @unchecked Sendable {
         let real = AudioAnalysis.allocate(window / 2), imag = AudioAnalysis.allocate(window / 2)
         let power = AudioAnalysis.allocate(window / 2)
 
+        #if HOST_TEST
+        var live: LiveRuns?
+        #endif
+
         init(id: UInt64) { self.id = id }
 
         deinit {
             for buffer in [input, fifo, scratch, real, imag, power] { buffer.deallocate() }
             #if HOST_TEST
-            AudioAnalysis.liveRunsForTest.wrappingSubtract(1, ordering: .relaxed)
+            live?.count.wrappingSubtract(1, ordering: .relaxed)
             #endif
         }
     }
@@ -351,6 +355,9 @@ final class AudioAnalysis: @unchecked Sendable {
     // MARK: The runs
 
     @MainActor private var run: Run?
+    #if HOST_TEST
+    private let liveRunsForTest = LiveRuns()
+    #endif
     @MainActor private var runs: UInt64 = 0
     @MainActor private var registration: (AudioUnit, AURenderCallback)?
 
@@ -374,7 +381,8 @@ final class AudioAnalysis: @unchecked Sendable {
         runs += 1
         let run = Run(id: runs)
         #if HOST_TEST
-        Self.liveRunsForTest.wrappingAdd(1, ordering: .relaxed)
+        run.live = liveRunsForTest
+        liveRunsForTest.count.wrappingAdd(1, ordering: .relaxed)
         #endif
         self.run = run
         shared.history.withLock { $0.run = run.id }
@@ -621,8 +629,9 @@ final class AudioAnalysis: @unchecked Sendable {
         }
     }
 
-    static let liveRunsForTest = Atomic<Int>(0)
-    var runsForTest: Int { Self.liveRunsForTest.load(ordering: .relaxed) }
+    /// The runs of this analysis that are not freed yet.
+    final class LiveRuns: Sendable { let count = Atomic<Int>(0) }
+    var runsForTest: Int { liveRunsForTest.count.load(ordering: .relaxed) }
 
     /// After a run took a chunk, or measured a window and before it publishes it.
     enum HoldPoint: Sendable { case taken, measured }

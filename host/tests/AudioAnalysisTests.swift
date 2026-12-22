@@ -45,6 +45,7 @@ enum AudioAnalysisTests {
     static let cases: [Case] = [
         Case("AudioAnalysisTests.registeredCallbackDuringStop") {
             let analysis = AudioAnalysis()
+            defer { analysis.stop() }
             analysis.offline = true
             let engine = AVAudioEngine()
             let player = AVAudioPlayerNode()
@@ -239,7 +240,7 @@ enum AudioAnalysisTests {
             analysis.start()
             defer { analysis.stop() }
             let silence = [Float](repeating: 0, count: 64)
-            func settle() { Thread.sleep(forTimeInterval: 0.1) }
+            func settle() { Thread.sleep(forTimeInterval: 0.03) }
             settle()
             try check(analysis.takeWakes() == 0, "The worker woke with nothing queued.")
             analysis.renderForTest(silence, at: 0, offline: true)
@@ -265,6 +266,7 @@ enum AudioAnalysisTests {
         },
         Case("AudioAnalysisTests.stopLeavesAHeldRunBehind") {
             let analysis = AudioAnalysis()
+            defer { analysis.stop() }
             let hold = Hold()
             defer { hold.release() }
             let samples = [Float](repeating: 0.5, count: 2_048)
@@ -288,6 +290,7 @@ enum AudioAnalysisTests {
         },
         Case("AudioAnalysisTests.stopKeepsTheClicksOfAHeldChunk") {
             let analysis = AudioAnalysis()
+            defer { analysis.stop() }
             let hold = Hold()
             defer { hold.release() }
             var samples = [Float](repeating: 0, count: 3_000)
@@ -319,6 +322,7 @@ enum AudioAnalysisTests {
         },
         Case("AudioAnalysisTests.restartsLeaveOneRun") {
             let analysis = AudioAnalysis()
+            defer { analysis.stop() }
             let samples = [Float](repeating: 0.5, count: 512)
             try MainLoop.wait { analysis.runsForTest == 0 }
             analysis.setAnchor(playing())

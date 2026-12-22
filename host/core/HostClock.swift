@@ -8,6 +8,16 @@ package enum HostClock {
         end >= start ? end - start : 0
     }
 
+    /// User and system time in nanoseconds of this process (`RUSAGE_SELF`),
+    /// or of its children that have ended and been waited for.
+    package static func processorTime(_ whose: Int32) -> UInt64 {
+        var usage = rusage()
+        getrusage(whose, &usage)
+        return [usage.ru_utime, usage.ru_stime].reduce(0) {
+            $0 + UInt64($1.tv_sec) * 1_000_000_000 + UInt64($1.tv_usec) * 1000
+        }
+    }
+
     package static func seconds(_ nanoseconds: UInt64) -> Double {
         Double(nanoseconds) / 1_000_000_000
     }

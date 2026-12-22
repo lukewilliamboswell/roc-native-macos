@@ -219,61 +219,70 @@ enum FileServiceTests {
                 try check(host.node(11) !== retired, "The test did not reuse the file button's engine ID.")
             }
         },
-        Case("FileServiceTests.nativeFilePanelsUseTheOriginAndPendingSaveFollowsItsOwner", instantSheets: true) {
-            try ServiceTableTests.recording(.core) { host in
-                let owner = host.primaryWindow
-                let files = try require(host.fileService, "Missing file service.")
-                owner.showsNativeSheetsForTests = true
-                owner.window.makeKeyAndOrderFront(nil)
-                defer { owner.window.orderOut(nil) }
-
-                var batch: [UInt8] = [0]
-                batch += AlertTests.elem("ui-sheet", 10, in: 0)
-                batch += AlertTests.elem("ui-file-button", 11, in: 10)
-                host.apply(batch)
-                let sheet = try require(owner.drivenSheet?.content, "Missing sheet.")
-                try waitForPanel("The form sheet did not attach.") { owner.window.attachedSheet === sheet.window }
-                let picker = try require(host.node(11).view as? NSButton, "Missing file button.")
-                var opening: NSOpenPanel?
-                files.didShowOpenPanel = { opening = $0 }
-                try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
-                let openPanel = try require(opening, "The file button did not open its panel.")
-                try waitForPanel("The open panel did not attach to its originating sheet.") { openPanel.sheetParent === sheet.window }
-                try check(owner.window.attachedSheet === sheet.window, "The open panel bypassed its originating sheet.")
-
-                let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
-                let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save handle.")
-                defer { host.pageHandles.releaseUnsent(box) }
-                var body: [UInt8] = []
-                Wire.putU64(&body, 0)
-                Wire.putU64(&body, entry.size)
-                Wire.putStr(&body, "Export")
-                let command = ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body)
+        Case("FileServiceTests.nativeFilePanelsUseTheirOrigin", process: .own) {
+            try withNativeFileSheet { host, files, sheet, openPanel, save in
+                try check(host.primaryWindow.window.attachedSheet === sheet.window, "The open panel bypassed its originating sheet.")
                 var saving: NSSavePanel?
                 files.didShowSavePanel = { saving = $0 }
-                let input = QueuedEvent(node: 11, handler: 86, payload: [], sheetID: sheet.sheetID)
                 openPanel.cancel(nil)
-                try waitForPanel("The first open panel did not close.") { sheet.window.sheets.isEmpty }
-                host.timed(.event, event: input) { [0] + command }
+                try waitForPanel("The open panel did not close.") { sheet.window.sheets.isEmpty }
+                host.timed(.event, event: QueuedEvent(node: 11, handler: 86, payload: [], sheetID: sheet.sheetID)) { [0] + save }
                 try waitForPanel("The save panel did not attach to its originating sheet.") { saving?.sheetParent === sheet.window }
                 saving?.cancel(nil)
-                try waitForPanel("The first save panel did not close.") { sheet.window.sheets.isEmpty }
-                saving = nil
-                opening = nil
-                try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
-                let secondOpen = try require(opening, "Missing the second open panel.")
-                try waitForPanel("The second open panel did not attach.") { secondOpen.sheetParent === sheet.window }
-
-                host.timed(.event, event: input) { [0] + command + AlertTests.remove(10) }
+                try waitForPanel("The save panel did not close.") { sheet.window.sheets.isEmpty }
+            }
+        },
+        Case("FileServiceTests.pendingSaveFollowsItsOwner", process: .own) {
+            try withNativeFileSheet { host, files, sheet, openPanel, save in
+                let owner = host.primaryWindow
+                var saving: NSSavePanel?
+                files.didShowSavePanel = { saving = $0 }
+                host.timed(.event, event: QueuedEvent(node: 11, handler: 86, payload: [], sheetID: sheet.sheetID)) {
+                    [0] + save + AlertTests.remove(10)
+                }
                 try waitForPanel("The pending save did not attach to the surviving owner.") { saving?.sheetParent === owner.window }
-                try check(secondOpen.sheetParent == nil && sheet.window.sheets.isEmpty,
+                try check(openPanel.sheetParent == nil && sheet.window.sheets.isEmpty,
                           "Retirement left the sheet's open panel attached.")
                 let savePanel = try require(saving, "The save was lost when the sheet closed.")
                 savePanel.cancel(nil)
-                try waitForPanel("The final save panel did not close.") { owner.window.sheets.isEmpty }
+                try waitForPanel("The save panel did not close.") { owner.window.sheets.isEmpty }
             }
         },
     ]
+
+    /// Open a form sheet and, from its file button, an open panel. `body` also
+    /// gets the command that saves a file.
+    private static func withNativeFileSheet(
+        _ body: (Host, FileService, WindowHost, NSOpenPanel, [UInt8]) throws -> Void
+    ) throws {
+        try ServiceTableTests.recording(.core) { host in
+            let owner = host.primaryWindow
+            let files = try require(host.fileService, "Missing file service.")
+            owner.showsNativeSheetsForTests = true
+            owner.window.makeKeyAndOrderFront(nil)
+            defer { owner.window.orderOut(nil) }
+
+            host.apply([0] + AlertTests.elem("ui-sheet", 10, in: 0) + AlertTests.elem("ui-file-button", 11, in: 10))
+            let sheet = try require(owner.drivenSheet?.content, "Missing sheet.")
+            try waitForPanel("The form sheet did not attach.") { owner.window.attachedSheet === sheet.window }
+            let picker = try require(host.node(11).view as? NSButton, "Missing file button.")
+            var opening: NSOpenPanel?
+            files.didShowOpenPanel = { opening = $0 }
+            try check(picker.sendAction(picker.action, to: picker.target), "The file button lost its target.")
+            let openPanel = try require(opening, "The file button did not open its panel.")
+            try waitForPanel("The open panel did not attach to its originating sheet.") { openPanel.sheetParent === sheet.window }
+
+            let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
+            let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save handle.")
+            defer { host.pageHandles.releaseUnsent(box) }
+            var save: [UInt8] = []
+            Wire.putU64(&save, 0)
+            Wire.putU64(&save, entry.size)
+            Wire.putStr(&save, "Export")
+            try body(host, files, sheet, openPanel, ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: save))
+        }
+    }
+
     private static func waitForPanel(_ message: String, until done: () -> Bool) throws {
         do { try MainLoop.wait(until: done) }
         catch { throw CheckFailure(message: message, file: #filePath, line: #line) }

@@ -9,7 +9,9 @@ import EngineStub
 enum WindowOwnershipModelTests {
     static let model = "window_ownership"
     static let cases: [Case] = alertCases + sheetCases + nativeCases + reviewCases + lifecycleCases + ownershipCases + documentCases + [
-        Case("WindowOwnershipModelTests.seededWalk") { try seededWalk() },
+        Case("WindowOwnershipModelTests.quitWalk", quitWalk),
+        Case("WindowOwnershipModelTests.windowWalk", windowWalk),
+        Case("WindowOwnershipModelTests.sheetWalk", sheetWalk),
     ]
 
     private static let alertCases: [Case] = [
@@ -550,7 +552,7 @@ enum WindowOwnershipModelTests {
             window.sendEvent(try escape())
             try check(cancels == 3 && window.firstResponder === editor, "Escape reached the sheet during IME composition.")
         },
-        Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire", instantSheets: true) {
+        Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire", process: .own) {
             try AlertTests.withHost { host in
                 let owner = host.primaryWindow
                 owner.showsNativeSheetsForTests = true
@@ -665,7 +667,7 @@ enum WindowOwnershipModelTests {
                           "The stale enter event ran after sheet retirement.")
             }
         },
-        Case("WindowOwnershipModelTests.focusRefFromAListRowStaysInTheAttachedSheet", instantSheets: true) {
+        Case("WindowOwnershipModelTests.focusRefFromAListRowStaysInTheAttachedSheet", process: .own) {
             try AlertTests.withHost { host in
                 let owner = host.primaryWindow
                 owner.showsNativeSheetsForTests = true
@@ -796,7 +798,7 @@ enum WindowOwnershipModelTests {
                 try check(!host.lifecycle.terminationPending, "A cancelled close request started another hold.")
             }
         },
-        Case("WindowOwnershipModelTests.savePanelCancellationReleasesHeldQuit", instantSheets: true) {
+        Case("WindowOwnershipModelTests.savePanelCancellationReleasesHeldQuit", process: .own) {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing save service.")
                 let window = host.primaryWindow.window
@@ -1712,18 +1714,27 @@ enum WindowOwnershipModelTests {
         return trace.states.count - 1
     }
 
-    private static func seededWalk() throws {
-        var seed: UInt64 = 23
-        func draw(_ bound: Int) -> Int {
+    private struct Draws {
+        private var seed: UInt64 = 23
+        mutating func draw(_ bound: Int) -> Int {
             seed = seed &* 6364136223846793005 &+ 1
             return Int((seed >> 32) % UInt64(bound))
         }
+    }
+
+    private static func quitWalk() throws {
+        var random = Draws()
+        func draw(_ bound: Int) -> Int { random.draw(bound) }
         let quitActions = ["quit", "quitNow", "close", "guard", "handler", "edited", "key", "unmount", "cover",
                            "uncover", "ask", "save", "saved", "cancel", "reload", "begin", "end", "drain", "settle"]
+        var quits = Coverage()
         for _ in 0..<24 {
             var quit = QuitWalk()
             for _ in 0..<100 {
-                quit.perform(quitActions[draw(quitActions.count)], draw(3))
+                let action = quitActions[draw(quitActions.count)]
+                quit.perform(action, draw(3))
+                quits.reach(action)
+                if !quit.decision.isEmpty { quits.reach("quit, answered \(quit.decision)") }
                 let pending = quit.lifecycle.terminationPending ? 1 : 0
                 try check(quit.holds == quit.allowed + quit.refused + pending, "A native quit lost or repeated a reply.")
                 try check(!quit.autoRefused || !quit.saving, "The quit fallback raced an active save.")
@@ -1732,42 +1743,61 @@ enum WindowOwnershipModelTests {
                 if quit.lifecycle.exiting { break }
             }
         }
-        for _ in 0..<24 {
+        try quits.requireAll(quitActions + ["now", "cancel", "later"].map { "quit, answered \($0)" })
+    }
+
+    private static func windowWalk() throws {
+        var random = Draws()
+        func draw(_ bound: Int) -> Int { random.draw(bound) }
+        var owned = Coverage()
+        for _ in 0..<4 {
             try autoreleasepool { try withWindows { run in
+                @MainActor func perform(_ action: OwnershipWalk.Action) throws {
+                    try run.perform(action)
+                    owned.reach(String(String(describing: action).prefix { $0 != "(" }))
+                }
                 for _ in 0..<100 {
                     let live = run.declarations
                     let declaration = draw(3) + 1
                     if live.isEmpty {
-                        try run.perform(draw(2) == 0 ? .mount(declaration) : .settle)
+                        try perform(draw(2) == 0 ? .mount(declaration) : .settle)
                     } else {
                         let owner = live[draw(live.count)]
                         switch draw(18) {
-                        case 0: try run.perform(live.contains(declaration) ? .unmount(declaration) : .mount(declaration))
-                        case 1: try run.perform(.activate(owner))
-                        case 2: try run.perform(.resign(owner))
-                        case 3: try run.perform(.close(owner))
-                        case 4: try run.perform(.newTab(owner, correctGeneration: draw(2) == 0))
-                        case 5: try run.perform(.edited(owner, draw(2) == 0))
-                        case 6: try run.perform(.sheet(owner, draw(2) == 0))
-                        case 7: try run.perform(.alert(owner, draw(2) == 0))
-                        case 8: try run.perform(.dirty(owner))
-                        case 9: try run.perform(.sync)
-                        case 10: try run.perform(.guardQuit(true))
-                        case 11: try run.perform(run.lifecycle.guardOn ? .quit : .guardQuit(true))
-                        case 12: try run.perform(.dispatchQuit)
-                        case 13: try run.perform(.reload)
-                        case 14: try run.perform(.settle)
-                        case 15 where run.lifecycle.terminationPending: try run.perform(.reply(draw(2) == 0))
-                        default: try run.perform(.dispatch)
+                        case 0: try perform(live.contains(declaration) ? .unmount(declaration) : .mount(declaration))
+                        case 1: try perform(.activate(owner))
+                        case 2: try perform(.resign(owner))
+                        case 3: try perform(.close(owner))
+                        case 4: try perform(.newTab(owner, correctGeneration: draw(2) == 0))
+                        case 5: try perform(.edited(owner, draw(2) == 0))
+                        case 6: try perform(.sheet(owner, draw(2) == 0))
+                        case 7: try perform(.alert(owner, draw(2) == 0))
+                        case 8: try perform(.dirty(owner))
+                        case 9: try perform(.sync)
+                        case 10: try perform(.guardQuit(true))
+                        case 11: try perform(run.lifecycle.guardOn ? .quit : .guardQuit(true))
+                        case 12: try perform(.dispatchQuit)
+                        case 13: try perform(.reload)
+                        case 14: try perform(.settle)
+                        case 15 where run.lifecycle.terminationPending: try perform(.reply(draw(2) == 0))
+                        default: try perform(.dispatch)
                         }
                     }
                     if run.lifecycle.exiting { break }
                 }
             } }
         }
-        for _ in 0..<12 {
+        try owned.requireAll(["mount", "unmount", "activate", "resign", "close", "newTab", "edited", "sheet", "alert", "dirty",
+                              "sync", "guardQuit", "quit", "dispatchQuit", "reload", "settle", "reply", "dispatch"])
+    }
+
+    private static func sheetWalk() throws {
+        var random = Draws()
+        func draw(_ bound: Int) -> Int { random.draw(bound) }
+        var sheets = Coverage()
+        for _ in 0..<2 {
             let run = Walk()
-            for _ in 0..<150 {
+            for _ in 0..<100 {
                 let sheetSlot = draw(3)
                 if run.sheets.slots[sheetSlot] == nil {
                     run.sheets.mount(sheetSlot, owner: draw(2) + 1)
@@ -1778,12 +1808,19 @@ enum WindowOwnershipModelTests {
                 let sheetOwner = draw(2) + 1
                 let sheetID = run.sheets.active(sheetOwner)
                 run.sheets.cancel(owner: sheetOwner, id: sheetID)
-                if draw(2) == 0 { run.sheets.dispatch(draw(run.sheets.ids.count)) }
+                sheets.reach(sheetID == 0 ? "cancel without a sheet" : "cancel a sheet")
+                if draw(2) == 0 {
+                    let id = draw(run.sheets.ids.count)
+                    sheets.reach(run.sheets.pending.contains(id) ? "dispatch a cancel" : "dispatch nothing")
+                    run.sheets.dispatch(id)
+                }
                 try check(!run.sheets.staleCompletion, "Teardown accepted a stale sheet completion.")
                 let slot = draw(3)
                 if let (owner, entry) = run.slots[slot] {
                     let id = try require(run.presentations.firstIndex(of: entry.id), "Missing presentation")
-                    switch draw(5) {
+                    let step = draw(5)
+                    sheets.reach(["unmount", "choose", "dispatch", "sync", "an old answer"][step])
+                    switch step {
                     case 0: run.unmount(slot)
                     case 1: run.choose(slot, id: id)
                     case 2: run.dispatch(slot, id: id)
@@ -1810,5 +1847,7 @@ enum WindowOwnershipModelTests {
             try check(run.windows.values.allSatisfy { $0.alerts.ordered.isEmpty && $0.queue.isEmpty } && !run.staleCallback,
                       "Teardown left a live sheet or accepted a stale completion.")
         }
+        try sheets.requireAll(["cancel without a sheet", "cancel a sheet", "dispatch a cancel", "dispatch nothing",
+                               "unmount", "choose", "dispatch", "sync", "an old answer"])
     }
 }

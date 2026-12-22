@@ -44,7 +44,7 @@ enum ElementKindTests {
     static let cases: [Case] = {
         let fixtures = containers + textAndImages + buttons + fields + choices + presentations + commands
         var cases = fixtures.map { fixture in
-            Case("ElementKindTests." + fixture.name) { try exercise(fixture) }
+            Case("ElementKindTests." + fixture.name, process: assets(for: fixture)) { try exercise(fixture) }
         }
         cases.append(Case("ElementKindTests.stackKeepsReadingOrder") { try stackKeepsReadingOrder() })
         cases.append(Case("ElementKindTests.fixedChildrenGoBackToTheStack") { try fixedChildrenGoBackToTheStack() })
@@ -246,25 +246,18 @@ enum ElementKindTests {
         }
     }
 
-    private static func exercise(_ fixture: Fixture) throws {
-        let assetPath: String?
+    /// A process looks its assets up in one directory, which it reads at startup.
+    private static func assets(for fixture: Fixture) -> OwnProcess? {
+        let path: String
         switch fixture.name {
-        case "ui-asset-image": assetPath = "examples/counter/assets"
-        case "ui-text", "ui-status-text": assetPath = "tests/apps/windows/assets"
-        default: assetPath = nil
+        case "ui-asset-image": path = "examples/counter/assets"
+        case "ui-text", "ui-status-text": path = "tests/apps/windows/assets"
+        default: return nil
         }
-        // Asset lookup is fixed at process startup. Set it for these cases
-        // alone so the main test process never caches their asset directories.
-        if let assetPath {
-            let assets = checkout.appendingPathComponent(assetPath).path
-            if Settings.current.assetsDir != assets {
-                let child = try ChildRun.run(["ROC_ASSETS=\(assets)", CommandLine.arguments[0], "--case",
-                                              "ElementKindTests." + fixture.name], executable: URL(fileURLWithPath: "/usr/bin/env"))
-                try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                          "Asset fixture \(fixture.name) did not finish successfully (status \(child.status)).\n\(child.errorText)")
-                return
-            }
-        }
+        return OwnProcess(environment: ["ROC_ASSETS": checkout.appendingPathComponent(path).path])
+    }
+
+    private static func exercise(_ fixture: Fixture) throws {
         let host = HostSplitTests.makeHost(deferredWindow: fixture.name != "ui-toolbar")
         defer { host.stop() }
         let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))

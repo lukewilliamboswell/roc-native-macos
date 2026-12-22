@@ -527,6 +527,7 @@ final class ObserveDatabase: ObserveSink {
                 try metadata("clean_shutdown", state == .complete ? "1" : "0")
             }
             try metadata("roc_peak_bytes", String(final.rocPeakBytes))
+            try metadata("process_cpu_ns", String(HostClock.processorTime(RUSAGE_SELF)))
             try insert("UPDATE threads SET exited_ns=?1 WHERE id=?2", [duration, ui])
             for family in ObserveFamily.allCases {
                 if required(family) == "standard" && options.detail == .summary { continue }

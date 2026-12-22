@@ -292,7 +292,7 @@ Validate := [].{
 			file = "${dir}/windows-${$checks.len().to_str()}"
 			Path.write_utf8!(Path.utf8("${file}.json"), Str.join_with([head, table, tail], "")) ? |_| "Could not write ${file}.json."
 			step = Jobs.step("sh", ["-c", "\"$1\" test-from-stdin < \"$2.json\" > \"$2.out\" 2> \"$2.err\" || { cat \"$2.err\" >&2; exit 1; }", "sh", evaluator, file])
-			job = { name: file, steps: [{ shown: "${evaluator} test-from-stdin < ${file}.json", command: step.command.timeout(Validate.time_limit) }] }
+			job = { name: file, steps: [{ ..step, shown: "${evaluator} test-from-stdin < ${file}.json", command: step.command.timeout(Validate.time_limit) }] }
 			$checks = $checks.append({ job, driver, batch, checks })
 		}
 		Jobs.check(Jobs.run!(Jobs.machine!().light, $checks.map(|{ job, .. }| job))?)?

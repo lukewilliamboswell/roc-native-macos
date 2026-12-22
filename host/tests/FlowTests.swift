@@ -174,8 +174,8 @@ enum FlowTests {
 
     private static func randomized(grid: Bool) throws {
         var random = Generator()
-        for trial in 0..<250 {
-            let count = trial == 0 ? 0 : random.next(201)
+        for trial in 0..<60 {
+            let count = trial == 0 ? 0 : random.next(81)
             let width = Double(trial < 3 ? trial : random.next(1300))
             let sizes = (0..<count).map { _ in
                 NSSize(width: Double(random.next(600)), height: Double(random.next(100)))

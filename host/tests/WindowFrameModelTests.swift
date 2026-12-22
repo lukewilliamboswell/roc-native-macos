@@ -891,7 +891,7 @@ enum WindowFrameModelTests {
                 host.primaryWindow.shown()
                 let note = Notification(name: NSWindow.didResizeNotification, object: window)
                 _ = app.windowShouldZoom(window, toFrame: window.frame)
-                HostSplitTests.waitUntil { reportWords.last == "zoomed" }
+                try MainLoop.wait { reportWords.last == "zoomed" }
                 app.windowDidResize(note)
                 try check(host.primaryWindow.state == .zoomed, "An animated resize must leave explicit zoom state set.")
                 window.miniaturizedForTest = true
@@ -902,13 +902,13 @@ enum WindowFrameModelTests {
                 try check(host.primaryWindow.state == .zoomed, "Restore the underlying zoom state.")
                 window.liveResizeForTest = true
                 app.windowDidResize(note)
-                HostSplitTests.waitUntil { reportWords.last == "normal" }
+                try MainLoop.wait { reportWords.last == "normal" }
                 try check(host.primaryWindow.state == .normal, "A live user resize should clear zoom.")
                 window.liveResizeForTest = false
                 _ = app.windowShouldZoom(window, toFrame: window.frame)
-                HostSplitTests.waitUntil { reportWords.last == "zoomed" }
+                try MainLoop.wait { reportWords.last == "zoomed" }
                 app.windowDidEndLiveResize(note)
-                HostSplitTests.waitUntil { reportWords.last == "normal" }
+                try MainLoop.wait { reportWords.last == "normal" }
                 try check(reportWords == ["normal", "zoomed", "minimized", "zoomed", "normal", "zoomed", "normal"],
                           "Native callbacks must report zoom, minimization and both ways of ending a live resize.")
             }
@@ -937,7 +937,7 @@ enum WindowFrameModelTests {
                 host.apply([0] + AlertTests.remove(2) + element("ui-vstack", 3, 1) + attr("height", "fixed:270", 3))
                 try check(!owner.flexible && owner.state == .zoomed, "Replacing the scroll area should keep the window zoomed.")
                 try check(app.windowShouldZoom(window, toFrame: window.frame), "A zoomed window must let the user restore it after the layout changes.")
-                HostSplitTests.waitUntil { reportWords == ["normal", "zoomed", "normal"] }
+                try MainLoop.wait { reportWords == ["normal", "zoomed", "normal"] }
                 try check(owner.state == .normal && reportWords == ["normal", "zoomed", "normal"], "Report both sides of the zoom transition.")
                 try check(window.contentView?.frame.height == owner.document.fittingSize.height,
                           "After restore the now rigid page should fit its new content.")

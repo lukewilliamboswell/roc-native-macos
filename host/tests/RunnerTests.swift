@@ -24,23 +24,30 @@ enum RunnerTests {
             try check(roc_test_engine_calls(&call, 1) == 0, "The preceding case's calls leaked into this case.")
             try check(Roc.versionForHost() == 0, "The preceding case's return configuration still applies.")
         },
+        Case("RunnerTests.slowCasesFail") {
+            try check(CaseCost.problem(processor: 1, elapsed: 5) == nil, "A case at its limits failed.")
+            let busy = CaseCost.problem(processor: 1.25, elapsed: 1.3)
+            try check(busy?.hasPrefix("used 1.2 s of processor time, and the limit is 1 s.") == true, "\(busy ?? "Passed.")")
+            let waiting = CaseCost.problem(processor: 0.01, elapsed: 5.5)
+            try check(waiting?.hasPrefix("used 5.5 s of elapsed time, and the limit is 5 s.") == true, "\(waiting ?? "Passed.")")
+        },
     ]
 
     // The full suite checks its own subprocess handling before returning its status.
     static let selfChecks: [Case] = [
-        Case("RunnerTests.failingCheckReportsLocation") {
+        Case("RunnerTests.failingCheckReportsLocation", process: .own) {
             let result = try ChildRun.run(["--case", "RunnerTests.failingCheckFixture"])
             try check(result.reason == .exit && result.status == 1, "A failing check did not exit with status 1.")
             let location = "RunnerTests.swift:\(failureLine): RunnerTests.failingCheckFixture:"
             try check(result.errorText.contains(location) && result.errorText.contains("Intentional failed check."),
                       "A failing check omitted its file, line or message.\n\(result.errorText)")
         },
-        Case("RunnerTests.unmatchedFilterFails") {
+        Case("RunnerTests.unmatchedFilterFails", process: .own) {
             let result = try ChildRun.run(["--filter", "no-such-host-test"])
             try check(result.reason == .exit && result.status == 1 && !result.timedOut, "An unmatched filter did not exit with status 1.")
             try check(result.errorText == "No host test cases match 'no-such-host-test'.\n", "An unmatched filter omitted its diagnostic.")
         },
-        Case("RunnerTests.selfChecksRequireWholeSuite") {
+        Case("RunnerTests.selfChecksRequireWholeSuite", process: .own) {
             let name = "RunnerTests.killsTimedOutChild"
             let direct = try ChildRun.run(["--case", name])
             try check(direct.reason == .exit && direct.status == 1 &&
@@ -49,22 +56,22 @@ enum RunnerTests {
             try check(filtered.reason == .exit && filtered.status == 1 &&
                       filtered.errorText.contains("No host test cases match"), "A filter selected a subprocess self-check.")
         },
-        Case("RunnerTests.rejectsExitZeroAsFatal") {
+        Case("RunnerTests.rejectsExitZeroAsFatal", process: .own) {
             try rejectsFatal(exitZeroFixture, diagnostic: "Child exited 0")
         },
-        Case("RunnerTests.rejectsSignalAsFatal") {
+        Case("RunnerTests.rejectsSignalAsFatal", process: .own) {
             try rejectsFatal(signalFixture, diagnostic: "Child terminated by signal")
         },
-        Case("RunnerTests.requiresHostFatalSentence") {
+        Case("RunnerTests.requiresHostFatalSentence", process: .own) {
             try rejectsFatal(noPrefixFixture, diagnostic: "Missing host fatal message")
             try rejectsFatal(wrongMessageFixture, diagnostic: "Missing host fatal message")
         },
-        Case("RunnerTests.rejectsSanitizerReportAsFatal") {
+        Case("RunnerTests.rejectsSanitizerReportAsFatal", process: .own) {
             for fixture in sanitizerFixtures {
                 try rejectsFatal(fixture, diagnostic: "Child reported a sanitizer error")
             }
         },
-        Case("RunnerTests.casesSkipTheirSanitizers") {
+        Case("RunnerTests.casesSkipTheirSanitizers", process: .own) {
             for fixture in skipFixtures {
                 let result = try ChildRun.run(["--case", fixture.name])
                 try check(result.reason == .exit && result.status == 0 && !result.timedOut,
@@ -74,21 +81,21 @@ enum RunnerTests {
                           skipped ? "Ran \(fixture.name) in this runner." : "Skipped \(fixture.name) in this runner.")
             }
         },
-        Case("RunnerTests.killsTimedOutChild") {
+        Case("RunnerTests.killsTimedOutChild", process: .own) {
             let result = try ChildRun.run(["--case", "RunnerTests.timeoutFixture"], timeout: 0.1)
             try check(result.timedOut && result.reason == .uncaughtSignal && result.status == SIGKILL,
                       "A timed-out child was not killed.")
         },
-        Case("RunnerTests.endsStuckCase") {
+        Case("RunnerTests.endsStuckCase", process: .own) {
             let result = try ChildRun.run(["--case", "RunnerTests.stuckFixture"], timeout: 60)
             try check(!result.timedOut && result.reason == .exit && result.status == 1,
                       "A stuck case did not end the runner with status 1.\n\(result.errorText)")
             try check(result.errorText.contains("FAIL RunnerTests.stuckFixture inner: did not end within 0.2 seconds"),
                       "The runner did not name the stuck case.\n\(result.errorText)")
-            try check(result.errorText.contains("Call graph:") && result.errorText.contains("spinForever"),
+            try check(result.errorText.contains("Call graph:") && result.errorText.contains(sampledFrame),
                       "The runner did not show where the case was stuck.\n\(result.errorText)")
         },
-        Case("RunnerTests.boundsInheritedStderrDrain") {
+        Case("RunnerTests.boundsInheritedStderrDrain", process: .own) {
             let started = DispatchTime.now().uptimeNanoseconds
             let result = try ChildRun.run(
                 ["-c", "/bin/sleep 4 & printf 'stderr inherited\n' >&2; exit 0"],
@@ -108,11 +115,11 @@ enum RunnerTests {
         exitZeroFixture, signalFixture, noPrefixFixture, wrongMessageFixture,
         Case("RunnerTests.timeoutFixture") { sleep(60) },
         Case("RunnerTests.stuckFixture") {
-            let limit = CaseLimit(seconds: 0.2)
+            let limit = CaseLimit(seconds: 0.2, sampling: try sampledProcess())
             limit.start("RunnerTests.endedFixture")
             limit.stop()
             limit.start("RunnerTests.stuckFixture inner")
-            spinForever()
+            waitForever()
         },
     ] + sanitizerFixtures + skipFixtures
 
@@ -153,9 +160,27 @@ enum RunnerTests {
     }
 
     @inline(never)
-    private static func spinForever() {
-        while getpid() != 0 {}
+    private static func waitForever() {
+        while getpid() != 0 { pause() }
     }
+
+    // Reading the symbols of a new runner takes seconds. Only the sanitizers'
+    // builds, which `--bench` runs, do so. The plain build samples a small program.
+    #if HOST_TEST_SANITIZED
+    private static let sampledFrame = "waitForever"
+    private static func sampledProcess() throws -> pid_t { getpid() }
+    #else
+    private static let sampledFrame = "(in sleep)"
+    private static func sampledProcess() throws -> pid_t {
+        let sleeping = Process()
+        sleeping.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeping.arguments = ["5"]
+        sleeping.standardOutput = FileHandle.nullDevice
+        sleeping.standardError = FileHandle.nullDevice
+        try sleeping.run()
+        return sleeping.processIdentifier
+    }
+    #endif
 
     private static let failureLine = #line + 2
     private static func failCheck() throws {
@@ -164,7 +189,7 @@ enum RunnerTests {
 
     private static func rejectsFatal(_ test: Case, diagnostic: String) throws {
         do {
-            try test.run(inProcess: false)
+            try test.judge(ChildRun.runEach([ChildRun.order(test)], timeout: 10)[0])
         } catch let error as CheckFailure {
             try check(error.message.contains(diagnostic), "Rejected the child for the wrong reason.\n\(error.message)")
             return

@@ -1,7 +1,7 @@
 -- One mount, a slow (diagnostic) finding and a successful job on
 -- another thread. Each negative case changes one of these valid facts.
-INSERT INTO metadata VALUES ('final_state','complete'),('clean_shutdown','1'),('pressure','wait');
-INSERT INTO threads VALUES (1,'ui','ui',0,NULL,1,0),(2,'job','worker',0,NULL,2,0);
+INSERT INTO metadata VALUES ('final_state','complete'),('clean_shutdown','1'),('pressure','wait'),('process_cpu_ns','40000000');
+INSERT INTO threads VALUES (1,'ui','ui',0,60000000,1,0),(2,'job','worker',0,NULL,2,0);
 INSERT INTO ticks (id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,sync_ns,layout_ns,paint_ns,
                    effects_started,effects_completed,alloc_bytes,alloc_calls,free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
 VALUES (1,1,1,'deliver',0,40,5,5,30,20,10,0,0,0,0,0,0,0,1,0);

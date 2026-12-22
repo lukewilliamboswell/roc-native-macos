@@ -8,6 +8,7 @@ import cli.System
 import CaptureCheck
 import SpecCase
 import SpecRun
+import TestCost
 
 ## Only the gate owns this directory. Standalone model validation has its
 ## own temporary directory and cannot supply recordings to a later check.
@@ -101,17 +102,23 @@ CaptureRun := [].{
 		check_ms: total.check_ms + item.check_ms,
 	}
 
-	check! : List(SpecCase.Recording) => Try(Report, _)
-	check! = |runs| {
+	## The checks of every recording, then what it cost.
+	query! : () => Try(Str, _)
+	query! = || {
+		sql = Path.read_utf8!(Path.utf8("observatory/queries/gate.sql"))?
+		Ok("${sql}\nSELECT 'writer', coalesce(writer_active_ns,0), '' FROM recorder_health;\nSELECT 'used', (SELECT CAST(value AS INTEGER) FROM metadata WHERE key='process_cpu_ns')/1000000, MAX(exited_ns)/1000000 FROM threads WHERE role='ui';")
+	}
+
+	check! : List(SpecCase.Recording), [Unlimited, Limited(TestCost.Limits)] => Try(Report, _)
+	check! = |runs, limits| {
 		if runs.is_empty() {
 			return Ok(CaptureRun.empty)
 		}
 		started = Monotonic.now!()
-		sql = Path.read_utf8!(Path.utf8("observatory/queries/gate.sql"))?
-		query = "${sql}\nSELECT 'writer', coalesce(writer_active_ns,0), '' FROM recorder_health;"
+		query = CaptureRun.query!()?
 		var $summary = CaptureRun.empty
 		for run in runs {
-			result = match CaptureRun.check_one!(run, query) {
+			result = match CaptureRun.check_one!(run, query, limits) {
 				Ok(checked) => checked
 				Err(problem) => { ..CaptureRun.empty, problems: [CaptureCheck.problem(run, { rule: "capture", detail: problem })] }
 			}
@@ -120,8 +127,8 @@ CaptureRun := [].{
 		Ok({ ..$summary, check_ms: Monotonic.elapsed!(started).to_millis() })
 	}
 
-	check_one! : SpecCase.Recording, Str => Try(Report, Str)
-	check_one! = |meta, sql| {
+	check_one! : SpecCase.Recording, Str, [Unlimited, Limited(TestCost.Limits)] => Try(Report, Str)
+	check_one! = |meta, sql, limits| {
 		path = meta.capture_path
 		exists = Cmd.new("test").args(["-s", OsStr.from_str(path)]).run!() ? |_| "could not check the recording"
 		if exists.status != Exited(0) {
@@ -147,6 +154,18 @@ CaptureRun := [].{
 			match row.split_on("\t") {
 				["writer", active, _] => {
 					$writer = U64.from_str(active) ? |_| "invalid writer time"
+				}
+				["used", cpu, elapsed] => match limits {
+					Unlimited => {}
+					Limited(most) => {
+						used = { cpu_ms: U64.from_str(cpu) ? |_| "no processor time", elapsed_ms: U64.from_str(elapsed) ? |_| "no end time" }
+						match TestCost.problem(most, used) {
+							Ok({}) => {}
+							Err(problem) => {
+								$problems = $problems.append("${meta.example}/${meta.spec} ${problem}")
+							}
+						}
+					}
 				}
 				[rule, detail] => {
 					$problems = $problems.append(CaptureCheck.problem(meta, { rule, detail }))

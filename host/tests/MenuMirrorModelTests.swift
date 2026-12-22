@@ -485,7 +485,7 @@ enum MenuMirrorModelTests {
             let validator = try require(sender.target as? NSMenuItemValidation, "Missing clone validator.")
             try check(validator.validateMenuItem(sender), "The mounted clone was unavailable.")
             host.post { host.apply([0] + AlertTests.elem("ui-sheet", 5, in: 0)) }
-            HostSplitTests.waitUntil { host.primaryWindow.drivenSheet != nil }
+            try MainLoop.wait { host.primaryWindow.drivenSheet != nil }
             try check(host.primaryWindow.drivenSheet != nil && !validator.validateMenuItem(sender) &&
                       NSApp.sendAction(action, to: sender.target, from: sender) && AlertTests.events.isEmpty,
                       "A posted sheet did not block the tracked clone.")
@@ -530,7 +530,7 @@ enum MenuMirrorModelTests {
             seed = seed &* 6364136223846793005 &+ 1
             return Int((seed >> 32) % UInt64(bound))
         }
-        for step in 0..<400 {
+        for step in 0..<150 {
             for parent in [slot, own] where draw(2) == 0 {
                 let old = held[ObjectIdentifier(parent), default: []]
                 for child in parent.children where draw(4) == 0 {
@@ -543,7 +543,7 @@ enum MenuMirrorModelTests {
                     parent.insert(child, before: parent.children.isEmpty ? nil : parent.children[draw(parent.children.count)])
                     mirror.mark(parent)
                 }
-                for count in 0..<draw(4) where parent.children.count < 9 {
+                for count in 0..<draw(4) where parent.children.count < 7 {
                     _ = node("ui-menu-item", in: parent, ["title": "\(step).\(count)"])
                 }
                 mirror.rebuildMarked()

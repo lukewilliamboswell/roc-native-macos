@@ -373,7 +373,8 @@ enum KeyFocusModelTests {
         for id in 1...60 { run.mount(id, parent: id % 2 + 1) }
         run.sync()
         var seed: UInt64 = 23
-        for _ in 0..<300 {
+        var walk = Coverage()
+        for _ in 0..<80 {
             seed = seed &* 6364136223846793005 &+ 1
             let id = Int((seed >> 32) % 60) + 1
             run.setEnabled(id, true)
@@ -384,6 +385,7 @@ enum KeyFocusModelTests {
             let index = try require(old.firstIndex(of: id), "The requested view was absent from the loop.")
             run.setEnabled(id, false)
             run.sync()
+            walk.reach(index + 1 == old.count ? "wrap to the first view" : "go to the next view")
             let expected = old.count == 1 ? 0 : old[(index + 1) % old.count]
             try check(run.responder == expected && run.loop.map(\.id) == old.filter { $0 != id },
                       "Disabling view \(id) broke forward focus recovery or layout order.")
@@ -391,5 +393,6 @@ enum KeyFocusModelTests {
             run.sync()
             try check(run.responder == expected, "Reenabling a view took focus from its successor.")
         }
+        try walk.requireAll(["wrap to the first view", "go to the next view"])
     }
 }

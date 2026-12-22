@@ -3,13 +3,16 @@ import cli.Monotonic
 import cli.OsStr
 import cli.Sleep
 import cli.Stdout
+import TestCost
 
 ## Run independent commands at once, a bounded number at a time. Each job's
 ## output is held and printed whole when the job ends, so logs never mix.
 Jobs := [].{
 
 	## A command given a `timeout` is killed at its deadline and fails its job.
-	Step : { shown : Str, command : Cmd.Command }
+	## With `limits`, the command runs under `time -p` and fails when it used
+	## more.
+	Step : { shown : Str, command : Cmd.Command, limits : [Unlimited, Limited(TestCost.Limits)] }
 
 	## A job's steps run in order, and the first failure ends the job.
 	Job : { name : Str, steps : List(Step) }
@@ -67,7 +70,7 @@ Jobs := [].{
 					[{ name, steps: [first, .. as later] }, .. as rest] => {
 						$waiting = rest
 						child = start!(first)?
-						$running = $running.append({ name, child, shown: first.shown, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
+						$running = $running.append({ name, child, shown: first.shown, limits: first.limits, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
 					}
 					[{ name, steps: [] }, .. as rest] => {
 						$waiting = rest
@@ -99,13 +102,26 @@ Jobs := [].{
 						text = Str.from_utf8_lossy(output.stdout_bytes).concat(Str.from_utf8_lossy(output.stderr_bytes))
 						spent = Monotonic.elapsed!(active.step_started).to_millis()
 						Stdout.line!("RUN ${active.shown} (${spent.to_str()} ms)\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
+						slow = match active.limits {
+							Unlimited => ""
+							Limited(limits) => match TestCost.timed(text) {
+								Ok(used) => match TestCost.problem(limits, used) {
+									Ok({}) => ""
+									Err(problem) => "${active.shown} ${problem}"
+								}
+								Err(NoTimes) => "${active.shown} ended without the times of `time -p`."
+							}
+						}
 						if output.status != Exited(0) {
 							$failed = Bool.True
 							$done = $done.append({ name: active.name, problem: "${active.shown} failed with ${Str.inspect(output.status)}.", ms })
+						} else if !slow.is_empty() {
+							$failed = Bool.True
+							$done = $done.append({ name: active.name, problem: slow, ms })
 						} else {
 							match active.later {
 								[next, .. as later] => {
-									$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, later, step_started: Monotonic.now!() })
+									$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, limits: next.limits, later, step_started: Monotonic.now!() })
 								}
 								[] => {
 									$done = $done.append({ name: active.name, problem: "", ms })
@@ -138,11 +154,20 @@ Jobs := [].{
 	step = |program, args| {
 		shown: Str.join_with([program].concat(args), " "),
 		command: Cmd.new(OsStr.from_str(program)).args(args.map(OsStr.from_str)),
+		limits: Unlimited,
+	}
+
+	## Run one file's `expect`s within the limits of a suite.
+	roc_test : Str -> Step
+	roc_test = |path| {
+		..Jobs.step("/usr/bin/time", ["-p", "roc", "test", path]),
+		shown: "roc test ${path}",
+		limits: Limited(TestCost.suite),
 	}
 }
 
 start! : Jobs.Step => Try(Cmd.Child, Str)
-start! = |{ shown, command }|
+start! = |{ shown, command, .. }|
 	command.stdin(Null).stdout(Capture).stderr(Capture).manage_tree(Bool.True).spawn!().map_err(|error| "Could not start ${shown}: ${Str.inspect(error)}.")
 
 ## The 8-core, 16 GB Mac runs two optimizing builds, and a 3-core runner one.

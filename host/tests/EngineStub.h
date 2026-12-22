@@ -54,7 +54,7 @@ uint32_t roc_test_zig_jobs_finished(void);
 // A job that waits in a hosted function until `roc_test_wake` names it. The
 // last four bytes of its order are its index. It answers what the wait was
 // allowed: 0, or 254 if its caller may not wait.
-enum { ROC_TEST_WAITS = 10000 };
+enum { ROC_TEST_WAITS = 500 };
 RocList roc_test_waiting_job(RocList job, RocList handles);
 RocBox _Nullable roc_test_waiting_preparation(RocList job, RocList handles);
 uint8_t roc_test_preparation_status(void);

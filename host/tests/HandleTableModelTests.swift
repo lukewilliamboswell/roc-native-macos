@@ -37,7 +37,7 @@ enum HandleTableModelTests {
         Case("HandleTableModelTests.dropWhileOperationInFlightTest", dropWhileOperationInFlightTest),
         Case("HandleTableModelTests.instancesShareTheAppLimit", instancesShareTheAppLimit),
         Case("HandleTableModelTests.capacity64Walk", capacity64Walk),
-        Case("HandleTableModelTests.corruptedTraceFailsAtStep3", corruptedTraceFailsAtStep3),
+        Case("HandleTableModelTests.corruptedTraceFailsAtStep3", process: .own, corruptedTraceFailsAtStep3),
     ]
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
@@ -561,36 +561,51 @@ enum HandleTableModelTests {
         try check(driver.table.liveCount == workerHandleCapacity, "The walk did not reach full capacity.")
         try driver.perform(.discard)
 
-        for _ in 0..<512 {
+        var walk = Coverage()
+        func perform(_ action: Action) throws {
+            walk.reach(String(String(describing: action).prefix { $0 != "(" }))
+            switch action {
+            case .held(let token, let kind), .update(let token, let kind, _), .pin(let token, let kind):
+                walk.reach(token != driver.token(at: token.index) ? "a stale token" : token.kind != kind ? "the wrong kind" : "a live token")
+            default: break
+            }
+            try driver.perform(action)
+        }
+        for _ in 0..<120 {
             let index = draw(workerHandleCapacity)
             let generation = index < driver.slots.count ? draw(driver.slots[index].generation + 1) : 0
-            let token = Token(index, generation, draw(2) == 0 ? .file : .testOnly)
+            let random = Token(index, generation, draw(2) == 0 ? .file : .testOnly)
             let kind: HandleKind = draw(2) == 0 ? .file : .testOnly
             let live = driver.slots.indices.filter { index in
                 driver.slots[index].resource != nil && !driver.retired.contains(where: { $0.index == index })
             }
+            // Few of the slots are live at a time, so a random token seldom is.
+            let token = live.isEmpty || draw(2) == 0 ? random
+                : try require(driver.token(at: live[draw(live.count)]), "Missing live token.")
             switch draw(14) {
-            case 0...3: try driver.perform(.mint(kind, 1 + draw(3)))
-            case 4: try driver.perform(.route(live.isEmpty ? -1 : live[draw(live.count)]))
-            case 5: try driver.perform(.held(token, kind))
+            case 0...3: try perform(.mint(kind, 1 + draw(3)))
+            case 4: try perform(.route(live.isEmpty ? -1 : live[draw(live.count)]))
+            case 5: try perform(.held(token, kind))
             // An operation keeps its resource, so no update comes during one.
-            case 6 where driver.slots[index].inFlight == 0: try driver.perform(.update(token, kind, 1 + draw(3)))
+            case 6 where driver.slots[token.index].inFlight == 0: try perform(.update(token, kind, 1 + draw(3)))
             case 7 where !live.isEmpty:
                 let current = try require(driver.token(at: live[draw(live.count)]), "Missing live token.")
-                if driver.slots[current.index].inFlight == 0 { try driver.perform(.update(current, current.kind, 1 + draw(3))) }
+                if driver.slots[current.index].inFlight == 0 { try perform(.update(current, current.kind, 1 + draw(3))) }
             // No operation outlives its call.
-            case 8 where driver.slots.allSatisfy { $0.inFlight == 0 }: try driver.perform(.drainReleased)
-            case 9: try driver.perform(.closeDropped)
-            case 10: try driver.perform(.pin(token, kind))
+            case 8 where driver.slots.allSatisfy { $0.inFlight == 0 }: try perform(.drainReleased)
+            case 9: try perform(.closeDropped)
+            case 10: try perform(.pin(token, kind))
             case 11 where !live.isEmpty:
                 let current = try require(driver.token(at: live[draw(live.count)]), "Missing live token.")
-                try driver.perform(.pin(current, current.kind))
+                try perform(.pin(current, current.kind))
             case 12:
                 let busy = driver.slots.indices.filter { driver.slots[$0].inFlight > 0 }
-                if !busy.isEmpty { try driver.perform(.unpin(busy[draw(busy.count)])) }
-            default: try driver.perform(.discard)
+                if !busy.isEmpty { try perform(.unpin(busy[draw(busy.count)])) }
+            default: try perform(.discard)
             }
         }
+        try walk.requireAll(["mint", "route", "held", "update", "drainReleased", "discard", "closeDropped", "pin", "unpin",
+                             "a stale token", "the wrong kind", "a live token"])
     }
 
     private static func corruptedTraceFailsAtStep3() throws {

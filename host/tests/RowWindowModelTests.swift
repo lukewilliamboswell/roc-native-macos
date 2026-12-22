@@ -699,7 +699,7 @@ enum RowWindowModelTests {
     }
 
     private static func drainPosted(_ host: Host) throws {
-        HostSplitTests.waitUntil { host.pending.posted == 0 }
+        try MainLoop.wait { host.pending.posted == 0 }
         try check(host.pending.posted == 0, "Posted tile work did not settle.")
     }
 

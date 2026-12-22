@@ -12,15 +12,7 @@ import Synchronization
 enum WorkerRecordingTests {
     static let cases: [Case] = [
         Case("WorkerRecordingTests.heldReplies", driveHeldReplies),
-        Case("WorkerRecordingTests.serviceCapture") {
-            let result = try ChildRun.run(["--case", "WorkerRecordingTests.driveService"], timeout: 25)
-            try check(!result.timedOut && result.reason == .exit && result.status == 0,
-                      "Worker capture child failed.\n\(result.errorText)")
-        },
-    ]
-
-    static let childCases: [Case] = [
-        Case("WorkerRecordingTests.driveService", driveService),
+        Case("WorkerRecordingTests.serviceCapture", process: .own, driveService),
     ]
 
     private static func driveHeldReplies() throws {

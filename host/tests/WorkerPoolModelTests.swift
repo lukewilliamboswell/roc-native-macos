@@ -313,7 +313,8 @@ enum WorkerPoolModelTests {
         let cap = limit + 1
         var schedule = WorkerSchedule(limit: limit, waitingCap: cap), scan = Scan(limit: limit, cap: cap), ends: [UInt64: UInt64] = [:]
         var next: UInt64 = 1, now: UInt64 = 0
-        for step in 0..<4_000 {
+        var reached = Coverage()
+        for step in 0..<1_000 {
             var got: [Command] = [], want: [Command] = [], action = "pump"
             func asleep(_ worker: Scan.Worker) -> Bool {
                 scan.jobs.contains { $0.id == worker.job && ($0.wait == .parked || $0.wait == .crowded) }
@@ -384,9 +385,11 @@ enum WorkerPoolModelTests {
             default:
                 (got, want) = (schedule.pump(), scan.pump())
             }
+            reached.reach(action)
             try check(Set(got) == Set(want) && got.count == want.count, "Seed \(seed), step \(step): \(action) gave \(got), not \(want).")
             try check(scan.matches(schedule), "Seed \(seed), step \(step): the schedule differs after \(action).")
         }
+        try reached.requireAll(["pump", "submit", "answered", "forgot", "cancel", "release", "time", "parked", "resumed", "left"])
         retired += schedule.counts.retired
         try check(schedule.teardown().count == scan.workers.count && schedule.live == 0 && schedule.waiting == 0 && schedule.nextDeadline == nil,
                   "Teardown left work behind.")
@@ -636,7 +639,7 @@ enum WorkerPoolModelTests {
                       "A snapshot's numbers are not in the order that models/captures/worker_pool.qnt reads.")
         },
         Case("WorkerPoolModelTests.seededWalk") {
-            for (seed, limit, keys, crowd) in [(1, 1, 1, 6), (2, 2, 2, 12), (3, 3, 5, 40), (4, 8, 12, 200)] as [(UInt64, Int, Int, Int)] {
+            for (seed, limit, keys, crowd) in [(1, 1, 1, 6), (2, 2, 2, 12), (3, 3, 5, 24), (4, 8, 12, 60)] as [(UInt64, Int, Int, Int)] {
                 try walk(seed: seed, limit: limit, keys: keys, crowd: crowd)
             }
             try check(retired > 0, "No walk took the pool above its limit.")
@@ -650,11 +653,11 @@ enum WorkerPoolModelTests {
                 ("plain", { _ in nil }), ("one preparation", { _ in key(1) }), ("many preparations", { key(1 + $0) }),
             ]
             for (name, key) in kinds {
-                let few = try reads(waiting: 1_000, key: key), many = try reads(waiting: 8_000, key: key)
+                let few = try reads(waiting: 250, key: key), many = try reads(waiting: 2_000, key: key)
                 for (step, count) in many.sorted(by: { $0.key < $1.key }) {
                     let base = few[step]!
-                    print("worker schedule, \(name), \(step): \(base) entries with 1000 waiting, \(count) with 8000")
-                    try check(count <= base * 1.5 + 4, "One \(step) (\(name)) reads \(base) entries with 1000 jobs waiting, and \(count) with 8000.")
+                    print("worker schedule, \(name), \(step): \(base) entries with 250 waiting, \(count) with 2000")
+                    try check(count <= base * 1.5 + 4, "One \(step) (\(name)) reads \(base) entries with 250 jobs waiting, and \(count) with 2000.")
                 }
             }
         },

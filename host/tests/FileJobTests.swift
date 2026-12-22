@@ -33,7 +33,7 @@ enum FileJobTests {
             let ready = DispatchSemaphore(value: 0)
             let done = DispatchSemaphore(value: 0)
             let observed = Mutex(false)
-            for round in 1...1_000 {
+            for round in 1...100 {
                 let job = FileJob()
                 try check(!job.isCancelled, "A new file job was already cancelled.")
                 files.queue.async {

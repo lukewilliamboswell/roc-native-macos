@@ -7,32 +7,33 @@ import Foundation
 /// its output to a file that the parent reads.
 @MainActor
 enum SpecExitTests {
-    private static func output(of steps: String, case name: String) throws -> [String] {
-        let arguments = ["--case", "SpecExitTests.\(name)"]
-        let inChild = CommandLine.arguments.dropFirst().elementsEqual(arguments)
-        let path = NSTemporaryDirectory() + "spec-exit-\(name)-\(inChild ? getppid() : getpid())"
-        if inChild {
-            guard freopen(path, "w", stdout) != nil else { fatal("could not redirect standard output") }
+    private static func output(of name: String, from process: pid_t) -> String {
+        NSTemporaryDirectory() + "spec-exit-\(name)-\(process)"
+    }
+
+    /// Drive a spec to its exit, and judge what it wrote to standard output.
+    private static func exits(_ name: String, _ steps: String, _ judge: @escaping @MainActor ([String]) throws -> Void) -> Case {
+        Case("SpecExitTests.\(name)", process: .own { child in
+            let path = output(of: name, from: getpid())
+            defer { try? FileManager.default.removeItem(atPath: path) }
+            try child.checkPassed()
+            try judge(String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init))
+        }) {
+            guard freopen(output(of: name, from: getppid()), "w", stdout) != nil else { fatal("could not redirect standard output") }
             let host = HostSplitTests.makeHost()
             host.drive(SpecSteps(steps))
             host.cleanSpecExit()
         }
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        let child = try ChildRun.run(arguments, timeout: 25)
-        try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-        return try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map(String.init)
     }
 
     static let cases: [Case] = [
-        Case("SpecExitTests.reportsTotalsAfterTheExit") {
-            let lines = try output(of: "roc-spec 1\n1\texpect-exit\n2\tmetrics\n", case: "reportsTotalsAfterTheExit")
+        exits("reportsTotalsAfterTheExit", "roc-spec 1\n1\texpect-exit\n2\tmetrics\n") { lines in
             try check(Array(lines.prefix(3)) == ["@1 obs", "|clean-exit", "@2 obs"] && lines.last == "@done",
                       "The exit or the totals after it were lost: \(lines).")
             try check(lines.contains { $0.hasPrefix("|heap allocations ") } && lines.contains { $0.hasPrefix("|work ") },
                       "The totals had no counts: \(lines).")
         },
-        Case("SpecExitTests.reportsNoExitBeforeOtherSteps") {
-            let lines = try output(of: "roc-spec 1\n1\texpect-exit\n2\ttree\n", case: "reportsNoExitBeforeOtherSteps")
+        exits("reportsNoExitBeforeOtherSteps", "roc-spec 1\n1\texpect-exit\n2\ttree\n") { lines in
             try check(lines.isEmpty, "An exit with steps left passed: \(lines).")
         },
     ]

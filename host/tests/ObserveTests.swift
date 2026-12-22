@@ -113,6 +113,7 @@ enum ObserveTests {
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
                     ("SELECT value FROM metadata WHERE key='pressure'", "wait"),
+                    ("SELECT CAST(value AS INTEGER) > 0 FROM metadata WHERE key='process_cpu_ns'", "1"),
                     ("SELECT value FROM metadata WHERE key='detail'", "full"),
                     ("SELECT COUNT(*) FROM gaps", "0"),
                     ("SELECT most FROM spec_rules WHERE rule='limit' AND place='event 4' AND measure='whole-turn' AND fix='plans/a.md'", "25.5"),

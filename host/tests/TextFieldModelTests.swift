@@ -407,9 +407,11 @@ extension TextFieldModelTests {
             defer { run.fixture.stop() }
             let editor = try run.fixture.focus()
             var value = "ab"
-            for _ in 0..<180 {
+            var walk = Coverage()
+            for _ in 0..<50 {
                 seed = seed &* 6364136223846793005 &+ 1
                 let choice = Int((seed >> 24) % 6)
+                walk.reach("choice \(choice)")
                 let next = String((seed >> 32) % 1009)
                 let count = run.fixture.events.count
                 if choice == 0 {
@@ -457,6 +459,7 @@ extension TextFieldModelTests {
                 try check(editor.string == value && run.fixture.window.firstResponder === editor,
                           "The settled editor did not retain focus and show the engine value.")
             }
+            try walk.requireAll((0..<6).map { "choice \($0)" })
         }
     }
 }

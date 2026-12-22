@@ -154,18 +154,13 @@ enum PopoverModelTests {
                           AlertTests.events.count == 2, "Sheet teardown kept a popover or delivered a stale callback.")
             }
         },
-        Case("PopoverModelTests.nativeDetachmentReloadAndWindowClose") {
-            let child = try ChildRun.run(["--case", childCases[0].name])
-            try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-        },
+        Case("PopoverModelTests.nativeDetachmentReloadAndWindowClose", process: .own) { try nativeSmoke() },
         Case("PopoverModelTests.rejectsUnknownPresentation", fatalMessage: "ui-popover: unknown presentation open") {
             let host = HostSplitTests.makeHost()
             defer { host.stop() }
             host.apply([0] + element("ui-popover", 10, 0) + attr("presentation", "open", 10))
         },
     ]
-
-    static let childCases: [Case] = [Case("PopoverModelTests.nativeSmoke") { try nativeSmoke() }]
 
     private static func drivenLocatorRequiresContent() throws {
         try AlertTests.withHost { host in

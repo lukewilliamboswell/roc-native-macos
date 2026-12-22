@@ -93,35 +93,33 @@ enum ObserveAllocationTests {
         try check(result == expected, "Expected \(String(describing: expected)), got \(String(describing: result)) from \(sql).")
     }
 
-    private static func checkExitWorkload(_ name: String, spec: Bool) throws {
-        if CommandLine.arguments.dropFirst().first != "--case" {
-            let child = try ChildRun.run(["--case", name], timeout: 15)
-            let prefix = "roc-native-macos: observatory recording to "
-            let suffix = " (full)"
-            let announcement = child.errorText.split(separator: "\n").first {
-                $0.hasPrefix(prefix) && $0.hasSuffix(suffix)
-            }
-            let path = announcement.map { String($0.dropFirst(prefix.count).dropLast(suffix.count)) }
-            defer {
-                if let path {
-                    for suffix in ["-shm", "-wal", ""] { try? FileManager.default.removeItem(atPath: path + suffix) }
-                }
-            }
-            try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-            let capture = try require(path, "The shutdown child did not announce its capture.")
-            let db = try SqliteLibrary(path: capture, flags: SqliteLibrary.reader)
-            try expect(db, "SELECT value FROM metadata WHERE key='final_state'", "complete")
-            // The real engine drop still appears in the raw capture, after
-            // the cutoff that preserves the state in the survivor report.
-            try expect(db, """
-                SELECT COUNT(*) FROM allocations JOIN metadata
-                WHERE key='alloc_workload_cutoff_ns'
-                    AND ((kind='alloc' AND bytes=123457 AND ts_ns<CAST(value AS INTEGER))
-                         OR (kind='free' AND prior_bytes=123457 AND ts_ns>=CAST(value AS INTEGER)))
-                """, "2")
-            return
+    private static func judgeExitWorkload(_ child: ChildRun) throws {
+        let prefix = "roc-native-macos: observatory recording to "
+        let suffix = " (full)"
+        let announcement = child.errorText.split(separator: "\n").first {
+            $0.hasPrefix(prefix) && $0.hasSuffix(suffix)
         }
+        let path = announcement.map { String($0.dropFirst(prefix.count).dropLast(suffix.count)) }
+        defer {
+            if let path {
+                for suffix in ["-shm", "-wal", ""] { try? FileManager.default.removeItem(atPath: path + suffix) }
+            }
+        }
+        try child.checkPassed()
+        let capture = try require(path, "The shutdown child did not announce its capture.")
+        let db = try SqliteLibrary(path: capture, flags: SqliteLibrary.reader)
+        try expect(db, "SELECT value FROM metadata WHERE key='final_state'", "complete")
+        // The real engine drop still appears in the raw capture, after
+        // the cutoff that preserves the state in the survivor report.
+        try expect(db, """
+            SELECT COUNT(*) FROM allocations JOIN metadata
+            WHERE key='alloc_workload_cutoff_ns'
+                AND ((kind='alloc' AND bytes=123457 AND ts_ns<CAST(value AS INTEGER))
+                     OR (kind='free' AND prior_bytes=123457 AND ts_ns>=CAST(value AS INTEGER)))
+            """, "2")
+    }
 
+    private static func exitWorkload(spec: Bool) throws {
         Observe.start(.init(detail: .full, lossless: true,
                             destination: FileManager.default.temporaryDirectory.path, sampleRate: 1))
         let state = rocAlloc(123_457, 16)
@@ -149,12 +147,8 @@ enum ObserveAllocationTests {
     }
 
     static let cases: [Case] = [
-        Case("ObserveAllocationTests.appWorkloadCutoff") {
-            try checkExitWorkload("ObserveAllocationTests.appWorkloadCutoff", spec: false)
-        },
-        Case("ObserveAllocationTests.specWorkloadCutoff") {
-            try checkExitWorkload("ObserveAllocationTests.specWorkloadCutoff", spec: true)
-        },
+        Case("ObserveAllocationTests.appWorkloadCutoff", process: .own(judgeExitWorkload)) { try exitWorkload(spec: false) },
+        Case("ObserveAllocationTests.specWorkloadCutoff", process: .own(judgeExitWorkload)) { try exitWorkload(spec: true) },
         Case("ObserveAllocationTests.sampling") {
             let sampler = ObserveAllocationSampler(rate: 64)
             // The multiplicative hash maps 1 near the middle and 89
@@ -166,14 +160,8 @@ enum ObserveAllocationTests {
             let all = ObserveAllocationSampler(rate: 1)
             try check(all.weight(address: 16, bytes: 0) == 1, "Rate 1 missed a zero-byte request.")
         },
-        Case("ObserveAllocationTests.pageEntryPoints") {
-            // Observe.start installs the process-lifetime allocator mode.
-            // Run this case alone in a child to keep other tests in theirs.
-            if CommandLine.arguments.dropFirst().first != "--case" {
-                let child = try ChildRun.run(["--case", "ObserveAllocationTests.pageEntryPoints"])
-                try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-                return
-            }
+        // Observe.start installs the process-lifetime allocator mode.
+        Case("ObserveAllocationTests.pageEntryPoints", process: .own) {
             try inDirectory { directory in
                 Observe.start(.init(detail: .full, lossless: true, destination: directory, sampleRate: 1, detailBuffer: 1))
                 let session = try require(Observe.current, "The recorder did not start.")
@@ -230,7 +218,8 @@ enum ObserveAllocationTests {
                         _ = rocAlloc(23_459, 16)
                         return .ownedBytes([0, 0, 0, 0])
                     }
-                    for _ in 0..<12_000 {
+                    // Three records each, which is more than the detail buffer holds.
+                    for _ in 0..<5_000 {
                         let old = rocAlloc(397, 16)
                         let next = rocRealloc(old, 399, 16)
                         rocDealloc(next, 16)
@@ -266,7 +255,7 @@ enum ObserveAllocationTests {
                 try expect(db, """
                     SELECT COUNT(*) FROM allocations JOIN threads ON threads.id=thread_id
                     WHERE (\(rows)) AND name GLOB 'roc-worker-*' AND turn_id>0
-                    """, "36000")
+                    """, "15000")
                 try expect(db, "SELECT SUM(weight*bytes-prior_weight*coalesce(prior_bytes,0)) FROM allocations", "0")
                 try expect(db, """
                     SELECT SUM(weight*bytes-prior_weight*coalesce(prior_bytes,0))
@@ -413,49 +402,42 @@ enum ObserveAllocationTests {
         },
         Case("ObserveAllocationTests.deferredIndexHonorsLimit") {
             try inDirectory { directory in
-                let runs: [(Bool, Int64)] = [(true, 2), (false, 1), (true, 1)]
-                for (reporting, maxMiB) in runs {
-                    let output = try ObserveOutput.reserve(directory + "/index-\(maxMiB)-\(reporting).db")
-                    let origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-                    let options = Settings.Observation(detail: .full, lossless: true, maxMiB: maxMiB)
-                    let messages = Mutex<[String]>([])
-                    let report = reporting ? ObserveReport(path: output.path, limitMessage: "index limit") {
-                        message in messages.withLock { $0.append(message) }
-                    } : nil
-                    let limited = DispatchSemaphore(value: 0)
-                    let writer = try ObserveWriter(lossless: true, detailCapacity: 2 << 20, report: report, makeSink: {
-                        try ObserveDatabase(output: output, options: options, ui: 1, origin: origin)
-                    }, reportOutputLimit: { limited.signal() })
-                    defer { writer.stop() }
-                    let lane = try require(writer.detailLane, "The detail lane did not start.")
-                    var producer = ObserveDetailProducer(thread: 1)
-                    let count: Int64 = 12_000
-                    for i in 1...count {
-                        let row = ObserveRecord([1, 1_000_000_000_000 + 1024*i, 10_251, 0,
-                                                 0x7FFF_0000_0000 + 16*i, 0, 65_536, -1, 1, 0])
-                        try check(row.bytes.withUnsafeBytes { lane.record(.allocations, $0, producer: &producer) },
-                                  "The data batch exceeded its size limit.")
-                    }
-                    let bounded = maxMiB == 1
-                    try check(writer.stop() == (bounded ? .outputLimit : .complete), "Wrong deferred index verdict.")
-                    let db = try SqliteLibrary(path: output.path, flags: SqliteLibrary.reader)
-                    try expect(db, "SELECT COUNT(*) FROM allocations", String(count))
-                    try expect(db, "SELECT COUNT(*) FROM gaps", "0")
-                    try expect(db, "SELECT value FROM metadata WHERE key='final_state'", bounded ? "output_limit" : "complete")
-                    try expect(db, "SELECT value FROM metadata WHERE key='clean_shutdown'", bounded ? "0" : "1")
-                    try expect(db, "SELECT value FROM metadata WHERE key='deferred_indexes'", bounded ? "pending" : "built")
-                    try expect(db, "SELECT COUNT(*) FROM sqlite_schema WHERE name='allocations_by_address'", bounded ? "0" : "1")
-                    try expect(db, "SELECT output_bytes>1048576 FROM recorder_health", bounded ? "0" : "1")
-                    try expect(db, "SELECT output_limited FROM recorder_health", bounded ? "1" : "0")
-                    try expect(db, "SELECT status FROM measurement_status WHERE family='allocations'", bounded ? "partial" : "complete")
-                    if bounded {
-                        try check(limited.wait(timeout: .now() + 5) == .success, "Lossless recording did not call its limit hook.")
-                        if reporting {
-                            try check(messages.withLock { $0.contains("index limit") && $0.contains { $0.contains("output_limit") } },
-                                      "The reporter printed a stale clean summary or omitted the output-limit diagnostic.")
-                        }
-                    }
+                let output = try ObserveOutput.reserve(directory + "/index.db")
+                let origin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                let options = Settings.Observation(detail: .full, lossless: true, maxMiB: 1)
+                let messages = Mutex<[String]>([])
+                let report = ObserveReport(path: output.path, limitMessage: "index limit") {
+                    message in messages.withLock { $0.append(message) }
                 }
+                let limited = DispatchSemaphore(value: 0)
+                let writer = try ObserveWriter(lossless: true, detailCapacity: 2 << 20, report: report, makeSink: {
+                    try ObserveDatabase(output: output, options: options, ui: 1, origin: origin)
+                }, reportOutputLimit: { limited.signal() })
+                defer { writer.stop() }
+                let lane = try require(writer.detailLane, "The detail lane did not start.")
+                var producer = ObserveDetailProducer(thread: 1)
+                // The rows alone stay within the limit, and the index goes over it.
+                let count: Int64 = 12_000
+                for i in 1...count {
+                    let row = ObserveRecord([1, 1_000_000_000_000 + 1024*i, 10_251, 0,
+                                             0x7FFF_0000_0000 + 16*i, 0, 65_536, -1, 1, 0])
+                    try check(row.bytes.withUnsafeBytes { lane.record(.allocations, $0, producer: &producer) },
+                              "The data batch exceeded its size limit.")
+                }
+                try check(writer.stop() == .outputLimit, "Wrong deferred index verdict.")
+                let db = try SqliteLibrary(path: output.path, flags: SqliteLibrary.reader)
+                try expect(db, "SELECT COUNT(*) FROM allocations", String(count))
+                try expect(db, "SELECT COUNT(*) FROM gaps", "0")
+                try expect(db, "SELECT value FROM metadata WHERE key='final_state'", "output_limit")
+                try expect(db, "SELECT value FROM metadata WHERE key='clean_shutdown'", "0")
+                try expect(db, "SELECT value FROM metadata WHERE key='deferred_indexes'", "pending")
+                try expect(db, "SELECT COUNT(*) FROM sqlite_schema WHERE name='allocations_by_address'", "0")
+                try expect(db, "SELECT output_bytes>1048576 FROM recorder_health", "0")
+                try expect(db, "SELECT output_limited FROM recorder_health", "1")
+                try expect(db, "SELECT status FROM measurement_status WHERE family='allocations'", "partial")
+                try check(limited.wait(timeout: .now() + 5) == .success, "Lossless recording did not call its limit hook.")
+                try check(messages.withLock { $0.contains("index limit") && $0.contains { $0.contains("output_limit") } },
+                          "The reporter printed a stale clean summary or omitted the output-limit diagnostic.")
             }
         },
         Case("ObserveAllocationTests.crashKeepsIndexPending") {

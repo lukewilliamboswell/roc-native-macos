@@ -5,6 +5,7 @@ import cli.Random
 import cli.Stdout
 import CaptureRun
 import SpecCase
+import TestCost
 
 ## Exercise the real SQLite schema, query and judge together. Each run
 ## starts with a clean database so one broken rule cannot hide another.
@@ -38,8 +39,11 @@ CaptureFixtures := [].{
 		if integrity.status != Exited(0) or Str.from_utf8_lossy(integrity.stdout_bytes) != "quick_check\tintegrity check failed\n" {
 			return Ok(["The capture query must diagnose exactly quick_check for an invalid tick."])
 		}
+		judge = CaptureRun.query!()?
 		cases = [
 			("", ""),
+			("cost", "UPDATE metadata SET value='2100000000' WHERE key='process_cpu_ns';"),
+			("cost", "UPDATE threads SET exited_ns=5100000000 WHERE role='ui';"),
 			("quick_check", ""),
 			("foreign_key_check", "PRAGMA foreign_keys=OFF; UPDATE turns SET tick_id=2;"),
 			("final_state", "UPDATE metadata SET value='open' WHERE key='final_state';"),
@@ -98,7 +102,7 @@ CaptureFixtures := [].{
 						$problems = $problems.append("Expected a missing peak in ${run.capture_path}.")
 					}
 				}
-				sweep = CaptureRun.check!([missing, incomplete])?
+				sweep = CaptureRun.check!([missing, incomplete], Limited(TestCost.spec))?
 				match sweep.problems {
 					[first, second] if first.contains("empty or missing database") and second.contains("failed the final_state check") => {}
 					_ => {
@@ -106,12 +110,13 @@ CaptureFixtures := [].{
 					}
 				}
 			}
-			judged = match CaptureRun.check_one!(meta, query) {
+			judged = match CaptureRun.check_one!(meta, judge, Limited(TestCost.spec)) {
 				Err(message) => [message]
 				Ok(report) => report.problems
 			}
 			expected = match judged {
 				[] => rule.is_empty()
+				[message] if rule == "cost" => message.starts_with("control/fixture used ") and message.contains(", and the limit is ")
 				[message] => !rule.is_empty() and message.starts_with("control/fixture failed the ${rule} check (") and message.ends_with(" in ${path}.")
 				_ => Bool.False
 			}

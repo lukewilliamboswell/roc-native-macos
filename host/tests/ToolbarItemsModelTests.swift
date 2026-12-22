@@ -99,6 +99,13 @@ enum ToolbarItemsModelTests {
             host.apply([0] + AlertTests.attr("enabled", String(!item.isEnabled), at: nodeID(id)))
         }
 
+        /// What the menu item does, without the flash of a menu that AppKit draws first.
+        func sendToggle() throws {
+            view.update()
+            let action = try require(toggle.action, "The toolbar item lost its action.")
+            if toggle.isEnabled { try check(NSApp.sendAction(action, to: toggle.target, from: toggle), "The window took no action.") }
+        }
+
         func toggleToolbarShown() {
             view.update()
             if toggle.isEnabled { view.performActionForItem(at: 0) }
@@ -310,7 +317,8 @@ enum ToolbarItemsModelTests {
             var disabled: Set<Int> = []
             var hidden = false
             var sheet = false
-            for _ in 0..<400 {
+            var walk = Coverage()
+            for _ in 0..<200 {
                 let id = pick(childCount)
                 let offset = pick(order.count + 1)
                 let before = offset < order.count ? order[offset] : -1
@@ -319,16 +327,19 @@ enum ToolbarItemsModelTests {
                 case 0 where !order.contains(id):
                     try run.insertChild(id, before: before)
                     order.insert(id, at: offset)
+                    walk.reach("insert")
                 case 1 where order.contains(id) && id != before:
                     try run.moveChild(id, before: before)
                     order.removeAll { $0 == id }
                     order.insert(id, at: order.firstIndex(of: before) ?? order.count)
+                    walk.reach("move")
                 case 2 where order.contains(id):
                     try run.removeChild(id)
                     order.removeAll { $0 == id }
                     disabled.remove(id)
+                    walk.reach("remove")
                 case 3:
-                    run.toggleToolbarShown()
+                    try run.sendToggle()
                     hidden.toggle()
                 case 4:
                     run.toggleSheet()
@@ -340,12 +351,16 @@ enum ToolbarItemsModelTests {
                     if run.held[id] != nil {
                         try run.press(id, fromOverflow: pick(2) == 0)
                         let allowed = order.contains(id) && !hidden && !sheet && !disabled.contains(id)
+                        walk.reach(allowed ? "press" : !order.contains(id) ? "press a removed item" : hidden ? "press while hidden"
+                                   : sheet ? "press under a sheet" : "press a disabled item")
                         try check(run.sent == (allowed ? [id] : []), "A stale, hidden, blocked, or disabled item dispatched incorrectly.")
                     }
                 }
                 let expected = order.map { $0 < keyCount ? $0 : $0.isMultiple(of: 2) ? -1 : -2 }
                 try check(run.identifiers == expected, "The native item order differs from the engine order.")
             }
+            try walk.requireAll(["insert", "move", "remove", "press", "press a removed item", "press while hidden",
+                                 "press under a sheet", "press a disabled item"])
         }
     }
 

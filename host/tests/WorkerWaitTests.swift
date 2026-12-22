@@ -67,7 +67,7 @@ enum WorkerWaitTests {
 
     private static func wakeups() -> Int64 {
         let before = ObserveSampler.wakeups()
-        usleep(500_000)
+        usleep(200_000)
         return ObserveSampler.wakeups() - before
     }
 
@@ -89,10 +89,10 @@ enum WorkerWaitTests {
                 service.work.schedule.live <= service.work.schedule.limit && service.work.schedule.leaving == 0
             }
             try check(service.work.schedule.counts.answered == crowd && host.pending.requests == 0, "A job was lost.")
-            // A poll every 10 ms would add 50.
+            // A poll every 10 ms would add 20.
             let idle = wakeups()
-            try check(idle <= 25, "An idle pool woke threads \(idle) times in 500 ms.")
-            try check(crowded <= idle + 15, "\(crowd) waiting jobs woke threads \(crowded) times, and an idle pool \(idle) times.")
+            try check(idle <= 10, "An idle pool woke threads \(idle) times in 200 ms.")
+            try check(crowded <= idle + 10, "\(crowd) waiting jobs woke threads \(crowded) times, and an idle pool \(idle) times.")
             roc_test_waits_end()
         }
     }
@@ -119,7 +119,7 @@ enum WorkerWaitTests {
     /// then has to do must not depend on how often they did.
     private static func shortWaitsShareMessages() throws {
         // A job that only yields keeps its place, so it sends nothing.
-        for (ms, naps, most) in [(UInt64(0), 20_000, 0), (1, 300, 1)] {
+        for (ms, naps, most) in [(UInt64(0), 5_000, 0), (1, 60, 1)] {
             try withService(job: roc_test_napping_job) { host, service in
                 roc_test_naps_begin(ms)
                 // The naps are the last bytes of a job's input.
@@ -140,7 +140,7 @@ enum WorkerWaitTests {
     /// jobs here. Half are cancelled and half time out.
     private static func stopEndsEndlessJobs() throws {
         try withService(job: roc_test_endless_job) { host, service in
-            let count = 40
+            let count = 16
             for index in 0..<count {
                 let id = UInt32(index) + 1, timesOut = index % 2 == 1
                 host.apply([0] + start(index, timeout: timesOut ? 5 : 0), layout: false)

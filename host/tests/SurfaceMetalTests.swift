@@ -8,8 +8,10 @@ import Synchronization
 @testable import HostTestSupport
 
 /// A layer that keeps every drawable it hands out, as one does while the
-/// display takes no frames. As `nextDrawable` documents, it waits a second
-/// when all of them are in use, and then has none.
+/// display takes no frames. `nextDrawable` waits when all of them are in use,
+/// for a second at most. Here the test ends each wait: on the main thread at
+/// once, with none, and on another thread when a drawable is free or the test
+/// is over.
 /// The surface may ask from a thread of its own.
 final class HeldLayer: CAMetalLayer, @unchecked Sendable {
     private struct Count {
@@ -20,27 +22,47 @@ final class HeldLayer: CAMetalLayer, @unchecked Sendable {
         var allowed = 3
         weak var lent: HeldDrawable?
         var lentOnce = false
+        var isOver = false
+        var whileMainWaits: @MainActor () -> Void = {}
         var isFree: Bool { held.count < allowed }
     }
 
-    private let count = Mutex(Count())
-    var held: [HeldDrawable] { count.withLock { $0.held } }
-    var asked: Int { count.withLock { $0.asked } }
-    var waited: Int { count.withLock { $0.waited } }
-    var waitedOnMain: Int { count.withLock { $0.waitedOnMain } }
+    private var count = Count()
+    private let changed = NSCondition()
+    private let lending = DispatchSemaphore(value: 0)
+    var held: [HeldDrawable] { locked { $0.held } }
+    var asked: Int { locked { $0.asked } }
+    var waited: Int { locked { $0.waited } }
+    var waitedOnMain: Int { locked { $0.waitedOnMain } }
+
+    /// What happens elsewhere while a wait holds the main thread.
+    func whileMainWaits(_ body: @escaping @MainActor () -> Void) { locked { $0.whileMainWaits = body } }
 
     /// A drawable went to another thread, and nobody holds it now.
-    var gotBack: Bool { count.withLock { $0.lentOnce && $0.lent == nil } }
+    var gotBack: Bool { locked { $0.lentOnce && $0.lent == nil } }
 
     /// How many drawables it may give away.
-    func allow(_ most: Int) { count.withLock { $0.allowed = most } }
+    func allow(_ most: Int) { locked { $0.allowed = most } }
 
     /// A drawable that arrived is free again.
-    func forget() { count.withLock { _ = $0.held.removeLast() } }
+    func forget() { locked { _ = $0.held.removeLast() } }
+
+    /// No thread waits after this.
+    func end() { locked { $0.isOver = true } }
+
+    /// Hold this thread until another has a drawable of this layer.
+    func waitUntilLent() -> Bool { lending.wait(timeout: .now() + 5) == .success }
+
+    private func locked<T>(_ body: (inout Count) -> T) -> T {
+        changed.withLock {
+            defer { changed.broadcast() }
+            return body(&count)
+        }
+    }
 
     override func nextDrawable() -> (any CAMetalDrawable)? {
         let onMain = Thread.isMainThread
-        let isFree = count.withLock { count in
+        let isFree = locked { count in
             count.asked += 1
             if count.isFree { return true }
             count.waited += 1
@@ -48,12 +70,20 @@ final class HeldLayer: CAMetalLayer, @unchecked Sendable {
             return false
         }
         if !isFree {
-            Thread.sleep(forTimeInterval: 1)
-            guard count.withLock({ $0.isFree }) else { return nil }
+            guard !onMain else {
+                let body = locked { $0.whileMainWaits }
+                MainActor.assumeIsolated { body() }
+                return nil
+            }
+            let arrived = changed.withLock {
+                while !count.isFree, !count.isOver { changed.wait() }
+                return !count.isOver
+            }
+            guard arrived else { return nil }
         }
         guard let real = super.nextDrawable() else { return nil }
         let drawable = HeldDrawable(real)
-        count.withLock {
+        locked {
             // Only the main thread draws. Another gives its drawable back.
             if onMain {
                 $0.held.append(drawable)
@@ -62,6 +92,7 @@ final class HeldLayer: CAMetalLayer, @unchecked Sendable {
                 $0.lentOnce = true
             }
         }
+        if !onMain { lending.signal() }
         return drawable
     }
 }
@@ -116,6 +147,8 @@ final class HeldDrawable: NSObject, CAMetalDrawable, @unchecked Sendable {
 final class HeldLayers {
     private(set) var all: [HeldLayer] = []
     var crowded = false
+    /// For the layers it makes from now on.
+    var whileMainWaits: @MainActor () -> Void = {}
     var last: HeldLayer { all[all.count - 1] }
     var asked: Int { all.reduce(0) { $0 + $1.asked } }
     var waited: Int { all.reduce(0) { $0 + $1.waited } }
@@ -124,6 +157,7 @@ final class HeldLayers {
     func make() -> CAMetalLayer {
         let layer = HeldLayer()
         layer.allow(crowded ? 0 : layer.maximumDrawableCount)
+        layer.whileMainWaits(whileMainWaits)
         all.append(layer)
         return layer
     }
@@ -154,6 +188,7 @@ enum SurfaceMetalTests {
         defer { clock.use(manual: before) }
         let layers = HeldLayers()
         layers.crowded = crowded
+        defer { for layer in layers.all { layer.end() } }
         guard let surface = MetalSurface.make(over: CALayer(), makeLayer: layers.make) else { return }
         defer { surface.remove(mayWait: false) }
         surface.layout(width: 40, height: 30, scale: 2)
@@ -386,8 +421,13 @@ enum SurfaceMetalTests {
                     // drawable may free it.
                     try stick(surface, layers)
                     // The old wait ends while this one holds the main thread.
-                    old.allow(3)
+                    var ended = false
+                    layers.whileMainWaits = {
+                        old.allow(3)
+                        ended = old.waitUntilLent()
+                    }
                     _ = draw(surface)
+                    try check(ended, "The old layer gave no drawable while the main thread waited.")
                     try check(layers.all.count == 2 && surface.outlet.isEmpty, "The surface has no crowded fresh layer.")
                 }
                 try MainLoop.wait { old.gotBack && surface.inFlight == 0 && (removed || old.superlayer == nil) }

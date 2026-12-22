@@ -177,7 +177,7 @@ enum AlertTests {
                           "A request in the dismissal turn did not reach the new control.")
             }
         },
-        Case("AlertTests.criticalPrecedence", instantSheets: true) {
+        Case("AlertTests.criticalPrecedence", process: .own) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var presented: [NSAlert] = []
@@ -208,7 +208,7 @@ enum AlertTests {
                 try MainLoop.wait { owner.window.sheets.isEmpty }
             }
         },
-        Case("AlertTests.nativeSheetsRetireAndAnswerAfterTheBatch") {
+        Case("AlertTests.nativeSheetsRetireAndAnswerAfterTheBatch", process: .own) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var presented: [NSAlert] = []
@@ -254,7 +254,7 @@ enum AlertTests {
                           "Reload left an active or queued sheet, or sent another click.")
             }
         },
-        Case("AlertTests.reentrantRemovalSkipsUnsubmittedAlert", instantSheets: true) {
+        Case("AlertTests.reentrantRemovalSkipsUnsubmittedAlert", process: .own) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var shown: [NSAlert] = []
@@ -276,7 +276,7 @@ enum AlertTests {
                 try check(owner.window.sheets.isEmpty && events.isEmpty, "Closing the first alert exposed an orphan or delivered a click.")
             }
         },
-        Case("AlertTests.reentrantStopSkipsUnsubmittedAlert", instantSheets: true) {
+        Case("AlertTests.reentrantStopSkipsUnsubmittedAlert", process: .own) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var shown: [String] = []
@@ -296,7 +296,7 @@ enum AlertTests {
                           "A retired owner submitted another sheet.")
             }
         },
-        Case("AlertTests.queuedTextAndAccessibilityWithNativeFocusRecovery", instantSheets: true) {
+        Case("AlertTests.queuedTextAndAccessibilityWithNativeFocusRecovery", process: .own) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var shown: [NSAlert] = []

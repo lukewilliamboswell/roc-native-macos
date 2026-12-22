@@ -35,6 +35,7 @@ import src/SpecRun
 import src/Release
 import src/Files
 import src/Repo
+import src/TestCost
 
 ## The `check` task, the pull-request gate: `blueprint run check` runs every
 ## stage, and `blueprint run check -- STAGE...` the named ones, in order.
@@ -197,7 +198,7 @@ main! = |raw_args| {
 			$measured = batch.problems.is_empty()
 		}
 		recorded = batch.ran
-		checked = CaptureRun.check!(recorded)?
+		checked = CaptureRun.check!(recorded, if (stage == "bench") Unlimited else Limited(TestCost.spec))?
 		# Queries for individual workloads use these same recordings.
 		# Diagnose an incomplete recording before querying its measurements.
 		extra = if checked.problems.is_empty() and !chosen.update {
@@ -304,7 +305,7 @@ record_again! = |tier, run| {
 			Err(problem) => [problem]
 		}
 	}
-	all = problems.concat(CaptureRun.check!([run])?.problems)
+	all = problems.concat(CaptureRun.check!([run], if (run.example.starts_with("bench/")) Unlimited else Limited(TestCost.spec))?.problems)
 	Ok(if (all.is_empty()) Ok({}) else Err(Str.join_with(all, "\n  ")))
 }
 
@@ -774,7 +775,7 @@ test! = |tier| {
 		dir = "${parent}/${app_entry.name}"
 		path = "${dir}/${app_entry.entry}"
 		$selections = $selections.append(VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?)
-		$tests = $tests.append({ name: path, steps: [Jobs.step("roc", ["test", path])] })
+		$tests = $tests.append({ name: path, steps: [Jobs.roc_test(path)] })
 	}
 	failed = Jobs.problems!(Jobs.machine!().light, $tests) ? |problem| TestsStopped(problem)
 	for selection in $selections {
@@ -836,8 +837,7 @@ check_workloads! = |runs| {
 	}
 	cwd = Env.cwd!()?.display()
 	var $problems = []
-	# A query can break while every capture stays good, so read them on every
-	# run, whether the spec ran now or its capture was reused.
+	# A query can break while every capture stays good.
 	if runs.any(|run| run.example == "examples/counter") {
 		capture = SpecCase.metadata(cwd, "examples/counter", "tests/specs/increment.scm").capture_path
 		$problems = $problems.concat(check_capture_queries!(capture)?)

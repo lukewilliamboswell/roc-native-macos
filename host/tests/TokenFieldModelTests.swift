@@ -185,7 +185,7 @@ enum TokenFieldModelTests {
     }
 
     private static func finishPosted(_ f: Fixture) throws {
-        HostSplitTests.waitUntil { f.host.pending.posted == 0 }
+        try MainLoop.wait { f.host.pending.posted == 0 }
         try check(f.host.pending.posted == 0, "The posted token correction did not finish.")
     }
 
@@ -513,13 +513,13 @@ enum TokenFieldModelTests {
                 try check(f.requests == [["a", "b", "c"]], "Popover teardown must not request another change. Saw \(f.requests).")
             }
         },
-        Case("TokenFieldModelTests.removedFromNativeSheet", instantSheets: true) {
+        Case("TokenFieldModelTests.removedFromNativeSheet", process: .own) {
             let f = try Fixture(presentation: .sheet)
             defer { f.stop() }
             let owner = f.host.primaryWindow
             let entry = try require(owner.sheets.ordered.first, "Expected a mounted sheet.")
             let native = try require(entry.content.window as? HostWindow, "Expected a native sheet window.")
-            HostSplitTests.waitUntil { owner.window.attachedSheet === native }
+            try MainLoop.wait { owner.window.attachedSheet === native }
             try check(owner.window.attachedSheet === native, "The token field needs a real attached sheet.")
             f.host.apply([0] + AlertTests.elem("ui-sheet", 30, in: 0)
                 + AlertTests.elem("ui-text", 31, in: 30) + Fixture.listener(30, "cancel", 5))
@@ -543,18 +543,18 @@ enum TokenFieldModelTests {
             try check(replacement.node.id == 20 && !replacement.submitted,
                       "The replacement should wait for the old native sheet to detach.")
             try finishPosted(f)
-            HostSplitTests.waitUntil { owner.window.attachedSheet === next }
+            try MainLoop.wait { owner.window.attachedSheet === next }
             try check(owner.window.attachedSheet === next && f.field.window == nil && f.field.editor == nil,
                       "Closing the edited sheet should detach its editor and reveal the next queued sheet.")
             try check(f.requests == [["a", "b", "c"]] && f.cancellations == 0,
                       "Ending the old sheet must not send another change or a cancellation.")
 
             next.cancelOperation(nil)
-            HostSplitTests.waitUntil { owner.window.attachedSheet === replacement.content.window }
+            try MainLoop.wait { owner.window.attachedSheet === replacement.content.window }
             try check(owner.window.attachedSheet === replacement.content.window && f.cancellations == 1,
                       "Native cancellation should dismiss once and reveal the re-presented sheet.")
         },
-        Case("TokenFieldModelTests.sheetWorkRetiresAfterDeferredClose") {
+        Case("TokenFieldModelTests.sheetWorkRetiresAfterDeferredClose", process: .own) {
             let f = try Fixture(presentation: .sheet)
             defer { f.stop() }
             let owner = f.host.primaryWindow
@@ -652,7 +652,7 @@ enum TokenFieldModelTests {
                       && f.field.editor === editor && exits == 0,
                       "Keep the editor attached and defer closure through the callback.")
             try finishPosted(f)
-            HostSplitTests.waitUntil { exits != 0 }
+            try MainLoop.wait { exits != 0 }
             try check(bar.superview == nil && f.field.window == nil && f.field.editor == nil && exits == 1,
                       "Posted teardown must detach the retired editor and close the window once.")
             try check(f.requests == [["a", "b", "c"]], "Closing the window must send exactly one change.")
@@ -682,9 +682,11 @@ enum TokenFieldModelTests {
             try withField { f in
                 var seed: UInt64 = 119
                 var expected = ["a", "b"]
-                for index in 0..<48 {
+                var walk = Coverage()
+                for index in 0..<16 {
                     seed = seed &* 6364136223846793005 &+ 1442695040888963407
                     let token = "tag\(index)"
+                    walk.reach("answer \((seed >> 32) % 3)")
                     let answer = switch (seed >> 32) % 3 {
                     case 0: expected + [token]
                     case 1: expected
@@ -696,7 +698,8 @@ enum TokenFieldModelTests {
                     expected = answer
                     try f.checkTokens(expected, "A seeded native edit must settle to the latest engine list.")
                 }
-                try check(f.requests.count == 48, "Each seeded edit should dispatch exactly one change.")
+                try walk.requireAll(["answer 0", "answer 1", "answer 2"])
+                try check(f.requests.count == 16, "Each seeded edit should dispatch exactly one change.")
             }
         },
     ]

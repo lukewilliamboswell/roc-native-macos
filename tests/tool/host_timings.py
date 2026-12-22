@@ -56,7 +56,6 @@ CIVIL_PICKER_DATES = {
 DEADLINE_TESTS = {
     "host/tests/AudioAnalysisTests.swift",
     "host/tests/Case.swift",
-    "host/tests/HostSplitTests.swift",
     "host/tests/MainActorOrderTests.swift",
     "host/tests/ObserveAllocationTests.swift",
     "host/tests/PendingModelTests.swift",
@@ -67,7 +66,7 @@ TEST_DEADLINE = re.compile(
     r"let (?:end|deadline) = Date(?:\(\)\.addingTimeInterval\(\d+\)|\(timeIntervalSinceNow: \d+\))"
     r"|while [\w .!&=>(),]+ Date\(\) < (?:end|deadline) \{(?: Thread\.sleep\(forTimeInterval: 0\.001\) \})?"
     r"|_ = RunLoop\.main\.run\(mode: \.default, before: Date\(\)\.addingTimeInterval\(0\.\d+\)\)"
-    r"|RunLoop\.current\.run\(until: (?:Date\(timeIntervalSinceNow: 8\)|min\(deadline, Date\(timeIntervalSinceNow: 0\.01\)\))\)"
+    r"|RunLoop\.current\.run\(until: Date\(timeIntervalSinceNow: 8\)\)"
 )
 
 
@@ -98,9 +97,9 @@ def check_sources():
     ):
         assert list(source_problems("host/app/Boot.swift", bad)), bad
     assert not list(source_problems("host/app/Boot.swift", "ROC_HOST_OBSERVE"))
-    assert not list(source_problems("host/tests/HostSplitTests.swift",
+    assert not list(source_problems("host/tests/Case.swift",
                                    "let deadline = Date(timeIntervalSinceNow: 3)"))
-    assert list(source_problems("host/tests/HostSplitTests.swift",
+    assert list(source_problems("host/tests/Case.swift",
                                "let start = Date().timeIntervalSince1970"))
     assert not list(source_problems("host/elements/Pickers.swift",
                                    "Date(timeIntervalSince1970: Double(day * secondsPerDay))"))

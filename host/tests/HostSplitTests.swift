@@ -53,13 +53,6 @@ enum HostSplitTests {
         return probe
     }
 
-    static func waitUntil(_ completed: () -> Bool) {
-        let deadline = Date(timeIntervalSinceNow: 3)
-        while !completed(), Date() < deadline {
-            RunLoop.current.run(until: min(deadline, Date(timeIntervalSinceNow: 0.01)))
-        }
-    }
-
     private static var events: [QueuedEvent] = []
     private static let fromBatch = QueuedEvent(node: 7, handler: 3, payload: [44])
     private static let fromLayout = QueuedEvent(node: 8, handler: 4, payload: [45])
@@ -232,7 +225,7 @@ enum HostSplitTests {
             let probe = try observeSweep(host)
             var completions: [Host] = []
             host.sweep([1, 1, 2, 2, 2, 1]) { completions.append($0) }
-            waitUntil { !completions.isEmpty }
+            try MainLoop.wait { !completions.isEmpty }
             try check(probe.moves == 2 && completions.count == 1 && completions.first === host,
                       "The sweep did not deliver both moves and complete once on its host.")
         },
@@ -251,7 +244,7 @@ enum HostSplitTests {
             let fresh = try require(app.reload(), "The delegate did not reload the engine.")
             defer { fresh.stop() }
             let freshProbe = try observeSweep(fresh)
-            waitUntil { !completions.isEmpty }
+            try MainLoop.wait { !completions.isEmpty }
             try check(oldProbe.moves == 1 && freshProbe.moves == 0 &&
                       completions.count == 1 && completions.first === fresh,
                       "Reload did not stop the old moves and hand off completion once to the fresh host.")
@@ -274,7 +267,7 @@ enum HostSplitTests {
                 return []
             }
             try check(app.host === old && completions.isEmpty, "The reload or completion ran inside the last move.")
-            waitUntil { !completions.isEmpty }
+            try MainLoop.wait { !completions.isEmpty }
             let fresh = try require(app.host, "The window has no host after the last move.")
             try check(fresh !== old && probe.moves == 1 &&
                       completions.count == 1 && completions.first === fresh,
@@ -318,7 +311,7 @@ enum HostSplitTests {
                 return []
             }
             try check(events.isEmpty && statuses.isEmpty, "A rebuild interrupted a running turn.")
-            waitUntil { !statuses.isEmpty }
+            try MainLoop.wait { !statuses.isEmpty }
             try check(statuses == [82] && events == [fromBatch, ack, nextSend] && host.turnQueue.retired,
                       "Rebuild did not flush and drop before requesting exit 82.")
         },

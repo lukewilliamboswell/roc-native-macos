@@ -7,32 +7,13 @@ import Foundation
 
 @MainActor
 enum EffectSpanTests {
+    private static let saves = OwnProcess(directory: "ROC_SAVE_DIR")
+
     static let cases: [Case] = [
-        Case("EffectSpanTests.transferCapture") { try runChild("driveTransfers") },
-        Case("EffectSpanTests.appCommandsFinishTheirCapture") { try runChild("driveAppCommands") },
-        Case("EffectSpanTests.asyncSaveOnQuitWaitsThenQuitsTest") { try runChild("driveQuitSaves") },
+        Case("EffectSpanTests.transferCapture", process: saves, driveTransfers),
+        Case("EffectSpanTests.appCommandsFinishTheirCapture", process: saves, driveAppCommands),
+        Case("EffectSpanTests.asyncSaveOnQuitWaitsThenQuitsTest", process: saves, driveQuitSaves),
     ]
-
-    static let childCases: [Case] = [
-        Case("EffectSpanTests.driveTransfers", driveTransfers),
-        Case("EffectSpanTests.driveAppCommands", driveAppCommands),
-        Case("EffectSpanTests.driveQuitSaves", driveQuitSaves),
-    ]
-
-    private static func runChild(_ name: String) throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let previous = getenv("ROC_SAVE_DIR").map { String(cString: $0) }
-        defer {
-            if let previous { setenv("ROC_SAVE_DIR", previous, 1) }
-            else { unsetenv("ROC_SAVE_DIR") }
-        }
-        try check(setenv("ROC_SAVE_DIR", directory.path, 1) == 0, "Could not set the test save directory.")
-        let child = try ChildRun.run(["--case", "EffectSpanTests.\(name)"], timeout: 25)
-        try check(!child.timedOut && child.reason == .exit && child.status == 0,
-                  "Effect capture child failed.\n\(child.errorText)")
-    }
 
     private static func driveAppCommands() throws {
         guard case .directory(let path) = Settings.current.saves else {

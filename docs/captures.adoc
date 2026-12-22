@@ -47,6 +47,7 @@ also records text written in the spec.
 | `clean_shutdown` | `1` for a normal completed stop and `0` otherwise
 | `final_state` | Ending listed below
 | `roc_peak_bytes` | Peak observed Roc heap in usable bytes, written when the recorder closes
+| `process_cpu_ns` | User and system CPU time of every thread of the process from its start until the recorder closed, in nanoseconds, the recorder's own included
 | `poison` | Present with value `1` when `ROC_POISON` filled new blocks
 | `forced_display` | Present with value `1` when `ROC_BENCH` enabled forced drawing
 |===

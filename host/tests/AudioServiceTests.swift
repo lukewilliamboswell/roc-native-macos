@@ -133,7 +133,7 @@ enum AudioServiceTests {
                 host.apply([0] + Services.cancel(1), layout: false)
                 try check(old.isCancelled && host.request(1) == nil, "CANCEL did not stop the sleeping status task.")
                 var elapsed = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { elapsed = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { elapsed = true }
                 try MainLoop.wait { elapsed }
                 try check(Services.received.count == beforeCancel, "A cancelled status task sent a late answer.")
 
@@ -144,29 +144,13 @@ enum AudioServiceTests {
                 host.retire()
                 try check(replacement.isCancelled && host.request(1) == nil, "Retirement did not stop the sleeping status task.")
                 elapsed = false
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { elapsed = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { elapsed = true }
                 try MainLoop.wait { elapsed }
                 try check(Services.received.count == beforeRetire, "A retired status task sent a late answer.")
             }
         },
-        Case("AudioServiceTests.offlineCapture") {
-            let arguments = ["--case", "AudioServiceTests.offlineCapture"]
-            if CommandLine.arguments.dropFirst().elementsEqual(arguments) {
-                try offlineCapture()
-            } else {
-                let child = try ChildRun.run(arguments)
-                try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-            }
-        },
-        Case("AudioServiceTests.observeClicks") {
-            let arguments = ["--case", "AudioServiceTests.observeClicks"]
-            if CommandLine.arguments.dropFirst().elementsEqual(arguments) {
-                try observeClicks()
-            } else {
-                let child = try ChildRun.run(arguments)
-                try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
-            }
-        },
+        Case("AudioServiceTests.offlineCapture", process: .own) { try offlineCapture() },
+        Case("AudioServiceTests.observeClicks", process: .own) { try observeClicks() },
         Case("AudioServiceTests.statusWireAndCoalescing") {
             try Services.recording { host in
                 var batch = [UInt8(0)] + Services.effect(5, kind: 342, body: period)
