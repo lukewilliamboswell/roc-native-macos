@@ -142,6 +142,7 @@ flags.
 
 | `dev` | `--opt=dev` | `run, test, dev --bundle`
 | `size` | `--opt=size` | Choose explicitly for a smaller program
+// TODO(slow-lambda-sets)
 | `speed` | `--opt=speed --specialize=no` | `build, package, ci package`
 |===
 
@@ -152,16 +153,9 @@ without a build.
 
 The `speed` profile uses LLVM's speed optimizations. It disables Roc's
 lambda-set specialization because that pass can take several minutes
-and gigabytes of memory on an app with a large store, such as the starter.
+and gigabytes of memory on an app with a large store, such as the starter,
+and because it crashes the compiler on some apps.
 Use `--profile size` if you encounter a problem with a speed build.
-
-The standalone reproducer uses 64 Roc Signals cells and 64 handlers.
-Before removing the workaround, compare speed build times with both
-`--specialize` settings at N = 64 on a released Roc compiler. Remove
-`--specialize=no` once those timings are comparable and record the
-speed allocation bounds again. The reproducer is in
-https://github.com/roc-lang/roc/issues/13412[roc-lang/roc#13412] and
-https://github.com/roc-lang/roc/issues/13413[roc-lang/roc#13413].
 
 On an Apple silicon Mac with Roc 0.1.0 and its cache disabled, the
 0.0.3 starter's single-target Apple silicon builds took about 3 seconds

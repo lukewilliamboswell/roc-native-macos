@@ -62,6 +62,7 @@ Store := [Music].{
 	## text, and a count so that exporting the same preset again asks again.
 	Exporting : [NotExporting, Building({ name : Str, text : Str, serial : U64 })]
 
+	# TODO(single-field-builder)
 	## The store: its name, then its cells with their starting values.
 	## Each cell changes independently, and a write wakes only the views
 	## that read that cell, so keep separate concerns in separate cells.

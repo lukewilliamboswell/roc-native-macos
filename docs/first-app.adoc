@@ -54,6 +54,8 @@ to count by twos. Restore the original increment and run
 An app with shared state declares a store of cells and builds its view
 from their signals. For instance, `examples/stopwatch/src/main.roc` declares
 `running` and `elapsed_ms` with `Engine.store`, reads through `store.cells()`,
+// TODO(open-top-level)
+// TODO(single-field-builder)
 and starts the program with `Engine.program_store`. The annotation on `cells`
 lets Roc 0.1.0 build the store once
 (xref:develop.adoc#gotchas[Recover from common mistakes]). Give the store at least two

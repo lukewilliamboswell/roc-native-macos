@@ -258,13 +258,14 @@ expect {
 		and steps.contains({ path: Workflow.path, contents: Text(workflow) })
 }
 
-## The generated checkout and release scaffolds both remove manual tags.
+## The generated checkout and release scaffolds both remove manual tags and
+## the marks of the platform's workarounds.
 expect [Starter, Simple].all(
 	|template|
 		Init.plan("example", Bundle.platform_url, "", template).all(
 			|step|
 				match step.contents {
-					Text(text) if step.path.ends_with(".roc") => !text.contains("# tag::") and !text.contains("# end::")
+					Text(text) if step.path.ends_with(".roc") => !text.contains("# tag::") and !text.contains("# end::") and !text.contains("# TODO(")
 					_ => Bool.True
 				},
 		),

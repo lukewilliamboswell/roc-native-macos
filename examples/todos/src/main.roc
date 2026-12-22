@@ -21,6 +21,7 @@ grants = Grants.none
 main : Engine.Program(_)
 main = Engine.program_store({ storage_keys: ["todos"] }, start, |_boot| view())
 
+# TODO(open-top-level)
 # tag::store-table[]
 ## A store table is a cell with keyed rows. A row write tells the engine
 ## which task changed, so the view can keep every other row as it was.
@@ -117,6 +118,7 @@ theme = {
 	panel: { fill: TextBackground, padding: All(8), border: Line({ color: Separator, width: 1 }), radius: 12, height: Fill },
 }
 
+# TODO(omitted-signals)
 ## The form edits the draft. The footer counts and clears tasks across
 ## the whole list, including any the current filter hides.
 view : () -> Elem(Engine.StoreRoot(_))

@@ -957,6 +957,7 @@ Repo := [].{
 	app_binary : Str -> Str
 	app_binary = |name| if (name == "assets") "assets-fixture" else name
 
+	# TODO(slow-lambda-sets)
 	## The apps the matrix stage builds every way, by directory, the specs it
 	## runs against each build, and whether it builds them for every Mac
 	## target or only for this Mac's own: the fixture `tests/matrix/arith`,
@@ -964,8 +965,6 @@ Repo := [].{
 	## arithmetic lower to, which differ by target; the fixture `workers`,
 	## for this Mac's alone, for the worker threads' entry points and a
 	## crashed job's unwind out of a guarded call, which do not.
-	## TODO(slow-lambda-sets): `workers` takes 80 to 140 s a build with
-	## `--specialize=yes`; build it for every target too once that is fast.
 	matrix_apps : List({ name : Str, dir : Str, specs : List(Str), every_target : Bool })
 	matrix_apps = [
 		{ name: "arith", dir: "${Repo.matrix_fixtures}/arith", specs: ["${Repo.specs}/rows.scm", "${Repo.specs}/highest.scm"], every_target: Bool.True },

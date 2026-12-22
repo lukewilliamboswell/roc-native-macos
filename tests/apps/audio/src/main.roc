@@ -35,8 +35,7 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
-# TODO: Remove this annotation with the first Roc release after 0.1.0. See
-# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+# TODO(open-top-level)
 cells : {
 	outbox : Engine.Cell(_, Engine.Outbox(List(Audio.Command))),
 	track : Engine.Cell(_, U64),

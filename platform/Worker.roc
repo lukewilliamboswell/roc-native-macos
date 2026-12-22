@@ -26,9 +26,7 @@ Worker := [].{
 	##   `Lost(ResourceLimit)` includes file attachment limits on a request or job.
 	Error(error) : [Failed(error), Timeout, Refused, TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)]
 
-	# TODO: Replace both handwritten codecs with `encoder_for : _` and
-	# `parser_for : _` when the compiler derives them for `[]`.
-	# "Derived codecs do not support the empty tag union `[]`"
+	# TODO(empty-union-codec)
 	## Use this error type when the task always returns `Ok`. For instance,
 	## `Worker.Task(Str, U64, Worker.Never)` needs no `Failed` branch.
 	## Platform failures such as `Timeout` can still occur.

@@ -94,6 +94,7 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO(open-top-level)
 ## Both the controls and worker reactions use these same cells.
 ## Give every cell its type here. An empty list, outbox or tag leaves the
 ## type open, and Roc then builds the whole store again at each reference
@@ -292,6 +293,7 @@ keys = |view, serial, key| {
 	}
 }
 
+# TODO(omitted-signals)
 ## The controls and progress text remain usable while the pool draws.
 page : () -> Elem(Engine.StoreRoot(_))
 page = || {

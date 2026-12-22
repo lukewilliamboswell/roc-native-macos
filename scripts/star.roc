@@ -161,7 +161,7 @@ growth! = |mode, width, suffix| {
 	Jobs.check(Jobs.run!(1, $work)?)
 }
 
-## TODO(slow-lambda-sets): Drop `--specialize=no` with `BuildProfile.flags`.
+# TODO(slow-lambda-sets)
 campaign_flags : List(Str)
 campaign_flags = ["--fuzz", "--specialize=no"]
 

@@ -3,6 +3,7 @@ import pf.Ui
 import logic.Queue
 import Store
 
+# TODO(omitted-signals)
 ## The player's menu commands follow the same queue and player as the controls.
 Commands := [].{
 	# tag::music-menu[]

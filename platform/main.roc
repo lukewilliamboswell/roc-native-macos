@@ -1,5 +1,4 @@
-# TODO: Declare `[Store : st]` on `main`, which uses it, when `roc fmt` keeps
-# that order. "`roc fmt` sorts `requires` into an order that does not parse"
+# TODO(fmt-requires)
 
 ## Native macOS platform driven through the roc-signals engine.
 ## The Swift host applies its command stream to AppKit views and passes

@@ -10,6 +10,7 @@ import star.Star
 
 sizes = [64, 128, 256, 512, 1024, 2048]
 
+# TODO(omitted-signals)
 target = Star.suite([
 	Bench.workload({
 		name: "toolbar mount",

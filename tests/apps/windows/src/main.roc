@@ -48,8 +48,7 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
-# TODO: Remove this annotation with the first Roc release after 0.1.0. See
-# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+# TODO(open-top-level)
 cells : {
 	look : Engine.Cell(_, U64),
 	tall : Engine.Cell(_, Bool),
@@ -157,6 +156,7 @@ default_window = ||
 		body(),
 	)
 
+# TODO(omitted-signals)
 body : () -> Elem(Engine.StoreRoot(_))
 body = ||
 	Ui.vstack(

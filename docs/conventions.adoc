@@ -24,7 +24,7 @@ the Xcode tools. The stages run in the order shown.
 |===
 | Stage | Checks
 
-| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`. The stage checks all shared xref:develop.adoc#use-a-package[package URLs] against the platform roots, licence notices, SBOM, manual and app headers. It checks every suite against the roc-star release in `Blueprint.roc`
+| `pins` | `roc-policy check-pins --root .` checks script shebangs, headers and package URLs. `roc-policy check` applies `repository_policy` from `Blueprint.roc` so the scripts pin `roc-stable`, nothing else pins a compiler, the examples name `../../../platform/main.roc` and the fixture apps name `../../../../platform/main.roc`. The stage checks all shared xref:develop.adoc#use-a-package[package URLs] against the platform roots, licence notices, SBOM, manual and app headers. It checks every suite against the roc-star release in `Blueprint.roc`. It compares the `TODO(name)` marks with the sections of `UPSTREAM_COMPILER_BUGS.md`, and each compiler section with the pinned Roc version
 | `engine` | `build -- engine --check` verifies the generated `platform/Engine.roc` and `platform/Layout.roc` against the package and the platform modules that supply their exports (xref:contributing.adoc#engine-package[Updating the engine package])
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests and synthetic capture checks using the host's schema
@@ -40,7 +40,7 @@ the Xcode tools. The stages run in the order shown.
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
 | `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
 | `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
-| `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `tests/apps/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed, size, dev, interpreter`) and `--specialize` (`yes, no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (`TODO(slow-lambda-sets)`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
+| `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `tests/apps/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed, size, dev, interpreter`) and `--specialize` (`yes, no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (see "Large stores compile slowly with specialization" in `UPSTREAM_COMPILER_BUGS.md`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
 | `bundle` | the bundle from the `build` stage's inputs, and its consumer test: `roc install macos`, then `roc run macos` with `init, build, test` in the `dev` and `speed` profiles, `star --check` and `ci package` against it
 |===
 
@@ -355,6 +355,7 @@ table (not from `roc_alloc`) is released through `roc_dealloc`, as the
 browser host's blob heap is. A list of such boxes needs the 16-byte header
 (element count, then refcount), which Roc reads when it releases a seamless
 slice of the list; the 8-byte header of a byte list is wrong for it.
+// TODO(single-field-builder)
 Single-field record builder:: `{ a: Engine.cell(…) }.Engine.Cells` with one
 field is not implemented. `roc check` rejects it, but `roc build` still writes a
 program that crashes. Give a store at least two cells.
@@ -452,22 +453,22 @@ The one exception is a defect in a project we do not control, such as the Roc
 compiler, Zig or AppKit. Then:
 
 . Reduce it to a standalone reproducer, and look for an existing issue.
-. Report it in that project, or add the reproducer to the existing issue.
-  Report a defect in a closed system such as AppKit to its vendor, and open an
-  issue in this repository to link.
+. Add a section to `UPSTREAM_COMPILER_BUGS.md`. It holds everything about the
+  workaround: the failing command, the reproducer, the versions it was seen
+  with, what we do instead, every file that does it, and what to do once it is
+  fixed. Link the existing issue if there is one.
 . Keep the workaround small and in one place.
-. Mark it with a `TODO` that links the issue and says what replaces it:
+. Mark each place with a `TODO` that is only a pointer to the section, by its
+  name:
 +
 [source,roc]
 ----
-## TODO: Remove `--specialize=no` when specialized builds compile in
-## comparable time. https://github.com/roc-lang/roc/issues/13412
+# TODO(section-name)
 ----
-. For a compiler defect, add the failing command and the removal check to
-  `UPSTREAM_COMPILER_BUGS.md`.
 
-When the pinned version of that project moves, search for these `TODO` marks
-and remove each workaround whose issue is fixed.
+The `pins` stage compares the marks with the sections. It also fails when a
+compiler section does not name the Roc version that `Blueprint.roc` pins, so
+whoever moves the pin tries every workaround again.
 
 [#one-system-for-recordings]
 == One system for recordings

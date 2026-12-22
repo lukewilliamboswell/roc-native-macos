@@ -54,6 +54,7 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+# TODO(open-top-level)
 ## Handlers and views share these cells.
 ## Give every cell its type here. An empty list, outbox or tag leaves the
 ## type open, and Roc then builds the whole store again at each reference

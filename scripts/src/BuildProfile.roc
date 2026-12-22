@@ -11,14 +11,9 @@ BuildProfile := [].{
 			Speed => "speed"
 		}
 
+	# TODO(slow-lambda-sets)
+	# TODO(specialized-crashes)
 	## The compiler flags for one profile.
-	##
-	## TODO(slow-lambda-sets): Retest the N = 64 reproducer with the release
-	## compiler using `--opt=speed --no-cache` and both `--specialize` settings.
-	## Drop `--specialize=no` and record the speed bounds again when the two
-	## builds take comparable time.
-	## https://github.com/roc-lang/roc/issues/13412
-	## https://github.com/roc-lang/roc/issues/13413
 	flags : Profile -> List(Str)
 	flags = |profile|
 		match profile {

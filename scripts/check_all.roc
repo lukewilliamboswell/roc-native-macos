@@ -25,6 +25,7 @@ import src/Jobs
 import src/Manual
 import src/Programs
 import src/StarPins
+import src/Upstream
 import src/Spec
 import src/SpecCase
 import src/SpecRun
@@ -42,7 +43,8 @@ import src/Repo
 ##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
 ##   (`roc-policy check` and `roc-policy check-pins` check the repository
-##   policy, script shebangs, headers and package URLs).
+##   policy, script shebangs, headers and package URLs). The `TODO(name)`
+##   marks and the sections of UPSTREAM_COMPILER_BUGS.md agree.
 ## - `engine`: the Engine and Layout facades match the pinned roc-signals
 ##   engine and the macOS service modules
 ##   (`scripts/build.roc -- engine --check`).
@@ -328,6 +330,15 @@ pins! = || {
 			docs: Path.read_utf8!(Path.utf8("docs/develop.adoc"))?,
 		}),
 	)
+	match Upstream.pinned(Path.read_utf8!(Path.utf8("Blueprint.roc"))?) {
+		Err(_) => {
+			$problems = $problems.append("Blueprint.roc has no `tooling = { compiler: \"...\" }` line to read the Roc version from.")
+		}
+		Ok(roc) => {
+			listing = Cmd.new("git").args(["grep", "--untracked", "-nI", "TODO", "--", ".", ":!plans", ":!UPSTREAM_COMPILER_BUGS.md", ":!scripts/src/Upstream.roc"].map(OsStr.from_str)).capture!()?
+			$problems = $problems.concat(Upstream.problems({ source: Path.read_utf8!(Path.utf8("UPSTREAM_COMPILER_BUGS.md"))?, listing, roc }))
+		}
+	}
 	match StarPins.pinned(Path.read_utf8!(Path.utf8("Blueprint.roc"))?) {
 		Err(_) => {
 			$problems = $problems.append("Pin exactly one roc-star platform in Blueprint.roc's RocPackages.")

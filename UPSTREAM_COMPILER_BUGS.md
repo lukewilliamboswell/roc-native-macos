@@ -1,30 +1,56 @@
 # Roc compiler bugs and local workarounds
 
-Keep the failing command, compiler version, smallest known trigger and
-removal check here when a compiler problem affects the platform. Run the
-checks in a disposable checkout with the workaround removed.
+This file is where we collect compiler defects that affect the platform. Each
+section has the failing command, a standalone reproducer, the versions it was
+seen on, our workaround and what replaces it. It links an upstream issue where
+one exists. Run the checks in a disposable checkout with the workaround
+removed.
+
+Each section starts with its name, the versions it was seen with, and the files
+that have a `TODO(name)` for it. The `TODO` is only a pointer: write everything
+about the workaround here. The `pins` stage of the check compares the two, and
+fails until every section above "Other upstream defects" names the Roc version
+that `Blueprint.roc` pins. So when you move that pin, try each workaround again
+with the new version. Then delete the section with its `TODO`s, or add the
+version to "Seen with".
 
 ## Omitted signal defaults crash lambda-set solving
 
+- Name: `omitted-signals`
+- Seen with: 0.1.0
+- Marked in: `bench/rows/src/main.roc`, `docs/ui.adoc`,
+  `examples/counter/src/main.roc`, `examples/mandelbrot/src/main.roc`,
+  `examples/starter/src/Commands.roc`, `examples/todos/src/main.roc`,
+  `platform/Ui.roc`, `tests/apps/builders/src/main.roc`,
+  `tests/apps/builders/stops/list-column-count.roc`,
+  `tests/apps/builders/stops/list-section-count.roc`,
+  `tests/apps/grants/stops/audio.roc`, `tests/apps/menus/src/main.roc`,
+  `tests/apps/menus/stops/duplicate-toolbar-key.roc`,
+  `tests/apps/menus/stops/empty-toolbar-key.roc`,
+  `tests/apps/packages/src/main.roc`, `tests/apps/windows/src/main.roc`,
+  `tests/apps/windows/stops/duplicate-dock-tile.roc`,
+  `tests/apps/workers/src/main.roc`, `tests/star/menus/correctness.roc`,
+  `tests/star/menus/perf.roc`, `tests/star/window/perf.roc`
+
 A record field with a signal as its default can crash the compiler when a
-caller omits the field. We assume that the cases below share one cause,
-because each builds once the signals are explicit or specialization is off.
-That is not proven. Related reports, both open:
-[roc#13835](https://github.com/roc-lang/roc/issues/13835) and
-[roc#13898](https://github.com/roc-lang/roc/issues/13898).
+caller omits the field. It exits 139 with `SIGSEGV` in `post-check
+lambda_solve` before linking, except where the table names another phase. Each
+case below builds once the caller passes the signals.
+[roc#13835](https://github.com/roc-lang/roc/issues/13835), which is open,
+covers most of them, and the rest are further programs for it.
+[roc#13898](https://github.com/roc-lang/roc/issues/13898), also open, is
+related. The cases with another phase may have another cause.
 
-All of them are with Roc 0.1.0 on Apple silicon and the platform built. The
-compiler exits 139 with `SIGSEGV` in `post-check lambda_solve` before linking,
-except where the table names another phase.
-
-There are two workarounds. The first passes the default explicitly, such as
+The workaround passes the default explicitly, such as
 `enabled: Engine.const(Bool.True)`, `sort: Engine.const(Unsorted)`,
-`kind: Engine.const(Item)` or `detail: Engine.const("")`. `TODO(omitted-signals)`
-in `platform/Ui.roc` marks it. The second is `--specialize=no` in the tool's
-Speed profile, which is also there for its build time (see the next section).
+`kind: Engine.const(Item)` or `detail: Engine.const("")`. When the cases build
+without them, remove the explicit defaults from every file listed above, and
+the advice in `docs/ui.adoc`. `--specialize=no` in the Speed profile also
+avoids these crashes for apps built with the tool (see "Large stores compile
+slowly with specialization").
 
-Run each command from the checkout root, unless it changes directory. To
-reproduce a case in the first group, first remove the signals it names.
+Run each command from the checkout root with the platform built, unless it
+changes directory. First remove the signals it names.
 
 | Remove | Failing command |
 |---|---|
@@ -45,32 +71,67 @@ reproduce a case in the first group, first remove the signals it names.
 
 Run `blueprint run prepare-star` before the commands under `tests/star/`.
 
-These fail as they are, and build with `--opt=speed --specialize=no`:
+Rows needs its explicit signals even though `--specialize=no` builds it,
+because each write then copies the table (see "An unspecialized build copies a
+list written through a generic record").
+
+Before removing the signals, repeat every command with the new compiler. Then
+run the specs of those apps, `blueprint run check -- star bench fixtures
+matrix` and `blueprint run check -- glue`. Five ticks of Rows must keep the same
+allocation bounds at both sizes, and the stop fixtures must still stop with
+their own diagnostics.
+
+## Specialized builds of some apps crash
+
+- Name: `specialized-crashes`
+- Seen with: 0.1.0
+- Marked in: `cli/BuildProfile.roc`, `scripts/src/BuildProfile.roc`
+
+These crash the compiler as they are, with their signals explicit, and build
+with `--opt=speed --specialize=no`. Each exits 139 with `SIGSEGV` in
+`post-check lambda_solve`:
 
 | App | Failing command |
 |---|---|
 | Audio fixture | `cd tests/apps/audio && roc build src/main.roc --output=audio` |
 | HTTP fixture | `roc build --no-cache --opt=speed --specialize=yes tests/apps/effects/src/main.roc --output=build/http-specialized` |
 | Worker resources fixture | `cd tests/apps/worker-resources && roc build src/main.roc --output=workers` |
-| Windows font stop, in `post-check lir_gen` | `roc build tests/apps/windows/stops/font.roc --output=build/check-windows-font` |
 | Contacts | `roc build --no-cache --jobs=2 examples/contacts/src/main.roc --output=build/contacts` |
 | Builders fixture | `roc build tests/apps/builders/src/main.roc --output=build/selection-actions` |
 
-Rows needs its explicit signals even though `--specialize=no` builds it.
-Without specialization a write costs more as the table grows: five ticks
-allocate about 1.5 MB at 2,000 rows and 153 MB at 200,000. Checked again on
-22 December 2026, with the signals explicit.
+One more crashes in a later phase, `post-check lir_gen`:
 
-Before removing a workaround, repeat every command with a newer compiler and
-the signals omitted. Then run the specs of those apps, `blueprint run check --
-star bench fixtures matrix` and `blueprint run check -- glue`. Five ticks of
-Rows must keep the same allocation bounds at both sizes, and the stop
-fixtures must still stop with their own diagnostics.
+| App | Failing command |
+|---|---|
+| Windows font stop | `roc build tests/apps/windows/stops/font.roc --output=build/check-windows-font` |
+
+We have not reduced any of them, so we do not know that they share a cause with
+each other or with the omitted signals. The phase is all that the first group
+has in common with them, and the font stop does not share even that.
+
+The workaround is `--specialize=no` in the tool's Speed profile. Keep it until
+every command here builds.
 
 ## Large stores compile slowly with specialization
 
-The `speed` tool profile uses `--opt=speed --specialize=no`. To reproduce
-the original compile-time cost on an independent basic-cli program,
+- Name: `slow-lambda-sets`
+- Seen with: 0.1.0
+- Marked in: `cli/BuildProfile.roc`, `docs/tool.adoc`,
+  `examples/stopwatch/tests/specs/start-stop-reset.scm`,
+  `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`, `scripts/star.roc`
+
+The `speed` tool profile uses `--opt=speed --specialize=no`, for two reasons:
+the build time below, and the crashes in "Specialized builds of some apps
+crash" and "Omitted signal defaults crash lambda-set solving". Fixing one of
+them is not enough to remove it.
+
+`BuildProfile.flags` sets the option, `scripts/star.roc` passes it to the
+roc-star campaigns, and `Repo.matrix_apps` builds `workers` for this Mac only,
+because a specialized build of it takes minutes. Change all three together.
+Then record the speed bounds again, those of the Stopwatch spec listed above
+among them.
+
+To reproduce the original compile-time cost on an independent basic-cli program,
 generate the 64-cell, 64-handler case from the repository history and
 run the two builds in a scratch directory.
 
@@ -97,35 +158,61 @@ after it. See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
 
 ## Formatting can move a rigid requirement into a parser ambiguity
 
-With Roc 0.1.0 on Apple silicon, copy the platform directory and replace
-its `requires` section with the following two entries. Keep the other
-header sections and files intact:
+- Name: `fmt-requires`
+- Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
+- Marked in: `platform/main.roc`
+
+`roc fmt` sorts the entries of a platform's `requires`. When it moves an entry
+that starts with a type alias, such as `[Store : st] for`, below another entry,
+the file no longer parses. Save this as `main.roc`.
 
 ```roc
-requires {
-	[Store : st] for main : Engine.Program(st),
-	grants : Grants.Config
-}
+platform ""
+	requires {
+		[Store : st] for main : List(st),
+		grants : List(Str)
+	}
+	exposes []
+	packages {}
+	provides {
+		"roc_main": main_for_host,
+	}
+	targets: {
+		inputs_dir: "targets/",
+		wasm32: {
+			inputs: ["host.wasm", app],
+			output: Shared,
+			exports: [],
+		},
+	}
+
+main_for_host : {} -> U64
+main_for_host = |_| main.len() + grants.len()
 ```
 
-`roc check platform/main.roc` succeeds. Run `roc fmt platform/main.roc`
-and repeat the check. Formatting puts `grants` first, and the parser
-reads the comma followed by `[Store : st]` as the start of additional
-function arguments. It reports unexpected type syntax at the colon and
-an expected function arrow at `Grants.Config`. The pair of required
-entries suffices to trigger the problem, independently of app code.
+```sh
+roc check --no-cache main.roc  # No errors found
+roc fmt main.roc
+roc check --no-cache main.roc  # unexpected type syntax, expected function arrow
+```
 
-Declare the platform's `Store` alias in the first entry and reference it
-from `main`, so the formatted signatures keep their intended types.
-Before removing this workaround, restore the two original entries in a
-disposable checkout, format and check the platform, and run
+Formatting puts `grants` first. The parser then seems to read the comma and
+`[Store : st]` as more function arguments of `grants`. The formatted file
+should parse and mean the same.
+
+Seen on Roc 0.1.0 and nightly-2026-12-17-47f9cd2, Apple silicon.
+
+The workaround is in `platform/main.roc`: the first entry in the sorted order
+declares the `Store` alias, and `main` refers to it. When the formatted
+reproducer checks, declare the alias on `main`, which uses it. Then run
 `blueprint run build -- glue --check` and
 `roc check examples/starter/src/main.roc`.
 
-No issue yet. Its title will be "`roc fmt` sorts `requires` into an order that
-does not parse".
-
 ## Boxed derived record lists can copy the growing wire buffer
+
+- Name: `record-list-codec`
+- Seen with: 0.1.0, nightly-2026-12-17-47f9cd2, nightly-2026-12-21-7b8f42a
+- Marked in: `examples/contacts/logic/Contact.roc`
 
 Roc 0.1.0 on Apple silicon with roc-signals 0.10.0 and roc-star 0.10.0
 shows near-quadratic cumulative allocation when encoding a list of
@@ -186,17 +273,31 @@ needs the same treatment until this is fixed.
 Two reports cover this:
 [roc#13667](https://github.com/roc-lang/roc/issues/13667), closed after 0.1.0,
 and [roc-signals#325](https://github.com/lukewilliamboswell/roc-signals/issues/325),
-which holds the `wire-encode-scaling` gate. With nightly-2026-12-21-7b8f42a
-every list above is linear except a list of records, which is still quadratic:
-encoding 20,000, 40,000 and 80,000 records of three texts took 1.0, 5.3 and
-43 s. So `Batch` stays until that is fixed too. No issue yet for the records.
-Its title will be "`--specialize=no`: a derived list encoder still copies its
-output for every item after the fix for #13667".
+which holds the `wire-encode-scaling` gate.
 
-Retry on the next compiler. Send a plain `List(Contact)` once the first
-benchmark passes and the native `import` spec still meets its allocation bound.
+The fix for roc#13667 leaves one case. On nightly-2026-12-21-7b8f42a every list
+above is linear except a list of records. Bytes requested by the first
+benchmark at 1,024 and 2,048 records, on Apple silicon:
+
+| Compiler | `--specialize=no` | `--specialize=yes` |
+|---|---|---|
+| 0.1.0 | 182.6 MiB, 717.2 MiB | 1.1 MiB, 2.0 MiB |
+| nightly-2026-12-17-47f9cd2 | 74.7 MiB, 290.2 MiB | 0.9 MiB, 1.6 MiB |
+
+On the nightly, 282 MiB of the 290 MiB comes from 4,096 allocations in
+roc-cbor's `put_head`, which appends to the output list. That is two for each
+record. Encoding the same records with roc-cbor's own `Cbor.encode` is linear
+there. We have not reduced it below the two published packages.
+
+`Batch` stays until both cases are fixed. Send a plain `List(Contact)` once the
+first benchmark passes and the native `import` spec still meets its allocation
+bound.
 
 ## A nested opaque parser triggers a duplicate definition diagnostic
+
+- Name: `nested-parse`
+- Seen with: 0.1.0
+- Marked in: `cli/Spec.roc`, `scripts/src/Spec.roc`
 
 Roc 0.1.0 gives a duplicate definition diagnostic for two associated
 functions named `parse` when one is inside a nested type. Save this as
@@ -219,11 +320,15 @@ expect NestedParse.Chord.parse("a").to_str() == NestedParse.parse("a")
 
 The expect passes, but the diagnostic makes the command exit with status
 2. The spec parser keeps `Spec.parse` and names its chord decoder
-`Spec.SpecChord.from_str`. Recheck the standalone expect and both
+`Spec.SpecChord.from_str`. Rename it to `parse` when the program passes. Recheck the standalone expect and both
 `Spec.roc` copies before renaming the chord decoder.
 This is [roc#14152](https://github.com/roc-lang/roc/issues/14152), which is open.
 
 ## A cached test run crashes on a type that is not declared
+
+- Name: `cached-undeclared-type`
+- Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
+- Marked in: nothing
 
 With Roc 0.1.0, `roc test` can crash when an imported module has a record
 field with a default and the field's type is not declared. Save these two
@@ -251,16 +356,21 @@ roc test --no-cache Page.roc
 ```
 
 The first command exits 139 with `SIGSEGV` in `post-check boxy_lowering`. The
-second reports the missing type. `roc test build/star/platform/Ui.roc` crashes
+second reports the missing type, as both should. `roc test build/star/platform/Ui.roc` crashes
 this way too, because the prepared copy cannot resolve its packages without
 the platform's header. Test it with `roc test platform/Ui.roc` and
 `roc test tests/star/ui/correctness.roc`. Both pass, so nothing in the code
 works around this.
 
-No issue yet. Its title will be "`roc test` segfaults in boxy_lowering when an
-imported module has a defaulted field with an undeclared type".
+Seen on Roc 0.1.0 and nightly-2026-12-17-47f9cd2, Apple silicon.
+[roc#13706](https://github.com/roc-lang/roc/issues/13706) also needs the cache,
+but there the error is in a nested closure.
 
 ## Derived codecs do not support the empty tag union
+
+- Name: `empty-union-codec`
+- Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
+- Marked in: `platform/Worker.roc`
 
 With Roc 0.1.0, a type that contains `[]`, or a named type over it, has no
 derived codec. Save this as `main.roc` and run `roc check main.roc`.
@@ -281,25 +391,68 @@ main! = |_args| {
 }
 ```
 
-It reports that `[Bad(Never), Good(U64)]` has no `encoder_for`.
+It reports that `[Bad(Never), Good(U64)]` has no `encoder_for`. `Bad([])` gives
+the same error, and `Bad(U64)` checks. The compiler should derive both codecs:
+the encoder is never called, and the parser always fails.
+
+Seen on Roc 0.1.0 and nightly-2026-12-17-47f9cd2, Apple silicon. We checked
+the encoder with this program, and `parser_for` only in a larger one.
+
 `Worker.Never` therefore has handwritten codecs. Remove them when
 `encoder_for : _` and `parser_for : _` check there, then run the Workers specs.
 
-No issue yet. Its title will be "Derived codecs do not support the empty tag
-union `[]`".
-
 ## A record builder needs two fields
 
-With Roc 0.1.0, `roc check` rejects a record builder with one field, such as
-`{ a: Engine.cell(0) }.Engine.Cells`, with "This feature is not yet
-implemented: single-field record builder". A store therefore needs at least
-two cells, which `docs/develop.adoc` tells authors. Remove that advice, and the
-comment on the starter's store, when a store with one cell checks and runs.
+- Name: `single-field-builder`
+- Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
+- Marked in: `docs/conventions.adoc`, `docs/develop.adoc`,
+  `docs/first-app.adoc`, `examples/starter/src/Store.roc`
 
-No issue yet. Its title will be "Record builder with one field is not
-implemented".
+With one field, the compiler reports "This feature is not yet implemented:
+single-field record builder (minimum 2 fields required)". `roc build` still
+writes the program, which crashes with "runtime error". Save this as `main.roc`
+and run `roc check main.roc`.
+
+```roc
+Check(a) := [Valid(a), Invalid(List(Str))].{
+	map2 : Check(a), Check(b), (a, b -> c) -> Check(c)
+	map2 = |left, right, combine| match (left, right) {
+		(Valid(a), Valid(b)) => Valid(combine(a, b))
+		(Invalid(a), Invalid(b)) => Invalid(a.concat(b))
+		(Invalid(a), _) => Invalid(a)
+		(_, Invalid(b)) => Invalid(b)
+	}
+}
+
+name : Check(Str)
+name = Valid("Ada")
+
+form : Check({ name : Str })
+form = { name: name }.Check
+
+main! = |_args| {
+	match form {
+		Valid(fields) => echo!(fields.name)
+		Invalid(_) => echo!("invalid")
+	}
+	Ok({})
+}
+```
+
+A type with only `map2` cannot turn `Check(a)` into `Check({ name : a })`, so
+one field may need a `map` method as well.
+
+Seen on Roc 0.1.0 and nightly-2026-12-17-47f9cd2, Apple silicon.
+
+A store therefore needs at least two cells, which `docs/develop.adoc` tells
+authors. Remove that advice, and the comment on the starter's store, when a
+store with one cell checks and runs.
 
 ## The watcher writes its cache where it runs
+
+- Name: `watcher-cache`
+- Seen with: 0.1.0
+- Marked in: `cli/App.roc`
 
 `roc src/main.roc` in Roc 0.1.0 makes a `.zig-cache/` directory in the
 directory it runs in. `macos.roc dev` runs it from `.macos/` to keep the app's
@@ -309,6 +462,19 @@ next release, run `roc src/main.roc` in `examples/counter`. If no `.zig-cache/`
 appears, run `dev` from the app's directory.
 
 ## A top-level value with an open type is evaluated at every reference
+
+- Name: `open-top-level`
+- Seen with: 0.1.0
+- Marked in: `bench/rows/src/main.roc`, `docs/develop.adoc`,
+  `docs/first-app.adoc`, `examples/checksum/src/main.roc`,
+  `examples/contacts/src/main.roc`, `examples/mandelbrot/src/main.roc`,
+  `examples/releases/src/main.roc`, `examples/stopwatch/src/main.roc`,
+  `examples/todos/src/main.roc`, `tests/apps/audio/src/main.roc`,
+  `tests/apps/builders/src/main.roc`, `tests/apps/effects/src/main.roc`,
+  `tests/apps/files/src/main.roc`, `tests/apps/grants/stops/audio.roc`,
+  `tests/apps/http/src/main.roc`, `tests/apps/menus/src/main.roc`,
+  `tests/apps/packages/src/main.roc`, `tests/apps/surface/src/main.roc`,
+  `tests/apps/windows/src/main.roc`, `tests/apps/workers/src/main.roc`
 
 Roc 0.1.0 evaluates an annotated top-level value once at compile time.
 When a list, table, outbox or tag leaves its type open, it treats the
@@ -347,10 +513,264 @@ main! = |args| {
 The build prints `[dbg] 10` twice and `[dbg] 20` once. In Music each of
 the 200 references to `cells` during the first mount built the store
 again, which made 118,000 of its 131,000 allocations. The workaround is
-the annotation on `cells` in each example, which names every cell's type.
+the annotation on `cells` in each app, which names every cell's type.
 A new cell missing from the annotation is a type error. Before removing
 an annotation, compare the `allocations` that `roc run macos test --metrics`
 reports for a spec of that app.
 A nightly build from December 2026 evaluates both values once, so remove the
 annotations with the first release after 0.1.0. We found no issue for it.
-`docs/develop.adoc` holds the `TODO`.
+`docs/develop.adoc` and `docs/first-app.adoc` tell authors to annotate, and the
+examples say why. Remove that too.
+
+## An unspecialized build copies a list written through a generic record
+
+- Name: `generic-record-write`
+- Seen with: 0.1.0
+- Marked in: nothing
+
+With `--specialize=no`, a value held in a field of a generic record or tuple is
+copied when it is written, because the record still counts as holding it during
+the write. The two functions below have the same body, and only the first
+leaves the types of the pair open. roc-star is here only to count the bytes.
+Save this as `main.roc`.
+
+```roc
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.9.0/H3eSzfPVYWLuu72sYBELu47Au5orUA34FBPBfeW88qaX.tar.zst",
+}
+
+import star.Fuzz
+import star.Star
+
+open : (a, b), (a -> a) -> (a, b)
+open = |pair, f| match pair {
+	(left, right) => (f(left), right)
+}
+
+closed : (List(U64), U64), (List(U64) -> List(U64)) -> (List(U64), U64)
+closed = |pair, f| match pair {
+	(left, right) => (f(left), right)
+}
+
+bump : List(U64) -> List(U64)
+bump = |list| list.set(0, (list.get(0) ?? 0) + 1) ?? list
+
+bytes! : ((List(U64), U64) -> (List(U64), U64)), U64 => U64
+bytes! = |step, n| {
+	warm = step((List.repeat(1, n), 7))
+	m = Star.start_measure!("write")
+	after = step(warm)
+	stats = m.finish!()
+	_ = after
+	stats.requested_bytes
+}
+
+target = Fuzz.target_with!({
+	name: "pair",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!: |_| crash "\nopen: ${bytes!(|p| open(p, bump), 1000).to_str()} at 1000, ${bytes!(|p| open(p, bump), 4000).to_str()} at 4000\nclosed: ${bytes!(|p| closed(p, bump), 1000).to_str()} at 1000, ${bytes!(|p| closed(p, bump), 4000).to_str()} at 4000",
+	show: |n| n.to_str(),
+})
+```
+
+```sh
+roc build --opt=dev --specialize=no main.roc --output=pair
+./pair check --report-dir=report
+```
+
+It crashes on purpose, to print the figures. With Roc 0.1.0 on Apple silicon,
+`open` requests 8,008 bytes at 1,000 items and 32,008 at 4,000, and `closed`
+requests none. With nightly-2026-12-21-7b8f42a both request none, and so does
+either compiler with `--specialize=yes`.
+
+The engine writes a table through such a record, so a write of one row copies
+the table's column. Five ticks of `bench/rows` change three rows each and
+allocate about 153 MB at 200,000 rows. We do not know yet that this defect
+accounts for all of it. Nothing here works around it, so the Rows specs fail
+their bounds in the Speed profile. Judge them again with the next compiler.
+
+## A closure returned from a generic function copies the list it holds
+
+- Name: `generic-closure-write`
+- Seen with: 0.1.0, nightly-2026-12-21-7b8f42a
+- Marked in: nothing
+
+With `--specialize=no`, a closure that holds a `List(a)`, writes one element
+when it is called and returns the closure that holds the result copies the
+whole list on every call, although the list has one owner. The copy goes away
+when the same code is written for `U64` in place of `a`, or with
+`--specialize=yes`. roc-star is here only to count the bytes. Save this as
+`main.roc`.
+
+```roc
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.9.0/H3eSzfPVYWLuu72sYBELu47Au5orUA34FBPBfeW88qaX.tar.zst",
+}
+
+import star.Fuzz
+import star.Star
+
+## A function that holds a list, writes one element when it is called and
+## returns the function that holds the result.
+Open(a) := [Open((a -> Open(a)))]
+
+open : List(a) -> Open(a)
+open = |values| Open(|x| open(values.set(0, x) ?? values))
+
+Closed := [Closed((U64 -> Closed))]
+
+closed : List(U64) -> Closed
+closed = |values| Closed(|x| closed(values.set(0, x) ?? values))
+
+call_open : Open(a), a -> Open(a)
+call_open = |Open(f), x| f(x)
+
+call_closed : Closed, U64 -> Closed
+call_closed = |Closed(f), x| f(x)
+
+numbers : U64 -> List(U64)
+numbers = |n| List.repeat(1, n)
+
+bytes_open! : U64 => U64
+bytes_open! = |n| {
+	warm = call_open(open(numbers(n)), 7)
+	m = Star.start_measure!("open")
+	after = call_open(warm, 8)
+	stats = m.finish!()
+	_ = call_open(after, 9)
+	stats.requested_bytes
+}
+
+bytes_closed! : U64 => U64
+bytes_closed! = |n| {
+	warm = call_closed(closed(numbers(n)), 7)
+	m = Star.start_measure!("closed")
+	after = call_closed(warm, 8)
+	stats = m.finish!()
+	_ = call_closed(after, 9)
+	stats.requested_bytes
+}
+
+target = Fuzz.target_with!({
+	name: "issue",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!: |_| crash "\nopen: ${bytes_open!(1000).to_str()} at 1000, ${bytes_open!(4000).to_str()} at 4000\nclosed: ${bytes_closed!(1000).to_str()} at 1000, ${bytes_closed!(4000).to_str()} at 4000",
+	show: |n| n.to_str(),
+})
+```
+
+```sh
+roc build --opt=dev --specialize=no main.roc --output=repro
+./repro check --report-dir=report
+```
+
+It crashes on purpose, to print the figures. Bytes requested by one call, with
+`--opt=dev` or `--opt=size`, on Apple silicon:
+
+| Compiler | `--specialize` | `open`, 1,000 items | `open`, 4,000 items | `closed` |
+|---|---|---|---|---|
+| 0.1.0 | `no` | 8,104 | 32,104 | 72 |
+| 0.1.0 | `yes` | 0 | 0 | 0 |
+| nightly-2026-12-21-7b8f42a | `no` | 8,008 | 32,008 | 0 |
+| nightly-2026-12-21-7b8f42a | `yes` | 0 | 0 | 0 |
+
+`open` should write in place, as `closed` does. We have not run
+`--opt=speed`. [roc#13667](https://github.com/roc-lang/roc/issues/13667) is
+similar, but it needed a callee in another module and did not occur with
+`--opt=dev`.
+
+Nothing in this repository works around it. roc-signals' table views meet this
+shape, so its gates are the ones to run again with a new compiler.
+
+# Other upstream defects
+
+These are not in the compiler.
+
+## AppKit leaves a heading's accessibility sort direction unknown
+
+- Name: `appkit-sort-direction`
+- Seen with: macOS 26.3
+- Marked in: `host/elements/Lists.swift`
+
+A table has a column with a `sortDescriptorPrototype`. Setting
+`table.sortDescriptors` to that descriptor leaves the heading's accessibility
+sort direction at unknown, so VoiceOver does not say how the table is sorted.
+Save this as `sort.js` and run `osascript -l JavaScript sort.js`.
+
+```js
+ObjC.import('AppKit');
+$.NSApplication.sharedApplication.setActivationPolicy(2);
+var t = $.NSTableView.alloc.initWithFrame($.NSMakeRect(0, 0, 300, 200));
+var s = $.NSScrollView.alloc.initWithFrame($.NSMakeRect(0, 0, 300, 200));
+s.documentView = t;
+var d = $.NSSortDescriptor.sortDescriptorWithKeyAscending($('a'), true);
+var c = $.NSTableColumn.alloc.initWithIdentifier($('a'));
+c.sortDescriptorPrototype = d;
+t.addTableColumn(c);
+t.sortDescriptors = $([d]);
+var h = t.headerView.accessibilityChildren.objectAtIndex(0);
+ObjC.unwrap(h.accessibilityAttributeValue($('AXSortDirection')));
+```
+
+It prints `AXUnknownSortDirection`. `AXAscendingSortDirection` is correct. Seen
+on macOS 26.3.
+
+`updateAccessibleSort` in `host/elements/Lists.swift` calls
+`setAccessibilitySortDirection` on the header cell, after every change of the
+sort, a restored state and a refused request included. Remove it when the
+script prints the right direction.
+
+## roc-docs refuses a manual of this size
+
+- Name: `roc-docs-run-limit`
+- Seen with: roc-docs tools-0.14.0
+- Marked in: `scripts/docs.py`
+
+roc-docs (tools-0.14.0) refuses a PDF with more than 16,384 text runs. This
+manual has about 21,000.
+
+```
+Program exited with error: BuildRejected("PdfRejected(Pdf.Error.InvalidDocument (1 diagnostic):
+  document.content_limit at contents[19].contents[1380]: The document needs 16404 content occurrences but the facade accepts at most 16384. No PDF bytes were emitted.)")
+```
+
+The number is where the count crossed the limit, not the document's total. Each
+stretch of text in one style counts as one, so a sentence with one code name is
+three. Each list marker and each printed line of a listing counts too.
+
+The workaround is `print_styles` in `scripts/docs.py`, which prints names such
+as `Ui.text` in the body font. The manual then has about 16,200 runs, 99% of
+the limit. Adding code spans until it failed showed room for 80 more.
+
+roc-pdf 0.4.0 has the limit as a constant, `facade_occurrences` in
+`package/Pdf.roc`. Since roc-pdf 0.5.0 it is an option with the same default,
+`Pdf.Options : { budgets: { max_content_items: 65536 }, ... }`. The fix is for
+roc-docs to move to a newer roc-pdf and set it. This manual then meets a second
+limit, 16,000,000 bytes of page content (`max_content_bytes`). A limit that
+grows with the source would suit both.
+
+roc-pdf 0.5.0 and later use unicode 4.4.0. roc-parser 7.0.0 and 8.0.0 are
+written for unicode 4.3.3, and with 4.4.0 their four calls of `Case.to_lower`
+and `Case.fold` do not compile, because the limits moved into an options
+record. A roc-parser release on unicode 4.4.0 has to come first. In roc-docs,
+`Pdf.prepare_with_report(document, options)` becomes
+`Pdf.prepare_with_report(document, { options: options })`.
+
+roc-docs at tools-0.14.0 with roc-pdf 0.8.0, roc-parser 8.0.0 with those four
+calls changed, and these budgets builds the manual as written:
+
+```roc
+budgets: {
+	max_content_items: 65536,
+	max_content_bytes: 64000000,
+	max_payload_bytes: 96000000,
+	max_objects: 300000,
+	max_text_units: 16000000,
+}
+```
+
+Only the first two were seen to be needed. This was an unoptimised build on
+Apple silicon, and only its exit code was checked, not the look of the pages.
+Remove `print_styles` when a roc-docs release builds the manual without it.

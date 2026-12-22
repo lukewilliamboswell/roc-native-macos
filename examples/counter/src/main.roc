@@ -14,6 +14,7 @@ main : Engine.Program
 main = Engine.program(|| Engine.state(0.U64, view))
 
 # end::counter-main[]
+# TODO(omitted-signals)
 ## The text follows the count's signal. Add keys in the shortcut list below.
 view : State(In(Root, U64), U64) -> Elem(In(Root, U64))
 view = |count| {

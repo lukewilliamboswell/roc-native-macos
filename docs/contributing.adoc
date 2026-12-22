@@ -352,9 +352,9 @@ xref:architecture.adoc#how-it-fits-together[How it fits together],
 commit. A change the platform needs in the engine is made in roc-signals
 first.
 
-A defect or cost that turns out to be the compiler's is reported to
-https://github.com/roc-lang/roc/issues[roc-lang/roc], and its workaround
-carries a `TODO` that links the issue. See
+A defect or cost that turns out to be the compiler's goes into
+`UPSTREAM_COMPILER_BUGS.md`, and its workaround carries a `TODO` that names the
+section. See
 xref:conventions.adoc#fix-the-cause[Fix the cause at its source].
 
 [#reporting]

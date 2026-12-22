@@ -1432,6 +1432,7 @@ to let its header request a change through `on_sort: Handled(handler)`.
 The app stops with a diagnostic if the arrow names another column or
 appears on a headerless list.
 
+// TODO(omitted-signals)
 If a specialized Roc build stops in `lambda_solve` on an unsorted list,
 supply the default explicitly with `sort: Engine.const(Unsorted)`. The
 Rows benchmark uses this workaround for both `Ui.list` and `Ui.table_list`.

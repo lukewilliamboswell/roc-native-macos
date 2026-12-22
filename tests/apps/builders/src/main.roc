@@ -109,8 +109,7 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
-# TODO: Remove this annotation with the first Roc release after 0.1.0. See
-# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+# TODO(open-top-level)
 cells : {
 	tab : Engine.Cell(_, Str),
 	sample : Engine.Cell(_, U64),
@@ -790,6 +789,7 @@ reset_confirmation = || Engine.state(
 		),
 )
 
+# TODO(omitted-signals)
 ## The gallery also exposes the contents of custom drawing and layout builders.
 accessibility_sample : () -> Elem(Engine.StoreRoot(_))
 accessibility_sample = || {

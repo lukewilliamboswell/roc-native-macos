@@ -59,6 +59,7 @@ menus = |sample| {
 	Ui.menu_bar({ application: items, file: items, edit: items, view: items, window: items, help: items }, custom)
 }
 
+# TODO(omitted-signals)
 element : Item -> Engine.Elem(Engine.Root)
 element = |{ title, style }| {
 	label = Engine.const(title)

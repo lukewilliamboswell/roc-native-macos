@@ -688,10 +688,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             if word != "none" { host?.markChildren(owner) }
             return
         }
-        // TODO: Remove `updateAccessibleSort` when AppKit gives a heading the
-        // direction of the table's `sortDescriptors`. "NSTableView leaves a
-        // heading's accessibility sort direction unknown when sortDescriptors is set"
-        // Restores and refused requests need it too.
+        // TODO(appkit-sort-direction)
         defer { updateAccessibleSort() }
         var descriptors: [NSSortDescriptor] = []
         if word != "none" {

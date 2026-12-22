@@ -29,14 +29,14 @@ dates = || {
 
 store = Engine.store(Calendar, { dates: Engine.table(Table.empty({})), start: Engine.cell(leap_day) }.Engine.Cells)
 
-# TODO: Remove this annotation with the first Roc release after 0.1.0. See
-# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+# TODO(open-top-level)
 cells : {
 	dates : Engine.Cell(_, Table(U64, GregorianDate)),
 	start : Engine.Cell(_, GregorianDate),
 }
 cells = store.cells()
 
+# TODO(omitted-signals)
 view : () -> Elem(Engine.StoreRoot(_))
 view = ||
 	Ui.table_list(

@@ -564,9 +564,7 @@ App := [].{
 			Cleared => command
 		}
 
-	# TODO: Run `dev` from the app's directory with the first Roc release after
-	# 0.1.0, whose watcher should make no `.zig-cache/` there.
-	# https://github.com/roc-lang/roc/issues/13420
+	# TODO(watcher-cache)
 	## How `dev` runs the app's `entry`: from the build directory, so the
 	## directory Roc's watcher makes in its working directory (`.zig-cache/`,
 	## for the list of files it watches) lands in `.macos/`, not in the

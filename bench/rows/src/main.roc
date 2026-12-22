@@ -29,6 +29,7 @@ main = Engine.program_store(
 	},
 )
 
+# TODO(omitted-signals)
 ## Exercise a real but deliberately wasteful update. Each of the sixteen
 ## visible labels has twenty bindings that paint it the same colour.
 ## None changes its layout. The sentry should name only attr-apply.
@@ -66,8 +67,7 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
-# TODO: Remove this annotation with the first Roc release after 0.1.0. See
-# "A top-level value with an open type" in UPSTREAM_COMPILER_BUGS.md.
+# TODO(open-top-level)
 cells : {
 	rows : Engine.Cell(_, Table(U64, Item)),
 	search : Engine.Cell(_, Str),
@@ -104,8 +104,6 @@ view = |every, with_columns| {
 				{ spacing: 8 },
 				[
 					Ui.image("magnifyingglass", { color: SecondaryLabel }),
-					# The explicit default signals in this file are a workaround.
-					# See TODO(omitted-signals) in platform/Ui.roc.
 					Ui.text_field(cells.search.signal(), { label: "Filter rows", enabled: Engine.const(Bool.True), placeholder: "Filter rows", on_input: Engine.handle(|typed| [cells.search.set(typed)]), bezel: Rounded, width: Fill }),
 					Ui.checkbox("Tick", { enabled: Engine.const(Bool.True), checked: ticking, on_change: Engine.handle(|on| [cells.ticking.set(on)]) }),
 				],

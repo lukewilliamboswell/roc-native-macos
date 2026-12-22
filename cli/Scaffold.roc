@@ -1,15 +1,16 @@
 ## The checkout and release bundles both import the starter as source.
-## Hide manual listing boundaries when writing a project, preserving all
-## other text including indentation, line endings and a final newline.
+## Hide manual listing boundaries and the platform's own `TODO(name)` marks
+## when writing a project, preserving all other text including indentation,
+## line endings and a final newline.
 Scaffold := [].{
 	source : Str, Str -> Str
 	source = |text, comment| {
-		if !text.contains("::") {
-			return text
-		}
 		lines = text.split_on("\n").drop_if(
 			|line| {
 				marker = line.trim()
+				if marker.starts_with("${comment} TODO(") and marker.ends_with(")") {
+					return Bool.True
+				}
 				if !marker.ends_with("[]") {
 					return Bool.False
 				}
@@ -28,6 +29,9 @@ Scaffold := [].{
 
 ## Remove only entire tag lines, including nested tags and indented ones.
 expect Scaffold.source("# tag::outer[]\n\t# tag::a-b[]\n\tbody\n\t# end::a-b[]\n# end::outer[]\n", "#") == "\tbody\n"
+
+## An app author gets no mark for a workaround they cannot look up.
+expect Scaffold.source("# TODO(omitted-signals)\n\t# TODO(a-b)\nbody\n# TODO: mine\n", "#") == "body\n# TODO: mine\n"
 
 ## The marker must use the right comment prefix and contain just a tag.
 expect {

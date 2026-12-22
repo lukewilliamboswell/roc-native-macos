@@ -6,6 +6,7 @@ import pf.Ui
 
 grants = Grants.none
 
+# TODO(omitted-signals)
 main : Engine.Program(_)
 main = Engine.program(
 	||

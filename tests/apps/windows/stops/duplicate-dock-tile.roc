@@ -10,7 +10,6 @@ grants = Grants.none
 main : Engine.Program(_)
 main = Engine.program(|| Ui.vstack({}, [tile(), Ui.vstack({}, [tile()])]))
 
-# The explicit default signals are a workaround.
-# See TODO(omitted-signals) in platform/Ui.roc.
+# TODO(omitted-signals)
 tile : () -> Engine.Elem(ctx)
 tile = || Ui.dock_tile({ badge: Engine.const(NoBadge), progress: Engine.const(Idle) })

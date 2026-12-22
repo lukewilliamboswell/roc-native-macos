@@ -6,13 +6,7 @@ import UiWords
 import time.ClockTime
 import time.GregorianDate
 
-# TODO(omitted-signals): Remove the explicit default signals here, in the
-# examples and in the tests when the compiler accepts a call that omits them.
-# They look like `enabled: Engine.const(Bool.True)`, `sort: Engine.const(Unsorted)`,
-# `kind: Engine.const(Item)` and `detail: Engine.const("")`.
-# UPSTREAM_COMPILER_BUGS.md lists the commands to repeat first.
-# https://github.com/roc-lang/roc/issues/13835
-# https://github.com/roc-lang/roc/issues/13898
+# TODO(omitted-signals)
 
 ## Native macOS controls for the roc-signals engine.
 ##

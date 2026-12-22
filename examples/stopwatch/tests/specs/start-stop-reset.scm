@@ -14,7 +14,7 @@
     (tick-interval 47)
     (expect-metric-delta set_text 1)
     ; Measured with both clocks mounted, native initial focus, and the packaged face.
-    ; TODO(slow-lambda-sets): Re-record when speed drops --specialize=no (cli/BuildProfile.roc).
+    ; TODO(slow-lambda-sets)
     (expect-allocations-at-most 114)
     (expect-allocated-bytes-at-most 16050)
     (click (button "Lap"))

@@ -106,6 +106,7 @@ target = Star.suite([
 	}),
 ])
 
+# TODO(omitted-signals)
 ## Measure the actual mount batch, including the engine's text command.
 encode_message : Str -> U64
 encode_message = |message|
