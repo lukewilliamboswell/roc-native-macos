@@ -4,7 +4,7 @@ import AppKit
 enum TokenFieldModelTests {
     static let model = "token_field"
 
-    private enum Presentation { case inline, labeled, popover, sheet, statusBar, document }
+    private enum Presentation { case inline, labeled, labeledPopover, popover, sheet, statusBar, document }
 
     @MainActor
     private final class Fixture {
@@ -35,7 +35,7 @@ enum TokenFieldModelTests {
             }
             switch presentation {
             case .inline, .labeled: break
-            case .popover:
+            case .popover, .labeledPopover:
                 batch += AlertTests.elem("ui-popover", 20, in: 0)
                 batch += AlertTests.attr("presentation", "presented", at: 20)
                 batch += AlertTests.elem("ui-popover-anchor", 21, in: 20)
@@ -60,14 +60,15 @@ enum TokenFieldModelTests {
                 batch += AlertTests.elem("ui-status-bar", 20, in: 30)
             }
             batch += AlertTests.elem("ui-form", 10, in: presentation == .inline || presentation == .labeled ? 0 : 20)
-            if presentation == .labeled {
+            let labeled = presentation == .labeled || presentation == .labeledPopover
+            if labeled {
                 // The label and field share a first baseline.
                 batch += AlertTests.elem("ui-labeled", 11, in: 10)
                 batch += AlertTests.attr("placement", "leading", at: 11)
                 batch += AlertTests.elem("ui-text", 12, in: 11)
                 batch += AlertTests.text("Tags", 13, in: 12)
             }
-            batch += AlertTests.elem("ui-token-field", 1, in: presentation == .labeled ? 11 : 10)
+            batch += AlertTests.elem("ui-token-field", 1, in: labeled ? 11 : 10)
             batch += Self.tokens(tokens)
             batch += AlertTests.attr("label", "Tags", at: 1)
             batch += Self.listener(1, "change", 1)
@@ -195,34 +196,81 @@ enum TokenFieldModelTests {
             }
         },
         Case("TokenFieldModelTests.editingSettlesInABaselineRow") {
+            LayoutCounts.install()
             let f = try Fixture(presentation: .labeled)
             defer { f.stop() }
             f.typingReply = { text in AlertTests.attr("completions", text + "imbing", at: 1) }
             _ = try f.focus()
             f.host.syncWindows()
             for text in ["c", "l", ","] {
-                let before = f.field.sizeRequests
+                let before = f.host.primaryWindow.work
                 try f.type(text)
-                let asked = f.field.sizeRequests - before
+                let work = WorkCounters.delta(from: before, to: f.host.primaryWindow.work)
                 // One edit changes the size at most a few times. Without the
                 // guard, each constraint pass asks again, hundreds of times.
-                try check(asked >= 1 && asked <= 4, "Typing \(text) asked for \(asked) new sizes.")
+                try check(work.sizeRequest >= 1 && work.sizeRequest <= 32 && work.constraintPass <= 32,
+                          "Typing \(text) took \(work.sizeRequest) size requests and \(work.constraintPass) constraint passes.")
             }
             try f.checkTokens(["a", "b", "cl"], "The edits still commit.")
         },
+        Case("TokenFieldModelTests.everyTextControlSettlesInABaselineRow") {
+            LayoutCounts.install()
+            for name in ["ui-text-field", "ui-search-field", "ui-secure-field", "ui-combo-box", "ui-token-field"] {
+                let host = HostSplitTests.makeHost(deferredWindow: true)
+                defer { host.stop() }
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-labeled", 11, in: 0)
+                batch += AlertTests.attr("placement", "leading", at: 11)
+                batch += AlertTests.elem("ui-text", 12, in: 11)
+                batch += AlertTests.text("Name", 13, in: 12)
+                batch += AlertTests.elem(name, 1, in: 11)
+                host.apply(batch)
+                let window = host.primaryWindow
+                try check(window.focus(host.node(1)), "\(name) should take focus.")
+                let editor = try require((host.node(1).view as? NSTextField)?.currentEditor() as? NSTextView, "\(name) has no editor.")
+                editor.insertText("a", replacementRange: editor.selectedRange())
+                let before = window.work
+                host.apply([0] + AlertTests.attr("weight", "bold", at: 12))
+                let work = WorkCounters.delta(from: before, to: window.work)
+                try check(work.constraintPass > 0, "The \(name) row recorded no constraint pass.")
+                try check(work.constraintPass <= 32 && work.sizeRequest <= 32,
+                          "The \(name) row took \(work.constraintPass) constraint passes and \(work.sizeRequest) size requests.")
+            }
+        },
+        Case("TokenFieldModelTests.popoverFieldsCountForTheirWindow") {
+            LayoutCounts.install()
+            let f = try Fixture(presentation: .labeledPopover)
+            defer { f.stop() }
+            f.typingReply = { text in AlertTests.attr("completions", text + "imbing", at: 1) }
+            _ = try f.focus()
+            f.host.syncWindows()
+            var passes: Int64 = 0
+            for text in ["c", "l", ","] {
+                let window = f.host.primaryWindow, before = window.work
+                try f.type(text)
+                let work = WorkCounters.delta(from: before, to: window.work)
+                let found = WorkBudget.judge(work, changed: 1, views: window.work.liveViews, duration: 0, mount: false)
+                try check(found.isEmpty, "Typing \(text) in a popover gave \(found).")
+                passes += work.constraintPass
+            }
+            try check(passes > 0, "The popover's constraint passes were not counted.")
+        },
         Case("TokenFieldModelTests.changesAskForASize") {
+            LayoutCounts.install()
             let f = try Fixture(["a"], presentation: .labeled)
             defer { f.stop() }
             _ = try f.focus()
+            LayoutCounts.watched = f.field
+            defer { LayoutCounts.watched = nil }
             // The guard drops repeats, never a change. The app writes its
             // own tokens while the editor stays open.
             for tokens in [["a", "b", "c"], ["a"], ["d"]] {
-                let before = f.field.sizeRequests
+                let before = LayoutCounts.watchedRequests
                 f.host.apply([0] + Fixture.tokens(tokens))
                 try check(f.field.editor != nil, "The write should leave the editor open.")
                 try f.checkTokens(tokens, "The write should show.")
-                let asked = f.field.sizeRequests - before
-                try check(asked >= 1 && asked <= 4, "Writing \(tokens) asked for \(asked) new sizes.")
+                let asked = LayoutCounts.watchedRequests - before
+                try check(asked >= 1 && asked <= 4, "Writing \(tokens) made the field ask for \(asked) new sizes.")
             }
         },
         Case("TokenFieldModelTests.addRefusedAndDuplicateDropped") {

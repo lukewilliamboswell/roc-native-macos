@@ -143,7 +143,8 @@ a AS (
         (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
         (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM main.syncs) AS syncs,
-        (SELECT SUM(count) FROM main.sync_work) AS sync_work
+        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
+        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
 ),
 b AS (
     SELECT
@@ -155,7 +156,8 @@ b AS (
         (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,
         (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM other.syncs) AS syncs,
-        (SELECT SUM(count) FROM other.sync_work) AS sync_work
+        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
+        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
 ),
 stat_rows (ord, stat, family, also, scale, a, b) AS (
     SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b
@@ -173,6 +175,7 @@ stat_rows (ord, stat, family, also, scale, a, b) AS (
     UNION ALL SELECT 10, 'sync_work', 'sync_work', NULL, NULL, a.sync_work, b.sync_work FROM a, b
     UNION ALL SELECT 11, 'sync_work_per_sync', 'sync_work', 'syncs', 1.0,
         1.0 * a.sync_work / NULLIF(a.syncs, 0), 1.0 * b.sync_work / NULLIF(b.syncs, 0) FROM a, b
+    UNION ALL SELECT 12, 'appkit_work', 'sync_work', NULL, NULL, a.appkit_work, b.appkit_work FROM a, b
 ),
 wanted (stat, family) AS (
     SELECT stat, family FROM stat_rows

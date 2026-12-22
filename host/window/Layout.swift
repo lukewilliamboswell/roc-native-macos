@@ -156,6 +156,7 @@ extension Host {
             // Refresh and measure can reenter the host. This pass owns
             // the batches already applied; a nested sync starts afresh.
             for window in windows {
+                recordIdleWork(of: window)
                 passes[ObjectIdentifier(window)] = (window.takeSyncChanges(), window.beginSyncWork())
             }
         }
@@ -204,8 +205,10 @@ extension Host {
                 }
                 window.relayout = true
                 let refreshStart = measureOwnerRefresh ? tick?.session.now() : nil
-                refresh(owner)
-                remeasureFlows(above: owner)
+                LayoutCounts.charging(window) {
+                    refresh(owner)
+                    remeasureFlows(above: owner)
+                }
                 if let tick, let refreshStart {
                     arrangeNs[ObjectIdentifier(window), default: 0] += tick.session.now() - refreshStart
                 }
@@ -298,9 +301,11 @@ extension WindowHost {
                        started: Int64, arrange: Int64)? = nil) {
         let full = needsFullLayout
         let layoutStart = full ? pass?.tick?.session.now() : nil
-        measureIfNeeded()
-        syncFocus()
-        syncPopovers(measure: full)
+        LayoutCounts.charging(self) {
+            measureIfNeeded()
+            syncFocus()
+            syncPopovers(measure: full)
+        }
         if let pass {
             let (tick, changes, span, started, arrange) = pass
             let end = tick?.session.now() ?? Int64(HostClock.now())
@@ -310,8 +315,8 @@ extension WindowHost {
             let id = tick?.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
                                       bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
                                       removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
-                                      layout: layout, paths: changes.paths.joined(separator: "\n"), work: counts)
-            WorkSentry.current?.report(id: id, changes: changes, duration: end - started, work: counts)
+                                      layout: layout, paths: changes.paths.joined(separator: "\n"), views: heldViews, work: counts)
+            WorkSentry.current?.report(id: id, changes: changes, duration: end - started, views: heldViews, work: counts)
         }
         probes.report { $0.layoutEnded(measured: full, at: $1) }
     }

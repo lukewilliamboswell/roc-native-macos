@@ -50,6 +50,13 @@ references the [`Substring.UTF8View`](https://developer.apple.com/documentation/
 metadata in `libswiftCore`, which `nm -m` lists on the compiled `WindowFrame`
 object.
 
+A spec, a recording or the sentry counts repeated layout work by
+exchanging two `NSView` methods for ones that count and call through
+(`host/window/LayoutCounts.swift`). It uses the Objective-C runtime's
+[class_getInstanceMethod](https://developer.apple.com/documentation/objectivec/class_getinstancemethod(_:_:))
+and [method_exchangeImplementations](https://developer.apple.com/documentation/objectivec/method_exchangeimplementations(_:_:)),
+which `libobjc` provides.
+
 The capture host uses Core Foundation's
 [CFRunLoop](https://developer.apple.com/documentation/corefoundation/cfrunloop)
 and [CFRunLoopObserver](https://developer.apple.com/documentation/corefoundation/cfrunloopobserver)

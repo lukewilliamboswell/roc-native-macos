@@ -258,6 +258,22 @@ removal, attribute writes, refresh, arrangement, fitting measurements,
 window resizes, list and row reloads, and row materialization. It
 also reports any pass longer than 16 ms, even with no changed nodes.
 
+One change can lay out a whole window, so AppKit's own work has an
+allowance that follows the window. `constraint-pass` gets 256, plus 4 for
+each view the window holds or that the update removes. `size-request` gets
+16 for each changed or removed node, at least 256, plus 4 for each of
+those views, because views ask for a size when they change and when they
+leave. Toolbar items count as views. The 16 is what every other judged
+counter gets for a changed node. The 4 is just above the most constraint
+passes for each view, about 3, that a settled update took in this
+repository's specs. A control that never settles repeats this work
+thousands of times and goes far past both.
+
+The closest healthy update is a new toolbar, in
+`tests/apps/menus/tests/specs/toolbar.scm`, with 285 of 304 size
+requests. If a check reports it on another macOS version, look at AppKit
+first: AppKit lays out the toolbar's items, and its own count can differ.
+
 Run `blueprint run check -- bench` to exercise the Rows fixture. To
 inspect its warning after building the harness, run these commands
 from the repository root.

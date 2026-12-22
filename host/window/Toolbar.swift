@@ -46,6 +46,8 @@ final class ToolbarDelegate: NSObject, NSToolbarDelegate, NSMenuItemValidation {
     private var entries: [NSToolbarItem.Identifier: Entry] = [:]
     private var identifiers: [NSToolbarItem.Identifier] = []
 
+    var itemCount: Int { identifiers.count }
+
     init(owner: WindowHost) { self.owner = owner }
 
     static func isCommand(_ node: Node) -> Bool {

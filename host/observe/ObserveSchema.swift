@@ -198,6 +198,15 @@ enum ObserveSchema {
             PRIMARY KEY (sync_id, op)
         ) WITHOUT ROWID;
 
+        CREATE TABLE idle_work (
+            id INTEGER PRIMARY KEY,
+            thread_id INTEGER NOT NULL REFERENCES threads (id),
+            window_id INTEGER NOT NULL,
+            end_ns INTEGER NOT NULL,
+            op TEXT NOT NULL,
+            count INTEGER NOT NULL
+        );
+
         CREATE TABLE findings (
             id INTEGER PRIMARY KEY,
             sync_id INTEGER NOT NULL REFERENCES syncs (id),

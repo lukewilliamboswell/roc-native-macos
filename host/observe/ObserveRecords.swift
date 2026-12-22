@@ -81,6 +81,7 @@ extension ObserveFamily {
         case .audioClicks: "audio_clicks"
         case .specSteps: "spec_steps"
         case .input: "input"
+        case .idleWork: "idle_work"
         }
     }
 }

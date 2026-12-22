@@ -765,6 +765,14 @@
           "evidence": "_objc_empty_cache, the method cache an uninitialised class points at (apple-oss-distributions/objc4, runtime/objc-abi.h)"
         },
         {
+          "name": "_class_getInstanceMethod",
+          "evidence": "class_getInstanceMethod, for the layout counts in host/window/LayoutCounts.swift (https://developer.apple.com/documentation/objectivec/class_getinstancemethod(_:_:))"
+        },
+        {
+          "name": "_method_exchangeImplementations",
+          "evidence": "method_exchangeImplementations, for the layout counts in host/window/LayoutCounts.swift (https://developer.apple.com/documentation/objectivec/method_exchangeimplementations(_:_:))"
+        },
+        {
           "name": "_objc_allocWithZone",
           "evidence": "objc_allocWithZone (apple-oss-distributions/objc4, runtime/objc-internal.h)"
         },

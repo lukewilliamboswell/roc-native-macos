@@ -33,8 +33,8 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "5"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
-                ("platform_tables", "surface_frames,audio_clicks"),
+                ("schema_version", "6"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("platform_tables", "surface_frames,audio_clicks,idle_work"),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
                 ("clean_shutdown", "0"),
@@ -283,6 +283,7 @@ final class ObserveDatabase: ObserveSink {
             for _ in 0..<13 { numbers.append(try record.integer()) }
             let tickStart = try record.integer()
             try ensureTick(numbers[3], thread, record.integer(), tickStart)
+            let views = try record.integer()
             try insert("""
                 INSERT INTO syncs(thread_id,start_ns,id,tick_id,window_id,end_ns,turns,command_bytes,
                     changed,structure,removed,full_sync,is_mount,arrange_ns,layout_ns,paint_ns,changed_paths)
@@ -299,12 +300,16 @@ final class ObserveDatabase: ObserveSink {
             if options.sentry {
                 // Derive every finding from the same committed facts as the
                 // live check. A sync, its work and all findings share a fate.
-                let findings = WorkBudget.judge(work, changed: numbers[8], duration: numbers[5] - at, mount: numbers[12] != 0)
+                let findings = WorkBudget.judge(work, changed: numbers[8], removed: numbers[10], views: views, duration: numbers[5] - at,
+                                                mount: numbers[12] != 0)
                 for finding in findings {
                     try insert("INSERT INTO findings(sync_id,kind,op,value,per_node) VALUES(?1,?4,?5,?2,?3)",
                                [numbers[2], finding.value, finding.allowance], [finding.kind, finding.name])
                 }
             }
+        case .idleWork:
+            try insert("INSERT INTO idle_work(thread_id,end_ns,id,window_id,count,op) VALUES(?1,?2,?3,?4,?5,?6)",
+                       [thread, at, record.integer(), record.integer(), record.integer()], [record.text()])
         case .specSteps:
             let id = try record.integer()
             let line = try record.integer()

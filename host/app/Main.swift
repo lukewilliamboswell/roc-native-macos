@@ -22,6 +22,10 @@ struct Main {
         }
         Settings.start(environment: options.environment, spec: !launch.arguments.isEmpty, observing: launch.options?.noFile == false)
         Observe.start(launch.options)
+        // A trace alone has nowhere to put the counts.
+        if !launch.arguments.isEmpty || launch.options.map({ $0.sentry || !$0.noFile }) == true {
+            LayoutCounts.install()
+        }
         Observe.current?.observeMainRunLoop()
         var observers: [any Probe] = []
         if Settings.current.bench { observers.append(Bench(launched: launched)) }

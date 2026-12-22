@@ -2,7 +2,7 @@ import Foundation
 
 enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
-    case layoutPass, fittingSize, windowResize, listReload, listRowReload, rowMaterialize, displayForced
+    case layoutPass, constraintPass, sizeRequest, fittingSize, windowResize, listReload, listRowReload, rowMaterialize, displayForced
 
     var name: String {
         switch self {
@@ -14,6 +14,8 @@ enum WorkOp: Int, CaseIterable {
         case .refresh: "refresh"
         case .arrange: "arrange"
         case .layoutPass: "layout-pass"
+        case .constraintPass: "constraint-pass"
+        case .sizeRequest: "size-request"
         case .fittingSize: "fitting-size"
         case .windowResize: "window-resize"
         case .listReload: "list-reload"
@@ -34,6 +36,9 @@ struct WorkCounters {
     var refresh: Int64 = 0
     var arrange: Int64 = 0
     var layoutPass: Int64 = 0
+    /// Counted for a spec, a recording or the sentry (`LayoutCounts`).
+    var constraintPass: Int64 = 0
+    var sizeRequest: Int64 = 0
     var fittingSize: Int64 = 0
     var windowResize: Int64 = 0
     var listReload: Int64 = 0
@@ -52,6 +57,8 @@ struct WorkCounters {
             case .refresh: refresh
             case .arrange: arrange
             case .layoutPass: layoutPass
+            case .constraintPass: constraintPass
+            case .sizeRequest: sizeRequest
             case .fittingSize: fittingSize
             case .windowResize: windowResize
             case .listReload: listReload
@@ -70,6 +77,8 @@ struct WorkCounters {
             case .refresh: refresh = newValue
             case .arrange: arrange = newValue
             case .layoutPass: layoutPass = newValue
+            case .constraintPass: constraintPass = newValue
+            case .sizeRequest: sizeRequest = newValue
             case .fittingSize: fittingSize = newValue
             case .windowResize: windowResize = newValue
             case .listReload: listReload = newValue
@@ -102,6 +111,9 @@ enum WorkBudget {
         .viewCreate, .viewRemove, .attrApply, .refresh, .arrange,
         .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize,
     ]
+    /// AppKit's own work. The manual gives its allowance and the reasons
+    /// (docs/checking.adoc, "Watch a running app's budget").
+    static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
 
     struct Finding: Equatable {
         let op: WorkOp?
@@ -112,12 +124,22 @@ enum WorkBudget {
         var name: String { op?.name ?? "duration-ns" }
     }
 
-    static func judge(_ work: WorkCounters, changed: Int64, duration: Int64, mount: Bool) -> [Finding] {
+    static func judge(_ work: WorkCounters, changed: Int64, removed: Int64 = 0, views: Int64, duration: Int64, mount: Bool) -> [Finding] {
         guard !mount else { return [] }
-        let limit = changed > Int64.max / 16 ? Int64.max : 16 * max(16, changed)
+        func sum(_ a: Int64, _ b: Int64) -> Int64 { a > .max - b ? .max : a + b }
+        func allowed(_ nodes: Int64) -> Int64 { nodes > .max / 16 ? .max : 16 * max(16, nodes) }
+        let limit = allowed(changed)
         var findings: [Finding] = []
         for op in judged where work[op] > limit {
             findings.append(Finding(op: op, value: work[op], allowance: limit))
+        }
+        let held = sum(views, work.viewRemove)
+        for op in layout {
+            let base = op == .sizeRequest ? allowed(sum(changed, removed)) : 256
+            let allowance = sum(base, held > .max / 4 ? .max : 4 * held)
+            if work[op] > allowance {
+                findings.append(Finding(op: op, value: work[op], allowance: allowance))
+            }
         }
         if duration > frame {
             findings.append(Finding(op: nil, value: duration, allowance: frame))

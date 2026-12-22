@@ -9,6 +9,7 @@ Queries := [].{
 		{ name: "effects", filename: "effects.sql", sql: sql_effects },
 		{ name: "frames", filename: "frames.sql", sql: sql_frames },
 		{ name: "health", filename: "health.sql", sql: sql_health },
+		{ name: "idle_work", filename: "idle_work.sql", sql: sql_idle_work },
 		{ name: "input_latency", filename: "input_latency.sql", sql: sql_input_latency },
 		{ name: "resources", filename: "resources.sql", sql: sql_resources },
 		{ name: "slow_ticks", filename: "slow_ticks.sql", sql: sql_slow_ticks },
@@ -483,7 +484,8 @@ sql_compare =
 	\\        (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
 	\\        (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
 	\\        (SELECT COUNT(*) FROM main.syncs) AS syncs,
-	\\        (SELECT SUM(count) FROM main.sync_work) AS sync_work
+	\\        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
+	\\        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
 	\\),
 	\\b AS (
 	\\    SELECT
@@ -495,7 +497,8 @@ sql_compare =
 	\\        (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,
 	\\        (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
 	\\        (SELECT COUNT(*) FROM other.syncs) AS syncs,
-	\\        (SELECT SUM(count) FROM other.sync_work) AS sync_work
+	\\        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS sync_work,
+	\\        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work
 	\\),
 	\\stat_rows (ord, stat, family, also, scale, a, b) AS (
 	\\    SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b
@@ -513,6 +516,7 @@ sql_compare =
 	\\    UNION ALL SELECT 10, 'sync_work', 'sync_work', NULL, NULL, a.sync_work, b.sync_work FROM a, b
 	\\    UNION ALL SELECT 11, 'sync_work_per_sync', 'sync_work', 'syncs', 1.0,
 	\\        1.0 * a.sync_work / NULLIF(a.syncs, 0), 1.0 * b.sync_work / NULLIF(b.syncs, 0) FROM a, b
+	\\    UNION ALL SELECT 12, 'appkit_work', 'sync_work', NULL, NULL, a.appkit_work, b.appkit_work FROM a, b
 	\\),
 	\\wanted (stat, family) AS (
 	\\    SELECT stat, family FROM stat_rows
@@ -1085,6 +1089,45 @@ sql_health =
 	\\FROM metadata ORDER BY key;
 	\\
 
+sql_idle_work =
+	\\-- idle_work.sql: what layout work did AppKit do between updates?
+	\\--
+	\\--   sqlite3 -readonly -header -column cap.db < observatory/queries/idle_work.sql
+	\\--
+	\\-- A row covers a window from the end of one turn or update to the start
+	\\-- of the next. A live resize works on every frame, so large counts there
+	\\-- are normal. In a window at rest they show a control that never settles.
+	\\-- Only macOS captures record this table.
+	\\
+	\\-- The 20 largest counts, with the turn that ended each one.
+	\\WITH evidence AS (
+	\\    SELECT CASE WHEN status = 'complete' THEN 'complete'
+	\\                WHEN status = 'partial' THEN 'partial: ' || omitted_events || ' omitted'
+	\\                ELSE 'not known' END AS evidence_status,
+	\\           CASE WHEN status = 'partial' THEN reason
+	\\                WHEN status = 'complete' THEN ''
+	\\                ELSE COALESCE(reason, 'No idle work status in this capture.') END AS evidence_reason
+	\\    FROM (SELECT 1) AS session
+	\\    LEFT JOIN measurement_status ON family = 'idle_work'
+	\\),
+	\\report AS (
+	\\    SELECT
+	\\        i.id,
+	\\        i.window_id,
+	\\        ROUND(i.end_ns / 1000000.0, 2) AS end_ms,
+	\\        i.op,
+	\\        i.count,
+	\\        (SELECT t.id FROM turns AS t WHERE t.start_ns >= i.end_ns ORDER BY t.start_ns, t.id LIMIT 1) AS next_turn_id
+	\\    FROM idle_work AS i
+	\\    ORDER BY i.count DESC, i.id
+	\\    LIMIT 20
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, r.*
+	\\FROM evidence AS e
+	\\LEFT JOIN report AS r ON 1
+	\\ORDER BY r.count DESC, r.id;
+	\\
+
 sql_input_latency =
 	\\-- Input delivered to Roc by AppKit, with time to each recorded milestone.
 	\\-- The queue uses the event's uptime timestamp at millisecond precision.
@@ -1490,6 +1533,8 @@ sql_syncs =
 	\\-- WindowHost.sync updates one window after a batch. A no-op has
 	\\-- full_sync = 0. Only the separate counter and budget reports need
 	\\-- sync_work or findings, which older captures may not include.
+	\\-- constraint-pass and size-request count AppKit's own work, so they are
+	\\-- kept apart from the host's totals.
 	\\
 	\\-- 1. Overview. p50 and p95 are nearest rank.
 	\\WITH
@@ -1523,7 +1568,8 @@ sql_syncs =
 	\\        (SELECT SUM(changed) FROM syncs) AS changed,
 	\\        (SELECT SUM(structure) FROM syncs) AS structure,
 	\\        (SELECT SUM(removed) FROM syncs) AS removed,
-	\\        (SELECT SUM(count) FROM sync_work) AS work,
+	\\        (SELECT SUM(count) FROM sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS work,
+	\\        (SELECT SUM(count) FROM sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work,
 	\\        (SELECT MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) FROM ranked) AS p50,
 	\\        (SELECT MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) FROM ranked) AS p95,
 	\\        (SELECT MAX(v) FROM ranked) AS max,
@@ -1542,6 +1588,7 @@ sql_syncs =
 	\\    o.removed,
 	\\    o.work,
 	\\    ROUND(1.0 * o.work / NULLIF(o.changed, 0), 2) AS work_per_changed_node,
+	\\    o.appkit_work,
 	\\    ROUND(o.p50 / 1000000.0, 2) AS p50_ms,
 	\\    ROUND(o.p95 / 1000000.0, 2) AS p95_ms,
 	\\    ROUND(o.max / 1000000.0, 2) AS max_ms,
@@ -1614,7 +1661,14 @@ sql_syncs =
 	\\    SELECT sync_id, op, count FROM (
 	\\        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
 	\\        FROM sync_work
-	\\        WHERE sync_id IN (SELECT id FROM slow)
+	\\        WHERE sync_id IN (SELECT id FROM slow) AND op NOT IN ('constraint-pass', 'size-request')
+	\\    ) WHERE rn = 1
+	\\),
+	\\top_appkit AS (
+	\\    SELECT sync_id, op, count FROM (
+	\\        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
+	\\        FROM sync_work
+	\\        WHERE sync_id IN (SELECT id FROM slow) AND op IN ('constraint-pass', 'size-request')
 	\\    ) WHERE rn = 1
 	\\),
 	\\report AS (
@@ -1635,9 +1689,11 @@ sql_syncs =
 	\\        s.removed,
 	\\        s.full_sync,
 	\\        t.op || '=' || t.count AS top_counter,
+	\\        k.op || '=' || k.count AS top_appkit_counter,
 	\\        s.changed_paths
 	\\    FROM slow AS s
 	\\    LEFT JOIN top_op AS t ON t.sync_id = s.id
+	\\    LEFT JOIN top_appkit AS k ON k.sync_id = s.id
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.*
 	\\FROM evidence AS e

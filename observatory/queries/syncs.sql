@@ -7,6 +7,8 @@
 -- WindowHost.sync updates one window after a batch. A no-op has
 -- full_sync = 0. Only the separate counter and budget reports need
 -- sync_work or findings, which older captures may not include.
+-- constraint-pass and size-request count AppKit's own work, so they are
+-- kept apart from the host's totals.
 
 -- 1. Overview. p50 and p95 are nearest rank.
 WITH
@@ -40,7 +42,8 @@ overview AS (
         (SELECT SUM(changed) FROM syncs) AS changed,
         (SELECT SUM(structure) FROM syncs) AS structure,
         (SELECT SUM(removed) FROM syncs) AS removed,
-        (SELECT SUM(count) FROM sync_work) AS work,
+        (SELECT SUM(count) FROM sync_work WHERE op NOT IN ('constraint-pass', 'size-request')) AS work,
+        (SELECT SUM(count) FROM sync_work WHERE op IN ('constraint-pass', 'size-request')) AS appkit_work,
         (SELECT MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) FROM ranked) AS p50,
         (SELECT MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) FROM ranked) AS p95,
         (SELECT MAX(v) FROM ranked) AS max,
@@ -59,6 +62,7 @@ SELECT
     o.removed,
     o.work,
     ROUND(1.0 * o.work / NULLIF(o.changed, 0), 2) AS work_per_changed_node,
+    o.appkit_work,
     ROUND(o.p50 / 1000000.0, 2) AS p50_ms,
     ROUND(o.p95 / 1000000.0, 2) AS p95_ms,
     ROUND(o.max / 1000000.0, 2) AS max_ms,
@@ -131,7 +135,14 @@ top_op AS (
     SELECT sync_id, op, count FROM (
         SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
         FROM sync_work
-        WHERE sync_id IN (SELECT id FROM slow)
+        WHERE sync_id IN (SELECT id FROM slow) AND op NOT IN ('constraint-pass', 'size-request')
+    ) WHERE rn = 1
+),
+top_appkit AS (
+    SELECT sync_id, op, count FROM (
+        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
+        FROM sync_work
+        WHERE sync_id IN (SELECT id FROM slow) AND op IN ('constraint-pass', 'size-request')
     ) WHERE rn = 1
 ),
 report AS (
@@ -152,9 +163,11 @@ report AS (
         s.removed,
         s.full_sync,
         t.op || '=' || t.count AS top_counter,
+        k.op || '=' || k.count AS top_appkit_counter,
         s.changed_paths
     FROM slow AS s
     LEFT JOIN top_op AS t ON t.sync_id = s.id
+    LEFT JOIN top_appkit AS k ON k.sync_id = s.id
 )
 SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e

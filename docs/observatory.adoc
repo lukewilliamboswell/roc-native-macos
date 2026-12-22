@@ -104,6 +104,10 @@ sqlite3 -readonly -header -column CAPTURE \
   "SELECT op, count FROM sync_work WHERE sync_id = SEARCH_SYNC ORDER BY op"
 ----
 
+To see layout work that no update caused, run
+`roc run macos observe CAPTURE idle_work`. A large count in a window that
+nobody was resizing shows a control that never settles.
+
 The driven `search-select` spec uses the 200 sample cards and fills the
 field with `Lisbon` in one step. It shows 12 matches. In one recording,
 `row-materialize` counted 9 rows and `view-create` counted 27 views in

@@ -2,7 +2,7 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 5. SQLite 3.8.2 or
+A macOS observatory file uses SQLite schema version 6. SQLite 3.8.2 or
 later can read the file, regardless of which macOS version wrote it.
 During recording, read the database in place so SQLite can see its
 write-ahead log. Close the app before copying the file. See
@@ -30,13 +30,13 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version, platform` | `5` and `macos`
+| `schema_version, platform` | `6` and `macos`
 | `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
 | `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
-| `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks`
+| `platform_tables` | Additional macOS tables, `surface_frames,audio_clicks,idle_work`
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -132,6 +132,7 @@ Each report uses its query name as the SQL filename in
 | `slow_ticks` | Where the slowest ticks spent time, including the time outside host ticks in each run loop pass
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | Which native updates and view operations cost the most
+| `idle_work` | The most layout work AppKit did in a window between updates
 | `effects` | Queue, run and delivery times for effects and their outcomes
 | `workers` | Work on other threads and queue depth over time
 | `frames` | Frame pacing by surface and renderer, and the latest presentations with their overlapping turns
@@ -376,6 +377,8 @@ its own work. A dropped sync takes all its work rows with it.
 | `refresh` | View owners the host refreshes
 | `arrange` | Stacks the host arranges
 | `layout-pass` | Window syncs that run AppKit layout
+| `constraint-pass` | Times a view updated its constraints. A view counts again each time AppKit restarts the pass, so a control that never settles shows here
+| `size-request` | Times a view told AppKit that its natural size may have changed
 | `fitting-size` | Explicit measurements of the window document or a list cell
 | `window-resize` | Calls to set the window content size
 | `list-reload` | Whole-table reload calls
@@ -384,9 +387,28 @@ its own work. A dropped sync takes all its work rows with it.
 | `display-forced` | Display requests forced by the benchmark driver after turns
 |===
 
-The counters describe host operations. AppKit's internal views and
-automatic layout and display are outside these counts. For `sync_work`,
-`measurement_status.rows_recorded` counts counter rows and
+The counters describe host operations. `constraint-pass` and
+`size-request` also count the views AppKit keeps inside its controls.
+AppKit's other automatic layout and display is outside these counts.
+The host counts these two only while a spec, a recording or the sentry
+runs. `roc run macos dev` turns the sentry on. A plain launch and
+`signposts,to=none` never install the counting. Each count passes the
+call straight on to AppKit and allocates nothing. A view in no window yet, such as a popover's page before it opens, counts
+for the window that holds its node. Work a turn causes while it applies
+its commands counts for the update that follows, even if a later turn
+runs that update.
+
+AppKit also lays out views between updates, for example on each frame
+while someone drags a window's edge. No change in the app caused that
+work, so `sync_work` leaves it out and `idle_work` records it. Each
+`idle_work` row covers one window from the end of a turn or update to the
+start of the next, or to the window's close. The first one covers the
+window's setup, before any turn. It gives the window, the time it ended,
+one of the two counters and its positive count. The sentry does not judge these
+rows, because a live resize can do any amount of this work. In a window
+at rest, a large count shows a control that never settles.
+
+For `sync_work`, `measurement_status.rows_recorded` counts counter rows and
 `measurement_status.dropped` counts lost syncs.
 
 [#capture-findings]
@@ -400,7 +422,7 @@ referencing `syncs.id`. Mounts are exempt.
 [cols="1,2,2,2",options="header"]
 |===
 | `kind` | `op` | `value` | `per_node`
-| `per-node` | The name from `sync_work` | Operations counted | The allowance, the greater of 256 and 16 times `syncs.changed`
+| `per-node` | The name from `sync_work` | Operations counted | The allowance, as xref:checking.adoc#watch-a-budget[the budget] sets it
 | `slow` | `duration-ns` | `end_ns - start_ns` | The limit of 16,000,000 nanoseconds
 |===
 

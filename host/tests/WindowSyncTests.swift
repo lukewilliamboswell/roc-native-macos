@@ -262,5 +262,62 @@ enum WindowSyncTests {
                 try check(try query(db, "PRAGMA foreign_key_check") == nil, "Orphaned capture rows.")
             }
         },
+        Case("WindowSyncTests.recordsAppKitWorkWithItsChange") {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let wasInstalled = LayoutCounts.installed
+            defer { if !wasInstalled { LayoutCounts.remove() } }
+            LayoutCounts.install()
+
+            let recording = try Observe(options: .init(detail: .summary, lossless: true,
+                                                       destination: directory.appendingPathComponent("layout.db").path),
+                                        onFailure: { print($0) }, onLimit: {})
+            defer { recording.writer.stop() }
+            let host = HostSplitTests.makeHost(deferredWindow: true)
+            defer { host.stop() }
+            let tick = ObserveTick(recording, window: host.primaryWindow.observationID)
+            host.observation = tick
+            defer { host.observation = nil }
+            let event = QueuedEvent(node: 1, handler: 7, payload: [])
+            let steps = SpecSteps("roc-spec 1")
+            /// What `expect-work` compares for a step that runs `body`.
+            @MainActor func step(_ body: () -> Void) -> WorkCounters {
+                let before = host.specWork(steps)
+                body()
+                return WorkCounters.delta(from: before, to: host.specWork(steps))
+            }
+
+            let setup = host.primaryWindow.work
+            host.timed(.mount) { [0] + element("ui-text", id: 1) + text("Label") }
+            LayoutCounts.unowned = 0
+            let changed = step { host.timed(event: event) { [0] + attribute("font-size", "23") } }
+            let deferred = step { host.timed(layout: false, event: event) { [0] + attribute("font-size", "11") } }
+            // AppKit asks for sizes while no turn or update runs.
+            let idle = step { for _ in 0..<3 { host.node(1).view?.invalidateIntrinsicContentSize() } }
+            let later = step { host.timed(event: event) { [0] + element("ui-button", id: 2) } }
+            try check(changed.sizeRequest > 0 && deferred.sizeRequest > 0 && idle.sizeRequest == 3,
+                      "The steps asked for \(changed.sizeRequest), \(deferred.sizeRequest) and \(idle.sizeRequest) sizes.")
+            try check(LayoutCounts.unowned == 0, "\(LayoutCounts.unowned) calls from new views counted for no window.")
+            tick.finish()
+            try check(recording.writer.stop() == .complete, "Recording failed.")
+
+            let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+            for op in WorkBudget.layout {
+                let updates = "SELECT group_concat(n) FROM (SELECT COALESCE(count,0) AS n FROM syncs LEFT JOIN sync_work ON sync_id=id AND op='\(op.name)' WHERE is_mount=0 ORDER BY id)"
+                let recorded = try query(db, updates)
+                try check(recorded == "\(changed[op]),\(deferred[op] + later[op])",
+                          "The steps counted \(changed[op]), \(deferred[op]) and \(later[op]) of \(op.name), but the updates recorded \(recorded ?? "none").")
+            }
+            for (sql, expected) in [
+                // Setting the window up is idle work too: no turn has run yet.
+                ("SELECT SUM(count) FROM idle_work WHERE op='size-request' AND window_id=\(host.primaryWindow.observationID) AND end_ns<(SELECT end_ns FROM syncs WHERE is_mount=1)", String(setup.sizeRequest)),
+                ("SELECT SUM(count) FROM idle_work WHERE op='size-request' AND window_id=\(host.primaryWindow.observationID) AND end_ns>(SELECT end_ns FROM syncs WHERE is_mount=1)", "3"),
+                ("SELECT rows_recorded=(SELECT COUNT(*) FROM idle_work) FROM measurement_status WHERE family='idle_work' AND status='complete'", "1"),
+            ] {
+                let found = try query(db, sql)
+                try check(found == expected, "Got \(found ?? "none") instead of \(expected) from \(sql).")
+            }
+        },
     ]
 }

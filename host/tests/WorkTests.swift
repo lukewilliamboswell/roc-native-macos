@@ -40,7 +40,7 @@ enum WorkTests {
                 let duration = 16_000_000 + Int64(seed % 3) - 1
                 var work = WorkCounters()
                 var expected: [WorkBudget.Finding] = []
-                for op in WorkOp.allCases {
+                for op in WorkOp.allCases where !WorkBudget.layout.contains(op) {
                     seed = seed &* 6364136223846793005 &+ 1
                     let value = limit + Int64((seed >> 20) % 5) - 2
                     work[op] = value
@@ -52,14 +52,57 @@ enum WorkTests {
                     expected.append(.init(op: nil, value: duration, allowance: 16_000_000))
                 }
                 let mount = index % 4 == 0
-                let result = WorkBudget.judge(work, changed: changed, duration: duration, mount: mount)
+                let result = WorkBudget.judge(work, changed: changed, views: 0, duration: duration, mount: mount)
                 try check(result == (mount ? [] : expected), "Incorrect budget findings at case \(index).")
             }
             var all = WorkCounters()
             for op in WorkOp.allCases { all[op] = Int64.max }
-            try check(WorkBudget.judge(all, changed: .max, duration: 0, mount: false).isEmpty, "The allowance overflowed.")
-            try check(WorkBudget.judge(all, changed: 0, duration: 16_000_001, mount: false).count == 11,
+            try check(WorkBudget.judge(all, changed: .max, views: .max, duration: 0, mount: false).isEmpty, "The allowance overflowed.")
+            all.viewRemove = 1000
+            try check(WorkBudget.judge(all, changed: 0, views: 0, duration: 16_000_001, mount: false).count == 13,
                       "A relayout without changed nodes did not check every budget.")
+            // Both of AppKit's counters follow the window. Only size
+            // requests also follow the number of changes.
+            var passes = WorkCounters()
+            passes.constraintPass = 457
+            passes.sizeRequest = 1801
+            let found = WorkBudget.judge(passes, changed: 100, views: 50, duration: 0, mount: false)
+            try check(found == [.init(op: .constraintPass, value: 457, allowance: 456),
+                                .init(op: .sizeRequest, value: 1801, allowance: 1800)], "Incorrect layout findings: \(found).")
+            // A removed node counts as a changed one, and only here.
+            let removed = WorkBudget.judge(passes, changed: 60, removed: 40, views: 50, duration: 0, mount: false)
+            try check(removed == found, "Removed nodes were not counted: \(removed).")
+            // A value equal to its allowance is not over it.
+            passes.constraintPass = 456
+            passes.sizeRequest = 1800
+            let equal = WorkBudget.judge(passes, changed: 100, views: 50, duration: 0, mount: false)
+            try check(equal.isEmpty, "Work equal to its allowance was reported: \(equal).")
+            try check(WorkBudget.judge(passes, changed: 0, views: 0, duration: 0, mount: true).isEmpty, "A mount was judged.")
+        },
+        // Counts that specs recorded, and a larger removal at the same rate.
+        Case("WorkTests.judgesRecordedLayout") {
+            func judge(changed: Int64, removed: Int64 = 0, views: Int64, viewsRemoved: Int64 = 0,
+                       passes: Int64, sizes: Int64) -> [WorkBudget.Finding] {
+                var work = WorkCounters()
+                work.constraintPass = passes
+                work.sizeRequest = sizes
+                work.viewRemove = viewsRemoved
+                return WorkBudget.judge(work, changed: changed, removed: removed, views: views, duration: 0, mount: false)
+            }
+            let sort = judge(changed: 101, views: 62, passes: 162, sizes: 864)
+            try check(sort.isEmpty, "Sorting rows was reported: \(sort).")
+            let screen = judge(changed: 164, views: 101, passes: 227, sizes: 673)
+            try check(screen.isEmpty, "Opening a full screen was reported: \(screen).")
+            let closed = judge(changed: 1, removed: 260, views: 1, viewsRemoved: 141, passes: 202, sizes: 938)
+            try check(closed.isEmpty, "Closing a page was reported: \(closed).")
+            let large = judge(changed: 1, removed: 460, views: 1, viewsRemoved: 250, passes: 358, sizes: 1663)
+            try check(large.isEmpty, "Closing a large page was reported: \(large).")
+            let wasteful = judge(changed: 1, removed: 460, views: 1, viewsRemoved: 250, passes: 2104, sizes: 14_712)
+            try check(wasteful == [.init(op: .constraintPass, value: 2104, allowance: 1260),
+                                   .init(op: .sizeRequest, value: 14_712, allowance: 8380)], "A wasteful removal gave \(wasteful).")
+            let stalled = judge(changed: 1, views: 25, passes: 2104, sizes: 14_712)
+            try check(stalled == [.init(op: .constraintPass, value: 2104, allowance: 356),
+                                  .init(op: .sizeRequest, value: 14_712, allowance: 356)], "A stalled update gave \(stalled).")
         },
         Case("WorkTests.slowAndCounterOnOneLine") {
             var limiter = WorkBudget.Limiter()

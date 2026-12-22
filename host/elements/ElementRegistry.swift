@@ -175,6 +175,10 @@ extension Host {
         guard let kind = elementKind(for: n) else {
             fatal("<\(name)> is not a native element this host knows")
         }
+        LayoutCounts.charging(window(of: n)) { makeView(n, kind) }
+    }
+
+    private func makeView(_ n: Node, _ kind: any ElementKind) {
         guard let view = kind.make(n) else { return }
         // Remember the native priorities before width, height and squeeze
         // change them so auto and standard can restore them.
@@ -191,6 +195,10 @@ extension Host {
     func setAttr(_ n: Node, _ name: String, _ value: String?, record: Bool = true) {
         if record { recordNodeWrite(n) }
         if let value { n.attrs[name] = value } else { n.attrs.removeValue(forKey: name) }
+        LayoutCounts.charging(window(of: n)) { writeAttr(n, name, value, record: record) }
+    }
+
+    private func writeAttr(_ n: Node, _ name: String, _ value: String?, record: Bool) {
         let kind = elementKind(for: n)
         if kind?.write(n, name, value, record: record) == true { return }
         if kind?.isPaintOnly(name) != true {
@@ -201,6 +209,10 @@ extension Host {
     }
 
     func applyAttr(_ n: Node, _ name: String, _ value: String?) {
+        LayoutCounts.charging(window(of: n)) { applyToView(n, name, value) }
+    }
+
+    private func applyToView(_ n: Node, _ name: String, _ value: String?) {
         if let view = n.view {
             window(of: n)?.work.attrApply += 1
             switch name {

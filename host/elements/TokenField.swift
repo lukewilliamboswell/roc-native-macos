@@ -36,8 +36,6 @@ final class TokenField: NSTokenField {
     }
 
     private var measured: Measured?
-    /// How often the field asked for a new size (tests).
-    private(set) var sizeRequests = 0
 
     override func invalidateIntrinsicContentSize() {
         // AppKit validates the active editor whenever it measures the field:
@@ -55,7 +53,6 @@ final class TokenField: NSTokenField {
         } else {
             measured = nil
         }
-        sizeRequests += 1
         super.invalidateIntrinsicContentSize()
     }
 

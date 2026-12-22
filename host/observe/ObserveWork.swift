@@ -87,13 +87,13 @@ extension ObserveTick {
     @discardableResult
     func recordSync(window: Int64, start: Int64, end: Int64, turns: Int, bytes: Int,
                     changed: Int, structure: Int, removed: Int, full: Bool, mount: Bool,
-                    arrange: Int64, layout: Int64, paths: String, work: WorkCounters) -> Int64 {
+                    arrange: Int64, layout: Int64, paths: String, views: Int64, work: WorkCounters) -> Int64 {
         let sync = session.nextID()
         arrangeNs += arrange
         var row = ObserveRecord([
             session.ui, start, sync, id, window, end, Int64(turns), Int64(bytes), Int64(changed),
             Int64(structure), Int64(removed), full ? 1 : 0, mount ? 1 : 0, arrange, layout,
-            self.start, self.window,
+            self.start, self.window, views,
         ], [paths])
         // The sync and its work must survive or be dropped together.
         for op in WorkOp.allCases where work[op] > 0 {
@@ -112,6 +112,16 @@ extension ObserveTick {
     }
 }
 
+extension Observe {
+    /// Work between updates has no sync to join, so it has its own rows.
+    func recordIdle(window: Int64, work: WorkCounters) {
+        for op in WorkBudget.layout where work[op] > 0 {
+            let row = ObserveRecord([ui, now(), nextID(), window, work[op]], [op.name])
+            writer.record(.idleWork, row.bytes)
+        }
+    }
+}
+
 /// One limiter across windows and reloads. When there is no SQLite session
 /// a local sequence still identifies the pass in a live diagnostic.
 @MainActor
@@ -125,9 +135,9 @@ final class WorkSentry {
         current = WorkSentry()
     }
 
-    func report(id: Int64?, changes: SyncChanges, duration: Int64, work: WorkCounters) {
+    func report(id: Int64?, changes: SyncChanges, duration: Int64, views: Int64, work: WorkCounters) {
         if id == nil { sequence += 1 }
-        let findings = WorkBudget.judge(work, changed: Int64(changes.changed), duration: duration, mount: changes.mount)
+        let findings = WorkBudget.judge(work, changed: Int64(changes.changed), removed: Int64(changes.removed), views: views, duration: duration, mount: changes.mount)
         guard !findings.isEmpty,
               let held = limiter.report(at: HostClock.now(), count: findings.count, slow: duration > WorkBudget.frame) else { return }
         // A count is incomparable with nanoseconds. Name the largest

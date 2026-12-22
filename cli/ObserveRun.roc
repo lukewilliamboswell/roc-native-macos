@@ -36,6 +36,7 @@ query_list =
 	\\slow_ticks     Which ticks were slow, and where did they spend time?
 	\\turns          Which handlers took the most time in total?
 	\\syncs          Which window updates did the most work?
+	\\idle_work      What layout work did AppKit do between updates?
 	\\effects        How long did effects wait, run and take to deliver?
 	\\workers        What work ran on other threads?
 	\\frames         How regularly did surfaces draw and reach the screen?
@@ -93,7 +94,7 @@ publish_query! = |temp, path, sql| {
 	Path.rename!(temp, path)
 }
 
-capture_schema = "5"
+capture_schema = "6"
 
 ## Check both schema versions before presenting any report. Missing metadata
 ## and unreadable databases produce sqlite3's own error.

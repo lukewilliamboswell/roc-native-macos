@@ -534,7 +534,10 @@ final class Host: NSObject {
                 tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
             }
             pageHandles.flushRouteTraces()
-            let totals = applyBatch(batch, layout: layout, mount: kind == .mount)
+            var totals: [UInt8: CommandTotals] = [:]
+            LayoutCounts.charging(eventWindow ?? activeWindow) {
+                totals = applyBatch(batch, layout: layout, mount: kind == .mount)
+            }
             let ended = tick.map { _ in HostClock.now() }
             if let tick, let turn, let observedEnd, let ended {
                 let applied = captureProbe?.session === tick.session ? captureProbe?.appliedAt : nil
@@ -552,12 +555,26 @@ final class Host: NSObject {
         let suspended = !trackingWork ? [] : windows.compactMap { window in
             window.suspendSyncWork().map { (window, $0) }
         }
+        if trackingWork, turnDepth == 1 {
+            for window in windows { recordIdleWork(of: window, turnBegan: true) }
+        }
         defer {
             for (window, span) in suspended { window.resumeSyncWork(span) }
+            if trackingWork, turnDepth == 1 {
+                for window in windows { window.collectWork() }
+            }
             turnDepth -= 1
             finishTurnOrSync()
         }
         perform()
+    }
+
+    /// Close `window`'s idle work where a turn, or an update outside one,
+    /// begins. A running turn's own work belongs to its update instead.
+    func recordIdleWork(of window: WindowHost, turnBegan: Bool = false) {
+        guard turnBegan || turnDepth == 0 else { return }
+        let idle = window.takeIdleWork()
+        (observation?.session ?? Observe.current)?.recordIdle(window: window.observationID, work: idle)
     }
 
     private func callEngine(_ call: () -> [UInt8]) -> [UInt8] {
@@ -571,7 +588,10 @@ final class Host: NSObject {
 
     #if HOST_TEST
     func apply(_ call: () -> [UInt8], layout: Bool = true) {
-        withinTurn { _ = applyBatch(callEngine(call), layout: layout) }
+        withinTurn {
+            let batch = callEngine(call)
+            LayoutCounts.charging(eventWindow ?? activeWindow) { _ = applyBatch(batch, layout: layout) }
+        }
     }
 
     func apply(_ batch: [UInt8], layout: Bool = true) {

@@ -556,6 +556,7 @@ final class WindowHost {
     }
 
     func detach() {
+        host?.recordIdleWork(of: self)
         detachFrameName()
         // A new page can declare a window after the old page used a plain root.
         // Keep the old content size through the new page's first measurement.
@@ -639,7 +640,9 @@ final class WindowHost {
         return changes
     }
 
-    private func collectWork() {
+    /// Move the work done since the last call into this window's running
+    /// update, or keep it for the next one.
+    func collectWork() {
         let delta = WorkCounters.delta(from: workBaseline, to: work)
         workBaseline = work
         if let activeWork {
@@ -648,6 +651,24 @@ final class WindowHost {
             pendingWork.add(delta)
         }
     }
+
+    /// AppKit's layout work since the last turn or update ended, such as
+    /// each frame of a live resize. No change caused it, so the next update
+    /// is not charged for it. Work kept from a turn that deferred its layout
+    /// stays for that update.
+    func takeIdleWork() -> WorkCounters {
+        let kept = pendingWork
+        collectWork()
+        var idle = WorkCounters()
+        for op in WorkBudget.layout {
+            idle[op] = pendingWork[op] - kept[op]
+            pendingWork[op] = kept[op]
+        }
+        return idle
+    }
+
+    /// The views in the window, with its toolbar's items.
+    var heldViews: Int64 { work.liveViews + Int64(toolbar.itemCount) }
 
     func beginSyncWork() -> WorkSpan {
         collectWork()

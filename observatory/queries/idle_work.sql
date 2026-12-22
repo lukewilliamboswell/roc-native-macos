@@ -1,0 +1,36 @@
+-- idle_work.sql: what layout work did AppKit do between updates?
+--
+--   sqlite3 -readonly -header -column cap.db < observatory/queries/idle_work.sql
+--
+-- A row covers a window from the end of one turn or update to the start
+-- of the next. A live resize works on every frame, so large counts there
+-- are normal. In a window at rest they show a control that never settles.
+-- Only macOS captures record this table.
+
+-- The 20 largest counts, with the turn that ended each one.
+WITH evidence AS (
+    SELECT CASE WHEN status = 'complete' THEN 'complete'
+                WHEN status = 'partial' THEN 'partial: ' || omitted_events || ' omitted'
+                ELSE 'not known' END AS evidence_status,
+           CASE WHEN status = 'partial' THEN reason
+                WHEN status = 'complete' THEN ''
+                ELSE COALESCE(reason, 'No idle work status in this capture.') END AS evidence_reason
+    FROM (SELECT 1) AS session
+    LEFT JOIN measurement_status ON family = 'idle_work'
+),
+report AS (
+    SELECT
+        i.id,
+        i.window_id,
+        ROUND(i.end_ns / 1000000.0, 2) AS end_ms,
+        i.op,
+        i.count,
+        (SELECT t.id FROM turns AS t WHERE t.start_ns >= i.end_ns ORDER BY t.start_ns, t.id LIMIT 1) AS next_turn_id
+    FROM idle_work AS i
+    ORDER BY i.count DESC, i.id
+    LIMIT 20
+)
+SELECT e.evidence_status, e.evidence_reason, r.*
+FROM evidence AS e
+LEFT JOIN report AS r ON 1
+ORDER BY r.count DESC, r.id;
