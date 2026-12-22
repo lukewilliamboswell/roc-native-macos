@@ -8,9 +8,6 @@ final class DisclosureKind: ElementHandler, ElementKind {
         let triangle = InputButton(title: "", target: self, action: #selector(toggled(_:)))
         triangle.setButtonType(.pushOnPushOff)
         triangle.bezelStyle = .disclosure
-        // AppKit draws this bezel but does not expose it to accessibility.
-        triangle.setAccessibilityElement(true)
-        triangle.setAccessibilityRole(.disclosureTriangle)
         return triangle
     }
 
@@ -27,10 +24,7 @@ final class DisclosureKind: ElementHandler, ElementKind {
         switch name {
         case "checked":
             host.setChecked(button, value, mixed: false)
-            let checked = button.state == .on
-            button.setAccessibilityExpanded(checked)
-            button.setAccessibilityValue(NSNumber(value: checked))
-        case "label": button.setAccessibilityLabel(value)
+        case "label": host.applyControlLabel(button, value)
         default: return host.applyButton(button, n, name, value)
         }
         return true

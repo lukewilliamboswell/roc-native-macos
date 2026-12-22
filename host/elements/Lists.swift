@@ -599,9 +599,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         case "plain": table.style = .plain
         case "source-list":
             table.style = .sourceList
-            // Switching to Source List invalidates AppKit's row count.
-            // Cache the old count now, before RowModel publishes the new
-            // count and inserts the first batch of rows.
+            // A new style makes AppKit ask for the row count again. Answer
+            // now, because `insertRows` adds to the count AppKit holds, and
+            // RowModel publishes the first rows before it inserts them.
             table.noteNumberOfRowsChanged()
         default: fatal("\(name): unknown style")
         }
@@ -688,9 +688,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             if word != "none" { host?.markChildren(owner) }
             return
         }
-        // AppKit restores the arrow from sortDescriptors but leaves its
-        // accessibility direction unknown, even on a sortable column.
-        // Synchronize the heading on restores and refused requests too.
+        // TODO: Remove `updateAccessibleSort` when AppKit gives a heading the
+        // direction of the table's `sortDescriptors`. "NSTableView leaves a
+        // heading's accessibility sort direction unknown when sortDescriptors is set"
+        // Restores and refused requests need it too.
         defer { updateAccessibleSort() }
         var descriptors: [NSSortDescriptor] = []
         if word != "none" {

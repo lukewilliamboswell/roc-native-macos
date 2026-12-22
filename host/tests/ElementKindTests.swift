@@ -399,7 +399,7 @@ enum ElementKindTests {
             view.state == .on && view.accessibilityLabel() == "Control label" && !view.isEnabled
         },
         Fixture("disclosure", NSButton.self, layout: [("checked", "true")] + controlLayout, paint: controlLabel) { _, _, view in
-            view.state == .on && view.isAccessibilityExpanded() && view.accessibilityLabel() == "Control label"
+            view.state == .on && view.accessibilityLabel() == "Control label"
         },
     ]
 

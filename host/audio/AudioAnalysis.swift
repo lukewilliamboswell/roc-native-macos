@@ -602,27 +602,19 @@ final class AudioAnalysis: @unchecked Sendable {
             // Bin 0 packs DC (real) with Nyquist (imaginary): keep DC only.
             imag[0] = 0
             vDSP_zvmags(&split, 1, power, 1, vDSP_Length(half))
-            // Channel powers are averaged, so opposite-phase stereo registers.
-            bins.withUnsafeMutableBufferPointer { bins in
-                Self.accumulate(power, into: bins.baseAddress!, channels: Float(channels))
-            }
+            // Channel powers are added, so opposite-phase stereo registers.
+            bins.withUnsafeMutableBufferPointer { b in vDSP_vadd(b.baseAddress!, 1, power, 1, b.baseAddress!, 1, vDSP_Length(half)) }
         }
         return (meanSquare, peak, mono, bins)
     }
 
-    // With the class fields and array mutation in the same loop the
-    // pinned optimizer sometimes adds an alias check and sometimes
-    // does not. Give it the same pair of raw buffers on every build.
-    @inline(never) private static func accumulate(_ power: UnsafePointer<Float>, into bins: UnsafeMutablePointer<Float>, channels: Float) {
-        for k in 0..<(window / 2) { bins[k] += power[k] / channels }
-    }
-
-    private func bandLevels(_ bins: [Float]) -> [Float] {
+    /// `bins` holds the sum of the channels' powers. The norm makes it a mean.
+    private func bandLevels(_ bins: [Float], channels: Int) -> [Float] {
         let n = AudioAnalysis.window, half = n / 2
         // vDSP_fft_zrip's output is twice the DFT's, and a Hann-windowed sine
         // of amplitude A has a one-sided energy of 3 A² N² / 32 in the DFT:
         // a full-scale sine's energy reads 1 (0 dB).
-        let norm = Float(3 * n * n) / 8
+        let norm = Float(3 * n * n) / 8 * Float(channels)
         let rate = fifoRate
         let width = rate / Double(n)
         var bands = [Float](repeating: 0, count: AudioAnalysis.bandCount)
@@ -688,7 +680,7 @@ final class AudioAnalysis: @unchecked Sendable {
         let n = AudioAnalysis.window, rate = fifoRate
         let channels = max(fifoChannels, 1)
         let (meanSquare, peak, mono, bins) = spectrum(offset: offset, channels: channels)
-        let bands = bandLevels(bins)
+        let bands = bandLevels(bins, channels: channels)
         let (lows, highs, wave) = waveform(mono, channels: channels)
         let sides = channelWaveforms(offset: offset, channels: channels)
         let centre = fifoStart + Int64(offset + n / 2)

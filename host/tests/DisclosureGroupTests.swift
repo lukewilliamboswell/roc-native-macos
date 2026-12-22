@@ -32,14 +32,16 @@ enum DisclosureGroupTests {
                 return []
             }
             let triangle = try require(node.view as? NSButton, "Expected a native disclosure triangle.")
+            // As for every button, assistive apps read the cell.
+            let exposed = try require(NSAccessibility.unignoredDescendant(of: triangle) as? NSButtonCell,
+                                      "AppKit should expose the triangle through its cell.")
             host.setAttr(node, "size", "small")
             host.setAttr(node, "label", "Bands")
             host.setAttr(node, "checked", "true")
             try check(triangle.bezelStyle == .disclosure && triangle.title.isEmpty,
                       "AppKit should draw the triangle without drawing a title.")
-            try check(triangle.isAccessibilityElement() && triangle.accessibilityRole() == .disclosureTriangle &&
-                      triangle.accessibilityLabel() == "Bands" && triangle.isAccessibilityExpanded() &&
-                      (triangle.accessibilityValue() as? NSNumber)?.boolValue == true,
+            try check(exposed.accessibilityRole() == .disclosureTriangle && exposed.accessibilityLabel() == "Bands" &&
+                      (exposed.accessibilityValue() as? NSNumber)?.boolValue == true,
                       "Accessibility should expose the disclosure role and its label.")
             try check(triangle.state == .on, "The engine's checked attribute should expand the triangle.")
             let window = host.primaryWindow.window
@@ -56,8 +58,8 @@ enum DisclosureGroupTests {
             try check(triangle.state == .on, "The triangle should keep the engine's last state until it responds.")
             host.setAttr(node, "checked", "false")
             host.setAttr(node, "label", "Filters")
-            try check(triangle.state == .off && triangle.accessibilityLabel() == "Filters" && triangle.title.isEmpty &&
-                      !triangle.isAccessibilityExpanded() && (triangle.accessibilityValue() as? NSNumber)?.boolValue == false,
+            try check(triangle.state == .off && exposed.accessibilityLabel() == "Filters" && triangle.title.isEmpty &&
+                      (exposed.accessibilityValue() as? NSNumber)?.boolValue == false,
                       "The engine can collapse and rename a live triangle.")
             try check(window.firstResponder === triangle, "An engine update should keep keyboard focus on the triangle.")
             host.setAttr(node, "enabled", "false")
