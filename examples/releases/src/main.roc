@@ -63,6 +63,22 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+## Handlers and views share these cells.
+## Give every cell its type here. An empty list, outbox or tag leaves the
+## type open, and Roc then builds the whole store again at each reference
+## to `cells` instead of once at compile time.
+cells : {
+	name : Engine.Cell(_, Str),
+	token : Engine.Cell(_, Str),
+	recent : Engine.Cell(_, List(Str)),
+	serial : Engine.Cell(_, U64),
+	job : Engine.Cell(_, Job),
+	progress : Engine.Cell(_, Ui.Progress),
+	items : Engine.Cell(_, List(Release)),
+	selected : Engine.Cell(_, U64),
+	message : Engine.Cell(_, Str),
+	retry : Engine.Cell(_, Bool),
+}
 cells = store.cells()
 
 ## Only validated repository names go into storage. A token stays in

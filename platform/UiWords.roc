@@ -666,9 +666,10 @@ UiWords :: [].{
 	## Six lowercase hexadecimal digits; a value above 0xffffff keeps its low 24 bits.
 	hex6 : U32 -> Str
 	hex6 = |value| {
-		alphabet = "0123456789abcdef".to_utf8()
-		nibbles = [0x100000.U32, 0x10000, 0x1000, 0x100, 0x10, 1].map(|place| ((value // place) % 16).to_u64())
-		Str.from_utf8(nibbles.map(|n| alphabet.get(n) ?? '0')) ?? crash "UiWords.hex6: hex digits are UTF-8"
+		# A scene writes two of these for each mark. Six digits fit inside a
+		# Str, so choosing literals keeps the word off the heap.
+		digit = |place| hex_digit((value // place) % 16)
+		"${digit(0x100000)}${digit(0x10000)}${digit(0x1000)}${digit(0x100)}${digit(0x10)}${digit(1)}"
 	}
 
 	## Six ASCII hexadecimal digits (either case) give an alpha-free sRGB colour.
@@ -711,6 +712,26 @@ validate_font_fields = |asset, family| {
 
 invalid_font_field : Str -> Bool
 invalid_font_field = |value| value.to_utf8().any(|byte| byte == 0 or byte == 10 or byte == 13)
+
+hex_digit : U32 -> Str
+hex_digit = |nibble| match nibble {
+	0 => "0"
+	1 => "1"
+	2 => "2"
+	3 => "3"
+	4 => "4"
+	5 => "5"
+	6 => "6"
+	7 => "7"
+	8 => "8"
+	9 => "9"
+	10 => "a"
+	11 => "b"
+	12 => "c"
+	13 => "d"
+	14 => "e"
+	_ => "f"
+}
 
 single_line : Str -> Str
 single_line = |text| text.replace_each("\n", " ").replace_each("\r", " ")

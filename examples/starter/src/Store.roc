@@ -55,6 +55,9 @@ Store := [Music].{
 		name : Str,
 	}
 
+	## A preset file being read, or nothing to import.
+	Importing : [NotImporting, ImportReading(File)]
+
 	## An export a worker is building (`Export`): the preset's name and file
 	## text, and a count so that exporting the same preset again asks again.
 	Exporting : [NotExporting, Building({ name : Str, text : Str, serial : U64 })]
@@ -121,6 +124,37 @@ Store := [Music].{
 	)
 
 	## The store's cells, for views and decisions to read and write.
+	## Give every cell its type here. An empty list, outbox or tag leaves the
+	## type open, and Roc then builds the whole store again at each reference
+	## to `cells` instead of once at compile time.
+	cells : {
+		queue : Engine.Cell(_, Queue(Track)),
+		player : Engine.Cell(_, Media.Player),
+		media : Engine.Cell(_, Engine.Outbox(List(Media.Command))),
+		facts : Engine.Cell(_, SystemFacts),
+		show_motion : Engine.Cell(_, Bool),
+		volume : Engine.Cell(_, I64),
+		measured : Engine.Cell(_, { track : U64, db : I64 }),
+		eq : Engine.Cell(_, Eq.Settings),
+		reads : Engine.Cell(_, List(LyricRead)),
+		lyrics_on : Engine.Cell(_, Bool),
+		lyric_size : Engine.Cell(_, Prefs.LyricSize),
+		reading_all : Engine.Cell(_, Bool),
+		mine : Engine.Cell(_, List(Preset.Doc)),
+		chosen : Engine.Cell(_, Str),
+		presented : Engine.Cell(_, Ui.WindowState),
+		panel : Engine.Cell(_, Str),
+		editor : Engine.Cell(_, Editor),
+		leave : Engine.Cell(_, Leave.State),
+		exit_commands : Engine.Cell(_, Engine.Outbox(List(Engine.Command))),
+		shader_status : Engine.Cell(_, Ui.ShaderStatus),
+		importing : Engine.Cell(_, Importing),
+		exporting : Engine.Cell(_, Exporting),
+		saving : Engine.Cell(_, Engine.Outbox(File)),
+		output : Engine.Cell(_, Media.Output),
+		offsets : Engine.Cell(_, List(Prefs.Offset)),
+		notice : Engine.Cell(_, Str),
+	}
 	cells = Store.store.cells()
 
 	## The local storage keys: the listener's presets, and their other

@@ -95,6 +95,19 @@ store = Engine.store(
 )
 
 ## Both the controls and worker reactions use these same cells.
+## Give every cell its type here. An empty list, outbox or tag leaves the
+## type open, and Roc then builds the whole store again at each reference
+## to `cells` instead of once at compile time.
+cells : {
+	view : Engine.Cell(_, View),
+	place : Engine.Cell(_, Str),
+	serial : Engine.Cell(_, U64),
+	job : Engine.Cell(_, Job),
+	bands : Engine.Cell(_, Table(U32, Drawing)),
+	done : Engine.Cell(_, U32),
+	band_failed : Engine.Cell(_, Bool),
+	presented : Engine.Cell(_, Ui.WindowState),
+}
 cells = store.cells()
 
 ## The serial and pass identify a band's scene. Unchanged layers can skip

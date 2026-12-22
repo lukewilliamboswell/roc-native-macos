@@ -7,7 +7,7 @@ Search := [].{
 
 	## Fold ASCII letters without changing the surrounding UTF-8.
 	fold_ascii : Str -> Str
-	fold_ascii = |text| Str.from_utf8(text.to_utf8().map(|byte| if (byte >= 'A' and byte <= 'Z') byte + 32 else byte)) ?? text
+	fold_ascii = |text| text.with_ascii_lowercased()
 
 	## Compile the query once before testing the rows of a long list.
 	matcher : Str -> (Contact -> Bool)

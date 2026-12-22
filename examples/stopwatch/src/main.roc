@@ -59,6 +59,17 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+## Handlers and views share these cells.
+## Give every cell its type here. An empty list, outbox or tag leaves the
+## type open, and Roc then builds the whole store again at each reference
+## to `cells` instead of once at compile time.
+cells : {
+	elapsed : Engine.Cell(_, Watch),
+	watch_state : Engine.Cell(_, WatchState),
+	tab : Engine.Cell(_, ActiveTab),
+	laps : Engine.Cell(_, List(U64)),
+	timer : Engine.Cell(_, TimerReading),
+}
 cells = store.cells()
 
 view : () -> Elem(Engine.StoreRoot(_))

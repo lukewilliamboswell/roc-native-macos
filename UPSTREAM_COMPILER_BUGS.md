@@ -525,3 +525,47 @@ Run `roc test platform/Ui.roc` for the production module's expects and
 Both pass. The prepared platform substitutes the hosted stub for
 `Hosted.roc`, so testing the copied module directly exercises a different
 import tree.
+
+## A top-level value with an open type is evaluated at every reference
+
+Roc 0.1.0 evaluates an annotated top-level value once at compile time.
+When a list, table, outbox or tag leaves its type open, it treats the
+value as generic and evaluates it again for each reference. If it cannot
+finish that work at compile time, as with a store's cell lenses, the app
+repeats it at run time. Save this as `Open.roc` and run
+`roc build --no-cache --opt=dev Open.roc`.
+
+```roc
+app [main!] {
+	cli: platform "https://github.com/roc-lang/basic-cli/releases/download/0.28.1/7brgwR8YUqfeGrkdfF1V4GPPN7DnP7ftqub9KcrTEZtr.tar.zst",
+	roc: "0.1.0",
+}
+
+import cli.Stdout
+
+numbers : U64 -> List(U64)
+numbers = |n| {
+	made = (0.U64).until(n).collect()
+	dbg n
+	made
+}
+
+open = { numbers: numbers(10), names: [], add: |n| n + 1.U64 }
+
+closed : { numbers : List(U64), names : List(Str), add : U64 -> U64 }
+closed = { numbers: numbers(20), names: [], add: |n| n + 1.U64 }
+
+main! = |args| {
+	at = args.len()
+	Stdout.line!("${(open.numbers.get(at) ?? 0).to_str()} ${(open.numbers.get(at + 1) ?? 0).to_str()}")?
+	Stdout.line!("${(closed.numbers.get(at) ?? 0).to_str()} ${(closed.numbers.get(at + 1) ?? 0).to_str()}")
+}
+```
+
+The build prints `[dbg] 10` twice and `[dbg] 20` once. In Music each of
+the 200 references to `cells` during the first mount built the store
+again, which made 118,000 of its 131,000 allocations. The workaround is
+the annotation on `cells` in each example, which names every cell's type.
+A new cell missing from the annotation is a type error. Before removing
+an annotation, compare the `allocations` that `roc run macos test --metrics`
+reports for a spec of that app.

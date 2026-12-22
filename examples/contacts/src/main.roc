@@ -67,7 +67,27 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
-## Use the store's typed cell references in views and handlers.
+## Views and handlers read and write the store through these references.
+## Give every cell its type here. An empty list, outbox or tag leaves the
+## type open, and Roc then builds the whole store again at each reference
+## to `cells` instead of once at compile time.
+cells : {
+	contacts : Engine.Cell(_, Table(U64, Contact)),
+	lines : Engine.Cell(_, Table(U64, Book.Line)),
+	next : Engine.Cell(_, U64),
+	search : Engine.Cell(_, Str),
+	order : Engine.Cell(_, Ui.ColumnSort),
+	selected : Engine.Cell(_, Book.Selection),
+	directory_open : Engine.Cell(_, Bool),
+	cards : Engine.Cell(_, Cards),
+	drafts : Engine.Cell(_, Table(Str, Editor)),
+	raise_card : Engine.Cell(_, Engine.Outbox(Str)),
+	importing : Engine.Cell(_, Engine.Outbox(File)),
+	import_busy : Engine.Cell(_, Bool),
+	exporting : Engine.Cell(_, Engine.Outbox(Export)),
+	saving : Engine.Cell(_, Engine.Outbox(File)),
+	notice : Engine.Cell(_, Str),
+}
 cells = store.cells()
 
 ## A missing key seeds the book. An empty saved value means the user has

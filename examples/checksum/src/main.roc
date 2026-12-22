@@ -54,6 +54,21 @@ store = Engine.store(
 	}.Engine.Cells,
 )
 
+## Handlers and views share these cells.
+## Give every cell its type here. An empty list, outbox or tag leaves the
+## type open, and Roc then builds the whole store again at each reference
+## to `cells` instead of once at compile time.
+cells : {
+	entries : Engine.Cell(_, List(Entry)),
+	next : Engine.Cell(_, U64),
+	input : Engine.Cell(_, Input),
+	refused : Engine.Cell(_, U64),
+	hashing : Engine.Cell(_, Engine.Outbox(List(Job))),
+	reporting : Engine.Cell(_, Engine.Outbox(List(U8))),
+	saving : Engine.Cell(_, Engine.Outbox(File)),
+	focus : Engine.Cell(_, Engine.Outbox(Engine.Command)),
+	message : Engine.Cell(_, Str),
+}
 cells = store.cells()
 
 ## The native text field stays mounted while values and outcomes change.

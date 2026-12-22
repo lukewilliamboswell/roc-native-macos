@@ -38,6 +38,15 @@ store = Engine.store(
 # end::store-table[]
 
 ## The cells give handlers and views access to the shared data.
+## Give every cell its type here. An empty list, outbox or tag leaves the
+## type open, and Roc then builds the whole store again at each reference
+## to `cells` instead of once at compile time.
+cells : {
+	todos : Engine.Cell(_, Table(U64, Todos.Todo)),
+	next : Engine.Cell(_, U64),
+	draft : Engine.Cell(_, Str),
+	calendar_clock : Engine.Cell(_, CalendarClock),
+}
 cells = store.cells()
 
 # tag::load-todos[]

@@ -3611,7 +3611,7 @@ segment_words = |segment|
 	}
 
 area_words : Ui.Area -> Str
-area_words = |{ x, y, width, height }| nums([x, y, width, height])
+area_words = |{ x, y, width, height }| "${num(x)} ${num(y)} ${num(width)} ${num(height)}"
 
 point_words : Ui.Point -> Str
 point_words = |{ x, y }| "${num(x)} ${num(y)}"

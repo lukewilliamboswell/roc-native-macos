@@ -59,24 +59,23 @@ VCard := [].{
 
 	## Return the rendered cards as text for a local storage snapshot.
 	render_text : List(Contact) -> Str
-	render_text = |contacts| Str.join_with(contacts.map(VCard.render_card), "")
+	render_text = |contacts| contacts.fold("", VCard.append_card)
 
-	## Render a complete card with folded lines for export and storage.
-	render_card : Contact -> Str
-	render_card = |contact| {
-		fields = [
-			"BEGIN:VCARD",
-			"VERSION:3.0",
-			"FN:${escape(contact.name)}",
-			"N:${render_name(contact.name_parts)}",
-			"ORG:${escape(contact.company)}",
-			"EMAIL:${escape(contact.email)}",
-			"TEL:${escape(contact.phone)}",
-			"ADR:;;;${escape(contact.city)};;;",
-			"NOTE:${escape(contact.note)}",
-		]
-		tagged = if (contact.tags.is_empty()) fields else fields.append("CATEGORIES:${render_name_part(contact.tags)}")
-		Str.join_with(tagged.map(fold_line), "\r\n").concat("\r\nEND:VCARD\r\n")
+	## Add a complete card with folded lines to the text of an export or
+	## a snapshot. Every save writes the whole book, so the cards share one
+	## growing string instead of each building and joining its own lines.
+	append_card : Str, Contact -> Str
+	append_card = |text, contact| {
+		card = text.concat("BEGIN:VCARD\r\nVERSION:3.0\r\n")
+			|> append_line("FN:", escape(contact.name))
+			|> append_line("N:", render_name(contact.name_parts))
+			|> append_line("ORG:", escape(contact.company))
+			|> append_line("EMAIL:", escape(contact.email))
+			|> append_line("TEL:", escape(contact.phone))
+			|> append_line("ADR:", ";;;${escape(contact.city)};;;")
+			|> append_line("NOTE:", escape(contact.note))
+		tagged = if (contact.tags.is_empty()) card else append_line(card, "CATEGORIES:", render_name_part(contact.tags))
+		tagged.concat("END:VCARD\r\n")
 	}
 }
 
@@ -344,7 +343,7 @@ components = |value, separator| {
 ## Join the five name components in vCard order.
 render_name : Contact.Name -> Str
 render_name = |{ family, given, additional, prefixes, suffixes }|
-	Str.join_with([family, given, additional, prefixes, suffixes].map(render_name_part), ";")
+	"${render_name_part(family)};${render_name_part(given)};${render_name_part(additional)};${render_name_part(prefixes)};${render_name_part(suffixes)}"
 
 ## Join the escaped values of a name component or category list with commas.
 render_name_part : List(Str) -> Str
@@ -354,18 +353,30 @@ render_name_part = |part| match part {
 	_ => Str.join_with(part.map(escape), ",")
 }
 
-## Escape vCard TEXT punctuation and newlines before rendering.
+## Escape vCard TEXT punctuation and newlines before rendering. Most
+## fields have none, and a replacement copies the text even without a match.
 escape : Str -> Str
-escape = |text| text.replace_each("\\", "\\\\").replace_each(",", "\\,").replace_each(";", "\\;").replace_each("\n", "\\n")
+escape = |text|
+	if text.contains("\\") or text.contains(",") or text.contains(";") or text.contains("\n") {
+		text.replace_each("\\", "\\\\").replace_each(",", "\\,").replace_each(";", "\\;").replace_each("\n", "\\n")
+	} else {
+		text
+	}
 
-## Fold long lines at UTF-8 boundaries, including the continuation space
+## Add one property and its line ending, folding only a line that is too long.
+append_line : Str, Str, Str -> Str
+append_line = |out, property_name, value|
+	if property_name.count_utf8_bytes() + value.count_utf8_bytes() <= 75 {
+		out.concat(property_name).concat(value).concat("\r\n")
+	} else {
+		out.concat(fold_line("${property_name}${value}")).concat("\r\n")
+	}
+
+## Fold a long line at UTF-8 boundaries, including the continuation space
 ## in the next line's 75-byte count.
 fold_line : Str -> Str
 fold_line = |text| {
 	bytes = text.to_utf8()
-	if bytes.len() <= 75 {
-		return text
-	}
 	var $out = []
 	var $column = 0.U64
 	for byte in bytes {
@@ -461,4 +472,21 @@ expect {
 	renamed = Contact.validate({ ..fields, name: "Anne Mora" })?.with_prior_metadata(imported)
 	created = Contact.validate({ ..Contact.blank, name: "Mary Jane Park" })?
 	VCard.render_text([edited, renamed, created]).split_on("\r\n").keep_if(|line| line.starts_with("N:")) == ["N:de Luz;Anne;;Dr.;", "N:Mora;Anne;;;", "N:Park;Mary Jane;;;"]
+}
+
+## Each escape is written on its own. The parser accepts a bare comma or
+## semicolon, so a round trip alone would not notice a missing escape.
+expect [(",", "\\,"), (";", "\\;"), ("\\", "\\\\"), ("\n", "\\n")].all(
+	|(note, written)| {
+		contact = Contact.validate({ ..Contact.blank, name: "Ada Bell", note }) ?? crash "The name is present."
+		VCard.render_text([contact]).contains("\r\nNOTE:${written}\r\n")
+	},
+)
+
+## A line of 75 bytes stays whole. At 76 bytes it folds after byte 72.
+expect {
+	render = |note| VCard.render_text([Contact.validate({ ..Contact.blank, name: "Ada Bell", note }) ?? crash "The name is present."])
+	letters = |count| Str.repeat("x", count)
+	render(letters(70)).contains("\r\nNOTE:${letters(70)}\r\n")
+		and render(letters(71)).contains("\r\nNOTE:${letters(67)}\r\n ${letters(4)}\r\n")
 }

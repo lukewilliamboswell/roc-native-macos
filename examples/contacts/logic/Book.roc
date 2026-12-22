@@ -19,13 +19,12 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	## directory sort. Missing family names form their own contiguous group.
 	family_initial : SortKey -> Str
 	family_initial = |key| {
-		bytes = key.primary.to_utf8()
-		match bytes.first() {
+		match key.primary.first() {
 			Err(_) => "No family name"
 			Ok(c) if c >= 'a' and c <= 'z' => Str.from_utf8_lossy([c - 32])
 			Ok(c) => {
 				width = if (c < 128) 1 else if (c < 224) 2 else if (c < 240) 3 else 4
-				Str.from_utf8_lossy(bytes.take_first(width))
+				Str.from_utf8_lossy(key.primary.take_first(width))
 			}
 		}
 	}
@@ -216,7 +215,8 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 
 	## Compare folded text, then the given name when sorting by name, then
 	## the stable ID. Descending reverses the whole order, including ties.
-	SortKey := { primary : Str, given : Str, id : U64, direction : Direction }.{
+	## The text is held as bytes because a sort compares each key many times.
+	SortKey := { primary : List(U8), given : List(U8), id : U64, direction : Direction }.{
 
 		is_eq : SortKey, SortKey -> Bool
 		is_eq = |a, b| a.primary == b.primary and a.given == b.given and a.id == b.id and a.direction == b.direction
@@ -231,8 +231,8 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	}
 
 	compare_keys : SortKey, SortKey -> [Before, Same, After]
-	compare_keys = |a, b| match compare_bytes(a.primary.to_utf8(), b.primary.to_utf8()) {
-		Same => match compare_bytes(a.given.to_utf8(), b.given.to_utf8()) {
+	compare_keys = |a, b| match compare_bytes(a.primary, b.primary) {
+		Same => match compare_bytes(a.given, b.given) {
 			Same => a.id.order_relative_to(b.id)
 			order => order
 		}
@@ -254,7 +254,7 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 			Company => (Search.fold_ascii(contact.company), "")
 			City => (Search.fold_ascii(contact.city), "")
 		}
-		SortKey.{ primary, given, id, direction }
+		SortKey.{ primary: primary.to_utf8(), given: given.to_utf8(), id, direction }
 	}
 
 	## Return the book in its opening order.
@@ -273,9 +273,13 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	## vCards in the same order. An empty book still has a next key.
 	to_storage : Table(U64, Contact), U64 -> Str
 	to_storage = |held, next| {
-		(ids, entries) = held.fold(([], []), |(keys, cards), id, contact| (keys.append(id.to_str()), cards.append(VCard.render_card(contact))))
-		keys = Str.join_with(ids, ",")
-		cards = Str.join_with(entries, "")
+		(keys, cards) = held.fold(
+			("", ""),
+			|(ids, entries), id, contact| {
+				separated = if (ids.is_empty()) ids else ids.concat(",")
+				(separated.concat(id.to_str()), VCard.append_card(entries, contact))
+			},
+		)
 		"Contacts 1\n${next.to_str()}\n${keys}\n${cards}"
 	}
 

@@ -92,8 +92,9 @@ Runs := [].{
 		}
 		count = bytes.len() // 7
 		var $patches = List.with_capacity(count)
-		for i in (0.U64).until(count) {
-			match bytes.sublist({ start: i * 7, len: 7 }) {
+		var $i = 0.U64
+		while $i < count {
+			match bytes.sublist({ start: $i * 7, len: 7 }) {
 				[x0, x1, w0, w1, y, h, color] => {
 					$patches = $patches.append(
 						convert({
@@ -107,6 +108,7 @@ Runs := [].{
 				}
 				_ => crash "A worker rectangle has fewer than seven bytes."
 			}
+			$i = $i + 1
 		}
 		$patches
 	}
