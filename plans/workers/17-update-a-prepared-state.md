@@ -1,0 +1,195 @@
+---
+title: Update a prepared state without preparing it again
+area: workers
+kind: feature
+size: L
+depends_on: ["Model the worker pool's placement, cancel and timeout in Quint", "Ask a prepared state by handle, without encoding its input again", "Keep a `File` between launches"]
+needs_roc_signals_release: no
+touches: [platform/Worker.roc, platform/WorkerRuntime.roc, platform/WorkerWire.roc, host/core/WorkerSchedule.swift, host/effects/WorkService.swift, host/workers/WorkerThread.swift, host/workers/WorkPool.swift, models/worker_pool.qnt, host/tests/, tests/apps/workers/, tests/star/services/, bench/, examples/contacts/, docs/background.adoc, docs/services.adoc, docs/architecture-services.adoc]
+---
+
+Once this lands, an app can keep a document in a worker, edit it there and
+ask about it, and an edit costs the edit. Today a prepared state cannot
+change. The page sends every edit made since the last save with every
+question, and each save prepares the whole document again from its new file.
+A question that is cancelled while it runs stops the worker and loses the
+state, so an app has to know to write `on_cancel: Finish`.
+
+## The idea
+
+An edit is data, not a job. The host adds it to a log beside the kept input,
+on the main thread, in the order the page made it. The version is the number
+of edits made. A state in a worker is the input with a known number of
+edits applied, and it can be built again at any time:
+
+    state at version n = prepare(input), then edits 1 to n in order
+
+So no job owns the only copy of an edit. A worker that is replaced, stopped
+or timed out loses work and never an edit.
+
+## Proposed API
+
+```roc
+## A preparation whose state takes edits. `apply` is pure and total: refuse a
+## bad edit on the page, before making it.
+Worker.editable : {
+	name : Str,
+	prepare! : init => Try(state, error),
+	apply : state, edit -> state,
+	limit : U64,
+	timeout_ms : U64,
+} -> Editable(init, edit, state, error)
+
+## Make one edit. The host has it when this turn's commands have run.
+Worker.edit : Kept(init, edit), edit -> Engine.Command
+
+## The input now holds every edit up to `through`, as after a save. The host
+## drops those edits and keeps the state it has.
+Worker.rebase : Kept(init, edit), { input : init, through : U64 } -> Engine.Command
+
+## Ask at the latest version, or only if the version is still the one named.
+Question(init, edit, input) : { kept : Kept(init, edit), at : [Latest, Exactly(U64)], input : input }
+
+ask : EditableTask(..), Question(..) -> Engine.Ask({ version : U64, value : output }, [Superseded({ latest : U64 }), TooManyEdits({ accepted : U64 }), PrepareTimedOut, ..])
+```
+
+- `Latest` means the latest version when the question starts to run, not when
+  it was asked. The host judges `Exactly` at the same moment.
+- The version in an answer is the one the worker computed it from. A paged
+  list's page takes its `version` from there.
+- A selection of a range hands the list's version back. The app asks with
+  `Exactly(version)`. If the data has changed, the answer is `Superseded`
+  and nothing runs, so no other rows are ever selected.
+- `Kept` is the handle of `workers/16`. Dropping the last copy drops the
+  input, the log and every state made from them.
+
+## What the host does
+
+- When a question starts, the host fixes its version and gives the worker the
+  edits its state lacks. The worker applies them, then runs the task. Jobs
+  over one `Kept` run one at a time in the order asked, so no question needs a
+  version older than its holder's.
+- An edit and a question made in one turn keep that order: the question sees
+  the edit. A spec pins it.
+- Applying is a worker entry of its own. It takes the boxed state and all the
+  missing edits, and returns a new box. Today's entry keeps the state to box
+  it again after the call, and the task's closure captures it, so `apply`
+  would have to copy. The state must live in one place for Roc to update it
+  in place. Prove this first, with the capture's allocation counts for one
+  edit at three sizes of data, because the API rests on it. Compare
+  `--specialize=no` and `--specialize=yes`, since unspecialized builds with Roc
+  0.1.0 copy a list on some writes.
+- The state's key is the `Kept` handle alone. The host holds the input's
+  files for it, so an app that drops the old `File` after a save does not
+  lose the state.
+- A worker without the state prepares the input and applies the log. This is
+  the same path after replacement, a fault, a timeout and a stopped job.
+- The log holds encoded edits on the host. A question names the handle and a
+  version, so the page's cost does not depend on the log.
+
+**What bounds the log.** `rebase` empties it, and an app rebases after each
+save. If saves fail, it grows with the edits the user makes, and a rebuild
+costs that many `apply` calls. The host bounds the log by the number of edits, which bounds
+a rebuild, and by the byte limit of a kept input. After it refuses one edit
+it refuses every later one until a rebase, so the log never has a gap.
+A question at `Latest` then answers `TooManyEdits` with the last version
+accepted, because the page has made edits that it would not see. A question at
+`Exactly(accepted)` still runs. A save is a question, so without this the app
+could never save and never rebase. The app saves with `Exactly(accepted)`,
+rebases through it, and makes the later edits again. The page still has them.
+
+**What a rebase may name.** `through` is a version some answer gave. One older
+than the last rebase is ignored, because saves can finish out of order. One
+newer than the log is a contract error. A held state older than `through` is
+dropped and prepared from the new input.
+
+**How long a rebuild may take.** Preparing and applying do not count against
+the question's timeout. If they did, a rebuild longer than that would be
+stopped and begun again by every question, and none would be answered. The
+preparation has its own `timeout_ms`, and `PrepareTimedOut` says it passed.
+
+**What cannot be rebuilt.** Every version from the last rebase on can be. If
+the input itself cannot be read any more, the preparation's own error is the
+answer, as for a first question. If `apply` crashes, each question answers
+that fault, because building the state again would crash again. No question
+is ever answered from an older version in silence.
+
+**Cancelling.** For a task over a prepared state the default becomes `Finish`.
+A cancelled question that waits never starts. One that is running completes,
+its answer is dropped and the state stays. With `Stop`, typing faster than a
+rebuild would cancel each rebuild and never get an answer. A long question
+that is cancelled holds its worker until it ends or times out, and later
+questions wait behind it, so the chapter advises a timeout or `Stop` for a
+task that can run long. `Stop` frees the worker at once, and the state is built again when it
+is next needed. A stopped call cannot leave its state behind, because the
+heap it was changing is not consistent.
+
+**Saving.** A save is a question whose answer holds a `File` and its version.
+The page keeps the file (`files/14`), then rebases with that version. Edits
+made during the save have higher versions and stay in the log. If the write
+fails, the page does not rebase and nothing is lost.
+
+## Modelling
+
+The log is a pure value of its own in `host/core`: the input, the base version
+and the edits. The pool keeps only the version each holder has.
+`models/worker_pool.qnt` gains both. Actions: `edit`, `rebase`, `ask`, and the existing
+replacement, fault, timeout and stop.
+
+- `invAnswerAtNamedVersion`: an answer comes from the state at the version it
+  names, with every edit up to it applied once and in order.
+- `invSeesEarlierEdits`: that version is no older than the last edit made
+  before the question.
+- `invEditNeverLost`: each accepted edit is in the input or in the log, and
+  the log has no gap.
+- Witnesses: an edit whose holder is replaced before the next question, a
+  stop during a question, a save with an edit made while it ran, an `Exactly`
+  question that a new edit supersedes, a refused edit followed by a save at
+  `Exactly(accepted)` and its rebase,
+  and a rebuild that times out.
+
+## Tests
+
+- `tests/apps/workers`: edit a kept list, evict its holder, ask, and see the
+  edit. `expect-workers` shows one preparation for ten edits and questions.
+- roc-star: for any input, edits, rebases and losses of the state, an answer
+  equals the one from a plain fold of the edits.
+- A bench at three sizes of data, and at three lengths of log: the bytes of an
+  edit and of a question stay the same, applying an edit allocates in
+  proportion to the edit, and no question prepares again.
+- Contacts: roc-star checks that preparing a saved book gives the book that
+  was saved, which `rebase` relies on.
+
+## Documentation
+
+- `docs/background.adoc`, "Keep the data in the worker" (how-to): edits,
+  saving and rebasing replace the advice to send edits with a question and to
+  set `on_cancel: Finish`.
+- `docs/services.adoc`, "Workers" (reference), and
+  `docs/architecture-services.adoc`, "Workers" (explanation).
+- Release notes: "Edit data kept in a worker without sending it again."
+
+## Examples
+
+Contacts moves to it in this change. Its edits, versions and saves use
+`edit`, `Exactly` and `rebase`. It drops the edits it sends with each
+question, its own check of the version and `on_cancel: Finish`.
+
+## Open question
+
+`apply` cannot fail, so an edit that only the worker can judge, such as a name
+that must be unique, needs a question first and an `Exactly` check after it.
+A fallible `apply` would make the version depend on the worker. This plan
+leaves it out.
+
+## Acceptance criteria
+
+- [ ] An edit and a question cost the page the same bytes at 1,000 and at
+  100,000 records, and with 1 and 1,000 edits in the log.
+- [ ] An edit whose worker is replaced, stopped or timed out is in the next
+  answer. The model shows it and a spec does.
+- [ ] Applying one edit allocates the same at 1,000 and at 100,000 records.
+- [ ] A save does not prepare the state again, also after the app drops the
+  file it saved before.
+- [ ] A question for a version that has passed answers `Superseded`.
+- [ ] Contacts has no `on_cancel` and sends no list of edits.
