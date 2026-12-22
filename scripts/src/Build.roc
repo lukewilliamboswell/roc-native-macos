@@ -7,12 +7,12 @@ Build := [].{
 	## What `scripts/build.roc` was asked to do. `link_inputs` is a candidate
 	## directory from `link_inputs.roc build`, or empty for the lock's
 	## release.
-	Command : [All, Platform, Examples(List(Str)), Glue, GlueCheck, Engine, EngineCheck, Host, HostFingerprint, HostReproduce]
+	Command : [All, Platform, NativePlatform, Examples(List(Str)), Glue, GlueCheck, Engine, EngineCheck, Host, HostFingerprint, HostReproduce]
 
 	Options : { command : Command, link_inputs : Str }
 
 	usage : Str
-	usage = "usage: build [--link-inputs DIR] [--platform | NAME... | glue [--check] | engine [--check] | host [--fingerprint | --reproduce]]"
+	usage = "usage: build [--link-inputs DIR] [--platform [--native] | NAME... | glue [--check] | engine [--check] | host [--fingerprint | --reproduce]]"
 
 	options : List(Str) -> Try(Options, [Usage])
 	options = |raw| {
@@ -21,6 +21,7 @@ Build := [].{
 		command = match rest {
 			[] => All
 			["--platform"] => Platform
+			["--platform", "--native"] => NativePlatform
 			["glue"] => Glue
 			["glue", "--check"] => GlueCheck
 			["engine"] => Engine
@@ -68,6 +69,10 @@ Build := [].{
 		{ roc: "arm64mac", tapi: "arm64-macos", swift: "arm64-apple-macos${Build.deployment_target}", also: [] },
 		{ roc: "x64mac", tapi: "x86_64-macos", swift: "x86_64-apple-macos${Build.deployment_target}", also: ["x64v1mac"] },
 	]
+
+	## The target a Mac runs itself, by `uname -m`.
+	native_targets : Str -> List(HostTarget)
+	native_targets = |machine| Build.host_targets.keep_if(|target| target.swift.starts_with("${machine}-"))
 
 	## Every Roc target's `libhost.a` under `platform/`, the copies too.
 	host_libraries : List(Str)
@@ -178,13 +183,33 @@ Build := [].{
 
 	## Compile the test module from the repository root. The test bridge
 	## includes the real generated header and declares the engine stub.
-	host_test_args : { target : HostTarget, host_sources : List(Str), test_sources : List(Str), sanitizer : Sanitizer } -> List(Str)
+	host_test_args : { target : HostTarget, host_sources : List(Str), test_sources : List(Str), sanitizer : Sanitizer } -> { sources : List(Str), compile : List(Str), link : List(Str) }
 	host_test_args = |{ target, host_sources, test_sources, sanitizer }| {
-		sources = host_sources.drop_if(|path| path.ends_with("/Main.swift")).concat(test_sources)
+		sources = host_sources.drop_if(|path| path.ends_with("/Main.swift")).concat(test_sources).sort_with(Build.compare)
 		build = Build.host_test_build(sanitizer)
-		# One Swift frontend reads the test module once per configuration.
-		# Keep -Onone for the sanitizer reports and the debugger.
-		["-target", target.swift, "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", "${build.dir}/zig/lib/libzl.a"].concat(Build.host_test_flags(sanitizer)).concat(sources.sort_with(Build.compare))
+		# The driver compiles files in batches and, with its records of the last
+		# compile, only what a change reaches. One whole-module frontend
+		# would repeat all of it for any change.
+		# Keep -Onone for the sanitizer reports and the debugger. The objects
+		# stay beside the runner, so its debug map needs no dSYM.
+		{
+			sources,
+			compile: ["-c", "-target", target.swift, "-Onone", "-g", "-incremental", "-enable-batch-mode", "-output-file-map", "${build.dir}/outputs.json", "-module-name", "runner", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST"].concat(Build.host_test_flags(sanitizer)).concat(sources),
+			link: ["-target", target.swift, "-g", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", "${build.dir}/zig/lib/libzl.a"].concat(build.swift_flags).concat(sources.map(|source| Build.swift_output("${build.dir}/objects", source, "o"))),
+		}
+	}
+
+	## Every source has its own file name, which `shared_names` checks.
+	swift_output : Str, Str, Str -> Str
+	swift_output = |dir, source, kind| "${dir}/${(source.split_on("/").last() ?? source).drop_suffix(".swift")}.${kind}"
+
+	## Tells the Swift driver where one module's objects and records go.
+	swift_output_map : Str, List(Str) -> Str
+	swift_output_map = |dir, sources| {
+		entry = |source, kinds| "${Str.inspect(source)}: {${Str.join_with(kinds.map(|(kind, path)| "${Str.inspect(kind)}: ${Str.inspect(path)}"), ", ")}}"
+		whole = entry("", [("swift-dependencies", "${dir}/module.swiftdeps")])
+		each = sources.map(|source| entry(source, [("object", "o"), ("swift-dependencies", "swiftdeps"), ("dependencies", "d")].map(|(kind, suffix)| (kind, Build.swift_output(dir, source, suffix)))))
+		"{\n${Str.join_with([whole].concat(each), ",\n")}\n}\n"
 	}
 
 	## Inline C imported through either bridge needs its own instrumentation.
@@ -968,8 +993,10 @@ Build := [].{
 		}
 }
 
+expect Build.native_targets("arm64").map(|target| target.roc) == ["arm64mac"] and Build.native_targets("x86_64").map(|target| target.roc) == ["x64mac"]
 expect Build.options([]) == Ok({ command: All, link_inputs: "" })
 expect Build.options(["--", "--platform"]) == Ok({ command: Platform, link_inputs: "" })
+expect Build.options(["--platform", "--native"]) == Ok({ command: NativePlatform, link_inputs: "" }) and Build.options(["--native"]) == Err(Usage)
 expect Build.options(["counter", "todos"]) == Ok({ command: Examples(["counter", "todos"]), link_inputs: "" })
 expect Build.options(["--link-inputs", "build/li", "--platform"]) == Ok({ command: Platform, link_inputs: "build/li" })
 expect Build.options(["glue", "--check"]) == Ok({ command: GlueCheck, link_inputs: "" })
@@ -1083,7 +1110,15 @@ expect Build.parse_mode(["--filter"]) == Err(MissingFilter) and Build.parse_mode
 expect Build.parse_mode(["--unknown"]) == Err(UnknownFlag("--unknown")) and Build.parse_mode(["--list", "extra"]) == Err(UnexpectedArg("extra")) and Build.parse_mode(["--filter", "a", "b"]) == Err(UnexpectedArg("b"))
 
 ## The shipped main stays out of the test executable and all other sources are sorted.
-expect Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain }) == ["-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-whole-module-optimization", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/host-tests/plain/zig/lib/libzl.a", "-swift-version", "6", "-warnings-as-errors", "build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
+expect {
+	args = Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain })
+	args.sources == ["build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
+		and args.compile == ["-c", "-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-incremental", "-enable-batch-mode", "-output-file-map", "build/host-tests/plain/outputs.json", "-module-name", "runner", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-swift-version", "6", "-warnings-as-errors"].concat(args.sources)
+		and args.link == ["-target", "x86_64-apple-macos15.0", "-g", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/host-tests/plain/zig/lib/libzl.a"].concat(["Cases", "A", "Z", "Runner"].map(|name| "build/host-tests/plain/objects/${name}.o"))
+}
+
+## Each source has its own outputs, and the module has its own record.
+expect Build.swift_output_map("out", ["host/app/A.swift"]) == "{\n\"\": {\"swift-dependencies\": \"out/module.swiftdeps\"},\n\"host/app/A.swift\": {\"object\": \"out/A.o\", \"swift-dependencies\": \"out/A.swiftdeps\", \"dependencies\": \"out/A.d\"}\n}\n"
 
 ## All sanitizer spellings compose with a selection and specify a single build.
 expect Build.take_sanitizer(["--sanitize", "none"], Default, []) == Ok((Selected(Plain), []))
@@ -1104,8 +1139,8 @@ expect Build.host_test_sanitizers(RunAll, Selected(Thread)) == [Thread]
 expect Build.host_test_build(Thread) == { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
 expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 expect {
-	thread_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Thread })
-	address_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Address })
+	thread_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Thread }).compile
+	address_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Address }).compile
 	["-sanitize=thread", "-Xcc", "-fsanitize=thread"].all(|flag| thread_args.contains(flag))
 		and ["-sanitize=address", "-Xcc", "-fsanitize=address"].all(|flag| address_args.contains(flag))
 }

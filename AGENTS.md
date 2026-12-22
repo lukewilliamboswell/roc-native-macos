@@ -17,6 +17,25 @@ author would. Run it before you open a pull request; its stages are listed
 in `docs/conventions.adoc` ("The check gate"). Install the model checker
 with Node.js 18 or later and `npm ci --prefix models`.
 
+## Routine work
+
+Use the fast, incremental path while you work, and leave the full gate for
+a pull request.
+
+- Test a host change with `blueprint run test-host -- --filter Suite`. Swift
+  recompiles only what changed, so do not delete `build/` between edits.
+  Keep one checkout for one task, because its build state is what makes the
+  next build quick.
+- Build apps with `--opt=dev`. Use `--opt=speed` to ship or to measure.
+- Run `blueprint run check -- --smoke` before you hand over or commit a
+  change. It reuses results whose inputs are unchanged and lists what it did
+  not run. A smoke run is not the gate.
+- Suspect stale state only with evidence. If a clean build changes a result,
+  that is a bug in the build's fingerprint or incremental state: fix it, and
+  do not work around it with clean builds.
+- Watch the times each run prints. A change that makes routine work slower
+  needs a reason.
+
 ## Invariants
 
 - **No Apple SDK material in linker inputs.** The linker stubs are generated

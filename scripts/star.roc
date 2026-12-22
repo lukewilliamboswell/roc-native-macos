@@ -10,6 +10,8 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import cli.System
+import src/Jobs
+import src/Programs
 
 ## Each family has correctness properties. Families with meaningful growth
 ## ceilings also declare performance workloads. Examples
@@ -37,13 +39,16 @@ main! = |raw| {
 	}
 }
 
+Mode : [Prepare, Gate, Smoke, Profile]
+
 run! : List(Str) => Try({}, Str)
 run! = |args| {
 	mode = match args {
 		["prepare"] => Prepare
 		["bench"] => Profile
+		["test", "--smoke"] => Smoke
 		[] | ["test"] => Gate
-		_ => return Err("Choose prepare, test or bench.")
+		_ => return Err("Choose prepare, test [--smoke] or bench.")
 	}
 	prepare!()?
 	if mode == Prepare {
@@ -59,37 +64,102 @@ run! = |args| {
 		(Windows(_), X64) => RunNative(".exe")
 		_ => return Err("Run on a Mac, Linux x64 or Windows x64.")
 	}
+	widths = Jobs.machine!()
 	# Check the roots directly even before a suite needs their first module.
-	for path in ["build/star/platform/test.roc", "scripts/src/test.roc", "cli/test.roc"] {
-		step!(".", "roc", ["check", path])?
-	}
-	for suite in suites {
-		# These suites have no growth workloads.
-		files = if (["release", "packages"].contains(suite.name)) ["correctness.roc"] else ["correctness.roc", "perf.roc"]
-		for file in files {
-			for action in ["check", "test"] {
-				step!(suite.cwd, "roc", [action, "${suite.dir}/${file}"])?
+	roots = ["build/star/platform/test.roc", "scripts/src/test.roc", "cli/test.roc"].map(|path| { name: path, steps: [Jobs.step("roc", ["check", path])] })
+	checks = suites.map(
+		|suite| {
+			name: suite.name,
+			steps: files(suite).map(|file| ["check", "test"].map(|action| at(suite.cwd, "roc", [action, "${suite.dir}/${file}"]))).join(),
+		},
+	)
+	Jobs.check(Jobs.run!(widths.light, roots.concat(checks))?)?
+	match native {
+		CheckOnly => Ok({})
+		RunNative(suffix) => {
+			if mode != Profile {
+				campaigns!(mode, widths, suffix)?
 			}
-		}
-		match native {
-			CheckOnly => {}
-			RunNative(suffix) => {
-				dir = "build/star/${suite.name}"
-				Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-				out = Path.absolute!(Path.utf8(dir)) ? |_| "Could not resolve ${dir}."
-				if mode == Gate {
-					campaign!(suite, out.display(), suffix)?
-				}
-				if files.contains("perf.roc") {
-					measure = "${out.display()}/measure${suffix}"
-					step!(suite.cwd, "roc", ["build", "--debug", "${suite.dir}/perf.roc", "--output=${measure}"])?
-					step!(dir, measure, bench_args(mode == Profile))?
-				}
-			}
+			if (mode == Smoke) Ok({}) else growth!(mode, widths.heavy, suffix)
 		}
 	}
-	Ok({})
 }
+
+## These suites have no growth workloads.
+files : Suite -> List(Str)
+files = |suite| if (["release", "packages"].contains(suite.name)) ["correctness.roc"] else ["correctness.roc", "perf.roc"]
+
+## A suite's root from the checkout's root.
+entry : Suite, Str -> Str
+entry = |suite, file| if (suite.cwd == ".") "${suite.dir}/${file}" else "${suite.cwd}/${suite.dir}/${file}"
+
+at : Str, Str, List(Str) -> Jobs.Step
+at = |dir, program, args| {
+	step = Jobs.step(program, args)
+	{ ..step, command: step.command.cwd(Path.utf8(dir)) }
+}
+
+passed : List(Str) -> Try({}, Str)
+passed = |problems| match problems.first() {
+	Ok(problem) => Err(problem)
+	Err(_) => Ok({})
+}
+
+## Build every suite, then run each one's properties in order beside other
+## suites. A campaign repeats exactly for the same program and seed, so one
+## that passed is not run again until its program or its options change.
+campaigns! : Mode, Jobs.Widths, Str => Try({}, Str)
+campaigns! = |mode, widths, suffix| {
+	name = "campaign${suffix}"
+	runs = if (mode == Smoke) 500 else 10000
+	passed(Programs.build!("roc", widths.heavy, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: campaign_flags }))?)?
+	var $work = []
+	for suite in suites {
+		dir = "build/star/${suite.name}"
+		out = (Path.absolute!(Path.utf8(dir)) ? |_| "Could not resolve ${dir}.").display()
+		program = "${out}/${name}"
+		listed = Cmd.new(OsStr.from_str(program)).args(["--list-targets"]).cwd(Path.utf8(dir)).capture!() ? |_| "Could not list the targets of ${program}."
+		lines = listed.split_on("\n").map(|line| line.drop_suffix("\r")).drop_if(Str.is_empty)
+		if lines.is_empty() {
+			return Err("${suite.name} declared no correctness targets.")
+		}
+		var $steps = []
+		for line in lines {
+			args = target_args(line, runs) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
+			$steps = $steps.append(at(dir, program, args))
+		}
+		$work = $work.append({
+			subject: { name: "star/${suite.name}/${runs.to_str()}-inputs", roots: [], files: ["${dir}/${name}"], facts: $steps.map(|step| step.shown) },
+			output: "",
+			steps: $steps,
+		})
+	}
+	passed(Programs.run!(widths.light, $work)?)
+}
+
+## Growth is a ratio of measured costs, so each workload runs alone, and
+## every time: one lucky pass must not stand for later runs.
+growth! : Mode, U64, Str => Try({}, Str)
+growth! = |mode, width, suffix| {
+	measured = suites.keep_if(|suite| files(suite).contains("perf.roc"))
+	name = "measure${suffix}"
+	passed(Programs.build!("roc", width, measured.map(|suite| { entry: entry(suite, "perf.roc"), output: "build/star/${suite.name}/${name}", flags: growth_flags }))?)?
+	var $work = []
+	for suite in measured {
+		dir = "build/star/${suite.name}"
+		out = (Path.absolute!(Path.utf8(dir)) ? |_| "Could not resolve ${dir}.").display()
+		step = at(dir, "${out}/${name}", bench_args(mode == Profile))
+		$work = $work.append({ name: suite.name, steps: [step] })
+	}
+	Jobs.check(Jobs.run!(1, $work)?)
+}
+
+## TODO(slow-lambda-sets): Drop `--specialize=no` with `BuildProfile.flags`.
+campaign_flags : List(Str)
+campaign_flags = ["--fuzz", "--specialize=no"]
+
+growth_flags : List(Str)
+growth_flags = ["--debug"]
 
 ## Recreate just the staged package. The reports and corpora in sibling
 ## directories stay available for replay and inspection.
@@ -115,26 +185,10 @@ prepare! = || {
 
 ## The 0.10.0 runner requires a selector for a multi-property campaign.
 ## Give each target its own input directory and the full run budget.
-campaign! : Suite, Str, Str => Try({}, Str)
-campaign! = |suite, dir, suffix| {
-	program = "${dir}/campaign${suffix}"
-	step!(suite.cwd, "roc", ["build", "--fuzz", "${suite.dir}/correctness.roc", "--output=${program}"])?
-	listed = Cmd.new(OsStr.from_str(program)).args(["--list-targets"]).cwd(Path.utf8(dir)).capture!() ? |_| "Could not list the targets of ${program}."
-	lines = listed.split_on("\n").map(|line| line.drop_suffix("\r")).drop_if(Str.is_empty)
-	if lines.is_empty() {
-		return Err("${suite.name} declared no correctness targets.")
-	}
-	for line in lines {
-		args = target_args(line) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
-		step!(dir, program, args)?
-	}
-	Ok({})
-}
-
-target_args : Str -> Try(List(Str), [UnknownKind])
-target_args = |line|
+target_args : Str, U64 -> Try(List(Str), [UnknownKind])
+target_args = |line, runs|
 	match line.split_on("\t") {
-		[name] => Ok(["--target=${name}", "run", ".roc-star/corpus/${Crypto.SHA256.hash(name.to_utf8()).to_hex()}", "--seed=1", "--runs=10000", "--agent"])
+		[name] => Ok(["--target=${name}", "run", ".roc-star/corpus/${Crypto.SHA256.hash(name.to_utf8()).to_hex()}", "--seed=1", "--runs=${runs.to_str()}", "--agent"])
 		[name, kind] if ["model explore", "model mutants", "fuzz mutants", "solve"].contains(kind) => Ok(["suite", "--target=${name}"])
 		_ => Err(UnknownKind)
 	}
@@ -147,26 +201,18 @@ bench_args = |long|
 		["bench", "--time=0.75", "--min-time=0.2", "--fail-on=max-growth", "--agent"]
 	}
 
-step! : Str, Str, List(Str) => Try({}, Str)
-step! = |dir, program, args| {
-	shown = Str.join_with([program].concat(args), " ")
-	Stdout.line!("RUN ${shown} (in ${dir})") ? |_| "Could not print the command."
-	result = Cmd.new(OsStr.from_str(program)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)).inherit_stdio().run!() ? |_| "Could not start ${shown}."
-	match result.status {
-		Exited(0) => Ok({})
-		_ => Err("${shown} failed with ${Str.inspect(result.status)}.")
-	}
-}
-
 ## Families and examples must not share an output directory.
 expect suites.all(|suite| suites.keep_if(|other| other.name == suite.name).len() == 1)
 
 ## Key the corpus by the target name so suite order and path separators
 ## cannot redirect a campaign to another property's inputs.
-expect target_args("parse") == Ok(["--target=parse", "run", ".roc-star/corpus/30c471f6aafbca7085640653eeef555e85eb0df1602c98a662814c27767d1188", "--seed=1", "--runs=10000", "--agent"]) and target_args("parse\tbench workload") == Err(UnknownKind)
+expect target_args("parse", 10000) == Ok(["--target=parse", "run", ".roc-star/corpus/30c471f6aafbca7085640653eeef555e85eb0df1602c98a662814c27767d1188", "--seed=1", "--runs=10000", "--agent"]) and target_args("parse\tbench workload", 10000) == Err(UnknownKind)
 
 ## A model uses the suite runner, which writes its database below build/.
-expect target_args("stale\tmodel explore") == Ok(["suite", "--target=stale"])
+expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale"])
 
 ## Long and short measurements both enforce the ceiling.
 expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=max-growth"))
+
+## Reuse follows a suite's sources from the checkout's root.
+expect suites.map(|suite| entry(suite, "perf.roc")).contains("examples/starter/tests/star/perf.roc") and suites.map(|suite| entry(suite, "perf.roc")).contains("tests/star/spec/perf.roc")

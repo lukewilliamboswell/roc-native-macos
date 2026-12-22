@@ -1,6 +1,7 @@
 # Development environment and tasks for roc-native-macos, realised by roc-blueprint.
 #
 #     blueprint run check                  # the pull-request gate
+#     blueprint run check -- --smoke       # a quick subset for work in flight
 #     blueprint run build                  # Swift host, linker stubs, examples and fixture apps
 #     blueprint run build -- counter       # one example, after the platform is built
 #     blueprint run test                   # roc test on the platform root, examples and fixture apps

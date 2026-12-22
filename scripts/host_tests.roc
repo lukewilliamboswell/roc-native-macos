@@ -5,6 +5,7 @@ app [main!] {
 }
 
 import cli.Cmd
+import cli.Env
 import cli.OsStr
 import cli.Path
 import cli.Stderr
@@ -12,6 +13,10 @@ import cli.Stdout
 import src/Build
 import src/HostTestLock
 import src/HostSources
+import src/Jobs
+import src/Programs
+import src/Repo
+import src/Reuse
 import src/Spec
 import src/ZigBuild
 
@@ -61,17 +66,22 @@ run! = |args| {
 	target = Build.host_targets.find_first(|t| t.swift.starts_with("${machine}-")) ? |_| "Unsupported host architecture ${Str.inspect(machine)}."
 
 	sanitizers = Build.host_test_sanitizers(mode, chosen)
+	{ version: zig, .. } = ZigBuild.check!("")?
+	# Everything under host/ is an input, with the corpora and headers.
+	inputs = {
+		files: Reuse.sources!(["host"])?,
+		facts: [Reuse.tool!("swiftc", ["--version"])?, "xcode ${xcode.trim()}", "zig ${zig}"],
+	}
 	match mode {
-		RunAll => core_test!(target, mode, sanitizers.first() ?? Plain)?
+		RunAll => core_test!(target, mode, sanitizers.first() ?? Plain, inputs)?
 		_ => {}
 	}
 
-	_ = ZigBuild.check!("")?
 	host_sources = HostSources.collect!("host", ["host/tests", "host/zig"])?
 	diagnostics = "host/tests/concurrency"
 	test_sources = HostSources.collect!("host/tests", [diagnostics])?.drop_if(|path| path == "host/tests/CoreShim.swift")
 	if mode == RunAll {
-		check_concurrency!(target, host_sources, diagnostics)?
+		check_concurrency!(target, host_sources, diagnostics, inputs)?
 	}
 	var $names = []
 	for path in test_sources {
@@ -87,20 +97,60 @@ run! = |args| {
 		return Err("No Swift test suites were found in host/tests/.")
 	}
 	generated = Build.cases_swift($names) ? |DuplicateSuiteName(name)| "Duplicate host test suite ${name}."
+	# Builds that run together share the cores and the memory.
+	{ swift: swift_width, heavy, .. } = Jobs.machine!()
+	together = if (sanitizers.len() < heavy) sanitizers.len() else heavy
+	jobs = Jobs.at_least_one(swift_width // Jobs.at_least_one(together))
+	var $builds = []
 	for sanitizer in sanitizers {
-		test_build!(target, host_sources, test_sources, generated, mode, sanitizer)?
+		$builds = $builds.append(test_build!(target, host_sources, test_sources, generated, sanitizer, jobs, inputs)?)
+	}
+	if mode == RunAll and sanitizers.contains(Plain) {
+		# Run the C interface stress and panic tests once, in the plain pass.
+		step = ZigBuild.step!(target, "build/host-tests/plain", Plain, Tests)?
+		$builds = $builds.append(work(inputs, "zig-tests", "", [step]))
+	}
+	built!($builds)?
+	# The cases time out and race on purpose, so each build's run is alone.
+	for sanitizer in sanitizers {
+		{ dir, runtime, .. } = Build.host_test_build(sanitizer)
+		run_tests!("${dir}/runner", runtime, mode)?
 	}
 	Ok({})
 }
 
+Inputs : { files : List(Str), facts : List(Str) }
+
+work : Inputs, Str, Str, List(Jobs.Step) -> Programs.Work
+work = |inputs, name, output, steps| {
+	subject: { name: "host-tests/${name}", roots: [], files: inputs.files, facts: inputs.facts.concat(steps.map(|step| step.shown)) },
+	output,
+	steps,
+}
+
+built! : List(Programs.Work) => Try({}, Str)
+built! = |builds|
+	match Programs.run!(Jobs.machine!().heavy, builds)?.first() {
+		Ok(problem) => Err(problem)
+		Err(_) => Ok({})
+	}
+
 ## Compile negative fixtures individually against the production host.
-check_concurrency! : Build.HostTarget, List(Str), Str => Try({}, Str)
-check_concurrency! = |target, host_sources, dir| {
+check_concurrency! : Build.HostTarget, List(Str), Str, Inputs => Try({}, Str)
+check_concurrency! = |target, host_sources, dir, inputs| {
 	fixtures = HostSources.collect!(dir, [])?
 	if fixtures.len() != 2 {
 		return Err("Expected two Swift concurrency fixtures under ${dir}.")
 	}
 	flags = ["-target", target.swift, "-whole-module-optimization", "-typecheck", "-import-objc-header", "host/bridging.h"].concat(Build.swift_language_args(Bool.False))
+	concurrency = work(inputs, "concurrency", "", [Jobs.step("swiftc", flags)])
+	# This script judges what the compiler reports.
+	subject = { ..concurrency.subject, roots: ["scripts/host_tests.roc"] }
+	plan = Reuse.plans!([subject])?.first() ? |_| "Could not plan the concurrency checks."
+	if Reuse.current!(plan, "") {
+		return Stdout.line!("REUSE ${dir}").map_err(|_| "Could not print the concurrency check result.")
+	}
+	Reuse.forget!(plan)?
 	for fixture in fixtures {
 		source = Path.read_utf8!(Path.utf8(fixture)) ? |_| "Could not read ${fixture}."
 		marker = "// expected-error: "
@@ -115,12 +165,14 @@ check_concurrency! = |target, host_sources, dir| {
 		}
 		Stdout.line!("PASS ${fixture}") ? |_| "Could not print the concurrency check result."
 	}
-	Ok({})
+	Reuse.record!(subject, plan, "")
 }
 
-test_build! : Build.HostTarget, List(Str), List(Str), Str, Build.Mode, Build.Sanitizer => Try({}, Str)
-test_build! = |target, host_sources, test_sources, generated, mode, sanitizer| {
-	{ dir, clang_flags, runtime, swift_flags: _ } = Build.host_test_build(sanitizer)
+## One sanitizer's runner. Model replay and the capture checks use the same
+## executables, so an unchanged host is compiled once for all of them.
+test_build! : Build.HostTarget, List(Str), List(Str), Str, Build.Sanitizer, U64, Inputs => Try(Programs.Work, Str)
+test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, inputs| {
+	{ dir, clang_flags, .. } = Build.host_test_build(sanitizer)
 	output = "${dir}/runner"
 	registry = "${dir}/Cases.swift"
 	sources = test_sources.append(registry)
@@ -129,20 +181,62 @@ test_build! = |target, host_sources, test_sources, generated, mode, sanitizer| {
 		[] => {}
 	}
 	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-	Path.write_utf8!(Path.utf8(registry), generated.concat(work_counter_names_swift)) ? |_| "Could not write ${registry}."
-	# Run the C interface stress and panic tests once, in the plain pass.
-	ZigBuild.compile!(target, dir, sanitizer, sanitizer == Plain and mode == RunAll)?
+	write_changed!(registry, generated.concat(work_counter_names_swift))?
 	clang_args = ["clang", "-target", target.swift, "-g", "-c", "host/tests/engine_stub.c", "-o", "${dir}/engine_stub.o"].concat(clang_flags)
-	step!(Cmd.new("xcrun").args(clang_args.map(OsStr.from_str)), "Compiling the stub engine in ${dir}")?
-	swift_args = Build.host_test_args({ target, host_sources, test_sources: sources, sanitizer })
-	step!(Cmd.new("swiftc").args(swift_args.map(OsStr.from_str)), "Compiling the Swift host tests in ${dir}")?
-	run_tests!(output, runtime, mode)
+	swift = Build.host_test_args({ target, host_sources, test_sources: sources, sanitizer })
+	# The number of jobs changes only the time, so it is not in the step's name.
+	compile = { ..Jobs.step("swiftc", swift.compile), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(swift.compile)).command }
+	steps = [ZigBuild.step!(target, dir, sanitizer, Library)?, Jobs.step("xcrun", clang_args), compile, Jobs.step("swiftc", swift.link)]
+	registered = { ..inputs, files: inputs.files.append(registry) }
+	objects = "${dir}/objects"
+	keep_records!(objects, "${dir}/outputs.json", swift.sources, registered, swift.compile)?
+	fresh = [Jobs.step("rm", ["-rf", objects]), Jobs.step("mkdir", ["-p", objects])]
+	clean = work({ ..registered, facts: registered.facts.append("compiled from clean") }, output, output, fresh.concat(steps))
+	if from_clean!() {
+		return Ok(clean)
+	}
+	# A runner that was compiled from clean serves here as well.
+	plan = Reuse.plans!([clean.subject])?.first() ? |_| "${output} has no fingerprint."
+	Ok(if (Reuse.current!(plan, output)) clean else work(registered, output, output, steps))
 }
+
+## The full gate sets this for its runs, so the driver's records of an
+## earlier compile never decide it. Other runs compile what changed.
+from_clean! : () => Bool
+from_clean! = || (Env.var_str!(OsStr.from_str(Repo.from_clean_variable)) ?? "") == "1"
+
+## The driver follows changes to Swift sources. Start its records again when
+## anything else that it compiles with changes: the compiler, the options,
+## the list of files or a header.
+keep_records! : Str, Str, List(Str), Inputs, List(Str) => Try({}, Str)
+keep_records! = |objects, outputs, sources, inputs, args| {
+	headers = inputs.files.keep_if(|path| path.ends_with(".h") or path.ends_with(".modulemap"))
+	plan = Reuse.plans!([{ name: "", roots: [], files: headers, facts: inputs.facts.concat(args) }])?.first() ? |_| "The Swift options have no fingerprint."
+	key = "${objects}.txt"
+	if (Path.read_utf8!(Path.utf8(key)) ?? "") != plan.text {
+		if Path.exists!(Path.utf8(objects)) ?? Bool.False {
+			Path.delete_all!(Path.utf8(objects)) ? |_| "Could not clear ${objects}."
+		}
+		Path.create_all!(Path.utf8(objects)) ? |_| "Could not create ${objects}."
+		Path.write_utf8!(Path.utf8(outputs), Build.swift_output_map(objects, sources)) ? |_| "Could not write ${outputs}."
+		Path.write_utf8!(Path.utf8(key), plan.text) ? |_| "Could not write ${key}."
+	}
+	Ok({})
+}
+
+## The driver compares times, so leave a file that already holds this text.
+write_changed! : Str, Str => Try({}, Str)
+write_changed! = |path, text|
+	if (Path.read_utf8!(Path.utf8(path)) ?? "") == text {
+		Ok({})
+	} else {
+		Path.write_utf8!(Path.utf8(path), text).map_err(|_| "Could not write ${path}.")
+	}
 
 ## Link the core with its own test runner and the generated ABI alone. Whole-module
 ## optimization removes the unused generated wrappers that call into Roc.
-core_test! : Build.HostTarget, Build.Mode, Build.Sanitizer => Try({}, Str)
-core_test! = |target, mode, sanitizer| {
+core_test! : Build.HostTarget, Build.Mode, Build.Sanitizer, Inputs => Try({}, Str)
+core_test! = |target, mode, sanitizer, inputs| {
 	{ dir, runtime, .. } = Build.host_test_build(sanitizer)
 	output = "${dir}/core-runner"
 	registry = "${dir}/CoreCases.swift"
@@ -156,7 +250,7 @@ core_test! = |target, mode, sanitizer| {
 		.concat(Build.host_test_flags(sanitizer))
 		.concat(Build.core_swift_args(sources))
 		.concat(test_sources)
-	step!(Cmd.new("swiftc").args(args.map(OsStr.from_str)), "Compiling the standalone Swift core tests in ${dir}")?
+	built!([work({ ..inputs, files: inputs.files.append(registry) }, output, output, [Jobs.step("swiftc", args)])])?
 	run_tests!(output, runtime, mode)
 }
 

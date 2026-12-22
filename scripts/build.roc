@@ -15,9 +15,12 @@ import tool.VariantFiles
 import src/Build
 import src/Facade
 import src/HostSources
+import src/Jobs
 import src/Icon
 import src/ZigBuild
 import src/Meta
+import src/Programs
+import src/Reuse
 import src/Repo
 import src/LinkInputs
 import src/Tar
@@ -27,6 +30,7 @@ import src/Tar
 ##     blueprint run build                         # the host, the linker inputs, examples and fixture apps
 ##     blueprint run build -- counter todos        # the named examples (after the platform is built)
 ##     blueprint run build -- --platform           # the platform only: the host and the linker inputs
+##     blueprint run build -- --platform --native  # the same with only this Mac's host, for a smoke check
 ##     blueprint run build -- --link-inputs DIR    # with a candidate from `link-inputs -- build DIR`
 ##     blueprint run build -- glue                 # regenerate the committed glue in host/
 ##     blueprint run build -- glue --check         # require the committed glue to be what roc generates
@@ -74,13 +78,17 @@ main! = |raw_args| {
 	roc = env!("ROC", "roc")
 	result = match options.command {
 		All => everything!(roc, options.link_inputs)
-		Platform => platform!(roc, options.link_inputs)
-		Examples(names) => build_apps!(roc, "examples", names)
+		Platform => platform!(roc, options.link_inputs, Build.host_targets)
+		NativePlatform => {
+			machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
+			platform!(roc, options.link_inputs, Build.native_targets(machine))
+		}
+		Examples(names) => build_apps!(roc, names.map(|name| ("examples", name)))
 		Glue => glue!(roc, Bool.False)
 		GlueCheck => glue!(roc, Bool.True)
 		Engine => engine!(Bool.False)
 		EngineCheck => engine!(Bool.True)
-		Host => host!().map_ok(|_| {})
+		Host => host!(Build.host_targets).map_ok(|_| {})
 		HostFingerprint => print_fingerprint!()
 		HostReproduce => reproduce!()
 	}
@@ -96,18 +104,16 @@ main! = |raw_args| {
 ## The platform, then every example.
 everything! : Str, Str => Try({}, Str)
 everything! = |roc, candidate| {
-	platform!(roc, candidate)?
+	platform!(roc, candidate, Build.host_targets)?
+	var $apps = []
 	for parent in ["examples", Repo.fixture_apps] {
-		names = list!(parent)?
-		var $apps = []
-		for name in names {
+		for name in list!(parent)? {
 			if Path.exists!(Path.utf8("${parent}/${name}/${example_entry}")) ?? Bool.False {
-				$apps = $apps.append(name)
+				$apps = $apps.append((parent, name))
 			}
 		}
-		build_apps!(roc, parent, $apps)?
 	}
-	Ok({})
+	build_apps!(roc, $apps)
 }
 
 ## The hosts' fingerprint, over every target's, also as the step output
@@ -135,11 +141,11 @@ print_fingerprint! = || {
 
 ## The host, the linker inputs, and the audit of the host and of the
 ## compiler's run shims against them.
-platform! : Str, Str => Try({}, Str)
-platform! = |roc, candidate| {
-	zig_note = host!()?
+platform! : Str, Str, List(Build.HostTarget) => Try({}, Str)
+platform! = |roc, candidate, hosts| {
+	zig_note = host!(hosts)?
 	link_inputs!(candidate)?
-	audit!(roc, zig_note)
+	audit!(roc, zig_note, hosts)
 }
 
 ## The sorted Swift sources of the host, relative to the checkout.
@@ -210,13 +216,13 @@ check_core! = || {
 
 ## Build each target's host unless its recorded fingerprint is this
 ## checkout's.
-host! : () => Try(Str, Str)
-host! = || {
+host! : List(Build.HostTarget) => Try(Str, Str)
+host! = |hosts| {
 	sources = swift_sources!()?
 	require_toolchain!()?
 	check_core!()?
 	{ version, audit_note } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
-	for target in Build.host_targets {
+	for target in hosts {
 		fingerprint = host_fingerprint!(target, sources, version)?
 		library = "platform/${Build.host_library(target)}"
 		recorded = "platform/${Build.host_fingerprint_file(target)}"
@@ -259,13 +265,16 @@ compile! = |target, sources, dir, library| {
 		Build.host_task_check(path, source)?
 		Build.defined_for_zig(path, source)?
 	}
-	step!(Cmd.new("swiftc").args(Build.swiftc_args(target, sources, allow_warnings!()).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
+	# Each source has its own object, so the number of jobs changes only the
+	# time and stays out of the host's fingerprint.
+	jobs = "-j${Jobs.machine!().swift.to_str()}"
+	step!(Cmd.new("swiftc").args([jobs].concat(Build.swiftc_args(target, sources, allow_warnings!())).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
 	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
 	Build.archive_members(objects, sources.len(), dir)?
 	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(objects.map(|file| "${dir}/${file}")))?
 	Build.park_check(swift_imports.split_on("\n"), Build.beneath_roc)?
 	note!("RUN zig build (the worker runtime for ${target.roc}, into ${dir})")
-	ZigBuild.compile!(target, dir, Plain, Bool.False)?
+	ZigBuild.compile!(target, dir, Plain)?
 	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")
 }
 
@@ -395,8 +404,8 @@ install! = |archive| {
 ## Each target's host's unresolved references against what the catalog
 ## exports for that target, then the system imports of the compiler's run
 ## shims against what it exports for the compiler's own.
-audit! : Str, Str => Try({}, Str)
-audit! = |roc, zig_note| {
+audit! : Str, Str, List(Build.HostTarget) => Try({}, Str)
+audit! = |roc, zig_note, hosts| {
 	text = read!("host/interfaces.json")?
 	parsed : Try(LinkInputs.Catalog, _)
 	parsed = Json.parse(text)
@@ -404,7 +413,7 @@ audit! = |roc, zig_note| {
 	owners = LinkInputs.check(catalog) ? |problem| "host/interfaces.json: ${problem}"
 	# Noted only when no target's host references it.
 	var $unused = owners.map(|(name, _)| name)
-	for target in Build.host_targets {
+	for target in hosts {
 		library = "platform/${Build.host_library(target)}"
 		undefined = capture!("nm", ["-u", library])?.split_on("\n")
 		defined = capture!("nm", ["-gUj", library])?.split_on("\n")
@@ -425,7 +434,27 @@ audit! = |roc, zig_note| {
 	if !$unused.is_empty() {
 		warn!(LinkInputs.unused_message($unused.sort_with(LinkInputs.compare)))
 	}
-	shim_audit!(roc, catalog, catalog.run_shim.symbols)
+	shims_current!(roc, catalog)
+}
+
+## Reading the shims out of the compiler takes longer than an app's build,
+## and the answer changes only with the compiler, the catalog or the audit.
+shims_current! : Str, LinkInputs.Catalog => Try({}, Str)
+shims_current! = |roc, catalog| {
+	subject = {
+		name: "run-shims",
+		roots: ["scripts/build.roc"],
+		files: ["host/interfaces.json"],
+		facts: [Reuse.tool!(roc, ["version"])?],
+	}
+	plan = Reuse.plans!([subject])?.first() ? |_| "The run shims have no fingerprint."
+	if Reuse.current!(plan, "") {
+		note!("REUSE the run shims' audit, whose inputs are unchanged")
+		return Ok({})
+	}
+	Reuse.forget!(plan)?
+	shim_audit!(roc, catalog, catalog.run_shim.symbols)?
+	Reuse.record!(subject, plan, "")
 }
 
 ## The run shims embedded in the compiler `roc`, carved out into
@@ -555,11 +584,26 @@ engine! = |check| {
 	}
 }
 
-## Build applications in the example or fixture tree.
-build_apps! : Str, Str, List(Str) => Try({}, Str)
-build_apps! = |roc, parent, names| {
-	for name in names {
-		build_app!(roc, "${parent}/${name}", name, parent == "examples")?
+## Build applications from the example and fixture trees. The compiler runs
+## for a few at once, and not at all for one whose inputs are unchanged.
+build_apps! : Str, List((Str, Str)) => Try({}, Str)
+build_apps! = |roc, apps| {
+	var $staged = []
+	for (parent, name) in apps {
+		$staged = $staged.append(stage_app!("${parent}/${name}", name, parent == "examples")?)
+	}
+	# Match the default profile of `roc run macos build`.
+	programs = $staged.map(|{ dir, name, .. }| { entry: "${dir}/${example_entry}", output: "${dir}/${name}", flags: Repo.speed_flags })
+	problems = Programs.build!(roc, Jobs.machine!().heavy, programs)?
+	for { dir, selection, .. } in $staged {
+		VariantFiles.verify!(selection) ? |_| "The config selection for ${dir} changed during compilation."
+	}
+	match problems.first() {
+		Ok(problem) => return Err(problem)
+		Err(_) => {}
+	}
+	for ready in $staged {
+		bundle_app!(ready)?
 	}
 	Ok({})
 }
@@ -568,9 +612,11 @@ build_apps! = |roc, parent, names| {
 example_entry : Str
 example_entry = "src/main.roc"
 
-## One app's executable and bundle.
-build_app! : Str, Str, Str, Bool => Try({}, Str)
-build_app! = |roc, dir, project, is_example| {
+## What an app's bundle needs, checked before its compile starts.
+Staged : { dir : Str, name : Str, meta : Meta.Resolved, bundle_dir : Str, assets : Str, has_assets : Bool, icon : List(U8), selection : VariantFiles.Selection }
+
+stage_app! : Str, Str, Bool => Try(Staged, Str)
+stage_app! = |dir, project, is_example| {
 	name = Repo.app_binary(project)
 	path = "${dir}/${Meta.file}"
 	fields = if is_example and (Path.exists!(Path.utf8(path)) ? |problem| "could not inspect ${path}: ${Str.inspect(problem)}") {
@@ -589,14 +635,13 @@ build_app! = |roc, dir, project, is_example| {
 	}
 	icon = app_icon!(assets)?
 	replaceable_bundle!(bundle_dir, name)?
-	main = example_entry
-	note!("building ${dir}")
-	# Match the default profile of `roc run macos build`.
-	args = ["build", main, "--output=${name}"].concat(Repo.speed_flags)
 	selection = VariantFiles.select_in!(dir, BuildCmd, DefaultVariant) ? |error| "could not select release config for ${dir}: ${Str.inspect(error)}"
-	compiled = step!(Cmd.new(OsStr.from_str(roc)).args(args.map(OsStr.from_str)).cwd(Path.utf8(dir)), "${roc} build ${dir}/${main}")
-	VariantFiles.verify!(selection) ? |_| "The config selection for ${dir} changed during compilation."
-	compiled?
+	Ok({ dir, name, meta, bundle_dir, assets, has_assets, icon, selection })
+}
+
+## One compiled app's bundle.
+bundle_app! : Staged => Try({}, Str)
+bundle_app! = |{ dir, name, meta, bundle_dir, assets, has_assets, icon, .. }| {
 	if dir == "examples/counter" {
 		# Inspect the actual app after the linker's lazy archive selection.
 		symbols = capture!("nm", ["-U", "-j", "${dir}/${name}"])?

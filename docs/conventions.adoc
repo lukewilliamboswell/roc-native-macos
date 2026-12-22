@@ -66,7 +66,23 @@ the allocation count of the lyrics parser with the whole turn that reads
 the same file. No timing or difference in allocation counts fails the
 gate. See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
 
-`check -- STAGE...` runs only the named stages. On a terminal the result
+`check -- STAGE...` runs only the named stages. `check -- --smoke` is a
+quick run for work in flight, optionally followed by stage names. It builds
+the host for this Mac alone and every app in the dev profile
+(`Repo.profile`), shortens the campaigns and model runs, runs the plain
+host tests and leaves out `matrix` and `bundle`. Allocation bounds are
+recorded for the speed profile, so it does not judge them. It ends by
+naming every stage and part it did not run (`Repo.smoke_omits`). It never
+replaces the gate, and it refuses `--update`.
+
+Every run ends with the time each stage took and, after `host-tests`, the
+slowest suites in each build. Look there when a change makes the gate
+slower. Programs, host test runners and seeded campaigns that passed are
+kept while their sources, compiler, options and environment stay the same.
+Their records are in `build/reuse/`. A failure is never kept. Delete that
+directory to run everything again.
+
+On a terminal the result
 words (`PASS, FAIL, SKIP, passed, failed`) are coloured; `NO_COLOR`
 or a redirected output leaves them plain, and the word is always printed.
 
@@ -81,8 +97,8 @@ when checking an example or scaffold.
 |===
 | Task | Does
 
-| `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages
-| `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- glue` to regenerate the glue
+| `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages and `check -- --smoke` a quick subset
+| `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for this Mac's host alone, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), building the host first when it is missing
 | `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed, --max-steps, --max-samples, --n-traces` and `--quint`

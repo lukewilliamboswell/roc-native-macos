@@ -97,7 +97,10 @@ enum Runner {
             }
         }
         var failed = false
+        var spent: [Substring: UInt64] = [:]
         for test in select(cases, arguments) {
+            let started = DispatchTime.now().uptimeNanoseconds
+            defer { spent[test.name.prefix { $0 != "." }, default: 0] += DispatchTime.now().uptimeNanoseconds - started }
             #if HOST_TEST_SANITIZED
             if let reason = test.unsafeUnwind {
                 print("SKIP \(test.name): \(reason.rawValue) under sanitizers")
@@ -118,7 +121,19 @@ enum Runner {
                 failed = true
             }
         }
+        if arguments.isEmpty { reportSlowest(spent) }
         if failed { exit(1) }
+    }
+
+    /// Leave the slowest suites beside the runner for the gate's summary.
+    private static func reportSlowest(_ spent: [Substring: UInt64]) {
+        let slowest = spent.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(5)
+        let text = slowest.map { "\($0.value / 1_000_000)\t\($0.key)\n" }.joined()
+        do {
+            try text.write(toFile: CommandLine.arguments[0] + "-slowest.txt", atomically: true, encoding: .utf8)
+        } catch {
+            die("Could not record the slowest suites: \(error)")
+        }
     }
 
     private static func select(_ cases: [Case], _ arguments: [String]) -> [Case] {

@@ -19,6 +19,19 @@ npm ci --prefix models
 blueprint run check
 ----
 
+While you are still working, run the smoke tier for quick feedback. Name
+stages after `--smoke` to run just those.
+
+[source,sh]
+----
+blueprint run check -- --smoke
+blueprint run check -- --smoke host-tests fixtures
+----
+
+A stage that runs apps also runs `build` first, and is skipped if that
+fails. A smoke run is not the gate. Read the list at its end to see what it left
+out. The table above that list shows where the time went.
+
 For an individual check, pass its name after `--`. See
 xref:conventions.adoc#the-check-gate[The check gate] for the full list.
 The driven Counter capture checks run loop passes.
@@ -188,7 +201,7 @@ blueprint run bench-star
 
 The first two commands run the same suite gate. It checks and tests
 every suite, then on a supported architecture runs seed 1 with 10,000
-inputs per property and checks each workload with
+inputs per property (500 in a smoke run, which stops there) and checks each workload with
 `bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent`.
 On Intel Macs it checks and tests the sources. Give each workload
 `expect` tests that verify its input scale and result on every system.
@@ -311,6 +324,13 @@ runs `zig build test` against the C interface for the current architecture.
 The test runner replaces the app's
 `Main.swift` and a C stub provides the engine entry points. Sanitizer
 instrumentation and runtimes are confined to these test executables.
+
+The tests compile file by file. After an edit the Swift driver compiles
+only the files that the change reaches, from its records in each build's
+`objects/` directory. A new compiler, option, header or source file starts
+those records again. The full gate always compiles from clean, or uses a
+runner that was compiled from clean with the same inputs, so older records
+cannot decide it.
 
 The gate runs three executables under `build/host-tests/`. The `plain`
 build checks ordinary behaviour and includes every case. The `tsan`

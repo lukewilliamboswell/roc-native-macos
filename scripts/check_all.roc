@@ -15,12 +15,15 @@ import cli.Random
 import cli.Stderr
 import cli.Stdout
 import tool.VariantFiles
+import src/BuildProfile
 import src/CaptureCheck
 import src/CaptureFixtures
 import src/CaptureRun
 import src/HostTestLock
 import src/Icon
+import src/Jobs
 import src/Manual
+import src/Programs
 import src/StarPins
 import src/Spec
 import src/SpecRun
@@ -29,6 +32,11 @@ import src/Repo
 
 ## The `check` task, the pull-request gate: `blueprint run check` runs every
 ## stage, and `blueprint run check -- STAGE...` the named ones, in order.
+## `check -- --smoke [STAGE...]` is a quick run that builds apps in the dev
+## profile, reduces or leaves out the long stages (`Repo.smoke_omits`), and
+## ends by naming what it did not run. Both reuse a build or a deterministic
+## campaign that passed with the same inputs (`src/Reuse.roc`), and end with
+## each stage's time.
 ##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
 ##   (`roc-policy check` and `roc-policy check-pins` check the repository
@@ -108,12 +116,25 @@ main! = |raw_args| {
 			note!("unknown stage ${name}; the stages are ${Str.join_with(Repo.stages, ", ")}")
 			return Err(Exit(2))
 		}
+		Err(NotInSmoke(name)) => {
+			note!("--smoke does not run ${name}; its stages are ${Str.join_with(Repo.smoke_stages, ", ")}")
+			return Err(Exit(2))
+		}
+		Err(SmokeUpdate) => {
+			note!("--update records full runs, so give it without --smoke")
+			return Err(Exit(2))
+		}
+	}
+	if chosen.tier == Smoke {
+		note!("== SMOKE RUN: a quick check, not the gate")
 	}
 	colour = { out: colour!(1), err: colour!(2) }
 	var $problems = []
 	var $recorded = []
 	var $summary = CaptureRun.empty
 	var $measured = Bool.False
+	var $spent = []
+	var $unbuilt = Bool.False
 	record = chosen.stages.any(|stage| ["examples", "fixtures", "bench"].contains(stage))
 	if record {
 		marker = "ROC_MACOS_CAPTURE_CHECK_LOCK"
@@ -125,13 +146,18 @@ main! = |raw_args| {
 	for stage in chosen.stages {
 		note!("== ${stage}")
 		start = Monotonic.now!()
+		skipped = $unbuilt and Repo.needs_build(chosen.tier).contains(stage)
 		batch = match stage {
-			"examples" => examples!(chosen.update, colour.out)?
-			"fixtures" => app_specs!(Fixtures, chosen.update, colour.out)?
-			"bench" => bench!(chosen.update)?
-			_ => CaptureRun.none(run_stage!(stage, chosen.update, colour.out, $recorded.map(|item| item.capture_path))?)
+			_ if skipped => CaptureRun.none(["SKIPPED because build failed"])
+			"examples" => examples!(chosen.tier, chosen.update, colour.out)?
+			"fixtures" => app_specs!(Fixtures, chosen.tier, chosen.update, colour.out)?
+			"bench" => bench!(chosen.tier, chosen.update)?
+			_ => CaptureRun.none(run_stage!(stage, chosen.tier, chosen.update, colour.out, $recorded.map(|item| item.capture_path))?)
 		}
-		if stage == "star" {
+		if stage == "build" {
+			$unbuilt = !batch.problems.is_empty()
+		}
+		if stage == "star" and chosen.tier == Full {
 			$measured = batch.problems.is_empty()
 		}
 		checked = CaptureRun.check!(batch.ran)?
@@ -145,8 +171,10 @@ main! = |raw_args| {
 		found = batch.problems.concat(checked.problems).concat(extra)
 		$summary = CaptureRun.merge($summary, checked)
 		$recorded = $recorded.concat(batch.ran)
-		result = Repo.paint(if (found.is_empty()) "passed" else "failed", colour.out)
-		note!("== ${stage}: ${result} in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}")
+		result = Repo.paint(if (skipped) "SKIPPED" else if (found.is_empty()) "passed" else "failed", colour.out)
+		ms = Monotonic.elapsed!(start).to_millis()
+		$spent = $spent.append({ stage, ms })
+		note!("== ${stage}: ${result} in ${Repo.millis(ms)}")
 		$problems = $problems.concat(found.map(|problem| "${stage}: ${problem}"))
 	}
 	if record {
@@ -156,16 +184,37 @@ main! = |raw_args| {
 			$problems = $problems.concat(CaptureRun.allocations!($recorded)?)
 		}
 	}
+	print_times!($spent)
+	name = if (chosen.tier == Smoke) "smoke check" else "check"
+	if chosen.tier == Smoke {
+		note!("\nSMOKE RUN, not the gate. It did not run:\n  ${Str.join_with(Repo.not_run(Smoke, chosen.stages), "\n  ")}\nRun `blueprint run check` for the gate.\n")
+	}
 	if $problems.is_empty() {
-		note!("check: ${Repo.paint("passed", colour.out)} (${Str.join_with(chosen.stages, ", ")})")
+		note!("${name}: ${Repo.paint("passed", colour.out)} (${Str.join_with(chosen.stages, ", ")})")
 		Ok({})
 	} else {
 		warn!("\n${Repo.paint("Failed", colour.err)}")
 		for problem in $problems {
 			warn!("  ${problem}")
 		}
-		warn!("check: ${Repo.paint("failed", colour.err)} with ${$problems.len().to_str()} problems")
+		warn!("${name}: ${Repo.paint("failed", colour.err)} with ${$problems.len().to_str()} problems")
 		Err(Exit(1))
+	}
+}
+
+## Each stage's time, then the slowest host suites when they ran. The
+## runner leaves its own list, one for each build.
+print_times! : List({ stage : Str, ms : U64 }) => {}
+print_times! = |spent| {
+	note!("\nTime by stage\n${Str.join_with(Repo.times(spent), "\n")}")
+	if spent.any(|{ stage, .. }| stage == "host-tests") {
+		for build in ["plain", "tsan", "asan"] {
+			path = Path.utf8("build/host-tests/${build}/runner-slowest.txt")
+			suites = (Path.read_utf8!(path) ?? "").split_on("\n").keep_oks(|line| line.split_first("\t"))
+			if !suites.is_empty() {
+				note!("Slowest host suites (${build}): ${Str.join_with(suites.map(|{ before, after }| "${after} ${Repo.minutes(U64.from_str(before) ?? 0)}"), ", ")}")
+			}
+		}
 	}
 }
 
@@ -189,8 +238,8 @@ colour! = |fd| {
 	}
 }
 
-run_stage! : Str, Bool, Bool, List(Str) => Try(List(Str), _)
-run_stage! = |stage, update, colour, recordings|
+run_stage! : Str, Repo.Tier, Bool, Bool, List(Str) => Try(List(Str), _)
+run_stage! = |stage, tier, update, colour, recordings|
 	match stage {
 		"pins" => pins!()
 		"engine" => run!("roc-stable", ["scripts/build.roc", "--", "engine", "--check"])
@@ -200,15 +249,19 @@ run_stage! = |stage, update, colour, recordings|
 		"specs" => specs!()
 		"manual" => Ok(manual!(update)?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?))
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
-		"build" => build!()
-		"host-tests" => run!("roc-stable", ["scripts/host_tests.roc", "--"])
+		"build" => if (tier == Smoke) smoke_build!() else build!()
+		"host-tests" => {
+			clear_slowest!()?
+			swift_tests!(tier, ["scripts/host_tests.roc", "--"].concat(if (tier == Smoke) ["--sanitize", "none"] else []))
+		}
+		"models" if tier == Smoke => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1", "--max-samples=20", "--n-traces=10", "--max-steps=20"])
 		"models" => {
-			replay = run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])?
-			captures = run!("roc-stable", ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(recordings))?
+			replay = swift_tests!(tier, ["scripts/models.roc", "--", "--seed=1"])?
+			captures = swift_tests!(tier, ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(recordings))?
 			Ok(replay.concat(captures))
 		}
-		"test" => test!()
-		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"])
+		"test" => test!(tier)
+		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"].concat(if (tier == Smoke) ["--smoke"] else []))
 		"matrix" => matrix!(update, colour)
 		"bundle" => run!("roc-stable", ["scripts/bundle.roc", "--", "--prebuilt", "--test"])
 		_ => Ok(["no such stage"])
@@ -402,6 +455,65 @@ manual! = |update| {
 build! : () => Try(List(Str), _)
 build! = || run_with!(Cmd.new("roc-stable").args(["scripts/build.roc"]).env("ROC", "roc"), "scripts/build.roc")
 
+## The platform and every app in the dev profile, without the bundles.
+smoke_build! : () => Try(List(Str), _)
+smoke_build! = || {
+	unmade = run_with!(Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native"]).env("ROC", "roc"), "scripts/build.roc -- --platform --native")?
+	if !unmade.is_empty() {
+		return Ok(unmade)
+	}
+	var $programs = []
+	var $selections = []
+	for (parent, found) in apps!()? {
+		dir = "${parent}/${found.name}"
+		$selections = $selections.append(VariantFiles.select_in!(dir, BuildCmd, DefaultVariant)?)
+		$programs = $programs.append(app_program(Smoke, dir, found.entry))
+	}
+	problems = programs!($programs)?
+	for selection in $selections {
+		VariantFiles.verify!(selection)?
+	}
+	Ok(problems)
+}
+
+apps! : () => Try(List((Str, { name : Str, entry : Str })), _)
+apps! = || {
+	fixtures = Release.fixtures(tracked!([Repo.fixture_apps])?)
+	Ok(examples_found!()?.map(|app_entry| ("examples", app_entry)).concat(fixtures.map(|app_entry| (Repo.fixture_apps, app_entry))))
+}
+
+## An app's own program: the shipped build beside its sources, or a smoke
+## run's, kept apart so that neither tier can test the other's.
+app_program : Repo.Tier, Str, Str -> Programs.Program
+app_program = |tier, dir, entry| {
+	binary = Repo.app_binary(dir.split_on("/").last() ?? "")
+	folder = if (tier == Smoke) "build/smoke/${dir}" else dir
+	{ entry: "${dir}/${entry}", output: "${folder}/${binary}", flags: BuildProfile.flags(Repo.profile(tier)) }
+}
+
+programs! : List(Programs.Program) => Try(List(Str), _)
+programs! = |wanted| Programs.build!("roc", Jobs.machine!().heavy, wanted).map_err(|problem| BuildFailed(problem))
+
+## The gate's Swift tests come from a clean compile or from a runner that
+## was compiled from clean with the same inputs.
+swift_tests! : Repo.Tier, List(Str) => Try(List(Str), _)
+swift_tests! = |tier, args| {
+	command = Cmd.new("roc-stable").args(args.map(OsStr.from_str))
+	run_with!(if (tier == Full) command.env(OsStr.from_str(Repo.from_clean_variable), "1") else command, Str.join_with(["roc-stable"].concat(args.take_first(4)), " "))
+}
+
+## A summary must not show suites from an earlier run.
+clear_slowest! : () => Try({}, _)
+clear_slowest! = || {
+	for build in ["plain", "tsan", "asan"] {
+		path = Path.utf8("build/host-tests/${build}/runner-slowest.txt")
+		if Path.exists!(path)? {
+			Path.delete!(path)?
+		}
+	}
+	Ok({})
+}
+
 ## The `expect`s of every script, and so of every module under scripts/src.
 scripts! : () => Try(List(Str), _)
 scripts! = || {
@@ -413,20 +525,14 @@ scripts! = || {
 	Ok($problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?))
 }
 
-test! : () => Try(List(Str), _)
-test! = || {
+test! : Repo.Tier => Try(List(Str), _)
+test! = |tier| {
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
-	$problems = $problems.concat(declaration_checks!()?)
-	for example in examples_found!()? {
-		dir = "examples/${example.name}"
+	$problems = $problems.concat(declaration_checks!(tier)?)
+	for (parent, app_entry) in apps!()? {
+		dir = "${parent}/${app_entry.name}"
 		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
-		$problems = $problems.concat(run!("roc", ["test", "${dir}/${example.entry}"])?)
-		VariantFiles.verify!(selection)?
-	}
-	for fixture in Release.fixtures(tracked!([Repo.fixture_apps])?) {
-		dir = "${Repo.fixture_apps}/${fixture.name}"
-		selection = VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?
-		$problems = $problems.concat(run!("roc", ["test", "${dir}/${fixture.entry}"])?)
+		$problems = $problems.concat(run!("roc", ["test", "${dir}/${app_entry.entry}"])?)
 		VariantFiles.verify!(selection)?
 	}
 	Ok($problems)
@@ -434,8 +540,8 @@ test! = || {
 
 ## The control shares its program with each rejected declaration. A
 ## missing dependency or compiler crash must not count as a rejection.
-declaration_checks! : () => Try(List(Str), _)
-declaration_checks! = || {
+declaration_checks! : Repo.Tier => Try(List(Str), _)
+declaration_checks! = |tier| {
 	dir = "${Repo.fixture_apps}/grants"
 	var $problems = run!("roc", ["check", "${dir}/src/main.roc"])?
 	for name in ["config", "grant", "closure", "unwrap", "missing"] {
@@ -448,7 +554,7 @@ declaration_checks! = || {
 		}
 	}
 	root = Env.cwd!()?.display()
-	for (fixture, name, entry, steps, expected) in [
+	cases = [
 		("grants", "workers", "stops/workers.roc", "1\tfind\t1\ttext\tGrant probe\n", Fatal("the app declares worker tasks, which need Grants.workers in its grants")),
 		("grants", "audio", "stops/audio.roc", "1\tclick\t1\tbutton\tStop\n", Fatal("Audio.send needs Grants.audio in the app's grants")),
 		("builders", "unsupported", "stops/unsupported.roc", "1\tfind\t1\ttext\tUnsupported\n", Fatal("unsupported media query \"(min-width: 600px)\", supported queries are (prefers-color-scheme: dark), (prefers-color-scheme: light), (prefers-contrast: more), (prefers-contrast: no-preference), (prefers-reduced-motion: reduce), (prefers-reduced-motion: no-preference), (prefers-reduced-transparency: reduce), (prefers-reduced-transparency: no-preference), (inverted-colors: inverted), (inverted-colors: none)")),
@@ -479,13 +585,24 @@ declaration_checks! = || {
 		("builders", "list-section-count", "stops/list-section-count.roc", "1\tfind\t1\ttext\tFirst heading\n", Fatal("ui-list 1: expected 1 element child in its section header, got 2")),
 		("builders", "list-column-count", "stops/list-column-count.roc", "1\tfind\t1\ttext\tToo few cells\n", Fatal("ui-list 1: expected 2 element children in its row, got 1")),
 		("builders", "outline-depth", "stops/outline-depth.roc", "1\tfind\t1\ttext\tSkipped depth\n", Fatal("ui-outline 1: row 1 has invalid depth \"2\"")),
-	] {
-		path = "${Repo.fixture_apps}/${fixture}/${entry}"
-		program = "${root}/build/check-${fixture}-${name}"
-		built = run!("roc", ["build", path, "--output=${program}"].concat(Repo.speed_flags))?
-		if built.is_empty() {
+	]
+	# Cases that drive an app's own entry use the program the build stage made.
+	for fixture in Set.from_list(cases.map(|(fixture, _, _, _, _)| fixture)).to_list() {
+		selection = VariantFiles.select_in!("${Repo.fixture_apps}/${fixture}", BuildCmd, DefaultVariant)?
+		VariantFiles.verify!(selection)?
+	}
+	font = stop_program(tier, "windows", "font", "stops/font.roc")
+	wanted = cases.map(|(fixture, name, entry, _, _)| stop_program(tier, fixture, name, entry)).append(font)
+	unique = wanted.fold([], |kept, item| if (kept.any(|other| other.output == item.output)) kept else kept.append(item))
+	unbuilt = programs!(unique)?
+	if !unbuilt.is_empty() {
+		return Ok($problems.concat(unbuilt))
+	}
+	for (fixture, name, entry, steps, expected) in cases {
+		{ entry: path, output, .. } = stop_program(tier, fixture, name, entry)
+		{
 			input = "roc-spec 1\n${steps}"
-			result = Cmd.new(OsStr.from_str(program)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(input.to_utf8())).run!()?
+			result = Cmd.new(OsStr.from_str("${root}/${output}")).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(input.to_utf8())).run!()?
 			(out, err) = match expected {
 				Fatal(sentence) => ("", "roc-native-macos: ${sentence}\n")
 				StepFailure(line) => ("${line}\n", "")
@@ -495,22 +612,26 @@ declaration_checks! = || {
 			if result.status != Exited(1) or actual_out != out or actual_err != err {
 				$problems = $problems.append("${path} (${name}) should stop with ${Str.inspect(out.concat(err))}, saw ${Str.inspect(result.status)}:\n${actual_out}${actual_err}")
 			}
-		} else {
-			$problems = $problems.concat(built)
 		}
 	}
-	Ok($problems.concat(font_stops!(root)?))
+	Ok($problems.concat(font_stops!(root, "${root}/${font.output}")?))
+}
+
+stop_program : Repo.Tier, Str, Str, Str -> Programs.Program
+stop_program = |tier, fixture, name, entry| {
+	dir = "${Repo.fixture_apps}/${fixture}"
+	if entry == "src/main.roc" {
+		app_program(tier, dir, entry)
+	} else {
+		parent = if (tier == Smoke) "build/smoke" else "build"
+		{ entry: "${dir}/${entry}", output: "${parent}/check-${fixture}-${name}", flags: BuildProfile.flags(Repo.profile(tier)) }
+	}
 }
 
 ## Each failing font spec runs in its own process and inspects the host diagnostic.
-font_stops! : Str => Try(List(Str), _)
-font_stops! = |root| {
+font_stops! : Str, Str => Try(List(Str), _)
+font_stops! = |root, stop| {
 	dir = "${root}/${Repo.fixture_apps}/windows"
-	program = "${root}/build/check-windows-font"
-	built = run!("roc", ["build", "${dir}/stops/font.roc", "--opt=speed", "--specialize=no", "--output=${program}"])?
-	if !built.is_empty() {
-		return Ok(built)
-	}
 	var $problems = []
 	assets = "${dir}/assets"
 	regular = "${assets}/fonts/IBMPlexMono-Regular.otf"
@@ -525,7 +646,7 @@ font_stops! = |root| {
 		match Spec.parse(source) {
 			Ok(spec) => {
 				steps = Spec.lower(spec)
-				result = Cmd.new(OsStr.from_str(program)).args(["--spec", OsStr.from_str(dir)]).env("ROC_ASSETS", OsStr.from_str(assets)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!()?
+				result = Cmd.new(OsStr.from_str(stop)).args(["--spec", OsStr.from_str(dir)]).env("ROC_ASSETS", OsStr.from_str(assets)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8())).run!()?
 				stderr = Str.from_utf8_lossy(result.stderr_bytes)
 				prefix = "roc-native-macos: ${expected}"
 				matches = if name == "corrupt" {
@@ -598,20 +719,27 @@ check_workloads! = |runs| {
 ## then its specs against the program `run.sh` built, each of which counts
 ## the work a turn does (`expect-metric-delta-at-most`) with the same bounds
 ## at a small size and a large one.
-bench! : Bool => Try(CaptureRun.Stage, _)
-bench! = |update| {
+bench! : Repo.Tier, Bool => Try(CaptureRun.Stage, _)
+bench! = |tier, update| {
 	harnesses = tracked!(["bench"])?.keep_if(|path| path.ends_with("/run.sh"))
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 	var $problems = []
 	var $ran = []
+	if tier == Smoke {
+		unbuilt = programs!(harnesses.map(|script| app_program(Smoke, script.drop_suffix("/run.sh"), "src/main.roc")))?
+		if !unbuilt.is_empty() {
+			return Ok(CaptureRun.none(unbuilt))
+		}
+	}
 	for script in harnesses {
-		$problems = $problems.concat(run_with!(Cmd.new("bash").args([script, "--smoke"].map(OsStr.from_str)).env("ROC", "roc"), "${script} --smoke")?)
+		if tier == Full {
+			$problems = $problems.concat(run_with!(Cmd.new("bash").args([script, "--smoke"].map(OsStr.from_str)).env("ROC", "roc"), "${script} --smoke")?)
+		}
 		dir = script.drop_suffix("/run.sh")
-		name = dir.drop_prefix("bench/")
 		for spec in SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")) {
 			metadata = CaptureRun.metadata(root, dir, spec)
 			$ran = $ran.append(metadata)
-			{ outcome, stderr, .. } = SpecRun.run!({ program: "${root}/${dir}/${name}", dir: "${root}/${dir}", spec, update, bounds: Judged, metrics: measuring!(), failure_shot: NoFailureShot, args: [], env: [CaptureRun.settings(metadata)] })?
+			{ outcome, stderr, .. } = SpecRun.run!({ program: "${root}/${app_program(tier, dir, "src/main.roc").output}", dir: "${root}/${dir}", spec, update, bounds: Spec.bounds(Repo.profile(tier)), metrics: measuring!(), failure_shot: NoFailureShot, args: [], env: [CaptureRun.settings(metadata)] })?
 			if !is_failed(outcome) {
 				match CaptureRun.check_peak!(metadata.capture_path, stderr) {
 					Ok({}) => {}
@@ -631,7 +759,7 @@ bench! = |update| {
 			}
 		}
 	}
-	if !update {
+	if tier == Full and !update {
 		$problems = $problems.concat(check_sentry!("bench/rows", "rows", "sentry/budget", Bool.True)?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--grid"])?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--rows"])?)
@@ -645,8 +773,8 @@ examples_found! : () => Try(List({ name : Str, entry : Str }), _)
 examples_found! = || Ok(Release.examples(tracked!(["examples"])?))
 
 ## Check the whole collection before running any selected specs.
-examples! : Bool, Bool => Try(CaptureRun.Stage, _)
-examples! = |update, colour| {
+examples! : Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
+examples! = |tier, update, colour| {
 	paths = tracked!(["examples", Repo.fixture_apps])?
 	names = Release.examples(paths).map(|found| found.name)
 	example_names = names.fold(Set.empty(), |set, name| set.insert(name))
@@ -709,13 +837,13 @@ examples! = |update, colour| {
 		Path.write_utf8!(path, rendered_table)?
 		note!("wrote docs/examples.adoc")
 	}
-	app_specs!(Examples, update, colour)
+	app_specs!(Examples, tier, update, colour)
 }
 
 ## The same driver and recording rules apply to shipped examples and
 ## checkout-only fixtures. Only the counter also exercises Roc run mode.
-app_specs! : [Examples, Fixtures], Bool, Bool => Try(CaptureRun.Stage, _)
-app_specs! = |kind, update, colour| {
+app_specs! : [Examples, Fixtures], Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
+app_specs! = |kind, tier, update, colour| {
 	(parent, variable, apps) = match kind {
 		Examples => ("examples", "EXAMPLES", examples_found!()?)
 		Fixtures => (Repo.fixture_apps, "FIXTURES", Release.fixtures(tracked!([Repo.fixture_apps])?))
@@ -752,7 +880,7 @@ app_specs! = |kind, update, colour| {
 		shown = "${case.example}/${case.name}"
 		metadata = CaptureRun.metadata(cwd, "${case.parent}/${case.example}", case.name)
 		$ran = $ran.append(metadata)
-		outcome = run_spec!(case, if (update) Update else Built, [CaptureRun.settings(metadata)])?
+		outcome = run_spec!(case, tier, if (update) Update else Built, [CaptureRun.settings(metadata)])?
 		ms = Monotonic.elapsed!(case_start).to_millis()
 		label = match outcome {
 			Ok(Passed) => "PASS"
@@ -772,7 +900,7 @@ app_specs! = |kind, update, colour| {
 	note!("Summary: ${$passed.to_str()} passed, ${($cases.len() - $passed).to_str()} failed in ${Repo.millis(Monotonic.elapsed!(start).to_millis())}")
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
-	if kind == Examples and !update and (only.is_empty() or only.contains("counter")) {
+	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("counter")) {
 		$problems = $problems.concat(check_counter_symbols!()?)
 		$problems = $problems.concat(capture_counter!()?)
 		$problems = $problems.concat(check_sentry!("examples/counter", "counter", "increment", Bool.False)?)
@@ -781,7 +909,7 @@ app_specs! = |kind, update, colour| {
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
 				run_start = Monotonic.now!()
-				outcome = run_spec!(spec, RunMode, [])?
+				outcome = run_spec!(spec, tier, RunMode, [])?
 				label = if (outcome.is_ok()) "PASS" else "FAIL"
 				note!(Repo.progress({ index: 1, total: 1, name: "counter/${spec.name} via roc src/main.roc", outcome: Repo.paint(label, colour), ms: Monotonic.elapsed!(run_start).to_millis() }))
 				match outcome {
@@ -796,10 +924,10 @@ app_specs! = |kind, update, colour| {
 			}
 		}
 	}
-	if kind == Examples and !update and only.is_empty() {
+	if kind == Examples and tier == Full and !update and only.is_empty() {
 		$problems = $problems.concat(capture_surface_frames!()?)
 	}
-	if kind == Examples and !update and (only.is_empty() or only.contains("starter")) {
+	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("starter")) {
 		root = Env.cwd!()?.display()
 		dir = "${root}/examples/starter"
 		skipped = Cmd.new(OsStr.from_str("${dir}/starter")).cwd(Path.utf8(dir)).timeout(Duration.seconds(10)).args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
@@ -808,7 +936,7 @@ app_specs! = |kind, update, colour| {
 		}
 	}
 	if kind == Fixtures and !update and names.contains("files") and (only.is_empty() or only.contains("files")) {
-		$problems = $problems.concat(spec_stdin!()?)
+		$problems = $problems.concat(spec_stdin!(tier)?)
 	}
 	# The bare program must have the same menu name through both spec runners.
 	if kind == Fixtures and !update and names.contains("menus") and (only.is_empty() or only.contains("menus")) {
@@ -817,7 +945,7 @@ app_specs! = |kind, update, colour| {
 		$problems = $problems.concat(run_with!(command, "roc run macos test menu-bar")?)
 	}
 	if kind == Fixtures and (only.is_empty() or only.contains("builders")) {
-		checked = builder_variants!(update)?
+		checked = builder_variants!(tier, update)?
 		$problems = $problems.concat(checked.problems)
 		$ran = $ran.concat(checked.ran)
 	}
@@ -1292,8 +1420,8 @@ check_capture_queries! = |capture, turn_count| {
 
 ## Exercise config selection from the app tool through compilation and each
 ## spec. The dev fixture's ignored local file is copied from its template.
-builder_variants! : Bool => Try(CaptureRun.Stage, _)
-builder_variants! = |update| {
+builder_variants! : Repo.Tier, Bool => Try(CaptureRun.Stage, _)
+builder_variants! = |tier, update| {
 	root = Env.cwd!()?.display()
 	dir = Path.utf8("${Repo.fixture_apps}/builders")
 	local = dir.join("config/dev/local.txt")
@@ -1305,7 +1433,7 @@ builder_variants! = |update| {
 	var $problems = []
 	var $ran = []
 	for (variant, specs, name) in [("dev", "tests/specs/dev", "config-dev"), ("release", "tests/specs", "config-release")] {
-		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", "speed", "--skip-expects", name]
+		args = ["${root}/cli/main.roc", "test", "--config", variant, "--specs", specs, "--profile", BuildProfile.name(Repo.profile(tier)), "--skip-expects", name]
 		if update {
 			# The app tool separates editing from recording. Update first,
 			# then verify each new dump in the usual recorded run.
@@ -1335,17 +1463,17 @@ builder_variants! = |update| {
 
 ## The real program reads a bounded pipe, resolves its fixtures relative to
 ## --spec DIR, and makes the same observation from both launch directories.
-spec_stdin! : () => Try(List(Str), _)
-spec_stdin! = || {
+spec_stdin! : Repo.Tier => Try(List(Str), _)
+spec_stdin! = |tier| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/${Repo.fixture_apps}/files"
-	program = "${dir}/files"
+	stdin_program = "${root}/${app_program(tier, "${Repo.fixture_apps}/files", "src/main.roc").output}"
 	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/inspect.scm"))?
 	steps = match Spec.parse(text) {
 		Ok(parsed) => Spec.lower(parsed)
 		Err(problem) => return Ok(["files fixture spec stdin could not be checked: ${problem.message}"])
 	}
-	command = Cmd.new(OsStr.from_str(program)).timeout(Duration.seconds(10))
+	command = Cmd.new(OsStr.from_str(stdin_program)).timeout(Duration.seconds(10))
 	from_root = command.cwd(Path.utf8(dir)).args(["--spec", "."]).stdin(Bytes(steps.to_utf8())).run!()?
 	from_src = command.cwd(Path.utf8("${dir}/src")).args(["--spec", ".."]).stdin(Bytes(steps.to_utf8())).run!()?
 	stdout = Str.from_utf8_lossy(from_root.stdout_bytes)
@@ -1501,15 +1629,19 @@ names_in! = |dir|
 
 ## One spec: the built app (`Built`), rewriting its dumps when `Update`, or
 ## `roc src/main.roc` in the example's directory (`RunMode`).
-run_spec! : { example : Str, name : Str, parent : Str }, [Built, Update, RunMode], List((Str, Str)) => Try(Try([Passed, Recorded], Str), _)
-run_spec! = |{ example, name, parent }, how, observe| {
+run_spec! : { example : Str, name : Str, parent : Str }, Repo.Tier, [Built, Update, RunMode], List((Str, Str)) => Try(Try([Passed, Recorded], Str), _)
+run_spec! = |{ example, name, parent }, tier, how, observe| {
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
 	dir = "${root}/${parent}/${example}"
-	exe = "${dir}/${Repo.app_binary(example)}"
+	{ output, .. } = app_program(tier, "${parent}/${example}", "src/main.roc")
+	exe = "${root}/${output}"
 	if how != RunMode and !(Path.exists!(Path.utf8(exe))?) {
-		return Ok(Err("${parent}/${example}/${Repo.app_binary(example)} is not built: run `blueprint run build` first"))
+		first = if (tier == Smoke) "check -- --smoke build" else "build"
+		return Ok(Err("${output} is not built: run `blueprint run ${first}` first"))
 	}
-	(program, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
+	# A smoke program is not beside its app's assets.
+	assets = if (tier == Smoke and (Path.is_dir!(Path.utf8("${dir}/assets")) ?? Bool.False)) [("ROC_ASSETS", "${dir}/assets")] else []
+	(runner, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else (exe, [])
 	surface_shot = parent == Repo.fixture_apps and example == "surface" and name.starts_with("${Repo.specs}/screenshot-")
 	# Give the effects fixture a synthetic process value so the spec must isolate it.
 	env = if parent == Repo.fixture_apps and example == "effects" {
@@ -1519,7 +1651,7 @@ run_spec! = |{ example, name, parent }, how, observe| {
 	} else {
 		[]
 	}
-	{ outcome, shots, stderr, .. } = SpecRun.run!({ program, dir, spec: name, update: how == Update, bounds: Judged, metrics: how != RunMode and measuring!(), failure_shot: NoFailureShot, args, env: env.concat(observe) })?
+	{ outcome, shots, stderr, .. } = SpecRun.run!({ program: runner, dir, spec: name, update: how == Update, bounds: Spec.bounds(Repo.profile(tier)), metrics: how != RunMode and measuring!(), failure_shot: NoFailureShot, args, env: env.concat(assets).concat(observe) })?
 	if !is_failed(outcome) {
 		if how != RunMode {
 			match CaptureRun.check_peak!(CaptureRun.metadata(root, "${parent}/${example}", name).capture_path, stderr) {

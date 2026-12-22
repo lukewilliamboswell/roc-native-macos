@@ -232,6 +232,9 @@ time roc build main.roc --no-cache --opt=speed --specialize=yes --output=special
 With Roc 0.1.0 on Apple silicon the builds took 15.30 s and 1,086.82 s
 respectively. Shared lambda-set solving accounted for 954.84 s of the
 specialized build. The reproducer uses the older 0.8.0-rc2 engine.
+The roc-star campaigns use `--specialize=no` for the same reason. Compare
+`roc build --fuzz examples/contacts/tests/star/correctness.roc` with and
+without the option.
 Compare the timings on a released compiler before changing the profile,
 then check the current starter and record allocation bounds again.
 See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
