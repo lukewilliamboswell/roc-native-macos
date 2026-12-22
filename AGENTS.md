@@ -72,13 +72,14 @@ a pull request.
   as an issue with a standalone reproducer, and mark the workaround with a
   `TODO` that links the issue and names the proper fix that replaces it. See
   [Fix the cause at its source](docs/conventions.adoc#fix-the-cause).
-- **Never put important information in comments.** What a tool reads or a
-  check depends on belongs in a grammar, a data file or a typed value, where
-  a mistake is an error. What a person must know, such as a rule, a limit or
-  the reason for a workaround, belongs in the manual, a plan or
-  `UPSTREAM_COMPILER_BUGS.md`. A comment explains the code beside it or
-  points to that place. Examples still teach with comments, and AsciiDoc's
-  `tag::` markers stay.
+- **Never put important information in comments.** Implement it properly:
+  what a tool reads or a check depends on is part of a grammar, a data file
+  or a typed value, where a mistake is an error. If no such place exists,
+  extend the grammar, the tool or the test harness in the same change, and do
+  not land a comment to convert later. What a person must know belongs in the
+  manual, a plan or `UPSTREAM_COMPILER_BUGS.md`, and a check holds it where
+  one can. A comment only explains the code beside it or points to that
+  place.
 - **Slow work runs on a worker, never on the UI thread.** Work that waits, or
   whose cost grows with the user's data, such as parsing, sorting, searching
   or encoding, belongs in a worker job or a host service. The page applies a
