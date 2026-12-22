@@ -8,6 +8,7 @@ import cli.Stdout
 ## output is held and printed whole when the job ends, so logs never mix.
 Jobs := [].{
 
+	## A command given a `timeout` is killed at its deadline and fails its job.
 	Step : { shown : Str, command : Cmd.Command }
 
 	## A job's steps run in order, and the first failure ends the job.
@@ -75,8 +76,19 @@ Jobs := [].{
 			}
 			var $still = []
 			for active in $running {
-				polled = active.child.poll!() ? |error| "Could not wait for ${active.shown}: ${Str.inspect(error)}."
+				polled = match active.child.poll!() {
+					Ok(state) => state
+					Err(CmdErr(TimedOut(partial))) => TimedOut(partial)
+					Err(error) => return Err("Could not wait for ${active.shown}: ${Str.inspect(error)}.")
+				}
 				match polled {
+					TimedOut(partial) => {
+						ms = Monotonic.elapsed!(active.started).to_millis()
+						text = Str.from_utf8_lossy(partial.stdout_bytes).concat(Str.from_utf8_lossy(partial.stderr_bytes))
+						Stdout.line!("RUN ${active.shown}\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
+						$failed = Bool.True
+						$done = $done.append({ name: active.name, problem: "${active.shown} reached its time limit.", ms })
+					}
 					Running => {
 						$still = $still.append(active)
 					}

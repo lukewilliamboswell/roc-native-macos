@@ -121,6 +121,8 @@ module key_dispatch_rules {
       out.append(if (entry.id == id) menuItem(id, chord, active, hidden) else entry)) },
   }
 
+  // Quint retries every combination of picks when an action is disabled, so
+  // test its guard before making the picks that the guard does not use.
   action step = any {
     nondet chord = chords.oneOf()
     nondet down = Bool.oneOf()
@@ -132,9 +134,12 @@ module key_dispatch_rules {
     nondet prevent = Bool.oneOf()
     setKeymap(node, chord, prevent),
     nondet node = nodes.oneOf()
-    nondet chord = chords.oneOf()
-    nondet prevent = Bool.oneOf()
-    listen(node, chord, prevent),
+    all {
+      not(state.document.indices().exists(i => state.document[i].node == node)),
+      { nondet chord = chords.oneOf()
+        nondet prevent = Bool.oneOf()
+        listen(node, chord, prevent) },
+    },
     nondet node = nodes.oneOf()
     forget(node),
     nondet node = nodes.oneOf()
@@ -142,15 +147,24 @@ module key_dispatch_rules {
     nondet surface = surfaces.oneOf()
     focus(node, inText, surface),
     nondet id = menuIds.oneOf()
-    nondet chord = chords.oneOf()
-    insertItem(id, chord),
+    all {
+      not(state.menu.indices().exists(i => state.menu[i].id == id)),
+      { nondet chord = chords.oneOf()
+        insertItem(id, chord) },
+    },
     nondet id = menuIds.oneOf()
     removeItem(id),
     nondet id = menuIds.oneOf()
-    nondet chord = chords.oneOf()
-    nondet active = Bool.oneOf()
-    nondet hidden = Bool.oneOf()
-    setItemAttr(id, chord, active, hidden),
+    all {
+      state.menu.indices().exists(i => state.menu[i].id == id),
+      { nondet chord = chords.oneOf()
+        all {
+          id != quit or chord == quit,
+          { nondet active = Bool.oneOf()
+            nondet hidden = Bool.oneOf()
+            setItemAttr(id, chord, active, hidden) },
+        } },
+    },
   }
 
   val menuRan = state.received.indices().filter(i => state.received[i].phase == "menu").size() > 0

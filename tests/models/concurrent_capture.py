@@ -14,7 +14,8 @@ def rendezvous():
     role = os.environ["ROC_CAPTURE_TEST_ROLE"]
     peer = "bad" if role == "good" else "good"
     source = Path(sys.argv[2]).resolve()
-    stamp = directory / f"{role}.tmp"
+    # One validator starts several checks at once.
+    stamp = directory / f"{role}-{os.getpid()}.tmp"
     stamp.write_text(str(source), encoding="utf-8")
     stamp.rename(directory / role)
     deadline = time.monotonic() + 60

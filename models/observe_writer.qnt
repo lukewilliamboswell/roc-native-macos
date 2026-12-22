@@ -232,15 +232,24 @@ module observe_writer_rules {
   // Let a burst exercise both buffers before a random shutdown. The
   // witness runs also choose shutdown and swap after smaller bursts.
   val afterBurst = state.sequence >= 2 * CAPACITY or state.waiting.size() > 0
+  // Quint retries every combination of picks when an action is disabled, so
+  // test its guard before making the picks that the guard does not use.
   action step = any {
     nondet shouldWait = Set(true, false).oneOf()
     start(shouldWait),
     nondet thread = PRODUCERS.oneOf()
-    nondet family = FAMILIES.oneOf()
-    record(thread, family),
+    all {
+      state.phase == Recording or state.phase == Stopping or state.finalState == RecorderFailed,
+      not(busy(state, thread)), not(mustWait(state, thread)),
+      { nondet family = FAMILIES.oneOf()
+        record(thread, family) },
+    },
     nondet thread = PRODUCERS.oneOf()
-    nondet family = FAMILIES.oneOf()
-    waitForRoom(thread, family),
+    all {
+      not(busy(state, thread)), mustWait(state, thread),
+      { nondet family = FAMILIES.oneOf()
+        waitForRoom(thread, family) },
+    },
     nondet producer = state.ready.oneOf()
     wake(producer),
     nondet thread = PRODUCERS.oneOf()

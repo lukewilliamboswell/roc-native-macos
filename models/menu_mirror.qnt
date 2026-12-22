@@ -124,6 +124,8 @@ module menu_mirror_rules {
       tree: Map(), items: Map(), native: Map(), children: Map(), tracking: Set(), dirty: Set(), projectionDirty: false },
   }
 
+  // Quint retries every combination of picks when an action is disabled, so
+  // test its guard before making the picks that the guard does not use.
   action step = any {
     nondet bar = bars.oneOf()
     mountBar(bar),
@@ -133,10 +135,13 @@ module menu_mirror_rules {
     nondet itemId = ids.oneOf()
     removeItem(itemId),
     nondet itemId = ids.oneOf()
-    nondet renamed = Bool.oneOf()
-    nondet isEnabled = Bool.oneOf()
-    nondet checked = Bool.oneOf()
-    setItemAttr(itemId, renamed, isEnabled, checked),
+    all {
+      itemId.in(state.items.keys()),
+      { nondet renamed = Bool.oneOf()
+        nondet isEnabled = Bool.oneOf()
+        nondet checked = Bool.oneOf()
+        setItemAttr(itemId, renamed, isEnabled, checked) },
+    },
     all { state.dirty != Set() or state.projectionDirty, rebuildMarked },
     nondet bar = bars.oneOf()
     forget(bar),

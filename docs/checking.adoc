@@ -10,9 +10,11 @@ its specs and demos, check pure Roc and test the Swift host.
 // stage: models
 
 From the checkout, use Node.js 18 or later and npm to install the
-model checker pinned by `models/package-lock.json`. Repeat the install
-when the lock changes. Then run the full gate, which CI runs when the pull
-request has the `deep` label (xref:conventions.adoc#the-check-gate[The check gate]).
+model checker pinned by `models/package-lock.json`. The install also
+downloads Quint's Rust evaluator and checks it against
+`models/evaluator.sha256`. Repeat the install when either file changes.
+Then run the full gate, which CI runs when the pull request has the `deep`
+label (xref:conventions.adoc#the-check-gate[The check gate]).
 
 [source,sh]
 ----
@@ -393,7 +395,10 @@ file handle while the host still needs it for the rest of the turn.
   `nondet` choices named after its parameters. Quint's `--mbt` records
   the action in `mbt::actionTaken` and the choices in
   `mbt::nondetPicks`. Keep the state small enough to compare to Swift
-  after each step.
+  after each step. When an action is disabled, Quint retries every
+  combination of its choices. With several choices or a large set, test
+  the part of the action's guard that needs none of them first, as in
+  `all { guard, { nondet … } }`.
 . Combine the safety rules in `allInvariants`. Add deterministic
   witnesses as `run …Test` and repeat those sequences in Swift. The
   witnesses exercise specific cases even when a random run misses them.
@@ -428,12 +433,25 @@ blueprint run test-models -- --max-steps 40 --max-samples 20000 --n-traces 1000
 ----
 
 The gate uses seed 1, 2,000 simulations of up to 40 steps and 100 saved
-outputs per model. Each invocation replaces `build/quint-traces/`.
+outputs per model. It searches several models at once and replays their
+traces in several processes. For a quick look, give smaller counts, such as
+`--max-samples 20 --n-traces 10 --max-steps 20`.
+Each invocation replaces `build/quint-traces/`.
+
+A run with a seed does not repeat work whose inputs are unchanged, and
+prints a `REUSE` line with the count. A search depends on its model, the
+pinned Quint and the options. Its traces are kept in `quint-searches`
+under the Git directory, which every worktree shares. A replay depends on
+the traces, the saved traces and everything under `host/`. When every
+search is reused, the run needs neither Node.js nor Quint. The full gate
+ignores earlier results. Set `ROC_MACOS_FROM_CLEAN=1` to do the same.
+A run without a seed, or with `--quint`, reuses nothing.
+
 The test scripts use macOS `lockf` to keep another run in this checkout
 from replacing traces or the Swift executable during replay.
 The *Deep check* workflow prints its seed so you can repeat its larger search.
 Use `--quint PATH` to select an executable. The runner uses the
-TypeScript backend for witnesses and simulation.
+TypeScript backend for witnesses and the Rust evaluator for simulation.
 
 On a mismatch, read the model, trace file, step number and both states
 in the failure. Step zero is initialization. Save the failing

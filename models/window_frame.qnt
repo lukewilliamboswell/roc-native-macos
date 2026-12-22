@@ -195,12 +195,17 @@ module window_frame_rules {
   }
 
   val points = 1.to(MAX_POINTS)
+  // Quint retries every combination of picks when an action is disabled, so
+  // test the guard before choosing from more than one set.
   action step = any {
-    {
-      nondet opening = points.oneOf()
-      nondet mode = Set("FitContent", "Size").oneOf()
-      nondet room = points.oneOf()
-      mountWindow(opening, mode, room)
+    all {
+      not(state.mounted),
+      {
+        nondet opening = points.oneOf()
+        nondet mode = Set("FitContent", "Size").oneOf()
+        nondet room = points.oneOf()
+        mountWindow(opening, mode, room)
+      },
     },
     {
       nondet name = Set("main", "detail").oneOf()
@@ -231,15 +236,21 @@ module window_frame_rules {
     beginBatch,
     endBatch,
     dispatchWindowState,
-    {
-      nondet nextFit = points.oneOf()
-      nondet flex = Set(true, false).oneOf()
-      sync(nextFit, flex)
+    all {
+      state.startupApplied and not(state.applying),
+      {
+        nondet nextFit = points.oneOf()
+        nondet flex = Set(true, false).oneOf()
+        sync(nextFit, flex)
+      },
     },
-    {
-      nondet lo = 0.to(MAX_POINTS).oneOf()
-      nondet hi = points.oneOf()
-      setLimits(lo, hi)
+    all {
+      state.startupApplied and not(state.applying),
+      {
+        nondet lo = 0.to(MAX_POINTS).oneOf()
+        nondet hi = points.oneOf()
+        setLimits(lo, hi)
+      },
     },
     {
       nondet requested = points.oneOf()

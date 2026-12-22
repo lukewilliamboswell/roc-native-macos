@@ -93,14 +93,22 @@ module toolbar_items_rules {
       retired: true, disabled: Set(), hasSheet: false },
   }
 
+  // Quint retries every combination of picks when an action is disabled, so
+  // test its guard before making the picks that the guard does not use.
   action step = any {
     mountToolbar,
     nondet id = ids.oneOf()
-    nondet before = (-1).to(CHILD_COUNT - 1).oneOf()
-    insertChild(id, before),
+    all {
+      state.mounted, not(state.children.member(id)),
+      { nondet before = (-1).to(CHILD_COUNT - 1).oneOf()
+        insertChild(id, before) },
+    },
     nondet id = ids.oneOf()
-    nondet before = (-1).to(CHILD_COUNT - 1).oneOf()
-    moveChild(id, before),
+    all {
+      state.children.member(id),
+      { nondet before = (-1).to(CHILD_COUNT - 1).oneOf()
+        moveChild(id, before) },
+    },
     nondet id = ids.oneOf()
     removeChild(id),
     removeToolbar,

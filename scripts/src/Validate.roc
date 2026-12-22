@@ -6,6 +6,7 @@ import cli.Path
 import cli.Stdout
 import Build
 import CaptureModels
+import Jobs
 import Trace
 
 ## Read the SQLite contract and run the generated, deterministic Quint tests.
@@ -44,9 +45,8 @@ Validate := [].{
 		if !(Path.exists!(Path.utf8(options.quint)) ?? Bool.False) {
 			return Err("Install Quint with npm ci --prefix models because ${options.quint} is missing.")
 		}
-		dir = Validate.invocation_dir!()?
 		var $totals = []
-		var $capture_index = 0.U64
+		var $captures = []
 		for path in options.paths {
 			windows = Validate.read_windows!(path, options.truncated) ? |message| "${path}: ${message}"
 			requested = Validate.slice(windows, options.from_seq, options.windows)
@@ -55,8 +55,12 @@ Validate := [].{
 			}
 			selection = Validate.limit(requested, cap, $totals)
 			$totals = selection.totals
-			Validate.test_windows!(options.quint, path, selection.windows, "${dir}/capture-${$capture_index.to_str()}")?
-			$capture_index = $capture_index + 1
+			$captures = $captures.append({ path, windows, selection })
+		}
+		dir = Validate.invocation_dir!()?
+		selected = $captures.map(|{ path, selection, .. }| selection.windows.map(|window| { path, window })).join()
+		Validate.test_windows!(options.quint, Validate.batches(selected, 500), dir)?
+		for { path, windows, selection } in $captures {
 			steps = selection.windows.map(|window| window.steps).join()
 			actions = steps.map(|row| row.action).sort_with(Build.compare)
 			var $counts = []
@@ -238,45 +242,81 @@ Validate := [].{
 		_ => Err("The capture returned malformed transitions status or shutdown metadata.")
 	}
 
-	test_windows! : Str, Str, List(Trace.Window), Str => Try({}, Str)
-	test_windows! = |quint, path, windows, prefix| {
-		var $batch_index = 0.U64
+	## A window and the capture it came from. One Quint process checks the
+	## windows of many captures, since starting it costs more than most of them.
+	Source : { path : Str, window : Trace.Window }
+
+	## Fill each batch with whole windows up to a number of steps. A longer
+	## window has its own batch.
+	batches : List(Validate.Source), U64 -> List(List(Validate.Source))
+	batches = |sources, size| {
+		var $batches = []
 		var $batch = []
 		var $count = 0.U64
-		for window in windows {
-			size = window.steps.len()
-			if $count + size > 2000 {
-				Validate.quint!(quint, path, $batch, "${prefix}-${$batch_index.to_str()}.qnt")?
-				$batch_index = $batch_index + 1
+		for source in sources {
+			steps = source.window.steps.len()
+			if !$batch.is_empty() and $count + steps > size {
+				$batches = $batches.append($batch)
 				$batch = []
 				$count = 0
 			}
-			$batch = $batch.append(window)
-			$count = $count + size
+			$batch = $batch.append(source)
+			$count = $count + steps
 		}
-		if !$batch.is_empty() {
-			Validate.quint!(quint, path, $batch, "${prefix}-${$batch_index.to_str()}.qnt")?
-		}
-		Ok({})
+		if ($batch.is_empty()) $batches else $batches.append($batch)
 	}
 
-	quint! : Str, Str, List(Trace.Window), Str => Try({}, Str)
-	quint! = |quint, path, windows, file| {
-		batch = Trace.render(windows)
-		Path.write_utf8!(Path.utf8(file), batch.source) ? |_| "Could not write ${file}."
+	test_windows! : Str, List(List(Validate.Source)), Str => Try({}, Str)
+	test_windows! = |quint, work, dir| {
+		var $jobs = []
+		for batch in work {
+			file = "${dir}/windows-${$jobs.len().to_str()}.qnt"
+			Path.write_utf8!(Path.utf8(file), Trace.render(batch.map(|source| source.window)).source) ? |_| "Could not write ${file}."
+			step = Jobs.step(quint, Validate.quint_args(file).concat(["--verbosity=0"]))
+			$jobs = $jobs.append({ name: file, steps: [{ ..step, command: step.command.timeout(Validate.time_limit) }] })
+		}
+		done = Jobs.run!(Jobs.machine!().light, $jobs)?
+		for (batch, job) in List.map2(work, $jobs, |a, b| (a, b)) {
+			match done.find_first(|ended| ended.name == job.name and !ended.problem.is_empty()) {
+				# Run the batch again for the report that names the step.
+				Ok({ problem, ms, .. }) => {
+					if ms >= Validate.time_limit.to_millis() {
+						return Err(problem)
+					}
+					Validate.quint!(quint, batch, job.name)?
+					return Err("${problem} It passed when it was run again.")
+				}
+				Err(_) => {}
+			}
+		}
+		Jobs.check(done)
+	}
+
+	## A hung Quint must not hang the gate.
+	time_limit : Duration.Duration
+	time_limit = Duration.seconds(120)
+
+	quint_args : Str -> List(Str)
+	quint_args = |file| ["test", file, "--main=capture", "--backend=typescript", "--max-samples=1"]
+
+	quint! : Str, List(Validate.Source), Str => Try({}, Str)
+	quint! = |quint, sources, file| {
 		result = Cmd.new(OsStr.from_str(quint))
-			.args(["test", OsStr.from_str(file), "--main=capture", "--backend=typescript", "--max-samples=1"])
-			.env("NO_COLOR", "1").timeout(Duration.seconds(120)).run!() ? |_| "Could not run Quint for ${path}."
+			.args(Validate.quint_args(file).map(OsStr.from_str))
+			.env("NO_COLOR", "1").timeout(Validate.time_limit).run!() ? |_| "Could not run Quint for ${file}."
 		if result.status == Exited(0) {
 			return Ok({})
 		}
 		report = Str.from_utf8_lossy(result.stdout_bytes).concat(Str.from_utf8_lossy(result.stderr_bytes))
 		match Validate.failed_line(report) {
-			Ok(line) if line > 0 => match batch.lines.get(line - 1) {
-				Ok(At(row)) => Validate.report_row!(path, row, report)
-				_ => Err("${path}: Quint failed on generated line ${line.to_str()}.\n${report}")
+			Ok(line) if line > 0 => match Trace.render(sources.map(|source| source.window)).lines.get(line - 1) {
+				Ok(At({ row, window })) => match sources.get(window) {
+					Ok({ path, .. }) => Validate.report_row!(path, row, report)
+					Err(_) => Err("${file}: Quint failed on an unknown window.\n${report}")
+				}
+				_ => Err("${file}: Quint failed on generated line ${line.to_str()}.\n${report}")
 			}
-			_ => Err("${path}: Quint failed.\n${report}")
+			_ => Err("${file}: Quint failed.\n${report}")
 		}
 	}
 
@@ -370,6 +410,14 @@ expect {
 	earlier = { start: earlier_start, steps: [{ ..earlier_start, seq: 20, kind: Step, action: "discard", args: [] }], end: Open, bindings: [("CAPACITY", 1)] }
 	Validate.slice([later, earlier], 15, Take(1)) == [earlier] and
 		Validate.slice([later, earlier], 21, Take(1)) == [later]
+}
+
+## Batches keep the order and split only between windows.
+expect {
+	row = { seq: 1, turn_id: 1, thread_id: 2, model: "handle_table", instance: "a", action: "", kind: Snapshot, args: [] }
+	source = |path, steps| { path, window: { start: row, steps: List.repeat({ ..row, kind: Step }, steps), end: Open, bindings: [] } }
+	shape = |sources| Validate.batches(sources, 250).map(|batch| batch.map(|item| item.path))
+	shape([source("a", 200), source("b", 50), source("c", 1), source("d", 300), source("e", 1)]) == [["a", "b"], ["c"], ["d"], ["e"]] and shape([]) == []
 }
 
 expect Validate.parse_health("complete\t0\t100\tcomplete\t1\t0\t0\n", Bool.False).is_err()

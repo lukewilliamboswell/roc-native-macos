@@ -125,6 +125,8 @@ module row_window_rules {
     state' = { ...state, change: "none", finished: false, delivered: -1, previousAsked: state.asked,
       asked: if (send) want else state.asked, request: if (send) want else empty },
   }
+  // Quint retries every combination of picks when an action is disabled, so
+  // test its guard before making the picks that the guard does not use.
   action step = any {
     begin, useTiles,
     nondet at = 0.to(state.children.length()).oneOf()
@@ -132,9 +134,12 @@ module row_window_rules {
     all { state.children.length() < 100, inserted(at, amount) },
     nondet at = state.children.indices().oneOf()
     removed(at),
-    nondet from = state.children.indices().oneOf()
-    nondet destination = state.children.indices().oneOf()
-    moved(from, destination),
+    all {
+      state.open,
+      { nondet from = state.children.indices().oneOf()
+        nondet destination = state.children.indices().oneOf()
+        moved(from, destination) },
+    },
     cleared, finish, report,
     nondet first = Set(0, 12, 65, 90).oneOf()
     scroll(first),
@@ -142,9 +147,12 @@ module row_window_rules {
     resize(count),
     nondet width = Set(9, 28, 76, 148).oneOf()
     resizeWidth(width),
-    nondet slot = Set(0, 1, 2).oneOf()
-    nondet index = Set(0, 1, 9, 70).oneOf()
-    recycle(slot, index),
+    all {
+      not(state.open), state.presenter == "Tiles",
+      { nondet slot = Set(0, 1, 2).oneOf()
+        nondet index = Set(0, 1, 9, 70).oneOf()
+        recycle(slot, index) },
+    },
     nondet start = Set(0, 40, 80).oneOf()
     engineWindow(start),
     nondet total = Set(0, 10, 65, 100, 200).oneOf()

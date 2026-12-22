@@ -51,7 +51,8 @@ Trace := [].{
 
 	Window : { start : Trace.Row, steps : List(Trace.Row), end : [Open, At(Trace.Row)], bindings : List((Str, I64)) }
 
-	Batch : { source : Str, lines : List([None, At(Trace.Row)]) }
+	## Each source line's row and the position of its window in the batch.
+	Batch : { source : Str, lines : List([None, At({ row : Trace.Row, window : U64 })]) }
 
 	parse_row : Str -> Try(Trace.Row, Trace.TraceError)
 	parse_row = |line| match line.split_on("\t") {
@@ -240,17 +241,17 @@ Trace := [].{
 		var $index = 0.U64
 		for { start, steps, end, bindings } in windows {
 			name = Trace.namespace(start.model, bindings)
-			$lines = $lines.append({ text: "  run window${$index.to_str()}Test = ${name}::restore([${Trace.integers(start.args)}]) // seq ${start.seq.to_str()}", row: At(start) })
+			$lines = $lines.append({ text: "  run window${$index.to_str()}Test = ${name}::restore([${Trace.integers(start.args)}]) // seq ${start.seq.to_str()}", row: At({ row: start, window: $index }) })
 			for row in steps {
 				$lines = $lines.append({
 					text: "    .then(${name}::capture_${row.action}([${Trace.integers(row.args)}])) // seq ${row.seq.to_str()}",
-					row: At(row),
+					row: At({ row, window: $index }),
 				})
 			}
 			$lines = $lines.append({ text: "    .then(${name}::checkpoint)", row: None })
 			match end {
 				At(row) => {
-					$lines = $lines.append({ text: "    .expect(${name}::matches([${Trace.integers(row.args)}])) // seq ${row.seq.to_str()}", row: At(row) })
+					$lines = $lines.append({ text: "    .expect(${name}::matches([${Trace.integers(row.args)}])) // seq ${row.seq.to_str()}", row: At({ row, window: $index }) })
 				}
 				Open => {}
 			}

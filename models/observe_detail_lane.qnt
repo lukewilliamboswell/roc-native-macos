@@ -195,20 +195,37 @@ module observe_detail_lane_rules {
 
   action done = all { state.closed, not(hasBatch(state)), not(pending(state)), state' = state }
 
+  // Quint retries every combination of picks when an action is disabled, so
+  // test its guard before making the picks that the guard does not use.
   action step = any {
     nondet p = PRESSURE.oneOf()
     start(p),
     nondet thread = THREADS.oneOf()
-    nondet block = BLOCKS.oneOf()
-    nondet mayWait = Set(false, true).oneOf()
-    all { state.waiting.keys().size() == 0 or not(mayWait), noteAlloc(thread, block, mayWait) },
+    all {
+      available(state, thread),
+      { nondet block = BLOCKS.oneOf()
+        all {
+          not(block.in(state.blocks.keys())),
+          { nondet mayWait = Set(false, true).oneOf()
+            all { state.waiting.keys().size() == 0 or not(mayWait), noteAlloc(thread, block, mayWait) } },
+        } },
+    },
     nondet thread = THREADS.oneOf()
-    nondet block = BLOCKS.oneOf()
-    nondet mayWait = Set(false, true).oneOf()
-    all { state.waiting.keys().size() == 0 or not(mayWait), noteFree(thread, block, mayWait) },
+    all {
+      available(state, thread),
+      { nondet block = BLOCKS.oneOf()
+        all {
+          block.in(state.blocks.keys()), not(block.in(state.freed)),
+          { nondet mayWait = Set(false, true).oneOf()
+            all { state.waiting.keys().size() == 0 or not(mayWait), noteFree(thread, block, mayWait) } },
+        } },
+    },
     nondet thread = THREADS.oneOf()
-    nondet mayWait = Set(false, true).oneOf()
-    noteCommand(thread, mayWait),
+    all {
+      available(state, thread),
+      { nondet mayWait = Set(false, true).oneOf()
+        noteCommand(thread, mayWait) },
+    },
     nondet thread = THREADS.oneOf()
     all { state.waiting.keys().size() == 0, waitForChunk(thread) },
     nondet thread = THREADS.oneOf()

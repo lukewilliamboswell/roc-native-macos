@@ -12,11 +12,17 @@ import cli.Stdout
 import src/Build
 import src/CaptureChecks
 import src/HostTestLock
+import src/Jobs
+import src/ModelCache
+import src/Reuse
 import src/Validate
 
 ## Simulate the models in models/ and replay the resulting transitions
-## against the Swift host. Only test and run execute Quint code. Keep both
-## on the TypeScript backend included in the locked npm installation.
+## against the Swift host. Witnesses run on Quint's TypeScript backend and
+## searches on its Rust evaluator, both pinned by `npm ci --prefix models`.
+## Several models run at once, and each command's output is printed whole.
+## A run with a seed reuses the searches and replays whose inputs are
+## unchanged, and needs no Quint when every one is.
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
 	args = match raw {
@@ -105,6 +111,9 @@ select = |available, requested| {
 	Ok(names.keep_if(|name| requested.is_empty() or requested.contains(name)))
 }
 
+## Both commands parse and typecheck the file first. More evaluator threads
+## do not shorten a search of this size, so the job pool provides the
+## parallelism. The number of threads does not change the traces.
 commands : Options, Str -> List(List(Str))
 commands = |options, name| {
 	file = "models/${name}.qnt"
@@ -113,13 +122,12 @@ commands = |options, name| {
 		Fixed(n) => ["--seed=${n.to_str()}"]
 	}
 	[
-		["parse", file],
-		["typecheck", file],
 		["test", file, "--backend=typescript"],
 		[
 			"run",
 			file,
-			"--backend=typescript",
+			"--backend=rust",
+			"--n-threads=1",
 			"--mbt",
 			"--verbosity=1",
 			"--invariant=allInvariants",
@@ -141,29 +149,124 @@ run! = |args| {
 		_ => {}
 	}
 	options = parse(args, defaults)?
-	if !(Path.exists!(Path.utf8(options.quint)) ?? Bool.False) {
-		return Err("Install Quint with `npm ci --prefix models` or give --quint a valid path because ${options.quint} is missing.")
-	}
-	files = names!("models")?
-	selected = select(files, options.only)?
+	selected = select(names!("models")?, options.only)?
 	# A replay must never pick up unselected models or a previous run's
 	# traces, even after a partial failure or a decrease in --n-traces.
 	if Path.exists!(Path.utf8(trace_root)) ?? Bool.False {
 		Path.delete_all!(Path.utf8(trace_root)) ? |_| "Could not clear ${trace_root}."
 	}
-	for name in selected {
-		dir = "${trace_root}/${name}"
-		Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-		for command in commands(options, name) {
-			step!(options.quint, command)?
+	Path.create_all!(Path.utf8(trace_root)) ? |_| "Could not create ${trace_root}."
+	# A random search differs each time, and another executable is not pinned.
+	if options.seed == Random or options.quint != defaults.quint {
+		Jobs.check(search!(options, selected)?)?
+		for name in selected {
+			counted!(options, name)?
 		}
-		count = names!(dir)?.keep_if(|file| file.starts_with("gen-") and file.ends_with(".itf.json")).len()
-		if count != options.n_traces.to_u64() {
-			return Err("Quint wrote ${count.to_str()} traces for ${name} but ${options.n_traces.to_str()} were requested.")
+		return replay!()
+	}
+	ignored = ModelCache.ignored!()
+	searches = ModelCache.searches!(selected.map(|name| { name, commands: commands(options, name).map(|command| Str.join_with(command, " ")) }))?
+	var $stale = []
+	for search in searches {
+		if ignored or !(Path.is_file!(Path.utf8(search.archive)) ?? Bool.False) {
+			$stale = $stale.append(search)
 		}
 	}
-	step!("roc-stable", ["scripts/host_tests.roc", "--", "--traces", trace_root])
+	reused!(searches.len() - $stale.len(), searches.len(), "model searches")?
+	done = search!(options, $stale.map(|{ name, .. }| name))?
+	for search in $stale {
+		# Keep what passed even when another model failed.
+		if done.any(|job| job.name == search.name and job.problem.is_empty()) {
+			counted!(options, search.name)?
+			ModelCache.save!(search, trace_root)?
+		}
+	}
+	Jobs.check(done)?
+
+	host = Reuse.sources!(["host"])?
+	tools = ModelCache.tools!()?
+	var $subjects = []
+	for search in searches {
+		$subjects = $subjects.append(ModelCache.replay!(search, host, tools)?)
+	}
+	plans = Reuse.plans!($subjects)?
+	var $replays = []
+	for (search, (subject, plan)) in List.map2(searches, List.map2($subjects, plans, |a, b| (a, b)), |a, b| (a, b)) {
+		searched = $stale.any(|{ name, .. }| name == search.name)
+		if searched or !Reuse.current!(plan, "") {
+			Reuse.forget!(plan)?
+			if !searched {
+				ModelCache.restore!(search, trace_root)?
+				counted!(options, search.name)?
+			}
+			$replays = $replays.append((subject, plan))
+		}
+	}
+	reused!(searches.len() - $replays.len(), searches.len(), "model replays")?
+	if $replays.is_empty() {
+		return Ok({})
+	}
+	replay!()?
+	for (subject, plan) in $replays {
+		Reuse.record!(subject, plan, "")?
+	}
+	Ok({})
 }
+
+reused! : U64, U64, Str => Try({}, Str)
+reused! = |count, total, what|
+	if count == 0 {
+		Ok({})
+	} else {
+		Stdout.line!("REUSE ${count.to_str()} of ${total.to_str()} ${what} whose inputs are unchanged").map_err(|_| "Could not print the reused results.")
+	}
+
+## Test and search these models, leaving their traces under `trace_root`.
+search! : Options, List(Str) => Try(List(Jobs.Done), Str)
+search! = |options, names| {
+	if names.is_empty() {
+		return Ok([])
+	}
+	if !(Path.exists!(Path.utf8(options.quint)) ?? Bool.False) {
+		return Err("Install Quint with `npm ci --prefix models` or give --quint a valid path because ${options.quint} is missing.")
+	}
+	step!("sh", ["models/install-evaluator.sh", "--check"])?
+	# The largest models usually take longest. Start them first, so that the
+	# last one does not run alone.
+	var $sized = []
+	for name in names {
+		size = Path.size_in_bytes!(Path.utf8("models/${name}.qnt")) ? |_| "Could not read the size of models/${name}.qnt."
+		$sized = $sized.append((name, size))
+		dir = "${trace_root}/${name}"
+		Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
+	}
+	jobs = largest_first($sized).map(|name| { name, steps: commands(options, name).map(|command| quint_step(options.quint, command)) })
+	Jobs.run!(Jobs.machine!().light, jobs)
+}
+
+## Quint takes the evaluator from the directory that npm installed it in.
+quint_step : Str, List(Str) -> Jobs.Step
+quint_step = |quint, args| {
+	step = Jobs.step(quint, args)
+	{ ..step, command: step.command.env("QUINT_HOME", "models/node_modules/.quint") }
+}
+
+counted! : Options, Str => Try({}, Str)
+counted! = |options, name| {
+	count = names!("${trace_root}/${name}")?.keep_if(|file| file.starts_with("gen-") and file.ends_with(".itf.json")).len()
+	if count == options.n_traces.to_u64() {
+		Ok({})
+	} else {
+		Err("There are ${count.to_str()} traces for ${name} but ${options.n_traces.to_str()} were requested.")
+	}
+}
+
+replay! : () => Try({}, Str)
+replay! = || step!("roc-stable", ["scripts/host_tests.roc", "--", "--traces", trace_root])
+
+largest_first : List((Str, U64)) -> List(Str)
+largest_first = |sized|
+	sized.sort_with(|(_, a), (_, b)| if (a > b) Before else if (a < b) After else Same).map(|(name, _)| name)
 
 names! : Str => Try(List(Str), Str)
 names! = |dir| {
@@ -203,8 +306,8 @@ expect select(["b.qnt", "a.qnt", "README.md"], []) == Ok(["a", "b"]) and select(
 
 ## An explicit seed must not lower Quint's simulation count to one.
 expect commands({ ..defaults, seed: Fixed(1) }, "example") == [
-	["parse", "models/example.qnt"],
-	["typecheck", "models/example.qnt"],
 	["test", "models/example.qnt", "--backend=typescript"],
-	["run", "models/example.qnt", "--backend=typescript", "--mbt", "--verbosity=1", "--invariant=allInvariants", "--max-steps=40", "--max-samples=2000", "--n-traces=100", "--out-itf=build/quint-traces/example/gen-{seq}.itf.json", "--seed=1"],
+	["run", "models/example.qnt", "--backend=rust", "--n-threads=1", "--mbt", "--verbosity=1", "--invariant=allInvariants", "--max-steps=40", "--max-samples=2000", "--n-traces=100", "--out-itf=build/quint-traces/example/gen-{seq}.itf.json", "--seed=1"],
 ]
+
+expect largest_first([("a", 1), ("b", 3), ("c", 2)]) == ["b", "c", "a"]

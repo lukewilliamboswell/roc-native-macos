@@ -157,7 +157,10 @@ module run_loop_passes_rules {
   action stop = state' = if (state.stopped) state else
     { ...close(state, now, false, true), now: now, stopped: true, loops: List() }
 
-  action step = any {
+  // Every action but stop needs a running recorder (see change). Testing that
+  // once avoids computing each disabled action's state for the rest of a run.
+  // Quint names the action it took only for a branch of any.
+  action step = if (state.stopped) any { stop } else any {
     entry,
     afterWaiting,
     beforeTimers,
