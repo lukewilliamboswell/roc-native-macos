@@ -14,25 +14,27 @@ Repo := [].{
 	stages = ["pins", "engine", "fmt", "scripts", "specs", "manual", "glue", "build", "tool", "host-tests", "test", "star", "examples", "fixtures", "bench", "models", "matrix", "bundle"]
 
 	## `Full` is the gate. `Smoke` is a quick check while work is in flight:
-	## it leaves out some stages and reduces others (`Repo.not_run`).
-	Tier : [Full, Smoke]
+	## it leaves out some stages and reduces others (`Repo.not_run`). `Bench`
+	## is only the expensive work of `bench_stages`, which a smoke run never
+	## does and the gate always does.
+	Tier : [Full, Smoke, Bench]
 
 	## The one place that says how a tier compiles apps. Allocation bounds are
 	## recorded with Speed, so another profile reports them unjudged.
 	profile : Tier -> BuildProfile.Profile
-	profile = |tier| if (tier == Smoke) Dev else Speed
+	profile = |tier| if (tier == Full) Speed else Dev
 
 	## What a smoke run leaves out: a whole stage, or part of one it runs.
 	smoke_omits : List({ stage : Str, part : [Whole, Part], what : Str })
 	smoke_omits = [
-		{ stage: "build", part: Part, what: "the host for the other architecture, and speed builds and bundles of the examples and fixture apps" },
+		{ stage: "build", part: Part, what: "the host for the other architecture, the audit of the compiler's run shims, and speed builds and bundles of the examples and fixture apps" },
 		{ stage: "host-tests", part: Part, what: "Thread Sanitizer and Address Sanitizer builds" },
 		{ stage: "test", part: Part, what: "speed builds of the programs that must stop with a message" },
-		{ stage: "star", part: Part, what: "10,000 inputs a property (500 here) and growth ceilings" },
+		{ stage: "star", part: Part, what: "the campaigns and the growth ceilings" },
 		{ stage: "examples", part: Part, what: "speed builds, judged allocation bounds and the recorder, symbol and run-mode checks" },
 		{ stage: "fixtures", part: Part, what: "speed builds and judged allocation bounds" },
-		{ stage: "bench", part: Part, what: "speed builds, judged allocation bounds, the work sentry, allocation sampling rates and timing statistics" },
-		{ stage: "models", part: Part, what: "2,000 simulations a model and 100 replays of 40 steps (20 and 10 of 20 here), and validation of real captures" },
+		{ stage: "bench", part: Whole, what: "the stress benches at each of their sizes" },
+		{ stage: "models", part: Part, what: "2,000 samples a model (20 here) and the validation of recordings" },
 		{ stage: "matrix", part: Whole, what: "every --opt, --specialize and Mac target" },
 		{ stage: "bundle", part: Whole, what: "the platform bundle and an author's first steps" },
 	]
@@ -42,11 +44,14 @@ Repo := [].{
 	needs_build : Tier -> List(Str)
 	needs_build = |tier| {
 		runs = ["examples", "fixtures", "bench", "matrix", "bundle"]
-		if (tier == Smoke) runs.append("test") else runs
+		if (tier == Full) runs else runs.append("test")
 	}
 
 	smoke_stages : List(Str)
 	smoke_stages = Repo.stages.drop_if(|stage| Repo.smoke_omits.any(|omit| omit.stage == stage and omit.part == Whole))
+
+	bench_stages : List(Str)
+	bench_stages = ["host-tests", "star", "bench", "models"]
 
 	## Whether a run writes, runs or removes the apps' programs, or writes
 	## captures. Two such runs in one checkout must take turns.
@@ -59,7 +64,10 @@ Repo := [].{
 		Repo.stages.map(
 			|stage| {
 				omits = if (tier == Smoke) Repo.smoke_omits.keep_if(|omit| omit.stage == stage) else []
-				if !ran.contains(stage) {
+				part = tier == Bench and ran.contains(stage) and stage != "bench"
+				if part {
+					["${stage}: what a smoke run does"]
+				} else if !ran.contains(stage) {
 					["${stage}: all of it"]
 				} else {
 					omits.map(|omit| "${stage}: ${omit.what}")
@@ -70,31 +78,43 @@ Repo := [].{
 	Selection : { stages : List(Str), update : Bool, tier : Tier }
 
 	## The stages named on the command line, or every stage of the tier when
-	## none is. `--smoke` selects the tier, and adds `build` before a stage
-	## that needs it, so that no stage tests an old host. `--update` is an option of the
-	## manual, tool, examples, fixtures and matrix stages, not a stage, and
-	## records only full runs.
-	selection : List(Str) -> Try(Selection, [Unknown(Str), NotInSmoke(Str), SmokeUpdate])
+	## none is. `--smoke` and `--bench` select the tier, and add `build`
+	## before a stage that needs it, so that no stage tests an old host.
+	## `--update` is an option of the manual, tool, examples, fixtures and
+	## matrix stages, not a stage, and records only full runs.
+	selection : List(Str) -> Try(Selection, [Unknown(Str), NotInTier({ stage : Str, tier : Tier }), TwoTiers, TierUpdate])
 	selection = |args| {
 		update = args.contains("--update")
-		tier = if (args.contains("--smoke")) Smoke else Full
-		named = args.drop_if(|arg| ["--", "--update", "--smoke"].contains(arg))
-		available = if (tier == Smoke) Repo.smoke_stages else Repo.stages
-		if tier == Smoke and update {
-			return Err(SmokeUpdate)
+		tier = match (args.contains("--smoke"), args.contains("--bench")) {
+			(True, True) => return Err(TwoTiers)
+			(True, False) => Smoke
+			(False, True) => Bench
+			(False, False) => Full
+		}
+		named = args.drop_if(|arg| ["--", "--update", "--smoke", "--bench"].contains(arg))
+		available = Repo.stages_of(tier)
+		if tier != Full and update {
+			return Err(TierUpdate)
 		}
 		match named.find_first(|arg| !Repo.stages.contains(arg)) {
 			Ok(unknown) => return Err(Unknown(unknown))
 			Err(_) => {}
 		}
 		match named.find_first(|arg| !available.contains(arg)) {
-			Ok(left_out) => Err(NotInSmoke(left_out))
+			Ok(stage) => Err(NotInTier({ stage, tier }))
 			Err(_) => {
-				built = tier == Smoke and named.any(|stage| Repo.needs_build(tier).contains(stage))
-				wanted = if (built) named.append("build") else named
-				Ok({ stages: available.keep_if(|stage| wanted.is_empty() or wanted.contains(stage)), update, tier })
+				wanted = if (named.is_empty()) available else named
+				built = tier != Full and wanted.any(|stage| Repo.needs_build(tier).contains(stage))
+				Ok({ stages: Repo.stages.keep_if(|stage| wanted.contains(stage) or (built and stage == "build")), update, tier })
 			}
 		}
+	}
+
+	stages_of : Tier -> List(Str)
+	stages_of = |tier| match tier {
+		Full => Repo.stages
+		Smoke => Repo.smoke_stages
+		Bench => Repo.bench_stages
 	}
 
 	## The end-of-run table: each stage's time and its share of the total.
@@ -968,7 +988,7 @@ Repo := [].{
 	app_program : Tier, Str, Str -> { entry : Str, output : Str, flags : List(Str) }
 	app_program = |tier, dir, entry| {
 		binary = Repo.app_binary(dir.split_on("/").last() ?? "")
-		folder = if (tier == Smoke) "build/smoke/${dir}" else dir
+		folder = if (tier == Full) dir else "build/smoke/${dir}"
 		{ entry: "${dir}/${entry}", output: "${folder}/${binary}", flags: BuildProfile.flags(Repo.profile(tier)) }
 	}
 
@@ -1122,10 +1142,18 @@ expect Repo.selection(["bogus"]) == Err(Unknown("bogus"))
 ## A smoke run takes stage names in any position and keeps the gate's order.
 expect Repo.selection(["--smoke"]) == Ok({ stages: Repo.smoke_stages, update: Bool.False, tier: Smoke })
 expect Repo.selection(["star", "--smoke", "fmt"]) == Ok({ stages: ["fmt", "star"], update: Bool.False, tier: Smoke })
-expect ["test", "examples", "fixtures", "bench"].all(|stage| Repo.selection(["--smoke", stage]).map_ok(|found| found.stages) == Ok(["build", stage]))
+expect ["test", "examples", "fixtures"].all(|stage| Repo.selection(["--smoke", stage]).map_ok(|found| found.stages) == Ok(["build", stage]))
 expect Repo.selection(["--smoke", "fixtures", "host-tests"]) == Ok({ stages: ["build", "host-tests", "fixtures"], update: Bool.False, tier: Smoke })
-expect Repo.selection(["--smoke", "matrix"]) == Err(NotInSmoke("matrix")) and Repo.selection(["--smoke", "bogus"]) == Err(Unknown("bogus"))
-expect Repo.selection(["--smoke", "tool", "--update"]) == Err(SmokeUpdate)
+expect Repo.selection(["--smoke", "matrix"]) == Err(NotInTier({ stage: "matrix", tier: Smoke })) and Repo.selection(["--smoke", "bogus"]) == Err(Unknown("bogus"))
+expect Repo.selection(["--smoke", "tool", "--update"]) == Err(TierUpdate)
+
+## The expensive work has one flag. It builds what it runs, and a smoke run
+## has none of it.
+expect Repo.selection(["--bench"]) == Ok({ stages: ["build", "host-tests", "star", "bench", "models"], update: Bool.False, tier: Bench })
+expect Repo.selection(["--bench", "models"]) == Ok({ stages: ["models"], update: Bool.False, tier: Bench })
+expect Repo.selection(["--bench", "examples"]) == Err(NotInTier({ stage: "examples", tier: Bench })) and Repo.selection(["--smoke", "bench"]) == Err(NotInTier({ stage: "bench", tier: Smoke })) and Repo.selection(["--bench", "--smoke"]) == Err(TwoTiers)
+expect Repo.bench_stages.all(|stage| Repo.smoke_omits.any(|omit| omit.stage == stage))
+expect Repo.not_run(Bench, ["build", "models"]).contains("models: what a smoke run does") and Repo.not_run(Bench, ["build", "models"]).contains("examples: all of it")
 
 ## Omissions name real stages, a full gate has none, and a smoke run lists
 ## each reduced stage and each stage it skipped.

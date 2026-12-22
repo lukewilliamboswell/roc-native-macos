@@ -33,15 +33,16 @@ import src/Spec
 import src/SpecCase
 import src/SpecRun
 import src/Release
-import src/Reuse
+import src/Files
 import src/Repo
 
 ## The `check` task, the pull-request gate: `blueprint run check` runs every
 ## stage, and `blueprint run check -- STAGE...` the named ones, in order.
 ## `check -- --smoke [STAGE...]` is a quick run that builds apps in the dev
-## profile, reduces or leaves out the long stages (`Repo.smoke_omits`), and
-## ends by naming what it did not run. Both reuse a build or a deterministic
-## campaign that passed with the same inputs (`src/Reuse.roc`), and end with
+## profile and leaves out the expensive work (`Repo.smoke_omits`), and
+## `check -- --bench [STAGE...]` does only the expensive work of
+## `Repo.bench_stages`. Both end by naming what they did not run. Every check
+## runs each time: only the compilers keep what they built. A run ends with
 ## each stage's time.
 ##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
@@ -122,17 +123,23 @@ main! = |raw_args| {
 			note!("unknown stage ${name}; the stages are ${Str.join_with(Repo.stages, ", ")}")
 			return Err(Exit(2))
 		}
-		Err(NotInSmoke(name)) => {
-			note!("--smoke does not run ${name}; its stages are ${Str.join_with(Repo.smoke_stages, ", ")}")
+		Err(NotInTier({ stage, tier })) => {
+			note!("this kind of run does not have ${stage}; its stages are ${Str.join_with(Repo.stages_of(tier), ", ")}")
 			return Err(Exit(2))
 		}
-		Err(SmokeUpdate) => {
-			note!("--update records full runs, so give it without --smoke")
+		Err(TwoTiers) => {
+			note!("give one of --smoke and --bench, or neither to run both parts")
+			return Err(Exit(2))
+		}
+		Err(TierUpdate) => {
+			note!("--update records full runs, so give it without --smoke and --bench")
 			return Err(Exit(2))
 		}
 	}
 	if chosen.tier == Smoke {
 		note!("== SMOKE RUN: a quick check, not the gate")
+	} else if chosen.tier == Bench {
+		note!("== BENCH RUN: the expensive checks alone, not the gate")
 	}
 	colour = { out: colour!(1), err: colour!(2) }
 	var $problems = []
@@ -143,7 +150,6 @@ main! = |raw_args| {
 	var $measured = Bool.False
 	var $spent = []
 	var $unbuilt = Bool.False
-	var $passes = []
 	record = chosen.stages.any(|stage| ["examples", "fixtures", "bench"].contains(stage))
 	if Repo.shares_programs(chosen.stages) {
 		marker = "ROC_MACOS_CAPTURE_CHECK_LOCK"
@@ -151,8 +157,14 @@ main! = |raw_args| {
 			return HostTestLock.locked!("scripts/check_all.roc", raw_args, "build/observatory.lock", marker)
 		}
 	}
-	kept = if (record) CaptureRun.prepare!(keep(chosen.tier))? else []
-	profile = BuildProfile.name(Repo.profile(chosen.tier))
+	if record {
+		CaptureRun.prepare!()?
+	}
+	# Each kind of run is compared with the earlier one of its kind.
+	profile = match chosen.tier {
+		Bench => "bench"
+		_ => BuildProfile.name(Repo.profile(chosen.tier))
+	}
 	set = CaptureTimes.nearest!(profile) ? |message| NoSets(message)
 	tree = if (record) CaptureTimes.tree!() ? |message| NoTree(message) else ""
 	for stage in chosen.stages {
@@ -177,7 +189,7 @@ main! = |raw_args| {
 		if stage == "star" and chosen.tier == Full {
 			$measured = batch.problems.is_empty()
 		}
-		recorded = batch.ran.concat(batch.reused)
+		recorded = batch.ran
 		checked = CaptureRun.check!(recorded)?
 		# Queries for individual workloads use these same recordings.
 		# Diagnose an incomplete recording before querying its measurements.
@@ -202,36 +214,32 @@ main! = |raw_args| {
 		$spent = $spent.append({ stage, ms })
 		note!("== ${stage}: ${result} in ${Repo.millis(ms)}")
 		$problems = $problems.concat(found.map(|problem| "${stage}: ${problem}"))
-		if found.is_empty() {
-			# A freeze that comes and goes is reported again on the next run.
-			unsteady = judged.keep_if(|item| !item.first.is_empty()).map(|item| CaptureRun.result_name(item.run.example, item.run.spec))
-			$passes = $passes.concat(batch.passes.drop_if(|pass| unsteady.contains(pass.plan.name)))
-		}
 	}
 	if record {
 		note!("Observatory: ${$recorded.len().to_str()} specs, ${($summary.writer_ns // 1_000_000).to_str()} ms of writer work, ${$summary.check_ms.to_str()} ms checking captures.")
 		CaptureTimes.print!(set, $judged)?
-		misplaced = CaptureRun.inventory!($recorded, kept)?
+		misplaced = CaptureRun.inventory!($recorded)?
 		$problems = $problems.concat(misplaced)
-		if misplaced.is_empty() {
-			Reuse.record_all!($passes) ? |problem| CannotRecord(problem)
-		}
 		if $measured {
 			$problems = $problems.concat(CaptureRun.allocations!($recorded)?)
 		}
 	}
 	# `captures` keeps only a whole run.
 	filtered = (Env.var_str!("EXAMPLES") ?? "") != "" or (Env.var_str!("FIXTURES") ?? "") != ""
-	if !filtered and !chosen.update and ["examples", "fixtures", "bench"].all(|stage| chosen.stages.contains(stage)) {
+	if record and !filtered and !chosen.update and Repo.stages_of(chosen.tier).keep_if(|stage| ["examples", "fixtures", "bench"].contains(stage)).all(|stage| chosen.stages.contains(stage)) {
 		same = CaptureTimes.tree!() == Ok(tree)
 		ended = if ($problems.is_empty()) Passed else if ($problems.len() == $rises.len()) Rose else Failed
 		text = CaptureTimes.run_text({ profile, tree: if (same) tree else "", ended, rises: $rises, runs: $recorded })
 		Path.write_utf8!(Path.utf8("build/observatory.run"), text)?
 	}
 	print_times!($spent)
-	name = if (chosen.tier == Smoke) "smoke check" else "check"
-	if chosen.tier == Smoke {
-		note!("\nSMOKE RUN, not the gate. It did not run:\n  ${Str.join_with(Repo.not_run(Smoke, chosen.stages), "\n  ")}\nRun `blueprint run check` for the gate.\n")
+	name = match chosen.tier {
+		Smoke => "smoke check"
+		Bench => "bench check"
+		Full => "check"
+	}
+	if chosen.tier != Full {
+		note!("\nNot the gate. This run left out:\n  ${Str.join_with(Repo.not_run(chosen.tier, chosen.stages), "\n  ")}\nRun `blueprint run check` for the gate.\n")
 	}
 	if $problems.is_empty() {
 		note!("${name}: ${Repo.paint("passed", colour.out)} (${Str.join_with(chosen.stages, ", ")})")
@@ -353,27 +361,43 @@ run_stage! = |stage, tier, update, colour, recordings|
 		"manual" => {
 			problems = manual!(update)?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
 			# The renderer would name the same faults again.
-			if (problems.is_empty() and !update) render_manual!(tier) else Ok(problems)
+			if (problems.is_empty() and !update) render_manual!() else Ok(problems)
 		}
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
-		"build" => if (tier == Smoke) smoke_build!() else build!()
+		"build" => if (tier == Full) build!() else dev_build!()
 		"host-tests" => {
 			clear_slowest!()?
-			swift_tests!(tier, ["scripts/host_tests.roc", "--"].concat(if (tier == Smoke) ["--sanitize", "none"] else []))
+			sanitizers = match tier {
+				Smoke => ["none"]
+				Bench => ["thread", "address"]
+				Full => ["none", "thread", "address"]
+			}
+			var $problems = []
+			for sanitizer in sanitizers {
+				$problems = $problems.concat(run!("roc-stable", ["scripts/host_tests.roc", "--", "--sanitize", sanitizer])?)
+			}
+			Ok($problems)
 		}
 		"models" if tier == Smoke => run!("roc-stable", ["scripts/models.roc", "--", "--seed=1", "--max-samples=20", "--n-traces=10", "--max-steps=20"])
 		"models" => {
-			replay = swift_tests!(tier, ["scripts/models.roc", "--", "--seed=1"])?
+			replay = run!("roc-stable", ["scripts/models.roc", "--", "--seed=1"])?
 			match recordings {
-				Ok(paths) => {
-					captures = swift_tests!(tier, ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(paths))?
-					Ok(replay.concat(captures))
-				}
+				_ if tier == Bench => Ok(replay)
+				Ok(paths) => Ok(replay.concat(run!("roc-stable", ["scripts/models.roc", "--", "check-captures", "--recorded"].concat(paths))?))
 				Err(BuildFailed) => Ok(replay.append("capture validation: SKIPPED because build failed"))
 			}
 		}
 		"test" => test!(tier)
-		"star" => run!("roc-stable", ["scripts/star.roc", "--", "test"].concat(if (tier == Smoke) ["--smoke"] else []))
+		"star" => run!(
+			"roc-stable",
+			["scripts/star.roc", "--", "test"].concat(
+				match tier {
+					Smoke => ["--smoke"]
+					Bench => ["--bench"]
+					Full => []
+				},
+			),
+		)
 		"matrix" => matrix!(update, colour)
 		"bundle" => run!("roc-stable", ["scripts/bundle.roc", "--", "--prebuilt", "--test"])
 		_ => Ok(["no such stage"])
@@ -544,29 +568,9 @@ specs! = || {
 }
 
 ## Build both editions of the manual, because only the renderer knows which
-## AsciiDoc it accepts and how much fits in a PDF. A smoke run keeps a build
-## that passed with the same chapters, the files they include and renderer.
-render_manual! : Repo.Tier => Try(List(Str), _)
-render_manual! = |tier| {
-	docs = tracked!(["docs"])?
-	var $files = ["scripts/docs.py"]
-	for path in docs {
-		if Path.is_file!(Path.utf8(path)) ?? Bool.False {
-			$files = $files.append(path)
-			if path.ends_with(".adoc") {
-				$files = $files.concat(Manual.included(Path.read_utf8!(Path.utf8(path))?))
-			}
-		}
-	}
-	renderer = Reuse.tool!("roc-docs", ["--help"]) ? |problem| NoRenderer(problem)
-	args = ["-I", "scripts/docs.py", "--output-directory", "build/manual"]
-	work = {
-		subject: { name: "manual", roots: [], files: $files, facts: [renderer, "python3 ${Str.join_with(args, " ")}"] },
-		output: "build/manual/roc-native-macos-contributors.pdf",
-		steps: [Jobs.step("python3", args)],
-	}
-	Programs.run!(keep(tier), 1, [work]).map_err(|problem| ManualStopped(problem))
-}
+## AsciiDoc it accepts and how much fits in a PDF.
+render_manual! : () => Try(List(Str), _)
+render_manual! = || run!("python3", ["-I", "scripts/docs.py", "--output-directory", "build/manual"])
 
 ## Whether what a limit waits for is still to be done. A plan leaves with the
 ## change that carries it out, and so must the limits that name it.
@@ -632,11 +636,11 @@ manual! = |update| {
 }
 
 build! : () => Try(List(Str), _)
-build! = || run_with!(Cmd.new("roc-stable").args(["scripts/build.roc"]).env("ROC", "roc").env(OsStr.from_str(Programs.from_clean_variable), "1"), "scripts/build.roc")
+build! = || run_with!(Cmd.new("roc-stable").args(["scripts/build.roc"]).env("ROC", "roc"), "scripts/build.roc")
 
 ## The platform and every app in the dev profile, without the bundles.
-smoke_build! : () => Try(List(Str), _)
-smoke_build! = || {
+dev_build! : () => Try(List(Str), _)
+dev_build! = || {
 	unmade = run_with!(Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native"]).env("ROC", "roc"), "scripts/build.roc -- --platform --native")?
 	if !unmade.is_empty() {
 		return Ok(unmade)
@@ -661,7 +665,7 @@ smoke_build! = || {
 clear_leftovers! : () => Try({}, _)
 clear_leftovers! = || {
 	stops = Stops.programs(Smoke).map(|stop| stop.output)
-	for file in Reuse.generated!("build/smoke") ? |problem| NoFingerprints(problem) {
+	for file in Files.generated!("build/smoke") ? |problem| NoList(problem) {
 		match smoke_file(file, stops) {
 			ProgramOf(source) => if !(Path.is_file!(Path.utf8(source)) ?? Bool.False) {
 				Path.delete!(Path.utf8(file))?
@@ -700,82 +704,8 @@ apps! = || {
 	Ok(examples_found!()?.map(|app_entry| ("examples", app_entry)).concat(fixtures.map(|app_entry| (Repo.fixture_apps, app_entry))))
 }
 
-## The gate runs every check again. A smoke run keeps one that passed.
-keep : Repo.Tier -> Programs.Keep
-keep = |tier| if (tier == Smoke) Reuse else Rerun
-
-## The specs a run must perform, the recordings of those it need not, and
-## what to record when they pass. A smoke run leaves out a spec that passed
-## with the same program, files, runner and system and still has the
-## recording it made. A run that only measures judges nothing, so it neither
-## uses nor leaves a result.
-due_specs! : Repo.Tier, List({ dir : Str, spec : Str }) => Try({ due : List({ dir : Str, spec : Str }), reused : List(SpecCase.Recording), passes : List(Reuse.Pass) }, _)
-due_specs! = |tier, specs| {
-	if tier == Full or measuring!() {
-		for { dir, spec } in specs {
-			CaptureRun.clear!(dir, spec)?
-		}
-		return Ok({ due: specs, reused: [], passes: [] })
-	}
-	root = Env.cwd!()?.display()
-	system = Cmd.new("sw_vers").capture!()?.trim()
-	var $files = Dict.empty()
-	var $subjects = []
-	for { dir, spec } in specs {
-		listed_files = match $files.get(dir) {
-			Ok(found) => found
-			Err(_) => {
-				listed = tracked!([dir])?.keep_if(|path| !path.ends_with(".roc") and !path.ends_with(".md"))
-				$files = $files.insert(dir, listed)
-				listed
-			}
-		}
-		# Another spec of the app is no input of this one.
-		own = "${dir}/${SpecRun.source_file(spec)}"
-		files = listed_files.keep_if(|path| path == own or !path.ends_with(".scm"))
-		$subjects = $subjects.append({
-			name: CaptureRun.result_name(dir, spec),
-			roots: ["scripts/src/SpecCase.roc"],
-			files: files.append(Repo.app_program(tier, dir, "src/main.roc").output),
-			facts: ["spec ${dir}/${spec}", "bounds ${Str.inspect(Spec.bounds(Repo.profile(tier)))}", system, "refresh ${Env.var_str!(OsStr.from_str("REFRESH_EXAMPLE_SCREENSHOTS")) ?? ""}"],
-		})
-	}
-	plans = Reuse.plans!($subjects) ? |problem| NoFingerprints(problem)
-	passes = List.map2(
-		specs,
-		List.map2($subjects, plans, |subject, plan| (subject, plan)),
-		|{ dir, spec }, (subject, plan)| { subject, plan, output: "${SpecCase.directory}/${SpecCase.capture(dir, spec)}" },
-	)
-	current = Reuse.current_all!(passes.map(|{ plan, output, .. }| (plan, output)))
-	var $due = []
-	var $reused = []
-	var $passes = []
-	for ({ dir, spec }, (pass, same)) in List.map2(specs, List.map2(passes, current, |a, b| (a, b)), |a, b| (a, b)) {
-		if same {
-			$reused = $reused.append(SpecCase.metadata(root, dir, spec))
-		} else {
-			Reuse.forget!(pass.plan) ? |problem| CannotForget(problem)
-			CaptureRun.clear!(dir, spec)?
-			$due = $due.append({ dir, spec })
-			$passes = $passes.append(pass)
-		}
-	}
-	if !$reused.is_empty() {
-		note!("REUSE ${$reused.len().to_str()} of ${specs.len().to_str()} specs that passed with the same files")
-	}
-	Ok({ due: $due, reused: $reused, passes: $passes })
-}
-
 programs! : List(Programs.Program) => Try(List(Str), _)
 programs! = |wanted| Programs.build!("roc", Jobs.machine!().heavy, wanted).map_err(|problem| BuildFailed(problem))
-
-## The gate's Swift tests come from a clean compile or from a runner that
-## was compiled from clean with the same inputs.
-swift_tests! : Repo.Tier, List(Str) => Try(List(Str), _)
-swift_tests! = |tier, args| {
-	command = Cmd.new("roc-stable").args(args.map(OsStr.from_str))
-	run_with!(if (tier == Full) command.env(OsStr.from_str(Programs.from_clean_variable), "1") else command, Str.join_with(["roc-stable"].concat(args.take_first(4)), " "))
-}
 
 ## A summary must not show suites from an earlier run.
 clear_slowest! : () => Try({}, _)
@@ -810,20 +740,15 @@ test! : Repo.Tier => Try(List(Str), _)
 test! = |tier| {
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
 	$problems = $problems.concat(declaration_checks!(tier)?)
-	compiler = Reuse.tool!("roc", ["version"]) ? |problem| NoCompiler(problem)
 	var $tests = []
 	var $selections = []
 	for (parent, app_entry) in apps!()? {
 		dir = "${parent}/${app_entry.name}"
 		path = "${dir}/${app_entry.entry}"
 		$selections = $selections.append(VariantFiles.select_in!(dir, TestCmd, DefaultVariant)?)
-		$tests = $tests.append({
-			subject: { name: "test/${dir}", roots: [path], files: [], facts: [compiler] },
-			output: "",
-			steps: [Jobs.step("roc", ["test", path])],
-		})
+		$tests = $tests.append({ name: path, steps: [Jobs.step("roc", ["test", path])] })
 	}
-	failed = Programs.run!(keep(tier), Jobs.machine!().light, $tests) ? |problem| TestsStopped(problem)
+	failed = Jobs.problems!(Jobs.machine!().light, $tests) ? |problem| TestsStopped(problem)
 	for selection in $selections {
 		VariantFiles.verify!(selection)?
 	}
@@ -928,11 +853,10 @@ bench! = |tier, update| {
 	for dir in dirs {
 		$specs = $specs.concat(SpecRun.tests!(dir, names!(dir)).map(|spec| { dir, spec }))
 	}
-	{ due, reused, passes } = due_specs!(tier, $specs)?
 	var $problems = []
 	var $ran = []
 	metrics = measuring!()
-	verdicts = SpecCase.run_all!(Jobs.machine!().light, due.map(|{ dir, spec }| spec_case(dir, spec, tier, if (update) Update else Built, metrics)))?
+	verdicts = SpecCase.run_all!(Jobs.machine!().light, $specs.map(|{ dir, spec }| spec_case(dir, spec, tier, if (update) Update else Built, metrics)))?
 	for ({ dir, spec, .. }, verdict) in verdicts {
 		$ran = $ran.append(SpecCase.metadata(root, dir, spec))
 		match verdict {
@@ -949,7 +873,7 @@ bench! = |tier, update| {
 		$problems = $problems.concat(allocation_rates!()?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--bench"])?)
 	}
-	Ok({ problems: $problems, ran: $ran, reused, passes })
+	Ok({ problems: $problems, ran: $ran })
 }
 
 ## Eight jobs, each on a worker of its own, at each rate the recorder can
@@ -1077,8 +1001,6 @@ app_specs! = |kind, tier, update, colour| {
 	var $cases = []
 	var $problems = []
 	var $ran = []
-	var $reused = []
-	var $passes = []
 	for example in names.keep_if(|name| only.is_empty() or only.contains(name)) {
 		dir = "${parent}/${example}"
 		specs = SpecRun.tests!(dir, SpecRun.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name, parent })
@@ -1086,12 +1008,6 @@ app_specs! = |kind, tier, update, colour| {
 			$problems = $problems.append("Add a test spec under ${dir}/${Repo.specs}/ before running this app in the gate.")
 		}
 		$cases = $cases.concat(specs.drop_if(|case| case.example == "builders" and case.name == "tests/specs/config-release.scm"))
-	}
-	if !update {
-		{ due, reused, passes } = due_specs!(tier, $cases.map(|case| { dir: "${case.parent}/${case.example}", spec: case.name }))?
-		$cases = $cases.keep_if(|case| due.contains({ dir: "${case.parent}/${case.example}", spec: case.name }))
-		$reused = reused
-		$passes = passes
 	}
 	note!("Running ${$cases.len().to_str()} specs${if (update) ", rewriting their dumps and allocation bounds" else ""}")
 	start = Monotonic.now!()
@@ -1168,7 +1084,7 @@ app_specs! = |kind, tier, update, colour| {
 		$problems = $problems.concat(checked.problems)
 		$ran = $ran.concat(checked.ran)
 	}
-	Ok({ problems: $problems, ran: $ran, reused: $reused, passes: $passes })
+	Ok({ problems: $problems, ran: $ran })
 }
 
 ## Run the same measured Counter spec as the tool. Its first metric follows
@@ -1785,7 +1701,7 @@ builder_variants! = |tier, update| {
 	if created {
 		Path.delete!(local)?
 	}
-	Ok({ problems: $problems, ran: $ran, reused: [], passes: [] })
+	Ok({ problems: $problems, ran: $ran })
 }
 
 ## The real program reads a bounded pipe, resolves its fixtures relative to

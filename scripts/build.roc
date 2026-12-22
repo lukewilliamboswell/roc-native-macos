@@ -21,7 +21,7 @@ import src/Icon
 import src/ZigBuild
 import src/Meta
 import src/Programs
-import src/Reuse
+import src/Files
 import src/Repo
 import src/LinkInputs
 import src/Tar
@@ -148,7 +148,7 @@ platform! = |roc, candidate, hosts, mode| {
 	engine_checkout!()?
 	zig_note = host!(hosts, mode)?
 	link_inputs!(candidate)?
-	audit!(roc, zig_note, hosts)
+	audit!(roc, zig_note, hosts, mode)
 }
 
 ## The sorted Swift sources of the host, relative to the checkout.
@@ -167,7 +167,7 @@ swift_sources! = || {
 host_fingerprint! : Build.HostTarget, List(Str), Str => Try(Str, Str)
 host_fingerprint! = |target, sources, zig| {
 	paths = Build.host_inputs(sources, HostSources.zig!()?)
-	digests = Reuse.digests!(paths)?
+	digests = Files.digests!(paths)?
 	var $files = []
 	for path in paths {
 		$files = $files.append({ path, sha256: digests.get(path) ? |_| "${path} has no digest" })
@@ -322,7 +322,7 @@ compile! = |target, sources, dir, library, mode| {
 ## list of files, a header or the checkout's path.
 keep_records! : Build.HostTarget, List(Str), Str => Try({}, Str)
 keep_records! = |target, sources, dir| {
-	digests = Reuse.digests!(Build.host_inputs([], []))?
+	digests = Files.digests!(Build.host_inputs([], []))?
 	text = Build.host_fingerprint_text({ target, zig: "", allow_warnings: allow_warnings!(), swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: digests.to_list().map(|(path, sha256)| { path, sha256 }).sort_with(|a, b| Build.compare(a.path, b.path)) })
 	key = "checkout ${cwd!()?}\n${text}${Str.join_with(sources, "\n")}\n"
 	path = "${dir}/records.txt"
@@ -459,9 +459,11 @@ install! = |archive| {
 
 ## Each target's host's unresolved references against what the catalog
 ## exports for that target, then the system imports of the compiler's run
-## shims against what it exports for the compiler's own.
-audit! : Str, Str, List(Build.HostTarget) => Try({}, Str)
-audit! = |roc, zig_note, hosts| {
+## shims against what it exports for the compiler's own. Reading the shims out
+## of the compiler is slow, and only `roc main.roc` links them, so a
+## development build leaves them out.
+audit! : Str, Str, List(Build.HostTarget), HostBuild => Try({}, Str)
+audit! = |roc, zig_note, hosts, mode| {
 	text = read!("host/interfaces.json")?
 	parsed : Try(LinkInputs.Catalog, _)
 	parsed = Json.parse(text)
@@ -490,27 +492,7 @@ audit! = |roc, zig_note, hosts| {
 	if !$unused.is_empty() {
 		warn!(LinkInputs.unused_message($unused.sort_with(LinkInputs.compare)))
 	}
-	shims_current!(roc, catalog)
-}
-
-## Reading the shims out of the compiler takes longer than an app's build,
-## and the answer changes only with the compiler, the catalog or the audit.
-shims_current! : Str, LinkInputs.Catalog => Try({}, Str)
-shims_current! = |roc, catalog| {
-	subject = {
-		name: "run-shims",
-		roots: ["scripts/build.roc"],
-		files: ["host/interfaces.json"],
-		facts: [Reuse.tool!(roc, ["version"])?],
-	}
-	plan = Reuse.plans!([subject])?.first() ? |_| "The run shims have no fingerprint."
-	if Programs.keep!() == Reuse and Reuse.current!(plan, "") {
-		note!("REUSE the run shims' audit, whose inputs are unchanged")
-		return Ok({})
-	}
-	Reuse.forget!(plan)?
-	shim_audit!(roc, catalog, catalog.run_shim.symbols)?
-	Reuse.record!(subject, plan, "")
+	if (mode == Development) Ok({}) else shim_audit!(roc, catalog, catalog.run_shim.symbols)
 }
 
 ## The run shims embedded in the compiler `roc`, carved out into
@@ -661,7 +643,7 @@ engine! = |check| {
 }
 
 ## Build applications from the example and fixture trees. The compiler runs
-## for a few at once, and not at all for one whose inputs are unchanged.
+## for a few at once.
 build_apps! : Str, List((Str, Str)) => Try({}, Str)
 build_apps! = |roc, apps| {
 	engine_checkout!()?

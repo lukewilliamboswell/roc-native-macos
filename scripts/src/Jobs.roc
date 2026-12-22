@@ -120,6 +120,10 @@ Jobs := [].{
 		Ok($done)
 	}
 
+	## The same, for callers that need only what failed.
+	problems! : U64, List(Job) => Try(List(Str), Str)
+	problems! = |limit, jobs| Jobs.run!(limit, jobs).map_ok(|done| done.map(|job| job.problem).drop_if(Str.is_empty))
+
 	## The first failure, for callers that stop there.
 	check : List(Done) -> Try({}, Str)
 	check = |done| match done.find_first(|job| !job.problem.is_empty()) {

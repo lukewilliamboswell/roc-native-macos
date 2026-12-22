@@ -26,6 +26,15 @@ blueprint run check -- --smoke
 blueprint run check -- --smoke host-tests fixtures
 ----
 
+The expensive checks have their own flag. Use it when you change how work
+grows, or how threads share state.
+
+[source,sh]
+----
+blueprint run check -- --bench
+blueprint run check -- --bench star
+----
+
 A stage that runs apps also runs `build` first, and is skipped if that
 fails. A smoke run is not the gate. Read the list at its end to see what it left
 out. The table above that list shows where the time went.
@@ -219,9 +228,10 @@ blueprint run bench-star
 
 The first two commands run the same suite gate. It checks and tests
 every suite, then on a supported architecture runs seed 1 with 10,000
-inputs per property (500 in a smoke run, which stops there) and checks each workload with
+inputs per property and checks each workload with
 `bench --time=0.75 --min-time=0.2 --fail-on=max-growth --agent`.
-On Intel Macs it checks and tests the sources. Give each workload
+A smoke run stops after `roc check` and `roc test`, as every run does on Intel
+Macs. Give each workload
 `expect` tests that verify its input scale and result on every system.
 The third command runs longer CPU and allocation profiles.
 
@@ -522,14 +532,7 @@ traces in several processes. For a quick look, give smaller counts, such as
 `--max-samples 20 --n-traces 10 --max-steps 20`.
 Each invocation replaces `build/quint-traces/`.
 
-A run with a seed does not repeat work whose inputs are unchanged, and
-prints a `REUSE` line with the count. A search depends on its parsed model,
-the pinned evaluator and the options. Its traces are kept in `quint-searches`
-under the Git directory, which every worktree shares. A replay depends on
-the traces, the saved traces and everything under `host/`. The full gate
-ignores earlier results. Set `ROC_MACOS_FROM_CLEAN=1` to do the same.
-A run without a seed, or with `--evaluator`, reuses nothing. A run without a
-seed chooses one and prints it.
+A smoke run uses those counts. A run without a seed chooses one and prints it.
 
 The test scripts use macOS `lockf` to keep another run in this checkout
 from replacing traces or the Swift executable during replay.

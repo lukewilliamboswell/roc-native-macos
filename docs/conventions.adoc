@@ -29,7 +29,7 @@ the Xcode tools. The stages run in the order shown.
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests, synthetic capture checks using the host's schema, and the C module maps under `host/` against `HostModules.clang`
 | `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses
-| `manual` | the chapter map, headers, index includes, task evidence, manual references and the preparation of the PDFs (`manual --update` writes the index includes). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limit each PDF uses. A smoke run builds them only when a chapter, a file that one includes, the script or the renderer changed
+| `manual` | the chapter map, headers, index includes, task evidence, manual references and the preparation of the PDFs (`manual --update` writes the index includes). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limit each PDF uses.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform and checks its document type in `Info.plist`
@@ -47,16 +47,9 @@ the Xcode tools. The stages run in the order shown.
 `examples, fixtures` and `bench` record and check each test spec as
 they run it. A new app takes part automatically. `(demo …)` recordings
 and the separate negative sentry test are excluded. These stages share
-`build/observatory/`, which the gate empties first. Concurrent runs wait for
+`build/observatory/`, which every run empties first. Concurrent runs wait for
 the previous one to finish reading its captures. Each test must leave one
 nonempty database there. Extra, missing and duplicate paths fail the run.
-
-A smoke run keeps the capture of each spec that it does not run again, and
-checks it with the new ones. A change to the checks or their queries thus
-judges every capture without running the specs. A spec whose capture is
-missing or changed runs again. Its pass is recorded only after the whole set
-of captures is accounted for, and `METRICS=1`, which judges nothing, records
-none.
 
 The gate records with `lossless,sentry`. It checks SQLite integrity and
 foreign keys, final state `complete`, a clean shutdown and pressure mode
@@ -138,29 +131,34 @@ and compares the others. The next kept set has it.
 
 See xref:checking.adoc#read-a-failed-capture-check[Read a failed capture check].
 
-`check -- STAGE...` runs only the named stages. `check -- --smoke` is a
-quick run for work in flight, optionally followed by stage names. It builds
-the host for this Mac alone and every app in the dev profile
-(`Repo.profile`), shortens the campaigns and model runs, runs the plain
-host tests and leaves out `matrix` and `bundle`. Allocation bounds are
-recorded for the speed profile, so it does not judge them. It ends by
-naming every stage and part it did not run (`Repo.smoke_omits`). It never
-replaces the gate, and it refuses `--update`.
+`check -- STAGE...` runs only the named stages. Two flags divide the work, and
+each accepts stage names after it:
+
+* `check -- --smoke` is the quick run for work in flight. It builds the host for
+  this Mac alone and every app in the dev profile (`Repo.profile`), and leaves
+  out the expensive work, `matrix` and `bundle` (`Repo.smoke_omits`). Allocation
+  bounds are recorded for the speed profile, so it does not judge them.
+* `check -- --bench` is only the expensive work: the stress benches at each
+  size, the roc-star campaigns and growth ceilings, the model searches, and the
+  host tests with Thread Sanitizer and Address Sanitizer
+  (`Repo.bench_stages`). A new expensive test goes here.
+
+The full gate does both. Neither flag replaces it, both refuse `--update`, and
+both end by naming every stage and part that they did not run.
+
+Every check that a run names is run, every time. No result of a check is kept
+or reused, because a slow test that is skipped stays slow. Only builds are
+incremental, and each compiler decides that for itself: Roc and Zig have their
+caches, and `swiftc` compiles what a change reaches. The one exception is
+`libhost.fingerprint`, which says which sources a host library was built from.
+It decides only whether to build that library again.
 
 Every run ends with the time each stage took and, after `host-tests`, the
-slowest suites in each build. Look there when a change makes the gate
-slower. Programs, host libraries and host test runners are kept while their
-sources, compiler, options and environment stay the same. A smoke run also
-keeps the app tests, star suites, specs, plain host tests and the apps that
-must stop with an error (`scripts/src/Stops.roc`) that passed with the same
-files, and the core typecheck, concurrency diagnostics, Zig
-runtime tests and the audit of the compiler's run shims. The gate runs all
-of those checks again every time and keeps only what was built from the same
-inputs. The records are in `build/reuse/`, and a failure is never kept.
+slowest suites in each build. Look there when a change makes a run slower.
 
 A run leaves only what a later run or a person reads. A smoke run keeps the app
-programs, because its specs run them. It removes the program of a stop that
-passed, and the programs of apps that the checkout no longer has. The programs
+programs, because its specs run them. Every run removes the program of a stop
+(`scripts/src/Stops.roc`) that passed, and a smoke run removes the programs of apps that the checkout no longer has. The programs
 that failed stay, to be run by hand.
 
 When `build` fails, the stages that run its programs are reported as
@@ -196,7 +194,7 @@ speed build, and a smoke run compares allocations with the earlier recording.
 |===
 | Task | Does
 
-| `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages and `check -- --smoke` a quick subset
+| `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages, `check -- --smoke` the quick checks and `check -- --bench` the expensive ones
 | `blueprint run captures` | the last whole check's recordings: `-- keep` keeps them as the set of this commit, `-- compare [COMMIT]` compares them with an earlier set
 | `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for an incremental build of this Mac's host alone, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
@@ -661,7 +659,7 @@ long campaign, a loop of many runs, or a whole run of the gate.
   they are in. A repeat for reassurance decides nothing.
 * **Leave a cheap test behind.** When it has found a fault, write a test that
   catches that fault in seconds, see it fail without the fix, and put it in the
-  smoke run. The expensive test stays in the full gate.
+  smoke run. The expensive test goes behind `check -- --bench`.
 * **Do not repeat a run to learn more from it.** Needing a second run for its
   time, or many to catch a rare count, shows that the recording lacks
   something, such as what took the time or which view asked. Add that to the
@@ -689,8 +687,9 @@ in it is quick, and to really run each one, every time.
 * **Wait for the event, not for a time.** A fixed wait is slow on every Mac and
   too short on a busy one.
 * **Put expensive work behind its flag.** Benches at their full sizes, long
-  random searches and sanitizers belong in the full gate. When one of them finds
-  a fault, a small test of that fault goes into the smoke run.
+  random searches and sanitizers go behind `check -- --bench`, which the full
+  gate includes. When one of them finds a fault, a small test of that fault goes
+  into the smoke run.
 * **Build with `--opt=dev`,** unless the test is about another level.
 
 Keep to this when you add a test. A slow one is a defect, like a wrong one: fix

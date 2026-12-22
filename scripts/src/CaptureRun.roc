@@ -6,8 +6,6 @@ import cli.Path
 import cli.Stdout
 import cli.System
 import CaptureCheck
-import Programs
-import Reuse
 import SpecCase
 import SpecRun
 
@@ -15,61 +13,28 @@ import SpecRun
 ## own temporary directory and cannot supply recordings to a later check.
 CaptureRun := [].{
 
-	## `ran` recorded now and `reused` passed in an earlier smoke run with the
-	## same inputs. The checks judge both. `passes` holds what to record once
-	## the stage and the run's recordings have passed.
-	Stage : { problems : List(Str), ran : List(SpecCase.Recording), reused : List(SpecCase.Recording), passes : List(Reuse.Pass) }
+	Stage : { problems : List(Str), ran : List(SpecCase.Recording) }
 	Report : { problems : List(Str), writer_ns : U64, check_ms : U64 }
 
 	empty : Report
 	empty = { problems: [], writer_ns: 0, check_ms: 0 }
 
 	none : List(Str) -> Stage
-	none = |problems| { problems, ran: [], reused: [], passes: [] }
+	none = |problems| { problems, ran: [] }
 
-	## Name what a spec's result is recorded under after its recording.
-	result_name : Str, Str -> Str
-	result_name = |dir, spec| "spec/${SpecCase.capture(dir, spec)}"
-
-	## The gate starts with an empty directory. A smoke run keeps the
-	## recording of each spec that passed before and still exists, at the
-	## sizes it still lists. Give the recordings that were kept, for
-	## `inventory!`.
-	prepare! : Programs.Keep => Try(List(Str), _)
-	prepare! = |keep| {
-		dir = Path.utf8(SpecCase.directory)
-		if keep == Rerun and Path.exists!(dir)? {
-			Path.delete_all!(dir)?
+	## Every run starts with an empty directory.
+	prepare! : () => Try({}, _)
+	prepare! = || {
+		for dir in [SpecCase.directory, CaptureRun.first_directory] {
+			if Path.exists!(Path.utf8(dir))? {
+				Path.delete_all!(Path.utf8(dir))?
+			}
 		}
 		if Path.exists!(Path.utf8("build/observatory.run"))? {
 			Path.delete!(Path.utf8("build/observatory.run"))?
 		}
-		if Path.exists!(Path.utf8(CaptureRun.first_directory))? {
-			Path.delete_all!(Path.utf8(CaptureRun.first_directory))?
-		}
-		Path.create_all!(dir)?
-		var $kept = []
-		for path in Path.list!(dir)? {
-			name = Path.filename(path).map_ok(Path.display) ?? ""
-			run = CaptureRun.recorded_run(Reuse.recorded!("spec/${database(name)}") ?? "") ?? ""
-			source = SpecRun.source_file(run)
-			if !run.is_empty() and (Path.is_file!(Path.utf8(source)) ?? Bool.False) and SpecRun.runs!(source).contains(run) {
-				$kept = $kept.append(name)
-			} else {
-				Path.delete!(path)?
-			}
-		}
-		Ok($kept)
+		Path.create_all!(Path.utf8(SpecCase.directory))
 	}
-
-	## The run that left a recorded result. A spec with sizes leaves one for
-	## each, such as `list@1000.scm`, all from one file.
-	recorded_run : Str -> Try(Str, [NotASpec])
-	recorded_run = |result|
-		match (result.split_on("\n").first() ?? "").split_first("spec ") {
-			Ok({ before: "", after }) => Ok(after)
-			_ => Err(NotASpec)
-		}
 
 	## Where the recording of a spec that failed on time stays when the spec
 	## runs again.
@@ -114,10 +79,9 @@ CaptureRun := [].{
 	}
 
 	## Every spec this run judged has one recording, and nothing else
-	## appeared. `kept` were there before, from stages or apps this run did
-	## not select.
-	inventory! : List(SpecCase.Recording), List(Str) => Try(List(Str), _)
-	inventory! = |runs, kept| {
+	## appeared.
+	inventory! : List(SpecCase.Recording) => Try(List(Str), _)
+	inventory! = |runs| {
 		dir = Path.absolute!(Path.utf8(SpecCase.directory))?
 		ran = runs.map(|item| item.capture_path)
 		selected = Set.from_list(ran)
@@ -125,10 +89,7 @@ CaptureRun := [].{
 		# A read-only SQLite connection can leave shared-memory and WAL
 		# companions. Ignore a companion only for a database in this run.
 		found = names.drop_if(
-			|name| {
-				selected_here = selected.contains(dir.join(database(name)).display())
-				if (selected_here) name != database(name) else kept.contains(name)
-			},
+			|name| name != database(name) and selected.contains(dir.join(database(name)).display()),
 		).map(|name| dir.join(name).display())
 		Ok(CaptureCheck.verify_capture_set({ ran, found }))
 	}
@@ -274,7 +235,3 @@ CaptureRun := [].{
 ## The database a file belongs to: itself, or the one it accompanies.
 database : Str -> Str
 database = |name| name.drop_suffix("-shm").drop_suffix("-wal")
-
-expect
-	["spec bench/app/tests/specs/list@64000.scm\nbounds", "spec examples/counter/tests/specs/reset.scm", "tool roc 0.1.0", ""].map(CaptureRun.recorded_run)
-		== [Ok("bench/app/tests/specs/list@64000.scm"), Ok("examples/counter/tests/specs/reset.scm"), Err(NotASpec), Err(NotASpec)]

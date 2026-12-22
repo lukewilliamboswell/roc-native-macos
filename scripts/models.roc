@@ -16,8 +16,6 @@ import src/CaptureModels
 import src/Evaluator
 import src/HostTestLock
 import src/Jobs
-import src/ModelCache
-import src/Reuse
 import src/Validate
 
 ## Simulate the models in models/ and replay the resulting transitions
@@ -142,68 +140,15 @@ run! = |args| {
 		Random => (Random.seed_u32!() ? |_| "Could not choose a seed.").to_u64()
 	}
 	search = { samples: options.max_samples, steps: options.max_steps, traces: options.n_traces, seed }
-	if options.seed == Random or options.evaluator != Pinned {
+	if options.seed == Random {
 		Stdout.line!("Seed ${seed.to_str()}") ? |_| "Could not print the seed."
-		check_all(search!(options.evaluator, search, selected)?)?
-		return replay!()
 	}
 	if options.only.is_empty() {
-		check_validation!()?
+		Validate.check!()?
 	}
-	ignored = ModelCache.ignored!()
-	searches = ModelCache.searches!(selected, Str.inspect(search))?
-	var $stale = []
-	for cached in searches {
-		if ignored or !(Path.is_file!(Path.utf8(cached.archive)) ?? Bool.False) {
-			$stale = $stale.append(cached)
-		}
-	}
-	reused!(searches.len() - $stale.len(), searches.len(), "model searches")?
-	done = search!(Pinned, search, $stale.map(|{ name, .. }| name))?
-	for cached in $stale {
-		# Keep what passed even when another model failed.
-		if done.any(|{ name, problem }| name == cached.name and problem.is_empty()) {
-			ModelCache.save!(cached, trace_root)?
-		}
-	}
-	check_all(done)?
-
-	host = Reuse.sources!(["host"])?
-	tools = ModelCache.tools!()?
-	var $subjects = []
-	for cached in searches {
-		$subjects = $subjects.append(ModelCache.replay!(cached, host, tools)?)
-	}
-	plans = Reuse.plans!($subjects)?
-	var $replays = []
-	for (cached, (subject, plan)) in List.map2(searches, List.map2($subjects, plans, |a, b| (a, b)), |a, b| (a, b)) {
-		searched = $stale.any(|{ name, .. }| name == cached.name)
-		if searched or !Reuse.current!(plan, "") {
-			Reuse.forget!(plan)?
-			if !searched {
-				ModelCache.restore!(cached, trace_root)?
-			}
-			$replays = $replays.append((subject, plan))
-		}
-	}
-	reused!(searches.len() - $replays.len(), searches.len(), "model replays")?
-	if $replays.is_empty() {
-		return Ok({})
-	}
-	replay!()?
-	for (subject, plan) in $replays {
-		Reuse.record!(subject, plan, "")?
-	}
-	Ok({})
+	check_all(search!(options.evaluator, search, selected)?)?
+	replay!()
 }
-
-reused! : U64, U64, Str => Try({}, Str)
-reused! = |count, total, what|
-	if count == 0 {
-		Ok({})
-	} else {
-		Stdout.line!("REUSE ${count.to_str()} of ${total.to_str()} ${what} whose inputs are unchanged").map_err(|_| "Could not print the reused results.")
-	}
 
 ## A capture driver, its model and `CaptureModels` must name the same
 ## actions. Return the models that have a driver.
@@ -363,20 +308,6 @@ read! = |path| Path.read_utf8!(Path.utf8(path)).map_err(|_| "Could not read ${pa
 
 write! : Str, Str => Try({}, Str)
 write! = |path, text| Path.write_utf8!(Path.utf8(path), text).map_err(|_| "Could not write ${path}.")
-
-## Check that the capture validator still refuses a wrong recording.
-check_validation! : () => Try({}, Str)
-check_validation! = || {
-	drivers = Reuse.sources!(["models/parsed/captures"])?
-	subject = { name: "validator", roots: ["scripts/src/Validate.roc"], files: drivers.append("models/evaluator.sha256"), facts: [] }
-	plan = Reuse.plans!([subject])?.first() ? |_| "The validator check has no fingerprint."
-	if !ModelCache.ignored!() and Reuse.current!(plan, "") {
-		return Ok({})
-	}
-	Reuse.forget!(plan)?
-	Validate.check!()?
-	Reuse.record!(subject, plan, "")
-}
 
 ## Write the parsed forms. This is the one command that needs Node.js.
 parse_models! : List(Str) => Try({}, Str)

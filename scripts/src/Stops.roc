@@ -8,11 +8,9 @@ import BuildProfile
 import Jobs
 import Programs
 import Repo
-import Reuse
 import Spec
 
-## Apps that must stop, each with one exact sentence. A smoke run keeps the
-## result of a stop that passed, so it needs that program only once.
+## Apps that must stop, each with one exact sentence.
 Stops := [].{
 
 	fixtures : List(Str)
@@ -22,55 +20,21 @@ Stops := [].{
 	programs : Repo.Tier -> List(Programs.Program)
 	programs = |tier| unique(cases.map(|case| program(tier, case)))
 
-	## The problems of the stops. The gate runs them all again.
 	run! : Repo.Tier => Try(List(Str), Str)
 	run! = |tier| {
-		compiler = Reuse.tool!("roc", ["version"])?
-		system = (Cmd.new("sw_vers").capture!() ? |_| "Could not read the version of macOS.").trim()
-		var $subjects = []
-		for case in cases {
-			{ entry, flags, .. } = program(tier, case)
-			dir = "${Repo.fixture_apps}/${case.fixture}"
-			files = Reuse.sources!(["${dir}/assets", "${dir}/tests/stops"])?
-			$subjects = $subjects.append({
-				name: "stop/${case.fixture}-${case.name}",
-				roots: [entry, "scripts/src/Stops.roc"],
-				files,
-				facts: [compiler, "roc build ${entry} ${Str.join_with(flags, " ")}", system],
-			})
-		}
-		plans = Reuse.plans!($subjects)?
-		current = if (tier == Smoke) Reuse.current_all!(plans.map(|plan| (plan, ""))) else plans.map(|_| Bool.False)
-		all = List.map2(cases, List.map2($subjects, List.map2(plans, current, |plan, same| (plan, same)), |subject, (plan, same)| (subject, plan, same)), |case, (subject, plan, same)| { case, subject, plan, same })
-		due = all.drop_if(|{ same, .. }| same)
-		if due.len() < all.len() {
-			Stdout.line!("REUSE ${(all.len() - due.len()).to_str()} of ${all.len().to_str()} stops whose inputs are unchanged") ? |_| "Could not print the reused stops."
-		}
-		for { plan, .. } in due {
-			Reuse.forget!(plan)?
-		}
-		unbuilt = Programs.build!("roc", Jobs.machine!().heavy, unique(due.map(|{ case, .. }| program(tier, case))))?
+		unbuilt = Programs.build!("roc", Jobs.machine!().heavy, Stops.programs(tier))?
 		if !unbuilt.is_empty() {
 			return Ok(unbuilt)
 		}
 		var $problems = []
-		var $passes = []
-		for { case, subject, plan, .. } in due {
-			found = judge!(case, program(tier, case).output)?
-			if found.is_empty() {
-				$passes = $passes.append({ subject, plan, output: "" })
+		for case in cases {
+			path = program(tier, case).output
+			found = judge!(case, path)?
+			# A program that failed stays, to be run by hand.
+			if found.is_empty() and case.entry != own_entry {
+				Path.delete!(Path.utf8(path)) ? |_| "Could not remove ${path}."
 			}
 			$problems = $problems.concat(found)
-		}
-		Reuse.record_all!($passes)?
-		if tier == Smoke {
-			# A stop's own program stays only when it failed.
-			for { subject, case, .. } in due {
-				if case.entry != own_entry and $passes.any(|pass| pass.subject.name == subject.name) {
-					path = program(tier, case).output
-					Path.delete!(Path.utf8(path)) ? |_| "Could not remove ${path}."
-				}
-			}
 		}
 		Ok($problems)
 	}
@@ -128,7 +92,7 @@ program = |tier, { fixture, name, entry, .. }| {
 	if entry == own_entry {
 		Repo.app_program(tier, dir, entry)
 	} else {
-		parent = if (tier == Smoke) "build/smoke" else "build"
+		parent = if (tier == Full) "build" else "build/smoke"
 		{ entry: "${dir}/${entry}", output: "${parent}/check-${fixture}-${name}", flags: BuildProfile.flags(Repo.profile(tier)) }
 	}
 }

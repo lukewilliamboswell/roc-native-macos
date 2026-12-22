@@ -5,8 +5,6 @@ import cli.Path
 import cli.Stderr
 import Build
 import Jobs
-import Programs
-import Reuse
 
 ## The installed compiler and the worker runtime, shared by the
 ## host build and by the headless Swift test runners.
@@ -26,38 +24,18 @@ ZigBuild := [].{
 		Ok({ version: found, audit_note: Build.zig_audit_note(expected, found) })
 	}
 
-	## The worker runtime for a target, built when `host/zig` or its options
-	## have changed. Packages come from Zig's own global cache. Its local
-	## files stay outside the fingerprinted `host/zig/`.
+	## The worker runtime for a target. Zig keeps what has not changed.
+	## Packages come from Zig's own global cache. Its local files stay outside
+	## the fingerprinted `host/zig/`.
 	library! : Build.HostTarget, Build.Sanitizer => Try(Str, Str)
 	library! = |target, sanitizer| {
-		work = ZigBuild.work!(target, sanitizer, Library)?
-		match Programs.run!(Reuse, 1, [work])?.first() {
-			Ok(problem) => Err(problem)
-			Err(_) => Ok(work.output)
-		}
+		run!(target, sanitizer, [])?
+		Ok(Build.zig_library(Build.zig_dir(target, sanitizer)))
 	}
 
-	## Install the library, or run its own tests.
-	work! : Build.HostTarget, Build.Sanitizer, [Library, Tests] => Try(Programs.Work, Str)
-	work! = |target, sanitizer, goal| {
-		dir = Build.zig_dir(target, sanitizer)
-		root = root!()?
-		args = Build.zig_args(target, { prefix: "${root}/${dir}", caches: "${root}/build" }, sanitizer)
-		step = Jobs.step("zig", if (goal == Tests) args.append("test") else args)
-		# Zig compiles the C sources against the selected Xcode's SDK.
-		xcode = Cmd.new("xcodebuild").args(["-version"]).capture!() ?? ""
-		Ok({
-			subject: {
-				name: if (goal == Tests) "zig-tests" else dir,
-				roots: [],
-				files: Reuse.sources!(["host/zig"])?,
-				facts: [Reuse.tool!("zig", ["version"])?, "xcode ${xcode.trim()}", step.shown],
-			},
-			output: if (goal == Tests) "" else Build.zig_library(dir),
-			steps: [{ ..step, command: step.command.cwd(Path.utf8("host/zig")) }],
-		})
-	}
+	## Run the library's own tests.
+	test! : Build.HostTarget => Try({}, Str)
+	test! = |target| run!(target, Plain, ["test"])
 
 	## A runtime built apart from every other, to compare two hosts.
 	private! : Build.HostTarget, Str => Try(Str, Str)
@@ -72,6 +50,14 @@ ZigBuild := [].{
 			_ => Err("Zig could not build the worker runtime for ${target.roc} in ${dir} (${Str.inspect(result.status)}).")
 		}
 	}
+}
+
+run! : Build.HostTarget, Build.Sanitizer, List(Str) => Try({}, Str)
+run! = |target, sanitizer, goal| {
+	root = root!()?
+	args = Build.zig_args(target, { prefix: "${root}/${Build.zig_dir(target, sanitizer)}", caches: "${root}/build" }, sanitizer)
+	step = Jobs.step("zig", args.concat(goal))
+	Jobs.check(Jobs.run!(1, [{ name: "zig", steps: [{ ..step, command: step.command.cwd(Path.utf8("host/zig")) }] }])?)
 }
 
 root! : () => Try(Str, Str)

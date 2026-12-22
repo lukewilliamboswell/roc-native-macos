@@ -7,13 +7,10 @@ import cli.Sleep
 import cli.Stdout
 import Icon
 import Jobs
-import Programs
-import Reuse
 import Spec
 import SpecRun
 
-## Run one app's spec and keep its recording. A spec's reused result depends
-## on this module and its imports, so code that only judges a finished
+## Run one app's spec and keep its recording. Code that only judges a finished
 ## recording belongs in `CaptureRun` or the check script.
 SpecCase := [].{
 
@@ -221,21 +218,7 @@ check_surface_screenshot! : Str => Try({}, Str)
 check_surface_screenshot! = |path| {
 	checker = "build/check-surface-screenshot"
 	source = "scripts/check_surface_screenshot.swift"
-	unbuilt = Programs.run!(
-		Reuse,
-		1,
-		[
-			{
-				subject: { name: checker, roots: [], files: [source], facts: [Reuse.tool!("swiftc", ["--version"])?] },
-				output: checker,
-				steps: [Jobs.step("xcrun", ["swiftc", source, "-o", checker])],
-			},
-		],
-	)?
-	match unbuilt.first() {
-		Ok(problem) => return Err(problem)
-		Err(_) => {}
-	}
+	Jobs.check(Jobs.run!(1, [{ name: checker, steps: [Jobs.step("xcrun", ["swiftc", source, "-o", checker])] }])?)?
 	checked = Cmd.new(OsStr.from_str(checker)).args([OsStr.from_str(path)]).run!() ? |_| "could not start the surface screenshot pixel check"
 	if checked.status == Exited(0) {
 		Ok({})

@@ -1,7 +1,7 @@
 import cli.Cmd
 import cli.OsStr
 import cli.Path
-import Reuse
+import Files
 
 ## Run Quint's native evaluator on the parsed models under `models/parsed/`,
 ## which `models/parse.mjs` writes and describes. Checks use this and need
@@ -60,7 +60,7 @@ Evaluator := [].{
 		if names.any(|name| !$sources.any(|source| source.name == name)) {
 			return Err("A parsed model names no source. Run `blueprint run test-models -- parse`.")
 		}
-		digests = Reuse.file_digests!(Set.from_list($sources.map(|{ file, .. }| file)).to_list())?
+		digests = Files.file_digests!(Set.from_list($sources.map(|{ file, .. }| file)).to_list())?
 		match $sources.find_first(|{ digest, file, .. }| digests.get(file) != Ok(digest)) {
 			Ok({ name, .. }) => Err(Evaluator.stale(name))
 			Err(_) => Ok($texts)

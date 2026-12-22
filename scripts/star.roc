@@ -14,7 +14,6 @@ import src/BuildProfile
 import src/HostTestLock
 import src/Jobs
 import src/Programs
-import src/Reuse
 import src/StarPins
 
 main! : List(OsStr) => Try({}, _)
@@ -32,7 +31,7 @@ main! = |raw| {
 	}
 }
 
-Mode : [Prepare, Gate, Smoke, Profile]
+Mode : [Prepare, Gate, Smoke, Bench, Profile]
 
 run! : List(Str) => Try({}, Str)
 run! = |args| {
@@ -40,8 +39,9 @@ run! = |args| {
 		["prepare"] => Prepare
 		["bench"] => Profile
 		["test", "--smoke"] => Smoke
+		["test", "--bench"] => Bench
 		[] | ["test"] => Gate
-		_ => return Err("Choose prepare, test [--smoke] or bench.")
+		_ => return Err("Choose prepare, test [--smoke | --bench] or bench.")
 	}
 	prepare!()?
 	if mode == Prepare {
@@ -59,28 +59,23 @@ run! = |args| {
 	}
 	suites = StarPins.suites(tracked!()?)?
 	widths = Jobs.machine!()
-	# Check the roots directly even before a suite needs their first module.
-	roots = ["build/star/platform/test.roc", "scripts/src/test.roc", "cli/test.roc"].map(|path| { name: path, steps: [Jobs.step("roc", ["check", path])] })
-	Jobs.check(Jobs.run!(widths.light, roots)?)?
-	compiler = Reuse.tool!("roc", ["version"])?
-	checks = suites.map(
-		|suite| {
-			subject: { name: "star/${suite.name}/checks", roots: suite.files.map(|file| entry(suite, file)), files: [], facts: [compiler] },
-			output: "",
-			steps: suite.files.map(|file| ["check", "test"].map(|action| at(suite.cwd, "roc", [action, "${suite.dir}/${file}"]))).join(),
-		},
-	)
-	keep = if (mode == Smoke) Reuse else Rerun
-	passed(Programs.run!(keep, widths.light, checks)?)?
+	if mode != Bench {
+		# Check the roots directly even before a suite needs their first module.
+		roots = ["build/star/platform/test.roc", "scripts/src/test.roc", "cli/test.roc"].map(|path| { name: path, steps: [Jobs.step("roc", ["check", path])] })
+		checks = suites.map(
+			|suite| { name: suite.name, steps: suite.files.map(|file| ["check", "test"].map(|action| at(suite.cwd, "roc", [action, "${suite.dir}/${file}"]))).join() },
+		)
+		Jobs.check(Jobs.run!(widths.light, roots.concat(checks))?)?
+	}
 	check_trim!()?
 	match native {
-		CheckOnly => Ok({})
-		RunNative(suffix) => {
+		RunNative(suffix) if mode != Smoke => {
 			if mode != Profile {
-				campaigns!(suites, mode, keep, widths, suffix)?
+				campaigns!(suites, widths, suffix)?
 			}
-			if (mode == Smoke) Ok({}) else growth!(suites, mode, widths.heavy, suffix)
+			growth!(suites, mode, widths.heavy, suffix)
 		}
+		_ => Ok({})
 	}
 }
 
@@ -109,12 +104,11 @@ passed = |problems| match problems.first() {
 }
 
 ## Build every suite, then run each one's properties in order beside other
-## suites. A campaign repeats exactly for the same program and seed, so a
-## smoke run keeps one that passed until its program or options change.
-campaigns! : List(StarPins.Suite), Mode, Programs.Keep, Jobs.Widths, Str => Try({}, Str)
-campaigns! = |suites, mode, keep, widths, suffix| {
+## suites.
+campaigns! : List(StarPins.Suite), Jobs.Widths, Str => Try({}, Str)
+campaigns! = |suites, widths, suffix| {
 	name = "campaign${suffix}"
-	runs = if (mode == Smoke) 500 else 10000
+	runs = 10000
 	passed(Programs.build!("roc", widths.heavy, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: campaign_flags }))?)?
 	var $work = []
 	for suite in suites {
@@ -137,13 +131,9 @@ campaigns! = |suites, mode, keep, widths, suffix| {
 			args = target_args(line, runs) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
 			$steps = $steps.append(at(dir, program, args)).append(trim)
 		}
-		$work = $work.append({
-			subject: { name: "star/${suite.name}/${runs.to_str()}-inputs", roots: [], files: ["${dir}/${name}"], facts: $steps.map(|step| step.shown) },
-			output: "",
-			steps: $steps,
-		})
+		$work = $work.append({ name: suite.name, steps: $steps })
 	}
-	problems = Programs.run!(keep, widths.light, $work)?
+	problems = Jobs.problems!(widths.light, $work)?
 	passed(
 		problems.map(
 			|problem| match suites.find_first(|suite| problem.contains("/build/star/${suite.name}/${name} ")) {
@@ -262,5 +252,5 @@ expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale"
 ## Long and short measurements both enforce the ceiling.
 expect [Bool.False, Bool.True].all(|long| bench_args(long).contains("--fail-on=max-growth"))
 
-## Reuse follows a suite's sources from the checkout's root.
+## Roc is given a suite's path from the checkout's root.
 expect entry({ name: "starter", cwd: "examples/starter", dir: "tests/star", files: [] }, "perf.roc") == "examples/starter/tests/star/perf.roc" and entry({ name: "spec", cwd: ".", dir: "tests/star/spec", files: [] }, "perf.roc") == "tests/star/spec/perf.roc"

@@ -137,7 +137,7 @@ jobs:
       contents: read
     steps:
       # The same Xcode: the hosts' fingerprints then match, and the build
-      # stage reuses the bytes the host job cross-compiled.
+      # stage links the bytes the host job cross-compiled.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

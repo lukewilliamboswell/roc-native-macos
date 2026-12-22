@@ -32,9 +32,11 @@ a pull request.
   release do not accept that host and compile their own from clean.
 - Build apps with `--opt=dev`. Use `--opt=speed` to ship or to measure.
 - Run `blueprint run check -- --smoke` once before you hand over or commit a
-  change, and once for changes that land together. It reuses results whose
-  inputs are unchanged and lists what it did not run. A smoke run is not the
-  gate.
+  change, and once for changes that land together. It runs every test it names
+  and lists what it left out. A smoke run is not the gate.
+- Run `blueprint run check -- --bench` once when you change how work grows or
+  how threads share state. It runs only the expensive checks: benches, long
+  random searches and sanitizers. Name a stage to run just that one.
 - Suspect stale state only with evidence. If a clean build changes a result,
   that is a bug in the build's fingerprint or incremental state: fix it, and
   do not work around it with clean builds.
