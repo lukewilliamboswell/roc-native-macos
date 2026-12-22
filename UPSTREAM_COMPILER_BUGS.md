@@ -465,6 +465,57 @@ directory clean (`App.dev_run`).
 next release, run `roc src/main.roc` in `examples/counter`. If no `.zig-cache/`
 appears, run `dev` from the app's directory.
 
+## An open type in a store crashes an unspecialized build
+
+- Name: `open-store`
+- Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
+- Marked in: `docs/develop.adoc`
+
+A store with a cell whose type nothing settles, such as `Engine.cell([])` or
+`Engine.cell(Engine.outbox({}))`, passes `roc check` and crashes the build.
+It exits 139 with `SIGSEGV` in `post-check boxy_lowering`.
+[roc#14023](https://github.com/roc-lang/roc/issues/14023), which is open,
+reports it for an app with `Ui.file_button`, but the control and its handler
+play no part. Save this as `build/open-store/main.roc` and run
+`roc build --no-cache --opt=dev build/open-store/main.roc --output=build/open-store/app`.
+
+```roc
+app [grants, main] { pf: platform "../../platform/main.roc" }
+
+import pf.Engine
+import pf.Grants
+import pf.Ui
+
+grants : Grants.Config
+grants = Grants.none
+
+store = Engine.store(Repro, { names: Engine.cell([]), spare: Engine.cell(0.U8) }.Engine.Cells)
+
+main : Engine.Program(_)
+main = Engine.program_store({}, |_| store, |_| Ui.text("x", {}))
+```
+
+`--opt=size`, `--opt=interpreter` and `--opt=speed --specialize=no`, which the
+tool's Speed profile uses, crash too. `--specialize=yes` builds. The program
+also builds when the page is `Ui.empty()`, or when a handler puts an item with
+a known type in the list, so an app meets the crash early, before it fills the
+list.
+
+The workaround is to give every cell its type, with the annotation on `cells`
+that `open-top-level` asks for:
+
+```roc
+cells : { names : Engine.Cell(_, List(Str)), spare : Engine.Cell(_, U8) }
+cells = store.cells()
+```
+
+With 0.1.0 this is enough even when nothing uses `cells`. With the nightly the
+app must also read the open cell. There, a list that is an annotated constant,
+`none : List(Str)`, builds without that. We have not reproduced the crash
+without this platform.
+Remove the advice in `docs/develop.adoc` with the first release that builds
+the program above.
+
 ## A top-level value with an open type is evaluated at every reference
 
 - Name: `open-top-level`
@@ -523,7 +574,8 @@ A new cell missing from the annotation is a type error. Before removing
 an annotation, compare the `allocations` that `roc run macos test --metrics`
 reports for a spec of that app.
 A nightly build from December 2026 evaluates both values once, so remove the
-annotations with the first release after 0.1.0. We found no issue for it.
+annotations with the first release after 0.1.0 that also builds the program
+under `open-store`, which needs them too. We found no issue for it.
 `docs/develop.adoc` and `docs/first-app.adoc` tell authors to annotate, and the
 examples say why. Remove that too.
 

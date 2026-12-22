@@ -276,6 +276,7 @@ release workflow.
 [#gotchas]
 == Recover from common mistakes
 // TODO(single-field-builder)
+// TODO(open-store)
 // TODO(open-top-level)
 
 * A store needs at least two cells. `roc check` rejects a single-field record
@@ -285,6 +286,8 @@ release workflow.
   An empty list, an outbox or a tag alone leaves the store's type open, and
   Roc then builds the whole store again at each reference to `cells`. The
   annotation lets it build the store once, at compile time.
+  Without the annotation, a list or an outbox that the app does not fill yet
+  can also crash the build with `SIGSEGV` in `boxy_lowering`.
 * Post to an outbox at most once a turn: a decision that sends several
   commands sends one list.
 * `Engine.watch` and `Engine.watch_changes` never cancel what they asked
