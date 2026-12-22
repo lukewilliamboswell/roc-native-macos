@@ -68,7 +68,14 @@ final class HeldLayer: CAMetalLayer, @unchecked Sendable {
 
 /// A layer's own drawable, except that only the test says when it arrives.
 final class HeldDrawable: NSObject, CAMetalDrawable, @unchecked Sendable {
-    private let real: any CAMetalDrawable
+    private let stored: any CAMetalDrawable
+    /// Metal presents on its own thread. The lock tells ThreadSanitizer that
+    /// the drawable was handed over after it was stored.
+    private let handOver = Mutex(())
+    private var real: any CAMetalDrawable {
+        handOver.withLock { _ in }
+        return stored
+    }
     var texture: MTLTexture { real.texture }
     var layer: CAMetalLayer { real.layer }
     var drawableID: Int { real.drawableID }
@@ -76,7 +83,11 @@ final class HeldDrawable: NSObject, CAMetalDrawable, @unchecked Sendable {
     var presentedTime: CFTimeInterval { shownAt.withLock { $0 } }
     private let handlers = Mutex<[@Sendable (any MTLDrawable) -> Void]>([])
 
-    init(_ real: any CAMetalDrawable) { self.real = real }
+    init(_ real: any CAMetalDrawable) {
+        stored = real
+        super.init()
+        handOver.withLock { _ in }
+    }
 
     /// Metal asks a drawable for more than its protocol has.
     override func forwardingTarget(for selector: Selector!) -> Any? { real }
