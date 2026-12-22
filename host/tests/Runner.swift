@@ -10,6 +10,7 @@ enum Runner {
     private static let selfChecks: [Case] = RunnerTests.selfChecks
     private static let childCases: [Case] = RunnerTests.childCases + [ActorIsolationTests.childCase]
         + WorkerRecordingTests.childCases + EffectSpanTests.childCases + MenusTests.childCases + PopoverModelTests.childCases
+        + ColorWellTests.childCases
 
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())

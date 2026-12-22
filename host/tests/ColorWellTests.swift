@@ -129,5 +129,31 @@ enum ColorWellTests {
             fresh.stop()
             try check(!stopped.isActive, "Stopping should deactivate the remaining colour well.")
         },
+        Case("ColorWellTests.removingAnUnusedWellBuildsNoPanel") {
+            // The colour panel lasts as long as its process, so ask in a new one.
+            let child = try ChildRun.run(["--case", childCases[0].name])
+            try check(!child.timedOut && child.reason == .exit && child.status == 0, child.errorText)
+        },
+    ]
+
+    static let childCases: [Case] = [
+        Case("ColorWellTests.unusedWellChild") {
+            let stub = HostSplitTests.mountStub()
+            defer { stub.keys.releaseBytes() }
+            roc_test_engine_set_results(stub)
+            let host = HostSplitTests.makeHost()
+            host.start()
+            let (node, well) = try mountWell(in: host)
+            try check(!well.isActive && !NSColorPanel.sharedColorPanelExists, "Mounting a well should build no colour panel.")
+            host.timed {
+                host.remove(node)
+                return []
+            }
+            try check(node.view?.superview == nil && !NSColorPanel.sharedColorPanelExists,
+                      "Removing an unused well built the colour panel.")
+            _ = try mountWell(in: host)
+            host.stop()
+            try check(!NSColorPanel.sharedColorPanelExists, "Stopping a page with an unused well built the colour panel.")
+        },
     ]
 }

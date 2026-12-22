@@ -8,7 +8,7 @@ needs_roc_signals_release: no
 touches: [host/app/, host/elements/, host/window/, host/tests/, bench/app/, examples/starter/tests/specs/, docs/architecture-views.adoc]
 ---
 
-Opening Music's preset editor freezes the window, and closing it is a delay that a person notices. Once this lands, a panel of 200 views opens and closes within the [time target](../../docs/captures.adoc#time-targets) of a turn, and a bench keeps it there.
+Opening Music's preset editor freezes the window, and closing it misses its time target. Once this lands, a panel of 200 views opens and closes within the [time target](../../docs/captures.adoc#time-targets) of a turn, and a bench keeps it there.
 
 ## What it costs today
 
@@ -23,20 +23,30 @@ Choosing "Editor" in the starter creates 210 views in one turn. The captures of 
 
 Nothing is done twice as far as the counts show. The cost is in what each new view needs.
 
-`problem` also closes that editor. The turn removes 190 views, and applying its commands is over nine tenths of it. Layout is a small part.
+`problem` also closes that editor. The turn removes 190 views and takes less than twice the time target. Applying its commands is about two thirds of it, layout a quarter and the engine a tenth. A profile of repeated closing shows that applying is all removal of views:
+
+| Part of removing the views | Share |
+|---|---|
+| Auto Layout takes the panel's constraints out of the window's solver | 60% |
+| Text fields choose their style again, because they leave the window | 13% |
+| Views mark themselves for drawing | 9% |
+| Properties that depend on the window report a change | 8% |
+| Everything else | 10% |
+
+The cost of a view is the same in panels of 82, 144, 268 and 516 views. The host takes the panel's root out of the window first, which is about two thirds of the removal. It then takes each view out of its parent, outside the window, which is the other third.
 
 Checksum's `handle-limit` spec has the same cost in a list: dropping its files adds 65 rows in one turn, and nearly all of that turn is the first layout of their views.
 
 ## What other plans change
 
-- "Lay out only what one change moves" lets the host measure and place every container itself, new views too. The layout share should fall there.
+- "Lay out only what one change moves" lets the host measure and place every container itself, new views too. The layout share should fall there. A container that the host places needs no constraints, so closing should lose most of its largest part too.
 - "Give each new view a fixed, small cost" lowers the engine's share. It also stops sending defaults, so fewer attributes are applied.
 
 Record the same specs again after both, and plan the rest from what is left.
 
 ## What to find out
 
-The causes are not known yet. Answer these from captures and a profile, then write the design here.
+The causes of a slow opening are not known yet. Answer these from captures and a profile, then write the design here.
 
 Opening:
 
@@ -46,9 +56,8 @@ Opening:
 
 Closing:
 
-1. Does each view leave its parent one at a time, where detaching the panel's root once would do?
-2. Is each view taken out of indexes, tracking areas, accessibility and the key loop one by one?
-3. Does closing cost more for each view as the panel grows?
+1. How many constraints does a panel still have once the host places its containers?
+2. Must a view below the root leave its parent at all, once the root is out of the window and its nodes are dropped?
 
 If the capture cannot answer one of them, add the count to the capture, where an app author can use it too.
 
