@@ -1282,12 +1282,13 @@ enum ListSelectionModelTests {
                 }
             }
         }
-        RunLoop.main.add(script, forMode: .eventTracking)
-        RunLoop.main.add(script, forMode: .common)
-        defer { script.invalidate() }
         // A release left over from another test's click would end the drag.
         while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
                               inMode: .eventTracking, dequeue: true) != nil {}
+        // That runs the main loop, so the script starts after it.
+        RunLoop.main.add(script, forMode: .eventTracking)
+        RunLoop.main.add(script, forMode: .common)
+        defer { script.invalidate() }
         AlertTests.events.removeAll()
         tracking = true
         table.mouseDown(with: down)
