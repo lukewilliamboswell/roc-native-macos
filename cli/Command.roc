@@ -514,7 +514,10 @@ Command := [].{
 			UnknownStarTargets({ unknown, known }) => { code: 2, text: "star could not find ${Command.names(unknown)} in tests/star/correctness.roc (available targets are ${if (known.is_empty()) "none" else Command.names(known)})." }
 			NoStarTargets => { code: 1, text: "tests/star/correctness.roc has no targets for this mode." }
 			StarWrongMode({ selected, allowed }) => { code: 2, text: "star cannot run ${Command.names(selected)} in this mode (available targets are ${if (allowed.is_empty()) "none" else Command.names(allowed)})." }
-			StarFailed(failed) => { code: 1, text: "roc-star reported failures for ${Command.names(failed)}, with reports and any saved input paths above." }
+			StarFailed({ failed, reports }) => {
+				kept = if (reports.is_empty()) "with its report above" else "and kept what replays them in ${Str.join_with(reports, " and ")}"
+				{ code: 1, text: "roc-star reported failures for ${Command.names(failed)}, ${kept}." }
+			}
 			BuildFailed => { code: 1, text: "The build failed: the compiler's report is above." }
 			NotAMac({ command, system, bundle }) =>
 				match command {

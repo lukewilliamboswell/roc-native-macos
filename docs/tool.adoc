@@ -73,6 +73,12 @@ target names. `star --growth` builds `tests/star/perf.roc` into
 workloads. Windows executables take the `.exe` suffix. Choose at most one
 mode flag and omit target names with `--growth`.
 
+roc-star writes a report for each Fuzz target under `.roc-star/reports/`. A
+target that passes keeps its `report.json`, `summary.md` and `run.log`. A target
+that fails also keeps the inputs and recordings that replay it, which take
+several megabytes for each example, and `star` names the folder. Delete that
+folder when you have fixed the failure.
+
 `build` runs `roc build src/main.roc --target=arm64mac` and `--target=x64mac`,
 which write the program for Apple silicon and for Intel Macs, joins the two
 into one universal program under `.macos/` with no Apple tool, and puts it

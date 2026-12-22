@@ -216,7 +216,9 @@ The former `apps.html` page has been removed.
 
 The former `fuzz` command is now `roc run macos star`, on roc-star 0.10.0.
 Move `tests/fuzz/main.roc` to `tests/star/correctness.roc` and replace
-`Fuzz.suite` with `Star.suite`.
+`Fuzz.suite` with `Star.suite`. A target that passes keeps only its
+result, summary and log. A target that fails keeps everything that replays
+it, and `star` names the folder.
 
 Spec forms and view dumps now accept up to 128 nested lists, including the
 outer list. Accessibility trees accept up to 256 levels. Deeper inputs report the position of the excess opening parenthesis.

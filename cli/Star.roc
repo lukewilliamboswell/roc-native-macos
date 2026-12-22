@@ -96,7 +96,9 @@ Star := [].{
 	run_targets! = |program, chosen| {
 		printed = Star.command(program, ["--list-targets"]).capture!() ? |_| StarStepFailed("roc-star --list-targets")
 		selected = Star.pick(Star.listed(printed), chosen)?
+		reports = "${Star.artifacts}/reports"
 		var $failed = []
+		var $kept = []
 		for item in selected {
 			child = Star.command(program, Star.runner_args(chosen.mode, item))
 			runner = if item.kind == Verification {
@@ -108,7 +110,17 @@ Star := [].{
 			} else {
 				child
 			}
+			before = entries!(reports)?
 			result = runner.inherit_stdio().run!()?
+			for report in entries!(reports)?.drop_if(|name| before.contains(name)).map(|name| "${reports}/${name}") {
+				match Star.report_of(Path.read_utf8!(Path.utf8("${report}/report.json")) ?? "", item.name) {
+					Passed if result.status == Exited(0) => trim!(report)?
+					Elsewhere => {}
+					_ => {
+						$kept = $kept.append(report)
+					}
+				}
+			}
 			if result.status != Exited(0) {
 				$failed = $failed.append(item.name)
 			}
@@ -116,9 +128,27 @@ Star := [].{
 		if $failed.is_empty() {
 			Ok({})
 		} else {
-			Err(StarFailed($failed))
+			Err(StarFailed({ failed: $failed, reports: $kept }))
 		}
 	}
+
+	## What a new report says of a target. Another run of `star` in the same
+	## app can be writing one beside it, and an unfinished one says nothing.
+	report_of : Str, Str -> [Passed, Failed, Elsewhere]
+	report_of = |text, name| {
+		parsed : Try({ target : Str, outcome : Str }, _)
+		parsed = Json.parse(text)
+		match parsed {
+			Ok({ target, outcome }) if target == name => if (outcome == "passed") Passed else Failed
+			_ => Elsewhere
+		}
+	}
+
+	## The parts of a report that stay after a pass. The rest replays it, takes
+	## several megabytes for each example, and matters only after a failure.
+	## roc-star has no setting to leave it out.
+	stays : Str -> Bool
+	stays = |name| ["report.json", "summary.md", "run.log"].contains(name)
 
 	## The roc-star 0.10.0 list is one target per line, with the kind
 	## tab-separated for targets other than ordinary Fuzz properties.
@@ -187,6 +217,33 @@ Star := [].{
 		}
 	}
 }
+
+## The names in a directory, or none when it is absent.
+entries! : Str => Try(List(Str), _)
+entries! = |dir| {
+	if !Path.is_dir!(Path.utf8(dir))? {
+		return Ok([])
+	}
+	Ok(Path.list!(Path.utf8(dir))?.keep_oks(|path| Path.filename(path).map_ok(Path.display)))
+}
+
+trim! : Str => Try({}, _)
+trim! = |report| {
+	for name in entries!(report)? {
+		if !Star.stays(name) {
+			path = Path.utf8("${report}/${name}")
+			if (Path.is_dir!(path)?) Path.delete_all!(path)? else Path.delete!(path)?
+		}
+	}
+	Ok({})
+}
+
+expect {
+	report = |target, outcome| "{\"format\":\"roc-star-quality/2\",\"target\":\"${target}\",\"outcome\":\"${outcome}\",\"examples\":[{\"outcome\":\"passed\"}]}"
+	[report("queue", "passed"), report("queue", "failed"), report("lrc", "passed"), "", "{\"target\":\"que"].map(|text| Star.report_of(text, "queue")) == [Passed, Failed, Elsewhere, Elsewhere, Elsewhere]
+}
+
+expect ["report.json", "example-0.bin", "original-run.shared", "summary.md", "failures", "run.log"].keep_if(Star.stays) == ["report.json", "summary.md", "run.log"]
 
 ## star uses a seeded 10,000-run campaign by default, and the other modes are explicit.
 expect {

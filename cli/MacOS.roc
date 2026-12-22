@@ -405,6 +405,7 @@ metadata_help =
 expect Command.commands.all(|command| MacOS.command_usage(command).contains("Usage: ${Command.tool_name} ${command}") and MacOS.command_usage(command).contains("roc-native-macos ${Bundle.version}"))
 
 ## A failed type-check points to the compiler report and exits with a failure.
+expect MacOS.explain(StarFailed({ failed: ["queue"], reports: [".roc-star/reports/1-2"] })).text == "roc-star reported failures for \"queue\", and kept what replays them in .roc-star/reports/1-2."
 expect MacOS.explain(CheckFailed("src/main.roc")) == { code: 1, text: "`roc check src/main.roc` failed, with the compiler's report above." }
 
 expect {
