@@ -283,9 +283,10 @@ release workflow.
   builder, `{ a: Engine.cell(0) }.Engine.Cells`.
 * Annotate `cells = store.cells()` with a record that names each cell's type,
   such as `cells : { draft : Engine.Cell(_, Str) }` with every cell listed.
-  An empty list, an outbox or a tag alone leaves the store's type open, and
-  Roc then builds the whole store again at each reference to `cells`. The
-  annotation lets it build the store once, at compile time.
+  Without it, a build that is not specialized, such as the one the tool ships,
+  builds the whole store again at each reference to `cells`, even if every
+  cell's type is known. The annotation lets Roc build the store once, at
+  compile time.
   Without the annotation, a list or an outbox that the app does not fill yet
   can also crash the build with `SIGSEGV` in `boxy_lowering`.
 * Post to an outbox at most once a turn: a decision that sends several
