@@ -8,13 +8,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-110 plans: 21 small, 60 medium, 29 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+111 plans: 21 small, 61 medium, 29 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
 1. The pool: `workers/01`, `host-refactor/18`, `workers/03`, with `workers/13`.
-2. Streams, handles and fairness: `workers/06`, `05`, `02`, `15`, `04`, `14`.
+2. Streams, handles and fairness: `workers/06`, `05`, `02`, `15`, `04`, `14`,
+   and asking a prepared state by handle, `workers/16`.
 3. The services that prove them: `network/04` (SQLite), `network/06` (TCP) and
    `workers/08` (`Cmd`), then `workers/11` and `network/05`.
 
@@ -27,7 +28,7 @@ New work on views and other features waits for the first two groups.
 | 3. Engine 0.10.0, grants, observatory | 3 | 2 | 1 | 0 |
 | 4. Apps and native UI | 11 | 3 | 5 | 3 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
-| 6. Workers, network and media | 41 | 6 | 23 | 12 |
+| 6. Workers, network and media | 42 | 6 | 24 | 12 |
 | 7. Visualization and Harbourline | 22 | 2 | 10 | 10 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -134,7 +135,8 @@ The worker pool's model and the waiting draft come first; clocks, handles, strea
 | 187 | [Send a file as an HTTP body and fetch a response body into a file](network/02-http-file-bodies.md) | network | M | 1 |
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
-| 190 | [Let a worker job wait without holding a pool slot](workers/03-wait-without-holding-a-pool-slot.md) | workers | L | 12 |
+| 190 | [Let a worker job wait without holding a pool slot](workers/03-wait-without-holding-a-pool-slot.md) | workers | L | 13 |
+| 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M |  |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 192 | [Give a job's handles kinds, caps and a close when the job ends](workers/05-handle-kinds-caps-and-close.md) | workers | M | 8 |
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 3 |

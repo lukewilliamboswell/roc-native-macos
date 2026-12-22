@@ -87,12 +87,15 @@ inspect! = |file| {
 	Ok({ bytes: file.size(), lines: $lines, hash: $hash, report: out.finish!() })
 }
 
+# tag::lines[]
 ## A file's lines, prepared once and kept by a worker between questions.
 lines : Worker.Preparation(File, List(Str), [Unreadable])
 lines = Worker.preparation({ name: "roc-native-macos.example/workers/lines", prepare!: |file| file.contents_utf8!().map_ok(|text| text.split_on("\n")).map_err(|_| Unreadable) })
 
 ## How many of the prepared lines contain the text.
 find = lines.task({ name: "roc-native-macos.example/workers/lines/find", run!: |all, text| Ok(all.keep_if(|line| !text.is_empty() and line.contains(text)).len()) })
+
+# end::lines[]
 
 # ------------------------------------------------------------------ store
 
@@ -311,6 +314,7 @@ lab = || {
 						},
 				),
 			),
+			# tag::lines-question[]
 			Engine.watch_latest(
 				{ file: cells.file.signal(), query: cells.query.signal() }.Signal.map(|q| q),
 				|q|
@@ -320,6 +324,7 @@ lab = || {
 					},
 				Engine.react_by(cells.query.signal(), |text, _, res| [cells.found.set(found_text(text, res))]),
 			),
+			# end::lines-question[]
 		],
 	)
 }

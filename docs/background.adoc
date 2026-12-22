@@ -62,6 +62,69 @@ xref:test.adoc#test-something-that-waits[Test something that waits].
 [#slow-work-off-main-thread]
 == Do slow work off the main thread
 
+// spec: tests/apps/workers/tests/specs/file.scm
+
+The main thread draws the window and handles every click and keystroke.
+While it runs your code, the window can do neither. Run anything that
+waits, or that takes longer as the user's data grows, as a worker job.
+
+=== Keep the data in the worker
+
+Sending a job to a worker moves the computation. The page still encodes
+the job's input and decodes its answer on the main thread. A job that
+takes the whole data set, or returns it, leaves that part of the work
+where it was.
+
+So leave the data in the worker and ask it questions. Use
+`Worker.preparation` to load the data once, and give the preparation a
+task for each question. A question says what the page wants to show, such
+as the search text, the sort order and the rows in view. Answer with those
+rows and a total, and nothing that the page does not show.
+
+[mermaid]
+----
+sequenceDiagram
+    participant Page
+    participant Worker
+    Page->>Worker: File, and a search for "a"
+    Note over Worker: Load the file and keep it
+    Worker-->>Page: Rows 1 to 40 of 12,000
+    Page->>Worker: Same file, and a search for "ab"
+    Note over Worker: Search what it kept
+    Worker-->>Page: Rows 1 to 40 of 300
+----
+
+The workers fixture keeps a file's lines this way. Its question is the
+search text and its answer is a number, however long the file is.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines]
+----
+
+Each time the user types, a watcher asks about the same file.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines-question]
+----
+
+* Give the preparation a `File` or a short key as its input. The page
+  encodes that input again for every question, to find the worker that
+  kept the data. A `File` crosses as a handle, whatever its size. A long
+  list would cost the main thread its full length each time.
+* When the user edits the data, send the edits with the question and apply
+  them in the worker before it answers. Save them into a new `File` from a
+  job, and ask about that file from then on.
+* Set `on_cancel: Finish` on a task that answers quickly. The default stops
+  the worker of a cancelled job and discards the data it kept, so the next
+  question has to load it again.
+
+Run `roc run macos test file` in `tests/apps/workers` to ask two questions
+of one file.
+
+=== Split a computation across jobs
+
 // spec: examples/mandelbrot/tests/specs/home.scm
 
 Open `examples/mandelbrot`, choose a place and zoom in. Each horizontal

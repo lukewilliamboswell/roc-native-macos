@@ -282,7 +282,8 @@ nothing is sent while paused or ended.
 Requires xref:services.adoc#grants[`Grants.workers`].
 
 Follow xref:background.adoc#slow-work-off-main-thread[Do slow work off the main thread]
-to split a drawing across jobs in `examples/mandelbrot`. The checkout's
+to keep a large data set in a worker, and to split a drawing across jobs
+in `examples/mandelbrot`. The checkout's
 `tests/apps/workers` fixture exercises cancellation, timeouts, crash recovery
 and preparing a file for repeated searches.
 
