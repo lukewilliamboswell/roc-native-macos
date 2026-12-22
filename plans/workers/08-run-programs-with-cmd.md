@@ -440,7 +440,7 @@ ship with macOS. A comment at the call says why the file is passed with
 - **Record:** The specs of `tests/apps/cmd`, a capture of Checksum's Check Signature, the roc-star suite `tests/star/cmd/perf.roc` (line splitting, linear), and the scenario `procs` in `bench/app`.
 - **Expected cost:** A job waiting on a child uses no CPU. One wake for each readiness of a pipe, and one read takes up to 65,536 bytes. Output is copied from pipe to buffer to Roc list and no more. The page takes turns only for what the task streams or answers.
 - **Look for:** Taking from the front of a 16 MiB buffer by moving the rest. A wake for every small write of a chatty child. An update for each byte or each write where a line is what the page shows. The stream already gives the page all waiting lines in one turn.
-- **Queries:** `growth`, `workers`, `effects`, `turns`, `allocations`, `resources` (`threads_os`, `idle_wakeups`, open handles) and `transitions` (`drain`, `read`, `wait`).
+- **Queries:** `growth`, `workers`, `effects`, `turns`, `allocations`, `resources` (`threads_os`, `wakeups`, open handles) and `transitions` (`drain`, `read`, `wait`).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

@@ -1,0 +1,207 @@
+import EngineStub
+import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import HostWorkers
+@testable import RocHost
+
+/// Real jobs that wait in a hosted function, on the real worker runtime.
+@MainActor
+enum WorkerWaitTests {
+    static let cases: [Case] = [
+        Case("WorkerWaitTests.manyWaitOnFewThreads", manyWaitOnFewThreads),
+        Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
+        Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
+        Case("WorkerWaitTests.stopEndsEndlessJobs", unsafeUnwind: .signalHandlerLongJump, stopEndsEndlessJobs),
+        Case("WorkerWaitTests.stopEndsEachWait", stopEndsEachWait),
+        Case("WorkerWaitTests.onlyTheJobOfATaskWaits", onlyTheJobOfATaskWaits),
+        Case("WorkerWaitTests.noStackLosesOnlyTheJob", noStackLosesOnlyTheJob),
+    ]
+
+    // A sanitizer keeps shadow memory for each stack.
+    #if HOST_TEST_SANITIZED
+    private static let crowd = 200
+    #else
+    private static let crowd = Int(ROC_TEST_WAITS)
+    #endif
+
+    private static func withService(job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_waiting_job,
+                                    _ body: (Host, WorkService) throws -> Void) throws {
+        installWorkerHooks()
+        defer { workerRuntimeHooks = nil }
+        try ServiceTableTests.recording(configure: {
+            $0.workCall = job
+            $0.prepareCall = roc_test_waiting_preparation
+        }) { host in
+            let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
+            service.work.schedule.limit = 2
+            try body(host, service)
+        }
+    }
+
+    /// A job that waits until `roc_test_wake(index)`. Its request is `index + 1`.
+    private static func start(_ index: Int, id: UInt32? = nil, timeout: UInt32 = 0, preparing: Bool = false) -> [UInt8] {
+        var body: [UInt8] = []
+        Wire.putStr(&body, "wait")
+        Wire.putU32(&body, 4)  // input byte count
+        Wire.putU32(&body, UInt32(index))
+        Wire.putU32(&body, 0)  // file count
+        Wire.putU32(&body, timeout)
+        body += [1, preparing ? 1 : 0]  // cancel, preparation
+        if preparing {
+            Wire.putStr(&body, "prepare")
+            Wire.putU32(&body, 4)  // its share of the input
+            Wire.putU32(&body, 0)  // and of the files
+        }
+        return ServiceTableTests.effect(id ?? UInt32(index) + 1, kind: 8, body: body)
+    }
+
+    private static func wait(_ why: String, until done: () -> Bool) throws {
+        let began = HostClock.now()
+        while !done(), HostClock.now() - began < 60_000_000_000 {
+            _ = CFRunLoopRunInMode(.defaultMode, 0.005, true)
+        }
+        try check(done(), why)
+    }
+
+    private static func wakeups() -> Int64 {
+        let before = ObserveSampler.wakeups()
+        usleep(500_000)
+        return ObserveSampler.wakeups() - before
+    }
+
+    private static func manyWaitOnFewThreads() throws {
+        try withService { host, service in
+            roc_test_waits_begin()
+            host.apply([0] + (0..<crowd).flatMap { start($0) }, layout: false)
+            try wait("Not every job could wait at once: \(service.jobSummary)") { service.work.schedule.asleep == crowd }
+            let threads = ObserveSampler.systemThreads()
+            try check(threads > 0 && threads < 40, "\(crowd) waiting jobs held \(threads) threads.")
+            let crowded = wakeups()
+            // A set can come before a job parks again, so wake them in any order.
+            for index in (0..<crowd).reversed() { roc_test_wake(UInt32(index)) }
+            try wait("A job that was woken did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == crowd }
+            let answer = Wire.serviceAnswer(tag: 10, [0, 0, 0, 0, 0], handleCount: 0, last: true)
+            try check(ServiceTableTests.received.allSatisfy { $0.bytes == answer }
+                      && Set(ServiceTableTests.received.map(\.id)).count == crowd, "A job got another answer.")
+            try wait("A worker above the limit stayed: \(service.jobSummary)") {
+                service.work.schedule.live <= service.work.schedule.limit && service.work.schedule.leaving == 0
+            }
+            try check(service.work.schedule.counts.answered == crowd && host.pending.requests == 0, "A job was lost.")
+            // A poll every 10 ms would add 50.
+            let idle = wakeups()
+            try check(idle <= 25, "An idle pool woke threads \(idle) times in 500 ms.")
+            try check(crowded <= idle + 15, "\(crowd) waiting jobs woke threads \(crowded) times, and an idle pool \(idle) times.")
+            roc_test_waits_end()
+        }
+    }
+
+    /// The main thread can get a job's answer before the message about its waits.
+    private static func answerBringsItsWaits() throws {
+        try withService { host, service in
+            roc_test_waits_begin()
+            host.apply([0] + start(0), layout: false)
+            service.pumpWork()
+            let began = HostClock.now()
+            while service.work.waits.messages == 0, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+            try check(service.work.schedule.asleep == 0, "The main thread took the message early.")
+            let worker = try require(service.work.workers.values.first, "No worker started.")
+            service.workerReplied(worker, .answered(.max, .lost(0, "")))
+            try check(service.work.schedule.asleep == 1, "The answer overtook the wait.")
+            roc_test_wake(0)
+            try wait("The job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 1 }
+            roc_test_waits_end()
+        }
+    }
+
+    /// The main thread is busy while two jobs wait again and again. What it
+    /// then has to do must not depend on how often they did.
+    private static func shortWaitsShareMessages() throws {
+        // A job that only yields keeps its place, so it sends nothing.
+        for (ms, naps, most) in [(UInt64(0), 20_000, 0), (1, 300, 1)] {
+            try withService(job: roc_test_napping_job) { host, service in
+                roc_test_naps_begin(ms)
+                // The naps are the last bytes of a job's input.
+                host.apply([0] + start(naps, id: 1) + start(naps, id: 2), layout: false)
+                service.pumpWork()
+                let began = HostClock.now()
+                while roc_test_napped() < 2, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+                try check(roc_test_napped() == 2, "The jobs did not end.")
+                try check(service.work.waits.messages <= most,
+                          "\(naps) waits of \(ms) ms sent the main thread \(service.work.waits.messages) messages.")
+                try wait("A job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 2 }
+                try check(service.work.schedule.counts.answered == 2 && service.work.schedule.asleep == 0, "A wait stayed: \(service.jobSummary)")
+            }
+        }
+    }
+
+    /// Each endless job would keep its thread, and there are fewer threads than
+    /// jobs here. Half are cancelled and half time out.
+    private static func stopEndsEndlessJobs() throws {
+        try withService(job: roc_test_endless_job) { host, service in
+            let count = 40
+            for index in 0..<count {
+                let id = UInt32(index) + 1, timesOut = index % 2 == 1
+                host.apply([0] + start(index, timeout: timesOut ? 5 : 0), layout: false)
+                service.pumpWork()
+                try check(service.work.schedule.running == 1, "No thread was left for job \(id): \(service.jobSummary)")
+                if !timesOut { host.apply([0] + ServiceTableTests.cancel(id), layout: false) }
+                try wait("Job \(id) did not end: \(service.jobSummary)") {
+                    service.work.schedule.running == 0 && service.work.schedule.leaving == 0
+                }
+            }
+            try check(service.work.schedule.counts.stopped == count && service.work.schedule.counts.timedOut == count / 2
+                      && ServiceTableTests.received.count == count / 2, "A stop was lost: \(service.jobSummary)")
+        }
+    }
+
+    private static func stopEndsEachWait() throws {
+        try withService { host, service in
+            roc_test_waits_begin()
+            let count = 100
+            struct Seen { weak var worker: WorkerThread? }
+            host.apply([0] + (0..<count).flatMap { start($0) }, layout: false)
+            try wait("Not every job could wait: \(service.jobSummary)") { service.work.schedule.asleep == count }
+            let seen = service.work.workers.values.map { Seen(worker: $0) }
+            // Some are cancelled, and the host goes with the rest.
+            host.apply([0] + (0..<count / 2).flatMap { ServiceTableTests.cancel(UInt32($0) + 1) }, layout: false)
+            try wait("A cancelled job kept its thread: \(service.jobSummary)") { service.work.schedule.leaving == 0 }
+            try check(service.work.schedule.counts.stopped == count / 2 && service.work.schedule.asleep == count / 2,
+                      "A cancel stopped another job: \(service.jobSummary)")
+            host.stop()
+            try wait("A stopped worker did not end.") { seen.allSatisfy { $0.worker == nil } }
+            try check(ServiceTableTests.received.isEmpty, "A stopped job answered.")
+            roc_test_waits_end()
+        }
+    }
+
+    private static func onlyTheJobOfATaskWaits() throws {
+        try withService { host, service in
+            try check(zl_host_wait_begins() == 254 && roc_wait_sleep(1) == 254, "The page may not wait.")
+            // The stub's preparation tries to wait for an event that nothing sets.
+            host.apply([0] + start(0, preparing: true), layout: false)
+            try wait("The preparation waited.") { ServiceTableTests.received.count == 1 }
+            try check(roc_test_preparation_status() == 254 && service.work.schedule.asleep == 0, "A preparation may not wait.")
+        }
+    }
+
+    private static func noStackLosesOnlyTheJob() throws {
+        WorkerThread.refusesStacks = true
+        defer { WorkerThread.refusesStacks = false }
+        try withService { host, service in
+            roc_test_waits_begin()
+            host.apply([0] + start(0), layout: false)
+            try wait("The job had no answer.") { ServiceTableTests.received.count == 1 }
+            let fault = Wire.serviceAnswer(tag: 11, [WorkFault.resourceLimit.rawValue], handleCount: 0, last: true)
+            try check(ServiceTableTests.received[0].bytes == fault && service.work.schedule.counts.lost == 1,
+                      "A job without a stack must answer with ResourceLimit.")
+            WorkerThread.refusesStacks = false
+            roc_test_wake(1)
+            host.apply([0] + start(1), layout: false)
+            try wait("The next job did not run.") { ServiceTableTests.received.count == 2 }
+            try check(service.work.schedule.counts.answered == 1, "The next job was lost.")
+            roc_test_waits_end()
+        }
+    }
+}

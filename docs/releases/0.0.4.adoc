@@ -276,6 +276,19 @@ spec accepts one until its cause is fixed with `(limits …)`. A test that ends
 worker jobs badly declares them with `(expect-jobs …)`. A `; capture:` comment
 in a spec is an error. Capture schema 7 keeps both in `spec_rules`.
 
+A worker job can wait with `System.sleep!`. While it waits it holds no worker
+and no thread, so other jobs run. `ROC_WORKERS` and a spec's `worker-pool` now
+limit the jobs that run at once and do not count those that wait. The most that
+either takes is 31, no longer 64.
+`(expect-workers :waiting N)` counts them. Capture schema 8 adds the threads
+of the process and their wakeups to `samples`, and a job's waits to
+`worker_jobs`.
+
+A cancelled or timed-out worker job now stops within about 20 ms, even in a
+loop that never allocates or calls the host. The host handles `SIGUSR1` for
+this. `(await-work)` also waits for stopped jobs to end, and `worker_jobs`
+records how long each took.
+
 `Ui.secure_field` masks typed characters, `Ui.search_field` sends an
 empty query when cleared, and `Ui.combo_box` offers suggestions while
 accepting free text. Specs can clear a search field and check whether

@@ -130,6 +130,9 @@ struct ObserveSample: Sendable {
     let threads: ObserveThreadRegistry.Snapshot
     let workingSet: Int64
     let footprint: Int64
+    /// Every thread of the process, and the times one of them has woken.
+    let systemThreads: Int64
+    let wakeups: Int64
     let gauges: ObserveGauges.State
     let recorderBytes: Int64
     let backlog: Int64
@@ -246,6 +249,7 @@ enum ObserveSampler {
                     let buffers = writer.recorderMemory()
                     writer.samples.queueSample(ObserveSample(
                         threads: threads, workingSet: memory.resident, footprint: memory.footprint,
+                        systemThreads: systemThreads(), wakeups: wakeups(),
                         gauges: writer.gauges.read(), recorderBytes: buffers.bytes, backlog: buffers.backlog))
                 }
                 let elapsed = HostClock.now() - began
@@ -273,6 +277,24 @@ enum ObserveSampler {
             Int64(time.seconds) * 1_000_000_000 + Int64(time.microseconds) * 1_000
         }
         return (nanoseconds(info.user_time), nanoseconds(info.system_time))
+    }
+
+    static func systemThreads() -> Int64 {
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        return proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &info, size) == size ? Int64(info.pti_threadnum) : 0
+    }
+
+    static func wakeups() -> Int64 {
+        var power = task_power_info_data_t()
+        let words = MemoryLayout<task_power_info_data_t>.size / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(words)
+        let status = withUnsafeMutablePointer(to: &power) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: words) {
+                task_info(mach_task_self_, task_flavor_t(TASK_POWER_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? Int64(clamping: power.task_interrupt_wakeups) : 0
     }
 
     private static func processMemory() -> (resident: Int64, footprint: Int64) {

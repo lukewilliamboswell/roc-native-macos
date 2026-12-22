@@ -18,7 +18,8 @@ trend AS (
            private_bytes AS footprint_bytes,
            roc_live_bytes, roc_peak_bytes, recorder_bytes,
            MAX(0, private_bytes - roc_live_bytes - recorder_bytes) AS other_bytes_estimate,
-           recorder_backlog_bytes, effects_queued, workers_running, threads_live
+           recorder_backlog_bytes, effects_queued, workers_running, threads_live, threads_os,
+           wakeups - LAG(wakeups, 1, wakeups) OVER (ORDER BY id) AS wakeups
     FROM samples
 )
 SELECT evidence_status, evidence_reason, trend.*

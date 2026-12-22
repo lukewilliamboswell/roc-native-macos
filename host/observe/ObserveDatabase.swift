@@ -34,7 +34,7 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "7"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("schema_version", "8"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
                 ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules"),
                 ("work_counters", WorkOp.allCases.map(\.name).joined(separator: ",")),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
@@ -168,11 +168,12 @@ final class ObserveDatabase: ObserveSink {
         try insert("""
             INSERT INTO samples(id,ts_ns,working_set,private_bytes,roc_live_bytes,roc_peak_bytes,
                 recorder_bytes,recorder_backlog_bytes,effects_queued,workers_running,threads_live,
-                gdi_handles,user_handles,raster_backlog,storage_queued)
-            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,0,0,0,0)
+                threads_os,wakeups,gdi_handles,user_handles,raster_backlog,storage_queued)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,0,0,0,0)
             """, [id, sample.threads.at, sample.workingSet, sample.footprint, sample.gauges.rocLive,
                   sample.gauges.rocPeak, sample.recorderBytes, sample.backlog, sample.gauges.effects,
-                  sample.gauges.workers, Int64(sample.threads.live)])
+                  sample.gauges.workers, Int64(sample.threads.live),
+                  sample.systemThreads, sample.wakeups])
         for cpu in sample.threads.cpu {
             let thread = cpu.thread
             try addThread(thread.id, at: thread.started, name: thread.name, role: thread.id == ui ? "ui" : "worker")
@@ -394,16 +395,16 @@ final class ObserveDatabase: ObserveSink {
                 """, [thread, at, id, effect, end], [try record.text()])
         case .workerJobs:
             var numbers = [thread, at]
-            for _ in 0..<9 { numbers.append(try record.integer()) }
+            for _ in 0..<13 { numbers.append(try record.integer()) }
             // The remaining scheduler and memory ownership fields belong
             // to the Windows runtime. The worker owns its arena here.
             try insert("""
                 INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,
-                    alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,task,wait,outcome,
+                    alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,waits,cancel_requested_ns,cancel_done_ns,stop_tries,task,wait,outcome,
                     declared_bytes,reserved_bytes,peak_bytes,retained_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
                     slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
                     arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,NULLIF(?13,-1),NULLIF(?14,-1),?15,?16,?17,?18,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
                 """, numbers, [try record.text(), try record.text(), try record.text()])
         case .allocTotals:
             var numbers = [thread, at]

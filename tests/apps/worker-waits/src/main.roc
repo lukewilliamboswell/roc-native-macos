@@ -1,0 +1,168 @@
+app [grants, main] { pf: platform "../../../../platform/main.roc" }
+
+import pf.Engine
+import pf.Files
+import pf.Grants
+import pf.System
+import pf.Ui
+import pf.Worker
+
+grants = Grants.use([Grants.workers])
+
+## Jobs that wait in the middle of their work, and jobs that never end. With
+## one worker in the pool, each spec shows that another job gets the worker.
+main : Engine.Program(_)
+main =
+	Engine.program_store({}, |_boot| store, |_boot| view())
+		.with_workers([
+			nap.registration(),
+			short_nap.registration(),
+			count.registration(),
+			endless.registration(),
+			endless_timed.registration(),
+			rested.registration([wake.registration()]),
+			write_large.registration(),
+			read_on.registration(),
+		])
+
+Problem : [WrongContext, NotWritten]
+
+## Wait this many milliseconds, then answer with the same number.
+nap : Worker.Task(U64, U64, Problem)
+nap = Worker.task({ name: "roc-native-macos.fixture/worker-waits/nap", run!: nap! })
+
+nap! : U64 => Try(U64, Problem)
+nap! = |ms| {
+	System.sleep!(ms)?
+	Ok(ms)
+}
+
+short_nap : Worker.Task(U64, U64, Problem)
+short_nap = Worker.task({ name: "roc-native-macos.fixture/worker-waits/short-nap", run!: nap!, timeout: Ms(50) })
+
+## A job that only computes.
+count : Worker.Task(U64, U64, Problem)
+count = Worker.task({ name: "roc-native-macos.fixture/worker-waits/count", run!: |n| Ok((0.U64).until(n).fold(0, |sum, i| sum + i)) })
+
+## Jobs that neither allocate nor call the host, so only a stop ends them.
+endless : Worker.Task(U64, U64, Problem)
+endless = Worker.task({ name: "roc-native-macos.fixture/worker-waits/endless", run!: |n| Ok(turn(n)) })
+
+endless_timed : Worker.Task(U64, U64, Problem)
+endless_timed = Worker.task({ name: "roc-native-macos.fixture/worker-waits/endless-timed", run!: |n| Ok(turn(n)), timeout: Ms(100) })
+
+turn : U64 -> U64
+turn = |start| {
+	var $n = start
+	while $n != 1 {
+		$n = if ($n > 1_000) 2 else $n + 1
+	}
+	$n
+}
+
+## A preparation may not wait.
+rested : Worker.Preparation(U64, U64, Problem)
+rested = Worker.preparation({ name: "roc-native-macos.fixture/worker-waits/rested", prepare!: nap! })
+
+wake = rested.task({ name: "roc-native-macos.fixture/worker-waits/rested/wake", run!: |held, n| Ok(held + n) })
+
+## A file of 64 MiB, which takes long enough to read that a stop finds the job
+## in the read.
+write_large : Worker.Task(U64, Engine.File, Problem)
+write_large = Worker.task({
+	name: "roc-native-macos.fixture/worker-waits/write-large",
+	run!: |mib| {
+		out = Files.build!({ name: "large.bin" })
+		part = List.repeat(7.U8, 1_048_576)
+		for _ in (0.U64).until(mib) {
+			out.append!(part).map_err(|_| NotWritten)?
+		}
+		Ok(out.finish!())
+	},
+})
+
+## Read all of the file again and again until a stop.
+read_on : Worker.Task(Engine.File, U64, Problem)
+read_on = Worker.task({
+	name: "roc-native-macos.fixture/worker-waits/read-on",
+	run!: |file| {
+		var $short = Bool.False
+		while !$short {
+			bytes = file.contents!().map_err(|_| NotWritten)?
+			$short = bytes.len() != file.size()
+		}
+		Err(NotWritten)
+	},
+})
+
+## What the page asks for.
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File)]
+
+Answer : [Napped, Counted, Written(Engine.File)]
+
+store = Engine.store(
+	Waits,
+	{
+		scene: Engine.cell(Nothing),
+		naps: Engine.cell(0.U64),
+		told: Engine.cell(""),
+	}.Engine.Cells,
+)
+
+cells = store.cells()
+
+view : () -> Engine.Elem(Engine.StoreRoot(_))
+view = ||
+	Ui.vstack(
+		{ padding: All(16), align: Fill },
+		[
+			Ui.button("Four naps", { on_press: ask_for(Naps) }),
+			Ui.button("Count beside four naps", { on_press: ask_for(CountBesideNaps) }),
+			Ui.button("One nap", { on_press: ask_for(OneNap) }),
+			Ui.button("Nap past the timeout", { on_press: ask_for(Timed) }),
+			Ui.button("Nap in a preparation", { on_press: ask_for(Preparing) }),
+			Ui.button("Endless job", { on_press: ask_for(Endless) }),
+			Ui.button("Endless job with a timeout", { on_press: ask_for(EndlessTimed) }),
+			Ui.button("Read a large file", { on_press: ask_for(Writing) }),
+			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
+			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
+			Ui.text(cells.told.signal(), {}),
+			Engine.watch_latest(cells.scene.signal(), plan, Engine.react(answered)),
+		],
+	)
+
+ask_for = |scene| Engine.handle(|_| [cells.scene.set(scene), cells.naps.set(0), cells.told.set("")])
+
+## A minute is longer than any spec runs, so these naps end by a stop.
+minute : U64
+minute = 60_000
+
+plan : Scene -> List(Engine.Ask(Answer, Worker.Error(Problem)))
+plan = |scene| match scene {
+	Nothing => []
+	Naps => List.repeat(napping(100), 4)
+	CountBesideNaps => List.repeat(napping(minute), 4).append(count.ask(1_000).map_ok(|_| Counted))
+	OneNap => [napping(minute)]
+	Timed => [short_nap.ask(minute).map_ok(|_| Napped)]
+	Endless => [endless.ask(2).map_ok(|_| Counted)]
+	EndlessTimed => [endless_timed.ask(2).map_ok(|_| Counted)]
+	Writing => [write_large.ask(64).map_ok(|file| Written(file))]
+	# The nap ends while the other job reads, and its answer is what stops it.
+	Reading(file) => [read_on.ask(file).map_ok(|_| Napped), nap.ask(50).map_ok(|_| Counted)]
+	Preparing => [wake.ask({ init: 1, input: 2 }).map_ok(|_| Napped)]
+}
+
+napping : U64 -> Engine.Ask(Answer, Worker.Error(Problem))
+napping = |ms| nap.ask(ms).map_ok(|_| Napped)
+
+answered : Scene, Try(Answer, Worker.Error(Problem)) -> List(Engine.Write(_))
+answered = |_, result| match result {
+	Ok(Napped) => [cells.naps.update(|n| n + 1)]
+	# Four jobs still wait. Leaving the scene stops them.
+	Ok(Counted) => [cells.scene.set(Nothing), cells.told.set("Counted")]
+	Ok(Written(file)) => [cells.scene.set(Reading(file))]
+	Err(Failed(WrongContext)) => [cells.told.set("Wrong context")]
+	Err(Failed(NotWritten)) => [cells.told.set("The file was not written")]
+	Err(Timeout) => [cells.told.set("Timed out")]
+	Err(_) => [cells.told.set("Lost")]
+}

@@ -1021,7 +1021,7 @@ Spec := [].{
 
 	## The worker-pool fields `expect-workers` may name.
 	worker_fields : List(Str)
-	worker_fields = ["limit", "live", "running", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped"]
+	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped"]
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
@@ -1578,8 +1578,8 @@ no_capture_comment = |source| {
 setup_form : Spec.Setup, Spec.Sx -> Try(Spec.Setup, Spec.Problem)
 setup_form = |setup, form|
 	match form {
-		List([Sym("worker-pool", _), Int(n, _)], _) if n >= 1 and n <= 64 => Ok({ ..setup, pool: n.to_u64_wrap() })
-		List([Sym("worker-pool", p), ..], _) => Err({ pos: p, message: "(worker-pool N) takes a count from 1 to 64" })
+		List([Sym("worker-pool", _), Int(n, _)], _) if n >= 1 and n <= 31 => Ok({ ..setup, pool: n.to_u64_wrap() })
+		List([Sym("worker-pool", p), ..], _) => Err({ pos: p, message: "(worker-pool N) takes a count from 1 to 31" })
 		List([Sym("initial-time", _), Int(ms, _)], _) => Ok({ ..setup, time: ms })
 		List([Sym("initial-time", p), ..], _) => Err({ pos: p, message: "(initial-time MS) takes milliseconds since 1970" })
 		List([Sym("screen-size", _), Int(w, _), Int(h, _)], _) if w >= 1 and h >= 1 => Ok({ ..setup, screen: Screen(w, h) })

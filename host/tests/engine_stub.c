@@ -1,6 +1,7 @@
 #include "EngineStub.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -91,7 +92,8 @@ void roc_engine_register_grants(void) {
 }
 
 RocBox roc_engine_prepare(RocList job, RocList handles) {
-    return record(ROC_TEST_PREPARE).prepare;
+    EngineStubResults current = record(ROC_TEST_PREPARE);
+    return current.prepareCall ? current.prepareCall(job, handles) : current.prepare;
 }
 
 uint32_t roc_engine_version(void) {
@@ -110,13 +112,79 @@ RocList roc_test_worker_internal_fault(RocList job, RocList handles) {
 }
 
 // The Swift test owns one counter per coroutine and reads it only after
-// zl_stat(ZL_STAT_COMPLETED) has observed every callback's return.
-void roc_test_zig_job(void *context) {
-    if (!context || zl_current() != context) return;
+// `roc_test_zig_jobs_finished` has counted every callback.
+static atomic_uint finished;
+uint32_t roc_test_zig_jobs_finished(void) { return atomic_load(&finished); }
+
+uint8_t roc_test_zig_job(void *context) {
+    if (!context || zl_current() != context) return 0;
     uint32_t *checked = context;
     for (unsigned i = 0; i < 100; ++i) {
         zl_yield();
-        if (zl_current() != context) return;
+        if (zl_current() != context) return 0;
         ++*checked;
     }
+    atomic_fetch_add(&finished, 1);
+    return 0;
+}
+
+static zl_event *events[ROC_TEST_WAITS];
+static _Atomic(uint8_t) preparation_status = 1;
+uint8_t roc_test_preparation_status(void) { return atomic_load(&preparation_status); }
+
+void roc_test_waits_begin(void) {
+    for (unsigned i = 0; i < ROC_TEST_WAITS; ++i) events[i] = zl_event_new();
+}
+void roc_test_wake(uint32_t index) { zl_event_set(events[index]); }
+void roc_test_waits_end(void) {
+    for (unsigned i = 0; i < ROC_TEST_WAITS; ++i) zl_event_free(events[i]);
+}
+
+// What a hosted function in host/zig/src/jobs.zig does around its wait.
+static uint8_t wait_for(uint32_t index) {
+    uint8_t refusal = zl_host_wait_begins();
+    if (refusal != 0) return refusal;
+    (void)zl_event_wait(events[index], ZL_NO_DEADLINE);
+    zl_host_wait_ended();
+    return 0;
+}
+
+static uint32_t take_index(RocList job) {
+    uint32_t index = 0;
+    memcpy(&index, (unsigned char *)job.elements + job.length - sizeof(index), sizeof(index));
+    roc_dealloc((unsigned char *)job.elements - sizeof(intptr_t), sizeof(intptr_t));
+    return index;
+}
+
+RocList roc_test_waiting_job(RocList job, RocList handles) {
+    // The answer has no files, then one byte.
+    unsigned char answer[5] = {0};
+    answer[4] = wait_for(take_index(job));
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+__attribute__((section("__ROC_TEXT,__text,regular,pure_instructions")))
+RocList roc_test_endless_job(RocList job, RocList handles) {
+    for (volatile uint64_t turns = 0;; ++turns) {}
+}
+
+static _Atomic(uint64_t) nap_ms;
+static atomic_uint napped;
+void roc_test_naps_begin(uint64_t ms) {
+    atomic_store(&nap_ms, ms);
+    atomic_store(&napped, 0);
+}
+uint32_t roc_test_napped(void) { return atomic_load(&napped); }
+
+RocList roc_test_napping_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    for (uint32_t naps = take_index(job); naps > 0; --naps) roc_wait_sleep(atomic_load(&nap_ms));
+    atomic_fetch_add(&napped, 1);
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+// Called on the page, or as a preparation: neither may wait.
+RocBox roc_test_waiting_preparation(RocList job, RocList handles) {
+    atomic_store(&preparation_status, wait_for(take_index(job)));
+    return roc_alloc(8, 8);
 }

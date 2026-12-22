@@ -298,7 +298,7 @@ cancellation paths. Its `crash` spec also runs in the build matrix.
 timeout, cancellation policy and optional preparation. A job runs in a
 _worker instance_ of the app's own compiled module, entered
 through `roc_engine_work, roc_engine_prepare, roc_engine_ask` and
-`roc_engine_forget` on a worker thread (`host/workers/WorkerThread.swift`). The page's
+`roc_engine_forget` on a coroutine (`host/workers/WorkerThread.swift`). The page's
 instance never runs a job, and a worker instance never mounts.
 The worker's own table obeys the same
 xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
@@ -307,31 +307,44 @@ xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
 ....
 flowchart LR
     Page["page instance (main thread)"] -- "SERVICE_FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
-    Pool -- "JobOrder: bytes + FileEntry" --> W1["worker thread 1: instance, heap, handle table"]
-    Pool -- "JobOrder" --> W2["worker thread 2 …"]
+    Pool -- "JobOrder: bytes + FileEntry" --> W1["worker 1: instance, heap, handle table"]
+    Pool -- "JobOrder" --> W2["worker 2 …"]
     W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
     Pool -- "result tag 10 / 11 / 7 / 12 through Host.answer" --> Page
 ....
 
 [#worker-stack]
-=== Why a job stays synchronous
+=== Why a job is a coroutine
 
-Compiled Roc calls hosted functions synchronously and takes their return
-values as answers. A waiting hosted call therefore holds the Roc frames
-below it on the machine stack. A Swift task suspends its Swift async
-frames, leaving that machine stack occupied. Suspending the whole job
-requires a stackful coroutine. The current pool gives each active worker
-its own thread.
+Compiled Roc calls a hosted function as a C function that returns its answer.
+While that function waits, the frames below it stay on the machine stack:
 
-=== Instances, heaps and threads
+----
+roc_wait_sleep               the hosted function, in Zig
+the task's closure           compiled Roc
+the job's entry point        compiled Roc
+roc_guarded_roc_engine_work  C: the guarded call and its _setjmp
+WorkerThread.run             Swift
+----
 
-Each worker thread holds one instance at a time, and an instance is three
-things only that thread touches:
+Swift's `await` frees a thread only for frames that the Swift compiler built
+to be set aside, so it cannot free one that has Roc's frames on it. A thread
+for each job works only until the system refuses more threads, at about 4,000.
+So each worker runs on a coroutine: a stack of its own, which can leave its
+thread and go on later on another. The runtime in `host/zig/`, on zio,
+supplies them.
 
-Its heap:: Every allocation Roc makes on that thread. `roc_alloc`,
-`roc_dealloc` and `roc_realloc` are process-wide symbols; each looks up the
-calling thread's `WorkerContext` (`pthread_getspecific`, set only by worker
-threads; nil on the main thread, which keeps the plain allocator). A worker
+=== Instances, heaps and coroutines
+
+Each worker holds one instance at a time. It runs on one thread at a time,
+and it can wake from a wait on another thread. An instance is three things
+that only its worker touches:
+
+Its heap:: Every allocation Roc makes in it. `roc_alloc`, `roc_dealloc` and
+`roc_realloc` are process-wide symbols; each asks the runtime for the
+coroutine that runs here (`zl_current`), which gives the instance's
+`WorkerContext`. The main thread runs no coroutine and keeps the plain
+allocator. A worker
 allocation carries a 32-byte link before what Roc sees (previous, next,
 size, header size), so the instance's live allocations form one list that
 can be freed at once.
@@ -341,18 +354,18 @@ total capacity. Minting takes a slot from a free list and charges that
 kind's cap until the slot is freed. Lookup and update require a live
 slot with the requested kind and matching generation. A worker resolves
 files emitted in its answer before draining the retired slots.
-`roc_dealloc` on a worker thread offers an address to that thread's table,
+`roc_dealloc` in a worker offers an address to that worker's table,
 and a page handle reaching a worker is a fatal error. The page publishes
 its handle address range in an atomic slot for the lifetime of its table,
 including any time that callbacks retain a retired page. Workers check
 those ranges without locking or reading a page's table. A new page can
 reuse the slot once the previous page releases it.
 Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
-thread passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
+worker passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
 
 No Roc value crosses between instances. A `JobOrder` carries bytes and
 `FileEntry` values. The worker builds Roc lists and mints its own handles
-on its thread. Before the reply leaves the thread, the worker resolves its
+in its own heap. Before the reply leaves it, the worker resolves its
 tokens to file entries, copies the output bytes and releases the Roc list.
 The main actor checks that the job is still live and mints page handles.
 A successful answer (tag 10) carries the count, size, name and media type
@@ -362,9 +375,66 @@ the bytes through `roc_engine_event` when there are no files. If the
 answer would exceed the page's available slots, the job reports
 `Lost(ResourceLimit)` and mints nothing.
 
-Each worker thread has a 64 MiB stack (reserved, not committed): a job
-recurses through the payload codec, up to 128 levels of the app's data, and
-a secondary thread's default stack is 512 KiB.
+Each worker has a 64 MiB stack, because a job recurses through the payload
+codec, up to 128 levels of the app's data. All of it can be used, and it
+takes memory only for the pages that the job touches. When the system has no
+room for another stack, the job answers `Lost(ResourceLimit)` and the next one
+tries again.
+
+[#worker-waits]
+=== Jobs that wait
+
+A job waits in a hosted function whose name begins with `roc_wait_`. Those are
+written in Zig (`host/zig/src/jobs.zig`), so the stack that is set aside holds
+Roc's frames and Zig's and no Swift frame of a hosted function. Every wait is
+one of two calls in `zl.h`: `zl_sleep`, or `zl_event_wait` for an event that
+another thread sets. An event that is set before the wait is kept. A wait
+ends for one reason, and a stop comes before the others.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> queued: submit
+    queued --> running: pump
+    running --> parked: the job waits
+    parked --> woken: the wait ends
+    woken --> parked: it waits again
+    running --> [*]: answered or stopped
+    parked --> [*]: stopped
+    woken --> [*]: answered or stopped
+....
+
+The caller:: Only a task's job may wait. `zl_host_wait_begins` refuses the
+page and a preparation with 254 (`WrongContext`).
+Stopping:: A stop ends the wait (<<stopping-a-job,Stopping a job>>). `zl_host_wait_ended` then unwinds the job on whichever thread it woke.
+The time that a job waits counts towards its timeout.
+Deadlines:: One thread keeps the deadlines of all waits. A timer of zio's
+fires only when the thread that set it is free, so a job that computes would
+delay another job's sleep.
+No lost wake-up:: Whoever ends a wait first publishes the reason, such as the
+stop flag, and then raises the job's `Signal`. The job clears the signal, looks
+for a reason, and waits if it finds none. Two orders are possible. If the raise
+comes after the clear, the signal stays set and the wait returns at once. If it
+comes before, the clear erases it, so the look must find the reason. It does
+only if the clear acquires what the raise released. A clear that only releases
+does not order the load after it: arm64 may read the stop flag first, find
+nothing, and then erase the signal that announced it. The job would sleep for
+good. zio's `Event.reset` is such a clear, so `Signal` (`host/zig/src/coro.zig`) keeps a
+flag beside the event and exchanges it with acquire and release at both ends. A
+test cannot show that the order holds. `Build.signal_order` reads it from the
+instructions of each library that is built. Only `coro.zig` can import zio, so
+no other code can wait on a zio event.
+What the main thread hears:: A job can wait thousands of times a second. The
+main thread needs to know only where each job is now, so `WaitBoard` keeps one
+change for a job, and all changes share one message. Whatever the jobs did
+meanwhile, one message makes at most two transitions for each job and then fills
+the free places once. A change is there before its job answers, and each reply
+of a worker first takes the changes, so an answer never overtakes a wait.
+`sleep!(0)` only yields: the job stays ready to run, keeps
+its place in the pool and sends nothing.
+What blocks a thread:: The file effects block while the disk works. Neither a
+stop nor another job reaches that thread until they return, so each call
+handles at most the range it is given.
 
 === The pool
 
@@ -372,7 +442,7 @@ Two types run the pool on the main thread. `WorkerSchedule`
 (`host/core/WorkerSchedule.swift`) decides: it is a value that starts no
 thread and answers no request. Each of its transitions returns commands
 (`start`, `run`, `forget`, `stop`). `WorkService` carries them out with the
-threads and jobs in `WorkPool`. `Requests` owns the lifetime of each job's
+workers and jobs in `WorkPool`. `Requests` owns the lifetime of each job's
 wire request, including the pending-work claim.
 
 [mermaid]
@@ -388,11 +458,12 @@ stateDiagram-v2
     finishing --> [*]: overran, worker stopped
 ....
 
-`models/worker_pool.qnt` has the same transitions, with the worker threads
-and the answers on their way. It checks that the engine gets at most one
+`models/worker_pool.qnt` has the same transitions, with the workers, their
+waits and the answers on their way. It checks that the engine gets at most one
 answer for a job and none after a cancel, that a stopped worker leaves the
-pool at once, that each job and worker is in one place, and that no job waits
-while a worker could take it.
+pool at once, that each job and worker is in one place, that no job waits
+in the queue while a worker could take it, and that jobs which compute never
+take the last thread.
 `WorkerPoolModelTests` replays its traces, and compares the schedule with one
 that looks through every job and worker. A lossless capture records each
 transition, and `blueprint run test-models -- validate` checks it.
@@ -405,12 +476,24 @@ few steps in a heap. In a host test it counts the entries it reads, and
 `WorkerPoolModelTests.waitingJobsCostNothing` compares the count for each
 transition with 1,000 and 8,000 jobs waiting.
 
-Size:: One worker per core but one, from 1 to 8:
-`max(1, min(8, activeProcessorCount - 1))`. The main thread keeps a core for
+Limit:: As many running jobs as cores but one, from 1 to 8:
+`max(1, min(8, activeProcessorCount - 1))`. A job that waits does not count,
+so far more workers than the limit can be alive. The main thread keeps a core for
 AppKit and the page's turns, so a full pool never starves the UI; 8 is
 roc-signals' default `maxWorkers`; the engine's in-flight bound (32 by
 default) bounds the queue. Workers start when a job needs one. `ROC_WORKERS=N`
-sets the size, as does a spec's `(worker-pool N)` setup.
+sets it, as does a spec's `(worker-pool N)` setup, up to 31: the runtime has 64
+threads at most, and a pool needs two for each place and two more.
+Waits:: A job that waits leaves its place to a queued one. A job that wakes
+runs again whatever the limit, because its memory is in use already. So that
+woken jobs cannot hold back the queue for good, a queued job starts after
+every four of them. At most 10,000 waiting jobs leave their places; past that
+number a waiting job counts, which slows new starts and refuses nothing.
+When woken jobs have finished, the pool lets go of workers above its limit.
+Threads:: The workers share `2 * limit + 2` threads. Jobs that compute from
+their start, and stopped workers that have not ended, take all but one at
+most, so a job that wakes finds a thread. A woken job that then computes keeps
+its thread until it waits or ends.
 Placement:: As roc-signals' pool: a job of a preparation's task runs on an
 idle worker that holds its state (`ask`), or waits for a busy one that does;
 any other job takes an idle worker holding nothing, a new worker while the
@@ -426,8 +509,9 @@ engine uses its request ids again, so the pool knows a job by its request's
 sequence, which it never sees twice.
 Cancellation:: `CANCEL` of a waiting job drops it. A running job with
 `on_cancel: Stop` has its worker stopped: the worker leaves the pool at once
-(a new worker takes its place when a job needs one), the thread's stop flag
-is set, and the job unwinds at its next allocation or hosted call. With
+(a new worker takes its place when a job needs one), its stop flag is set,
+and the job unwinds (<<stopping-a-job,Stopping a job>>). `await-work` waits
+until it has. With
 `on_cancel: Finish` the job runs on and holds a pending-work claim
 until it exits, so `await-work` still waits for it. Its answer is dropped, and the worker
 and its prepared state are kept, until its timeout or ten minutes after it
@@ -453,8 +537,7 @@ they are:
 | `WorkerSchedule`
 | The one place that decides which job has a worker. Its commands are the only
   way that a worker starts, gets a job or stops.
-| A new state of a job, such as waiting for an event without using a core.
-  Add the transition to the model in the same change.
+| A new state of a job, as waiting is one. Add the transition to the model in the same change.
 
 | `WorkerSchedule.JobID`
 | Names one job on any thread, and is never used again by the same `Requests`.
@@ -503,10 +586,14 @@ and builders. A xref:extending.adoc#add-a-hosted-family[family] has two parts:
   first. It takes a `HandleTable`, so a test runs it without a thread or a Roc
   instance.
 
-A hosted function returns without waiting. It can take a lock or open an
-autorelease pool if it closes both before it returns. The loop in
-`WorkerThread.swift` does neither, because its frames are below Roc's for the
-whole job. A family starts no thread of its own.
+A hosted function in Swift returns without waiting. One that waits is written
+in Zig, and asks Swift functions that return for what is Swift's
+(<<worker-waits,Jobs that wait>>). A Swift function can take a lock or open an
+autorelease pool if it closes both before it returns. `WorkerThread.swift`
+holds no lock and no autorelease pool across its call into Roc, because its
+frames stay below Roc's for the whole job, and the job can wake on another
+thread. A family starts no thread of its own.
+See xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
 
 [#containment]
 === Containment
@@ -548,25 +635,67 @@ Why unwinding is safe::
   leak, never corruption. The jump point's frame is C, never inlined into
   Swift.
 . *Nothing outside the instance can refer to what is freed.* No Roc value
-  crosses threads, and the handle table, the only host structure Roc
+  crosses instances, and the handle table, the only host structure Roc
   pointers reach, is replaced with the heap. Files the instance's handles
   named are `FileEntry` values; a builder's temporary file is removed when
   the last entry naming it goes.
-. *An unwind happens only inside a guarded call on its own thread.* Each
+. *An unwind happens only inside a guarded call of its own worker.* Each
   path checks the context's `inCall` flag; outside a call (a host bug) it
   stops the app instead. The page's instance has no context, so a crash
   there still stops the app, as before.
-. *A stop never interrupts the host.* The stop flag is read only where the
-  host already is (an allocation or hosted call), before it does anything,
-  so a stop never lands inside `malloc` or a file write. The cost: a job
-  that computes without allocating or calling an effect runs on until it
-  next does or ends; its worker has already left the pool, so it holds no
-  slot and its answer is dropped.
+. *A stop never interrupts the host.* It unwinds a job in the host only at
+  the start or end of a hosted function, and at the start of an allocation.
+  Anywhere else it unwinds only Roc's own code, as the next section describes.
+
+[#stopping-a-job]
+=== Stopping a job
+
+`CANCEL`, a timeout and teardown stop a worker. Where its job is decides how
+the job ends:
+
+[cols="1,3",options="header"]
+|===
+| The job | How it ends
+| waits in a hosted function | The wait returns, and `zl_host_wait_ended` unwinds the job
+| allocates or calls the host | The runtime symbol or hosted function reads the stop flag first and unwinds the job
+| only computes | A signal interrupts it
+|===
+
+The timer thread sends the signal, `SIGUSR1`, to the thread that runs the job:
+1 ms after the stop, because most jobs have ended by then, and again every
+10 ms until the job ends. The handler (`host/zig/src/stop.zig`) looks at the
+instruction that was interrupted. If it is in Roc's own code and the job on
+this thread is stopped, the handler jumps to the guard of the call. Otherwise
+it returns and changes nothing, so a signal that arrives in the host, in
+libSystem or in another job is harmless, and the next one tries again. The timer
+thread sends no second signal to a thread that has not taken the first. It leaves
+a job without a thread alone until the job gets one.
+
+A jump out of a signal handler is safe here for the reasons above. In Roc's
+own code no host frame is above the guard, so no lock is held and no Swift
+access is in progress, and the job owns nothing but its instance's heap. The
+handler itself takes no lock and allocates nothing. Its frame goes on the
+job's stack, which is why those stacks are committed in full.
+
+How the handler knows Roc's code:: By its address. A dev build has it in a
+segment of its own, `__ROC_TEXT`. An optimized build has it in `__TEXT,__text`
+with whatever else is linked there. So the build names the section of the host's
+own code `__TEXT,__host` (`Build.host_section`), and `__TEXT,__text` is Roc's
+alone. `roc main.roc` generates its code in memory that belongs to no image, so
+the first signal there finds that memory. A hot reload puts the new code at
+another address, which is found in the same way, and the old code stays known,
+because a job can still run it. Host code is refused as well, so the search waits
+for twice as many signals each time. With `--opt=interpreter` no compiled
+code exists, and a job ends at its next allocation.
+
+The tests that need such a jump run without Thread Sanitizer. Why, how to mark
+one, and what a debugger needs to know about the signal, is in
+xref:checking.adoc[Checking changes].
 
 === Hosted effects
 
 The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
-`Files.roc`) run synchronously on the worker thread, inside the job's call:
+`Files.roc`) run inside the job's call and return without waiting:
 `read` reads a range of a file the job holds into a fresh list (empty when
 the file can no longer be read), `size` gives a file's size, `mint` a fresh
 handle, and a builder (`open, append, append_file, finish`) writes a

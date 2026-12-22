@@ -1401,7 +1401,8 @@ sql_resources =
 	\\           private_bytes AS footprint_bytes,
 	\\           roc_live_bytes, roc_peak_bytes, recorder_bytes,
 	\\           MAX(0, private_bytes - roc_live_bytes - recorder_bytes) AS other_bytes_estimate,
-	\\           recorder_backlog_bytes, effects_queued, workers_running, threads_live
+	\\           recorder_backlog_bytes, effects_queued, workers_running, threads_live, threads_os,
+	\\           wakeups - LAG(wakeups, 1, wakeups) OVER (ORDER BY id) AS wakeups
 	\\    FROM samples
 	\\)
 	\\SELECT evidence_status, evidence_reason, trend.*
@@ -2490,7 +2491,7 @@ sql_workers =
 	\\LEFT JOIN report AS r ON 1
 	\\ORDER BY r.second;
 	\\
-	\\-- 4. Ended jobs, with time waiting for a free worker and time in Roc.
+	\\-- 4. Ended jobs, with time waiting for a free worker, time in Roc and waits in hosted functions.
 	\\WITH
 	\\wanted (family) AS (SELECT 'worker_jobs'),
 	\\evidence AS (
@@ -2510,7 +2511,8 @@ sql_workers =
 	\\    SELECT j.id AS job_id, j.effect_id, t.name AS thread, j.task, j.outcome, j.wait,
 	\\           ROUND(j.queued_ns / 1000000.0, 2) AS queued_ms,
 	\\           ROUND((j.started_ns - j.queued_ns) / 1000000.0, 2) AS wait_ms,
-	\\           ROUND(j.run_ns / 1000000.0, 2) AS run_ms,
+	\\           ROUND(j.run_ns / 1000000.0, 2) AS run_ms, j.waits,
+	\\           ROUND((j.cancel_done_ns - j.cancel_requested_ns) / 1000000.0, 2) AS stop_ms, j.stop_tries,
 	\\           ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms,
 	\\           j.alloc_calls, j.alloc_bytes, j.prepare_alloc_calls, j.prepare_alloc_bytes
 	\\    FROM worker_jobs AS j JOIN threads AS t ON t.id = j.thread_id

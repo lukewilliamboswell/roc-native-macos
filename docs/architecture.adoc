@@ -42,7 +42,7 @@ entry points `roc_engine_version, roc_engine_keys, roc_engine_init`,
 or service answer carrying handles supplies a byte record and an ordered
 list of boxes to `roc_engine_handles`. `WorkerRuntime` runs tasks through
 `roc_engine_work, roc_engine_prepare, roc_engine_ask` and
-`roc_engine_forget`. Workers call the `roc_task_*` hosted functions
+`roc_engine_forget`. Workers call the `roc_task_*` and `roc_wait_*` hosted functions
 (xref:architecture-services.adoc#workers[Workers]).
 
 `Ui.roc`:: The native vocabulary apps use. Each builder is a plain
@@ -249,9 +249,9 @@ removed when that change lands.
   and the observatory through the probe. Specs and measurement can then
   drive or observe the same code path as an app.
 . Treat a worker instance as able to leave its current thread whenever
-  it enters Roc. The runtime may park it in a waiting hosted call or
-  move it at the end of a slice.
-  Applies from "Let a worker job wait without holding a pool slot".
+  it enters Roc. The runtime parks it in a waiting hosted call, and it can
+  wake on another thread. See
+  xref:architecture-services.adoc#worker-waits[Jobs that wait].
 .. Write hosted functions that wait in Zig under `host/zig/`. Keep all
    calls to runtime functions that park out of Swift so parking never
    suspends a Swift frame above Roc.
@@ -305,15 +305,14 @@ The import checks come from measurements with the host flags and pinned
 Xcode 26.3. A class property mutation around a call imports
 `swift_beginAccess` and none of the other listed symbols. Object inspection
 sees constructs inlined from another file and misses a construct inside a
-function that the instance files only call. "Build the Zig worker runtime
-on zio into libhost.a" adds the build checks. Their instance file list stays
-empty until "Let a worker job wait without holding a pool slot" fills it.
+function that the instance files only call. `Build.beneath_roc` names the
+instance files.
 
 [#host-synchronous-callbacks]
 === Where Swift concurrency is not used
 
 * Worker jobs enter compiled Roc synchronously. See
-  xref:architecture-services.adoc#worker-stack[Why a job stays synchronous].
+  xref:architecture-services.adoc#worker-stack[Why a job is a coroutine].
 * Guarded calls restore the machine stack with `longjmp` on a Roc crash.
   The jump unwinds machine frames, so the hosted functions along this path
   stay synchronous. Runtime symbols such as `roc_alloc` and `roc_dealloc`
@@ -563,7 +562,7 @@ operation and before the turn or job ends.
 sequenceDiagram
     participant Roc as Page
     participant Host as Main actor
-    participant Worker as Worker thread
+    participant Worker as Worker
     Roc->>Host: Request a worker job
     Host->>Host: Record effect and startWork
     Host->>Host: Record post when a slot is free
@@ -627,7 +626,7 @@ duration with the live GPU report.
 File operations and HTTP
 transfers carry their start and end times back with the result. Workers
 publish their guarded call times outside the Roc frames. The main actor
-can close a cancelled job using those times without waiting for its thread.
+can close a cancelled job using those times without waiting for its worker.
 The independent `effect_records` trace includes crossings and dropped
 replies that would add no row to the author's effect history. See
 xref:checking.adoc#validate-a-model-from-real-runs[Validate a model from real runs].
@@ -706,7 +705,7 @@ flowchart LR
     HTTP -->|"Task identity and encoded bytes"| Page
     Page -->|"FileEntry and job parameters"| Files["File job queue"]
     Files -->|"Job identity and byte outcome"| Page
-    Page -->|"JobOrder: bytes and FileEntry"| Worker["Worker thread: Roc instance and handle table"]
+    Page -->|"JobOrder: bytes and FileEntry"| Worker["Worker coroutine: Roc instance and handle table"]
     Worker -->|"WorkerReply: status, bytes and FileEntry"| Page
     Metal["Metal callbacks"] -->|"Sendable result or frame timing"| Page
     Audio["Audio render callback"] -->|"Sample buffers read by the analysis worker"| Analysis["Audio analysis"]

@@ -1,10 +1,20 @@
 import Foundation
 
-/// These tests can discard frames behind the sanitizer runtime's back.
+/// Tests that unwind in a way a sanitizer cannot follow.
 enum UnsafeUnwind: String {
-    case signalHandlerLongJump = "signal-handler _longjmp"
-    case workerLongJump = "worker fault _longjmp"
-    case coroutineStackSwitch = "coroutine stack switch"
+    case signalHandlerLongJump = "Thread Sanitizer holds a signal until the next call that it intercepts, and a loop in Roc's code makes none"
+    case coroutineStackSwitch = "a sanitizer does not follow a switch of stacks"
+
+    /// Address Sanitizer delivers signals at once.
+    var isSkipped: Bool {
+        #if HOST_TEST_ASAN
+        self != .signalHandlerLongJump
+        #elseif HOST_TEST_SANITIZED
+        true
+        #else
+        false
+        #endif
+    }
 }
 
 @MainActor

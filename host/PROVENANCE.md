@@ -222,8 +222,28 @@ The observatory registers each recording thread with `pthread_self` and
 It reads CPU time through libsystem_kernel's `thread_info`, declared in
 [XNU's Mach interface](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/thread_act.defs).
 The existing `task_info` import reads resident size with
-`MACH_TASK_BASIC_INFO` and physical footprint with `TASK_VM_INFO`, both
+`MACH_TASK_BASIC_INFO`, physical footprint with `TASK_VM_INFO` and
+wakeups with `TASK_POWER_INFO`, all
 declared in [XNU](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/task_info.h).
+libsystem_kernel's `proc_pidinfo` gives the number of the process's threads
+with `PROC_PIDTASKINFO`, declared in
+[XNU's libproc](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/libproc/libproc.h).
+
+## Stopping a job
+
+`host/zig/src/stop.zig` interrupts a stopped job with libsystem_pthread's
+`pthread_kill` and ends it with libsystem_platform's `_longjmp`, both in
+libSystem. To know Roc's code by its address it reads the app's Mach-O header
+with libdyld's `_dyld_get_image_header` and `_dyld_get_image_vmaddr_slide`,
+declared in
+[dyld's public header](https://github.com/apple-oss-distributions/dyld/blob/main/include/mach-o/dyld.h).
+Code that `roc main.roc` generates belongs to no image. libdyld's `dladdr`,
+declared in
+[dlfcn.h](https://github.com/apple-oss-distributions/dyld/blob/main/include/dlfcn.h),
+says so, and `proc_pidinfo` with `PROC_PIDREGIONINFO` for the process's own
+`getpid` gives the extent of its memory. The flavor and the layout of its answer
+are declared in
+[XNU's proc_info.h](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/proc_info.h).
 
 ## Roc's run-mode shims
 

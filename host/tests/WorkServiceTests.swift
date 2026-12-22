@@ -45,6 +45,38 @@ enum WorkServiceTests {
                       "Teardown left a worker job in flight.")
         },
         Case("WorkServiceTests.threadsRaceCancelsAndTimeouts", driveThreads),
+        Case("WorkServiceTests.jobAfterFaultBuildsFile") {
+            installWorkerHooks()
+            defer { workerRuntimeHooks = nil }
+            var stub = EngineStubResults()
+            stub.workCall = builderStub
+            roc_test_engine_set_results(stub)
+            WorkerRuntime.start(limit: 1)
+            let replied = DispatchSemaphore(value: 0)
+            let outcome = Mutex<JobOutcome?>(nil)
+            let worker = WorkerThread(seq: 0) { _, reply in
+                guard case .answered(_, let answer) = reply else { return }
+                outcome.withLock { $0 = answer }
+                replied.signal()
+            }
+            defer { worker.stop() }
+            @MainActor func run(_ id: UInt64, fault: Bool) throws -> JobOutcome {
+                worker.send(.run(JobOrder(id: id, task: "builder", mode: .work, payload: [fault ? 1 : 0], files: [],
+                                          prepare: [], prepareFiles: [], maxOutput: 100)))
+                try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
+                return try require(outcome.withLock { $0 }, "The job has no outcome.")
+            }
+            guard case .done(_, let first, _) = try run(1, fault: false), first.count == 1 else {
+                throw CheckFailure(message: "The first builder failed.", file: #filePath, line: #line)
+            }
+            guard case .lost = try run(2, fault: true) else {
+                throw CheckFailure(message: "The fault was not reported.", file: #filePath, line: #line)
+            }
+            guard case .done(_, let last, _) = try run(3, fault: false), last.count == 1 else {
+                throw CheckFailure(message: "A builder failed in the instance that follows a fault.", file: #filePath, line: #line)
+            }
+            try check(last[0].name == "built" && last[0].size == 3, "The file built after a fault is wrong.")
+        },
     ]
 
     private static let threads = 4
@@ -159,13 +191,14 @@ enum WorkServiceTests {
 private let threadsEntered = Atomic<Int>(0)
 
 private func threadsStub(_ bytes: RocList, _ handles: RocList) -> RocList {
-    let input = bytes.bytes.suffix(5)
-    bytes.releaseBytes()
-    if input.last == 1 {
+    if bytes.elements!.load(fromByteOffset: bytes.length - 1, as: UInt8.self) == 1 {
+        bytes.releaseBytes()
         threadsEntered.add(1, ordering: .acquiringAndReleasing)
         runUntilStopped()
     }
-    return .ownedBytes([0, 0, 0, 0] + input.dropLast())
+    let serial = bytes.bytes.suffix(5).dropLast()
+    bytes.releaseBytes()
+    return .ownedBytes([0, 0, 0, 0] + serial)
 }
 
 /// A stop unwinds this from `roc_alloc`, so it holds nothing of Swift's.
@@ -175,4 +208,20 @@ private func runUntilStopped() -> Never {
         usleep(100)
     }
     fatal("A stopped job was not unwound.")
+}
+
+/// Fault, or answer with a file made as `Files.build!` makes one.
+private func builderStub(_ bytes: RocList, _ handles: RocList) -> RocList {
+    let fault = bytes.elements!.load(as: UInt8.self) == 1
+    bytes.releaseBytes()
+    if fault { WorkerContext.job("test").fault(.contract, "contract: a test") }
+    let builder = RocBoxU64.value(of: RocHosted.hostedMint())
+    let file = RocBoxU64.value(of: RocHosted.hostedMint())
+    guard RocHosted.hostedOpen(builder, .ownedBytes(Array("built".utf8)), .empty, 0, 0, 0) == 0,
+          RocHosted.hostedAppend(builder, .ownedBytes([1, 2, 3])) == 0,
+          RocHosted.hostedFinish(builder, file) == 0 else { return .empty }
+    var answer: [UInt8] = []
+    Wire.putU32(&answer, 1)  // file count
+    withUnsafeBytes(of: file.littleEndian) { answer += $0 }
+    return .ownedBytes(answer)
 }

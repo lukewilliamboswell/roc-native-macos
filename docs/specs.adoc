@@ -496,9 +496,10 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-accessibility (window …))` | AppKit exposes this xref:specs.adoc#accessibility-dumps[accessibility tree] for the window
 |===
 
-`expect-workers` names any of the pool's counts: `:limit`, `:live`,
-`:running, :queued, :started, :answered, :lost`, `:stopped`,
-`:timed-out` and `:dropped`.
+`expect-workers` names any of the pool's counts. For workers they are `:limit`,
+`:live` and `:started`. For jobs they are `:running, :waiting, :queued`, then
+`:answered, :lost, :stopped` and finally `:timed-out, :dropped`. The jobs that
+`:waiting` counts are running too. They wait in an effect such as `System.sleep!`.
 
 Use `:label ""` in `expect-accessible` to check for an unnamed control.
 An `expect-accessible` step checks any of `:role, :label, :value, :help`,
@@ -776,7 +777,7 @@ changing the compiler and record the bounds with the profile that ships.
 |===
 | Setup | Does
 
-| `(worker-pool N)` | at most `N` worker threads, so a spec runs alike on any machine
+| `(worker-pool N)` | at most `N` jobs, from 1 to 31, that compute at once, so a spec runs alike on any machine
 | `(initial-media "QUERY" true)` | sets a declared media query to `true` or `false` at boot. Omitted queries start false. Declare each at most once
 | `(screen-size W H)` | sets the virtual screen’s available content size in points before the window mounts
 | `(initial-time MS)` | the virtual clock at mount, in milliseconds since 1970 (0 by default); the boot facts and held timer and interval ticks read it

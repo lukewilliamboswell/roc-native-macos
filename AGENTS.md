@@ -56,17 +56,19 @@ a pull request.
   `.github/actions/setup-xcode` and Zig against `.github/actions/setup-zig`
   before compiling. Move these pins deliberately (`docs/contributing.adoc`,
   "The pinned Xcode" and "The pinned Zig").
-- **Roc runs on the main thread, or on its own worker thread.** Swift 6
-  and its runtime check the page engine's `@MainActor` isolation. Its turns
-  are synchronous. Use `Host.post` for deferred page work and `Requests.start`
-  for asynchronous service tasks. Use `Requests.holdPending` for callback-based
-  requests covered by `await-work`. Use a separate pending claim for save or
-  load commands and for a worker finishing after cancellation. Use `MainActorHop.post` to
-  return an independent callback from another thread and `MainActorFIFO`
-  where callback order matters. A worker's entry points run on that worker's
-  thread through guarded calls. Only bytes and `FileEntry` values cross
-  between instances. See [Effects and threads](docs/architecture.adoc#effects-and-threads)
-  and [Workers](docs/architecture-services.adoc#workers).
+- **Roc runs on the main thread, or in a worker instance**, a coroutine that is
+  on one thread at a time and can wake on another. Swift 6 and its runtime
+  check the page engine's `@MainActor` isolation. Its turns are synchronous.
+  Use `Host.post` for deferred page work and `Requests.start` for asynchronous
+  service tasks. Use `Requests.holdPending` for callback-based requests covered
+  by `await-work`. Use a separate pending claim for save or load commands and
+  for a worker finishing after cancellation. Use `MainActorHop.post` to return
+  an independent callback from another thread and `MainActorFIFO` where
+  callback order matters. A worker's entry points run on that worker's
+  coroutine through guarded calls. Only bytes and `FileEntry` values cross
+  between instances. See [Effects and
+  threads](docs/architecture.adoc#effects-and-threads) and
+  [Workers](docs/architecture-services.adoc#workers).
 - **Fix the root cause at its source.** Do not land a partial fix, a
   workaround or a patch over a symptom, and do not document a limit in place
   of removing it. When the cause is in the host, the platform, the tool or

@@ -310,6 +310,7 @@ enum HandleTableTests {
             defer { try? FileManager.default.removeItem(at: url) }
             let expectedFile = FileEntry(path: url.path, size: 3, name: "input", mime: "")
             let result = Mutex((deliveredFile: false, copied: false, drained: false))
+            WorkerRuntime.start(limit: 1)
             let worker = WorkerThread(seq: 0) { worker, reply in
                 if case .answered(_, .done(let bytes, let files, _)) = reply {
                     let firstToken: UInt64 = (1 << 24) | (1 << 16) | 1
@@ -323,8 +324,8 @@ enum HandleTableTests {
             }
             worker.send(.run(JobOrder(id: 1, task: "file", mode: .work, payload: [], files: [expectedFile],
                                       prepare: [], prepareFiles: [], maxOutput: 0)))
-            worker.send(.exit)
             guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker test did not reply") }
+            worker.stop()
             try check(result.withLock { $0.deliveredFile }, "The worker answer lost its retired file before copying the entry.")
             try check(result.withLock { $0.copied }, "A worker could not read and copy a file retired during its call.")
             try check(result.withLock { $0.drained }, "The worker answer still held the token after draining.")

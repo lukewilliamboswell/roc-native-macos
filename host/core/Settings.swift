@@ -101,7 +101,7 @@ package struct Settings: Sendable {
         maxFileBytes = environment["ROC_MAX_FILE_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
         maxOutputBytes = environment["ROC_MAX_OUTPUT_BYTES"].flatMap { UInt64($0) } ?? 256 << 20
         if let given = environment["ROC_WORKERS"].flatMap({ Int($0) }), given >= 1 {
-            workers = min(given, 64)
+            workers = min(given, WorkerSchedule.maxLimit)
         } else {
             workers = max(1, min(8, activeProcessorCount - 1))
         }

@@ -1,7 +1,10 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const c = @import("zl_header");
+const coro = @import("coro");
 const runtime = @import("runtime.zig");
+const wait = @import("wait.zig");
+const jobs = @import("jobs.zig");
 
 pub const std_options_debug_io = std.Io.failing;
 pub const std_options_debug_threaded_io = null;
@@ -20,10 +23,23 @@ fn hostPanic(message: []const u8, _: ?usize) noreturn {
 comptime {
     checkExport("zl_start", runtime.start);
     checkExport("zl_spawn", runtime.spawn);
+    checkExport("zl_wake", runtime.wake);
+    checkExport("zl_cancel", runtime.cancel);
+    checkExport("zl_sleep", wait.sleep);
+    checkExport("zl_event_new", wait.eventNew);
+    checkExport("zl_event_free", wait.eventFree);
+    checkExport("zl_event_set", wait.eventSet);
+    checkExport("zl_event_wait", wait.eventWait);
+    checkExport("roc_wait_sleep", jobs.sleep);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
+    checkExport("zl_stop_tries", runtime.stopTries);
     checkExport("zl_yield", runtime.yield);
     checkExport("zl_stat", runtime.stat);
+    checkExport("zl_max_threads", runtime.maxThreads);
+
+    @export(&coro.Signal.raise, .{ .name = "zl_signal_raise" });
+    @export(&coro.Signal.clear, .{ .name = "zl_signal_clear" });
 
     // Keep Zig's Intel stack probes without adding all of compiler-rt.
     if (builtin.cpu.arch == .x86_64 and builtin.os.tag == .macos) {

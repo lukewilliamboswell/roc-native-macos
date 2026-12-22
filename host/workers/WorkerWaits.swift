@@ -1,0 +1,41 @@
+// What the worker runtime asks of the host around a job's wait
+// (host/zig/include/zl.h). Each function runs on the job's coroutine, above
+// Zig's frames and Roc's, and returns before the coroutine lets its thread go.
+
+import RocABI
+
+/// What a hosted function answers when its caller may not wait.
+private let wrongContext: UInt8 = 254
+
+@_cdecl("zl_host_parked")
+public func workerParked(_ context: UnsafeMutableRawPointer?, _ yields: UInt8) {
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.parked(yields: yields != 0)
+}
+
+@_cdecl("zl_host_resumed")
+public func workerResumed(_ context: UnsafeMutableRawPointer?, _ yields: UInt8) {
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed(yields: yields != 0)
+}
+
+/// Only a task's job may wait. A preparation may not, nor may the page.
+@_cdecl("zl_host_wait_begins")
+public func workerWaitBegins() -> UInt8 {
+    guard let context = WorkerContext.current, context.pointee.inCall, context.pointee.mayWait else { return wrongContext }
+    context.checkStop()
+    return 0
+}
+
+/// A job that was stopped while it waited unwinds from here.
+@_cdecl("zl_host_wait_ended")
+public func workerWaitEnded() {
+    WorkerContext.current?.checkStop()
+}
+
+// Swift checks each exported function's C type against its declaration in
+// zl.h when this file also uses that declaration. Never call this function.
+private func checkWaitSignatures() {
+    zl_host_parked(nil, 0)
+    zl_host_resumed(nil, 0)
+    _ = zl_host_wait_begins()
+    zl_host_wait_ended()
+}

@@ -30,7 +30,8 @@ BandAnswer : { patches : Wire.Bytes, index : U32, serial : U64, pass : Pass }
 Pass : [Coarse, Full]
 
 ## A request describes one strip. The worker can finish it without any
-## shared state or UI calls, so several strips can run at once.
+## shared state or UI calls, so several strips can run at once. Its loops never
+## call the host or wait, and a cancel stops them all the same.
 band : Worker.Task(BandInput, BandAnswer, Worker.Never)
 band = Worker.task({
 	name: "roc-native-macos.example/mandelbrot/band",

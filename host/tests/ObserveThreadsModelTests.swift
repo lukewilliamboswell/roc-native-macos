@@ -14,11 +14,16 @@ enum ObserveThreadsModelTests {
         Case("ObserveThreadsModelTests.concurrentQueueWrap") { try concurrentQueueWrap() },
         Case("ObserveThreadsModelTests.exitSurvivesRecordPressure") { try exitSurvivesRecordPressure() },
         Case("ObserveThreadsModelTests.registrationsReserveBoundedExitSpace") { try boundedExitSpace() },
+        Case("ObserveThreadsModelTests.wakeupsAreCounted") {
+            let before = ObserveSampler.wakeups()
+            for _ in 0..<20 { usleep(2_000) }
+            try check(ObserveSampler.wakeups() > before, "Twenty sleeps woke nothing, by the sampler's count.")
+        },
     ]
 
     nonisolated private static func makeSample(_ snapshot: ObserveThreadRegistry.Snapshot) -> ObserveSample {
         ObserveSample(threads: snapshot, workingSet: 20_000_000, footprint: 18_000_000,
-                      gauges: ObserveGauges.State(), recorderBytes: 100, backlog: 0)
+                      systemThreads: 12, wakeups: 40, gauges: ObserveGauges.State(), recorderBytes: 100, backlog: 0)
     }
 
     private static func workerExitsDuringSample() throws {
@@ -173,6 +178,7 @@ enum ObserveThreadsModelTests {
             for at in 1...1_027 {
                 let snapshot = ObserveThreadRegistry.Snapshot(at: Int64(at), live: 0, cpu: [])
                 writer.samples.queueSample(ObserveSample(threads: snapshot, workingSet: 5, footprint: 7,
+                                                         systemThreads: 1, wakeups: 0,
                                                          gauges: ObserveGauges.State(), recorderBytes: 100, backlog: 0))
             }
             produced.signal()

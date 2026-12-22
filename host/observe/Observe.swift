@@ -16,6 +16,7 @@ package final class Observe: Sendable {
     package let allocationSampler: ObserveAllocationSampler?
     @MainActor private var pageDetail: ObserveDetailProducer
     private let counter = Atomic<Int64>(0)
+    private let workerThreads = Mutex<Set<Int64>>([])
     fileprivate let uiTurn = Atomic<Int64>(0)
 
     @MainActor private var frameRecords: FrameRecords?
@@ -252,7 +253,7 @@ package final class Observe: Sendable {
 
     package func now() -> Int64 { Int64(HostClock.now() - origin) }
 
-    package static func threadID() -> Int64 {
+    static func threadID() -> Int64 {
         var id: UInt64 = 0
         pthread_threadid_np(nil, &id)
         return Int64(bitPattern: id)
@@ -263,14 +264,23 @@ package final class Observe: Sendable {
         return workerRuntimeHooks?.observedJob() ?? 0
     }
 
-    package func registerThread(_ name: String) {
+    func registerThread(_ name: String) {
         let id = Self.threadID()
         guard let at = registry.registerThread(id, name: name, port: pthread_mach_thread_np(pthread_self()), now: now)
         else { return }
         writer.record(.threads, ObserveRecord([id, at], [name]).bytes)
     }
 
-    package func threadExit() {
+    /// The calling thread, which runs worker jobs. It is registered the
+    /// first time and lives as long as the recording.
+    package func workerThread() -> Int64 {
+        let id = Self.threadID()
+        let number = workerThreads.withLock { $0.insert(id).inserted ? $0.count : nil }
+        if let number { registerThread("roc-worker-\(number)") }
+        return id
+    }
+
+    func threadExit() {
         _ = registry.threadExit(Self.threadID(), now: now)
     }
 

@@ -878,6 +878,9 @@ check_workloads! = |runs| {
 	if runs.any(|run| run.example == "bench/grid") {
 		$problems = $problems.concat(capture_grid_work!(cwd)?)
 	}
+	if runs.any(|run| run.example == "bench/waits") {
+		$problems = $problems.concat(capture_waits_work!(cwd)?)
+	}
 	Ok($problems)
 }
 
@@ -1079,16 +1082,7 @@ app_specs! = |kind, tier, update, colour| {
 		$problems = $problems.concat(run!("python3", ["tests/tool/counter_demo.py"])?)
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
-				run_start = Monotonic.now!()
-				outcome = run_spec!("examples/counter", spec.name, tier, RunMode)?
-				label = if (outcome.is_ok()) "PASS" else "FAIL"
-				note!(Repo.progress({ index: 1, total: 1, name: "counter/${spec.name} via roc src/main.roc", outcome: Repo.paint(label, colour), ms: Monotonic.elapsed!(run_start).to_millis() }))
-				match outcome {
-					Ok(_) => {}
-					Err(problem) => {
-						$problems = $problems.append("counter/${spec.name} via `roc src/main.roc`: ${problem}")
-					}
-				}
+				$problems = $problems.concat(run_mode!("examples/counter", spec.name, tier)?)
 			}
 			Err(_) => {
 				$problems = $problems.append("the counter has no spec to run through `roc src/main.roc`")
@@ -1108,6 +1102,11 @@ app_specs! = |kind, tier, update, colour| {
 	}
 	if kind == Fixtures and !update and names.contains("files") and (only.is_empty() or only.contains("files")) {
 		$problems = $problems.concat(spec_stdin!(tier)?)
+	}
+	# Run mode generates Roc's code in memory, so a stop finds it another way.
+	if kind == Fixtures and !update and names.contains("worker-waits") and (only.is_empty() or only.contains("worker-waits")) {
+		$problems = $problems.concat(run_mode!("${Repo.fixture_apps}/worker-waits", "tests/specs/endless.scm", tier)?)
+		$problems = $problems.concat(check_code_sections!(Repo.app_program(tier, "${Repo.fixture_apps}/worker-waits", "src/main.roc").output)?)
 	}
 	# The bare program must have the same menu name through both spec runners.
 	if kind == Fixtures and !update and names.contains("menus") and (only.is_empty() or only.contains("menus")) {
@@ -1304,6 +1303,117 @@ capture_worker_samples! = |root| {
 	}
 	note!("PASS Worker draw recorded memory and rising thread CPU time")
 	Ok([])
+}
+
+## Compare the recordings of bench/waits at its sizes (bench/waits/README.adoc).
+capture_waits_work! : Str => Try(List(Str), _)
+capture_waits_work! = |root| {
+	var $problems = []
+	for { name, runs } in [
+		{ name: "waits", runs: [{ jobs: 16, places: 4 }, { jobs: 64, places: 4 }, { jobs: 256, places: 4 }] },
+		{ name: "stops", runs: [{ jobs: 8, places: 2 }, { jobs: 32, places: 5 }, { jobs: 128, places: 17 }] },
+	] {
+		var $found = []
+		for { jobs, places } in runs {
+			shown = "bench/waits ${name}-${jobs.to_str()}"
+			path = SpecCase.metadata(root, "bench/waits", "tests/specs/${name}-${jobs.to_str()}.scm").capture_path
+			sql = Str.join_with(
+				[
+					"SELECT (SELECT COUNT(DISTINCT thread_id) FROM spans WHERE span='roc-work'),",
+					"(SELECT SUM(stop_tries) FROM worker_jobs WHERE cancel_requested_ns IS NOT NULL),",
+					"(SELECT COALESCE(SUM(stop_tries), 0) FROM worker_jobs WHERE task='bench/waits/endless'),",
+					"(SELECT SUM(alloc_calls) FROM turns), (SELECT SUM(command_bytes) FROM turns),",
+					"(SELECT group_concat(DISTINCT alloc_calls || ' allocations, ' || alloc_bytes || ' bytes, ' || waits || ' waits') FROM worker_jobs WHERE outcome='ok' AND task='bench/waits/nap');",
+				],
+				" ",
+			)
+			read = allocation_query!(path, sql)?
+			match read.trim().split_on("|") {
+				[threads, tries, signals, allocations, command_bytes, job] => {
+					run = {
+						jobs,
+						job,
+						threads: U64.from_str(threads) ?? 0,
+						tries: U64.from_str(tries) ?? 0,
+						signals: U64.from_str(signals) ?? 0,
+						allocations: U64.from_str(allocations) ?? 0,
+						command_bytes: U64.from_str(command_bytes) ?? 0,
+					}
+					if run.threads == 0 or run.threads > 2 * places + 2 {
+						$problems = $problems.append("${shown}: jobs ran on ${threads} threads, and the pool has ${(2 * places + 2).to_str()}")
+					}
+					# A job that waits may end before the first try.
+					if run.tries > 2 * jobs {
+						$problems = $problems.append("${shown}: the stops tried ${tries} times to interrupt ${jobs.to_str()} jobs")
+					}
+					# One signal ends a job that computes, and an eighth of the
+					# jobs of `stops` do. A few may need a second.
+					computing = if (name == "stops") jobs // 8 else 0
+					if run.signals < computing or 4 * run.signals > 5 * computing + 4 {
+						$problems = $problems.append("${shown}: ${signals} signals stopped ${computing.to_str()} jobs that compute")
+					}
+					if !job.ends_with(" 4 waits") or job.contains(" waits,") {
+						$problems = $problems.append("${shown}: equal jobs did not do equal work: ${job}")
+					}
+					note!("${shown}: ${threads} threads, ${tries} tries to stop, ${signals} of them for jobs that compute, ${allocations} allocations and ${command_bytes} command bytes of the page; a job: ${job}")
+					$found = $found.append(run)
+				}
+				_ => return Ok(["${shown} did not record its jobs in ${path}: ${Str.inspect(read)}"])
+			}
+		}
+		match $found {
+			[small, medium, large] => {
+				if small.job != medium.job or medium.job != large.job {
+					$problems = $problems.append("bench/waits ${name}: a job's work depends on how many there are: ${small.job}; ${medium.job}; ${large.job}")
+				}
+				for { what, a, b, c } in [
+					{ what: "allocations", a: small.allocations, b: medium.allocations, c: large.allocations },
+					{ what: "command bytes", a: small.command_bytes, b: medium.command_bytes, c: large.command_bytes },
+				] {
+					# What each added job costs may rise by 15%.
+					first = (b.max(a) - a) * (large.jobs - medium.jobs)
+					second = (c.max(b) - b) * (medium.jobs - small.jobs)
+					if 100 * second > 115 * first + 100 * (large.jobs - medium.jobs) * 8 {
+						$problems = $problems.append("bench/waits ${name}: the page's ${what} grow faster than the jobs: ${a.to_str()}, ${b.to_str()}, ${c.to_str()}")
+					}
+				}
+			}
+			_ => {}
+		}
+	}
+	Ok($problems)
+}
+
+## A stop takes `__TEXT,__text` of an optimized app for Roc's code
+## (docs/architecture-services.adoc, "Stopping a job"), so nothing of the host
+## may be linked there.
+check_code_sections! : Str => Try(List(Str), _)
+check_code_sections! = |program| {
+	lines! = |args| {
+		output = Cmd.new("nm").args(args.map(OsStr.from_str)).stdin(Null).run!()?
+		Ok(Str.from_utf8_lossy(output.stdout_bytes).split_on("\n"))
+	}
+	target = if (intel!()) "x64mac" else "arm64mac"
+	host = Set.from_list(lines!(["-gUj", "platform/targets/${target}/libhost.a"])?)
+	var $apart = 0
+	var $mixed = []
+	for line in lines!(["-mU", program])? {
+		symbol = line.split_on(" ").last() ?? ""
+		if host.contains(symbol) {
+			if line.contains("(__TEXT,__host)") {
+				$apart = $apart + 1
+			} else if line.contains("(__TEXT,__text)") {
+				$mixed = $mixed.append(symbol)
+			}
+		}
+	}
+	if $apart == 0 {
+		Ok(["${program} shows no host code in __TEXT,__host"])
+	} else if $mixed.is_empty() {
+		Ok([])
+	} else {
+		Ok(["${program} has host code beside Roc's, so a stop could jump out of it: ${Str.join_with($mixed.take_first(5), ", ")}"])
+	}
 }
 
 capture_rows_allocations! : Str => Try(List(Str), _)
@@ -1850,6 +1960,20 @@ names_in! = |dir|
 run_spec! : Str, Str, Repo.Tier, [Built, Update, RunMode] => Try(Try([Passed, Recorded], Str), _)
 run_spec! = |dir, spec, tier, how|
 	SpecCase.run!({ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile(tier)), metrics: measuring!(), how })
+
+## Run a spec through `roc src/main.roc`.
+run_mode! : Str, Str, Repo.Tier => Try(List(Str), _)
+run_mode! = |dir, spec, tier| {
+	shown = "${dir.split_on("/").last() ?? dir}/${spec} via roc src/main.roc"
+	start = Monotonic.now!()
+	outcome = run_spec!(dir, spec, tier, RunMode)?
+	label = if (outcome.is_ok()) "PASS" else "FAIL"
+	note!(Repo.progress({ index: 1, total: 1, name: shown, outcome: Repo.paint(label, colour!(1)), ms: Monotonic.elapsed!(start).to_millis() }))
+	match outcome {
+		Ok(_) => Ok([])
+		Err(problem) => Ok(["${shown}: ${problem}"])
+	}
+}
 
 ## Run a program with the terminal inherited; a non-zero exit is a problem.
 run! : Str, List(Str) => Try(List(Str), _)

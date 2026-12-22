@@ -22,7 +22,7 @@ package final class TempFile: Sendable {
             return state.serial
         }
         let dir = getenv("TMPDIR").map { String(cString: $0) } ?? "/tmp/"
-        let path = (dir.hasSuffix("/") ? dir : dir + "/") + "roc-native-macos-\(Int(ProcessInfo.processInfo.processIdentifier))-\(n)"
+        let path = (dir.hasSuffix("/") ? dir : dir + "/") + "roc-native-macos-\(getpid())-\(n)"
         // "x": exclusive creation (ISO C 7.21.5.3), so another file is never
         // overwritten.
         guard let stream = fopen(path, "wbx") else { return nil }

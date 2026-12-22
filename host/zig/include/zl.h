@@ -4,7 +4,11 @@
 #include <stdint.h>
 
 typedef struct zl_task zl_task;
-typedef void (*zl_entry)(void *context);
+typedef struct zl_event zl_event;
+
+// One step of a task. A nonzero result asks for another after the next
+// zl_wake. Between steps the task holds no thread and has no host frame.
+typedef uint8_t (*zl_step)(void *context);
 
 // Starts the process-wide runtime from any thread. Returns 0 for invalid
 // arguments, a concurrent or prior start, or an executor startup failure.
@@ -12,20 +16,74 @@ typedef void (*zl_entry)(void *context);
 // in full, with a guard page.
 uint8_t zl_start(uint32_t executors, uint64_t stack_bytes);
 
-// Runs entry(context) on a coroutine, possibly before spawn returns.
-// Submit from outside worker coroutines. A nested submission could park
-// a caller with Swift frames, so it stops through zl_host_fatal. Runtime
-// unavailability and allocation failures also take that path.
-zl_task *zl_spawn(zl_entry entry, void *context);
+// Runs step(context) on a coroutine, possibly before spawn returns, or
+// returns NULL when the system has no memory for its stack. Submit from
+// outside worker coroutines. A nested submission could park a caller with
+// Swift frames, so it stops through zl_host_fatal, as does a submission
+// before the runtime started. The attribute keeps Swift from giving a closure
+// the main actor's isolation, which would trap on an executor. guard is the
+// jmp_buf of the step's guarded calls into Roc, which a stop jumps to, or NULL
+// if it never calls Roc.
+zl_task *zl_spawn(zl_step step __attribute__((swift_attr("@Sendable"))), void *context, void *guard);
 
-// Releases a finished task's handle once, without parking the caller.
+// From any thread: the task takes another step. A wake is never lost: one
+// that arrives during a step leads to a step after it.
+void zl_wake(zl_task *task);
+
+// From any thread: ends the task's wait, and each later one, with
+// ZL_WAIT_STOPPED. It also wakes the task. If the task is in Roc's own code, it
+// jumps to the guard with 1. That is tried again until the task ends.
+void zl_cancel(zl_task *task);
+
+// Releases the owner's handle once, from any thread, whether or not the
+// task has ended. Never parks.
 void zl_drop(zl_task *task);
 
 // Returns the running coroutine's context, or NULL outside a host coroutine.
 void *zl_current(void);
 
+// How often a stop has tried to interrupt the running coroutine: each signal
+// sent, and each time that it was found without a thread. Zero outside one.
+uint32_t zl_stop_tries(void);
+
 // Yields the running coroutine, which may resume on another executor thread.
 void zl_yield(void);
+
+// The waits. Only a C or Zig frame on a coroutine may call one: the
+// coroutine can resume on another thread. Each reports one cause, and
+// ZL_WAIT_STOPPED comes before the others.
+#define ZL_WAIT_DONE 0u
+#define ZL_WAIT_STOPPED 1u
+#define ZL_WAIT_DEADLINE 2u
+#define ZL_NO_DEADLINE UINT64_MAX
+
+// Waits at least ms milliseconds. Zero lets the ready tasks go first.
+uint8_t zl_sleep(uint64_t ms);
+
+// Waits until the event is set, and clears it. One task at a time may wait
+// for an event. A zero deadline looks without waiting.
+uint8_t zl_event_wait(zl_event *event, uint64_t deadline_ms);
+
+// From any thread, and none of them parks. A set before the wait is kept.
+// Free an event only when no task waits for it and nothing can still set it.
+zl_event *zl_event_new(void);
+void zl_event_set(zl_event *event);
+void zl_event_free(zl_event *event);
+
+// Defined by the host. A waiting task calls them on its coroutine: the first
+// before it lets its thread go, the second on the thread that it resumes on.
+// yields is 1 for a sleep of zero, whose task stays ready to run.
+void zl_host_parked(void *context, uint8_t yields);
+void zl_host_resumed(void *context, uint8_t yields);
+
+// Defined by the host, for a hosted function that waits. The first returns
+// zero if the caller may wait, or the byte to answer Roc with. The second
+// does not return if the job was stopped: it unwinds the job's call.
+uint8_t zl_host_wait_begins(void);
+void zl_host_wait_ended(void);
+
+// The hosted functions of platform/WaitHost.roc, which compiled Roc calls.
+uint8_t roc_wait_sleep(uint64_t ms);
 
 #define ZL_STAT_YIELDS 0u
 #define ZL_STAT_MIGRATIONS 1u
@@ -34,6 +92,9 @@ void zl_yield(void);
 // Process-wide counts of returned yields, yields that resumed on a different
 // thread, or tasks whose entry has returned. Unknown selectors return zero.
 uint64_t zl_stat(uint32_t which);
+
+// The most executors that zl_start accepts.
+uint32_t zl_max_threads(void);
 
 // Defined by the host. Reports a fatal error and exits.
 _Noreturn void zl_host_fatal(const char *message, uint64_t length);

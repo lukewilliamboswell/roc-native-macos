@@ -58,8 +58,10 @@ enum WorkerRecordingTests {
             host.apply([0] + effect(4), layout: false)
             try waitForHeld(1)
             host.apply([0] + ServiceTableTests.cancel(4), layout: false)
-            try check(service.work.schedule.counts.stopped == 1 && service.work.heldReplies?.isEmpty == true
-                      && host.pending.requests == 0, "Cancelling a held answer retained its worker or work claim.")
+            try check(service.work.schedule.counts.stopped == 1 && service.work.heldReplies?.isEmpty == true,
+                      "Cancelling a held answer retained its worker.")
+            // The claim lasts until the stopped worker has ended.
+            try MainLoop.wait { host.pending.requests == 0 }
             host.apply([0] + effect(4), layout: false)
             try waitForHeld(1)
             try releaseHold()
@@ -198,7 +200,7 @@ enum WorkerRecordingTests {
 
     private static func checkJobs(_ db: SqliteLibrary, releasedAt: [Int64: Int64], shutdownEnd: Int64) throws {
         let jobs = try db.prepare("""
-            SELECT effect_id, outcome, wait, task, threads.name, queued_ns, worker_jobs.started_ns, ended_ns, run_ns,
+            SELECT effect_id, outcome, wait, task, rtrim(threads.name, '0123456789'), queued_ns, worker_jobs.started_ns, ended_ns, run_ns,
               (SELECT coalesce(sum(end_ns-start_ns), 0) FROM spans
                WHERE arg = effect_id AND span = 'roc-work' AND spans.thread_id = worker_jobs.thread_id),
               (SELECT max(end_ns) FROM spans
@@ -208,16 +210,16 @@ enum WorkerRecordingTests {
             FROM worker_jobs JOIN threads ON worker_jobs.thread_id = threads.id ORDER BY effect_id
             """)
         let expected = [
-            ("ok", "none", "roc-worker-1"), ("cancelled", "none", "roc-worker-1"),
+            ("ok", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"),
             ("cancelled", "cpu", "ui"), ("timeout", "cpu", "ui"), ("cancelled", "none", "ui"),
-            ("timeout", "none", "roc-worker-1"), ("cancelled", "none", "roc-worker-3"), ("cancelled", "none", "roc-worker-2"),
-            ("failed", "none", "roc-worker-2"),
+            ("timeout", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"),
+            ("failed", "none", "roc-worker-"),
         ]
         for (index, (outcome, wait, thread)) in expected.enumerated() {
             let id = Int64(index + 1)
             try check(try jobs.step() && jobs.integer(0) == id, "Missing worker job \(id).")
             try check(jobs.text(1) == outcome && jobs.text(2) == wait && jobs.text(4) == thread,
-                      "Worker job \(id) lost its outcome, wait reason or thread.")
+                      "Worker job \(id) lost its outcome, wait reason or kind of thread.")
             try check(jobs.text(3) == String(task.dropLast()), "The task was not truncated at a UTF-8 boundary.")
             let queued = try require(jobs.integer(5), "The job had no queue time.")
             let started = try require(jobs.integer(6), "The job had no dispatch time.")
@@ -246,17 +248,17 @@ enum WorkerRecordingTests {
     private static func checkActions(_ db: SqliteLibrary) throws {
         let crossing = [("ui", "effect"), ("ui", "startWork"), ("ui", "post")]
         try checkActions(db, id: 1, actions: crossing + [
-            ("roc-worker-1", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
+            ("roc-worker-", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
         ])
-        try checkActions(db, id: 2, actions: crossing + [("ui", "cancelEffect"), ("roc-worker-1", "resultPosted")])
+        try checkActions(db, id: 2, actions: crossing + [("ui", "cancelEffect"), ("roc-worker-", "resultPosted")])
         try checkActions(db, id: 9, actions: crossing + [
-            ("roc-worker-2", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
+            ("roc-worker-", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
         ])
     }
 
     private static func checkActions(_ db: SqliteLibrary, id: Int, actions: [(String, String)]) throws {
         let steps = try db.prepare("""
-            SELECT threads.name, action, transitions.turn_id, worker_jobs.id FROM transitions
+            SELECT rtrim(threads.name, '0123456789'), action, transitions.turn_id, worker_jobs.id FROM transitions
             JOIN threads ON transitions.thread_id = threads.id
             JOIN worker_jobs ON transitions.instance = 'effect-' || worker_jobs.id
             WHERE model = 'effect_records' AND kind = 'step' AND effect_id = \(id) ORDER BY seq

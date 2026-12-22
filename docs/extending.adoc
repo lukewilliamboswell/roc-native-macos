@@ -142,7 +142,24 @@ resource, such as a database.
 . Answer with a status for a mistake that the app can handle. Raise a `WorkFault`
   for one it cannot, with a sentence that says what the host could not do.
 . Test the state type alone, as `JobFilesTests` does, and the functions with
-  a spec in `tests/apps/workers`.
+  a spec in `tests/apps/workers` or `tests/apps/worker-waits`.
+
+A function that waits is written in Zig instead:
+
+. Give it the prefix `roc_wait_`. The glue then declares it and leaves it out
+  of the Swift protocol.
+. Declare it in `host/zig/include/zl.h`, write it in `host/zig/src/jobs.zig`,
+  and export it in `zl.zig`. Between `zl_host_wait_begins` and
+  `zl_host_wait_ended`, wait with `zl_sleep` or `zl_event_wait`, and with
+  nothing else.
+. Ask Swift for what is Swift's through a function that returns before the
+  wait. Declare it in `zl.h` too. Whatever knows that the thing has happened
+  calls `zl_event_set`, from any thread.
+. Hold nothing in the Zig frame that needs freeing. A stop skips the frame.
+
+See xref:architecture-services.adoc#worker-families[Families of hosted effects]
+and xref:architecture-services.adoc#worker-waits[Jobs that wait] for the rules
+that the functions keep.
 
 [stage=host-tests]
 [#grant-service]

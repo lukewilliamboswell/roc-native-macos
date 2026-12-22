@@ -21,4 +21,14 @@ static inline int roc_file_open_read(const char *path) {
     return openat(AT_FDCWD, path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 }
 
+#if __has_feature(address_sanitizer)
+#include <sanitizer/asan_interface.h>
+// Address Sanitizer does not know a coroutine's stack, so a jump leaves the
+// marks of the frames that it skipped. This clears them, below the caller.
+static inline void roc_forget_frames(void) {
+    enum { depth = 256 * 1024 };
+    __asan_unpoison_memory_region((char *)__builtin_frame_address(0) - depth, depth);
+}
+#endif
+
 #endif

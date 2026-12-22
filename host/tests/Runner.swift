@@ -42,12 +42,10 @@ enum Runner {
         for test in select(cases, arguments) {
             let started = DispatchTime.now().uptimeNanoseconds
             defer { spent[test.name.prefix { $0 != "." }, default: 0] += DispatchTime.now().uptimeNanoseconds - started }
-            #if HOST_TEST_SANITIZED
-            if let reason = test.unsafeUnwind {
-                print("SKIP \(test.name): \(reason.rawValue) under sanitizers")
+            if let reason = test.unsafeUnwind, reason.isSkipped {
+                print("SKIP \(test.name): \(reason.rawValue)")
                 continue
             }
-            #endif
             roc_test_engine_reset()
             do {
                 try test.run(inProcess: arguments.first == "--case")

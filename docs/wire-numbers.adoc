@@ -18,7 +18,7 @@ allocations. Review registry changes against both ends of the wire.
 [#hosted-function-prefixes]
 == Hosted function prefixes
 
-The engine, grant registration and task prefixes are active. The other
+The engine, grant registration, task and wait prefixes are active. The other
 listed prefixes are reserved. Unlisted prefixes are free.
 
 [cols="2,4",options="header"]
@@ -27,7 +27,8 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
 | `roc_grant_register_*` | Startup registration for `http, workers` and `audio`.
 | `roc_task_*` | Task file effects `append, append_file, finish, mint`, `open, read` and `size`.
-| `roc_wait_*, roc_job_*, roc_stream_*` | Worker waits, job inputs and streaming.
+| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`. A status byte of 254 is `WrongContext`.
+| `roc_job_*, roc_stream_*` | Job inputs and streaming.
 | `roc_cmd_*, roc_pty_*, roc_tcp_*, roc_sqlite_*` | Programs, interactive consoles, TCP and SQLite.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
 | `roc_system_*, roc_surface_*` | System services and drawing surfaces.

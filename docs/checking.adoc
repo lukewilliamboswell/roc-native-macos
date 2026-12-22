@@ -401,12 +401,17 @@ the first report. To run one build, use `--sanitize none`, `--sanitize thread`
 or `--sanitize address` with `test-host` or `scripts/host_tests.roc --`.
 
 Mark a case using a signal-handler `_longjmp` (including SIGUSR1 or
-SIGUSR2 preemption) with `unsafeUnwind: .signalHandlerLongJump`. Both
-sanitized builds skip that tag. zio registers each coroutine stack with
-Thread Sanitizer, so the migration test runs in both plain and thread
-builds. Mark it `.coroutineStackSwitch` only under `HOST_TEST_ASAN`.
-zio lacks the corresponding Address Sanitizer annotations. The panic
-and allocator routing tests run in all three builds.
+SIGUSR2 preemption) with `unsafeUnwind: .signalHandlerLongJump`. The Thread
+Sanitizer build skips it, because that sanitizer holds a signal until the
+program's next call that it intercepts, and a loop in Roc's code makes none. So
+no sanitizer checks the jump out of such a loop for data races. zio registers each coroutine stack with
+Thread Sanitizer. It does not tell Address Sanitizer, which checks the
+memory that a coroutine uses all the same. A jump out of a guarded call
+leaves the marks of the frames that it skipped, so `WorkerThread` clears them
+in that build. The worker tests run in all three builds.
+
+lldb stops at every signal. Before you continue an app that stops worker jobs,
+run `process handle SIGUSR1 -s false -n false -p true`.
 
 In a Thread Sanitizer report, compare the first host frame in each
 access stack to find the two operations on the same address, then use
@@ -599,7 +604,7 @@ open tail of each instance before decoding its actions.
 
 A refusal identifies the sequence, action or snapshot, thread and turn.
 The report gives the turn kind, node and handler when recorded. On the
-worker thread it gives the table instance, thread name and any job id.
+worker it gives the table instance, thread name and any job id.
 If the capture has a worker job row it also gives the task and outcome. Read
 the preceding ten transitions and inspect the evaluator's input
 at the path that ends the report under `build/model-validation/`. The action

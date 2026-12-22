@@ -16,7 +16,7 @@ enum ObserveSummaryTests {
                                            (4,1,1,1,'requested',4,0,NULL,2),
                                            (5,1,1,1,'cancelled',5,0,'cancelled',0);
                 INSERT INTO worker_jobs VALUES
-                    (1,1,1,'scan',1,2,2500002,'none',0,0,0,0,'timeout',2500000,0,0,0,0,0,0,0,0,0,0,NULL,NULL,0,0,0,0,0,'owner',0,0,0,0);
+                    (1,1,1,'scan',1,2,2500002,'none',0,0,0,0,'timeout',2500000,0,0,0,0,0,0,0,0,0,0,NULL,NULL,0,0,0,0,0,'owner',0,0,0,0,0,0);
                 """, header + tick +
                 "  turn           2   67.05 ms   67.05 ms   67.05 ms\n" +
                 "  sync           1    3.00 ms    3.00 ms    3.00 ms\n" +
@@ -56,8 +56,8 @@ enum ObserveSummaryTests {
         Case("ObserveSummaryTests.sampledMemory") {
             try compare("""
                 INSERT INTO metadata VALUES ('roc_peak_bytes','37792');
-                INSERT INTO samples VALUES (1,1,0,0,200000,100000,0,0,0,0,0,0,1,100,0),
-                                           (2,2,0,0,100000,300000,0,0,0,0,0,0,1,100,0);
+                INSERT INTO samples VALUES (1,1,0,0,200000,100000,0,0,0,0,0,0,1,100,0,1,0),
+                                           (2,2,0,0,100000,300000,0,0,0,0,0,0,1,100,0,1,0);
                 """, header + "  memory        peak resident size 200,000 bytes, peak footprint 300,000 bytes, peak Roc heap 37,792 bytes\n" + table)
         },
         Case("ObserveSummaryTests.outputLimit") {

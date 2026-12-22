@@ -2,19 +2,30 @@ import HostCore
 import HostObserve
 import Synchronization
 
-/// The worker publishes timestamps outside the guarded frames. The main
-/// thread records them at completion, or snapshots them at host teardown.
+/// A job's times. The worker marks where it runs Roc and records each stretch
+/// between two waits as it ends. The main thread records the job, and what
+/// still runs when the host is torn down.
 final class WorkerJobTiming: Sendable {
     let token: ObservedEffect
     let task: String
     let queued: Int64
     @MainActor var started: Int64?
     @MainActor var waited = false
+    /// When the running job was told to stop.
+    @MainActor var stopRequested: Int64?
     private let ended = Atomic<Int64>(-1)
+    private let tries = Atomic<Int64>(0)
 
-    let forget: GuardedCall
-    let prepare: GuardedCall
-    let work: GuardedCall
+    private struct Running {
+        /// When the current stretch began.
+        var since: Int64?
+        /// The thread of the last stretch, or zero before the first.
+        var thread: Int64 = 0
+        var total: Int64 = 0
+        var waits: Int64 = 0
+        var closed = false
+    }
+    private let running = Mutex(Running())
 
     /// The job's own allocations, apart from those of the state it prepared.
     /// Which job prepares a state, or replaces another's, depends on the pool.
@@ -25,32 +36,62 @@ final class WorkerJobTiming: Sendable {
         self.token = token
         self.task = task
         queued = token.now()
-        forget = GuardedCall(token)
-        prepare = GuardedCall(token)
-        work = GuardedCall(token)
     }
 
-    func markEnded() { ended.store(token.now(), ordering: .releasing) }
+    /// Roc runs on this thread from now, until `pause`.
+    func run(on thread: Int64) {
+        running.withLock {
+            $0.since = token.now()
+            $0.thread = thread
+        }
+    }
+
+    /// The call returned.
+    func pause() {
+        running.withLock { state in end(&state) }
+    }
+
+    /// The job lets its thread go.
+    func wait() {
+        running.withLock { state in
+            end(&state)
+            if !state.closed { state.waits += 1 }
+        }
+    }
+
+    private func end(_ state: inout Running) {
+        guard let start = state.since else { return }
+        state.since = nil
+        if !state.closed { note(&state, from: start, to: token.now()) }
+    }
+
+    private func note(_ state: inout Running, from start: Int64, to end: Int64) {
+        token.span(.roc, thread: state.thread, start: start, end: end)
+        state.total += end - start
+    }
+
+    /// `tries` counts how often a stop tried to interrupt it.
+    func markEnded(tries: UInt32 = 0) {
+        self.tries.store(Int64(tries), ordering: .relaxed)
+        ended.store(token.now(), ordering: .releasing)
+    }
 
     @MainActor
-    func record(thread: Int64, outcome: ObserveOutcome, cutoff: Int64? = nil) {
+    func record(outcome: ObserveOutcome, cutoff: Int64? = nil) {
         let cutoff = cutoff ?? token.now()
         let actualEnd = ended.load(ordering: .acquiring)
         let end = actualEnd >= 0 ? min(actualEnd, cutoff) : cutoff
         let start = started ?? end
-        var run: Int64 = 0
-        if thread != 0 {
-            for call in [forget, prepare, work] {
-                if let (lower, upper) = call.interval(until: end) {
-                    token.span(.roc, thread: thread, start: lower, end: upper)
-                    run += upper - lower
-                }
-            }
+        let (thread, run, waits) = running.withLock { state in
+            state.closed = true
+            if let start = state.since, start <= end { note(&state, from: start, to: end) }
+            return (state.thread, state.total, state.waits)
         }
-        // A job cancelled while queued or before its worker registers has
-        // no recorded worker thread; its terminal event belongs to the UI.
+        // A job that never ran has no worker thread. Its end belongs to the UI.
         token.workerJob(thread: thread == 0 ? token.session.ui : thread, task: task,
-                        queued: queued, started: start, ended: end, waited: waited, run: run, outcome: outcome,
+                        queued: queued, started: start, ended: end, waited: waited, run: run, waits: waits,
+                        tries: actualEnd >= 0 ? tries.load(ordering: .relaxed) : 0,
+                        stop: stopRequested.map { ($0, actualEnd >= 0 ? end : nil) }, outcome: outcome,
                         work: actualEnd >= 0 ? workCost.value : .none, prepare: actualEnd >= 0 ? prepareCost.value : .none)
     }
 
@@ -66,24 +107,6 @@ final class WorkerJobTiming: Sendable {
 
         fileprivate var value: AllocationCost {
             AllocationCost(calls: calls.load(ordering: .relaxed), bytes: bytes.load(ordering: .relaxed))
-        }
-    }
-
-    final class GuardedCall: Sendable {
-        private let token: ObservedEffect
-        private let started = Atomic<Int64>(-1)
-        private let ended = Atomic<Int64>(-1)
-
-        init(_ token: ObservedEffect) { self.token = token }
-
-        func begin() { started.store(token.now(), ordering: .releasing) }
-        func end() { ended.store(token.now(), ordering: .releasing) }
-
-        fileprivate func interval(until limit: Int64) -> (Int64, Int64)? {
-            let start = started.load(ordering: .acquiring)
-            guard start >= 0, start <= limit else { return nil }
-            let end = ended.load(ordering: .acquiring)
-            return (start, end >= 0 ? min(end, limit) : limit)
         }
     }
 }

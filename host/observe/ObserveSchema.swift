@@ -272,7 +272,9 @@ enum ObserveSchema {
             roc_peak_bytes INTEGER NOT NULL,
             threads_live INTEGER NOT NULL,
             recorder_bytes INTEGER NOT NULL,
-            recorder_backlog_bytes INTEGER NOT NULL
+            recorder_backlog_bytes INTEGER NOT NULL,
+            threads_os INTEGER NOT NULL,
+            wakeups INTEGER NOT NULL
         );
         CREATE INDEX samples_by_ts ON samples (ts_ns);
 
@@ -385,7 +387,9 @@ enum ObserveSchema {
             alloc_calls INTEGER NOT NULL,
             alloc_bytes INTEGER NOT NULL,
             prepare_alloc_calls INTEGER NOT NULL,
-            prepare_alloc_bytes INTEGER NOT NULL
+            prepare_alloc_bytes INTEGER NOT NULL,
+            waits INTEGER NOT NULL,
+            stop_tries INTEGER NOT NULL
         );
         CREATE INDEX worker_jobs_by_task ON worker_jobs (task);
 

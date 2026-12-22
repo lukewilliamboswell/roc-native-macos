@@ -7,6 +7,14 @@ pub fn build(b: *std.Build) void {
 
     const zio = b.dependency("zio", .{ .target = target, .optimize = optimize }).module("zio");
     zio.sanitize_thread = sanitize_thread;
+    const coro = b.createModule(.{
+        .root_source_file = b.path("src/coro.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = true,
+        .sanitize_thread = sanitize_thread,
+        .imports = &.{.{ .name = "zio", .module = zio }},
+    });
     const header = b.addTranslateC(.{
         .root_source_file = b.path("include/zl.h"),
         .target = target,
@@ -24,7 +32,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
             .sanitize_thread = sanitize_thread,
             .imports = &.{
-                .{ .name = "zio", .module = zio },
+                .{ .name = "coro", .module = coro },
                 .{ .name = "zl_header", .module = header.createModule() },
             },
         }),
@@ -41,6 +49,8 @@ pub fn build(b: *std.Build) void {
             .sanitize_thread = sanitize_thread,
         }),
     });
+    // The stops look for a symbol of the run mode in the executable.
+    tests.rdynamic = true;
     tests.root_module.addIncludePath(b.path("include"));
     tests.root_module.addCSourceFile(.{ .file = b.path("src/test.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
     tests.root_module.linkLibrary(library);
@@ -52,6 +62,20 @@ pub fn build(b: *std.Build) void {
     stress.has_side_effects = true;
     stress.expectExitCode(0);
     test_step.dependOn(&stress.step);
+
+    const waits = b.addRunArtifact(tests);
+    waits.addArg("waits");
+    waits.expectExitCode(0);
+    test_step.dependOn(&waits.step);
+
+    // Thread Sanitizer cannot follow a jump out of a signal handler.
+    if (!sanitize_thread) {
+        const stops = b.addRunArtifact(tests);
+        stops.has_side_effects = true;
+        stops.addArgs(&.{ "stops", b.option([]const u8, "stray-signals", "Stop signals that the test sends to jobs in host code") orelse "200000" });
+        stops.expectExitCode(0);
+        test_step.dependOn(&stops.step);
+    }
 
     const startup_failure = b.addRunArtifact(tests);
     startup_failure.has_side_effects = true;

@@ -122,7 +122,7 @@ enum SignpostsTests {
                 try check(recorded.count == 4 && sent == recorded, "The trace and the capture disagree about turn IDs.")
             }
         },
-        Case("SignpostsTests.workerFault", unsafeUnwind: .workerLongJump) {
+        Case("SignpostsTests.workerFault") {
             try isolated("workerFault") {
                 let log = Log()
                 Signposts.installForTest(Signposts(listener: log.record))

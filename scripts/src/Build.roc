@@ -217,7 +217,9 @@ Build := [].{
 	host_test_link_args : HostTarget, List(HostModules.Group), Sanitizer -> List(Str)
 	host_test_link_args = |target, groups, sanitizer| {
 		build = Build.host_test_build(sanitizer)
-		["-target", target.swift, "-g", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))].concat(build.swift_flags).concat(HostModules.objects("${build.dir}/objects", groups))
+		# The stub has code where a dev build keeps Roc's, and ld makes only
+		# `__TEXT` executable.
+		["-target", target.swift, "-g", "-Xlinker", "-segprot", "-Xlinker", "__ROC_TEXT", "-Xlinker", "rx", "-Xlinker", "rx", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))].concat(build.swift_flags).concat(HostModules.objects("${build.dir}/objects", groups))
 	}
 
 	## Inline C imported through either Clang module needs its own instrumentation.
@@ -410,14 +412,116 @@ Build := [].{
 		}
 	}
 
-	## Swift must never park a Roc frame. These C entry points can resume
-	## on another thread. Put Swift objects that call Roc on a coroutine in
-	## `beneath_roc` when the worker loop moves to the new scheduler.
+	## A worker's signal is lost unless the raise and the clear both acquire and
+	## release, the raise before it touches zio's event and the clear after
+	## (docs/architecture-services.adoc, "Jobs that wait"). Read that from the
+	## disassembly of `zl_signal_raise` and `zl_signal_clear`.
+	signal_order : HostTarget, { raise : Str, clear : Str } -> Try({}, Str)
+	signal_order = |target, { raise, clear }| {
+		exchange = if (target.tapi == "arm64-macos") "swpalb" else "xchgb"
+		if Build.memory_accesses(raise).first() != Ok(exchange) {
+			Err("${target.roc}: zl_signal_raise does not begin with ${exchange}, so a worker could miss a wake-up.")
+		} else if Build.memory_accesses(clear).last() != Ok(exchange) {
+			Err("${target.roc}: zl_signal_clear does not end with ${exchange}, so a worker could miss the wake-up that it clears.")
+		} else {
+			Ok({})
+		}
+	}
+
+	## The instructions that call, or that read or write memory other than the
+	## stack, by name and in order.
+	memory_accesses : Str -> List(Str)
+	memory_accesses = |disassembly| disassembly.split_on("\n").join_map(
+		|line| match line.split_on("\t") {
+			[_, name, operands, ..] => {
+				# A call in the last place is a jump.
+				calls = ["bl", "blr", "b", "br", "callq", "jmp", "jmpq"].contains(name.trim())
+				memory = operands.contains("[") or operands.contains("(%")
+				stack = operands.contains("[sp") or operands.contains("(%rsp") or operands.contains("(%rbp")
+				if (calls or (memory and !stack and !name.starts_with("nop"))) [name.trim()] else []
+			}
+			_ => []
+		},
+	)
+
+	## Name the host's own code section `__TEXT,__host` in each member of its
+	## archive. An optimized app then has nothing but Roc's code in
+	## `__TEXT,__text`, and a stop can tell the two apart
+	## (docs/architecture-services.adoc, "Stopping a job"). Each object has one
+	## such section: Swift gives even an object without code an empty one.
+	host_section : List(U8) -> Try({ bytes : List(U8), objects : U64 }, Str)
+	host_section = |archive| {
+		if archive.take_first(8) != "!<arch>\n".to_utf8() {
+			return Err("The host library is not an archive.")
+		}
+		var $bytes = archive
+		var $objects = 0
+		var $at = 8
+		while $at + 60 <= $bytes.len() {
+			header = $bytes.sublist({ start: $at, len: 60 })
+			size = Build.archive_number(header, 48, 10) ? |_| "Could not read the size of a member of the host library."
+			# A long name is the first part of the member's data.
+			name = if header.take_first(3) == "#1/".to_utf8() {
+				Build.archive_number(header, 3, 13) ? |_| "Could not read the name of a member of the host library."
+			} else {
+				0
+			}
+			start = $at + 60 + name
+			if Build.word($bytes, start) == 0xfeedfacf {
+				var $renamed = 0
+				var $command = start + 32
+				var $left = Build.word($bytes, start + 16)
+				while $left > 0 {
+					if Build.word($bytes, $command) == 0x19 {
+						var $section = $command + 72
+						var $sections = Build.word($bytes, $command + 64)
+						while $sections > 0 {
+							if $bytes.sublist({ start: $section, len: 32 }) == Build.section_name("__text", "__TEXT") {
+								$bytes = Build.section_name("__host", "__TEXT").fold_with_index($bytes, |bytes, byte, i| bytes.set($section + i, byte) ?? bytes)
+								$renamed = $renamed + 1
+							}
+							$section = $section + 80
+							$sections = $sections - 1
+						}
+					}
+					$command = $command + Build.word($bytes, $command + 4)
+					$left = $left - 1
+				}
+				if $renamed != 1 {
+					member = Str.from_utf8_lossy(archive.sublist({ start: $at + 60, len: name }).keep_if(|byte| byte != 0))
+					return Err("${member} in the host library has ${$renamed.to_str()} code sections instead of one, so a stop could take host code for Roc's.")
+				}
+				$objects = $objects + 1
+			}
+			# Members start at even offsets.
+			$at = $at + 60 + size + size % 2
+		}
+		Ok({ bytes: $bytes, objects: $objects })
+	}
+
+	section_name : Str, Str -> List(U8)
+	section_name = |section, segment| {
+		padded = |name| name.to_utf8().concat(List.repeat(0, 16)).take_first(16)
+		padded(section).concat(padded(segment))
+	}
+
+	## A number of at most 32 bits, least significant byte first.
+	word : List(U8), U64 -> U64
+	word = |bytes, at| bytes.sublist({ start: at, len: 4 }).fold_rev(0, |byte, sum| sum * 256 + byte.to_u64())
+
+	archive_number : List(U8), U64, U64 -> Try(U64, _)
+	archive_number = |header, start, len| U64.from_str(Str.from_utf8_lossy(header.sublist({ start, len })).trim())
+
+	## Swift must never park a Roc frame. These C entry points, and every
+	## `roc_wait_` function, can resume on another thread.
 	parking : List(Str)
-	parking = ["_zl_yield"]
+	parking = ["_zl_yield", "_zl_sleep", "_zl_event_wait"]
+
+	## The objects with Swift frames that call Roc on a worker's coroutine.
+	## Such a call can return on another thread.
 
 	beneath_roc : List(Str)
-	beneath_roc = []
+	beneath_roc = ["WorkerThread.o", "RocGlueWorkers.o"]
 
 	thread_affine : List(Str)
 	thread_affine = ["__objc_autoreleasePoolPush", "_objc_autoreleasePoolPush", "_os_unfair_lock_lock", "_pthread_getspecific", "_pthread_self", "_OBJC_CLASS_$_NSThread"]
@@ -455,11 +559,11 @@ Build := [].{
 					return Err("Review the undocumented signpost import ${symbol} in ${object}.")
 				}
 				if object == "Runtime.o" or object == "RocGlueCore.o" {
-					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
+					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.starts_with("_roc_wait_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
 						return Err("${object} imports ${symbol}, but page runtime and glue must link without worker services.")
 					}
 				}
-				if Build.parking.contains(symbol) {
+				if Build.parking.contains(symbol) or symbol.starts_with("_roc_wait_") {
 					return Err("${object} imports ${symbol}, but only a C or Zig frame may park a coroutine.")
 				}
 				if beneath.contains(object) and Build.thread_affine.contains(symbol) {
@@ -881,7 +985,7 @@ Build := [].{
 		for line in lines {
 			if line.starts_with("@_cdecl(\"zl_host_") {
 				name = line.split_on("\"").get(1) ?? ""
-				if !lines.any(|other| other.starts_with("${name}(")) {
+				if !lines.any(|other| other.drop_prefix("_ = ").starts_with("${name}(")) {
 					return Err("${path} defines ${name} for Zig but needs a call through the C header in the same file to check its signature.")
 				}
 			}
@@ -1255,6 +1359,47 @@ expect {
 		and Build.zig_args(arm, dirs, Plain).get(2) == Ok("-Dtarget=aarch64-macos.15.0")
 }
 
+expect {
+	arm = { ..x64, roc: "arm64mac", tapi: "arm64-macos" }
+	code = |instructions| Str.join_with(instructions.map(|text| "    1b54: 38ff8108     \t${text}"), "\n")
+	(enter, swap, event, leave) = ("stp\tx29, x30, [sp, #-0x10]!", "swpalb\twzr, w8, [x8]", "casl\tx9, x10, [x0]", "ldp\tx29, x30, [sp], #0x10")
+	raise = code([enter, swap, event, leave, "ret"])
+	clear = code([enter, event, swap, leave, "ret"])
+	weak = "swplb\twzr, w8, [x8]"
+	intel = |instructions| code(["pushq\t%rbp", "nopw\t%cs:(%rax,%rax)"].concat(instructions).append("retq"))
+	Build.signal_order(arm, { raise, clear }) == Ok({})
+		and Build.signal_order(arm, { raise: code([weak, event]), clear }).is_err()
+		and Build.signal_order(arm, { raise, clear: code([event, weak]) }).is_err()
+		and Build.signal_order(arm, { raise: clear, clear }).is_err()
+		and Build.signal_order(arm, { raise, clear: raise }).is_err()
+		and Build.signal_order(arm, { raise, clear: code([swap, "bl\t0x1b20"]) }).is_err()
+		and Build.signal_order(arm, { raise, clear: code([swap, leave, "b\t0x1b20"]) }).is_err()
+		and Build.signal_order(x64, { raise: intel(["xchgb\t%al, 0x8(%rdi)"]), clear: intel(["xchgb\t%al, 0x8(%rdi)", "jmp\t0x1b20"]) }).is_err()
+		and Build.signal_order(arm, { raise: "", clear: "" }).is_err()
+		and Build.signal_order(x64, { raise: intel(["xchgb\t%al, 0x8(%rdi)", "movq\t(%rbx), %rax"]), clear: intel(["movq\t(%rdi), %rax", "xchgb\t%al, 0x8(%rdi)"]) }) == Ok({})
+}
+
+## A host library with one member: a Mach-O object whose segment has two
+## sections. An object with two code sections must not hide one with none.
+expect {
+	le = |n| [n % 256, n // 256 % 256, n // 65536 % 256, n // 16777216].map(U64.to_u8_wrap)
+	section = |name, segment| Build.section_name(name, segment).concat(List.repeat(0, 48))
+	object = |code, other| {
+		sections = section(code, "__TEXT").concat(section(other, "__TEXT"))
+		command = le(0x19).concat(le(72 + 160)).concat(List.repeat(0, 56)).concat(le(2)).concat(le(0)).concat(sections)
+		le(0xfeedfacf).concat(List.repeat(0, 12)).concat(le(2)).concat(List.repeat(0, 12)).concat(le(0x1b)).concat(le(8)).concat(command)
+	}
+	pad = |text, len| text.concat(Str.repeat(" ", len - text.count_utf8_bytes())).to_utf8()
+	archive = |code, other| {
+		data = "Views.o\u(0)".to_utf8().concat(object(code, other))
+		"!<arch>\n".to_utf8().concat(pad("#1/8", 16)).concat(pad("", 32)).concat(pad(data.len().to_str(), 10)).concat("`\n".to_utf8()).concat(data)
+	}
+	Build.host_section(archive("__text", "__const")) == Ok({ bytes: archive("__host", "__const"), objects: 1 })
+		and Build.host_section(archive("__other", "__const")).map_err(|error| error.starts_with("Views.o ")) == Err(Bool.True)
+		and Build.host_section(archive("__text", "__text")).is_err()
+		and Build.host_section([1, 2]).is_err()
+}
+
 ## These digests are for host/zig/build.zig before and after appending one LF.
 ## A cached host from before the edit must not match the edited build recipe.
 expect {
@@ -1273,6 +1418,8 @@ expect {
 expect {
 	lock = "build/host-x64mac/Instance.o: _os_unfair_lock_lock"
 	Build.park_check(["build/host-arm64mac/Bridge.o: _zl_yield"], []) == Err("Bridge.o imports _zl_yield, but only a C or Zig frame may park a coroutine.")
+		and Build.park_check(["Bridge.o: _roc_wait_sleep"], []).is_err()
+		and Build.park_check(["build/host-x64mac/WorkerThread.o: _os_unfair_lock_lock"], Build.beneath_roc).is_err()
 		and Build.park_check([lock], ["Instance.o"]) == Err("Instance.o imports _os_unfair_lock_lock, but a Swift frame below Roc cannot rely on the current thread.")
 		and Build.park_check([lock, "Instance.o: _zl_current", ""], ["Other.o"]) == Ok({})
 		and Build.park_check(["unexpected nm format"], []).is_err()
@@ -1294,6 +1441,8 @@ expect {
 	source = "@_cdecl(\"zl_host_fatal\")\npublic func fail() {}\n// zl_host_fatal(nil, 0)\n"
 	Build.defined_for_zig("Fatal.swift", source).is_err()
 		and Build.defined_for_zig("Fatal.swift", Str.concat(source, "    zl_host_fatal(nil, 0)\n")) == Ok({})
+		and Build.defined_for_zig("Fatal.swift", Str.concat(source, "    _ = zl_host_fatal(nil, 0)\n")) == Ok({})
+		and Build.defined_for_zig("Fatal.swift", Str.concat(source, "    _ = other.zl_host_fatal(nil, 0)\n")).is_err()
 		and Build.defined_for_zig("Runtime.swift", "@_cdecl(\"roc_alloc\")") == Ok({})
 }
 

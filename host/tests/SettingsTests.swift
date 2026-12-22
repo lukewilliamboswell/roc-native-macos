@@ -168,7 +168,7 @@ enum SettingsTests {
             try check(!headless.alerts && headless.screen == .live, "Headless tests did not disable alerts independently of spec mode.")
         },
         Case("SettingsTests.workers") {
-            for (word, count) in [("1", 1), ("7", 7), ("64", 64), ("65", 64),
+            for (word, count) in [("1", 1), ("7", 7), ("31", 31), ("32", 31),
                                   ("0", 3), ("-1", 3), ("bad", 3), ("", 3), ("18446744073709551615", 3)] {
                 let settings = Settings(environment: ["ROC_WORKERS": word], activeProcessorCount: 4)
                 try check(settings.workers == count, "The worker count for '\(word)' was \(settings.workers), expected \(count).")

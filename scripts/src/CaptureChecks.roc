@@ -47,6 +47,7 @@ CaptureChecks := [].{
 			("tests/apps/workers", "cancel"),
 			("tests/apps/workers", "quit"),
 			("tests/apps/worker-resources", "internal"),
+			("tests/apps/worker-waits", "naps"),
 		] {
 			paths = app_dir.split_on("/")
 			app_name = paths.last() ?? ""
@@ -135,6 +136,7 @@ CaptureChecks := [].{
 			"progress" => "SELECT count(*)>0 FROM effects WHERE kind=1 AND event='progress';"
 			"inspect" => "SELECT count(*)>0 FROM transitions WHERE model='effect_records' AND action='resultDelivered';"
 			"crash" => "SELECT count(*)=1 FROM worker_jobs WHERE outcome='lost-crash';"
+			"naps" => "SELECT sum(action='parked')>=4 AND sum(action='resumed')>=4 AND (SELECT count(*)=4 AND min(waits)=1 FROM worker_jobs) FROM transitions WHERE model='worker_pool';"
 			"cancel" => "SELECT count(*)>0 FROM worker_jobs WHERE outcome='cancelled';"
 			_ => return Ok({})
 		}

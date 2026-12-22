@@ -18,7 +18,7 @@ Several plans add a service whose cost must be bounded. Each would otherwise add
 
 **More names in `idle_work`.** The table has one row for each window and stretch between updates, with AppKit's layout work. It takes the other work that the main thread does outside a turn, an update and a request: a timer that finds nothing to do, or a question AppKit asks. Work that belongs to no window has `window_id` 0.
 
-What a capture says about threads, wakeups from idle, open handles and job memory comes from the worker plans, and this plan adds none of it: `threads_os` and `idle_wakeups` from "Let a worker job wait without holding a pool slot", `handles_live` from "Stream updates from a worker task to the page", handles by kind and `fds_open` from "Give a job's handles kinds, caps and a close when the job ends", and a job's peak from "Stop a job that outgrows its `memory_limit`". `idle_wakeups` says that the process woke, and `wake-without-turn` says which part of the host woke it for nothing.
+What a capture says about threads, wakeups, open handles and job memory comes from the worker plans, and this plan adds none of it: `threads_os` and `wakeups` from "Let a worker job wait without holding a pool slot", `handles_live` from "Stream updates from a worker task to the page", handles by kind and `fds_open` from "Give a job's handles kinds, caps and a close when the job ends", and a job's peak from "Stop a job that outgrows its `memory_limit`". `wakeups` says that the process woke, and `wake-without-turn` says which part of the host woke it for nothing.
 
 | `op` | Where it is counted | Added by |
 |---|---|---|

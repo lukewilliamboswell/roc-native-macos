@@ -2,7 +2,7 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 7. SQLite 3.8.2 or
+A macOS observatory file uses SQLite schema version 8. SQLite 3.8.2 or
 later can read the file, regardless of which macOS version wrote it.
 During recording, read the database in place so SQLite can see its
 write-ahead log. Close the app before copying the file. See
@@ -30,7 +30,7 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version, platform` | `7` and `macos`
+| `schema_version, platform` | `8` and `macos`
 | `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
@@ -162,7 +162,8 @@ include time producers spent waiting for the writer.
 == Threads
 
 `threads.id` identifies the thread. `name` is `ui` for the main thread,
-`roc-worker-N` for a worker, or a generated name if its first record was lost.
+`roc-worker-N` for a thread that runs worker jobs, or a generated name if
+its first record was lost. A job that waits can wake on another thread.
 `role` is `ui` or `worker`. `os_tid` is the system thread number.
 `started_ns` and `first_ns` give the first observation. `exited_ns`
 is the observed exit or session end on the main thread, otherwise null.
@@ -565,10 +566,16 @@ a worker registers uses the UI thread, which closed the job.
 `queued_ns, started_ns` and `ended_ns` mark admission, dispatch and
 completion. A job cancelled before dispatch has `started_ns = ended_ns`.
 `wait` is `cpu` if the job waited for a free worker and `none` otherwise.
-`run_ns` sums the time inside guarded Roc calls. Cancellation ends the
+`run_ns` sums the time inside guarded Roc calls, without the job's waits.
+`waits` counts them: how often the job let its thread go in a hosted function.
+`thread_id` is the last thread that it ran on. Cancellation ends the
 effect immediately. Its job may continue to run. The job row closes when
 work ends or the page retires, whichever comes first, with the outcome
 already chosen for the effect.
+A running job that is told to stop has the time of that in
+`cancel_requested_ns`, and the time that its call ended in `cancel_done_ns`.
+`stop_tries` counts how often the stop tried to interrupt it: each signal sent,
+and each time that the job was found without a thread.
 `slices, restarts` and `reserved_bytes` are zero on macOS.
 
 `alloc_calls` and `alloc_bytes` count the Roc allocations of the job's own
@@ -703,6 +710,8 @@ it cannot queue, even in lossless mode. Look for `samples` in `gaps` and
 | `effects_queued` | Outstanding service requests, including timers, transfers, file operations and worker requests
 | `workers_running` | Worker slots assigned a job
 | `threads_live` | Recorder-registered threads alive at the sample time
+| `threads_os` | All threads of the process
+| `wakeups` | Times that a timer or another interrupt has woken a thread of the process since it started. The sampler itself adds about ten a second
 | `gdi_handles, user_handles, raster_backlog, storage_queued` | Windows counters, zero on macOS
 |===
 

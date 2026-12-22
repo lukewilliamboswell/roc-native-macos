@@ -64,16 +64,14 @@ enum RunnerTests {
                 try rejectsFatal(fixture, diagnostic: "Child reported a sanitizer error")
             }
         },
-        Case("RunnerTests.unwindCasesOnlyRunPlain") {
+        Case("RunnerTests.unwindCasesSkipTheirSanitizers") {
             for fixture in unwindFixtures {
                 let result = try ChildRun.run(["--case", fixture.name])
                 try check(result.reason == .exit && result.status == 0 && !result.timedOut,
                           "Unexpected disposition for \(fixture.name).\n\(result.errorText)")
-                #if HOST_TEST_SANITIZED
-                try check(result.errorText.isEmpty, "Ran \(fixture.name) under sanitizers.")
-                #else
-                try check(result.errorText == "Ran unwind fixture.\n", "Skipped \(fixture.name) in the plain runner.")
-                #endif
+                let skipped = fixture.unsafeUnwind?.isSkipped == true
+                try check(result.errorText == (skipped ? "" : "Ran unwind fixture.\n"),
+                          skipped ? "Ran \(fixture.name) in this runner." : "Skipped \(fixture.name) in this runner.")
             }
         },
         Case("RunnerTests.killsTimedOutChild") {

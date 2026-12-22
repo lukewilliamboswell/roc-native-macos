@@ -408,7 +408,7 @@ enum ServiceTableTests {
                           "Timeout did not close the request or allowed a late callback.")
             }
         },
-        Case("ServiceTableTests.workerInternalFault", unsafeUnwind: .workerLongJump) {
+        Case("ServiceTableTests.workerInternalFault") {
             installWorkerHooks()
             defer { workerRuntimeHooks = nil }
             try recording(configure: { $0.workCall = roc_test_worker_internal_fault }) { host in

@@ -240,6 +240,7 @@ enum ObserveAllocationTests {
                 roc_test_engine_set_results(stub)
                 let answered = DispatchSemaphore(value: 0)
                 let retired = DispatchSemaphore(value: 0)
+                WorkerRuntime.start(limit: 1)
                 let worker = WorkerThread(seq: 7, observation: recording) { _, reply in
                     switch reply {
                     case .answered: answered.signal()
@@ -264,7 +265,7 @@ enum ObserveAllocationTests {
                 let rows = "(kind='alloc' AND bytes=397) OR (kind='realloc' AND bytes=399 AND prior_bytes=397) OR (kind='free' AND prior_bytes=399)"
                 try expect(db, """
                     SELECT COUNT(*) FROM allocations JOIN threads ON threads.id=thread_id
-                    WHERE (\(rows)) AND name='roc-worker-7' AND turn_id>0 AND exited_ns IS NOT NULL
+                    WHERE (\(rows)) AND name GLOB 'roc-worker-*' AND turn_id>0
                     """, "36000")
                 try expect(db, "SELECT SUM(weight*bytes-prior_weight*coalesce(prior_bytes,0)) FROM allocations", "0")
                 try expect(db, """

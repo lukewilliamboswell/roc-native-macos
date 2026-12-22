@@ -14,12 +14,13 @@ CaptureModels := [].{
 		check_action: CaptureModels.pool_action,
 	}
 
-	## The limit and the six counters come first. Then five integers a job, four
-	## a worker, and three lists, each part with its count before it.
+	## The limit, seven counters, the resumes and the workers that are leaving
+	## come first. Then six integers a job, four a worker, and three lists, each
+	## part with its count before it.
 	pool_snapshot : List(I64) -> Bool
 	pool_snapshot = |args| match args {
-		[limit, started, answered, lost, stopped, timed_out, dropped, .. as parts] =>
-			limit > 0 and started >= stopped and [answered, lost, stopped, timed_out, dropped].all(|count| count >= 0) and [5, 4, 1, 1, 1].fold(
+		[limit, started, answered, lost, stopped, timed_out, dropped, retired, resumes, leaving, .. as parts] =>
+			limit > 0 and started >= stopped and [answered, lost, stopped, timed_out, dropped, retired, resumes, leaving].all(|count| count >= 0) and [6, 4, 1, 1, 1].fold(
 				Ok(parts),
 				|rest, width| match rest {
 					Ok([count, .. as items]) if count >= 0 and count.to_u64_wrap() <= items.len() // width =>
@@ -35,8 +36,8 @@ CaptureModels := [].{
 		arity = match action {
 			"submit" => 3
 			"answered" => 4
-			"forgot" | "cancel" | "timedOut" | "overran" | "release" => 1
-			"pump" | "teardown" => 0
+			"forgot" | "parked" | "resumed" | "cancel" | "timedOut" | "overran" | "release" => 1
+			"pump" | "left" | "teardown" => 0
 			_ => return Unknown
 		}
 		if (args.len() == arity) Valid else Malformed
@@ -239,11 +240,11 @@ expect CaptureModels.frame_action("gpuPosted", [-7, 4]) == Malformed
 expect CaptureModels.frame_action("gpu", [7, 4, 1]) == Malformed
 expect CaptureModels.frame_action("invented", [7, 4]) == Unknown
 
-expect CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-expect CaptureModels.pool_snapshot([2, 1, 3, 0, 0, 0, 1, 1, 7, 0, 0, 0, 1, 1, 1, 7, 0, 0, 0, 0, 0])
-expect !CaptureModels.pool_snapshot([2, 1, 0, 0, 0, 0, 0, 2, 7, 0, 0, 0, 1])
-expect !CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4])
-expect !CaptureModels.pool_snapshot([2, 1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+expect CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+expect CaptureModels.pool_snapshot([2, 1, 3, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, 0, 0, 1, 0, 1, 1, 7, 0, 0, 0, 0, 0])
+expect !CaptureModels.pool_snapshot([2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 7, 0, 0, 0, 1, 0])
+expect !CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4])
+expect !CaptureModels.pool_snapshot([2, 1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 expect CaptureModels.pool_action("submit", [7, 0, 1]) == Valid
 expect CaptureModels.pool_action("pump", [1]) == Malformed
 expect CaptureModels.pool_action("admit", [1]) == Unknown

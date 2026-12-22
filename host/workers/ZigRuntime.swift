@@ -17,3 +17,27 @@ public func workerRuntimeFatal(_ bytes: UnsafePointer<CChar>?, _ length: UInt64)
 private func checkFatalSignature(_ message: UnsafePointer<CChar>) {
     zl_host_fatal(message, 0)
 }
+
+/// The threads that every worker instance shares. They start with the first
+/// worker and stay until the process ends.
+@MainActor
+enum WorkerRuntime {
+    /// Each instance runs Roc on a stack of its own: jobs recurse (the
+    /// payload codec does, up to 128 levels of the app's data). It is
+    /// committed at once, and memory is used only for the pages a job touches.
+    static let stackBytes: UInt64 = 64 << 20
+
+    private static var started = false
+
+    static func start(limit: Int) {
+        guard !started else { return }
+        #if HOST_TEST
+        // The pools of all tests share the threads that the first one starts.
+        let limit = max(limit, 8)
+        #endif
+        guard zl_start(UInt32(WorkerSchedule.executors(limit: limit)), stackBytes) == 1 else {
+            fatal("the host could not start its worker threads")
+        }
+        started = true
+    }
+}

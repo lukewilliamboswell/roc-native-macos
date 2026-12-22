@@ -336,13 +336,38 @@ input holds: `file.read!(range), file.contents!()` and
 opens a builder, and `append!, append_file!` and `finish!` write a new
 file the answer may hold, which the page can read, digest and save like a
 file the user gave it. A builder never outlives its job, and a job may
-append at most 256 MiB. A job cannot wait for a timer, an event or the
-network, and the window sees nothing of it until it answers. These effects
-are only for jobs: page code cannot call them.
+append at most 256 MiB. The window sees nothing of a job until it answers.
+These effects are only for jobs: page code cannot call them.
 
-The pool:: One worker per core but one, from one to eight. Jobs beyond
-that wait their turn; a stopped job's worker is replaced. `ROC_WORKERS=N`
-sets the size, and a test's `pool:N` step does too
+Waiting:: `System.sleep!(ms)` waits at least that many milliseconds. A job
+that waits holds no worker and no thread, so other jobs run meanwhile, and
+thousands can wait at once. `0` lets the jobs that are running go first and keeps
+the worker. A wait is at most 4,294,967,295 ms, about 49.7 days. The time counts towards the
+task's `timeout`, and a cancelled job stops waiting at once. The page and a
+preparation get `Err(WrongContext)`. An app that wants more than 32 jobs in
+flight raises its program's `max_inflight`.
++
+[source,roc]
+----
+## Wait longer before each retry: 250 ms, then 500 ms, then 750 ms.
+back_off! : U64 => Try({}, [WrongContext])
+back_off! = |attempt| System.sleep!(250 * attempt)
+----
+
+The pool:: The pool starts as many jobs at once as there are cores but one,
+from one to eight. Jobs beyond that wait their turn. A job in `System.sleep!`
+does not count, so another starts meanwhile. When a sleep ends, its job goes on at
+once, even above that number: if many wake together and then compute, up to
+twice that number plus two run at once. To keep cores free for other work, do
+the long computation in a job that never waits. `System.sleep!(0)` only lets
+other running jobs go first. Its job still counts, so no queued job starts.
+Stopping:: A stopped job ends at its next allocation or call to the host. One
+that only computes usually ends within about 20 ms. It takes longer in a loop
+that spends most of its time copying large lists, because a stop can't
+interrupt a copy. With `--opt=interpreter` a job ends only at an allocation or a
+call to the host.
+The size of the pool:: `ROC_WORKERS=N`
+sets the size, up to 31, and so does a spec's `(worker-pool N)` setup
 (xref:specs.adoc#steps[Steps]).
 
 [#boot-facts]

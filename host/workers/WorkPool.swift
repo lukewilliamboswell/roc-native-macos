@@ -31,16 +31,16 @@ final class WorkJob {
     }
 }
 
-/// The worker pool: the threads and the jobs that its schedule names. The
+/// The worker pool: the workers and the jobs that its schedule names. The
 /// schedule decides and `WorkService` carries it out. Main thread only.
 @MainActor
 final class WorkPool {
     /// The longest a request may run (design.md: ten minutes).
     static let maxTimeoutMs: UInt32 = 600_000
 
-    /// At most one worker per core but the main thread's (the UI keeps a
-    /// core), at least one and at most eight (roc-signals' default
-    /// `maxWorkers`). `ROC_WORKERS` sets the limit, as does a spec's
+    /// At most one job computes per core but the main thread's (the UI keeps
+    /// a core), at least one and at most eight (roc-signals' default
+    /// `maxWorkers`). A job that waits does not count. `ROC_WORKERS` sets the limit, as does a spec's
     /// `(worker-pool N)` before the first job.
     var schedule = WorkerSchedule(limit: Settings.current.workers)
 
@@ -49,9 +49,11 @@ final class WorkPool {
     /// Every job in the schedule, with those that only finish.
     var jobs: [WorkerSchedule.JobID: WorkJob] = [:]
     var workers: [WorkerSchedule.WorkerID: WorkerThread] = [:]
+    let waits = WaitBoard()
     // A stopped worker can still be running. Keep its timing until its
-    // thread retires or the host tears down, independently of the wire id.
-    fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (worker: WorkerThread, timing: WorkerJobTiming, outcome: ObserveOutcome)] = [:]
+    // coroutine ends or the host tears down, independently of the wire id.
+    // Until then `await-work` waits for it too.
+    fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (timing: WorkerJobTiming?, outcome: ObserveOutcome, claim: Pending.Request)] = [:]
     /// Non-nil during a spec hold. Each live worker can have one queued answer.
     var heldReplies: [(worker: WorkerThread, reply: WorkerReply)]?
     /// One timer, for the earliest deadline of any job.
@@ -63,7 +65,7 @@ final class WorkPool {
 
     var summary: String {
         let counts = schedule.counts
-        return "workers: limit \(schedule.limit), \(schedule.live) live, \(schedule.running) running, \(schedule.waiting) queued; \(counts.started) started, \(counts.answered) answered, \(counts.lost) lost, \(counts.stopped) stopped, \(counts.timedOut) timed out, \(counts.dropped) dropped"
+        return "workers: limit \(schedule.limit), \(schedule.live) live, \(schedule.running) running, \(schedule.asleep) waiting, \(schedule.waiting) queued; \(counts.started) started, \(counts.answered) answered, \(counts.lost) lost, \(counts.stopped) stopped, \(counts.timedOut) timed out, \(counts.dropped) dropped"
     }
 }
 
@@ -103,7 +105,8 @@ extension WorkService {
         for command in commands {
             switch command {
             case .start(let id):
-                work.workers[id] = WorkerThread(seq: id) { [weak self] worker, reply in
+                WorkerRuntime.start(limit: work.schedule.limit)
+                work.workers[id] = WorkerThread(seq: id, waits: work.waits) { [weak self] worker, reply in
                     MainActorFIFO.shared.post { self?.workerReplied(worker, reply) }
                 }
                 context.trace("worker \(id): started (limit \(work.schedule.limit))")
@@ -139,13 +142,21 @@ extension WorkService {
     /// one in flight. A stopped worker's retirement can still close its
     /// timing record.
     func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply, releasingHeld: Bool = false) {
+        // A worker notes its waits before it replies, but their message can come
+        // later than this one.
+        for change in work.waits.take() { apply(change) }
         switch reply {
         case .retired:
             if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
-                stopped.timing.record(thread: worker.observedThread, outcome: stopped.outcome)
+                stopped.timing?.record(outcome: stopped.outcome)
+                stopped.claim.finish()
             }
+            work.schedule.left()
+            pumpWork()
         case .forgot:
-            work.schedule.forgot(worker.seq)
+            perform(work.schedule.forgot(worker.seq))
+            pumpWork()
+        case .waits:
             pumpWork()
         case .answered(let sequence, let outcome):
             guard work.workers[worker.seq] === worker, let job = work.jobs[sequence] else {
@@ -163,13 +174,31 @@ extension WorkService {
             defer { job.finishingClaim?.finish() }
             Observe.current?.writer.gauges.workers(-1)
             perform(commands)
-            answer(job, outcome, verdict, thread: worker.observedThread)
+            answer(job, outcome, verdict)
             setTimer()
             pumpWork()
         }
     }
 
-    private func answer(_ job: WorkJob, _ outcome: JobOutcome, _ verdict: WorkerSchedule.Verdict, thread: Int64) {
+    /// Bring the schedule up to where the job is. A job that parked and resumed
+    /// in between did so at least once, which lets a queued job start.
+    private func apply(_ change: WaitBoard.Change) {
+        func pass(parked: Bool) {
+            if parked {
+                work.schedule.parked(change.job, on: change.worker)
+            } else {
+                perform(work.schedule.resumed(change.job, on: change.worker))
+            }
+        }
+        if work.schedule.isAsleep(change.job) != change.parked {
+            pass(parked: change.parked)
+        } else if change.turned {
+            pass(parked: !change.parked)
+            pass(parked: change.parked)
+        }
+    }
+
+    private func answer(_ job: WorkJob, _ outcome: JobOutcome, _ verdict: WorkerSchedule.Verdict) {
         let current = verdict == .deliver
         if current {
             work.requested.removeValue(forKey: job.id)
@@ -178,12 +207,12 @@ extension WorkService {
         switch outcome {
         case .done(let output, let files, _) where current:
             context.trace("work \(job.id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(files.count) files)")
-            deliverWork(job.request, output, files) { job.timing?.record(thread: thread, outcome: $0) }
+            deliverWork(job.request, output, files) { job.timing?.record(outcome: $0) }
         case .done:
-            job.timing?.record(thread: thread, outcome: .cancelled)
+            job.timing?.record(outcome: .cancelled)
             context.trace("work \(job.id) \(job.task): finished after it was cancelled; answer dropped")
         case .lost(let code, let message):
-            job.timing?.record(thread: thread, outcome: current ? outcome.observed : .cancelled)
+            job.timing?.record(outcome: current ? outcome.observed : .cancelled)
             let fault = WorkFault.of(code)
             guard current else {
                 return context.trace("work \(job.id) \(job.task): lost [\(fault.name)] after it was cancelled; dropped")
@@ -222,18 +251,19 @@ extension WorkService {
         work.jobs.removeValue(forKey: job.request.sequence)
         switch from {
         case .waiting:
-            job.timing?.record(thread: 0, outcome: outcome)
+            job.timing?.record(outcome: outcome)
             context.trace("work \(job.id) \(job.task): \(why) while waiting")
         case .running(let id):
-            let worker = work.workers[id]!
+            let worker = work.workers[id]
             work.heldReplies?.removeAll { $0.worker === worker }
-            if let timing = job.timing { work.stoppedJobs[id] = (worker, timing, outcome) }
+            job.timing?.stopRequested = job.timing?.token.now()
+            work.stoppedJobs[id] = (job.timing, outcome, context.requests.claimWork())
             Observe.current?.writer.gauges.workers(-1)
             job.finishingClaim?.finish()
             context.trace("worker \(id): stopped (\(why))")
         }
-        // The thread unwinds the job at its next allocation or hosted call,
-        // discards the instance and ends.
+        // The worker unwinds the job at its next allocation or hosted call, or
+        // out of its wait. It then discards the instance and ends.
         perform(commands)
     }
 
@@ -291,17 +321,18 @@ extension WorkService {
         work.timer = nil
         let cutoff = Observe.current?.now()
         for stopped in work.stoppedJobs.values {
-            stopped.timing.record(thread: stopped.worker.observedThread, outcome: stopped.outcome, cutoff: cutoff)
+            stopped.timing?.record(outcome: stopped.outcome, cutoff: cutoff)
+            stopped.claim.finish()
         }
         work.stoppedJobs.removeAll()
         let commands = work.schedule.teardown()
-        for case .stop(let id, job: let sequence?) in commands {
+        for case .stop(_, job: let sequence?) in commands {
             guard let job = work.jobs.removeValue(forKey: sequence) else { continue }
             Observe.current?.writer.gauges.workers(-1)
-            job.timing?.record(thread: work.workers[id]!.observedThread, outcome: .cancelled, cutoff: cutoff)
+            job.timing?.record(outcome: .cancelled, cutoff: cutoff)
             job.finishingClaim?.finish()
         }
-        for job in work.jobs.values { job.timing?.record(thread: 0, outcome: .cancelled, cutoff: cutoff) }
+        for job in work.jobs.values { job.timing?.record(outcome: .cancelled, cutoff: cutoff) }
         work.jobs.removeAll()
         work.requested.removeAll()
         if !commands.isEmpty { context.trace("workers: \(commands.count) stopped at teardown") }

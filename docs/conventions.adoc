@@ -38,7 +38,7 @@ the Xcode tools. The stages run in the order shown.
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
 | `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
 | `fixtures` | the specs of the apps in `tests/apps/`, optionally selected with `FIXTURES`
-| `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. The harnesses' timing ratios are reported as diagnostics and never fail
+| `bench` | every harness under `bench/`, built and run at a token size (`bench/<name>/run.sh --smoke`) so it never goes stale, failing unless the run does what it measures; then its specs, `bench/<name>/tests/specs/*.scm`, which count a turn's work with the same bounds at two sizes: a hover or a cooling timer at N=20 and N=60 cells, a tick writing 3 rows and a selection at 2,000 and 200,000 rows. It compares the jobs of `bench/waits` at three sizes: up to 256 that wait at once and 128 that are stopped at once. The harnesses' timing ratios are reported as diagnostics and never fail
 | `models` | Quint witnesses, simulated invariants, trace replay with seed 1 and validation of real host captures (xref:checking.adoc#model-the-hosts-state-machines[Model the host's state machines])
 | `matrix` | every build an author can ask `roc build` for, of the fixture `tests/matrix/arith` (the library calls 128-bit, `Dec` and float arithmetic lower to, at every count its Next button reaches) and `tests/apps/workers` (worker threads, and a crashed job's unwind): each built with every `--opt` (`speed, size, dev, interpreter`) and `--specialize` (`yes, no`) for this Mac's own target and run against its specs (`arith`'s `rows` and `highest`, `workers`' `crash`; `matrix --update` rewrites their dumps from the first build), then `arith` with every `--opt` but `interpreter` (which builds only for the native target) for the other Mac targets, each linked, and run too where this Mac runs it: `x64v1mac` under Rosetta on Apple silicon, natively on an Intel Mac. Programs go to `build/matrix/`. It takes about 10 minutes on an M-series Mac, most of it `workers` with `--specialize=yes` (see "Large stores compile slowly with specialization" in `UPSTREAM_COMPILER_BUGS.md`). A missing system symbol fails here first, so take it into `host/interfaces.json` with its evidence
 | `bundle` | the bundle from the `build` stage's inputs, and its consumer test: `roc install macos`, then `roc run macos` with `init, build, test` in the `dev` and `speed` profiles, `star --check` and `ci package` against it
@@ -353,7 +353,7 @@ when you expose a module or rename an entry.
 | Requests and denials validated from captures. Model actions replayed
 
 | `worker_pool` for `WorkerSchedule` in `host/core/WorkerSchedule.swift`
-| A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and the pool never exceeds its limit. A stopped worker leaves the pool at once. No job waits while a worker could take it. Nothing is left after teardown.
+| A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and no more jobs than the limit start while others run. A job that waits counts for nothing, and one that wakes finds a thread. A stopped worker leaves the pool at once. No job is queued while a worker could take it. Nothing is left after teardown.
 | Validated from captures. Generated traces replayed
 
 | `grants` for `GrantSeal` and `GrantTable` in `host/core/`
@@ -380,7 +380,8 @@ as `roc` outside the pinned development environment.
 
 See xref:architecture.adoc#host-directories[The directories] for host source
 ownership and xref:architecture.adoc#host-standing-rules[Standing rules]
-for where to put new code.
+for where to put new code. For what a worker job calls in the host, see
+xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
 
 Each native element kind has a `*Kind.swift` file under `host/elements/`
 and one registration in `ElementRegistry.swift`. See

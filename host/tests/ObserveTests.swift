@@ -83,7 +83,7 @@ enum ObserveTests {
                 effect.record(.started)
                 let task = "X\0" + String(repeating: "a", count: 123) + "🐑"
                 effect.workerJob(thread: Int64.max, task: task, queued: 1, started: 2, ended: 3,
-                                 waited: true, run: 1, outcome: .lostCrash, work: AllocationCost(calls: 3, bytes: 99))
+                                 waited: true, run: 1, waits: 6, tries: 7, stop: (2, 3), outcome: .lostCrash, work: AllocationCost(calls: 3, bytes: 99))
                 effect.span(.roc, thread: Int64.max, start: 2, end: 3)
                 effect.record(.completed, outcome: .lostCrash)
                 tick.recordSync(window: 22, start: 20, end: 60, turns: 1, bytes: 17,
@@ -108,7 +108,7 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "wal"),
-                    ("SELECT value FROM metadata WHERE key='schema_version'", "7"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", "8"),
                     ("SELECT value FROM metadata WHERE key='platform'", "macos"),
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
@@ -135,7 +135,7 @@ enum ObserveTests {
                     ("SELECT COUNT(*) FROM effects WHERE kind=8 AND effect_id=42", "5"),
                     ("SELECT turn_id FROM effects WHERE event='delivered' AND outcome IS NULL", String(next.id)),
                     ("SELECT outcome FROM effects WHERE event='completed'", "lost-crash"),
-                    ("SELECT length(task) FROM worker_jobs WHERE substr(task, 1, 3)='X\\0' AND outcome='lost-crash' AND wait='cpu' AND run_ns=1 AND effect_id=42", "126"),
+                    ("SELECT length(task) FROM worker_jobs WHERE substr(task, 1, 3)='X\\0' AND outcome='lost-crash' AND wait='cpu' AND run_ns=1 AND waits=6 AND stop_tries=7 AND cancel_done_ns-cancel_requested_ns=1 AND effect_id=42", "126"),
                     ("SELECT alloc_bytes FROM worker_jobs WHERE alloc_calls=3 AND prepare_alloc_calls=0 AND prepare_alloc_bytes=0", "99"),
                     ("SELECT arg FROM spans WHERE span='roc-work' AND end_ns-start_ns=1", "42"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='handles' AND coalesced=0", "1"),

@@ -22,8 +22,6 @@ nonisolated func rocGrantRegisterWorkers() -> UInt8 {
 @MainActor
 func installWorkerHooks() {
     precondition(Thread.isMainThread && workerRuntimeHooks == nil)
-    // Fatal reporting can look up the current worker as soon as these hooks are installed.
-    _ = workerKey
     workerRuntimeHooks = WorkerRuntimeHooks(
         hosted: RocHosted.self,
         allocate: { size, alignment in WorkerContext.current?.allocate(size, alignment) },
@@ -51,15 +49,19 @@ private let linkBytes = 32
 /// The most diagnostic text a fault keeps.
 let messageCapacity = 512
 
-/// One worker thread's state for the runtime symbols, in memory of its own
-/// so they reach it with plain loads (no reference counting on the hot
-/// path). Only its thread touches it, except `stop`, which the main thread
-/// sets to ask a running job to stop.
+/// One instance's state for the runtime symbols, in memory of its own so
+/// they reach it with plain loads (no reference counting on the hot path).
+/// Only its coroutine touches it, except `stop`, which the main thread sets
+/// to ask a running job to stop.
 struct WorkerContext {
     /// The current guarded call's jump point.
     var jump: UnsafeMutablePointer<jmp_buf>
     /// A guarded call is running: a fault may unwind it.
     var inCall = false
+    /// That call is a task's job, which may wait.
+    var mayWait = false
+    /// The running job in the schedule.
+    var job: UInt64 = 0
     var observedJob: Int64 = 0
     var detailProducer: ObserveDetailProducer?
     /// The newest live allocation's link; the heap is a doubly linked list.
@@ -69,8 +71,7 @@ struct WorkerContext {
     var liveCount = 0
     var allocations = AllocTally()
     /// Set (non-zero) by the main thread when the job is stopped. Read on
-    /// every allocation and hosted call; a stale read only delays the stop to
-    /// the next one.
+    /// every allocation and hosted call. A stale read only delays the stop.
     var stop: UnsafeMutablePointer<Atomic<UInt8>>
     /// Why the last call unwound: 0 when it was stopped, else a `WorkFault`.
     var fault: UInt8 = 0
@@ -79,16 +80,15 @@ struct WorkerContext {
     /// The instance's handle table, as `roc_dealloc` checks an address.
     var tableStart: UnsafeMutableRawPointer
     var tableBytes = 0
-    /// The `WorkerThread` running this instance, unretained: it outlives its
-    /// thread's context.
+    /// The `WorkerThread` that owns this context, unretained.
     var worker: UnsafeMutableRawPointer
 
     var thread: WorkerThread { Unmanaged<WorkerThread>.fromOpaque(worker).takeUnretainedValue() }
 
-    /// The worker context of the calling thread, or nil on the main thread
-    /// (and any thread that runs no worker instance).
+    /// The context of the coroutine that runs here, or nil outside a worker.
+    /// The coroutine can wake on another thread, so the runtime keeps this.
     static var current: UnsafeMutablePointer<WorkerContext>? {
-        pthread_getspecific(workerKey)?.assumingMemoryBound(to: WorkerContext.self)
+        zl_current()?.assumingMemoryBound(to: WorkerContext.self)
     }
 
     /// In a hosted function: the running job's context. Outside a job a
@@ -103,16 +103,8 @@ struct WorkerContext {
     }
 }
 
-/// The thread-specific key of `WorkerContext.current`; only worker threads
-/// set it.
-let workerKey: pthread_key_t = {
-    var key = pthread_key_t()
-    if pthread_key_create(&key, nil) != 0 { fatal("cannot create the worker thread key") }
-    return key
-}()
-
 extension UnsafeMutablePointer where Pointee == WorkerContext {
-    /// `roc_alloc` on a worker thread: from the instance's heap.
+    /// `roc_alloc` in a worker: from the instance's heap.
     func allocate(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
         let counting = Settings.countAllocations
         let block = linkBlock(size, alignment, counting: counting)
@@ -144,7 +136,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         return payload
     }
 
-    /// `roc_dealloc` on a worker thread: a handle retires its slot in the
+    /// `roc_dealloc` in a worker: a handle retires its slot in the
     /// instance's table; anything else leaves the heap.
     func deallocate(_ ptr: UnsafeMutableRawPointer) {
         let offset = ptr - pointee.tableStart
@@ -172,7 +164,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         return usable
     }
 
-    /// `roc_realloc` on a worker thread: a new allocation, the old contents
+    /// `roc_realloc` in a worker: a new allocation, the old contents
     /// copied, the old one freed.
     func reallocate(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
         let counting = Settings.countAllocations
@@ -230,11 +222,9 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         flushAllocationDetail()
     }
 
-    /// A stopped job unwinds at its next allocation or hosted call.
+    /// A stopped job unwinds here, if a signal has not reached it first.
     func checkStop() {
         if pointee.inCall, pointee.stop.pointee.load(ordering: .relaxed) != 0 {
-            pointee.fault = 0
-            pointee.messageLength = 0
             roc_guard_unwind(pointee.jump)
         }
     }

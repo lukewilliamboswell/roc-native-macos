@@ -117,7 +117,7 @@ final class WorkService: ServiceHandler {
         case "workers" where line.k > 0:
             let schedule = work.schedule, counts = schedule.counts
             host.emit("@\(line.k) obs")
-            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped)] {
+            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped)] {
                 host.emit("|\(name) \(count)")
             }
         default:

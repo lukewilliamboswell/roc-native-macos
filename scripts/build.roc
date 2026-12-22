@@ -304,7 +304,16 @@ compile! = |target, sources, dir, library, mode| {
 		Clean | Development => ZigBuild.library!(target, Plain)?
 		Separate => ZigBuild.private!(target, dir)?
 	}
-	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects, "${root}/${runtime}").map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")
+	disassembled! = |symbol| capture!("objdump", ["--disassemble-symbols=${symbol}", runtime])
+	Build.signal_order(target, { raise: disassembled!("_zl_signal_raise")?, clear: disassembled!("_zl_signal_clear")? })?
+	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects, "${root}/${runtime}").map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")?
+	archive = Path.utf8(library)
+	bytes = Path.read_bytes!(archive) ? |error| "could not read ${library}: ${Str.inspect(error)}"
+	host = Build.host_section(bytes)?
+	if host.objects != objects.len() + 1 {
+		return Err("${library} has ${host.objects.to_str()} objects for ${objects.len().to_str()} Swift objects and libzl.a.")
+	}
+	Path.write_bytes!(archive, host.bytes).map_err(|error| "could not write ${library}: ${Str.inspect(error)}")
 }
 
 ## The Swift driver follows changes to the sources. Start again when

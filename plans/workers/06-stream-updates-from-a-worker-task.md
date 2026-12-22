@@ -343,7 +343,7 @@ why. The `ticks` stream and the held-page specs stay in
 - **Record:** The `ticks` specs of `tests/apps/workers`, Checksum's hashing spec, Mandelbrot's drawing spec, the roc-star suite `tests/star/services/perf.roc`, and the scenario `stream` in `bench/app`.
 - **Expected cost:** For each frame shown, at most one turn a stream and one layout in all, however many updates were sent. Under `Latest` the page decodes one update and the skipped ones never reach it. An update is copied out of the job's heap once and into the page's list once. A waiting producer uses no CPU and wakes once for each time it waited. Nothing runs while no update is unread. `(expect-work (roc-turn …))` bounds the turns.
 - **Look for:** A turn for an update that leaves the view unchanged. A turn whose `turn_ms` is mostly decoding: send less, or a `File`. Encoding under `Latest` in a job that sends far more than is shown. The pacer's timer armed with nothing to deliver.
-- **Queries:** `growth`, `turns`, `syncs`, `effects`, `workers` (updates sent and delivered), `allocations`, `resources` (`handles_live`, `idle_wakeups`) and `transitions` (`emit`, `wait`, `due`, `take`, `runTurn`).
+- **Queries:** `growth`, `turns`, `syncs`, `effects`, `workers` (updates sent and delivered), `allocations`, `resources` (`handles_live`, `wakeups`) and `transitions` (`emit`, `wait`, `due`, `take`, `runTurn`).
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

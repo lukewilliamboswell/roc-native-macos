@@ -27,6 +27,7 @@ typedef struct {
     RocList keys;
     RocList (*_Nullable grantsCall)(void);
     RocBox prepare;
+    RocBox _Nullable (*_Nullable prepareCall)(RocList job, RocList handles);
     uint32_t version;
     RocList work;
     RocList (*_Nullable workCall)(RocList job, RocList handles);
@@ -46,7 +47,25 @@ size_t roc_test_engine_calls(EngineStubCall *_Nullable out, size_t capacity);
 
 RocList roc_test_worker_internal_fault(RocList job, RocList handles);
 
-// Called on a coroutine. The switch leaves no Swift frame parked.
-void roc_test_zig_job(void *_Nullable context);
+// A step of a coroutine. The switch leaves no Swift frame parked.
+uint8_t roc_test_zig_job(void *_Nullable context);
+uint32_t roc_test_zig_jobs_finished(void);
+
+// A job that waits in a hosted function until `roc_test_wake` names it. The
+// last four bytes of its order are its index. It answers what the wait was
+// allowed: 0, or 254 if its caller may not wait.
+enum { ROC_TEST_WAITS = 10000 };
+RocList roc_test_waiting_job(RocList job, RocList handles);
+RocBox _Nullable roc_test_waiting_preparation(RocList job, RocList handles);
+uint8_t roc_test_preparation_status(void);
+// A job that never ends by itself, in the segment of Roc's own code.
+RocList roc_test_endless_job(RocList job, RocList handles);
+// A job that sleeps as many times as its index says, for `ms` each time.
+RocList roc_test_napping_job(RocList job, RocList handles);
+void roc_test_naps_begin(uint64_t ms);
+uint32_t roc_test_napped(void);
+void roc_test_waits_begin(void);
+void roc_test_wake(uint32_t index);
+void roc_test_waits_end(void);
 
 #endif

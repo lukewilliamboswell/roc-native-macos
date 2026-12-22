@@ -1,0 +1,32 @@
+= The waiting and stopped jobs bench
+
+What one more job costs when many wait at once, and when many are stopped at
+once. Each kind of spec runs at three sizes:
+
+`waits-16, waits-64, waits-256`:: That many jobs are in `System.sleep!` at once
+on a pool of four, and one turn stops them.
+`stops-8, stops-32, stops-128`:: An eighth of that many jobs compute without
+end, each on a thread of its own, the rest wait, and one turn stops them all.
+The pool has a place for each job that computes and one more.
+
+In both, as many jobs then wait four times each and answer, which needs the
+threads back.
+
+[source,sh]
+----
+blueprint run build -- --platform
+blueprint shell
+bench/waits/run.sh
+----
+
+The `bench` stage of the check records each spec and compares the recordings:
+
+* Jobs run on at most `2 * limit + 2` threads, however many wait.
+* A job that answers makes the same allocations and lets its thread go four
+  times (`alloc_calls, alloc_bytes, waits` in `worker_jobs`), at every size.
+* A stop tries to interrupt a job twice at most, on average (`stop_tries`), and
+  sends one signal to a job that computes, or a second one to a few.
+* What the page allocates and sends for one more job does not rise.
+
+Only counts are compared. `stop_ms` in the `workers` query is the time that each
+stop took.

@@ -110,6 +110,9 @@ uint8_t roc_task_open(uint64_t arg0, RocList arg1, RocList arg2, uint64_t arg3, 
 RocList roc_task_read(uint64_t arg0, uint64_t arg1, uint64_t arg2); // Hosted.read! : U64, U64, U64 => List(U8)
 uint64_t roc_task_size(uint64_t arg0); // Hosted.size! : U64 => U64
 
+// Hosted functions that wait: the worker runtime defines them (host/zig).
+uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
+
 // Each optional service defines its own registration symbol.
 uint8_t roc_grant_register_audio(void); // Hosted.register_audio! : {} => U8
 uint8_t roc_grant_register_http(void); // Hosted.register_http! : {} => U8

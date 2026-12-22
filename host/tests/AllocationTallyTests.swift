@@ -37,24 +37,17 @@ enum AllocationTallyTests {
                 stop.deallocate()
                 jump.deallocate()
             }
-            try check(pthread_setspecific(workerKey, context) == 0, "Could not register the test arena.")
-            defer { pthread_setspecific(workerKey, nil) }
-
             let page = pageHeap
-            try exercise(usable: { _, size in max(size, 1) }) {
-                (context.pointee.allocations, context.pointee.liveBytes)
-            }
-            let before = context.pointee.allocations
-            _ = rocAlloc(0, 64)
-            _ = rocAlloc(4096, 8)
-            try check(context.pointee.liveBytes == 4097 && context.pointee.liveCount == 2,
-                      "The arena omitted live blocks before discard.")
-            context.discardHeap()
-            let result = context.pointee.allocations.delta(since: before)
-            try check(context.pointee.liveCount == 0 && context.pointee.liveBytes == 0 && context.pointee.head == nil,
-                      "Discard left a live block.")
-            try check(result.allocs == 2 && result.frees == 0 && result.releasedBytes == 0,
-                      "Discard fabricated allocator calls.")
+            // Roc's allocator finds the arena by the coroutine that runs it.
+            WorkerRuntime.start(limit: 1)
+            let task = try require(zl_spawn({ _ in
+                arenaFailure.withLock { $0 = AllocationTallyTests.exerciseArena() }
+                arenaDone.signal()
+                return 0
+            }, context, nil), "Could not start a coroutine.")
+            defer { zl_drop(task) }
+            try check(arenaDone.wait(timeout: .now() + 10) == .success, "The arena's coroutine did not finish.")
+            if let failure = arenaFailure.withLock({ $0 }) { throw failure }
             try check(pageHeap == page, "A worker's allocator traffic changed the page's counters.")
         },
         Case("AllocationTallyTests.workerPeakAcrossJobsAndDiscard") {
@@ -91,12 +84,13 @@ enum AllocationTallyTests {
 
             let replied = DispatchSemaphore(value: 0)
             let reply = Mutex<WorkerReply?>(nil)
+            WorkerRuntime.start(limit: 1)
             let worker = WorkerThread(seq: 0, observation: recording) { _, answer in
                 reply.withLock { $0 = answer }
                 replied.signal()
             }
-            defer { worker.send(.exit) }
-            func run(_ id: UInt8) throws -> JobOutcome {
+            defer { worker.stop() }
+            @MainActor func run(_ id: UInt8) throws -> JobOutcome {
                 worker.send(.run(JobOrder(id: UInt64(id), task: "peak", mode: .work, payload: [id], files: [],
                                           prepare: [], prepareFiles: [], maxOutput: 0)))
                 guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker peak test did not reply") }
@@ -179,9 +173,32 @@ enum AllocationTallyTests {
     ]
 
     /// Generate growth and shrink sequences straddling all five classes.
+    nonisolated private static func exerciseArena() -> (any Error)? {
+        do {
+            let context = try require(WorkerContext.current, "The coroutine has no arena.")
+            try exercise(usable: { _, size in max(size, 1) }) {
+                (context.pointee.allocations, context.pointee.liveBytes)
+            }
+            let before = context.pointee.allocations
+            _ = rocAlloc(0, 64)
+            _ = rocAlloc(4096, 8)
+            try check(context.pointee.liveBytes == 4097 && context.pointee.liveCount == 2,
+                      "The arena omitted live blocks before discard.")
+            context.discardHeap()
+            let result = context.pointee.allocations.delta(since: before)
+            try check(context.pointee.liveCount == 0 && context.pointee.liveBytes == 0 && context.pointee.head == nil,
+                      "Discard left a live block.")
+            try check(result.allocs == 2 && result.frees == 0 && result.releasedBytes == 0,
+                      "Discard fabricated allocator calls.")
+            return nil
+        } catch {
+            return error
+        }
+    }
+
     /// Compare every sample with the allocator's live block and independently
     /// count calls and requested versus usable bytes.
-    private static func exercise(usable: (UnsafeMutableRawPointer, Int) -> Int,
+    nonisolated private static func exercise(usable: (UnsafeMutableRawPointer, Int) -> Int,
                                  snapshot: () -> (AllocTally, Int)) throws {
         let sizes = [0, 1, 64, 65, 1024, 1025, 65_536, 65_537, 1_048_576, 1_048_577]
         let buckets = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4]
@@ -232,3 +249,7 @@ enum AllocationTallyTests {
         }
     }
 }
+
+// The coroutine's step is a C function pointer and cannot capture these.
+private let arenaDone = DispatchSemaphore(value: 0)
+private let arenaFailure = Mutex<(any Error)?>(nil)

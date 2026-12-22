@@ -92,7 +92,9 @@ xref:releasing.adoc#releasing[Releasing].
    requirement each, `hostedRead(_:_:_:)` for `Hosted.read!`), and a
    `@_cdecl` export per task symbol forwarding through the registered
    `RocHostedFunctions.Type`. Registration callbacks have generated C
-   declarations and are defined in their own service files.
+   declarations and are defined in their own service files. A `roc_wait_*`
+   function gets a declaration and no Swift export, because the worker runtime
+   defines it in Zig.
 
 It covers only the shapes this platform uses (byte lists, opaque boxes,
 lists of boxes of an integer, integers, records of those, unit; a hosted
@@ -114,9 +116,8 @@ that on every pull request.
 Workers run isolated Roc instances. A job that waits for work to finish
 can occupy a thread for its whole wait. A coroutine can instead suspend
 on its own stack and let the executor run another job. The runtime in
-`host/zig/` supplies that mechanism through zio. The existing Swift worker
-loop still uses its own threads. Its typed heap, handles and guarded calls
-stay with the instance.
+`host/zig/` supplies that mechanism through zio, and the Swift worker loop
+runs on it. The typed heap, handles and guarded calls stay with the instance.
 
 [mermaid]
 ----
@@ -157,23 +158,21 @@ when there are no tasks. The allocator in `Runtime.swift` sees only a
 nullable table of C function pointers and a hosted protocol type in
 zero-initialized storage.
 `roc_grant_register_workers` installs the worker routes at startup,
-before worker threads start. Without registration the page allocator
+before the first worker starts. Without registration the page allocator
 has no reference to the worker context or to `zl_current`. This separation
 lets an app that grants no workers keep the coroutine runtime out of its
-executable as the worker loop adopts it. The build checks the linked
+executable. The build checks the linked
 Counter executable with `nm -U` for any defined `zl_*` symbol.
-Only apps with `Grants.workers` register those hooks. The Swift worker
-loop currently uses no Zig entry point. The object audit checks `Runtime.o` and
+Only apps with `Grants.workers` register those hooks. The object audit checks `Runtime.o` and
 `RocGlueCore.o` separately for imports of the worker context, hosted
 procedures and Zig entry points.
 
 A coroutine may resume on another executor. `Build.park_check` checks
 undefined imports of every Swift object for a parking call such as
-`zl_yield`. Submitting a new job from a running coroutine could also
+`zl_sleep` or a `roc_wait_` function. Submitting a new job from a running coroutine could also
 park, so `zl_spawn` rejects nested submissions. The audit checks objects listed in `Build.beneath_roc` for
-thread-specific operations such as taking an unfair lock. That list
-starts empty while the instance loop still runs on a dedicated thread.
-The check sees inlined code. Review must also follow calls into other
+thread-specific operations such as taking an unfair lock. Those are the
+objects with frames below Roc's on a worker's stack. The check sees inlined code. Review must also follow calls into other
 objects.
 
 [#compiling-the-host]
@@ -323,7 +322,9 @@ against what the catalog exports for it: the Intel `roc`'s import the libm
 rounding functions (`ceil, floor, trunc` and their `f` forms) and
 `__bzero`, which Apple silicon's inline, so the Intel CI job audits them.
 The check's `examples` stage then runs the counter's first spec
-through `roc src/main.roc`, so a run mode the stubs cannot link fails the gate.
+through `roc src/main.roc`, so a run mode the stubs cannot link fails the gate. The
+`fixtures` stage runs one spec of `tests/apps/worker-waits` the same way,
+because a stop has to find the code that this mode generates.
 
 Swift is compiled with `-disable-autolink-frameworks` and
 `-disable-force-load-symbols`, so the frameworks linked are exactly the

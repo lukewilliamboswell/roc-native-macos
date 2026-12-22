@@ -50,7 +50,7 @@ uint64_t zl_preempt_stat(uint32_t which);
   a row a preempted one runs (Windows' `IO_BURST`,
   `host/src/effects/preempt.rs:65`). A woken job that uses a whole slice
   is then treated as a computing job.
-- A job is switched out only while `inRoc == 1`, or at the cooperative
+- A job is switched out only while its interrupted instruction is in Roc's own code, or at the cooperative
   boundary where Roc enters/exits `roc_alloc`, `roc_realloc`, or a
   hosted call. It is never switched out inside `roc_alloc`, a Swift/Zig
   hosted function, the runtime, or the setup of a guarded call, and never
@@ -93,8 +93,7 @@ The first is cooperative (`zl_preempt_yield_if_wanted`) and costs a load
 and a branch. When a job's slice ends the watcher sets a flag, `want`, in
 the executor's slot, and the job yields via `yieldBehind` at its next
 `roc_alloc` or `roc_realloc` called from Roc, or on its return from a
-hosted call (after `inRoc` is cleared and before it returns to Roc,
-assuming no operation pin is held). Alone, this tier never
+hosted call (assuming no operation pin is held). Alone, this tier never
 reaches a job that neither allocates nor calls the host: with it alone
 the spike's 7 probes all starved.
 
@@ -119,24 +118,24 @@ the handler) and returns at once in four cases:
 1. `zl_current() == NULL` (no job is running on this thread);
 2. the executor slot's `want` is not set for the current run counter,
    sparing a job that just started from a delayed signal;
-3. `inRoc == 0`, `guardActive == 0`, or an operation pin is held;
-4. the interrupted `pc` from `ucontext_t` is outside
-   `[rocTextStart, rocTextEnd)` (covering instructions between Roc's call
-   and `inRoc = 0`, libSystem routines Roc calls directly like `memmove`,
-   and another signal's handler).
+3. an operation pin is held;
+4. the interrupted `pc` is outside Roc's own code (`isRoc` in
+   `host/zig/src/stop.zig`). That covers the host, libSystem routines that Roc
+   calls directly like `memmove`, and another signal's handler. No flag says
+   "in Roc": a `pc` there has no host frame above the guard.
 
 A refused signal is retried at the next tick. In the spike's hardest
 run, with a signal to every executor every tick, 251,036 of 319,919
 signals were refused for host code and 55,179 for `pc`, and every answer
 was right.
 
-Otherwise the handler clears `inRoc` and calls `yieldBehind` from inside
+Otherwise the handler calls `yieldBehind` from inside
 the signal's frame on the job's own stack (below the 128-byte red zone).
 Because `SA_NODEFER` and the empty mask leave `SIGUSR2` unblocked, the
 executor runs other jobs with that frame parked on the stack.
 
 When the job is resumed on the thread that took the signal, the handler
-sets `inRoc = 1` and returns, and the kernel restores all general,
+returns, and the kernel restores all general,
 vector, and status registers. On any other thread the kernel refuses
 `_sigtramp` return (exit `133`), so a job resuming on another thread
 records the first `ucontext_t`/`mcontext_t` pointer, raises `SIGUSR2` on
@@ -146,15 +145,17 @@ common path (98,308 of 99,714 preemptions in one run). A job stopped
 while away unwinds from inside the handler via `_longjmp` to its guard
 without returning to Roc.
 
-One signal a purpose: `SIGUSR1` stops a job ("Stop a worker job that
-never allocates or calls the host") and `SIGUSR2` preempts one. Both
-handlers read `inRoc` in `WorkerContext`, which is managed strictly in
-**C/Zig trampolines** (`host/roc_swift_abi.h` and `host/zig/`) wrapping
-`roc_alloc`, `roc_dealloc`, `roc_realloc`, runtime hooks, and hosted
-calls with `atomic_signal_fence(memory_order_release)` and
-`atomic_signal_fence(memory_order_acquire)` (aligned with `workers/02`),
-never inside Swift wrappers where `-O` can reorder stores across ARC
-releases or stack-protector epilogues.
+An unwound call never returns through the frames of Roc's run-mode shim. In a
+hot-reload session the shim holds the code image that it calls for the length of
+the call, so each stopped or crashed job leaves its image held, and a replaced
+image then stays in memory until the app quits. Stops at an allocation do the
+same. An image is a few megabytes and `macos dev` is the only place, so this
+work leaves it, unless saving the frame for a switch also gives a way to return
+through the shim.
+
+One signal a purpose: `SIGUSR1` stops a job and `SIGUSR2` preempts one. The
+timer thread already interrupts stopped jobs (`pursue` in
+`host/zig/src/timers.zig`), so it can be the watcher as well.
 
 ### What the mechanism needs
 
@@ -170,27 +171,19 @@ releases or stack-protector epilogues.
 - Every coroutine stack committed whole (`64 MiB`), never fault-grown.
   Pushing a signal frame onto an uncommitted fault-grown page kills the
   process with `SIGILL` (exit `132` near the edge in the spike); committed whole, signals succeed up to the 64 MiB stack guard.
-- The range `[rocTextStart, rocTextEnd)` verified at startup in
-  `host/app/Boot.swift` (established from day one in `workers/02` and
-  reused here). A dev build puts Roc code in `__ROC_TEXT,__text`;
-  an LLVM build puts it in `__TEXT,__text` after `libhost.a`'s last
-  function. At startup, `zl_preempt_init` checks that the Roc entry
-  point pointers fall inside the detected range and fails via `fatal`
-  with `"roc host: could not find the app's code, so worker jobs cannot
-  be preempted safely"` if not.
+- The ranges of Roc's own code, which `host/zig/src/stop.zig` finds at startup.
+  They need a build whose host is in `__TEXT,__host` (`Build.host_section`), or
+  a dev build. If neither is there, `fatal` says that jobs cannot be preempted.
 - The `want` word in the executor's slot, tagged with the run counter.
 
 Catalog. `_pthread_kill` and `_sigaction` are already in `host/interfaces.json`.
 New in `libSystem`: `_mach_wait_until` and `_mach_timebase_info` (evidence:
-`apple-oss-distributions/xnu`), and `_getsectiondata` and `__dyld_get_image_header`
-(`dyld(3)` and `apple-oss-distributions/cctools`, or reading Mach-O load
-commands directly from the host's own code if `getsectiondata` lacks
-admissible evidence).
+`apple-oss-distributions/xnu`).
 
 ### What is not yet known
 
 The real host. The spike ran preemption in its Zig bench host (`roc_alloc`
-was Zig). This issue verifies the `inRoc` guard around Swift's
+was Zig). This issue verifies the check of `pc` around Swift's
 `roc_alloc`, `roc_dealloc`, `roc_realloc`, and hosted functions in the
 real host under tight allocation-plus-signal stress.
 
@@ -371,14 +364,14 @@ Acceptance:
 ## Documentation
 
 - `docs/architecture-services.adoc`, "Workers" (explanation): a new section
-  "Slices": behaviour, `inRoc` and `yieldBehind`, Mermaid state diagram
+  "Slices": behaviour, the check of `pc` and `yieldBehind`, Mermaid state diagram
   adding `ready, preempted`, the two tiers, the handler's four refusals
   and the second signal.
 - `docs/services.adoc`, "Workers" > "What a job may do" (reference): a
   job that computes for long shares the workers in 10 ms slices when
   another job is ready, on Apple silicon and Intel alike.
-- `docs/checking.adoc` (how-to): the lldb command passing `SIGUSR1` and
-  `SIGUSR2` through (`process handle SIGUSR2 -s false -p true`), and why
+- `docs/checking.adoc` (how-to): the lldb command that passes `SIGUSR1` through
+  gains `SIGUSR2`, and why
   `SIGUSR2` signal-handler / `zio` stack-switch tests run in plain builds
   while cooperative-tier (`zl_preempt_yield_if_wanted`) and lock/queue
   tests run under TSan.
@@ -396,11 +389,6 @@ in `tests/apps/workers/` holds the counts.
 
 ## Decisions
 
-- **Manage `inRoc` strictly in C/Zig trampolines with `atomic_signal_fence`**:
-  Keep `inRoc` transitions inside the C/Zig trampolines (`host/roc_swift_abi.h`
-  and `host/zig/`) with `atomic_signal_fence(memory_order_release)` and
-  `memory_order_acquire` (aligned with `workers/02`), never inside Swift
-  wrappers where `-O` can reorder stores and stack-protector epilogues.
 - **Exclude `SIGUSR2` signal-handler and `zio` stack-switch tests from TSan and ASan**:
   Calling `yieldBehind` and switching stacks from a signal handler breaks
   TSan's `in_signal_handler` tracking, and ASan lacks `zio` stack-switch
@@ -421,19 +409,20 @@ in `tests/apps/workers/` holds the counts.
 ## Performance
 
 - **What can grow:** Computing jobs, woken jobs and preemptions a second. A job alone must never be preempted, and the watcher must not wake while no job runs.
-- **Record:** The `spin` and `nap` spec of `tests/apps/workers`, and the scenario `spin` in `bench/app` with 4, 16 and 64 computing jobs.
+- **Record:** The `spin` and `nap` spec of `tests/apps/workers`, and the scenario `spin` in `bench/app` with 4, 16 and 64 computing jobs. `bench/waits`, whose waits and stops must cost no more than before.
 - **Expected cost:** About one preemption a slice for each executor, and only while another job is ready. A job's allocations are unchanged by preemption. No page turns or commands. The cooperative check is a load and a branch.
 - **Look for:** A watcher that ticks while every job is parked. Signals sent again every tick to a job that stays in host code. A preemption with nothing ready to run.
-- **Queries:** `growth`, `workers` (preemptions of each task), `resources` (`idle_wakeups`), `transitions` (`sliceDue`, `preempt`, `resume`) and `compare`.
+- **Queries:** `growth`, `workers` (preemptions of each task), `resources` (`wakeups`), `transitions` (`sliceDue`, `preempt`, `resume`) and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
+- [ ] The pool starts no more executors than preemption needs. It starts `2 * limit + 2` today, because a woken job that computes keeps its executor, and the rest leave room for others that wake. With preemption no job keeps one past its slice, so `limit + 1` may be enough. `WorkerSchedule.executors` and the model's rule for the last executor change together, and `threads_os` shows the saving.
 - [ ] `host/zig/build.zig.zon` retains the pinned `lukewilliamboswell/zio` `main` commit `c1c5371a019260a585064ac2c143aaeb080caef4` (with `yieldBehind` merged at `de166562`), `host/zig/build.zig` keeps `bundle_compiler_rt = false`, `strip = true`, `link_libc = true`, and `ReleaseSafe`, and every coroutine stack is committed whole at 64 MiB.
-- [ ] `host/zig/src/preempt.zig`, `host/zig/include/zl.h`, `host/abi/Runtime.swift`, and `glue/SwiftGlue.roc` keep `inRoc` strictly in C/Zig trampolines with `atomic_signal_fence(memory_order_release/acquire)` (aligned with `workers/02`) and implement the cooperative `want` tier (`zl_preempt_yield_if_wanted` at `roc_alloc`/`roc_realloc`/hosted return) and `SIGUSR2` signal tier (4 handler checks, `[rocTextStart, rocTextEnd)` verified at startup, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip).
+- [ ] `host/zig/src/preempt.zig` has the cooperative `want` tier (at `roc_alloc`, `roc_realloc` and the return of a hosted function) and the `SIGUSR2` tier (four handler checks, second-signal register restore on cross-thread resume, `IO_BURST = 8`, idle-executor skip), and uses `isRoc` of `stop.zig`.
 - [ ] The signal tier's host tests, vector state included, pass on `macos-15` and on `macos-15-intel`, and both builds have both tiers. The work can land with the Intel run open. This file and its row stay until it has passed.
-- [ ] `host/interfaces.json` adds `_mach_wait_until`, `_mach_timebase_info`, and `_getsectiondata`/`__dyld_get_image_header` (or Mach-O load-command reader, if not already added in `workers/02`) with `xnu`/`dyld`/`cctools` provenance.
+- [ ] `host/interfaces.json` adds `_mach_wait_until` and `_mach_timebase_info` with `xnu` provenance.
 - [ ] `models/worker_pool.qnt` (with `Preempted(how)`, `sliceDue`, `preempt`, `resume`, all 8 invariants, and 8 witnesses) passes `quint test` and `quint run --mbt`; `host/tests/WorkerPoolModelTests.swift` runs `SIGUSR2` signal-handler and `zio` stack-switch tests in plain builds (excluded from `-sanitize=thread` and `-sanitize=address`) while cooperative-tier (`zl_preempt_yield_if_wanted`) and lock/queue tests pass under TSan; `Trace.roc` validates `ROC_HOST_OBSERVE=lossless` captures from `tests/apps/workers/`.
 - [ ] The recordings count each job's preemptions and the watcher's ticks, and `workers` shows none with nothing else ready.
 - [ ] The `spin` scenario of `bench/app`, all real-host preemption tests, `examples/checksum/` Check Signature spec, `docs/`, `blueprint run check`, and `blueprint run docs` pass.

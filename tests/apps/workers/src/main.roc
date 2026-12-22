@@ -651,19 +651,15 @@ escape = |cr, ci, limit| {
 spin_units : U64
 spin_units = 6_000
 
-## Busy work that allocates as it goes: a stopped job unwinds at its next
-## allocation.
+## Busy work that never allocates or calls the host. A stop ends it all the same.
 spin : U64 -> U64
 spin = |units| {
 	var $acc = 7.U64
 	for unit in (0.U64).until(units) {
-		chunk = List.repeat(unit, 16)
-		for x in chunk {
-			var $i = 0.U64
-			while $i < 2_000 {
-				$acc = ($acc * 31 + x + $i) % 1_000_003
-				$i = $i + 1
-			}
+		var $i = 0.U64
+		while $i < 32_000 {
+			$acc = ($acc * 31 + unit + $i) % 1_000_003
+			$i = $i + 1
 		}
 	}
 	$acc
