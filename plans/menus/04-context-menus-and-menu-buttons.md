@@ -3,7 +3,7 @@ title: Add context menus and pull-down menu buttons
 area: menus
 kind: feature
 size: M
-depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Declare an app's commands and menus with Ui.menu_bar", "Give each element kind one file for its view, attributes and events", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, host/app/Menus.swift, host/elements/ContextMenuKind.swift (new), host/elements/MenuButtonKind.swift (new), host/elements/Lists.swift, host/window/Hover.swift, host/driver/Spec.swift, host/driver/Dump.swift, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, models/menu_mirror.qnt, host/tests/MenuMirrorModelTests.swift, tests/star/menus/, tests/apps/menus/, examples/starter/, examples/contacts/, cli/Bundle.roc (regenerated), docs/ui.adoc, docs/commands.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv]
 ---
@@ -58,9 +58,9 @@ Ui.menu_button(
 
 Both controls register as `ElementKind`s under `host/elements/` (`ContextMenuKind.swift` and `MenuButtonKind.swift`):
 
-- `ui-context-menu`: `make(_:)` returns `nil` (`shownNode` in `host/window/Hover.swift` unwraps child 0). It requires exactly two children—the content element first and one `ui-menu` second (any other structure stops with `fatal`). For non-row content, the host assigns the mirrored `NSMenu` from `host/app/Menus.swift` to `contentView.menu` (and clears `contentView.menu = nil` on unmount). Nested `ui-context-menu`s resolve naturally via AppKit hit-testing (`NSView.menu(for:)` picks the deepest view). An editable text field's field editor keeps AppKit's text menu.
+- `ui-context-menu`: `make(_:)` returns `nil` (`shownNode` in `host/window/Hover.swift` unwraps child 0). It requires exactly two children, the content element first and one `ui-menu` second (any other structure stops with `fatal`). Mounting it makes no `NSMenu`. A window has one for all of them: its content view overrides `NSView.menu(for:)`, finds the deepest view under the event, walks up to the first node that a `ui-context-menu` wraps, and fills the window's menu with that node's items. So the innermost of nested menus opens, and a menu that nobody opens costs only its nodes. A popover's and a sheet's content view do the same. An editable text field's field editor keeps AppKit's text menu.
 - List row context menus (`host/elements/Lists.swift`): `RowModel` treats a `ui-context-menu` wrapping a `ui-row` as the row's wrapper. `NSTableView` owns one host `NSMenu` whose `NSMenuDelegate.menuNeedsUpdate(_:)` checks `table.clickedRow`: if `0 <= clickedRow < rowCount`, it resolves that row's materialized node and mirrors its `ui-menu` items; if `clickedRow == -1` (click in empty space below rows), it clears `menu.removeAllItems()` so no row menu opens.
-- `ui-menu-button`: builds an `NSPopUpButton` with `pullsDown = true` (`NSPopUpButton` is already in `host/interfaces.json`), keeps a hidden first item (index 0) holding the button's `title` and `icon`, and appends the mirrored `ui-menu` items after it. Shared control attributes (`enabled`, `bezel`, `icon`, `title-display`, `size`, `width`, `height`, `squeeze`) apply identically to `Ui.button`. Empty `items` (`[]`) is valid and leaves the menu empty.
+- `ui-menu-button`: builds an `NSPopUpButton` with `pullsDown = true` (`NSPopUpButton` is already in `host/interfaces.json`), keeps a hidden first item (index 0) holding the button's `title` and `icon`, and has no other item until it opens. `menuNeedsUpdate(_:)` of its menu's delegate then adds the `ui-menu` items after the first. Shared control attributes (`enabled`, `bezel`, `icon`, `title-display`, `size`, `width`, `height`, `squeeze`) apply identically to `Ui.button`. Empty `items` (`[]`) is valid and leaves the menu empty. A change to an item while its menu is closed changes the node and no `NSMenuItem`. While it is open, it updates that one item.
 - Action and tracking safety: both reuse the `@MainActor` menu mirror (`host/app/Menus.swift`) with `keyEquivalent` forced to `""` (`invNoKeyOutsideBar`). While `NSMenu` runs its main-thread nested tracking loop, async effect answers in `TurnQueue` can remove, disable, or recycle a list row (`rowRecycled`). Every item action verifies the node is still mounted, belongs to the same row/owner, is enabled, and no sheet is attached before calling `Host.send` (`invNoEventForGoneRow`).
 
 No new symbols join `host/interfaces.json`.
@@ -71,7 +71,7 @@ Quint: extends `models/menu_mirror.qnt` (`module menu_mirror_rules` + `module me
 
 - State added: each menu's owner (`Bar`, `View`, `List`, `MenuButton`), and for `List` the row index/node last populated into the shared menu.
 - Actions added (`step = any { nondet ... }` for `--mbt`): `menuNeedsUpdate` (table fills menu from `clickedRow`), `rowRemoved`, `rowRecycled`.
-- Invariants added (`allInvariants`): `invListMenuIsClickedRows`, `invNoEventForGoneRow`, `invNoKeyOutsideBar`.
+- Invariants added (`allInvariants`): `invListMenuIsClickedRows`, `invNoEventForGoneRow`, `invNoKeyOutsideBar`, `invClosedMenuIsUnbuilt` (only the bar and the menu that is open have native items).
 - Witnesses added: `rowRemovedWhileItsMenuIsOpenTest`, `rowRecycledBetweenTwoClicksTest`.
 - Host test: `host/tests/MenuMirrorModelTests.swift` adds the three actions to trace replay and seeded walks plus both witness cases.
 
@@ -83,7 +83,7 @@ roc-star: extends `tests/star/menus/`:
 ## Tests
 
 - `(context-menu LOC "Rename")` and `(menu-button LOC "By Date")` steps (`cli/Spec.roc`, `cli/SpecRun.roc`, copied to `scripts/src/`, `host/driver/Spec.swift`) run the item's action by title path without opening a real menu, failing cleanly if disabled or missing.
-- `Host.dumpWindow()` (`host/driver/Dump.swift`) prints `(context-menu :items ("Play" "Remove from Queue") (row …))` and `(menu-button "Add Layer" :items ("Bars" "Wave"))` (with `:enabled #f` when disabled).
+- `Host.dumpWindow()` (`host/driver/Dump.swift`) reads the nodes, so it opens no menu, and prints `(context-menu :items ("Play" "Remove from Queue") (row …))` and `(menu-button "Add Layer" :items ("Bars" "Wave"))` (with `:enabled #f` when disabled).
 - Music (`examples/starter`) specs trigger a queue row's context menu and add a layer via the Add Layer menu button. Contacts (`examples/contacts`) spec triggers Delete Contact on a row's context menu.
 - `tests/apps/menus`: nested context menus, context menu around a text field, right-click outside table rows (`clickedRow == -1`), empty `menu_button`, and invalid `ui-context-menu` child structure (`fatal`).
 - `platform/Ui.roc`: `##`-documented `expect`s for `context_menu` and `menu_button`.
@@ -104,9 +104,9 @@ Music (`examples/starter/src/Panels.roc` and `Editor.roc`) wraps queue rows in `
 
 - **What can grow:** Elements with a context menu, rows of a list, items in a menu and menu buttons. Opening a row's menu must not depend on the number of rows, and a closed menu should cost little at mount.
 - **Record:** Music's and Contacts' menu specs, and a scenario in `bench/app` with rows that each have a menu at 64, 1,024 and 16,000 rows, and menus of 4, 32 and 256 items.
-- **Expected cost:** Rows in sight are the only rows with menu nodes, and a list has one native menu, filled when opened. Opening makes no turn, and choosing is 1 turn. A command's change updates the items that show it. Mount grows linearly in the menus mounted and not with the list's length.
-- **Look for:** An `NSMenu` built for every element that nobody opens, the shared row menu filled on each scroll or update, the same command signal read again for each row, and a whole popup rebuilt for one title.
-- **Queries:** `turns`, `syncs` (`view-create`, `attr-apply`, `row-materialize`) and `allocations`. No count records menu items built, so add one to `sync_work`.
+- **Expected cost:** Rows in sight are the only rows with menu nodes, and a list has one native menu, filled when opened. Opening makes no turn, and choosing is 1 turn. A command's change updates the items that show it. Mount grows linearly in the menus mounted and not with the list's length, and has `menu-item-build = 0`. Opening builds the items of the menu that opens.
+- **Look for:** The shared row menu filled on each scroll or update, the same command signal read again for each row, and a whole popup rebuilt for one title.
+- **Queries:** `turns`, `syncs` (`view-create`, `attr-apply`, `row-materialize`) and `allocations`. `menu-item-build` joins `sync_work` with this change, and `idle_work` for a menu that opens between updates.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -116,6 +116,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `host/elements/ContextMenuKind.swift`, `host/elements/MenuButtonKind.swift`, `host/elements/Lists.swift`, and `host/app/Menus.swift` implement viewless `ui-context-menu` (including `NSTableView.clickedRow` delegate handling empty clicks cleanly), pull-down `NSPopUpButton` `ui-menu-button`, empty `keyEquivalent`s, and stale/recycled row action guards.
 - [ ] `models/menu_mirror.qnt` passes `quint test` and `quint run --mbt` (all owner/row invariants and witnesses); `host/tests/MenuMirrorModelTests.swift` passes under plain, ASan, and TSan builds.
 - [ ] `tests/star/menus/{correctness,perf}.roc` (`Linear` up to 2,048 rows), `(context-menu ...)`, `(menu-button ...)`, Music, Contacts, and `tests/apps/menus` specs pass.
+- [ ] The scenario of `bench/app` passes at its three sizes: mounting builds no native item (`menu-item-build = 0`), and opening a row's menu is `constant` in the rows.
 - [ ] `docs/ui.adoc`, `docs/commands.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, and `cli/Bundle.roc` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

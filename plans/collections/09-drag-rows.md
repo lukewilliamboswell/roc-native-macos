@@ -3,9 +3,9 @@ title: Drag rows to reorder a list and to move them between lists
 area: collections
 kind: feature
 size: L
-depends_on: ["Let the app own which list row is selected", "Draw a hand-ordered table in a windowed list", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate"]
+depends_on: ["Let the app own which list row is selected", "Draw a hand-ordered table in a windowed list", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites", "Unit-test the Swift host in the check gate", "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/Rows.swift, host/elements/Lists.swift, host/window/Views.swift, host/effects/Files.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, examples/todos, examples/todos/logic, examples/todos/tests/star, tests/apps/builders, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, models/row_drag.qnt, tests/star/collections, host/tests/RowDragModelTests.swift]
+touches: [platform/Ui.roc, platform/ListWords.roc, host/elements/Rows.swift, host/elements/Lists.swift, host/window/Views.swift, host/effects/Files.swift, host/driver/Spec.swift, host/driver/Dump.swift, host/interfaces.json, cli/Spec.roc, cli/SpecRun.roc, scripts/src/Spec.roc, scripts/src/SpecRun.roc, examples/todos, examples/todos/logic, examples/todos/tests/star, tests/apps/builders, bench/app, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/search-config.tsv, models/row_drag.qnt, tests/star/collections, host/tests/RowDragModelTests.swift]
 ---
 
 A user can drag a row to another place in its list, or onto another list in the same app, and the app hears which rows went where. Today the only drag the host handles is a file drop from Finder onto `Ui.drop_zone` (`host/effects/Files.swift`), and no element registers a pasteboard writer or internal drag type.
@@ -93,9 +93,9 @@ For Windows precedent, `roc-native-windows/platform/AdvancedPrimitives.roc:1186-
   - If `key` is missing, empty, or contains `\n`, call `fatal` naming the list.
   - When the dragged row is selected, AppKit invokes `pasteboardWriterForRow:` for each held selected row; skip any selected row that is `Fixed` or a `SectionHeader`. Set `setDraggingSourceOperationMask(.move, forLocal: true)` and `[]` for `forLocal: false` so drags never leave the app (out-of-app file drags belong to `files/11-drag-files-out.md`).
 - Validation (`tableView(_:validateDrop:proposedRow:proposedDropOperation:)`):
-  - Require `info.draggingSource` to belong to a `ListBox` in the live `Host` and read the private pasteboard items. Reject foreign pasteboards or channels not in `drop-channels` (returning `[]`).
+  - Require `info.draggingSource` to belong to a `ListBox` in the live `Host` and read the private pasteboard items once for a drag, when `info.draggingSequenceNumber` is new. The channel and the set of dragged keys are kept until the drag ends, so a pointer move reads nothing. Reject foreign pasteboards or channels not in `drop-channels` (returning `[]`).
   - Clamp `proposedRow` into `0...table.numberOfRows`. If `proposedDropOperation == .on`, retarget to `.above` via `tableView.setDropRow(clampedRow, dropOperation: .above)`. Return `.move`.
-  - Runs strictly in memory against cached attributes with zero turns.
+  - Runs strictly in memory against cached attributes with zero turns. Each call is a `drop-validate` in the capture and each read a `pasteboard-read`.
 - Acceptance (`tableView(_:acceptDrop:row:dropOperation:)`):
   - Re-verify accepted channel and extract dragged keys (`keys`) in source order; if empty, return `false`.
   - Resolve `DropPlace` against the target list's currently held rows without ever naming any key in `draggedKeySet` (for same-list reorders):
@@ -159,8 +159,8 @@ Home: To-Do (`examples/todos`). Users drag one or more selected tasks to reorder
 - **What can grow:** Rows held by a list, rows dragged at once, the length of their keys, lists on a page and pointer moves during a drag. A drag over a list must not depend on the size of its table, and costs no turn until the drop.
 - **Record:** To-Do's `reorder` spec, and a `drag-row` scenario in `bench/app` with a table of 1,000, 16,000 and 128,000 rows, dragging one row and then 1, 64 and 1,024 selected rows.
 - **Expected cost:** A drag and its validation make no turns and no commands. A drop is 1 turn, with payload bytes and allocations in proportion to the keys dragged, and commands for the rows that moved in sight only. A refused or cancelled drag costs no turn.
-- **Look for:** Reading every pasteboard item again on each pointer move, building the set of dragged keys for each candidate row, `apply_drop` scanning the table once for each key, and a list reload after a drop.
-- **Queries:** `turns`, `syncs` (`list-reload`, `row-materialize`, `command-bytes`), `allocations` and `input_latency`. No count records drop validation, so read `slow_ticks` for a slow drag.
+- **Look for:** A pasteboard read on a pointer move, `apply_drop` scanning the table once for each key, and a list reload after a drop.
+- **Queries:** `turns`, `syncs` (`list-reload`, `row-materialize`, `command-bytes`), `allocations` and `input_latency`. `idle_work` has `drop-validate` and `pasteboard-read`, which is 1 for a drag of any length.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -170,6 +170,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `host/elements/Lists.swift` implements private local-only pasteboard drag/drop, validates channels, clamps drop rows, skips dragged keys when computing `Before`/`After`, rejects unkeyed/newline rows with `fatal`, and passes `host/interfaces.json` audit (`NSPasteboardItem`).
 - [ ] `models/row_drag.qnt` passes `quint test` and `quint run --mbt` (all 6 invariants and 5 witnesses), and `host/tests/RowDragModelTests.swift` passes plain, ASan, and TSan runs.
 - [ ] `tests/star/collections/{correctness,perf}.roc`, `examples/todos/tests/star/{correctness,perf}.roc`, `cli/Spec*.roc` + `scripts/src/Spec*.roc`, `tests/apps/builders` specs, and To-Do's `reorder` spec pass.
+- [ ] The scenario `drag-row` of `bench/app` passes at its three sizes: a drag over the list and a drop of one row are `constant` in the table, and a drop is `linear` in the rows dragged.
 - [ ] `docs/ui.adoc`, `docs/lists.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, release notes, `blueprint run docs`, and `blueprint run check` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

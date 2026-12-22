@@ -3,9 +3,9 @@ title: Read system load and the process list with a Telemetry module
 area: media
 kind: feature
 size: L
-depends_on: [Add Grants and refuse services an app did not declare, "Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
+depends_on: [Add Grants and refuse services an app did not declare, "Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites, "Count the work of each request in the capture"]
 needs_roc_signals_release: no
-touches: [platform/Telemetry.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/effects/Telemetry.swift (new), host/driver/TelemetryScript.swift (new), host/app/Grants.swift, host/core/GrantTable.swift, host/effects/Effects.swift, host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/TelemetrySamplerModelTests.swift (new), models/telemetry_sampler.qnt, tests/star/telemetry/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/desktop.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/security.adoc, docs/search-config.tsv, docs/releases/, tests/apps/system]
+touches: [platform/Telemetry.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, host/effects/Telemetry.swift (new), host/driver/TelemetryScript.swift (new), host/app/Grants.swift, host/core/GrantTable.swift, host/effects/Effects.swift, host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/TelemetrySamplerModelTests.swift (new), models/telemetry_sampler.qnt, tests/star/telemetry/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/desktop.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/wire-numbers.adoc, docs/security.adoc, docs/search-config.tsv, docs/releases/, tests/apps/system, host/observe/, observatory/queries/effects.sql, docs/captures.adoc]
 ---
 
 An app can chart CPU, memory, disk and network load, and list what is running, as a small Activity Monitor would. Today the host reads none of it: `host/interfaces.json` lists 15 libraries with no IOKit, no Mach host calls and no libproc, and `host/effects/Effects.swift` has no system sampler. Windows has `Telemetry`, with one grant, a one-second watch and a list of up to 2,048 processes.
@@ -78,8 +78,25 @@ Telemetry := [].{
 		usage : [Measured(Usage), Protected],
 	}
 
-	## Up to 2,048 processes, in the order macOS lists them.
-	list_processes : () -> Engine.Ask(List(Process), Error)
+	## Which processes to answer with, and in which order. `matching` is
+	## part of a name, in any case. `start` and `count` are the rows that the
+	## window shows, at most 256.
+	ProcessQuery := {
+		order : [ByCpu, ByMemory, ByName] ?? ByCpu,
+		matching : Str ?? "",
+		start : U32 ?? 0,
+		count : U32 ?? 64,
+	}
+
+	## The rows asked for, and how many processes match.
+	ProcessPage : { total : U32, rows : List(Process) }
+
+	## One reading of the processes.
+	list_processes : ProcessQuery -> Engine.Ask(ProcessPage, Error)
+
+	## A reading now and then every `interval_ms`. A page that didn't
+	## change is not sent.
+	watch_processes : ProcessQuery, WatchProps -> Engine.Ask(ProcessPage, Error)
 }
 ```
 
@@ -87,11 +104,11 @@ Telemetry := [].{
 Engine.watch_latest(cells.watching.signal(), |on| if (on) [Telemetry.watch_system({})] else [], Engine.react(|_, sample| [cells.history.update(|h| h.push(sample))]))
 ```
 
-The module, its three functions and the limits follow Windows (`platform/Telemetry.roc` in `roc-native-windows`). Memory reports swap, compression, and memory pressure instead of Windows' commit charge; GPUs report Metal metrics; inaccessible processes report `Protected` rather than zeros. `Grants.telemetry : Grant` joins `platform/Grants.roc` and `platform/GrantHost.roc`.
+The module and `sample_system`, `watch_system` and `list_processes` follow Windows (`platform/Telemetry.roc` in `roc-native-windows`). Windows answers with every process, up to 2,048. Here the host filters and sorts on its own queue and answers with the rows in sight, so the page neither decodes nor compares a list it doesn't show, and no process is left out. Memory reports swap, compression, and memory pressure instead of Windows' commit charge; GPUs report Metal metrics; inaccessible processes report `Protected` rather than zeros. `Grants.telemetry : Grant` joins `platform/Grants.roc` and `platform/GrantHost.roc`.
 
 ## Host work
 
-*Service requests and grant check.* The three functions are `SERVICE_FX` requests (`300` sample, `301` watch, `302` process list, matching `roc-native-windows/host/src/effects/telemetry.rs:9-11`), encoded as binary `ServiceWire` bytes. All three carry `.grant(.telemetry, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable`, checked on `@MainActor` before any OS call runs. `sample_system` and `list_processes` answer in one final frame; `watch_system` answers non-final frames.
+*Service requests and grant check.* The four functions are `SERVICE_FX` requests (`300` sample, `301` watch, `302` process list, matching `roc-native-windows/host/src/effects/telemetry.rs:9-11`, and `303` process watch), encoded as binary `ServiceWire` bytes. All four carry `.grant(.telemetry, denied: .answer([253]))` (`NotGranted` byte `253`) in `ServiceTable`, checked on `@MainActor` before any OS call runs. `sample_system` and `list_processes` answer in one final frame; `watch_system` and `watch_processes` answer non-final frames.
 
 *Non-blocking sampler queue.* One serial `DispatchQueue` (`qos: .utility`) with a `DispatchSourceTimer` runs all watches and one-shot samples, started on the first active watch and stopped on the last. Watch intervals clamp to `250...60_000 ms`, sharing the timer at the minimum active interval. For a cold `sample_system` with no prior baseline, the queue takes the initial reading and schedules the second 100 ms later with `asyncAfter` (never blocking the queue thread with `sleep`, so cancellation stays responsive). Encoded answers hop to `@MainActor` via `Host.answer` and enter Roc only if the request ID is still tracked in `Requests`.
 
@@ -103,7 +120,7 @@ The module, its three functions and the limits follow Windows (`platform/Telemet
 | Memory & uptime | `host_statistics64` (`HOST_VM_INFO64`), `sysctlbyname` (`hw.memsize`, `vm.swapusage`, `kern.boottime`), and a `DispatchSource` memory-pressure monitor. Clamp `used_bytes <= total_bytes`. |
 | Disk & network | `IOBlockStorageDriver` `Statistics` dictionary in IOKit (`kIOBlockStorageDriverStatisticsBytesReadKey`, `kIOBlockStorageDriverStatisticsBytesWrittenKey`), and `getifaddrs` (`defer { freeifaddrs(head) }`) summing link-level `if_data` excluding loopback (`IFF_LOOPBACK`), differencing 32-bit `ifi_ibytes`/`ifi_obytes` modulo `2^32`. Guard `dt <= 0` or counter resets (`> 0` clamp, never `NaN` or `U64` underflow). |
 | GPU | `MTLCopyAllDevices()` (empty `[]` if headless/no Metal GPU), reading `name`, `hasUnifiedMemory`, `currentAllocatedSize`, `recommendedMaxWorkingSetSize`. |
-| Processes (`list_processes`) | Runs on the sampler queue. Calls `proc_listallpids` then for each PID (up to `2,048` kept): `proc_pidinfo` with `PROC_PIDTBSDINFO` (IDs, start time, name via lossy UTF-8), `PROC_PIDTASKINFO`, and `proc_pid_rusage` (`mach_timebase_info` conversion for Apple silicon). Skips exited PIDs (`ESRCH`) cleanly instead of failing the call, and maps `EPERM`/`EACCES` on task/rusage queries to `usage: Protected`. Keys the per-PID previous-CPU-time cache by `(pid, start_time)` and prunes exited PIDs after every scan so PID reuse cannot skew `cpu_percent` and memory stays bounded. |
+| Processes (`list_processes`) | Runs on the sampler queue. Calls `proc_listallpids` then for each PID: `proc_pidinfo` with `PROC_PIDTBSDINFO` (IDs, start time, name via lossy UTF-8), `PROC_PIDTASKINFO`, and `proc_pid_rusage` (`mach_timebase_info` conversion for Apple silicon). Skips exited PIDs (`ESRCH`) cleanly instead of failing the call, and maps `EPERM`/`EACCES` on task/rusage queries to `usage: Protected`. Keys the per-PID previous-CPU-time cache by `(pid, start_time)` and prunes exited PIDs after every scan so PID reuse cannot skew `cpu_percent` and memory stays bounded. Then it filters by `matching`, keeps the rows `start ..< start + count` of the chosen order (by PID where two are equal), and encodes those only. A watch compares the encoded page with the last one it sent and drops an equal one. |
 
 *The catalog (`host/interfaces.json`).*
 - `IOKit` (`/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit`): `IOServiceMatching`, `IOServiceGetMatchingServices`, `IOIteratorNext`, `IORegistryEntryCreateCFProperty`, `IOObjectRelease` (Apple docs).
@@ -130,20 +147,20 @@ Capture validation (`ROC_HOST_OBSERVE=lossless`):
 3. `const` bounds cover max watches and `MIN_INTERVAL_MS = 250`, with `restore` and `matches`.
 4. Captures come from `tests/apps/system` telemetry specs (main-thread virtual clock) and a threaded `host/tests/` test running the sampler queue at 250 ms with synthetic counters while `@MainActor` starts and cancels watches.
 
-*roc-star.* `tests/star/telemetry/correctness.roc`: arbitrary bytes decode as `SystemSample`/`List(Process)` or `Err` without crashing; encoded samples round-trip with matching core counts and `used_bytes <= total_bytes`; `WatchProps.interval_ms` below `250` clamps to `250` and above `60_000` clamps to `60_000`; process lists exceeding `2,048` entries are refused cleanly. `tests/star/telemetry/perf.roc` decodes `1..256` cores and `64..2,048` processes with `max_growth: Linear`.
+*roc-star.* `tests/star/telemetry/correctness.roc`: arbitrary bytes decode as `SystemSample`/`ProcessPage` or `Err` without crashing; encoded samples round-trip with matching core counts and `used_bytes <= total_bytes`; `WatchProps.interval_ms` below `250` clamps to `250` and above `60_000` clamps to `60_000`; a `count` above `256` clamps, and a page with more rows than asked for is refused cleanly. `tests/star/telemetry/perf.roc` decodes `1..256` cores and pages of `16..256` processes with `max_growth: Linear`.
 
 ## Tests
 
-Specs use synthetic counters on the spec clock (matching `roc-native-windows/docs/spec-runner.adoc:366-372`): CPU starts at 25% and rises 1% per 250 ms of virtual time; `(advance-time 0)` delivers the first sample and later `(advance-time MS)` delivers at most one per watch; `list_processes` returns three fixed rows including one `Protected`. `tests/apps/system` adds specs for first sample, interval clamping, pause/resume, `Protected` row, and missing `Grants.telemetry` (`NotGranted`). A host unit test in `host/tests/` exercises real OS readers checking `0 <= cpu <= 100`, `used_bytes <= total_bytes`, and the test process PID appearing in `list_processes` without leaking Mach VM pages across 100 repeated reads.
+Specs use synthetic counters on the spec clock (matching `roc-native-windows/docs/spec-runner.adoc:366-372`): CPU starts at 25% and rises 1% per 250 ms of virtual time; `(advance-time 0)` delivers the first sample and later `(advance-time MS)` delivers at most one per watch; `list_processes` answers from a fixed set of processes that includes one `Protected`, three by default, and `(processes N)` in a spec's setup makes it larger. `tests/apps/system` adds specs for first sample, interval clamping, pause/resume, `Protected` row, and missing `Grants.telemetry` (`NotGranted`). A host unit test in `host/tests/` exercises real OS readers checking `0 <= cpu <= 100`, `used_bytes <= total_bytes`, and the test process appearing in a page of `list_processes` that asks for its name, order and pages agreeing with a plain sort, without leaking Mach VM pages across 100 repeated reads.
 
 ## Documentation
 
-- `docs/services.adoc` gains "Telemetry" (reference): `Grants.telemetry`, every field and unit, 250 ms floor / 60 s ceiling / 1 s default, 100 ms initial sample, 2,048-process cap, `Protected`, and `NotGranted` (`253`).
+- `docs/services.adoc` gains "Telemetry" (reference): `Grants.telemetry`, every field and unit, 250 ms floor / 60 s ceiling / 1 s default, 100 ms initial sample, `ProcessQuery`, `Protected`, and `NotGranted` (`253`).
 - `docs/desktop.adoc` gains "Chart the system's load" (how-to) quoting `tests/apps/system`.
 - `docs/architecture-media.adoc` gains "Telemetry" (explanation): reader sources table, sampler queue, unprivileged access boundaries, and Mermaid sequence diagram. `docs/architecture-build.adoc`: `IOKit`, `vm_deallocate`, and `xnu` `libproc` provenance.
 - `docs/security.adoc`: what `Grants.telemetry` exposes about the host and processes.
 - `docs/specs.adoc`, "Effects": synthetic telemetry counters and `advance-time`.
-- `docs/wire-numbers.adoc`: `SERVICE_FX` `300..302`. `docs/search-config.tsv`: `Telemetry.sample_system`, `Telemetry.watch_system`, `Telemetry.list_processes`.
+- `docs/wire-numbers.adoc`: `SERVICE_FX` `300..303`. `docs/search-config.tsv`: `Telemetry.sample_system`, `Telemetry.watch_system`, `Telemetry.list_processes`, `Telemetry.watch_processes`.
 - Release notes: "`Telemetry` reads CPU, memory, disk, network and GPU load and lists processes, behind `Grants.telemetry`."
 
 ## Examples
@@ -158,20 +175,21 @@ Ships with `tests/apps/system` (no tenth example added).
 
 ## Performance
 
-- **What can grow:** Processes (up to 2,048), cores, watches and samples a second. No watch must mean no timer, and reading the system must stay off the main thread.
-- **Record:** The specs of `tests/apps/system`, the roc-star suite `tests/star/telemetry/perf.roc` (linear), and a scenario in `bench/app` with 64, 512 and 2,048 processes. The simulated list has three rows, so it needs a size setting.
-- **Expected cost:** One turn a sample for each watch, at no less than 250 ms apart. Bytes and decode linear in cores and processes. One shared timer. The view updates only the rows that changed, so syncs follow what changed and is shown.
-- **Look for:** Every row of 2,048 rebuilt each second. Sampling on while the window that shows it is closed. A process list decoded on the main thread more often than a person can read it.
-- **Queries:** `turns`, `syncs`, `effects`, `allocations` and `resources`. The capture does not measure the sampler queue's CPU time: register that thread.
+- **What can grow:** Processes, cores, watches and samples a second. No watch must mean no timer, and reading the system must stay off the main thread.
+- **Record:** The specs of `tests/apps/system`, the roc-star suite `tests/star/telemetry/perf.roc` (linear), and a scenario in `bench/app` with 64, 512 and 2,048 processes.
+- **Expected cost:** One turn a sample for each watch, at no less than 250 ms apart. What the page receives, decodes and draws is linear in the cores and in the rows in sight, and `constant` in the processes. Reading them is linear, on the sampler queue. One shared timer. The view updates only the rows that changed.
+- **Look for:** Sampling on while the window that shows it is closed. A process read twice for two watches of one interval. A row rebuilt though it moved only.
+- **Queries:** `turns`, `syncs`, `effects`, `allocations` and `resources`. `request_work` gains `process-read` and `counter-read`, one for each process and each system call group read. A dispatch queue has no thread of its own to name, so each reading takes its thread's CPU clock before and after, and `effects` gains `service_cpu_ns` with the sum.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
-- [ ] `platform/Telemetry.roc`, `platform/Grants.roc`, and `platform/GrantHost.roc` define `Telemetry` (`sample_system`, `watch_system`, `list_processes`, `Error` with `NotGranted`), `Grants.telemetry`, and binary `ServiceWire` codecs (`SERVICE_FX` `300..302` in `docs/wire-numbers.adoc`, `.grant(.telemetry, denied: .answer([253]))` in `ServiceTable`).
+- [ ] `platform/Telemetry.roc`, `platform/Grants.roc`, and `platform/GrantHost.roc` define `Telemetry` (`sample_system`, `watch_system`, `list_processes`, `watch_processes`, `Error` with `NotGranted`), `Grants.telemetry`, and binary `ServiceWire` codecs (`SERVICE_FX` `300..303` in `docs/wire-numbers.adoc`, `.grant(.telemetry, denied: .answer([253]))` in `ServiceTable`).
 - [ ] `host/effects/Telemetry.swift` runs all OS reads on a dedicated serial `DispatchQueue` (never `@MainActor`), frees `host_processor_info` via `vm_deallocate` and `getifaddrs` via `freeifaddrs`, handles `ESRCH` exited PIDs and `EPERM` `Protected` processes cleanly, prunes the `(pid, start_time)` cache, and adds all symbols with provenance to `host/interfaces.json`.
 - [ ] `models/telemetry_sampler.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 3 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/TelemetrySamplerModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/telemetry/{correctness,perf}.roc`, host unit reader tests (verifying valid bounds and zero Mach VM leaks), and `tests/apps/system` telemetry specs pass.
+- [ ] The scenario of `bench/app` passes at its three sizes: a page of processes costs the main thread the same at 64 and 2,048 processes.
 - [ ] `docs/services.adoc`, `docs/desktop.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/security.adoc`, `docs/specs.adoc`, `docs/wire-numbers.adoc`, and `docs/search-config.tsv` are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

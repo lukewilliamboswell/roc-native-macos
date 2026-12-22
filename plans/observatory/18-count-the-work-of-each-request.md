@@ -32,6 +32,8 @@ What a capture says about threads, wakeups from idle, open handles and job memor
 | `menu-item-build`, `status-item-write` | `sync_work` | the menu and status item plans |
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
 | `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
+| `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
+| `shader-compile`, `texture-upload`, `texture-upload-bytes` | `idle_work` | "Let a surface's shaders read textures of the app's own" |
 
 A name says what one unit of work is and never where the code is. The names are one Swift enumeration, `WorkOp` in `host/core/Work.swift`, so a query, a spec and the manual spell them alike.
 

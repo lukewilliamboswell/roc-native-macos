@@ -16,11 +16,11 @@ Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
 1. The way to SQLite, because Contacts works on its whole book on the UI
-   thread until it is done: `host-refactor/18`, `workers/03`, `workers/05`, the counts of
-   `observatory/18`, `network/04`, moving a handle (`workers/11`), and
+   thread until it is done: `host-refactor/18`, `workers/03`,
+   `workers/05`, the counts of `observatory/18`, `network/04`, moving a handle (`workers/11`), and
    `network/05`, which moves Contacts.
-2. The rest of the pool, and streams and fairness: `workers/13`, `06`, `02`, `15`, `04`, `14`, and asking a prepared state by
-   handle, `workers/16`.
+2. The rest of the pool, and streams and fairness: `workers/13`, `06`, `02`,
+   `15`, `04`, `14`, and asking a prepared state by handle, `workers/16`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
@@ -58,7 +58,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 7 |
+| 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 14 |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
@@ -72,7 +72,7 @@ Split the list's row model first, then give each element kind one file, so every
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L |  |
-| 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 1 |
+| 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 2 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
 | 132 | [Add context menus and pull-down menu buttons](menus/04-context-menus-and-menu-buttons.md) | menus | M | 1 |
@@ -90,7 +90,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 19 |
+| 143 | [Hold files by descriptor and raise the handle cap to 4096](files/01-hold-files-by-descriptor.md) | files | M | 20 |
 | 140 | [Add accepted file types and a selection mode to `Ui.file_button`](files/02-file-button-types-and-selection.md) | files | S | 3 |
 | 142 | [Accept promised files on a drop zone](files/09-promised-files-on-drop.md) | files | S |  |
 | 144 | [Open a packaged asset as a `File`](files/13-open-packaged-asset.md) | files | S | 1 |
@@ -133,7 +133,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
-| 177 | [Stop a job that outgrows its `memory_limit`](workers/13-memory-limit-for-a-job.md) | workers | S |  |
+| 177 | [Stop a job that outgrows its `memory_limit`](workers/13-memory-limit-for-a-job.md) | workers | S | 1 |
 | 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |
 | 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 2 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |

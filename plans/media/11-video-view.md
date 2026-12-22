@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Move about, gallery, player and visualizer to tests/apps as fixtures", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Video.roc, platform/main.roc, host/elements/VideoKind.swift (new), host/elements/ElementRegistry.swift, host/effects/Video.swift (new), host/driver/VideoScript.swift (new), host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/VideoViewModelTests.swift (new), models/video_view.qnt, tests/star/video/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/search-config.tsv, docs/releases/, tests/apps/video, scripts/]
+touches: [platform/Video.roc, platform/main.roc, host/elements/VideoKind.swift (new), host/elements/ElementRegistry.swift, host/effects/Video.swift (new), host/driver/VideoScript.swift (new), host/driver/Spec.swift, host/app/Host.swift, host/interfaces.json, host/tests/VideoViewModelTests.swift (new), models/video_view.qnt, tests/star/video/, cli/Spec.roc, scripts/src/Spec.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/tool.adoc, docs/wire-numbers.adoc, docs/releasing.adoc, docs/search-config.tsv, docs/releases/, tests/apps/video, scripts/, host/observe/, observatory/queries/resources.sql, docs/captures.adoc]
 ---
 
 An app can show a clip it ships, or one the user picked, with its own play, seek and volume controls around it. Today the platform has no video at all: the host imports AVFAudio for the audio session (`host/audio/Audio.swift`) and nothing of AVFoundation's player, and no element shows moving pictures. Windows has `Video.view`, decoded by Media Foundation and stepped through in specs.
@@ -153,7 +153,7 @@ Ships with `tests/apps/video` (no example app added; keeping `examples/starter` 
 - **Record:** The specs of `tests/apps/video`, its real playback under `ROC_AV_TIMING=1`, the roc-star suite `tests/star/video/perf.roc`, and a scenario in `bench/app` with 1, 4 and 16 views.
 - **Expected cost:** At most 10 status turns a second for each playing view with a handler, and none paused or ended. One seek in flight and one waiting. A status turn changes only what shows the position. Turns do not depend on clip length or size.
 - **Look for:** An unchanged status sent. An observer running with `on_status: Ignored` or after `detach`. A chosen file read whole, or players and items left after a source change.
-- **Queries:** `turns`, `syncs`, `allocations` and `resources`. Dropped video frames are not recorded, so add a count if playback is in doubt.
+- **Queries:** `turns`, `syncs`, `allocations` and `resources`. `samples` gains `videos_playing` and `video_frame_shortfall`: while a view plays, each sample compares its track's `currentVideoFrameRate` with the clip's own rate times the playback rate, and records the frames missing in a second. It is read only while a capture runs, with the recorder's own sample and no timer of its own, and `resources` shows it.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

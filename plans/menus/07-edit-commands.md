@@ -3,7 +3,7 @@ title: Let an app answer Undo, Copy and other Edit commands outside text
 area: menus
 kind: feature
 size: M
-depends_on: ["Give every app the standard App, File, Edit, View, Window and Help menus", "Declare an app's commands and menus with Ui.menu_bar", "Give each element kind one file for its view, attributes and events", "Open several windows over one store with Ui.windows", "Polish todos into a to-do list a person would keep", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Give every app the standard App, File, Edit, View, Window and Help menus", "Declare an app's commands and menus with Ui.menu_bar", "Give each element kind one file for its view, attributes and events", "Open several windows over one store with Ui.windows", "Polish todos into a to-do list a person would keep", "Draw a hand-ordered table in a windowed list", "Check host state machines with Quint models in the gate", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Ui.roc, platform/UiWords.roc, host/app/Menus.swift, host/elements/EditCommandKind.swift (new), host/window/Hover.swift, host/window/WindowHost.swift, host/driver/Spec.swift, cli/Spec.roc, scripts/src/Spec.roc, models/edit_commands.qnt (new), models/key_dispatch.qnt, host/tests/EditCommandsModelTests.swift (new), tests/star/menus/, tests/apps/menus/, examples/todos/, docs/ui.adoc, docs/commands.adoc, docs/architecture-views.adoc, docs/specs.adoc, docs/conventions.adoc, docs/search-config.tsv, models/README.md]
 ---
@@ -81,7 +81,7 @@ roc-star: extends `tests/star/menus/` and `examples/todos/tests/star/`:
 
 - `tests/star/menus/correctness.roc` (`edit commands` target): verifies `decode_edit_command(encode_edit_command(c)) == Ok(c)` for all 7 commands, rejects unknown command strings with `Err`, and verifies `StandardTitle` emits no `title` while `Titled(sig)` emits the signal text.
 - `examples/todos/tests/star/correctness.roc` (`history` target over `examples/todos/logic/Todos.roc`): for generated sequences of add, toggle, remove, undo, and redo, verifies undo/redo list restoration, unique IDs, Undo title naming the last mutation, and enabled parity with non-empty undo history.
-- `examples/todos/tests/star/perf.roc`: removing and undoing in `Todos.roc` runs in `Linear` time over 64, 128, 256, 512, 1,024, and 2,048 to-dos.
+- `examples/todos/tests/star/perf.roc`: removing one to-do and undoing it is `Logarithmic` over 1,000 to 64,000 to-dos, and with 1 to 1,000 edits in the history.
 
 ## Tests
 
@@ -102,7 +102,7 @@ roc-star: extends `tests/star/menus/` and `examples/todos/tests/star/`:
 
 ## Examples
 
-To-Do (`examples/todos`, after "Polish todos into a to-do list a person would keep") stores undo/redo history in `logic/Todos.roc` and wires `Ui.edit_command(Undo, ...)` and `Ui.edit_command(Redo, ...)` with comments explaining pure value history and derived Undo titles. `docs/examples.adoc` adds Command-Z and Shift-Command-Z to To-Do's row.
+To-Do (`examples/todos`) keeps its undo and redo history in `logic/Todos.roc` as the edits that take each change back: put this task before that one, set its done mark, move it. An entry holds one task at most and never a copy of the list. Undo applies its entry to the `Engine.OrderedTable` and pushes the opposite one on the redo side, so it costs what the change cost and the list moves one row. The history keeps the last 1,000 edits. It and wires `Ui.edit_command(Undo, ...)` and `Ui.edit_command(Redo, ...)` with comments explaining why an entry is an edit and not the old list, and how the Undo title comes from it. `docs/examples.adoc` adds Command-Z and Shift-Command-Z to To-Do's row.
 
 ## Decisions
 
@@ -112,8 +112,8 @@ AppKit's responder order stays unchanged rather than overriding focused text fie
 
 - **What can grow:** Mounted `ui-edit-command` nodes, windows, and the length of To-Do's list and of its undo history. Validating an Edit item must not depend on the app's data.
 - **Record:** To-Do's undo specs, and a scenario in `bench/app` that removes and undoes one row in lists of 128, 1,024 and 16,000, after 1, 64 and 1,024 earlier edits.
-- **Expected cost:** Opening a menu makes no turn. A choice is 1 turn. A change of `enabled` or `title` is one attribute command, and none when unchanged. Undo sends commands for the row restored. Views created and command bytes stay flat across the list sizes, and memory per history step does not grow with the list.
-- **Look for:** A whole list copied into each history entry, history with no limit, the title built on every turn though it did not change, and the pasteboard read during validation beyond a type check.
+- **Expected cost:** Opening a menu makes no turn. A choice is 1 turn. A change of `enabled` or `title` is one attribute command, and none when unchanged. Undo sends commands for the row restored. Views created, command bytes and allocations stay the same across the list sizes and the lengths of the history.
+- **Look for:** A table copied because the history still holds it, the title built on every turn though it did not change, and the pasteboard read during validation beyond a type check.
 - **Queries:** `turns`, `syncs` (`attr-apply`, `view-create`, `list-reload`), `allocations` and `resources`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
@@ -123,7 +123,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `platform/Ui.roc` and `platform/UiWords.roc` expose `EditCommand`, `EditTitle`, `EditCommandProps`, `edit_command`, and pure `encode_edit_command` / `decode_edit_command` with `##`-documented happy and negative `expect`s.
 - [ ] `host/elements/EditCommandKind.swift` and `HostWindow` (`host/window/WindowHost.swift`) implement the seven Edit selectors and unified `validateMenuItem(_:)` (working when `firstResponder === window` as well as from non-text controls), unify `paste:` and `validateMenuItem(_:)` cleanly with `files/10-paste-files.md` under explicit precedence, resolve mounted per-window answers via `WindowHost`, reset standard item titles when `StandardTitle`/unanswered, re-check mounted/enabled/no-sheet state at action time, and preserve text-view priority.
 - [ ] `models/edit_commands.qnt` and `models/key_dispatch.qnt` pass `quint test` and `quint run --mbt`; `host/tests/EditCommandsModelTests.swift` passes (including `firstResponder === window` and `ui-paste-files` vs `ui-edit-command(Paste)` precedence tests) under plain, ASan, and TSan builds.
-- [ ] `tests/star/menus/correctness.roc`, `examples/todos/tests/star/{correctness,perf}.roc` (`Linear` up to 2,048 to-dos), To-Do specs, `tests/apps/menus` specs, and manual text-field verification pass.
+- [ ] `tests/star/menus/correctness.roc`, `examples/todos/tests/star/{correctness,perf}.roc` (`Logarithmic` to 64,000 to-dos), the undo scenario of `bench/app` (`constant` in the list and in the history), To-Do specs, `tests/apps/menus` specs, and manual text-field verification pass.
 - [ ] `docs/ui.adoc`, `docs/commands.adoc`, `docs/architecture-views.adoc`, `docs/specs.adoc`, `docs/conventions.adoc`, `docs/search-config.tsv`, and `models/README.md` are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

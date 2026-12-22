@@ -5,7 +5,7 @@ kind: feature
 size: M
 depends_on: [Replace Bool and Some/None in Audio and Ui.Shader with named tags, "Move about, gallery, player and visualizer to tests/apps as fixtures", "Give each element kind one file for its view, attributes and events", Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models]
 needs_roc_signals_release: no
-touches: [host/drawing/Drawing.swift, host/drawing/SurfaceMetal.swift, host/drawing/SurfaceShaders.swift, host/elements/DrawingSurfaceKind.swift, host/tests/SurfaceFramesModelTests.swift (new), models/surface_frames.qnt, platform/Ui.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc]
+touches: [host/drawing/Drawing.swift, host/drawing/SurfaceMetal.swift, host/drawing/SurfaceShaders.swift, host/elements/DrawingSurfaceKind.swift, host/tests/SurfaceFramesModelTests.swift (new), models/surface_frames.qnt, platform/Ui.roc, docs/ui.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/releases/, tests/apps/surface, examples/starter, cli/Bundle.roc, host/observe/, observatory/queries/frames.sql, docs/captures.adoc]
 ---
 
 An app can use a shader for a picture that doesn't move, such as a gradient or a grain over a card, and pay for it only when its inputs change. It can also pause an animated shader and keep the frame it stopped on. Today shaders run only on a display-paced surface: `updateRenderer` gives a surface Metal only while it is on the frame clock (`host/drawing/Drawing.swift`), and an on-demand surface with shaders reports `Fallback` and draws its marks alone (`docs/ui.adoc:395-399`). So static artwork has to ask for `pacing: Display` and redraws at 60 to 120 Hz, and switching to `OnDemand` to pause drops the shader's picture.
@@ -89,7 +89,7 @@ Music (`examples/starter`) is the home. When paused, its visualizer switches `pa
 - **Record:** `shader-static-metal.scm`, Music's paused spec, and a scenario in `bench/app` with 1, 16 and 64 still shaded surfaces and one that changes.
 - **Expected cost:** One frame for each surface for each change to it, and none for a change elsewhere. `(expect-surfaces :ticking 0)` is the bound. Textures are held only for shown surfaces. A skipped frame is retried once, on a completion.
 - **Look for:** A retry that asks for display again at once and spins. Every surface marked due by an unrelated turn. Stages run again for an expose.
-- **Queries:** `frames`, `syncs`, `summary` and `resources`. `surface_frames` records display-paced frames only, so add on-demand frames or their number cannot be judged.
+- **Queries:** `frames`, `syncs`, `summary` and `resources`. `surface_frames` records on-demand frames too with this change: a `pacing` column says which, `tick_id` is null for them, and `frames` reports each kind by itself. An exposed surface that draws its old picture adds no row.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -99,6 +99,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `updateShaders` no longer emits `fallback` for `OnDemand` surfaces when Metal is active, and `f.dt >= 0` / `f.frame` advance accurately across `Display`/`OnDemand` switches.
 - [ ] `models/surface_frames.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all 4 witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/SurfaceFramesModelTests.swift` and `blueprint run check -- models` capture validation pass.
 - [ ] `tests/apps/surface` (`shader-static-metal.scm`, `Display` -> `OnDemand`, `cg` fallback) and `examples/starter` paused-visualizer specs pass (`cli/Bundle.roc` regenerated).
+- [ ] A capture has a `surface_frames` row for each on-demand frame, and the scenario of `bench/app` has one for each change and none for a still surface.
 - [ ] `docs/ui.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 

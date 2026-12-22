@@ -3,7 +3,7 @@ title: Let a worker job read a sound file's decoded samples
 area: media
 kind: feature
 size: M
-depends_on: ["Give a job's handles kinds, caps and a close when the job ends", "Open a packaged asset as a `File`", "Report a save's outcome with `Files.save_file`", "Split Workers.swift so a hosted effect family is one file", "Move about, gallery, player and visualizer to tests/apps as fixtures", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Give a job's handles kinds, caps and a close when the job ends", "Open a packaged asset as a `File`", "Report a save's outcome with `Files.save_file`", "Split Workers.swift so a hosted effect family is one file", "Move about, gallery, player and visualizer to tests/apps as fixtures", "Check pure Roc with roc-star correctness and performance suites", "Stop a job that outgrows its `memory_limit`"]
 needs_roc_signals_release: no
 touches: [platform/Audio.roc, platform/AudioDecodeHost.roc (new), platform/main.roc, glue/SwiftGlue.roc, host/RocGlueCore.swift, host/RocGlueAudioDecode.swift, host/roc_swift_abi.h, host/audio/AudioDecode.swift (new), host/audio/Audio.swift, host/workers/HostedAudioDecode.swift (new), host/tests/, tests/star/audio/, docs/services.adoc, docs/media.adoc, docs/get-started.adoc, docs/architecture-services.adoc, docs/architecture-media.adoc, docs/wire-numbers.adoc, docs/examples.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/starter, cli/Bundle.roc]
 ---
@@ -124,7 +124,7 @@ Music (`examples/starter`) replaces `src/Export.roc` (presets save directly from
 - **Record:** The scan specs of `tests/apps/audio`, Music's `waveform.scm`, the roc-star suite for the peak fold (linear), and a scenario in `bench/app` with files of 10, 100 and 1,000 seconds.
 - **Expected cost:** Job allocations and time grow linearly, with one list for each read and one reused decode buffer. The answer is 1,000 buckets whatever the length. The page takes one turn for each scanned track.
 - **Look for:** Samples kept across reads. A peak list that is copied at every chunk. A track scanned again on each visit, or its 1,000 marks sent again at each playback position.
-- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `run_ms`), `turns`, `syncs` and `resources`. The capture has no peak live bytes for a job, so record it to show the scan streams.
+- **Queries:** `workers` (`alloc_calls`, `alloc_bytes`, `run_ms`), `turns`, `syncs` and `resources`. The peak of the job's live bytes, from "Stop a job that outgrows its `memory_limit`", is `constant` in the length, and `(expect-workers :peak-mib-at-most 8)` bounds it in a spec.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 

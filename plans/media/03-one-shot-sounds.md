@@ -5,7 +5,7 @@ kind: feature
 size: S
 depends_on: [Let an app list the audio outputs and choose one, Polish stopwatch into a stopwatch and a timer, Check host state machines with Quint models in the gate, Validate logs of real host runs against the Quint models, Check pure Roc with roc-star correctness and performance suites]
 needs_roc_signals_release: no
-touches: [platform/Audio.roc, host/audio/Audio.swift, host/driver/AudioScript.swift, host/elements/Assets.swift, host/interfaces.json, host/tests/AudioSessionModelTests.swift, models/audio_session.qnt, tests/star/audio/, cli/Spec.roc, scripts/src/Spec.roc, docs/services.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/stopwatch]
+touches: [platform/Audio.roc, host/audio/Audio.swift, host/driver/AudioScript.swift, host/elements/Assets.swift, host/interfaces.json, host/tests/AudioSessionModelTests.swift, models/audio_session.qnt, tests/star/audio/, cli/Spec.roc, scripts/src/Spec.roc, host/observe/, observatory/queries/resources.sql, docs/captures.adoc, docs/services.adoc, docs/media.adoc, docs/architecture-media.adoc, docs/architecture-build.adoc, docs/specs.adoc, docs/search-config.tsv, docs/releases/, tests/apps/audio, examples/stopwatch]
 ---
 
 An app can play a click, a chime or the system alert sound without disturbing the music. Today `Audio` is one session playing one file (`platform/Audio.roc`, `host/audio/Audio.swift`): a `Load` replaces the source, so a sound effect would stop whatever was playing. Windows gives an app up to 32 independent tracks; this issue covers the case that needs them most often, a short sound over the top, leaving a second full transport out.
@@ -37,7 +37,7 @@ A sound has no handle, no position and no events. It plays to the session's rout
 
 ## Host work
 
-Each asset sound is loaded once via `NSSound(contentsOfFile:byReference: false)` and cached by name for the process's life; each playback calls `copy()` so overlapping plays are independent `NSSound` instances. `volume` is clamped to `0.0...1.0` (`!v.isFinite -> 0.0`) on both the Roc encoder and the host, and `playbackDeviceIdentifier` is set to `uid` when `route` is `Device({ uid })` (or `nil` for `SystemDefault`). `SystemAlert` calls `NSSound.beep()`, honouring the user's alert sound and alert volume without consuming one of the 16 asset-sound slots.
+The first `PlaySound` of an asset looks its name up at once and asks `Files.queue` for its bytes. The main thread doesn't wait. When they arrive it makes the `NSSound(data:)`, keeps it by name for the process's life, and plays each `PlaySound` that waited for it. A play waits only while its file is read the first time. One that waits takes one of the 16 places, so `StopSounds` and eviction drop it like any other. Each playback calls `copy()` so overlapping plays are independent `NSSound` instances. `volume` is clamped to `0.0...1.0` (`!v.isFinite -> 0.0`) on both the Roc encoder and the host, and `playbackDeviceIdentifier` is set to `uid` when `route` is `Device({ uid })` (or `nil` for `SystemDefault`). `SystemAlert` calls `NSSound.beep()`, honouring the user's alert sound and alert volume without consuming one of the 16 asset-sound slots.
 
 On `@MainActor`:
 - `activeSounds` holds at most `16` playing `NSSound` copies. On a 17th `PlaySound`, the oldest entry is removed from `activeSounds` *first*, its delegate cleared (`delegate = nil`), and `stop()` called so `sound(_:didFinishPlaying:)` never double-removes a later sound.
@@ -50,16 +50,17 @@ Under a spec (`manual` clock), no `NSSound` plays to hardware; `AudioService` re
 
 ## Modelling
 
-*Quint.* `models/audio_session.qnt` (`module audio_session_rules`) adds active one-shot sounds beside the session: active pool (`<= 16` slots), each sound's route, and pending AppKit finish callbacks. New actions: `playSound`, `soundFinished`, `stopSounds`; `playTo` and `deviceRemoved` also interact with active sounds. Invariants:
+*Quint.* `models/audio_session.qnt` (`module audio_session_rules`) adds active one-shot sounds beside the session: active pool (`<= 16` slots), each sound's route, and pending AppKit finish callbacks. New actions: `playSound`, `soundLoaded`, `soundFinished`, `stopSounds`; `playTo` and `deviceRemoved` also interact with active sounds. Invariants:
 
 - at most `MAX_SOUNDS = 16` sounds play, and a 17th stops only the oldest;
 - each sound is stopped/released once (by `soundFinished`, `stopSounds`, `deviceRemoved`, or eviction);
 - after `stopSounds`, no sound plays and late `soundFinished` callbacks change nothing;
+- an asset is read once, and a waiting play that was stopped or evicted never starts;
 - sounds never alter the session's transport state, cursor, or generation.
 
-Witnesses: `stopSoundsRacingFinishTest` and `seventeenthSoundEvictsOldestTest`. `host/tests/AudioSessionModelTests.swift` adds cases against the real sound pool with a stub `SoundPlayer`.
+Witnesses: `stopSoundsWhileLoadingTest`, `stopSoundsRacingFinishTest` and `seventeenthSoundEvictsOldestTest`. `host/tests/AudioSessionModelTests.swift` adds cases against the real sound pool with a stub `SoundPlayer`.
 
-Capture validation (`ROC_HOST_OBSERVE=lossless`): all three new actions run on `@MainActor` (no new thread crossings), adding `MAX_SOUNDS = 16` as a `const` bound. Captures come from `tests/apps/audio` sound specs and `examples/stopwatch`'s timer spec.
+Capture validation (`ROC_HOST_OBSERVE=lossless`): all four new actions run on `@MainActor`, and the file queue records `soundPosted` before the hop to `soundLoaded`. It adds `MAX_SOUNDS = 16` as a `const` bound. Captures come from `tests/apps/audio` sound specs and `examples/stopwatch`'s timer spec.
 
 *roc-star.* `tests/star/audio/correctness.roc` adds targets: `PlaySound` encodes `Asset(name)` and `SystemAlert` to bytes decoded back identically; out-of-range volumes clamp to `[0.0, 1.0]` and `NaN`/`Inf` encode as `0.0`. `tests/star/audio/perf.roc` mixes `PlaySound` into the command-list encoding workload, keeping `max_growth: Linear`.
 
@@ -94,17 +95,17 @@ Stopwatch (`examples/stopwatch`) is the home. Its Timer tab plays a packaged chi
 
 - **What can grow:** Sounds a second, distinct assets and their size. At most 16 copies may be live, however many are played.
 - **Record:** The sound specs of `tests/apps/audio`, Stopwatch's timer spec, and a scenario in `bench/app` with 10, 100 and 1,000 `PlaySound` commands.
-- **Expected cost:** One command in the turn that asked, and no further turn, event or timer. An asset is read once for each name, on the main thread at its first play, so that play costs the file's size. Memory is flat after the sounds end.
-- **Look for:** The file read again at each play. A large asset loaded on the main thread during a click. Finished copies still held.
-- **Queries:** `turns`, `slow_ticks`, `resources` and `transitions` (`playSound`, `soundFinished`). The capture has no count of sounds live, so add one if the transitions cannot answer it.
+- **Expected cost:** One command in the turn that asked, and no further turn, event or timer. An asset is read once for each name, on the file queue, whatever its size. Memory is flat after the sounds end.
+- **Look for:** The file read again at each play. Bytes read or copied on the main thread. Finished copies still held.
+- **Queries:** `turns`, `slow_ticks`, `resources` and `transitions` (`playSound`, `soundLoaded`, `soundFinished`). `samples` gains `sounds_live`, the copies playing or waiting, which `resources` shows and which is 0 after the sounds end.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
 ## Acceptance Criteria
 
 - [ ] `platform/Audio.roc` adds `Sound : [Asset(Str), SystemAlert]`, `Command.PlaySound`, and `Command.StopSounds` with binary codecs clamping non-finite volumes to `0.0` and out-of-range volumes to `0.0...1.0`.
-- [ ] `host/audio/Audio.swift` enforces the 16-sound cap (evicting oldest cleanly before `stop()`), clears delegates on eviction/`StopSounds`/`Close`/`deviceRemoved`/teardown, keeps `SystemAlert` via `NSSound.beep()`, and catalogs `_OBJC_CLASS_$_NSSound` in `host/interfaces.json`.
-- [ ] `models/audio_session.qnt` passes `quint parse`, `quint typecheck`, `quint test` (both new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/AudioSessionModelTests.swift` and `blueprint run check -- models` pass.
+- [ ] `host/audio/Audio.swift` reads an asset once off the main thread, enforces the 16-sound cap (evicting oldest cleanly before `stop()`), clears delegates on eviction/`StopSounds`/`Close`/`deviceRemoved`/teardown, keeps `SystemAlert` via `NSSound.beep()`, and catalogs `_OBJC_CLASS_$_NSSound` in `host/interfaces.json`.
+- [ ] `models/audio_session.qnt` passes `quint parse`, `quint typecheck`, `quint test` (all three new witnesses), and `quint run --invariant=allInvariants --mbt`; `host/tests/AudioSessionModelTests.swift` and `blueprint run check -- models` pass.
 - [ ] `tests/star/audio/{correctness,perf}.roc`, `examples/stopwatch/tests/star/correctness.roc`, `tests/apps/audio` sound specs, and `examples/stopwatch` timer spec pass.
 - [ ] `docs/services.adoc`, `docs/media.adoc`, `docs/architecture-media.adoc`, `docs/architecture-build.adoc`, `docs/specs.adoc`, `docs/search-config.tsv`, and release notes are updated and pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
