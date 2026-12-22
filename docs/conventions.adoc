@@ -420,6 +420,51 @@ path relative; `libtool -static -D` over the sorted objects with
 `ZERO_AR_DATE=1`), so rebuilding the platform from the same commit names the
 same bundle.
 
+[#fix-the-cause]
+== Fix the cause at its source
+
+A workaround costs more than it saves. Later work builds on it, its limits
+spread into apps, and removing it then means changing all of them. So a
+change fixes the cause, in the layer where the cause is:
+
+* The host, the platform, the tool and the scripts are in this repository.
+* The engine is ours too. Make the change in roc-signals, and take it here
+  with a release.
+* If the platform lacks what an app needs, add it to the platform before the
+  app. An example never works around a missing feature.
+
+If the full fix is too large for one change, do it first, in steps that are
+each complete. Do not land the part that hides the symptom and leave the rest
+for later. A limit written in the manual, a raised bound, a retry, a delay or
+a special case for one app is a sign that the cause is still there.
+
+A check may find a defect that was already in the code. Mark it where the
+check judges it, and name the plan or issue that will fix it. The mark goes
+when the fix lands. A new change may not add one.
+
+=== When the cause is upstream
+
+The one exception is a defect in a project we do not control, such as the Roc
+compiler, Zig or AppKit. Then:
+
+. Reduce it to a standalone reproducer, and look for an existing issue.
+. Report it in that project, or add the reproducer to the existing issue.
+  Report a defect in a closed system such as AppKit to its vendor, and open an
+  issue in this repository to link.
+. Keep the workaround small and in one place.
+. Mark it with a `TODO` that links the issue and says what replaces it:
++
+[source,roc]
+----
+## TODO: Remove `--specialize=no` when specialized builds compile in
+## comparable time. https://github.com/roc-lang/roc/issues/13412
+----
+. For a compiler defect, add the failing command and the removal check to
+  `UPSTREAM_COMPILER_BUGS.md`.
+
+When the pinned version of that project moves, search for these `TODO` marks
+and remove each workaround whose issue is fixed.
+
 [#one-system-for-recordings]
 == One system for recordings
 
@@ -438,7 +483,7 @@ Before you add a check on performance or behaviour, find its place here:
 | A comparison with an earlier run | `compare`, with the earlier capture
 | A limit for one step | A bound in the spec, such as `expect-work`
 | How work grows with the data | Bounds in specs at two or more sizes
-| An accepted miss | A comment in the spec it concerns, with the reason
+| A known defect | A comment in the spec it concerns, with the plan or issue that fixes it
 |===
 
 The scripts only record, run the queries and print the result. Do not keep

@@ -347,10 +347,10 @@ xref:architecture.adoc#how-it-fits-together[How it fits together],
 commit. A change the platform needs in the engine is made in roc-signals
 first.
 
-A cost that turns out to be the compiler's is not patched here. It is
-reported to https://github.com/roc-lang/roc/issues[roc-lang/roc] as an issue
-with a standalone reproducer (in the issue, or a gist it links), and the
-workaround, wherever it lives, links that issue.
+A defect or cost that turns out to be the compiler's is reported to
+https://github.com/roc-lang/roc/issues[roc-lang/roc], and its workaround
+carries a `TODO` that links the issue. See
+xref:conventions.adoc#fix-the-cause[Fix the cause at its source].
 
 [#reporting]
 == Report a problem

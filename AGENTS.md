@@ -65,6 +65,14 @@ a pull request.
   thread through guarded calls. Only bytes and `FileEntry` values cross
   between instances. See [Effects and threads](docs/architecture.adoc#effects-and-threads)
   and [Workers](docs/architecture-services.adoc#workers).
+- **Fix the root cause at its source.** Do not land a partial fix, a
+  workaround or a patch over a symptom, and do not document a limit in place
+  of removing it. When the cause is in the host, the platform, the tool or
+  roc-signals, it is ours: fix it there first. The one exception is a defect
+  in a project we do not control, such as the Roc compiler. Report it there
+  as an issue with a standalone reproducer, and mark the workaround with a
+  `TODO` that links the issue and names the proper fix that replaces it. See
+  [Fix the cause at its source](docs/conventions.adoc#fix-the-cause).
 - **Slow work runs on a worker, never on the UI thread.** Work that waits, or
   whose cost grows with the user's data, such as parsing, sorting, searching
   or encoding, belongs in a worker job or a host service. The page applies a
@@ -107,9 +115,7 @@ a pull request.
     `cli/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc`: change those, then copy.
 - **The engine is not patched here.** It is roc-signals' engine package,
   named in `platform/main.roc`, so a change it needs is made in roc-signals
-  and taken with a release. Likewise a cost that is the compiler's is
-  reported to roc-lang/roc with a standalone reproducer, and its
-  workaround links the issue.
+  and taken with a release.
 - **The tool builds from any system.** An app author may be on Linux or
   Windows, so `macos.roc build` only writes files and runs `roc`; it never
   calls a macOS program.
