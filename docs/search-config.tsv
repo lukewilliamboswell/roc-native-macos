@@ -107,6 +107,7 @@ term	api	split pane sizes	Ui/#Ui.SplitProps	Ui.SplitProps
 term	api	scroll view	Ui/#Ui.scroll	Ui.scroll
 term	api	scrolling list	Ui/#Ui.list	Ui.list
 term	api	virtualized table	Ui/#Ui.table_list	Ui.table_list
+term	api	list of rows from a database	Ui/#Ui.paged_list	Ui.paged_list
 term	api	tree table disclosure triangles	Ui/#Ui.outline	Ui.outline
 term	api	tree row	Ui/#Ui.outline_row	Ui.outline_row
 term	api	tree table options	Ui/#Ui.OutlineProps	Ui.OutlineProps
@@ -238,6 +239,8 @@ term	api	section header row	Ui/#Ui.RowKind	Ui.RowKind
 term	api	floating section headings	Ui/#Ui.SectionHeaders	Ui.SectionHeaders
 term	api	row selection change	Ui/#Ui.SelectChange	Ui.SelectChange
 term	api	select all matching rows	Ui/#Ui.ManySelection	Ui.ManySelection
+term	api	select a range of rows	Ui/#Ui.PositionSelection	Ui.PositionSelection
+term	api	select a range in a paged list	Ui/#Ui.PageSelection	Ui.PageSelection
 term	api	multiple row selection	Ui/#Ui.ListSelection	Ui.ListSelection
 term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection
 term	api	status_text	Ui/#Ui.status_text	Ui.status_text

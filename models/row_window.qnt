@@ -15,6 +15,8 @@ module row_window_rules {
     val first = min(interval.start, total)
     { start: first, count: min(interval.count, total - first) }
   }
+  pure def within(inner, outer) =
+    inner.start >= outer.start and inner.start + inner.count <= outer.start + outer.count
   pure def visibleTiles(top, lines, perLine, total) = clamp({ start: top * perLine, count: lines * perLine }, total)
   pure def keepVisible(owners, visible) = owners.filter(b => b.index >= visible.start and b.index < visible.start + visible.count)
   action init = state' = {
@@ -73,7 +75,9 @@ module row_window_rules {
     val owners = if (change == "reload") Set() else keepVisible(state.itemOwner, visible)
       .filter(b => rowAt(state.children, held, b.index) == b.node)
     state' = { ...state, open: false, total: total, held: held, rows: state.children, itemOwner: owners,
-      asked: if (total != state.total) empty else state.asked,
+      // Keep an unanswered request. Forget one whose answer other rows have replaced.
+      asked: if (total != state.total or (within(state.asked, state.held) and not(within(state.asked, held)))) empty
+        else state.asked,
       visible: visible,
       pending: if (arrives) -1 else pending,
       delivered: if (arrives) state.children[pending - held.start] else -1,
@@ -203,6 +207,13 @@ module row_window_rules {
     .expect(state.asked == { start: 95, count: 48 })
     .then(begin).then(engineWindow(45)).then(finish).then(report)
     .expect(state.request == empty and allInvariants)
+  run replacedAnswerTest = init.then(mount).then(scroll(115)).then(resize(8)).then(report)
+    .expect(state.request == { start: 95, count: 48 })
+    .then(begin).then(engineWindow(80)).then(finish).then(report)
+    .expect(state.request == empty and allInvariants)
+    .then(begin).then(engineWindow(45)).then(finish).then(report)
+    .expect(state.request == { start: 95, count: 48 } and allInvariants)
+    .then(report).expect(state.request == empty and allInvariants)
   run bulkReloadTest = init.then(begin).then(inserted(0, 65)).then(finish)
     .expect(state.rows.length() == 65 and state.change == "reload" and allInvariants)
   run widenChangesWindowTest = init.then(useTiles).then(mount).then(resize(4)).then(scroll(24))

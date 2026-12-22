@@ -259,6 +259,8 @@ directory = |matches, search| {
 			Ui.table_list(
 				{
 					label: "Contacts",
+					# New results start at the top. An edit or a new order keeps the place.
+					filter: search,
 					section_headers: Floating,
 					width: Fill,
 					opening_height: 405,

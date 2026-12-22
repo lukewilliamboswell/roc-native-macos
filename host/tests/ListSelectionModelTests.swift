@@ -77,6 +77,12 @@ enum ListSelectionModelTests {
         },
         Case("ListSelectionModelTests.seededWalk") { try seededWalk() },
         Case("ListSelectionModelTests.shiftPastWindowTest") { try shiftPastWindow() },
+        Case("ListSelectionModelTests.rangeByPositionIsOneEvent") { try rangeByPositionIsOneEvent() },
+        Case("ListSelectionModelTests.nativeSelectionByPosition") { try nativeSelectionByPosition() },
+        Case("ListSelectionModelTests.anchorOutlivesItsPage") { try anchorOutlivesItsPage() },
+        Case("ListSelectionModelTests.waitingClickEndsWithItsQuestion") { try waitingClickEndsWithItsQuestion() },
+        Case("ListSelectionModelTests.longListsMeasureOnlyVisibleRows") { try longListsMeasureOnlyVisibleRows() },
+        Case("ListSelectionModelTests.newFilterStartsAtTheTop") { try newFilterStartsAtTheTop() },
         Case("ListSelectionModelTests.commandClickRemovesTest") { try commandClickRemoves() },
         Case("ListSelectionModelTests.selectAllIgnoredTest") { try selectAllThroughResponder() },
         Case("ListSelectionModelTests.anchorScrolledAwayTest") { try anchorScrolledAway() },
@@ -171,6 +177,10 @@ enum ListSelectionModelTests {
         var events: [QueuedEvent] { AlertTests.events }
         var changes: [QueuedEvent] { events.filter { $0.handler == 1 } }
         var words: [String] { changes.map { String(decoding: $0.payload, as: UTF8.self) } }
+        /// The payloads the list received for gestures over several rows.
+        var ranges: [String] {
+            events.filter { $0.handler == 6 }.map { String(decoding: $0.payload, as: UTF8.self) }
+        }
         var finished = true
         let sectionHeaders: String
 
@@ -199,6 +209,12 @@ enum ListSelectionModelTests {
         }
 
         private func id(_ key: Int) -> UInt32 { UInt32(key + 100) }
+
+        /// Rows are in sight only once the list has a height.
+        func giveHeight() {
+            host.apply([0] + AlertTests.attr("height", "fixed:200", at: 10))
+            box.window?.layoutIfNeeded()
+        }
 
         func finish() throws {
             var batch: [UInt8] = [0]
@@ -238,6 +254,8 @@ enum ListSelectionModelTests {
             case "userSelect", "userSelectPlaceholder": box.select(row: value)
             case "engineMany":
                 host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("window", 4, at: 10))
+            case "engineTakesRanges":
+                host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("select-range", 6, at: 10))
             case "engineHandlesSelectAll":
                 host.apply([0] + Self.listen("select-all", 5, at: 10))
             case "userCommandClick": box.select(row: value, gesture: .command)
@@ -581,6 +599,128 @@ enum ListSelectionModelTests {
                      ("engineSetSelected", 2), ("finish", 0)]) { run in
             try check(run.events.filter { $0.handler != 4 }.map(\.handler) == [3] && run.selected == 2,
                       "Command-click on the only arriving highlight did not request deselection.")
+        }
+    }
+
+    /// Canary: a range by position costs one event and asks for no rows, at any size.
+    private static func rangeByPositionIsOneEvent() throws {
+        for last in [1_000, 30_000, 900_000] {
+            try witness([("engineMany", 0, 1_000_000), ("engineTakesRanges", 0, 1_000_000), ("engineWindow", 0, 1_000_000),
+                         ("finish", 0, 1_000_000), ("userSelect", 0, 1_000_000)]) { run in
+                try run.perform("userShiftClick", last, 1_000_000)
+                try check(run.events.filter { $0.handler != 4 }.map(\.handler) == [6]
+                          && run.ranges == ["1000000\nadded 1 \(last)"],
+                          "Selecting \(last) rows took more than one event.")
+                try check(run.box.rowModel.pendingRangeBounds == nil, "Selecting \(last) rows asked the engine to draw them.")
+            }
+        }
+    }
+
+    /// Accessibility and drags hand the list a whole new set of rows.
+    private static func nativeSelectionByPosition() throws {
+        try witness([("engineMany", 0), ("engineTakesRanges", 0), ("engineInsertRow", 2), ("engineInsertRow", 3),
+                     ("engineToggleSelected", 1), ("finish", 0)]) { run in
+            run.box.table.selectRowIndexes([0, 2, 3], byExtendingSelection: false)
+            try check(run.ranges == ["4\nadded 2 2\nremoved 1 1"] && run.changes.isEmpty,
+                      "A native change of several rows was not a single event.")
+            try check(Array(run.box.selectedRows) == [0, 1], "The list displayed the change before the app accepted it.")
+        }
+    }
+
+    /// Scrolling away takes the clicked row's page. Its place still anchors a
+    /// range until the positions mean other rows.
+    private static func anchorOutlivesItsPage() throws {
+        let away: [(String, Int, Int)] = [("engineMany", 0, 5_000), ("engineTakesRanges", 0, 5_000),
+                                          ("engineWindow", 0, 5_000), ("finish", 0, 5_000), ("userSelect", 1, 5_000),
+                                          ("engineRemoveRow", 0, 5_000), ("engineRemoveRow", 1, 5_000),
+                                          ("engineWindow", 2_000, 5_000), ("engineInsertRow", 2, 5_000),
+                                          ("finish", 0, 5_000)]
+        try witness(away) { run in
+            try run.perform("userShiftClick", 3_000, 5_000)
+            try check(run.ranges == ["5000\nadded 1 3000"], "The range lost the end that scrolled away.")
+        }
+        // The row comes back as a new node, in the same place.
+        try witness(away + [("engineRemoveRow", 2, 5_000), ("engineWindow", 1, 5_000), ("engineInsertRow", 1, 5_000),
+                            ("finish", 0, 5_000)]) { run in
+            try run.perform("userShiftClick", 3_000, 5_000)
+            try check(run.ranges == ["5000\nadded 1 3000"], "The range lost an end that came back.")
+        }
+        let changes: [(String, [UInt8])] = [
+            ("question", AlertTests.elem("ui-list-question", 90, in: 10)),
+            ("filter", AlertTests.attr("filter", "a", at: 10)),
+            ("total", AlertTests.attr("view-rows", "5001", at: 10)),
+        ]
+        for (name, change) in changes {
+            try witness(away) { run in
+                run.host.apply([0] + AlertTests.attr("filter", "", at: 10))
+                run.host.apply([0] + change)
+                try check(run.box.rowModel.anchorRow == nil, "A new \(name) kept an anchor to another row.")
+                try run.perform("userShiftClick", 3_000, 5_000)
+                try check(run.ranges.isEmpty, "A new \(name) selected a range from another row.")
+            }
+        }
+    }
+
+    /// A click on a row that has yet to load names a position. A new question
+    /// or filter puts another row there.
+    private static func waitingClickEndsWithItsQuestion() throws {
+        for change in [AlertTests.elem("ui-list-question", 90, in: 10), AlertTests.attr("filter", "a", at: 10)] {
+            try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
+                run.host.apply([0] + AlertTests.attr("filter", "", at: 10))
+                try run.perform("userSelectPlaceholder", 500, 1_000)
+                try check(run.box.rowModel.pendingRow == 500, "The click did not wait for its row.")
+                run.host.apply([0] + change)
+                try check(run.box.rowModel.pendingRow == nil, "The click outlived the rows it was made in.")
+            }
+        }
+    }
+
+    /// Canary: automatic row heights must not visit the rows out of sight.
+    private static func longListsMeasureOnlyVisibleRows() throws {
+        for total in [1_000, 30_000, 1_000_000] {
+            try witness([("engineWindow", 0, total), ("finish", 0, total)]) { run in
+                try check(!run.box.responds(to: #selector(NSTableViewDelegate.tableView(_:heightOfRow:))),
+                          "A height for every row is a pass over the list.")
+                run.giveHeight()
+                try run.perform("scroll", total - 1)
+                try check(run.box.rowViewRequests < 400, "\(total) rows asked for \(run.box.rowViewRequests) row views.")
+                let row = run.box.visibleRowRange().lowerBound
+                let view = run.box.table.view(atColumn: 0, row: row, makeIfNecessary: true)
+                try check(view?.accessibilityLabel() == "Loading", "A row that has yet to load has no accessibility label.")
+            }
+        }
+    }
+
+    private static func newFilterStartsAtTheTop() throws {
+        try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
+            @MainActor func first() -> Int { run.box.table.rows(in: run.box.table.visibleRect).location }
+            run.host.apply([0] + AlertTests.attr("filter", "", at: 10))
+            run.giveHeight()
+            try run.perform("scroll", 900)
+            // Rows change height when they load, so compare the row at the top.
+            @MainActor func place() -> [CGFloat] {
+                [CGFloat(first()), run.box.contentView.bounds.minY - run.box.table.rect(ofRow: first()).minY]
+            }
+            let before = place()
+            try check(before[0] == 900, "The list did not scroll.")
+            run.host.apply([0] + AlertTests.attr("filter", "", at: 10) + AlertTests.attr("view-rows", "999", at: 10))
+            try check(place() == before, "A change without a new search scrolled from \(before) to \(place()).")
+            run.host.apply([0] + AlertTests.elem("ui-list-question", 90, in: 10))
+            try check(place() == before, "A new question or version scrolled from \(before) to \(place()) without a new filter.")
+            // The user is typing elsewhere, with a row selected.
+            run.host.apply([0] + AlertTests.attr("selected", "false", at: 100) + AlertTests.attr("selected", "true", at: 101))
+            let window = run.host.primaryWindow.window
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 80, height: 22))
+            window.contentView?.addSubview(field)
+            defer { field.removeFromSuperview() }
+            try check(window.makeFirstResponder(field), "Could not focus the search field.")
+            let responder = window.firstResponder
+            AlertTests.events.removeAll()
+            run.host.apply([0] + AlertTests.attr("filter", "a", at: 10) + AlertTests.attr("view-rows", "950", at: 10))
+            try check(first() == 0, "A new filter did not start at the top.")
+            try check(window.firstResponder === responder, "Going to the top took the keyboard focus.")
+            try check(Array(run.box.selectedRows) == [1] && run.events.allSatisfy { $0.handler == 4 },
+                      "Going to the top changed the selection.")
         }
     }
 

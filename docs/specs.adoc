@@ -413,7 +413,7 @@ Check the question with the alert locator and each answer by its title.
 | `(select LOC)` | requests one tile or replacement with one row. Use `(list-row "text")` or `(list-row K)`, counting from one. Section headers count as rows and can be located by text. Selecting one fails with `section headers cannot be selected`
 | `(select (within (outline "Files") (outline-row "Project")))` | select a tree entry. `activate` also accepts an outline row
 | `(select LOC :command)` | toggles a row in a list with multiple selection
-| `(select LOC :shift)` | requests the range from the held anchor to this row, up to 10,000 rows nearest the click
+| `(select LOC :shift)` | requests the range from the anchor to this row. A `list` or `paged_list` sends it as one event. A `table_list` sends one event for each row, for up to 10,000 rows nearest the click
 | `(select-all)` | sends Edit > Select All to the active window's one list, including an empty list
 | `(activate LOC)` | activates a held list row or tile, as a double-click does
 | `(deselect)` | requests that the active window or sheet's sole list clear its selection. If there are no lists, the window or sheet must have exactly one outline or tile grid

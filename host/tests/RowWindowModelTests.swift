@@ -8,6 +8,7 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.scrollPastWindowTest") { try scrollPastWindow() },
         Case("RowWindowModelTests.filterShrinksUnderScrollTest") { try filterShrinksUnderScroll() },
         Case("RowWindowModelTests.staleWindowAnswerTest") { try staleWindowAnswer() },
+        Case("RowWindowModelTests.replacedAnswerIsAskedForAgain") { try replacedAnswerIsAskedForAgain() },
         Case("RowWindowModelTests.refreshesExactlyTheStalePreparedRows") { try refreshesExactlyTheStalePreparedRows() },
         Case("RowWindowModelTests.bulkReloadTest") { try bulkReload() },
         Case("RowWindowModelTests.seededWalk") { try seededWalk() },
@@ -490,6 +491,35 @@ enum RowWindowModelTests {
         run.finish()
         run.report()
         try check(run.presenter.request == nil, "A stale answer caused a duplicate request.")
+    }
+
+    /// An answer that arrived can be replaced by rows elsewhere or by fewer
+    /// rows. The list must then ask again, and once only.
+    private static func replacedAnswerIsAskedForAgain() throws {
+        let want = RowWindow(start: 95, count: 48)
+        for shorter in [false, true] {
+            let run = Run()
+            run.mount()
+            run.scroll(115)
+            run.resize(8)
+            run.report()
+            try check(run.presenter.request == want, "The scroll did not ask for its rows.")
+            run.engineWindow(80)
+            run.finish()
+            run.report()
+            try check(run.presenter.request == nil, "An answered request was sent again.")
+            if shorter {
+                run.clear()
+                run.inserted(at: 0, amount: 20)
+            } else {
+                run.engineWindow(45)
+            }
+            run.finish()
+            run.report()
+            try check(run.presenter.request == want, "The visible rows stayed empty (shorter page: \(shorter)).")
+            run.report()
+            try check(run.presenter.request == nil, "The repeated request was sent twice.")
+        }
     }
 
     private static func refreshesExactlyTheStalePreparedRows() throws {

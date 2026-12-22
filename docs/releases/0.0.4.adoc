@@ -46,9 +46,20 @@ Use `kind: SectionHeader` on a row to start a section. The list's
 The view argument to `Ui.table_list` is now a `Ui.ListView`. Set
 `initial_rows` in that record to change the first window from 100 rows.
 
-Set `selection: Many({})` to select several list rows. A row's
-`on_select` now receives a `Ui.SelectChange`. A single-selection
-handler can ignore the argument.
+Set `selection: Many({})` on a `Ui.table_list` to select several rows. A
+row's `on_select` now receives a `Ui.SelectChange`. A single-selection
+handler can ignore the argument. `Ui.list` needs
+`Many({ on_select_range: handler })` and sends the rows of a Shift-click as
+one `Ui.RowRanges`.
+
+Pass a list's search text, or whatever else decides which rows it shows, as
+`filter`. The list goes to the top when it changes.
+
+Use `Ui.paged_list` for rows the page doesn't hold, such as those in a
+worker's database. Supply one page at a time: the question it answers, the
+version of the data, the total, the position of its first row and the rows. The list asks for more as
+the user scrolls, and names the rows of a Shift-click by position,
+question and version.
 
 Click a `Ui.editable_text` label to edit it in place. To-Do uses it
 to rename tasks without losing their notes or reminders.

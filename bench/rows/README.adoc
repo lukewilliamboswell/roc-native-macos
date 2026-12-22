@@ -73,6 +73,12 @@ one window of 150 rows to be created during the change. The host may
 materialize at most 150 of those rows. The rest can send their selection
 changes directly from their row templates.
 
+With `rows-list` set to `paged`, the list shows rows the page never holds.
+The app makes each page from the positions asked for, as a worker would.
+`rows-paged-10000`, `rows-paged-100000` and `rows-paged-1000000` mount the
+list, scroll to the end and select every row with a Shift-click. They share
+their bounds, which allow one page of rows and no row for the range.
+
 == Running it
 
 [source,sh]

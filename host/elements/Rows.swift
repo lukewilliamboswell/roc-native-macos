@@ -3,6 +3,10 @@ import Foundation
 struct RowWindow: Equatable {
     let start: Int
     let count: Int
+
+    func isWithin(start: Int, count: Int) -> Bool {
+        self.start >= start && self.start + self.count <= start + count
+    }
 }
 
 enum RowPatchOp: Equatable {
@@ -93,6 +97,10 @@ final class RowModel {
     private(set) var selectedIndexes = IndexSet()
     private(set) var anchorRow: Int?
     private weak var anchorNode: Node?
+    // A list that takes ranges by position keeps its anchor's place when the
+    // row leaves the window, until the positions mean other rows.
+    var takesPositions = false
+    private var orderChanged = false
     private struct RangeRequest {
         let rows: ClosedRange<Int>
         let deliver: @MainActor @Sendable (ClosedRange<Int>) -> Void
@@ -203,7 +211,12 @@ final class RowModel {
         return index
     }
 
+    /// The rows' positions no longer mean the same rows. Forget what the user
+    /// began by position once this batch's rows are in place.
+    func positionsChanged() { orderChanged = true }
+
     func inserted(_ row: Node, in parent: Node) {
+        if row.name == "ui-list-question" { positionsChanged() }
         guard row.layoutName != nil, begin() else { return }
         let index = index(of: row, in: parent)
         rows.insert(row, at: index)
@@ -230,11 +243,21 @@ final class RowModel {
         self.owner = owner
         guard let presenter else { return }
         let previousTotal = total
+        let previousStart = start
+        let previousCount = rows.count
+        let reordered = orderChanged
+        orderChanged = false
         if windowed || bulk { rows = owner.children.filter { $0.layoutName != nil } }
         start = nextStart
         total = windowed ? nextTotal : rows.count
         let stale = windowed && start + rows.count > total
-        if previousTotal != total { asked = nil }
+        // Keep a request that has yet to be answered, so that it is not sent
+        // twice. Once its answer is replaced by rows elsewhere, or by fewer
+        // rows, or the positions mean other rows, the list may send it again.
+        let lostAnswer = asked.map {
+            $0.isWithin(start: previousStart, count: previousCount) && !$0.isWithin(start: start, count: rows.count)
+        } ?? false
+        if previousTotal != total || reordered || lostAnswer { asked = nil }
 
         var sections: [ObjectIdentifier: (node: Node, index: Int)] = [:]
         var reloadSections = IndexSet()
@@ -297,12 +320,16 @@ final class RowModel {
         presenter.applyRowChange(change, selecting: selected)
         var replacedAnchor = false
         if let anchorRow {
+            let samePlaces = windowed && takesPositions && !reordered && previousTotal == total
             if let row = node(at: anchorRow) {
+                if anchorNode == nil, samePlaces { anchorNode = row }
                 replacedAnchor = row !== anchorNode || !presenter.isSelectable(row)
+            } else {
+                anchorNode = nil
             }
-            if replacedAnchor || node(at: anchorRow) == nil { setAnchor(nil) }
+            if replacedAnchor || (anchorNode == nil && !samePlaces) { setAnchor(nil) }
         }
-        if stale || total < previousTotal || (replacedAnchor && pendingRange != nil) {
+        if stale || reordered || total < previousTotal || (replacedAnchor && pendingRange != nil) {
             selectionChanged()
         } else {
             resolveSelection(owner: owner)
@@ -355,7 +382,12 @@ final class RowModel {
     }
 
     func shiftRange(to clicked: Int) -> ClosedRange<Int>? {
-        guard let anchorRow, let anchor = node(at: anchorRow),
+        guard let anchorRow else { return nil }
+        if takesPositions {
+            // The anchor's row can be outside the window, and so can the rest.
+            return min(anchorRow, clicked)...max(anchorRow, clicked)
+        }
+        guard let anchor = node(at: anchorRow),
               anchor === anchorNode, presenter?.isSelectable(anchor) == true else {
             setAnchor(nil)
             return nil

@@ -2,7 +2,9 @@ import AppKit
 
 @MainActor
 final class ListKind: ElementHandler, ElementKind {
-    static let names = ["ui-list"]
+    // A `ui-list-question` is a viewless child. The engine replaces it when a
+    // paged list answers another question or has a new version, which `RowModel.inserted` sees.
+    static let names = ["ui-list", "ui-list-question"]
 
     func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
 
@@ -11,7 +13,7 @@ final class ListKind: ElementHandler, ElementKind {
     }
 
     func make(_ n: Node) -> NSView? {
-        guard let host else { return nil }
+        guard let host, n.name == "ui-list" else { return nil }
         guard let box = host.makeListView() as? ListBox else { return nil }
         // A template can have its cloned rows before it has a view.
         if !n.children.isEmpty { box.rowModel.cleared() }
@@ -45,6 +47,9 @@ final class ListKind: ElementHandler, ElementKind {
             guard let count = UInt32(text) else { fatal("list view-rows \(text) is not a row count") }
             box.rowModel.viewRows(Int(count))
             host.markChildren(n)
+        case "filter":
+            box.showFilter(value ?? "")
+            host.markChildren(n)
         case "label":
             box.setTableLabel(Host.controlLabel(value))
         case "selection":
@@ -60,6 +65,7 @@ final class ListKind: ElementHandler, ElementKind {
     func refresh(_ n: Node) {
         guard let box = n.view as? ListBox else { return }
         box.configure(n)
+        box.rowModel.takesPositions = n.listeners["select-range"] != nil
         box.rowModel.finish(n)
     }
 }

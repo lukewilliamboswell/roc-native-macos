@@ -1277,18 +1277,18 @@ many_selection = |empty|
 	Engine.state(
 		"No request",
 		|last| {
-			items = if (empty) [] else ["First", "Second", "Third"]
+			items = if (empty) [] else ["First", "Second", "Third", "Fourth", "Fifth"]
 			all = if (empty) Handled(last.update(|_| "Select all requested")) else Ignored
 			Ui.vstack(
 				{},
 				[
 					Ui.list(
-						{ label: "Several rows", selection: Many({ on_select_all: all }), sort: Engine.const(Unsorted) },
+						{ label: "Several rows", selection: Many({ on_select_range: last.set_value(|_, { added, removed, .. }| "Range requested: ${Str.inspect(added)} ${Str.inspect(removed)}"), on_select_all: all }), sort: Engine.const(Unsorted) },
 						Engine.each(
 							Engine.const(Engine.Rows.distinct(items, |item| item)),
 							|row| Ui.row(
 								{
-									selected: row.item().map(|item| if (item == "Second") Unselected else Selected),
+									selected: row.item().map(|item| if (item == "First" or item == "Third") Selected else Unselected),
 									on_select: last.lift_row().set_value(
 										|_, change|
 											match change {

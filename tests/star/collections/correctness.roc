@@ -121,6 +121,13 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "range-words",
+		generator: Fuzz.list({ start: Fuzz.u8, count: Fuzz.u8_in(1, 40) }.Fuzz, 12),
+		test: |runs| if (valid_ranges(runs)) Fuzz.keep else crash "A selection range changed, or a run past the last row was accepted",
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "first-row", revision: "1", make: || [{ start: 0, count: 1 }] })],
+	}),
+	Fuzz.target_with({
 		name: "scroll-words",
 		generator: Fuzz.str,
 		test: |word| if (valid_scroll(word)) Fuzz.keep else crash "A scroll axis changed meaning",
@@ -312,6 +319,17 @@ valid_sort_words = |key| {
 }
 
 expect ["", "city", "work: city?", " company ", "two\nlines", "e\u(0301)"].all(valid_sort_words)
+
+valid_ranges : List({ start : U8, count : U8 }) -> Bool
+valid_ranges = |sample| {
+	runs = sample.map(|run| { start: run.start.to_u64(), count: run.count.to_u64() })
+	ranges = { total: 300, added: runs, removed: runs.rev() }
+	word = ListWords.row_ranges_word(ranges)
+	short = { ..ranges, total: U64.max(runs.fold(0, |most, run| U64.max(most, run.start + run.count)), 1) - 1 }
+	ListWords.parse_row_ranges(word) == Ok(ranges)
+		and (runs.is_empty() or ListWords.parse_row_ranges(ListWords.row_ranges_word(short)).is_err())
+		and ["", "added 0 1", "3\nreplaced 0 1", "3\nadded 0 0", "3\nadded 0", "3\n"].all(|bad| ListWords.parse_row_ranges(bad) == Err(BadRowRanges(bad)))
+}
 
 valid_select_change : Str -> Bool
 valid_select_change = |word| {

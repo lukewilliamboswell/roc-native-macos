@@ -45,7 +45,9 @@ wire names:
 
 * Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
   The list's `selection` is `one` or `many`. A row's `selected` attribute
-  takes `true` or `false`. The list receives `deselect` and `select-all`.
+  takes `true` or `false`. The list receives `deselect`, `select-all` and `select-range`.
+  A `select-range` payload is the number of rows shown, then a line for
+  each run, such as `added 1 2999` or `removed 4 1` (start and count).
   Rows receive `activate` and a `select` carrying `replaced`, `added` or
   `removed`.
   A `ui-outline` carries `label`, `opening-height`, `style` and `columns`.
@@ -53,7 +55,7 @@ wire names:
   (`leaf`, `collapsed` or `expanded`) and `selected` (`true` or `false`).
   Rows send `disclose` with `expand` or `collapse`. Selection and
   activation have empty payloads. The outline receives `deselect`.
-  Both `list, table_list` use the same list element.
+  `list, table_list` and `paged_list` use the same list element.
 * `ui-tiles` carries `label`, `tile-size` (two positive decimal dimensions
   separated by a space), `spacing`, `line-spacing`, `padding`,
   `opening-height` and the frame constraints. It receives `deselect`.
@@ -97,6 +99,7 @@ and native wrappers.
 | `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
 | `ui-progress`, `ui-spinner` | `NSProgressIndicator` with the bar or spinning style
+| `ui-list-question` | Viewless first child of a `paged_list`, replaced when its page answers another question or has another version. The host then drops its Shift-click anchor and any waiting click, because positions mean other rows
 | `ui-shortcut` | A hidden `Engine.on_document_key` handler
 | `ui-toolbar`, `ui-toolbar-item`, `ui-toolbar-menu`, `ui-toolbar-space`, `ui-toolbar-flexible-space` | Viewless declarations for the window's <<toolbar-delegate,toolbar>>.
 | `ui-menu-bar, ui-menu, ui-menu-item, ui-menu-separator` | Viewless nodes for xref:architecture-views.adoc#menu-mirror[the native menu mirror]
@@ -569,11 +572,14 @@ Spec runs leave autosave disabled.
 `style` (list)::
 `automatic, inset, full-width, plain, source-list`. AppKit: `NSTableView.style`.
 
+`filter` (list)::
+a text that stands for what decides which rows are shown. A change after the first value scrolls the list to its first row once the batch's rows are in place. AppKit: `scrollRowToVisible(0)`.
+
 `stripes` (list)::
 `plain` or `striped`. AppKit: `usesAlternatingRowBackgroundColors`.
 
 `window-start` (list)::
-`N`, set by `Ui.table_list` from its window: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
+`N`, set by `Ui.table_list` from its window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
 
 `view-rows` (list)::
 `N`, set by the engine's `table_view_counted` (patch 0006) on its parent: how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
@@ -813,7 +819,7 @@ the row height from the tallest fitting cell. AppKit
 changes the order and width of the columns directly, with zero Roc turns.
 The node tree stays in declaration order.
 
-A windowed list (`Ui.table_list`) keeps the engine window and shows
+A windowed list (`Ui.table_list` or `Ui.paged_list`) keeps a window and shows
 placeholders for the other rows. The engine sends the window's first
 row as `window-start` and the filtered row count as `view-rows`. The first
 window starts at the top with `ListView.initial_rows` rows (default 100). Placeholders use the height of the
@@ -854,6 +860,14 @@ nearest the click. If the window is missing part of that range,
 the pending request. Once all rows arrive, the presenter dispatches
 additions only to rows outside the current selection. Template rows
 can receive these events without creating views.
+
+A list with a `select-range` listener (`Ui.list` and `Ui.paged_list`) takes
+several changed rows as one event, so a range costs one turn at any size and
+has no limit. It never asks for the missing rows. In a windowed list the
+anchor keeps its place when its row leaves the page. The place ends with the
+page's question or version, the filter or the number of rows, and so does a click that
+waits for its row. The host computes the positions from its
+last batch and the turn starts at once, so they match the rows shown.
 
 [mermaid]
 ----

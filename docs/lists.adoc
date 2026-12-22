@@ -86,6 +86,59 @@ arrow independently of the values in each row.
 (expect-sort "company" descending)
 ----
 
+[specs="tests/apps/paged/tests/specs/paged-1000.scm"]
+[#keep-rows-in-a-worker]
+=== Keep the rows in a worker
+
+A page that holds every row pays for all of them when it opens. When the
+rows come from a database or a large file, keep them in a worker and show
+them with `Ui.paged_list`.
+
+Prepare the rows with a `Worker.preparation`. One of its tasks answers a
+question with a page: the question, the version of the data, the total, the position of the first row
+and the rows. Another turns the positions of a selection into ids.
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=records]
+----
+
+`on_cancel: Finish` matters here. The default, `Stop`, discards the
+prepared rows each time a scroll replaces a question.
+
+Write each `on_window` request to a cell, and ask the worker when that cell
+or the question changes. Keep the answer in a cell of its own and draw the
+list from it alone.
+
+[source,roc]
+----
+include::../tests/apps/paged/src/main.roc[tag=paged-list]
+----
+
+Start the wanted window at the first rows, because the list doesn't ask
+until it holds one. Leave it alone when the search changes. `filter` comes
+from the answer, so the list goes to the top when the new results arrive and
+asks for their first rows.
+
+`Engine.watch_latest` drops the answer to an old question. While a new one is
+pending, the previous page stays at its own position with empty rows around
+it. An answer near the end of a shorter list can start before the position
+asked for. When a job fails, the previous page stays too. Say so and offer to
+try again.
+
+Keep a selection by id. A Shift-click sends positions with the question and
+version of the page on screen, even while a newer question waits for its
+answer. The worker answers with the ids of the rows the user saw. If its
+data has changed since, it refuses, and the app asks the user to select
+again.
+
+A range can cover every row, so don't send the page an id for each. This
+worker joins neighbouring ids into runs. The page adds the runs in one pass
+and each row looks through only those that reach the page. Ids without
+neighbours, such as random ones, make no runs. With those, keep the ranges
+themselves, send them along with each question, and have the worker mark the
+selected rows in its answer.
+
 [specs="examples/contacts/tests/specs/sections.scm"]
 [#group-rows]
 === Group rows under headers

@@ -282,7 +282,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var columns: [ListColumn] = []
     // Restoring the app's selection after each key loses AppKit's lead.
     // Keep the row itself so a replacement at the same index cannot inherit it.
-    private weak var keyboardLead: Node?
+    private weak var keyboardLead: Node? { didSet { arrivingLead = nil } }
+    // A Shift-click by position can end on a row whose window has yet to arrive.
+    private var arrivingLead: (range: ClosedRange<Int>, end: Int)?
+    // What decides which rows are shown, and whether to start again at the top.
+    private var filter: String?
+    private var returnsToTop = false
+    /// How often AppKit asked for a row's view, for the test of long lists.
+    private(set) var rowViewRequests = 0
     // Reversing an extension never removes a previously selected row.
     private var priorSelection = Set<ObjectIdentifier>()
     private var anchorRows: [ObjectIdentifier: Node] = [:]
@@ -866,6 +873,24 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         table.allowsMultipleSelection = many
     }
 
+    /// The first row in sight, and how far its top is above the list's.
+    private func topRow() -> (row: Int, offset: CGFloat)? {
+        guard let row = visibleRowRange().first else { return nil }
+        return (row, contentView.bounds.minY - table.rect(ofRow: row).minY)
+    }
+
+    /// A reload forgets the heights AppKit measured, so the rows above can
+    /// change height. Keep the same row at the top.
+    private func scrollToTop(row: Int, below offset: CGFloat) {
+        guard row < rowCount else { return }
+        var bounds = contentView.bounds
+        let y = table.rect(ofRow: row).minY + offset
+        guard y != bounds.minY else { return }
+        bounds.origin.y = y
+        contentView.scroll(to: contentView.constrainBoundsRect(bounds).origin)
+        reflectScrolledClipView(contentView)
+    }
+
     func visibleRowRange() -> Range<Int> {
         let visible = table.rows(in: table.visibleRect)
         guard visible.length > 0, visible.location >= 0, visible.location < rowCount else { return 0..<0 }
@@ -932,6 +957,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         let previous = quiet
         quiet = true
         defer { quiet = previous }
+        if let (range, end) = arrivingLead {
+            if case .reloadAll = change { arrivingLead = nil }
+            else if rowModel.node(at: end) != nil { takeLead(in: range, from: end) }
+        }
         let owner = host?.byView[ObjectIdentifier(self)]
         let workWindow = owner.flatMap { host?.window(of: $0) }
         let movingField: EditableLabel?
@@ -970,7 +999,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             wheelInput = nil
             reportInput = nil
             workWindow?.work.listReload += 1
+            let top = topRow()
             table.reloadData()
+            if let top { scrollToTop(row: top.row, below: top.offset) }
         case .patch(let patches, let replacing):
             replace = replacing
             rememberFocusedRow()
@@ -1009,6 +1040,21 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         }
         showSelection(indexes)
+        if returnsToTop {
+            returnsToTop = false
+            if rowModel.total > 0 { table.scrollRowToVisible(0) }
+        }
+    }
+
+    /// A new filter starts its rows at the first one. The rows of the same
+    /// batch are in place before the list scrolls. Only the scroll position
+    /// changes: the user can still be typing in a search field.
+    func showFilter(_ text: String) {
+        if let filter, filter != text {
+            returnsToTop = true
+            rowModel.positionsChanged()
+        }
+        filter = text
     }
 
     private func movesEditor(_ field: EditableLabel, to index: Int, in change: RowBatchChange) -> Bool {
@@ -1108,6 +1154,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        rowViewRequests += 1
         let rowNode = rowModel.node(at: row)
         let section = rowNode.map(isSectionHeader) ?? false
         let index: Int
@@ -1292,7 +1339,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
               event.modifierFlags.intersection([.shift, .option, .command, .control]) == .shift,
               event.keyCode == 125 || event.keyCode == 126 || event.keyCode == 49 else { return false }
         let lead = keyboardLead.flatMap { isSelectable($0) ? rowModel.index(of: $0) : nil }
-        let current = lead ?? rowModel.anchorRow ?? selectedRow
+        let anchor = rowModel.anchorRow.flatMap { rowModel.node(at: $0) == nil ? nil : $0 }
+        let current = lead ?? anchor ?? selectedRow
         guard let row = rowModel.node(at: current), isSelectable(row) else { return false }
         if event.keyCode == 49 {
             if !event.isARepeat { selectGesture(at: current, gesture: .command) }
@@ -1319,7 +1367,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let target = rowModel.node(at: next) else {
             // Fetch the anchor and its moving end together. A singleton
             // window would discard the anchor before the return keystroke.
-            guard let range = rowModel.shiftRange(to: next) else { return }
+            // A list that takes positions keeps its anchor, so a screenful
+            // around the next row is enough.
+            let near = visibleRowRange().count + RowModel.overscan
+            guard let range = selectsByPosition
+                ? max(next - near, 0)...min(next + near, rowCount - 1) : rowModel.shiftRange(to: next) else { return }
             rowModel.requestRange(range) { [weak self, weak row] _ in
                 guard let self, let row, let index = self.rowModel.index(of: row) else { return }
                 self.extendSelection(from: index, direction: direction)
@@ -1357,7 +1409,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         rowModel.selectionChanged()
         if gesture == .shift, let range = rowModel.shiftRange(to: index) {
             priorSelection.removeAll()
-            if rowModel.holds(range) { addRange(range, end: index) }
+            if selectsByPosition || rowModel.holds(range) { addRange(range, end: index) }
             else { rowModel.requestRange(range) { [weak self] in self?.addRange($0, end: index) } }
             return
         }
@@ -1391,6 +1443,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             return
         }
         let held = rowModel.selectedIndexes
+        if selectsByPosition {
+            sendPositions(added: next.subtracting(held), removed: held.subtracting(next))
+            return
+        }
         var events: [QueuedEvent] = []
         for index in held where !next.contains(index) {
             if let event = selectionEvent(at: index, word: "removed") { events.append(event) }
@@ -1403,15 +1459,21 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     private func addRange(_ range: ClosedRange<Int>, end: Int) {
         guard acceptsSelection, let host else { return }
-        // A placeholder can turn out to be a heading. Start the next
-        // keystroke at the nearest selectable row on the clicked side.
-        var lead = end
-        let step = end == range.lowerBound ? 1 : -1
-        while range.contains(lead), let row = rowModel.node(at: lead), !isSelectable(row) {
-            lead += step
-        }
-        keyboardLead = range.contains(lead) ? rowModel.node(at: lead) : nil
+        takeLead(in: range, from: end)
         let held = rowModel.selectedIndexes
+        if selectsByPosition {
+            for index in held where range.contains(index) {
+                if let row = rowModel.node(at: index) { priorSelection.insert(ObjectIdentifier(row)) }
+            }
+            var added = IndexSet(integersIn: range.lowerBound..<(range.upperBound + 1)).subtracting(held)
+            // Skip the held rows that cannot be selected. The app drops any
+            // headings among the rows it has yet to send.
+            for (offset, row) in rowModel.rows.enumerated() where !isSelectable(row) {
+                added.remove(rowModel.start + offset)
+            }
+            sendPositions(added: added, removed: IndexSet())
+            return
+        }
         var events: [QueuedEvent] = []
         for index in range {
             if held.contains(index), let row = rowModel.node(at: index) {
@@ -1421,6 +1483,51 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         }
         host.send(events, as: .event, skipRemovedTargets: true)
+    }
+
+    /// Whether the list takes the rows of a gesture as one event.
+    private var selectsByPosition: Bool { rowModel.takesPositions }
+
+    /// Send a single held row to its own handler and several rows to the list
+    /// as one event. The positions describe the rows of the last batch, and no
+    /// turn can run between reading them and the turn that receives them.
+    private func sendPositions(added: IndexSet, removed: IndexSet) {
+        guard let host, let owner = selectionOwner else { return }
+        let count = added.count + removed.count
+        guard count > 0 else { return }
+        if count == 1, let index = added.first ?? removed.first, rowModel.node(at: index) != nil {
+            if let event = selectionEvent(at: index, word: added.isEmpty ? "removed" : "added") {
+                host.send(event.node, event.handler, event.payload, sheetID: event.sheetID)
+            }
+            return
+        }
+        var words = [String(rowModel.total)]
+        for (verb, rows) in [("added", added), ("removed", removed)] {
+            // Step from run to run, however many rows they hold.
+            let set = rows as NSIndexSet
+            let gaps = IndexSet(integersIn: 0..<rowModel.total).subtracting(rows) as NSIndexSet
+            var first = set.firstIndex
+            while first != NSNotFound {
+                let gap = gaps.indexGreaterThanIndex(first)
+                let end = gap == NSNotFound ? rowModel.total : gap
+                words.append("\(verb) \(first) \(end - first)")
+                first = set.indexGreaterThanOrEqual(to: end)
+            }
+        }
+        host.dispatch("select-range", at: owner, text: words.joined(separator: "\n"))
+    }
+
+    /// Start the next keystroke at the clicked end. A placeholder can turn
+    /// out to be a heading, so step back to the nearest selectable row, or
+    /// wait for a row the list has yet to hold.
+    private func takeLead(in range: ClosedRange<Int>, from end: Int) {
+        var lead = end
+        let step = end == range.lowerBound ? 1 : -1
+        while range.contains(lead), let row = rowModel.node(at: lead), !isSelectable(row) {
+            lead += step
+        }
+        keyboardLead = range.contains(lead) ? rowModel.node(at: lead) : nil
+        if selectsByPosition, range.contains(lead), keyboardLead == nil { arrivingLead = (range, lead) }
     }
 
     private func selectionEvent(at index: Int, word: String) -> QueuedEvent? {
@@ -1508,6 +1615,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private func placeholder() -> NSView {
         let cell = NSTableCellView()
         cell.identifier = ListBox.placeholderID
+        // VoiceOver reads the row's position. Say why it has no text.
+        cell.setAccessibilityLabel("Loading")
         cell.heightAnchor.constraint(equalToConstant: CGFloat(estimate > 0 ? estimate : 24)).isActive = true
         return cell
     }

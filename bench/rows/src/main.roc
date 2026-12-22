@@ -19,12 +19,18 @@ grants = Grants.none
 main : Engine.Program(_)
 main = Engine.program_store(
 	{ storage_keys: ["rows-n", "rows-build", "rows-list"] },
-	|boot| store.with_initial(cells.rows, built(Engine.boot_storage(boot, "rows-build"), count_of(Engine.boot_storage(boot, "rows-n") ?? "10000"))),
+	|boot| {
+		count = count_of(Engine.boot_storage(boot, "rows-n") ?? "10000")
+		# A paged list never builds the table.
+		held = if (Engine.boot_storage(boot, "rows-list") == Ok("paged")) 0 else count
+		store.with_initial(cells.rows, built(Engine.boot_storage(boot, "rows-build"), held))
+	},
 	|boot| match Engine.boot_storage(boot, "rows-list") {
 		Ok("budget") => budget_rows()
 		Ok("many") => many_rows()
 		Ok("outline") => outline_rows()
 		Ok("tiles") => tile_rows()
+		Ok("paged") => paged_rows(count_of(Engine.boot_storage(boot, "rows-n") ?? "10000"))
 		mode => view(mode == Ok("every"), mode == Ok("columns"))
 	},
 )
@@ -64,6 +70,9 @@ store = Engine.store(
 		selected: Engine.cell(Nobody),
 		chosen: Engine.table(Table.empty({})),
 		ticking: Engine.cell(Bool.False),
+		wanted: Engine.cell({ start: 0, count: 100 }),
+		asked: Engine.cell(0.U64),
+		spans: Engine.cell(no_spans),
 	}.Engine.Cells,
 )
 
@@ -75,6 +84,9 @@ cells : {
 	selected : Engine.Cell(_, [Nobody, Picked(U64)]),
 	chosen : Engine.Cell(_, Table(U64, {})),
 	ticking : Engine.Cell(_, Bool),
+	wanted : Engine.Cell(_, Engine.Window),
+	asked : Engine.Cell(_, U64),
+	spans : Engine.Cell(_, List(Engine.Window)),
 }
 cells = store.cells()
 
@@ -204,6 +216,95 @@ tile_rows = || {
 			),
 		},
 	)
+}
+
+## The rows of a collection the page never holds. Each request makes its page
+## from the positions asked for, as a worker would read them from a database.
+paged_rows : U64 -> Elem(Engine.StoreRoot(_))
+paged_rows = |total| {
+	wanted = cells.wanted.signal()
+	Ui.vstack(
+		{ spacing: 12, align: Fill, width: AtLeast(520) },
+		[
+			Ui.paged_list(
+				{
+					label: "Benchmark rows",
+					opening_height: 420,
+					sort: Engine.const(Unsorted),
+					selection: Many({ on_select_range: Engine.handle(|{ added, .. }| [cells.spans.update(|spans| added.fold(spans, with_span))]) }),
+				},
+				{
+					page: wanted.map(|window| { question: {}, version: 0, total, start: window.start, rows: page_of(window, total) }),
+					on_window: Engine.handle(|window| [cells.wanted.set(window), cells.asked.update(|count| count + 1)]),
+				},
+				page_row,
+			),
+			Ui.text(cells.spans.signal().map(|spans| "${spans.fold(0, |sum, { count, .. }| sum + count).to_str()} selected"), {}),
+			Ui.text(cells.asked.signal().map(|count| "${count.to_str()} windows asked"), {}),
+		],
+	)
+}
+
+page_row : Engine.RowRef(Engine.StoreRoot(_), PageItem) -> Elem(Engine.Row(Engine.StoreRoot(_), PageItem))
+page_row = |entry| {
+	item = entry.item()
+	Ui.row(
+		{
+			selected: item.map2(cells.spans.signal().lift_row(), |{ id, .. }, spans| if (in_spans(spans, id)) Selected else Unselected),
+			on_select: Engine.handle_by(
+				item,
+				|{ id, .. }, change| match change {
+					Replaced => [cells.spans.set([{ start: id, count: 1 }])]
+					Added => [cells.spans.update(|spans| with_span(spans, { start: id, count: 1 }))]
+					Removed => [cells.spans.update(|spans| without(spans, { start: id, count: 1 }))]
+				},
+			),
+		},
+		[Ui.text(item.map(|{ name, .. }| name), {})],
+	)
+}
+
+## The positions chosen, as runs, so a selection of any size stays small.
+no_spans : List(Engine.Window)
+no_spans = []
+
+in_spans : List(Engine.Window), U64 -> Bool
+in_spans = |spans, id| spans.any(|{ start, count }| id >= start and id < start + count)
+
+## A range can cover rows already chosen that have left the page, so take
+## them out before adding it.
+with_span : List(Engine.Window), Engine.Window -> List(Engine.Window)
+with_span = |spans, span| without(spans, span).append(span)
+
+without : List(Engine.Window), Engine.Window -> List(Engine.Window)
+without = |spans, cut| {
+	cut_end = cut.start + cut.count
+	spans.fold(
+		[],
+		|kept, { start, count }| {
+			end = start + count
+			if end <= cut.start or start >= cut_end {
+				kept.append({ start, count })
+			} else {
+				before = if (start < cut.start) kept.append({ start, count: cut.start - start }) else kept
+				if (end > cut_end) before.append({ start: cut_end, count: end - cut_end }) else before
+			}
+		},
+	)
+}
+
+expect without([{ start: 2, count: 3 }], { start: 3, count: 1 }) == [{ start: 2, count: 1 }, { start: 4, count: 1 }]
+expect with_span([{ start: 1, count: 1 }, { start: 8, count: 4 }], { start: 1, count: 9 }) == [{ start: 10, count: 2 }, { start: 1, count: 9 }]
+
+PageItem : { id : U64, name : Str }
+
+page_of : Engine.Window, U64 -> Engine.Rows(PageItem)
+page_of = |{ start, count }, total| {
+	var $items = List.with_capacity(count)
+	for id in U64.min(start, total)..<U64.min(start + count, total) {
+		$items = $items.append({ id, name: item_of(id).name })
+	}
+	Engine.Rows.distinct($items, |{ id, .. }| id.to_str())
 }
 
 ## Keep only selected keys. Each row reads its own entry and the footer

@@ -477,8 +477,9 @@ appears, run `dev` from the app's directory.
   `tests/apps/builders/src/main.roc`, `tests/apps/effects/src/main.roc`,
   `tests/apps/files/src/main.roc`, `tests/apps/grants/stops/audio.roc`,
   `tests/apps/http/src/main.roc`, `tests/apps/menus/src/main.roc`,
-  `tests/apps/packages/src/main.roc`, `tests/apps/surface/src/main.roc`,
-  `tests/apps/windows/src/main.roc`, `tests/apps/workers/src/main.roc`
+  `tests/apps/packages/src/main.roc`, `tests/apps/paged/src/main.roc`,
+  `tests/apps/surface/src/main.roc`, `tests/apps/windows/src/main.roc`,
+  `tests/apps/workers/src/main.roc`
 
 Roc 0.1.0 evaluates an annotated top-level value once at compile time.
 When a list, table, outbox or tag leaves its type open, it treats the

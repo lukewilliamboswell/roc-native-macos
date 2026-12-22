@@ -16,4 +16,10 @@
     (expect-visible (text "Replace requested"))
     (expect-selected (list-row "First") true)
     (expect-selected (list-row "Second") false)
-    (expect-selected (list-row "Third") true)))
+    (expect-selected (list-row "Third") true)
+    ; One range skips the row already selected and arrives as one request.
+    (mark-metrics)
+    (select (list-row "Fifth") :shift)
+    (expect-visible (text "Range requested: [{ count: 1, start: 1 }, { count: 2, start: 3 }] []"))
+    (expect-metric-delta turns 1)
+    (expect-selected (list-row "Fourth") false)))

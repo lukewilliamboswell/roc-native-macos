@@ -211,6 +211,50 @@ ListWords :: [].{
 	## How a row's selection changed.
 	SelectChange : [Replaced, Added, Removed]
 
+	## The rows a single gesture adds to or removes from the selection, as runs
+	## of positions in the order shown. `total` is the number of rows shown.
+	RowRanges : { total : U64, added : List(Engine.Window), removed : List(Engine.Window) }
+
+	## Encode the ranges the native table sends to its list.
+	row_ranges_word : RowRanges -> Str
+	row_ranges_word = |{ total, added, removed }|
+		Str.join_with(
+			[total.to_str()]
+				.concat(added.map(|run| "added ${ListWords.window_word(run)}"))
+				.concat(removed.map(|run| "removed ${ListWords.window_word(run)}")),
+			"\n",
+		)
+
+	## Read the total and the runs, which must lie within it.
+	parse_row_ranges : Str -> Try(RowRanges, [BadRowRanges(Str)])
+	parse_row_ranges = |word| {
+		lines = word.split_on("\n")
+		first = lines.first() ?? ""
+		if !decimal(first) {
+			return Err(BadRowRanges(word))
+		}
+		total = U64.from_str(first) ? |_| BadRowRanges(word)
+		var $added = []
+		var $removed = []
+		for line in lines.drop_first(1) {
+			adds = line.starts_with("added ")
+			run = if (adds) line.drop_prefix("added ") else line.drop_prefix("removed ")
+			if run == line {
+				return Err(BadRowRanges(word))
+			}
+			window = ListWords.window_of(run) ? |_| BadRowRanges(word)
+			if window.start >= total or window.count > total - window.start {
+				return Err(BadRowRanges(word))
+			}
+			if adds {
+				$added = $added.append(window)
+			} else {
+				$removed = $removed.append(window)
+			}
+		}
+		Ok({ total, added: $added, removed: $removed })
+	}
+
 	## Encode the selection mode for the native table.
 	selection_mode_word : [One, Many(options)] -> Str
 	selection_mode_word = |selection| match selection {

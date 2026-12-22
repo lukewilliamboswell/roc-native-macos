@@ -114,6 +114,7 @@ enum ElementKindTests {
         switch name {
         case "ui-alert-button": return insert(host, "ui-alert")
         case "ui-form-row": return insert(host, "ui-form-grid")
+        case "ui-list-question": return insert(host, "ui-list")
         case "ui-popover-anchor": return insert(host, "ui-popover")
         case "ui-status-bar": return insert(host, "ui-window")
         case "ui-menu": return insert(host, "ui-menu-bar")
@@ -542,6 +543,12 @@ enum ElementKindTests {
             alerts.synchronize { _, _ in }
             let entry = try require(alerts.drivenAlert, "Missing mounted alert.")
             return alerts.choose(entry, button: node) && alerts.dispatchAnswer(parent, id: entry.id) === node
+        },
+        Fixture("list-question") { host, node in
+            // It marks a change of question in the list and is not a row.
+            guard let owner = node.parent, let box = owner.view as? ListBox else { return false }
+            host.refresh(owner)
+            return node.layoutName == nil && node.view == nil && box.rowModel.rows.isEmpty
         },
         Fixture("announce", NSView.self, paint: [("text", "Report ready"), ("seq", "27"), ("politeness", "assertive")]) { host, node, view in
             var messages: [String] = []
