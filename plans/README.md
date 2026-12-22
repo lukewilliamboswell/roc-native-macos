@@ -8,7 +8,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-113 plans: 21 small, 61 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+114 plans: 21 small, 61 medium, 32 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -26,7 +26,7 @@ New work on views and other features waits for the first two groups.
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 4 | 2 | 2 | 0 |
+| 3. Engine 0.10.0, grants, observatory | 5 | 2 | 2 | 1 |
 | 4. Apps and native UI | 12 | 3 | 5 | 4 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
 | 6. Workers, network and media | 42 | 6 | 23 | 13 |
@@ -55,7 +55,8 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
-| 241 | [Make a write reach only what reads it](foundation/13-reach-only-the-readers.md) | foundation | M |  |
+| 241 | [Make a write reach only what reads it](foundation/13-reach-only-the-readers.md) | foundation | M | 1 |
+| 242 | [Give each new view a fixed, small cost](foundation/15-cost-of-a-new-view.md) | foundation | L |  |
 
 ### 4. Apps and native UI
 
