@@ -39,9 +39,12 @@ Bands := [].{
 		for y in top.until(top + rows) {
 			ci = above - (y.to_f64() + 0.5) * step
 			var $counts = List.with_capacity(view.width.to_u64())
-			for x in (0.U32).until(view.width) {
-				cr = left + (x.to_f64() + 0.5) * step
+			# TODO(range-loop)
+			var $x = 0.U32
+			while $x < view.width {
+				cr = left + ($x.to_f64() + 0.5) * step
 				$counts = $counts.append(Escape.count({ cr, ci, limit: view.limit }))
+				$x = $x + 1
 			}
 			$result = $result.append(Runs.of($counts, { y, limit: view.limit, palette_size: Palette.size }))
 		}

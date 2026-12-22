@@ -251,8 +251,9 @@ get_float = |bytes, at| Ok(F32.from_bits(ServiceWire.get_u32(bytes, at) ? |_| Ma
 get_floats : List(U8), U64, U64 -> Try(List(F32), Audio.AudioError)
 get_floats = |bytes, start, count| {
 	var $values = List.with_capacity(count)
-	for i in (0.U64).until(count) {
-		$values = $values.append(get_float(bytes, start + i * 4)?)
+	# TODO(range-loop)
+	while $values.len() < count {
+		$values = $values.append(get_float(bytes, start + $values.len() * 4)?)
 	}
 	Ok($values)
 }

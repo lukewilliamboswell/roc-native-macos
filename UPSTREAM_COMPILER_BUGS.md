@@ -806,6 +806,114 @@ that keeps a state for edits holds it in that form (see
 Nothing in this repository works around it. roc-signals' table views meet the
 first shape, so its gates are the ones to run again with a new compiler.
 
+## An unspecialized loop over a range allocates for each number
+
+- Name: `range-loop`
+- Seen with: 0.1.0
+- Marked in: `examples/mandelbrot/logic/Bands.roc`, `platform/Audio.roc`
+
+With `--specialize=no`, a loop over a range of numbers allocates once for each
+number, about 112 bytes, whether it is a `for` or a `fold`. A `while` that
+counts allocates nothing, and a loop over a list allocates once or twice in
+all. roc-star is here only to count. Save this as `main.roc`.
+
+```roc
+app [target] {
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.9.0/H3eSzfPVYWLuu72sYBELu47Au5orUA34FBPBfeW88qaX.tar.zst",
+}
+
+import star.Fuzz
+import star.Star
+
+## Each adds the numbers below `n`.
+until_fold : U64 -> U64
+until_fold = |n| (0.U64).until(n).fold(0, |sum, k| sum + k)
+
+for_range : U64 -> U64
+for_range = |n| {
+	var $sum = 0
+	for k in 0.U64..<n {
+		$sum = $sum + k
+	}
+	$sum
+}
+
+counted : U64 -> U64
+counted = |n| {
+	var $sum = 0
+	var $k = 0.U64
+	while $k < n {
+		$sum = $sum + $k
+		$k = $k + 1
+	}
+	$sum
+}
+
+list_fold : List(U64) -> U64
+list_fold = |keys| keys.fold(0, |sum, k| sum + k)
+
+for_list : List(U64) -> U64
+for_list = |keys| {
+	var $sum = 0
+	for k in keys {
+		$sum = $sum + k
+	}
+	$sum
+}
+
+list_iter : List(U64) -> U64
+list_iter = |keys| keys.iter().fold(0, |sum, k| sum + k)
+
+cost! : (a -> U64), a, U64 => Str
+cost! = |f, input, want| {
+	m = Star.start_measure!("loop")
+	sum = f(input)
+	stats = m.finish!()
+	if (sum == want) "${stats.allocs.to_str()}/${stats.requested_bytes.to_str()}" else crash "wrong sum"
+}
+
+row! : U64 => Str
+row! = |n| {
+	keys = List.repeat(1.U64, n)
+	below = n * (n - 1) // 2
+	"${n.to_str()}: until.fold ${cost!(until_fold, n, below)} | for range ${cost!(for_range, n, below)} | while ${cost!(counted, n, below)} | list.fold ${cost!(list_fold, keys, n)} | for list ${cost!(for_list, keys, n)} | list.iter.fold ${cost!(list_iter, keys, n)}"
+}
+
+target = Fuzz.target_with!({
+	name: "range",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!: |_| crash "\n${row!(1000)}\n${row!(4000)}",
+	show: |n| n.to_str(),
+})
+```
+
+```sh
+roc build --opt=dev --specialize=no main.roc --output=loops
+./loops check --report-dir=report
+```
+
+It crashes on purpose, to print the figures. Allocations of one loop with
+`--opt=dev` on Apple silicon, at 1,000 and at 4,000 numbers:
+
+| Compiler | `until(n).fold` | `for k in 0..<n` | `while` | `for` over a list |
+|---|---|---|---|---|
+| 0.1.0 | 1,002, 4,002 | 1,002, 4,002 | 0, 0 | 1, 1 |
+| nightly-2026-12-21-7b8f42a | 3, 3 | 2, 2 | 0, 0 | 1, 1 |
+
+With `--specialize=yes` neither compiler allocates in any of them. We have not
+run this program with `--opt=speed`, but the two loops below allocate the same
+number of times with `--opt=speed --specialize=no` as with `--opt=dev`.
+
+Two loops use a counting `while` instead: the one over the pixels of a line in
+Mandelbrot, and the one that reads the numbers of a sound's measurements. In
+each, the count follows the picture or the sound. On 0.1.0 a job that draws ten
+lines of 320 pixels went from 3,263 allocations to 43, and one reading of 88
+measurements from 98 to 4. Write them over a range again
+once the pinned compiler has the fix, `for x in (0.U32).until(view.width)` in
+the first. Other loops over a range in the examples and benches are left as
+they are, because they are short or run once.
+
 # Other upstream defects
 
 These are not in the compiler.
