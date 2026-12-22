@@ -646,6 +646,35 @@ starts in 1970, or from a missing variable such as `HOME`, and languages come
 from the Mac and not from the spec. `plans/foundation/19-test-what-you-fly.md`
 lists each place and removes it. Add no new one.
 
+[#expensive-tests]
+== When to run an expensive test
+
+A test costs the time of everyone who waits for it, each time it runs. Most
+runs of a slow test repeat an answer that is already known, and work slows down
+a little with each one. An expensive test is a sanitizer build, a speed build, a
+long campaign, a loop of many runs, or a whole run of the gate.
+
+* **Run it for a question.** Before you start it, say what you will do
+  differently for each result. When every result leads to the same next step,
+  do not run it.
+* **Run it once.** The same inputs give the same answer, whichever checkout
+  they are in. A repeat for reassurance decides nothing.
+* **Leave a cheap test behind.** When it has found a fault, write a test that
+  catches that fault in seconds, see it fail without the fix, and put it in the
+  smoke run. The expensive test stays in the full gate.
+* **Do not repeat a run to learn more from it.** Needing a second run for its
+  time, or many to catch a rare count, shows that the recording lacks
+  something, such as what took the time or which view asked. Add that to the
+  recording, so that every later run answers the question
+  (xref:conventions.adoc#one-system-for-recordings[One system for recordings]).
+* **While you work, run what your change reaches:** the suites and specs of the
+  parts you touch. Then make one smoke run, and make one for all the changes that
+  land together.
+
+The smoke run is what everyone waits for, so keep it fast. A stage that
+runs work which the change cannot affect, or repeats work that has passed, is a
+defect of the harness. Fix it before you add to what the stage runs.
+
 [#stress-benches]
 == Stress benches
 

@@ -31,14 +31,16 @@ a pull request.
   what the change reaches and links it for apps. The full gate, the bundle and a
   release do not accept that host and compile their own from clean.
 - Build apps with `--opt=dev`. Use `--opt=speed` to ship or to measure.
-- Run `blueprint run check -- --smoke` before you hand over or commit a
-  change. It reuses results whose inputs are unchanged and lists what it did
-  not run. A smoke run is not the gate.
+- Run `blueprint run check -- --smoke` once before you hand over or commit a
+  change, and once for changes that land together. It reuses results whose
+  inputs are unchanged and lists what it did not run. A smoke run is not the
+  gate.
 - Suspect stale state only with evidence. If a clean build changes a result,
   that is a bug in the build's fingerprint or incremental state: fix it, and
   do not work around it with clean builds.
 - Watch the times each run prints. A change that makes routine work slower
-  needs a reason.
+  needs a reason. A slow smoke run is a defect of the harness: fix it before
+  you add to what it runs.
 
 ## Invariants
 
@@ -105,6 +107,12 @@ a pull request.
   or list of exceptions. The same holds elsewhere: improve the system that
   exists before you add another. See
   [One system for recordings](docs/conventions.adoc#one-system-for-recordings).
+- **Run an expensive test only when its result decides something.** Use it to
+  find a fault or to build a feature, once, and then leave a cheap test in the
+  smoke run that catches the same fault. Never repeat a run for reassurance, to
+  learn its time or to catch a rare count. When one run does not tell you what
+  you need, the recording or the harness lacks it: add it there. See
+  [When to run an expensive test](docs/conventions.adoc#expensive-tests).
 - **Benches stress every part of the platform, so that it stays fast.** Each
   part whose cost can grow, with rows, views, windows, text, messages, jobs
   or bytes, has a bench under `bench/` that runs it at three sizes or more.
