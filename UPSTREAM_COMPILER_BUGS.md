@@ -132,10 +132,22 @@ fifth cell gets three.
 | 0.1.0, `--opt=speed` or `--opt=size`, with `--specialize=yes` | wrong |
 | 0.1.0, `--opt=speed --specialize=no` | right |
 | 0.1.0, `--opt=dev`, with either `--specialize` | right |
+| `nightly-2026-11-30-67e986d`, `--opt=speed`, with `--specialize=yes` | wrong |
+| `nightly-2026-12-04-d94aa74`, `--opt=speed`, with `--specialize=yes` | right |
 | `nightly-2026-12-21-7b8f42a`, `--opt=speed`, with `--specialize=yes` | right |
+| `nightly-2026-12-22-a966966`, `--opt=speed`, with `--specialize=yes` | right |
 
-The nightly builds the same source, so the defect looks fixed after 0.1.0. We
-have not found the change that fixed it.
+It was fixed between the nightlies of 30 November and 4 December 2026, probably
+by [roc#13663](https://github.com/roc-lang/roc/pull/13663), which was merged on
+4 December and closed [roc#13391](https://github.com/roc-lang/roc/issues/13391).
+There, a specialized `List.map` can write its results past the end of the list
+it reuses when they hold functions. The link is not proven, because other
+changes went in between the two nightlies:
+
+- **For it:** with the list of writes built by a loop instead of `map`, the page
+  is right on 0.1.0.
+- **Against it:** the page stays wrong on 0.1.0 when the list given to `map` is
+  used again afterwards. `map` should not reuse such a list.
 
 We have no reproducer without the roc-signals engine. This one is a page from
 its fuzz target `block-readers`, with the one input that showed it. The engine
@@ -152,8 +164,8 @@ printf '\x2f\xb0\x46\xda\x01' > input.bin
 ./right replay input.bin --report-dir=right-report
 ```
 
-The first replay stops with "left a page of 0 more readers unsettled", and the
-second passes.
+The first replay prints `finding`, and `wrong-report/run.log` holds its message,
+"left a page of 0 more readers unsettled". The second prints `passed`.
 
 What we ruled out:
 
@@ -162,7 +174,9 @@ What we ruled out:
   between the four. We tried each by itself.
 - **Right** in a page of only the buttons and five texts, and in programs that
   apply the same list to a store without a page, or without the engine. So we
-  cannot name a way of writing a handler that is safe.
+  cannot name a way of writing a handler that is safe. An app cannot avoid
+  `map` either: the engine and `platform/Ui.roc`, for the buttons of an alert,
+  use it with results that hold functions.
 
 The workaround is `--specialize=no` in the tool's Speed profile, which
 `BuildProfile.specialization` holds. A direct `roc build` defaults to
