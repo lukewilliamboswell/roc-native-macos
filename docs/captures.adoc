@@ -466,10 +466,11 @@ Mac, so a slower or busier one has more misses.
 xref:specs.adoc#limits[limit] in the recording's spec accepts it. A miss is worth a
 `look`. Native work out of proportion to its change `fails` too.
 
-`compare` counts the answers of each kind of effect together, and when effects
-finished in another order it takes all the answers as one group, which fails
-when the count of the middle answer rose by over a tenth or the group's sum
-more than doubled.
+`compare` counts the answers of each kind of effect together. When requests were
+answered in another order, it takes all the answers as one group. The group fails
+when a count rose by over a tenth in more than half of the answers and in their
+sum, or when the sum more than doubled. The smallest answer of one recording is compared
+with the smallest of the other, the next with the next, and so on.
 
 `place` names a turn by its kind and order, such as `event 3` for the
 app's third event. It stays the same when you repeat the same actions,

@@ -617,11 +617,12 @@ def check_rises(capture, directory):
             db.execute(f"DELETE FROM {schema}.effects")
             for effect, (answer, kind) in enumerate(zip(answers, (11, 13, 13))):
                 db.execute(f"UPDATE {schema}.turns SET kind='effect-answer', alloc_calls=100 WHERE id=?", (answer,))
-                db.execute(
-                    f"INSERT INTO {schema}.effects (thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
-                    f"SELECT thread_id, ?, ?, 'delivered', start_ns, 0, id FROM {schema}.turns WHERE id=?",
-                    (1000000 + effect, kind, answer),
-                )
+                for row, event in ((effect, "requested"), (effect + 10, "delivered")):
+                    db.execute(
+                        f"INSERT INTO {schema}.effects (id, thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
+                        f"SELECT ?, thread_id, ?, ?, ?, start_ns, 0, id FROM {schema}.turns WHERE id=?",
+                        (row, 1000000 + effect, kind, event, answer),
+                    )
 
         def answered(*calls):
             for answer, count in zip(answers, calls):
@@ -631,12 +632,27 @@ def check_rises(capture, directory):
         assert answered(100, 150, 50) == set(), "answers of one kind are counted together"
         assert answered(150, 100, 100) == {("fails", "more work", "effect-answers of kind 11")}
         order = ("look", "other order", "all effect-answers")
+
+        def swap(first, second):
+            """The later recording answers these requests in the other order."""
+            for old, new in ((first, 0), (second, first), (0, second)):
+                db.execute("UPDATE other.effects SET effect_id=? WHERE effect_id=? AND event='delivered'", (new, old))
+
+        swap(1000001, 1000002)
+        assert answered(100, 100, 100) == {order}, "answers of one kind have an order too"
+        assert answered(100, 250, 100) == {order}
+        assert answered(100, 120, 120) == {order, ("fails", "more work", "most effect-answers")}
+        assert answered(50, 100, 150) == {order}, "another order moves work between answers"
+        assert answered(80, 111, 111) == {order}, "the sum stays"
+        swap(1000001, 1000002)
+        db.execute("UPDATE other.effects SET effect_id=effect_id+7")
+        assert answered(100, 100, 100) == set(), "an earlier command moves every request's number and changes no order"
         db.execute("UPDATE other.effects SET kind=CASE turn_id WHEN ? THEN 13 WHEN ? THEN 11 ELSE kind END", answers[:2])
         assert answered(100, 100, 100) == {order}
         assert answered(100, 150, 100) == {order}, "another order can change an answer's work"
         assert answered(300, 100, 100) == {order}, "one answer can gain what another order moves to it"
         assert answered(100, 10000, 100) == {order, ("fails", "more work", "all effect-answers")}
-        assert answered(120, 120, 120) == {order, ("fails", "more work", "the middle effect-answer")}, "work that every answer gained fails in any order"
+        assert answered(120, 120, 120) == {order, ("fails", "more work", "most effect-answers")}, "work that every answer gained fails in any order"
 
         db.execute("UPDATE other.measurement_status SET status='partial', omitted_events=2 WHERE family='alloc_totals'")
         (found,) = reports(db, "rises")

@@ -23,12 +23,12 @@
 --           slower        time was over its target and has more than doubled.
 --           still slow    at least twice its target before and after, not
 --                         a freeze, and at most a quarter longer now.
---           other order   effects of different kinds finished in another
---                         order. The work of one answer can depend on which
+--           other order   requests were answered in another order. The work of one answer can depend on which
 --                         came before it, so all the answers are compared as
---                         one group: by the count of the answer in the middle,
---                         and by their sum, which fails when it more than
---                         doubles.
+--                         one group. It fails when more than half of them and
+--                         their sum rise by over a tenth, with the smallest
+--                         compared with the smallest and so on, or when the
+--                         sum more than doubles.
 --           other counters
 --                         an update has a counter that the other recording
 --                         does not have, or may not have, so it is not
@@ -38,9 +38,10 @@
 --                         prepared its state another number of times, so
 --                         that work is not compared.
 -- place     a turn as in findings.sql, the answers of one kind of effect, all
---           of them or the middle one, or the jobs of one worker task. A job's preparation is counted apart
+--           or most of them, or the jobs of one worker task. A job's preparation is counted apart
 --           from its call, and only jobs that ended well are counted.
--- before and after are counts, or milliseconds for a time.
+-- before and after are counts, or milliseconds for a time. For most of the
+-- answers they add up those that rose.
 --
 -- Two recordings of one build with different amounts of data show how its
 -- work grows: a count that rises with the data is listed here.
@@ -107,9 +108,16 @@ kinds AS (
 unlike (reason) AS (
     SELECT kind || ' turns: ' || a || ' before, ' || b || ' after' FROM kinds WHERE a <> b
 ),
+-- An answer belongs to the last request with its id, because the host uses an
+-- id again. A request is known in both recordings by its place among those
+-- that were answered.
 arrivals AS (
-    SELECT (SELECT group_concat(kind) FROM (SELECT kind FROM main.effects WHERE event = 'delivered' ORDER BY turn_id, id))
-        IS NOT (SELECT group_concat(kind) FROM (SELECT kind FROM other.effects WHERE event = 'delivered' ORDER BY turn_id, id)) AS differ
+    SELECT (SELECT group_concat(request || ' ' || kind) FROM (
+            SELECT DENSE_RANK() OVER (ORDER BY (SELECT MAX(r.id) FROM main.effects AS r WHERE r.effect_id = e.effect_id AND r.event = 'requested' AND r.id < e.id)) AS request, kind
+            FROM main.effects AS e WHERE event = 'delivered' ORDER BY turn_id, id))
+        IS NOT (SELECT group_concat(request || ' ' || kind) FROM (
+            SELECT DENSE_RANK() OVER (ORDER BY (SELECT MAX(r.id) FROM other.effects AS r WHERE r.effect_id = e.effect_id AND r.event = 'requested' AND r.id < e.id)) AS request, kind
+            FROM other.effects AS e WHERE event = 'delivered' ORDER BY turn_id, id)) AS differ
 ),
 -- The counters that both recordings have. A recording names its counters in
 -- metadata, so one it names and has no row for is zero. For a recording that
@@ -138,7 +146,8 @@ operations (side, place, what, value, floor) AS (
         WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
 ),
 -- Effects finish in any order, so the answers of one kind are counted
--- together. Another order of kinds moves work from one kind to another.
+-- together. Another order moves work from one answer to another, and one
+-- answer's work can depend on those before it, so then all are one group.
 counts (place, what, floor, room, a, b) AS (
     SELECT CASE WHEN t.answers IS NOT NULL AND (SELECT differ FROM arrivals) THEN 'all effect-answers' ELSE COALESCE(t.answers, o.place) END AS shown,
         o.what, o.floor, CASE WHEN t.answers IS NOT NULL AND (SELECT differ FROM arrivals) THEN 20 ELSE 11 END,
@@ -153,14 +162,20 @@ answer_counts AS (
     WHERE t.answers IS NOT NULL AND (SELECT differ FROM arrivals)
     GROUP BY t.side, t.place, w.what, w.floor
 ),
--- Work that every answer gained raises the middle one in any order. An even
--- number of answers has two in the middle, and both must rise.
-middles (what, floor, a, b, a_high, b_high) AS (
-    SELECT what, floor, MIN(CASE side WHEN 'a' THEN value END), MIN(CASE side WHEN 'b' THEN value END),
-        MAX(CASE side WHEN 'a' THEN value END), MAX(CASE side WHEN 'b' THEN value END)
-    FROM (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY side, what ORDER BY value) AS nth, COUNT(*) OVER (PARTITION BY side, what) AS n FROM answer_counts
-    ) WHERE nth * 2 BETWEEN n AND n + 2 GROUP BY what, floor
+-- Work that every answer gained raises each of them in any order, so compare
+-- the smallest answer with the smallest, the next with the next, and so on.
+-- Another order alone moves work between answers. It raises only a few of
+-- them, or it raises most while the sum stays or falls.
+ranked (what, floor, a, b, answers, a_sum, b_sum) AS (
+    SELECT what, floor, MAX(CASE side WHEN 'a' THEN value END), MAX(CASE side WHEN 'b' THEN value END),
+        COUNT(*) OVER (PARTITION BY what),
+        SUM(MAX(CASE side WHEN 'a' THEN value END)) OVER (PARTITION BY what), SUM(MAX(CASE side WHEN 'b' THEN value END)) OVER (PARTITION BY what)
+    FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY side, what ORDER BY value) AS nth FROM answer_counts)
+    GROUP BY what, floor, nth
+),
+most (what, floor, a, b) AS (
+    SELECT what, floor, SUM(a), SUM(b) FROM ranked WHERE b * 10 > a * 11 AND b - a >= floor AND b_sum * 10 > a_sum * 11
+    GROUP BY what, floor, answers HAVING COUNT(*) * 2 > answers
 ),
 -- Jobs run beside each other, so those of one task are counted together.
 jobs (task, what, a_jobs, b_jobs, a, b) AS (
@@ -199,8 +214,8 @@ report (verdict, change, place, turn_id, what, before, after, rank, ratio) AS (
     FROM counts AS c LEFT JOIN pairs AS p ON p.place = c.place
     WHERE c.b * 10 > CASE c.room WHEN 20 THEN MAX(c.a, c.floor) ELSE c.a END * c.room AND c.b - c.a >= c.floor AND NOT EXISTS (SELECT 1 FROM unlike)
     UNION ALL
-    SELECT 'fails', 'more work', 'the middle effect-answer', NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
-    FROM middles WHERE b * 10 > a * 11 AND b - a >= floor AND b_high * 10 > a_high * 11 AND b_high - a_high >= floor AND NOT EXISTS (SELECT 1 FROM unlike)
+    SELECT 'fails', 'more work', 'most effect-answers', NULL, what, a, b, 1, 1.0 * b / MAX(a, floor)
+    FROM most WHERE NOT EXISTS (SELECT 1 FROM unlike)
     UNION ALL
     SELECT 'fails', 'more work', 'jobs of ' || task, NULL, what, a, b, 1, 1.0 * b / MAX(a, 10)
     FROM jobs WHERE a_jobs = b_jobs AND b * 10 > a * 11 AND b - a >= 10 AND NOT EXISTS (SELECT 1 FROM unlike)

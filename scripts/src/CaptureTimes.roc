@@ -220,7 +220,7 @@ CaptureTimes := [].{
 			("Accepted by a limit in the spec, until its fix lands", findings_of("accepted")),
 			("Risen since ${set.commit}${if (set.accepted) ", with more work accepted by this commit's own set" else ""} (roc run macos observe EARLIER compare CAPTURE)", rises_of("fails")),
 			("As slow in ${set.commit}, and still to fix", rises_of("known")),
-			("Effects finished in another order, or another number of jobs ran", looks.keep_if(|(_, rise)| rise.change != "other counters").map(|(name, rise)| "  ${name}: ${rise.text}")),
+			("Requests answered in another order, or another number of jobs ran", looks.keep_if(|(_, rise)| rise.change != "other counters").map(|(name, rise)| "  ${name}: ${rise.text}")),
 			("Counters that are not in both recordings, so not compared", counters),
 			("Failed at first, then passed when it ran again", named(|item| item.first.map(|text| ": ${text}"))),
 			("Fails on this Mac, and only warns on CI", named(|item| CaptureTimes.times(item).map(|text| ": ${text}"))),
