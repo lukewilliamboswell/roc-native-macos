@@ -72,6 +72,13 @@ a pull request.
   as an issue with a standalone reproducer, and mark the workaround with a
   `TODO` that links the issue and names the proper fix that replaces it. See
   [Fix the cause at its source](docs/conventions.adoc#fix-the-cause).
+- **Never put important information in comments.** What a tool reads or a
+  check depends on belongs in a grammar, a data file or a typed value, where
+  a mistake is an error. What a person must know, such as a rule, a limit or
+  the reason for a workaround, belongs in the manual, a plan or
+  `UPSTREAM_COMPILER_BUGS.md`. A comment explains the code beside it or
+  points to that place. Examples still teach with comments, and AsciiDoc's
+  `tag::` markers stay.
 - **Slow work runs on a worker, never on the UI thread.** Work that waits, or
   whose cost grows with the user's data, such as parsing, sorting, searching
   or encoding, belongs in a worker job or a host service. The page applies a
