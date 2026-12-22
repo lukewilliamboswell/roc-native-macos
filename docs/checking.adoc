@@ -9,16 +9,11 @@ its specs and demos, check pure Roc and test the Swift host.
 == Check a pull request
 // stage: models
 
-From the checkout, use Node.js 18 or later and npm to install the
-model checker pinned by `models/package-lock.json`. The install also
-downloads Quint's Rust evaluator and checks it against
-`models/evaluator.sha256`. Repeat the install when either file changes.
-Then run the full gate, which CI runs when the pull request has the `deep`
-label (xref:conventions.adoc#the-check-gate[The check gate]).
+Run the full gate from the checkout. CI runs it when the pull request has
+the `deep` label (xref:conventions.adoc#the-check-gate[The check gate]).
 
 [source,sh]
 ----
-npm ci --prefix models
 blueprint run check
 ----
 
@@ -411,6 +406,10 @@ file handle while the host still needs it for the rest of the turn.
   still tests its witnesses and invariants. Replace that registration
   before adding saved traces.
 
+. Parse the model with `blueprint run test-models -- parse <name>` and
+  commit `models/parsed/<name>.txt` with it. Do this after every edit of
+  the model. See <<parse-a-model>>.
+
 [mermaid]
 ....
 flowchart LR
@@ -439,24 +438,49 @@ traces in several processes. For a quick look, give smaller counts, such as
 Each invocation replaces `build/quint-traces/`.
 
 A run with a seed does not repeat work whose inputs are unchanged, and
-prints a `REUSE` line with the count. A search depends on its model, the
-pinned Quint and the options. Its traces are kept in `quint-searches`
+prints a `REUSE` line with the count. A search depends on its parsed model,
+the pinned evaluator and the options. Its traces are kept in `quint-searches`
 under the Git directory, which every worktree shares. A replay depends on
-the traces, the saved traces and everything under `host/`. When every
-search is reused, the run needs neither Node.js nor Quint. The full gate
+the traces, the saved traces and everything under `host/`. The full gate
 ignores earlier results. Set `ROC_MACOS_FROM_CLEAN=1` to do the same.
-A run without a seed, or with `--quint`, reuses nothing.
+A run without a seed, or with `--evaluator`, reuses nothing. A run without a
+seed chooses one and prints it.
 
 The test scripts use macOS `lockf` to keep another run in this checkout
 from replacing traces or the Swift executable during replay.
 The *Deep check* workflow prints its seed so you can repeat its larger search.
-Use `--quint PATH` to select an executable. The runner uses the
-TypeScript backend for witnesses and the Rust evaluator for simulation.
+Quint's native evaluator runs the witnesses and the simulations. The first
+run downloads it to `quint-evaluator` under the Git directory and checks it
+against `models/evaluator.sha256`. Witnesses always use seed 1, so they
+repeat exactly. Use `--evaluator PATH` to select another
+one. A failure names the model, the witness or invariant, the step, the
+action and the line in the `.qnt` file.
 
 On a mismatch, read the model, trace file, step number and both states
 in the failure. Step zero is initialization. Save the failing
 `.itf.json` under `models/traces/<name>/` before rerunning. Commit it
 with the fix. Each replay checks these saved cases alongside new traces.
+
+[#parse-a-model]
+=== Parse a model
+
+Quint's parser needs Node.js, so the parsed form of each model is checked
+in under `models/parsed/`, and no check needs the parser. Each file holds the
+digest of the sources it was made from. A check fails when a source has
+changed since. Only someone who edits a model needs Node.js 18 or later and
+npm.
+
+[source,sh]
+----
+blueprint run test-models -- parse handle_table
+blueprint run test-models -- parse
+blueprint run test-models -- parse --check
+----
+
+The first command writes one model and the second writes all of them. The
+last compares them with a new parse and changes nothing. CI runs that
+comparison (`models.yml`) when something under `models/` changes, so a parsed
+form edited by hand cannot pass.
 
 [#validate-a-model-from-real-runs]
 === Validate a model from real runs
@@ -466,7 +490,8 @@ validation when its state can change on a worker, queue or callback.
 Register the snapshot shape and action arguments in
 `scripts/src/CaptureModels.roc`. List each Quint constant by name in
 the order encoded at the front of a snapshot. The bindings stay fixed
-throughout an instance. Define `restore(state)` to initialise a window
+throughout an instance. Write `models/captures/<model>.qnt`, which maps each
+recorded action to its `capture_` action, and parse it with the model. Define `restore(state)` to initialise a window
 and `matches(state)` to compare the next host snapshot with the resulting
 Quint state.
 
@@ -493,14 +518,13 @@ repository root.
 
 [source,sh]
 ----
-npm ci --prefix models
 blueprint run test-models -- validate /path/to/run.db
 blueprint run test-models -- validate --from-seq 10000 --windows 3 /path/to/run.db
 ----
 
 The validator reads the xref:captures.adoc#capture-transitions[transitions
 family] through system SQLite and runs each model instance with the
-pinned Quint TypeScript backend. The first command validates all windows.
+pinned evaluator. The first command validates all windows.
 The second selects windows that contain a step at or after the given
 sequence. It orders them by their opening snapshot sequence across
 instances and validates up to three whole windows. Either recorder
@@ -516,8 +540,8 @@ A refusal identifies the sequence, action or snapshot, thread and turn.
 The report gives the turn kind, node and handler when recorded. On the
 worker thread it gives the table instance, thread name and any job id.
 If the capture has a worker job row it also gives the task and outcome. Read
-the preceding ten transitions and inspect the generated Quint program
-at the path in the diagnostic under `build/model-validation/`. The action
+the preceding ten transitions and inspect the evaluator's input
+at the path that ends the report under `build/model-validation/`. The action
 counts show the paths the run exercised. See
 xref:conventions.adoc#the-models[The models] for the machines that
 currently produce capture traces.

@@ -6,15 +6,17 @@ import cli.Path
 import cli.Stdout
 import Build
 import CaptureModels
+import Evaluator
 import Jobs
 import Trace
 
-## Read the SQLite contract and run the generated, deterministic Quint tests.
+## Read the SQLite contract and replay the recorded transitions through the
+## models' capture drivers, `models/captures/`.
 Validate := [].{
-	Options : { quint : Str, paths : List(Str), truncated : Bool, from_seq : U64, windows : [All, Take(U64)] }
+	Options : { evaluator : [Pinned, At(Str)], paths : List(Str), truncated : Bool, from_seq : U64, windows : [All, Take(U64)] }
 
 	defaults : Options
-	defaults = { quint: "models/node_modules/.bin/quint", paths: [], truncated: Bool.False, from_seq: 0, windows: All }
+	defaults = { evaluator: Pinned, paths: [], truncated: Bool.False, from_seq: 0, windows: All }
 
 	output_dir : Str
 	output_dir = "build/model-validation"
@@ -24,8 +26,8 @@ Validate := [].{
 		[] if options.paths.is_empty() => Err("Give validate at least one capture path.")
 		[] => Ok(options)
 		["--truncated", .. as rest] => Validate.parse(rest, { ..options, truncated: Bool.True })
-		["--quint", path, .. as rest] if !path.is_empty() and !path.starts_with("-") => Validate.parse(rest, { ..options, quint: path })
-		["--quint", ..] => Err("Give --quint the path to the locked Quint executable.")
+		["--evaluator", path, .. as rest] if !path.is_empty() and !path.starts_with("-") => Validate.parse(rest, { ..options, evaluator: At(path) })
+		["--evaluator", ..] => Err("Give --evaluator the path to a Quint evaluator.")
 		[flag, text, .. as rest] if flag == "--from-seq" or flag == "--windows" => {
 			n = U64.from_str(text) ? |_| "Give ${flag} an unsigned integer."
 			if flag == "--from-seq" {
@@ -42,9 +44,6 @@ Validate := [].{
 
 	run! : Options, [Uncapped, Capped(U64)] => Try({}, Str)
 	run! = |options, cap| {
-		if !(Path.exists!(Path.utf8(options.quint)) ?? Bool.False) {
-			return Err("Install Quint with npm ci --prefix models because ${options.quint} is missing.")
-		}
 		var $totals = []
 		var $captures = []
 		for path in options.paths {
@@ -59,7 +58,11 @@ Validate := [].{
 		}
 		dir = Validate.invocation_dir!()?
 		selected = $captures.map(|{ path, selection, .. }| selection.windows.map(|window| { path, window })).join()
-		Validate.test_windows!(options.quint, Validate.batches(selected, 500), dir)?
+		evaluator = match options.evaluator {
+			Pinned => Evaluator.install!()?
+			At(path) => path
+		}
+		Validate.test_windows!(evaluator, Validate.batches(selected, 2000), dir)?
 		for { path, windows, selection } in $captures {
 			steps = selection.windows.map(|window| window.steps).join()
 			actions = steps.map(|row| row.action).sort_with(Build.compare)
@@ -83,7 +86,7 @@ Validate := [].{
 			skipped = windows.fold(0, |n, window| n + window.steps.len()) - steps.len()
 			Validate.note!("${path}: ${steps.len().to_str()} transitions validated in ${selection.windows.len().to_str()} windows, ${skipped.to_str()} skipped; ${Str.join_with($counts, ", ")}")?
 		}
-		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove completed validation source from ${dir}.")
+		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove the completed validation from ${dir}.")
 	}
 
 	invocation_dir! : () => Try(Str, Str)
@@ -242,109 +245,125 @@ Validate := [].{
 		_ => Err("The capture returned malformed transitions status or shutdown metadata.")
 	}
 
-	## A window and the capture it came from. One Quint process checks the
-	## windows of many captures, since starting it costs more than most of them.
+	## A window and the capture it came from. One process checks the windows of
+	## many captures that share a model and its constants.
 	Source : { path : Str, window : Trace.Window }
 
 	## Fill each batch with whole windows up to a number of steps. A longer
-	## window has its own batch.
+	## window has its own batch. Windows with different constants never share
+	## one, because Quint gives two instances of a nested module the same state
+	## when only a constant tells them apart, and a wrong recording could pass.
 	batches : List(Validate.Source), U64 -> List(List(Validate.Source))
 	batches = |sources, size| {
-		var $batches = []
-		var $batch = []
-		var $count = 0.U64
+		var $full = []
+		var $open = []
 		for source in sources {
+			key = (source.window.start.model, source.window.bindings)
 			steps = source.window.steps.len()
-			if !$batch.is_empty() and $count + steps > size {
-				$batches = $batches.append($batch)
-				$batch = []
-				$count = 0
-			}
-			$batch = $batch.append(source)
-			$count = $count + steps
-		}
-		if ($batch.is_empty()) $batches else $batches.append($batch)
-	}
-
-	test_windows! : Str, List(List(Validate.Source)), Str => Try({}, Str)
-	test_windows! = |quint, work, dir| {
-		var $jobs = []
-		for batch in work {
-			file = "${dir}/windows-${$jobs.len().to_str()}.qnt"
-			Path.write_utf8!(Path.utf8(file), Trace.render(batch.map(|source| source.window)).source) ? |_| "Could not write ${file}."
-			step = Jobs.step(quint, Validate.quint_args(file).concat(["--verbosity=0"]))
-			$jobs = $jobs.append({ name: file, steps: [{ ..step, command: step.command.timeout(Validate.time_limit) }] })
-		}
-		done = Jobs.run!(Jobs.machine!().light, $jobs)?
-		for (batch, job) in List.map2(work, $jobs, |a, b| (a, b)) {
-			match done.find_first(|ended| ended.name == job.name and !ended.problem.is_empty()) {
-				# Run the batch again for the report that names the step.
-				Ok({ problem, ms, .. }) => {
-					if ms >= Validate.time_limit.to_millis() {
-						return Err(problem)
-					}
-					Validate.quint!(quint, batch, job.name)?
-					return Err("${problem} It passed when it was run again.")
-				}
-				Err(_) => {}
+			batch = $open.find_first(|entry| entry.key == key) ?? { key, count: 0, sources: [] }
+			$open = $open.drop_if(|entry| entry.key == key)
+			if !batch.sources.is_empty() and batch.count + steps > size {
+				$full = $full.append(batch.sources)
+				$open = $open.append({ key, count: steps, sources: [source] })
+			} else {
+				$open = $open.append({ key, count: batch.count + steps, sources: batch.sources.append(source) })
 			}
 		}
-		Jobs.check(done)
+		$full.concat($open.map(|entry| entry.sources))
 	}
 
-	## A hung Quint must not hang the gate.
+	## A hung evaluator must not hang the gate.
 	time_limit : Duration.Duration
 	time_limit = Duration.seconds(120)
 
-	quint_args : Str -> List(Str)
-	quint_args = |file| ["test", file, "--main=capture", "--backend=typescript", "--max-samples=1"]
-
-	quint! : Str, List(Validate.Source), Str => Try({}, Str)
-	quint! = |quint, sources, file| {
-		result = Cmd.new(OsStr.from_str(quint))
-			.args(Validate.quint_args(file).map(OsStr.from_str))
-			.env("NO_COLOR", "1").timeout(Validate.time_limit).run!() ? |_| "Could not run Quint for ${file}."
-		if result.status == Exited(0) {
-			return Ok({})
+	test_windows! : Str, List(List(Validate.Source)), Str => Try({}, Str)
+	test_windows! = |evaluator, work, dir| {
+		models = Set.from_list(work.map(|batch| batch.map(|{ window, .. }| window.start.model)).join()).to_list()
+		drivers = Evaluator.load!(models.map(|model| "captures/${model}"))?
+		var $checks = []
+		for batch in work {
+			first = batch.first() ? |_| "A validation batch is empty."
+			driver = drivers.find_first(|{ name, .. }| name == "captures/${first.window.start.model}") ? |_| "There is no capture driver for ${first.window.start.model}."
+			witness = driver.witnesses.first() ? |_| "${driver.name} has no test."
+			checks = Trace.checks(batch.map(|{ window, .. }| window))
+			constants = first.window.bindings.map(|(name, value)| (name, value.to_str()))
+			table = Evaluator.fill(driver.table, constants.append(("rows", Evaluator.rows(checks.map(|{ name, args, .. }| { name, args })))))?
+			{ head, tail } = Evaluator.witness_input(witness)
+			file = "${dir}/windows-${$checks.len().to_str()}"
+			Path.write_utf8!(Path.utf8("${file}.json"), Str.join_with([head, table, tail], "")) ? |_| "Could not write ${file}.json."
+			step = Jobs.step("sh", ["-c", "\"$1\" test-from-stdin < \"$2.json\" > \"$2.out\" 2> \"$2.err\" || { cat \"$2.err\" >&2; exit 1; }", "sh", evaluator, file])
+			job = { name: file, steps: [{ shown: "${evaluator} test-from-stdin < ${file}.json", command: step.command.timeout(Validate.time_limit) }] }
+			$checks = $checks.append({ job, driver, batch, checks })
 		}
-		report = Str.from_utf8_lossy(result.stdout_bytes).concat(Str.from_utf8_lossy(result.stderr_bytes))
-		match Validate.failed_line(report) {
-			Ok(line) if line > 0 => match Trace.render(sources.map(|source| source.window)).lines.get(line - 1) {
-				Ok(At({ row, window })) => match sources.get(window) {
-					Ok({ path, .. }) => Validate.report_row!(path, row, report)
-					Err(_) => Err("${file}: Quint failed on an unknown window.\n${report}")
+		Jobs.check(Jobs.run!(Jobs.machine!().light, $checks.map(|{ job, .. }| job))?)?
+		for { job, driver, batch, checks } in $checks {
+			output = Path.read_utf8!(Path.utf8("${job.name}.out")) ? |_| "Could not read ${job.name}.out."
+			match Evaluator.verdict(output) {
+				Passed => {}
+				Failed({ code, message, step, .. }) => {
+					check = checks.get(Validate.failed_check(message, step)) ? |_| "${job.name}.json: The evaluator failed outside the recorded rows. ${code}: ${message}"
+					source = batch.get(check.window) ? |_| "${job.name}.json: The evaluator failed on an unknown window."
+					report = match check.name {
+						"matches" => "${Evaluator.place(driver, "matches")}: the recorded snapshot differs from the model"
+						"checkpoint" => "${Evaluator.place(driver, "checkpoint")}: the model's invariants do not hold after this row"
+						"restore" => "${Evaluator.place(driver, "restore")}: the model cannot start from this snapshot. ${code}: ${message}"
+						name => "${Evaluator.place(driver, "capture_${name}")}: the model does not allow this action here. ${code}: ${message}"
+					}
+					Validate.report_row!(source.path, check.row, "${report}\nThe evaluator's input is ${job.name}.json.")?
 				}
-				_ => Err("${file}: Quint failed on generated line ${line.to_str()}.\n${report}")
+				_ => return Err("${job.name}.json: The evaluator gave no verdict.")
 			}
-			_ => Err("${file}: Quint failed.\n${report}")
 		}
+		Ok({})
 	}
 
-	## QNT513 points directly to the disabled action. Quint 0.35 reports a
-	## failed expect over the whole run, whose last printed line is matches.
-	failed_line : Str -> Try(U64, [MissingLine])
-	failed_line = |report| {
-		error = report.split_on("Error [").get(1) ?? ""
-		lines = error.split_on("\n").map(Str.trim)
-		if error.starts_with("QNT508]: Expect condition does not hold true") {
-			for line in lines {
-				match line.split_first(":") {
-					Ok(parts) if parts.after.trim().starts_with(".expect(") =>
-						return U64.from_str(parts.before).map_err(|_| MissingLine)
-					_ => {}
-				}
-			}
+	## Replay a worker request that the model allows, then the same recording
+	## with a wrong step, with a wrong closing snapshot and with too few
+	## arguments, which stops the evaluator with an error. Each comes after a
+	## good window, and must fail at its own row. The last two recordings have
+	## tables of two sizes, which must each be checked at their own size.
+	check! : () => Try({}, Str)
+	check! = || {
+		row = { seq: 1, turn_id: 0, thread_id: 0, kind: Snapshot, model: "service_requests", instance: "request-7", action: "", args: [1, 1, 7, 2, 8, 0, 0, 0, 0] }
+		step = |seq, action, args| { ..row, seq, kind: Step, action, args }
+		window = |second, delivered, closing| {
+			path: "synthetic",
+			window: {
+				start: row,
+				steps: [step(2, "effect", [7, 2]), second, step(4, "deliverWork", [7, delivered, 10, 1, 2, 7, 2])],
+				end: At({ ..row, seq: 5, args: [1, 1, 7, 2, 8, 0, closing, 1, 0] }),
+				bindings: [("IDS", 1), ("POSTED_BOUND", 1)],
+			},
 		}
-		for line in lines {
-			if line.starts_with("at ") and line.contains(".qnt:") {
-				parts = line.split_on(":")
-				if parts.len() >= 3 {
-					number = parts.get(parts.len() - 2) ?? ""
-					return U64.from_str(number).map_err(|_| MissingLine)
-				}
-			}
+		table = |seq, opening, closing| {
+			start = { ..row, seq, model: "handle_table", instance: "page", args: opening }
+			{ path: "synthetic", window: { start, steps: [{ ..start, seq: seq + 1, kind: Step, action: "drainReleased", args: [] }], end: At({ ..start, seq: seq + 2, args: closing }), bindings: [("CAPACITY", opening.first() ?? 0)] } }
 		}
-		Err(MissingLine)
+		small = table(1, [1, 0, 0, 1, 0], [1, 0, 0, 1, 0])
+		large = |closing| table(11, [2, 0, 0, 0, 0, 2, 1, 0], closing)
+		posted = step(3, "deliverWorkPosted", [7, 2])
+		good = window(posted, 2, 2)
+		evaluator = Evaluator.install!()?
+		for (sources, expected) in [([good, good], ""), ([good, window(posted, 3, 2)], "deliverWork failed at seq 4,"), ([good, window(posted, 2, 1)], "snapshot failed at seq 5,"), ([good, window(step(3, "deliverWork", []), 2, 2)], "deliverWork failed at seq 3,"), ([small, large([2, 0, 0, 0, 0, 2, 1, 0]), small], ""), ([small, large([2, 1, 0, 0, 0, 2, 1, 0]), small], "snapshot failed at seq 13,")] {
+			dir = Validate.invocation_dir!()?
+			match Validate.test_windows!(evaluator, Validate.batches(sources, 2000), dir) {
+				Ok({}) if expected.is_empty() => {}
+				Err(message) if !expected.is_empty() and message.contains(expected) => {}
+				Ok({}) => return Err("The capture validator accepted a recording that should give ${Str.inspect(expected)}.")
+				Err(message) => return Err("The capture validator misjudged a recording: ${message}")
+			}
+			Path.delete_all!(Path.utf8(dir)) ? |_| "Could not remove ${dir}."
+		}
+		Validate.note!("PASS the capture validator refuses wrong steps, snapshots and arguments")
+	}
+
+	## The position of the row that failed. The driver restores row 0 and then
+	## loops over the rest, and the evaluator counts the iterations from 1. An
+	## error inside a row has no count, but the trace ends with that row's state.
+	failed_check : Str, U64 -> U64
+	failed_check = |message, step| match message.split_first("after iteration #") {
+		Ok({ after, .. }) => U64.from_str(after.split_on(" ").first() ?? "") ?? 0
+		Err(_) => step
 	}
 
 	report_row! : Str, Trace.Row, Str => Try({}, Str)
@@ -412,13 +431,16 @@ expect {
 		Validate.slice([later, earlier], 21, Take(1)) == [later]
 }
 
-## Batches keep the order and split only between windows.
+## Batches split only between windows and share one set of constants.
 expect {
 	row = { seq: 1, turn_id: 1, thread_id: 2, model: "handle_table", instance: "a", action: "", kind: Snapshot, args: [] }
-	source = |path, steps| { path, window: { start: row, steps: List.repeat({ ..row, kind: Step }, steps), end: Open, bindings: [] } }
+	source = |path, steps, capacity| { path, window: { start: row, steps: List.repeat({ ..row, kind: Step }, steps), end: Open, bindings: [("CAPACITY", capacity)] } }
 	shape = |sources| Validate.batches(sources, 250).map(|batch| batch.map(|item| item.path))
-	shape([source("a", 200), source("b", 50), source("c", 1), source("d", 300), source("e", 1)]) == [["a", "b"], ["c"], ["d"], ["e"]] and shape([]) == []
+	shape([source("a", 200, 1), source("b", 50, 1), source("c", 1, 1), source("d", 300, 1), source("e", 1, 1)]) == [["a", "b"], ["c"], ["d"], ["e"]] and
+		shape([source("a", 1, 1), source("b", 1, 2), source("c", 1, 1)]) == [["b"], ["a", "c"]] and shape([]) == []
 }
+
+expect Validate.failed_check("Reps loop could not continue after iteration #4 evaluated to false", 9) == 4 and Validate.failed_check("Out of bounds, nth(7)", 2) == 2
 
 expect Validate.parse_health("complete\t0\t100\tcomplete\t1\t0\t0\n", Bool.False).is_err()
 expect Validate.parse_health("complete\t1\t100\tcomplete\t1\t1\t0\n", Bool.False).is_err()

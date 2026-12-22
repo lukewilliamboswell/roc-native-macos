@@ -16,8 +16,7 @@ runs in the Deep workflow on the `deep` label or on request: compiler pins, gene
 specs for examples, fixture apps and bench harnesses,
 the build matrix, and the platform bundle driven through `macos.roc` as an
 author would. Run it before you open a pull request; its stages are listed
-in `docs/conventions.adoc` ("The check gate"). Install the model checker
-with Node.js 18 or later and `npm ci --prefix models`.
+in `docs/conventions.adoc` ("The check gate").
 
 ## Routine work
 
@@ -109,6 +108,9 @@ a pull request.
     that mark the start or end of a manual listing.
   - `cli/Queries.roc`, which embeds the observatory query pack from
     `observatory/queries/`: `blueprint run check -- tool --update`;
+  - the parsed models, `models/parsed/`, from `models/*.qnt` and
+    `models/captures/*.qnt`: `blueprint run test-models -- parse NAME`. Only
+    this step needs Node.js, after `npm ci --prefix models`;
   - the chapter includes in `docs/index.adoc` from the chapter table
     and the files present, via `blueprint run check -- manual --update`;
   - `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` are byte-identical copies of

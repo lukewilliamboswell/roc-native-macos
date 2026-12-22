@@ -1,7 +1,9 @@
 # Host state machine models
 
 Each Quint model describes a Swift host state machine. Run the models and replay their
-traces with `blueprint run test-models` after `npm ci --prefix models`.
+traces with `blueprint run test-models`. After editing a model, run
+`blueprint run test-models -- parse <name>`, which needs Node.js, and commit the
+file it writes under `parsed/`.
 
 See [Model the host's state machines](../docs/checking.adoc#model-the-hosts-state-machines)
 and [The models](../docs/conventions.adoc#the-models) in the manual.
@@ -35,4 +37,4 @@ For manual investigation of a state-only trace, first save its states and use
 `quint run` with the model's nondeterministic `step` and a monitor that advances
 when the next saved state matches. The search result depends on the bound and
 the actions the model can choose. Capture validation follows each recorded
-action directly through the TypeScript backend.
+action through a driver in `captures/`.

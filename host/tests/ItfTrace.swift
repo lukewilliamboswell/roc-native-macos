@@ -118,8 +118,7 @@ struct ItfTrace {
             throw ItfProblem("Expected ITF variables and at least one state")
         }
         self.variables = Set(variables.map(Self.name))
-        // Quint's Rust evaluator lists each `mbt::` variable twice.
-        guard self.variables.count == Set(variables).count else {
+        guard self.variables.count == variables.count else {
             throw ItfProblem("Duplicate ITF variables after removing module qualifiers")
         }
         self.states = states

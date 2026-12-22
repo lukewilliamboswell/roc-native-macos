@@ -373,17 +373,15 @@ capture_round_trip = |length, choice| {
 	}
 	match good {
 		Ok([first, second]) => {
-			compiled = Trace.render([first, second])
-			line_rows = compiled.lines.keep_oks(
-				|entry| match entry {
-					At({ row, window }) if row.kind == Step => Ok({ row, window })
-					_ => Err(NotAStep)
-				},
-			)
+			checks = Trace.checks([first, second])
+			line_rows = checks.keep_if(|check| check.name == "held").map(|{ row, window, .. }| { row, window })
+			closing = checks.keep_if(|check| check.name == "matches").map(|{ args, window, .. }| (args, window))
+			page_end = (page.last() ?? start).args
+			worker_end = (worker.last() ?? start).args
 			# Each instance fills one window, in the order of the rows.
 			steps_in = |rows, window| rows.keep_if(|row| row.kind == Step).map(|row| { row, window })
 			expected = steps_in(page, 0.U64).concat(steps_in(worker, 1))
-			corrupt == Err(Bool.True) and line_rows == expected and Trace.convert(CaptureModels.schemas, input).map_ok(Trace.render) == Ok(compiled) and
+			corrupt == Err(Bool.True) and line_rows == expected and closing == [(page_end, 0), (worker_end, 1)] and
 				match Trace.parse_row("2\t2\t7\tstep\thandle_table\tpage\theld\tbad${choice.to_str()}") {
 					Err(MalformedArgs({ seq: 2, raw })) => raw == "bad${choice.to_str()}"
 					_ => Bool.False

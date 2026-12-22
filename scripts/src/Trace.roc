@@ -1,4 +1,4 @@
-## The pure boundary between the recorder's ordered rows and Quint.
+## The pure boundary between the recorder's ordered rows and the models.
 import Build
 
 Trace := [].{
@@ -51,8 +51,9 @@ Trace := [].{
 
 	Window : { start : Trace.Row, steps : List(Trace.Row), end : [Open, At(Trace.Row)], bindings : List((Str, I64)) }
 
-	## Each source line's row and the position of its window in the batch.
-	Batch : { source : Str, lines : List([None, At({ row : Trace.Row, window : U64 })]) }
+	## One thing a capture driver asks of the rules, the recorded row it comes
+	## from and the position of that row's window.
+	Check : { name : Str, args : List(I64), row : Trace.Row, window : U64 }
 
 	parse_row : Str -> Try(Trace.Row, Trace.TraceError)
 	parse_row = |line| match line.split_on("\t") {
@@ -206,59 +207,23 @@ Trace := [].{
 	integers : List(I64) -> Str
 	integers = |args| Str.join_with(args.map(I64.to_str), ", ")
 
-	## Model length makes aliases unambiguous even if a model name ends in
-	## digits. A negative value uses an identifier-safe prefix.
-	namespace : Str, List((Str, I64)) -> Str
-	namespace = |model, bindings| {
-		values = bindings.map(
-			|(_, value)| {
-				text = value.to_str()
-				if (value < 0) "neg${text.drop_prefix("-")}" else text
-			},
-		)
-		Str.join_with(["m${model.count_utf8_bytes().to_str()}_${model}"].concat(values), "_")
-	}
-
-	## Each invocation writes a private subdirectory of build/model-validation/. Every restore,
-	## transition and comparison has a source line that names its capture row.
-	render : List(Trace.Window) -> Trace.Batch
-	render = |windows| {
-		prologue = { text: "module capture {", row: None }
-		var $lines = [prologue]
-		var $namespaces = []
-		for window in windows {
-			name = Trace.namespace(window.start.model, window.bindings)
-			if !$namespaces.contains(name) {
-				$namespaces = $namespaces.append(name)
-				assignments = window.bindings.map(|(binding, value)| "${binding} = ${value.to_str()}")
-				parameters = if (assignments.is_empty()) "" else "(${Str.join_with(assignments, ", ")})"
-				$lines = $lines.append({
-					text: "  import ${window.start.model}_rules${parameters} as ${name} from \"../../../models/${window.start.model}\"",
-					row: None,
-				})
-			}
-		}
-		var $index = 0.U64
-		for { start, steps, end, bindings } in windows {
-			name = Trace.namespace(start.model, bindings)
-			$lines = $lines.append({ text: "  run window${$index.to_str()}Test = ${name}::restore([${Trace.integers(start.args)}]) // seq ${start.seq.to_str()}", row: At({ row: start, window: $index }) })
-			for row in steps {
-				$lines = $lines.append({
-					text: "    .then(${name}::capture_${row.action}([${Trace.integers(row.args)}])) // seq ${row.seq.to_str()}",
-					row: At({ row, window: $index }),
-				})
-			}
-			$lines = $lines.append({ text: "    .then(${name}::checkpoint)", row: None })
-			match end {
-				At(row) => {
-					$lines = $lines.append({ text: "    .expect(${name}::matches([${Trace.integers(row.args)}])) // seq ${row.seq.to_str()}", row: At({ row, window: $index }) })
+	## Each window restores its first snapshot, takes its steps, checks the
+	## model's invariants and compares its last snapshot, if it has one.
+	checks : List(Trace.Window) -> List(Trace.Check)
+	checks = |windows|
+		windows.map_with_index(
+			|{ start, steps, end, .. }, window| {
+				last = steps.last() ?? start
+				closing = match end {
+					At(row) => [{ name: "matches", args: row.args, row, window }]
+					Open => []
 				}
-				Open => {}
-			}
-			$index = $index + 1
-		}
-		{ source: Str.join_with($lines.map(|item| item.text).append("}").append(""), "\n"), lines: $lines.map(|item| item.row) }
-	}
+				[{ name: "restore", args: start.args, row: start, window }]
+					.concat(steps.map(|row| { name: row.action, args: row.args, row, window }))
+					.append({ name: "checkpoint", args: [], row: last, window })
+					.concat(closing)
+			},
+		).join()
 
 	explain : Trace.TraceError -> Str
 	explain = |error| match error {
@@ -350,7 +315,7 @@ expect {
 	match Trace.convert(test_schemas, { ..test_input, rows: test_input.rows.concat(worker) }) {
 		Ok([page, worker_window]) =>
 			page.start.instance == "page" and worker_window.start.instance == "worker" and
-				Trace.render([page, worker_window]).source.contains("run window1Test")
+				Trace.checks([page, worker_window]).map(|check| check.window) == [0, 0, 0, 0, 1, 1, 1, 1]
 		_ => Bool.False
 	}
 }
@@ -363,12 +328,12 @@ expect {
 	rows = test_input.rows.concat([second, step, { ..second, seq: 12 }, third, noop, { ..third, seq: 22 }])
 	match Trace.convert(test_schemas, { ..test_input, rows }) {
 		Ok([first, other, unbound]) => {
-			source = Trace.render([first, other, unbound]).source
+			checks = Trace.checks([first, other, { ..unbound, end: Open }])
 			first.steps == [test_route] and other.steps == [step] and unbound.steps == [noop] and
-				source.contains("import handle_table_rules(CAPACITY = 1) as m12_handle_table_1") and
-					source.contains("import other_rules(CAPACITY = 2, FLOOR = -3) as m5_other_2_neg3") and
-						source.contains("import unbound_rules as m7_unbound") and
-							source.contains("m5_other_2_neg3::capture_close")
+				[first, other, unbound].map(|window| window.bindings) == [[("CAPACITY", 1)], [("CAPACITY", 2), ("FLOOR", -3)], []] and
+					checks.map(|check| check.name) == ["restore", "route", "checkpoint", "matches", "restore", "close", "checkpoint", "matches", "restore", "noop", "checkpoint"] and
+						checks.map(|check| check.row.seq) == [1, 2, 2, 3, 10, 11, 11, 12, 20, 21, 21] and
+							checks.map(|check| check.args).take_first(4) == [test_row.args, test_route.args, [], test_row.args]
 		}
 		_ => Bool.False
 	}

@@ -284,7 +284,7 @@ CaptureChecks := [].{
 		snap_seq = U64.from_str(snap.drop_suffix("\n")) ? |_| "The plain fixture did not close a page window."
 		snap_path = "${dir}/bad-snapshot.db"
 		CaptureChecks.change!(source, snap_path, "UPDATE transitions SET args=substr(args,1,2)||'999'||substr(args,2+instr(substr(args,3),' ')) WHERE seq=${snap_seq.to_str()};")?
-		CaptureChecks.refused!(snap_path, ["snapshot failed at seq ${snap_seq.to_str()},", "Expect condition does not hold true"])?
+		CaptureChecks.refused!(snap_path, ["snapshot failed at seq ${snap_seq.to_str()},", "the recorded snapshot differs from the model"])?
 
 		gap = "INSERT INTO gaps(seq_start,seq_end,family,dropped,id,thread_id,lost) VALUES"
 		partial = "${dir}/partial.db"

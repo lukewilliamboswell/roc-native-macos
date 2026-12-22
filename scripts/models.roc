@@ -7,10 +7,13 @@ app [main!] {
 import cli.Cmd
 import cli.OsStr
 import cli.Path
+import cli.Random
 import cli.Stderr
 import cli.Stdout
 import src/Build
 import src/CaptureChecks
+import src/CaptureModels
+import src/Evaluator
 import src/HostTestLock
 import src/Jobs
 import src/ModelCache
@@ -18,11 +21,10 @@ import src/Reuse
 import src/Validate
 
 ## Simulate the models in models/ and replay the resulting transitions
-## against the Swift host. Witnesses run on Quint's TypeScript backend and
-## searches on its Rust evaluator, both pinned by `npm ci --prefix models`.
-## Several models run at once, and each command's output is printed whole.
-## A run with a seed reuses the searches and replays whose inputs are
-## unchanged, and needs no Quint when every one is.
+## against the Swift host. Quint's native evaluator runs the parsed forms in
+## models/parsed/, so only `parse`, which writes them, needs Node.js. Several
+## models run at once. A run with a seed reuses the searches and replays
+## whose inputs are unchanged.
 main! : List(OsStr) => Try({}, _)
 main! = |raw| {
 	args = match raw {
@@ -43,7 +45,7 @@ main! = |raw| {
 }
 
 Options : {
-	quint : Str,
+	evaluator : [Pinned, At(Str)],
 	max_steps : U32,
 	max_samples : U32,
 	n_traces : U32,
@@ -53,7 +55,7 @@ Options : {
 
 defaults : Options
 defaults = {
-	quint: "models/node_modules/.bin/quint",
+	evaluator: Pinned,
 	max_steps: 40,
 	max_samples: 2000,
 	n_traces: 100,
@@ -69,8 +71,8 @@ parse : List(Str), Options -> Try(Options, Str)
 parse = |args, options| match args {
 	[] if options.n_traces > options.max_samples => Err("Give --n-traces a value no greater than --max-samples.")
 	[] => Ok(options)
-	["--quint", path, .. as rest] if !path.trim().is_empty() and !path.starts_with("-") => parse(rest, { ..options, quint: path })
-	["--quint", ..] => Err("Give --quint a path to the executable.")
+	["--evaluator", path, .. as rest] if !path.trim().is_empty() and !path.starts_with("-") => parse(rest, { ..options, evaluator: At(path) })
+	["--evaluator", ..] => Err("Give --evaluator a path to the executable.")
 	["--seed", text, .. as rest] => match U64.from_str(text) {
 		Ok(seed) => parse(rest, { ..options, seed: Fixed(seed) })
 		Err(_) => Err("Give --seed an unsigned integer.")
@@ -111,37 +113,10 @@ select = |available, requested| {
 	Ok(names.keep_if(|name| requested.is_empty() or requested.contains(name)))
 }
 
-## Both commands parse and typecheck the file first. More evaluator threads
-## do not shorten a search of this size, so the job pool provides the
-## parallelism. The number of threads does not change the traces.
-commands : Options, Str -> List(List(Str))
-commands = |options, name| {
-	file = "models/${name}.qnt"
-	seed = match options.seed {
-		Random => []
-		Fixed(n) => ["--seed=${n.to_str()}"]
-	}
-	[
-		["test", file, "--backend=typescript"],
-		[
-			"run",
-			file,
-			"--backend=rust",
-			"--n-threads=1",
-			"--mbt",
-			"--verbosity=1",
-			"--invariant=allInvariants",
-			"--max-steps=${options.max_steps.to_str()}",
-			"--max-samples=${options.max_samples.to_str()}",
-			"--n-traces=${options.n_traces.to_str()}",
-			"--out-itf=${trace_root}/${name}/gen-{seq}.itf.json",
-		].concat(seed),
-	]
-}
-
 run! : List(Str) => Try({}, Str)
 run! = |args| {
 	match args {
+		["parse", .. as rest] => return parse_models!(rest)
 		["validate", .. as rest] => return Validate.run!(Validate.parse(rest, Validate.defaults)?, Uncapped)
 		["check-captures"] => return CaptureChecks.run!(Gate, [])
 		["check-captures", "--uncapped"] => return CaptureChecks.run!(Full, [])
@@ -149,55 +124,64 @@ run! = |args| {
 		_ => {}
 	}
 	options = parse(args, defaults)?
-	selected = select(names!("models")?, options.only)?
+	available = names!("models")?
+	selected = select(available, options.only)?
+	pair(available, names!("models/parsed")?)?
+	pair(names!("models/captures")?, names!("models/parsed/captures")?)?
+	drivers = check_drivers!(names!("models/captures")?)?.keep_if(|name| selected.contains(name))
+	_ = Evaluator.current!(selected.concat(drivers.map(|name| "captures/${name}")))?
 	# A replay must never pick up unselected models or a previous run's
 	# traces, even after a partial failure or a decrease in --n-traces.
 	if Path.exists!(Path.utf8(trace_root)) ?? Bool.False {
 		Path.delete_all!(Path.utf8(trace_root)) ? |_| "Could not clear ${trace_root}."
 	}
 	Path.create_all!(Path.utf8(trace_root)) ? |_| "Could not create ${trace_root}."
-	# A random search differs each time, and another executable is not pinned.
-	if options.seed == Random or options.quint != defaults.quint {
-		Jobs.check(search!(options, selected)?)?
-		for name in selected {
-			counted!(options, name)?
-		}
+	# Another executable is not pinned, and a random search differs each time.
+	seed = match options.seed {
+		Fixed(n) => n
+		Random => (Random.seed_u32!() ? |_| "Could not choose a seed.").to_u64()
+	}
+	search = { samples: options.max_samples, steps: options.max_steps, traces: options.n_traces, seed }
+	if options.seed == Random or options.evaluator != Pinned {
+		Stdout.line!("Seed ${seed.to_str()}") ? |_| "Could not print the seed."
+		check_all(search!(options.evaluator, search, selected)?)?
 		return replay!()
 	}
+	if options.only.is_empty() {
+		check_validation!()?
+	}
 	ignored = ModelCache.ignored!()
-	searches = ModelCache.searches!(selected.map(|name| { name, commands: commands(options, name).map(|command| Str.join_with(command, " ")) }))?
+	searches = ModelCache.searches!(selected, Str.inspect(search))?
 	var $stale = []
-	for search in searches {
-		if ignored or !(Path.is_file!(Path.utf8(search.archive)) ?? Bool.False) {
-			$stale = $stale.append(search)
+	for cached in searches {
+		if ignored or !(Path.is_file!(Path.utf8(cached.archive)) ?? Bool.False) {
+			$stale = $stale.append(cached)
 		}
 	}
 	reused!(searches.len() - $stale.len(), searches.len(), "model searches")?
-	done = search!(options, $stale.map(|{ name, .. }| name))?
-	for search in $stale {
+	done = search!(Pinned, search, $stale.map(|{ name, .. }| name))?
+	for cached in $stale {
 		# Keep what passed even when another model failed.
-		if done.any(|job| job.name == search.name and job.problem.is_empty()) {
-			counted!(options, search.name)?
-			ModelCache.save!(search, trace_root)?
+		if done.any(|{ name, problem }| name == cached.name and problem.is_empty()) {
+			ModelCache.save!(cached, trace_root)?
 		}
 	}
-	Jobs.check(done)?
+	check_all(done)?
 
 	host = Reuse.sources!(["host"])?
 	tools = ModelCache.tools!()?
 	var $subjects = []
-	for search in searches {
-		$subjects = $subjects.append(ModelCache.replay!(search, host, tools)?)
+	for cached in searches {
+		$subjects = $subjects.append(ModelCache.replay!(cached, host, tools)?)
 	}
 	plans = Reuse.plans!($subjects)?
 	var $replays = []
-	for (search, (subject, plan)) in List.map2(searches, List.map2($subjects, plans, |a, b| (a, b)), |a, b| (a, b)) {
-		searched = $stale.any(|{ name, .. }| name == search.name)
+	for (cached, (subject, plan)) in List.map2(searches, List.map2($subjects, plans, |a, b| (a, b)), |a, b| (a, b)) {
+		searched = $stale.any(|{ name, .. }| name == cached.name)
 		if searched or !Reuse.current!(plan, "") {
 			Reuse.forget!(plan)?
 			if !searched {
-				ModelCache.restore!(search, trace_root)?
-				counted!(options, search.name)?
+				ModelCache.restore!(cached, trace_root)?
 			}
 			$replays = $replays.append((subject, plan))
 		}
@@ -221,44 +205,186 @@ reused! = |count, total, what|
 		Stdout.line!("REUSE ${count.to_str()} of ${total.to_str()} ${what} whose inputs are unchanged").map_err(|_| "Could not print the reused results.")
 	}
 
-## Test and search these models, leaving their traces under `trace_root`.
-search! : Options, List(Str) => Try(List(Jobs.Done), Str)
-search! = |options, names| {
+## A capture driver, its model and `CaptureModels` must name the same
+## actions. Return the models that have a driver.
+check_drivers! : List(Str) => Try(List(Str), Str)
+check_drivers! = |files| {
+	drivers = files.map(|file| file.drop_suffix(".qnt"))
+	models = CaptureModels.schemas.map(|schema| schema.model)
+	if Set.from_list(drivers) != Set.from_list(models) {
+		return Err("models/captures/ and scripts/src/CaptureModels.roc name different models.")
+	}
+	# `CaptureModels` names each action it accepts in quotation marks.
+	words = read!("scripts/src/CaptureModels.roc")?.split_on("\"")
+	for { model, check_action, .. } in CaptureModels.schemas {
+		accepted = words.keep_if(|word| check_action(word, []) != Unknown)
+		same_actions(model, accepted, read!("models/${model}.qnt")?, read!("models/captures/${model}.qnt")?)?
+	}
+	Ok(drivers)
+}
+
+same_actions : Str, List(Str), Str, Str -> Try({}, Str)
+same_actions = |model, accepted, rules, driver| {
+	names = |text, opening, closing| text.split_on(opening).drop_first(1).keep_oks(|part| Ok(part.split_first(closing)?.before))
+	defined = Set.from_list(names(rules, "action capture_", "("))
+	driven = Set.from_list(names(driver, "row.name == \"", "\"").keep_if(|name| driver.contains("\"${name}\") rules::capture_${name}(row.args)\n")))
+	all = defined.union(driven).union(Set.from_list(accepted))
+	odd = all.to_list().drop_if(|name| defined.contains(name) and driven.contains(name) and accepted.contains(name))
+	if odd.is_empty() {
+		Ok({})
+	} else {
+		Err("models/${model}.qnt, models/captures/${model}.qnt and scripts/src/CaptureModels.roc do not all have ${Str.join_with(odd.sort_with(Build.compare), ", ")}.")
+	}
+}
+
+expect {
+	rules = "  action capture_go(args) = go\n  action capture_stop(args) = stop\n"
+	line = |name, action| "    else if (row.name == \"${name}\") rules::capture_${action}(row.args)\n"
+	same_actions("m", ["go", "stop"], rules, line("go", "go").concat(line("stop", "stop"))) == Ok({}) and
+		same_actions("m", ["go", "stop"], rules, line("go", "go")).is_err() and
+			same_actions("m", ["go", "stop"], rules, line("go", "go").concat(line("stop", "go"))).is_err() and
+				same_actions("m", ["go"], rules, line("go", "go").concat(line("stop", "stop"))).is_err()
+}
+
+## Every model has a parsed form and every parsed form has a model.
+pair : List(Str), List(Str) -> Try({}, Str)
+pair = |models, parsed| {
+	stems = |files, suffix| Set.from_list(files.keep_if(|file| file.ends_with(suffix)).map(|file| file.drop_suffix(suffix)))
+	(sources, forms) = (stems(models, ".qnt"), stems(parsed, ".txt"))
+	odd = sources.difference(forms).union(forms.difference(sources)).to_list().sort_with(Build.compare)
+	if odd.is_empty() {
+		Ok({})
+	} else {
+		Err("models/parsed/ does not match the models: ${Str.join_with(odd, ", ")}. Run `blueprint run test-models -- parse`, which needs Node.js.")
+	}
+}
+
+expect pair(["a.qnt", "README.md"], ["a.txt", "captures"]) == Ok({}) and pair(["a.qnt"], []).is_err() and pair([], ["a.txt"]).is_err()
+
+Outcome : { name : Str, problem : Str }
+
+check_all : List(Outcome) -> Try({}, Str)
+check_all = |outcomes| {
+	problems = outcomes.map(|{ problem, .. }| problem).drop_if(Str.is_empty)
+	if (problems.is_empty()) Ok({}) else Err(Str.join_with(problems, "\nmodels: "))
+}
+
+work_root : Str
+work_root = "build/model-searches"
+
+## Run the witnesses and the search of these models, leaving the traces of
+## each one that passes under `trace_root`.
+search! : [Pinned, At(Str)], Evaluator.Search, List(Str) => Try(List(Outcome), Str)
+search! = |chosen, search, names| {
 	if names.is_empty() {
 		return Ok([])
 	}
-	if !(Path.exists!(Path.utf8(options.quint)) ?? Bool.False) {
-		return Err("Install Quint with `npm ci --prefix models` or give --quint a valid path because ${options.quint} is missing.")
+	evaluator = match chosen {
+		Pinned => Evaluator.install!()?
+		At(path) => path
 	}
-	step!("sh", ["models/install-evaluator.sh", "--check"])?
+	if Path.exists!(Path.utf8(work_root)) ?? Bool.False {
+		Path.delete_all!(Path.utf8(work_root)) ? |_| "Could not clear ${work_root}."
+	}
+	models = Evaluator.load!(names)?
+	for parsed in models {
+		dir = "${work_root}/${parsed.name}"
+		Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
+		write!("${dir}/table", parsed.table)?
+		{ head, tail } = Evaluator.search_input(parsed, search)
+		write!("${dir}/search.head", head)?
+		write!("${dir}/search.tail", tail)?
+		for witness in parsed.witnesses {
+			input = Evaluator.witness_input(witness)
+			write!("${dir}/witness-${witness.name}.head", input.head)?
+			write!("${dir}/witness-${witness.name}.tail", input.tail)?
+		}
+	}
 	# The largest models usually take longest. Start them first, so that the
 	# last one does not run alone.
-	var $sized = []
-	for name in names {
-		size = Path.size_in_bytes!(Path.utf8("models/${name}.qnt")) ? |_| "Could not read the size of models/${name}.qnt."
-		$sized = $sized.append((name, size))
-		dir = "${trace_root}/${name}"
-		Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
+	jobs = largest_first(models.map(|{ name, table, .. }| (name, table.count_utf8_bytes()))).map(
+		|name| {
+			run = |what, command| { ..Jobs.step("sh", ["-c", evaluate, "sh", "${work_root}/${name}", evaluator, what, command]), shown: "${what} of models/${name}.qnt" }
+			{ name, steps: [run("witness", "test-from-stdin"), run("search", "simulate-from-stdin")] }
+		},
+	)
+	Jobs.check(Jobs.run!(Jobs.machine!().light, jobs)?)?
+	var $outcomes = []
+	for parsed in models {
+		problem = match judge!(parsed, search)? {
+			Ok({}) => ""
+			Err(message) => message
+		}
+		$outcomes = $outcomes.append({ name: parsed.name, problem })
 	}
-	jobs = largest_first($sized).map(|name| { name, steps: commands(options, name).map(|command| quint_step(options.quint, command)) })
-	Jobs.run!(Jobs.machine!().light, jobs)
+	Ok($outcomes)
 }
 
-## Quint takes the evaluator from the directory that npm installed it in.
-quint_step : Str, List(Str) -> Jobs.Step
-quint_step = |quint, args| {
-	step = Jobs.step(quint, args)
-	{ ..step, command: step.command.env("QUINT_HOME", "models/node_modules/.quint") }
+## Join each input around the model's table, which its commands share.
+evaluate : Str
+evaluate = "set -eo pipefail; cd \"$1\"; for head in \"$3\"*.head; do name=\"\${head%.head}\"; cat \"$head\" table \"$name.tail\" | \"$2\" \"$4\" > \"$name.out\" 2> error || { cat error >&2; exit 1; }; done"
+
+## Whether one model passed, once its traces are where the replay reads them.
+judge! : Evaluator.Parsed, Evaluator.Search => Try(Try({}, Str), Str)
+judge! = |parsed, { samples, traces: wanted, .. }| {
+	dir = "${work_root}/${parsed.name}"
+	for witness in parsed.witnesses {
+		output = read!("${dir}/witness-${witness.name}.out")?
+		match Evaluator.judge_witness(parsed, witness, output) {
+			Ok({}) => {}
+			Err(problem) => return Ok(Err(problem))
+		}
+	}
+	output = read!("${dir}/search.out")?
+	traces = Evaluator.traces(output)
+	match Evaluator.judge_search(parsed, output) {
+		Ok({}) => {}
+		Err(problem) => {
+			trace = "${dir}/failed.itf.json"
+			write!(trace, traces.first() ?? "")?
+			return Ok(Err("${problem} The trace is in ${trace}."))
+		}
+	}
+	if traces.len() != wanted.to_u64() {
+		return Ok(Err("${parsed.name}: The search kept ${traces.len().to_str()} traces but ${wanted.to_str()} were requested."))
+	}
+	Path.create_all!(Path.utf8("${trace_root}/${parsed.name}")) ? |_| "Could not create ${trace_root}/${parsed.name}."
+	var $index = 0.U64
+	for trace in traces {
+		write!("${trace_root}/${parsed.name}/gen-${$index.to_str()}.itf.json", trace)?
+		$index = $index + 1
+	}
+	Stdout.line!("PASS ${parsed.name} ${parsed.witnesses.len().to_str()} witnesses and ${samples.to_str()} simulations") ? |_| "Could not print the result."
+	Ok(Ok({}))
 }
 
-counted! : Options, Str => Try({}, Str)
-counted! = |options, name| {
-	count = names!("${trace_root}/${name}")?.keep_if(|file| file.starts_with("gen-") and file.ends_with(".itf.json")).len()
-	if count == options.n_traces.to_u64() {
-		Ok({})
-	} else {
-		Err("There are ${count.to_str()} traces for ${name} but ${options.n_traces.to_str()} were requested.")
+read! : Str => Try(Str, Str)
+read! = |path| Path.read_utf8!(Path.utf8(path)).map_err(|_| "Could not read ${path}.")
+
+write! : Str, Str => Try({}, Str)
+write! = |path, text| Path.write_utf8!(Path.utf8(path), text).map_err(|_| "Could not write ${path}.")
+
+## Check that the capture validator still refuses a wrong recording.
+check_validation! : () => Try({}, Str)
+check_validation! = || {
+	drivers = Reuse.sources!(["models/parsed/captures"])?
+	subject = { name: "validator", roots: ["scripts/src/Validate.roc"], files: drivers.append("models/evaluator.sha256"), facts: [] }
+	plan = Reuse.plans!([subject])?.first() ? |_| "The validator check has no fingerprint."
+	if !ModelCache.ignored!() and Reuse.current!(plan, "") {
+		return Ok({})
 	}
+	Reuse.forget!(plan)?
+	Validate.check!()?
+	Reuse.record!(subject, plan, "")
+}
+
+## Write the parsed forms. This is the one command that needs Node.js.
+parse_models! : List(Str) => Try({}, Str)
+parse_models! = |args| {
+	if !(Path.is_file!(Path.utf8("models/node_modules/.package-lock.json")) ?? Bool.False) {
+		step!("npm", ["ci", "--prefix", "models"])?
+	}
+	step!("node", ["models/parse.mjs"].concat(args))
 }
 
 replay! : () => Try({}, Str)
@@ -289,7 +415,7 @@ step! = |program, args| {
 expect parse([], defaults) == Ok(defaults) and defaults.max_steps == 40 and defaults.max_samples == 2000 and defaults.n_traces == 100
 
 ## Both option spellings, model paths and a custom executable compose.
-expect parse(["--quint", "./quint", "--n-traces", "3", "--max-samples=4", "--max-steps", "5", "--seed=1", "models/handle_table.qnt"], defaults) == Ok({ ..defaults, quint: "./quint", n_traces: 3, max_samples: 4, max_steps: 5, seed: Fixed(1), only: ["handle_table"] })
+expect parse(["--evaluator", "./evaluator", "--n-traces", "3", "--max-samples=4", "--max-steps", "5", "--seed=1", "models/handle_table.qnt"], defaults) == Ok({ ..defaults, evaluator: At("./evaluator"), n_traces: 3, max_samples: 4, max_steps: 5, seed: Fixed(1), only: ["handle_table"] })
 
 ## Validate all three positive bounds including missing and malformed values.
 expect ["--max-samples", "--max-steps", "--n-traces"].all(|flag|
@@ -299,15 +425,9 @@ expect ["--max-samples", "--max-steps", "--n-traces"].all(|flag|
 expect parse(["--max-samples", "3", "--n-traces", "4"], defaults).is_err() and parse(["--n-traces=4", "--max-samples=3"], defaults).is_err() and parse(["--max-samples", "100"], defaults).is_ok()
 
 ## Reject unknown options, absent paths and invalid seeds.
-expect [["--seeds"], ["--quint"], ["--quint", ""], ["--quint", "--seed"], ["--seed"], ["--seed=-1"], ["--seed", "abc"]].all(|args| parse(args, defaults).is_err())
+expect [["--seeds"], ["--evaluator"], ["--evaluator", ""], ["--evaluator", "--seed"], ["--seed"], ["--seed=-1"], ["--seed", "abc"]].all(|args| parse(args, defaults).is_err())
 
 ## Selection checks every name and excludes unrelated files.
 expect select(["b.qnt", "a.qnt", "README.md"], []) == Ok(["a", "b"]) and select(["a.qnt"], ["a", "a"]) == Ok(["a"]) and select(["a.qnt"], ["b"]).is_err() and select([], []).is_err()
-
-## An explicit seed must not lower Quint's simulation count to one.
-expect commands({ ..defaults, seed: Fixed(1) }, "example") == [
-	["test", "models/example.qnt", "--backend=typescript"],
-	["run", "models/example.qnt", "--backend=rust", "--n-threads=1", "--mbt", "--verbosity=1", "--invariant=allInvariants", "--max-steps=40", "--max-samples=2000", "--n-traces=100", "--out-itf=build/quint-traces/example/gen-{seq}.itf.json", "--seed=1"],
-]
 
 expect largest_first([("a", 1), ("b", 3), ("c", 2)]) == ["b", "c", "a"]

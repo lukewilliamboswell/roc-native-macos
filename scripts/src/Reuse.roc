@@ -141,6 +141,10 @@ Reuse := [].{
 		present!(listed.split_on("\n"))
 	}
 
+	## The SHA-256 digest of each file that exists.
+	file_digests! : List(Str) => Try(Dict(Str, Str), Str)
+	file_digests! = |paths| digests!(present!(paths)?)
+
 	## Every file below a directory of generated inputs, or none when it is absent.
 	generated! : Str => Try(List(Str), Str)
 	generated! = |dir| {

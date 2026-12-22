@@ -1,0 +1,38 @@
+name: Parsed models
+
+# The only job that runs Node.js. Every other check reads the parsed forms in
+# models/parsed/, and refuses one that is older than its model. This job
+# parses each model again with the pinned Quint and fails on any difference,
+# so a hand edit cannot pass. It runs when a model, a parsed form or the
+# parser changes.
+
+on:
+  pull_request:
+    paths:
+      - 'models/**'
+      - '.github/workflows/models.yml'
+  push:
+    branches: [integration, main]
+    paths:
+      - 'models/**'
+      - '.github/workflows/models.yml'
+
+permissions: {}
+
+concurrency:
+  group: models-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parsed:
+    name: Parse the models again
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: npm ci --prefix models
+      - run: node models/parse.mjs --check

@@ -552,7 +552,7 @@ due_specs! = |tier, specs| {
 			name: CaptureRun.result_name(dir, spec),
 			roots: ["scripts/src/SpecCase.roc"],
 			files: files.append(app_program(tier, dir, "src/main.roc").output),
-			facts: ["spec ${dir}/${spec}", system, "refresh ${Env.var_str!(OsStr.from_str("REFRESH_EXAMPLE_SCREENSHOTS")) ?? ""}"],
+			facts: ["spec ${dir}/${spec}", "bounds ${Str.inspect(Spec.bounds(Repo.profile(tier)))}", system, "refresh ${Env.var_str!(OsStr.from_str("REFRESH_EXAMPLE_SCREENSHOTS")) ?? ""}"],
 		})
 	}
 	plans = Reuse.plans!($subjects) ? |problem| NoFingerprints(problem)

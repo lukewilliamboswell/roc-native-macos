@@ -15,7 +15,8 @@ workflow (`deep.yml`) runs the full gate there and in part on `macos-15-intel`
 (xref:contributing.adoc#intel-macs[Intel Macs]), builds each host twice and
 searches the Quint models at length. It runs when a pull request is given the
 `deep` label (add the label again to check newer commits), or when it is
-dispatched. Releases run the full gate too. Put the pinned
+dispatched. Releases run the full gate too. A change under `models/` also
+parses the models again (`models.yml`), the only job that runs Node.js. Put the pinned
 xref:contributing.adoc#the-pinned-zig[`zig` compiler] on `PATH` alongside
 the Xcode tools. The stages run in the order shown.
 
@@ -119,7 +120,7 @@ when checking an example or scaffold.
 | `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for this Mac's host alone, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), after building the platform's inputs for this Mac where they are missing or out of date
-| `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed, --max-steps, --max-samples, --n-traces` and `--quint`
+| `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed, --max-steps, --max-samples, --n-traces` and `--evaluator`. `parse` writes the parsed forms and needs Node.js (xref:checking.adoc#parse-a-model[Parse a model])
 | `blueprint run test-host` | compile and run the Swift host unit tests in all three builds, with `-- --sanitize MODE` for one build, `-- --list` to list cases or `-- --filter NAME` to select cases
 | `blueprint run test` | `roc test` on the platform root, every example and every fixture app
 | `blueprint run prepare-star` | stage the test platform and hosted stub under `build/star/platform/`

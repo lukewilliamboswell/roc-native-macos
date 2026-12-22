@@ -2,14 +2,15 @@ import cli.Cmd
 import cli.Env
 import cli.OsStr
 import cli.Path
+import Evaluator
 import Programs
 import Reuse
 
 ## Reuse the search of a model that has not changed. An archive under the
 ## Git directory, which every worktree of the repository shares, holds the
 ## traces of one passing search. Its name is the digest of everything the
-## search depended on: the model, the pinned Quint and evaluator, the
-## commands and the environment. Only a complete search is saved, and it is
+## search depended on: the parsed model, the pinned evaluator, the scripts
+## that run and judge it, the options and the environment. Only a complete search is saved, and it is
 ## renamed into place, so another worktree never sees part of one. Delete
 ## `quint-searches` in the Git directory to search every model again.
 ModelCache := [].{
@@ -17,31 +18,22 @@ ModelCache := [].{
 	## A cached search. `archive` exists once the search has passed.
 	Search : { name : Str, subject : Reuse.Subject, plan : Reuse.Plan, archive : Str }
 
-	## The search for each model with these commands, in the same order.
-	searches! : List({ name : Str, commands : List(Str) }) => Try(List(Search), Str)
-	searches! = |models| {
+	## The search for each model with these options, in the same order.
+	searches! : List(Str), Str => Try(List(Search), Str)
+	searches! = |models, options| {
 		git = Cmd.new("git").args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).capture!() ? |_| "Could not find the Git directory."
 		store = "${git.trim()}/quint-searches"
 		Path.create_all!(Path.utf8(store)) ? |_| "Could not create ${store}."
-		every = Reuse.sources!(["models/*.qnt"])?
-		var $subjects = []
-		for { name, commands } in models {
-			file = "models/${name}.qnt"
-			source = Path.read_utf8!(Path.utf8(file)) ? |_| "Could not read ${file}."
-			# A model that imports another file depends on all of them.
-			files = if (ModelCache.imports_files(source)) every else [file]
-			$subjects = $subjects.append({ name: "search/${name}", roots: [], files: files.concat(["models/package.json", "models/package-lock.json", "models/evaluator.sha256"]), facts: commands })
-		}
-		plans = Reuse.plans!($subjects)?
+		subjects = models.map(
+			|name| { name: "search/${name}", roots: [], files: [Evaluator.path(name), "models/evaluator.sha256", "scripts/src/Evaluator.roc", "scripts/models.roc"], facts: [options] },
+		)
+		plans = Reuse.plans!(subjects)?
 		var $searches = []
-		for ({ name, .. }, (subject, plan)) in List.map2(models, List.map2($subjects, plans, |a, b| (a, b)), |a, b| (a, b)) {
+		for (name, (subject, plan)) in List.map2(models, List.map2(subjects, plans, |a, b| (a, b)), |a, b| (a, b)) {
 			$searches = $searches.append({ name, subject, plan, archive: "${store}/${digest!(plan.text)?}.tar.gz" })
 		}
 		Ok($searches)
 	}
-
-	imports_files : Str -> Bool
-	imports_files = |source| source.split_on("\n").any(|line| line.contains(" from \""))
 
 	## The full gate searches and replays every model whatever passed before.
 	ignored! : () => Bool
@@ -93,5 +85,3 @@ digest! = |text| {
 		_ => Err("Could not take the digest of a search.")
 	}
 }
-
-expect ModelCache.imports_files("  import a.*\n  import b as c from \"./b\"") and !ModelCache.imports_files("  import a.*\n")

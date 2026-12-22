@@ -13,7 +13,7 @@ an app from a release.
 
 Building the platform itself (not an app: an app needs only Roc, on any
 system) needs Apple silicon macOS, exactly Xcode 26.3 (build 17C529, Swift
-6.2.4), xref:contributing.adoc#the-pinned-zig[Zig 0.17.1], `python3` and Node.js 18 or later with npm. Blueprint provides Roc 0.1.0. An Apple silicon
+6.2.4), xref:contributing.adoc#the-pinned-zig[Zig 0.17.1] and `python3`. Blueprint provides Roc 0.1.0. An Apple silicon
 Mac cross-compiles the Intel host as well. The deep check also builds and runs the
 examples on an Intel Mac
 (xref:contributing.adoc#intel-macs[Intel Macs]). The repository follows

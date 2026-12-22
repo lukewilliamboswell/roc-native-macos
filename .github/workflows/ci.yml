@@ -57,7 +57,6 @@ jobs:
             platform/targets/arm64mac/libhost.a
             platform/targets/arm64mac/libhost.fingerprint
       - run: blueprint check
-      - run: npm ci --prefix models
       # The lock names the last published linker inputs, which a catalog change
       # leaves stale until the next publication. Without it the build generates
       # the stubs from host/interfaces.json. release.yml keeps the lock.
