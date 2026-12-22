@@ -65,6 +65,11 @@ a pull request.
   thread through guarded calls. Only bytes and `FileEntry` values cross
   between instances. See [Effects and threads](docs/architecture.adoc#effects-and-threads)
   and [Workers](docs/architecture-services.adoc#workers).
+- **Slow work runs on a worker, never on the UI thread.** Work that waits, or
+  whose cost grows with the user's data, such as parsing, sorting, searching
+  or encoding, belongs in a worker job or a host service. The page applies a
+  result in proportion to what it shows. Examples follow this rule because
+  they teach it. When the platform cannot yet support it, fix the platform.
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
   - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift`,
