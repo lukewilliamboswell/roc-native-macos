@@ -14,9 +14,7 @@ Try these steps from the Counter example's directory.
 
 `roc test src/main.roc` runs the app's `expect` tests: those of every
 module of the app, and of the packages its header names by path, such as
-`logic/`. It works on any system, and also reports the single-field record
-builder (`{ a: Engine.cell(…) }.Engine.Cells`), which builds but fails at run
-time. Give a store at least two cells. See the `expect` tests in
+`logic/`. It works on any system. See the `expect` tests in
 `examples/todos` for an app that exercises its logic this way. Keep decisions
 (functions that return a store's writes) and logic pure, and test them there: `Store.store.after(writes).read(cell)` is the
 state after the writes, with no window.

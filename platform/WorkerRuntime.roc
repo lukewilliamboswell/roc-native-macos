@@ -64,16 +64,10 @@ WorkerRuntime := [].{
 	## the preparation's name and `ask!`, which runs one of its tasks on the
 	## job's handles, `ask!(task, input_bytes, handles)`. It takes handles, not
 	## files, and captures the job effects `work_prepare!` was handed, so no
-	## function value appears in its type except the one the host boundary
-	## requires boxed. The state never crosses a boundary; the worker's host
-	## keeps one `Box(Kept)` as the page's host keeps one opaque instance handle,
-	## and every answer matches preparing afresh.
-	## TODO(roc-lang/roc#12953): compiler workaround
-	## (https://github.com/roc-lang/roc/issues/12953): the host boundary
-	## rejects `Box(Kept)` while `ask!` is a bare function, so `ask!` is boxed
-	## on its own (`work_prepare!` boxes it, `work_ask!` unboxes it) until
-	## the plain box is accepted again.
-	Kept :: { prep : Str, ask! : Box((Str, List(U8), List(Box(U64)) => List(U8))) }
+	## function value appears in its type. The state never crosses a
+	## boundary; the worker's host keeps one `Box(Kept)` as the page's host keeps
+	## one opaque instance handle, and every answer matches preparing afresh.
+	Kept :: { prep : Str, ask! : (Str, List(U8), List(Box(U64)) => List(U8)) }
 
 	## For the platform's hosts: a worker instance's job entry. It runs the task
 	## named in `name:str input:rest` with the handles the instance's host minted
@@ -114,7 +108,7 @@ WorkerRuntime := [].{
 				prepare! = r.prepare!
 				prepared = prepare!(payload.drop_first(at), HandleWire.in_job(handles, effects))
 				ask! = prepared.ask!
-				{ prep: prepared.prep, ask!: Box.box(|task, bytes, task_handles| ask!(task, bytes, HandleWire.in_job(task_handles, effects))) }
+				{ prep: prepared.prep, ask!: |task, bytes, task_handles| ask!(task, bytes, HandleWire.in_job(task_handles, effects)) }
 			}
 			Err(_) => crash "contract: worker task \"${prep}\" is not a preparation registered in this module"
 		}
@@ -126,7 +120,7 @@ WorkerRuntime := [].{
 	work_ask! : Kept, List(U8), List(Box(U64)) => List(U8)
 	work_ask! = |held, payload, handles| {
 		(task, at) = get_str(payload, 0, "job payload")
-		ask! = Box.unbox(held.ask!)
+		ask! = held.ask!
 		owned_bytes(ask!(task, payload.drop_first(at), handles))
 	}
 

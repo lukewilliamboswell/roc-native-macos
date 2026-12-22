@@ -66,9 +66,8 @@ Store := [Music].{
 	## Each cell changes independently, and a write wakes only the views
 	## that read that cell, so keep separate concerns in separate cells.
 	##
-	## A store needs at least two cells: a record builder with a single
-	## field (`{ a: Engine.cell(0) }.Engine.Cells`) compiles but fails at run
-	## time with current compilers, which `roc test` reports.
+	## A store needs at least two cells. `roc check` rejects a record builder
+	## with a single field, such as `{ a: Engine.cell(0) }.Engine.Cells`.
 	store = Engine.store(
 		Store.Music,
 		{

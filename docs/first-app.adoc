@@ -54,9 +54,8 @@ to count by twos. Restore the original increment and run
 An app with shared state declares a store of cells and builds its view
 from their signals. For instance, `examples/stopwatch/src/main.roc` declares
 `running` and `elapsed_ms` with `Engine.store`, reads through `store.cells()`,
-and starts the program with `Engine.program_store`. A single-field record
-builder compiles but fails at run time with current compilers (`roc test`
-reports it), so give the store at least two cells.
+and starts the program with `Engine.program_store`. Give the store at least two
+cells, because `roc check` rejects a record builder with a single field.
 
 The view:: Every builder in `Ui` is a native control: stacks, forms, scroll
 areas, lists backed by `NSTableView`, labels, buttons, text fields,

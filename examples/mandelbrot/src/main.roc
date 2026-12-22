@@ -390,33 +390,25 @@ plot = || {
 layer_count : U32
 layer_count = 5
 
-## Four full bands have at most 12,800 rectangles and 51,200 points.
-## Compare the versions before serializing any marks, so a result only
-## redraws the surface that owns its band.
-Layer := { first : Drawing, second : Drawing, third : Drawing, fourth : Drawing }.{
-	is_eq : Layer, Layer -> Bool
-	is_eq = |a, b| a.first == b.first and a.second == b.second and a.third == b.third and a.fourth == b.fourth
-
-	merged_marks : Layer -> List(Ui.Mark)
-	merged_marks = |layer| layer.first.marks.concat(layer.second.marks).concat(layer.third.marks).concat(layer.fourth.marks)
-}
+## A layer owns every fifth band. Four full bands have at most 12,800
+## rectangles and 51,200 points.
+bands_per_layer : U32
+bands_per_layer = 4
 
 ## The base layer supplies the dark background. The others are transparent
 ## outside the bands they own, so every surface can share one transform.
 layer_view : U32 -> Elem(Engine.StoreRoot(_))
 layer_view = |index| {
-	drawing = cells.bands.signal().map(
-		|bands| Layer.{
-			first: bands.get(index) ?? blank_drawing,
-			second: bands.get(index + layer_count) ?? blank_drawing,
-			third: bands.get(index + 2 * layer_count) ?? blank_drawing,
-			fourth: bands.get(index + 3 * layer_count) ?? blank_drawing,
-		},
+	# A result redraws only the surface that owns its band, because the
+	# signal compares the drawings before any marks are serialized.
+	drawings : Signal(_, List(Drawing))
+	drawings = cells.bands.signal().map(
+		|bands| (0.U32).until(bands_per_layer).map(|row| bands.get(index + row * layer_count) ?? blank_drawing).collect(),
 	)
 	Engine.derive(
-		drawing,
+		drawings,
 		|scene| Ui.surface(
-			scene.map(Layer.merged_marks),
+			scene.map(|bands| bands.map(|drawing| drawing.marks).join()),
 			{
 				description: Described({ label: Engine.const("Mandelbrot set, layer ${(index + 1).to_str()} of ${layer_count.to_str()}") }),
 				space: Engine.const(Fit({ width: View.home.width.to_f64(), height: View.home.height.to_f64() })),
