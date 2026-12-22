@@ -803,8 +803,11 @@ All three should write in place. Only `two` does in every build, so a worker
 that keeps a state for edits holds it in that form (see
 `plans/workers/17-update-a-prepared-state.md`).
 
-Nothing in this repository works around it. roc-signals' table views meet the
-first shape, so its gates are the ones to run again with a new compiler.
+Nothing in this repository works around it, and no gate of roc-signals shows
+it. Two of its cases, `cell-turn-scaling row-item` and `row-cell`, were taken
+for it, but they pass with `nightly-2026-12-21-7b8f42a`, which still copies in
+the first program here. To see whether a new compiler has the fix, run the two
+programs above.
 
 ## An unspecialized loop over a range allocates for each number
 
