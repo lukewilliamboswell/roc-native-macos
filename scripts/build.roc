@@ -14,6 +14,7 @@ import cli.Stdout
 import tool.VariantFiles
 import src/Build
 import src/Facade
+import src/HostModules
 import src/HostSources
 import src/Jobs
 import src/Icon
@@ -30,7 +31,7 @@ import src/Tar
 ##     blueprint run build                         # the host, the linker inputs, examples and fixture apps
 ##     blueprint run build -- counter todos        # the named examples (after the platform is built)
 ##     blueprint run build -- --platform           # the platform only: the host and the linker inputs
-##     blueprint run build -- --platform --native  # the same with only this Mac's host, for a smoke check
+##     blueprint run build -- --platform --native  # the same with only this Mac's host, for work in progress: only what changed is compiled
 ##     blueprint run build -- --link-inputs DIR    # with a candidate from `link-inputs -- build DIR`
 ##     blueprint run build -- glue                 # regenerate the committed glue in host/
 ##     blueprint run build -- glue --check         # require the committed glue to be what roc generates
@@ -40,7 +41,8 @@ import src/Tar
 ##     blueprint run build -- host --reproduce     # build each host twice and require identical bytes
 ##
 ## The host: Swift sources under `host/`, the runtime in `host/zig/` and
-## their shared `host/bridging.h`, compiled for each target
+## their shared `host/bridging.h`, compiled module by module
+## (`HostModules.host`) for each target
 ## (`Build.host_targets`: `arm64mac` and `x64mac`, with an explicit Swift
 ## `-target`, so either Mac cross-compiles both) object by object under
 ## `build/host-<target>` and archived by `libtool -static -D` into
@@ -78,17 +80,17 @@ main! = |raw_args| {
 	roc = env!("ROC", "roc")
 	result = match options.command {
 		All => everything!(roc, options.link_inputs)
-		Platform => platform!(roc, options.link_inputs, Build.host_targets)
+		Platform => platform!(roc, options.link_inputs, Build.host_targets, Clean)
 		NativePlatform => {
 			machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
-			platform!(roc, options.link_inputs, Build.native_targets(machine))
+			platform!(roc, options.link_inputs, Build.native_targets(machine), Development)
 		}
 		Examples(names) => build_apps!(roc, names.map(|name| ("examples", name)))
 		Glue => glue!(roc, Bool.False)
 		GlueCheck => glue!(roc, Bool.True)
 		Engine => engine!(Bool.False)
 		EngineCheck => engine!(Bool.True)
-		Host => host!(Build.host_targets).map_ok(|_| {})
+		Host => host!(Build.host_targets, Clean).map_ok(|_| {})
 		HostFingerprint => print_fingerprint!()
 		HostReproduce => reproduce!()
 	}
@@ -104,7 +106,7 @@ main! = |raw_args| {
 ## The platform, then every example.
 everything! : Str, Str => Try({}, Str)
 everything! = |roc, candidate| {
-	platform!(roc, candidate, Build.host_targets)?
+	platform!(roc, candidate, Build.host_targets, Clean)?
 	var $apps = []
 	for parent in ["examples", Repo.fixture_apps] {
 		for name in list!(parent)? {
@@ -141,9 +143,9 @@ print_fingerprint! = || {
 
 ## The host, the linker inputs, and the audit of the host and of the
 ## compiler's run shims against them.
-platform! : Str, Str, List(Build.HostTarget) => Try({}, Str)
-platform! = |roc, candidate, hosts| {
-	zig_note = host!(hosts)?
+platform! : Str, Str, List(Build.HostTarget), HostBuild => Try({}, Str)
+platform! = |roc, candidate, hosts, mode| {
+	zig_note = host!(hosts, mode)?
 	link_inputs!(candidate)?
 	audit!(roc, zig_note, hosts)
 }
@@ -205,46 +207,45 @@ require_toolchain! = || {
 allow_warnings! : () => Bool
 allow_warnings! = || env!("ROC_HOST_TOOLCHAIN", "") == "any"
 
-## Verify the core's imports and typecheck it without the AppKit host.
-check_core! : () => Try({}, Str)
-check_core! = || {
-	sources = HostSources.collect!("host/core", [])?
-	for path in sources {
+## The core module may import only what runs without AppKit. The compiler
+## holds every other boundary, because a module sees only its imports.
+check_core! : List(Str) => Try({}, Str)
+check_core! = |sources| {
+	for path in sources.keep_if(|source| HostModules.owner(HostModules.host, source) == "HostCore") {
 		Build.core_import_check(path, read!(path)?)?
 	}
-	args = ["-typecheck"].concat(Build.swift_language_args(allow_warnings!())).concat(Build.core_swift_args(sources))
-	subject = {
-		name: "core-typecheck",
-		roots: [],
-		files: sources.concat(["host/bridging.h", "host/roc_swift_abi.h"]),
-		facts: [Reuse.tool!("swiftc", ["--version"])?, "swiftc ${Str.join_with(args, " ")}"],
-	}
-	problems = Programs.run!(Programs.keep!(), 1, [{ subject, output: "", steps: [{ shown: "swiftc -typecheck (the AppKit-free host core)", command: Cmd.new("swiftc").args(args.map(OsStr.from_str)) }] }])?
-	match problems.first() {
-		Ok(problem) => Err(problem)
-		Err(_) => Ok({})
-	}
+	Ok({})
 }
 
+## `Clean` empties the objects first. `Separate` also builds the worker
+## runtime with its own caches, to compare two hosts. `Development` compiles
+## what changed.
+HostBuild : [Clean, Separate, Development]
+
 ## Build each target's host unless its recorded fingerprint is this
-## checkout's.
-host! : List(Build.HostTarget) => Try(Str, Str)
-host! = |hosts| {
+## checkout's. A development build marks its fingerprint, and accepts a
+## host that was compiled from clean.
+host! : List(Build.HostTarget), HostBuild => Try(Str, Str)
+host! = |hosts, mode| {
 	sources = swift_sources!()?
 	require_toolchain!()?
-	check_core!()?
+	check_core!(sources)?
 	{ version, audit_note } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in hosts {
 		fingerprint = host_fingerprint!(target, sources, version)?
 		library = "platform/${Build.host_library(target)}"
 		recorded = "platform/${Build.host_fingerprint_file(target)}"
-		current = (Path.exists!(Path.utf8(library)) ?? Bool.False) and (read!(recorded) ?? "").trim() == fingerprint
+		found = (read!(recorded) ?? "").trim()
+		development = Build.development_fingerprint(fingerprint)
+		current = (Path.exists!(Path.utf8(library)) ?? Bool.False) and (found == fingerprint or (mode == Development and found == development))
 		if current {
 			note!("build: ${library} is current (host fingerprint ${fingerprint})")
 		} else {
-			compile!(target, sources, Build.objects_dir(target), library, Shared)?
-			write!(recorded, "${fingerprint}\n")?
-			note!("build: ${library}, host fingerprint ${fingerprint}")
+			dir = if (mode == Development) Build.development_dir(target) else Build.objects_dir(target)
+			made = if (mode == Development) development else fingerprint
+			compile!(target, sources, dir, library, mode)?
+			write!(recorded, "${made}\n")?
+			note!("build: ${library}, host fingerprint ${made}")
 		}
 		copies!(target)?
 	}
@@ -264,14 +265,20 @@ copies! = |target| {
 	Ok({})
 }
 
-## Compile a target's host objects in `dir` (two levels below the checkout)
-## and archive them into `library`.
-compile! : Build.HostTarget, List(Str), Str, Str, [Shared, Private] => Try({}, Str)
-compile! = |target, sources, dir, library, caches| {
+## Compile a target's host modules in `dir` (two levels below the checkout)
+## and archive their objects into `library`.
+compile! : Build.HostTarget, List(Str), Str, Str, HostBuild => Try({}, Str)
+compile! = |target, sources, dir, library, mode| {
 	root = cwd!()?
-	fresh!(dir)?
+	groups = HostModules.groups(HostModules.host, sources)
+	match mode {
+		Clean | Separate => fresh!(dir)?
+		Development => keep_records!(target, sources, dir)?
+	}
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
-	Path.create_all!(Path.utf8(parent)) ? |error| "could not create ${parent}: ${Str.inspect(error)}"
+	for path in HostModules.directories(dir, groups).append(parent) {
+		Path.create_all!(Path.utf8(path)) ? |error| "could not create ${path}: ${Str.inspect(error)}"
+	}
 	for path in sources {
 		source = read!(path)?
 		Build.host_task_check(path, source)?
@@ -280,16 +287,41 @@ compile! = |target, sources, dir, library, caches| {
 	# Each source has its own object, so the number of jobs changes only the
 	# time and stays out of the host's fingerprint.
 	jobs = "-j${Jobs.machine!().swift.to_str()}"
-	step!(Cmd.new("swiftc").args([jobs].concat(Build.swiftc_args(target, sources, allow_warnings!())).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (the host, into ${dir})")?
-	objects = list!(dir)?.keep_if(|name| name.ends_with(".o"))
-	Build.archive_members(objects, sources.len(), dir)?
-	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(objects.map(|file| "${dir}/${file}")))?
+	flags = if (mode == Development) [jobs, "-incremental"] else [jobs]
+	for group in groups {
+		write!(HostModules.map_file(dir, group), HostModules.output_map(".", "../../", group))?
+		step!(Cmd.new("swiftc").args(flags.concat(Build.swiftc_args(target, group, allow_warnings!())).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (${group.name}, into ${dir})")?
+	}
+	var $made = []
+	for group in groups {
+		$made = $made.concat(list!("${dir}/${group.name}")?.keep_if(|name| name.ends_with(".o")))
+	}
+	Build.archive_members($made, sources.len(), dir)?
+	objects = HostModules.objects(".", groups)
+	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(HostModules.objects(dir, groups)))?
 	Build.park_check(swift_imports.split_on("\n"), Build.beneath_roc)?
-	runtime = match caches {
-		Shared => ZigBuild.library!(target, Plain)?
-		Private => ZigBuild.private!(target, dir)?
+	runtime = match mode {
+		Clean | Development => ZigBuild.library!(target, Plain)?
+		Separate => ZigBuild.private!(target, dir)?
 	}
 	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects, "${root}/${runtime}").map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")
+}
+
+## The Swift driver follows changes to the sources. Start again when
+## anything else it compiles with changes: the compiler, the options, the
+## list of files, a header or the checkout's path.
+keep_records! : Build.HostTarget, List(Str), Str => Try({}, Str)
+keep_records! = |target, sources, dir| {
+	digests = Reuse.digests!(Build.host_inputs([], []))?
+	text = Build.host_fingerprint_text({ target, zig: "", allow_warnings: allow_warnings!(), swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: digests.to_list().map(|(path, sha256)| { path, sha256 }).sort_with(|a, b| Build.compare(a.path, b.path)) })
+	key = "checkout ${cwd!()?}\n${text}${Str.join_with(sources, "\n")}\n"
+	path = "${dir}/records.txt"
+	if (read!(path) ?? "") == key {
+		Ok({})
+	} else {
+		fresh!(dir)?
+		write!(path, key)
+	}
 }
 
 ## Build each target's host twice, in two directories, require the same
@@ -298,14 +330,14 @@ reproduce! : () => Try({}, Str)
 reproduce! = || {
 	sources = swift_sources!()?
 	require_toolchain!()?
-	check_core!()?
+	check_core!(sources)?
 	{ version, .. } = ZigBuild.check!(env!("ROC_HOST_TOOLCHAIN", ""))?
 	for target in Build.host_targets {
 		fingerprint = host_fingerprint!(target, sources, version)?
 		first_path = "build/host-${target.roc}-first.a"
 		second_path = "build/host-${target.roc}-second.a"
-		compile!(target, sources, Build.objects_dir(target), first_path, Private)?
-		compile!(target, sources, "build/again-${target.roc}", second_path, Private)?
+		compile!(target, sources, Build.objects_dir(target), first_path, Separate)?
+		compile!(target, sources, "build/again-${target.roc}", second_path, Separate)?
 		first = sha256!(first_path)?
 		second = sha256!(second_path)?
 		if first != second {

@@ -206,12 +206,13 @@ core_imports = Fuzz.target_with({
 	generator: Fuzz.list(Fuzz.u8, 40),
 	test: |choices| {
 		path = "host/core/Probe.swift"
-		modules = ["Foundation", "Synchronization", "AppKit", "Metal"]
-		names = choices.map(|choice| modules.get((choice % 4).to_u64()) ?? "")
+		allowed = ["Foundation", "Synchronization", "RocABI"]
+		modules = allowed.concat(["AppKit", "Metal", "RocHost", "HostObserve"])
+		names = choices.map(|choice| modules.get((choice % 8).to_u64()) ?? "Module${choice.to_str()}")
 		before = "// import CoreGraphics\n/* import AppKit /* nested */ import Metal */ let decoy = #\"import Network\"#\n"
 		lines = names.map_with_index(
 			|name, index| {
-				if (choices.get(index) ?? 0) % 8 < 4 {
+				if (choices.get(index) ?? 0) % 16 < 8 {
 					"import ${name}"
 				} else {
 					"internal import struct /* module */ ${name}.Example"
@@ -226,8 +227,8 @@ core_imports = Fuzz.target_with({
 		}
 		inactive = "#if swift(>=999)\nlet future = (\n#endif\n"
 		source = Str.concat(Str.concat(before, Str.concat(literal, inactive)), Str.join_with(lines, Str.concat(literal, "\n\"\"\"\nimport Dispatch\n\"\"\"\n")))
-		expected = match names.find_first(|name| name != "Foundation" and name != "Synchronization") {
-			Ok(name) => Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation and Synchronization.")
+		expected = match names.find_first(|name| !allowed.contains(name)) {
+			Ok(name) => Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation, Synchronization and RocABI.")
 			Err(_) => Ok({})
 		}
 		if Build.core_import_check(path, source) == expected {
@@ -239,9 +240,11 @@ core_imports = Fuzz.target_with({
 	show: Str.inspect,
 	examples: [
 		Fuzz.example({ name: "decoys-only", revision: "2", make: || [] }),
-		Fuzz.example({ name: "allowed-and-scoped", revision: "2", make: || [0, 5, 1, 4] }),
-		Fuzz.example({ name: "first-forbidden-import", revision: "2", make: || [0, 1, 6, 3] }),
-		Fuzz.example({ name: "bare-pattern-before-import", revision: "1", make: || [3] }),
+		Fuzz.example({ name: "allowed-and-scoped", revision: "3", make: || [0, 8, 1, 10] }),
+		Fuzz.example({ name: "first-forbidden-import", revision: "3", make: || [0, 1, 2, 11, 4] }),
+		Fuzz.example({ name: "bare-pattern-before-import", revision: "2", make: || [4] }),
+		Fuzz.example({ name: "host-module-above-the-core", revision: "1", make: || [2, 5] }),
+		Fuzz.example({ name: "unlisted-module", revision: "1", make: || [2, 7] }),
 	],
 })
 

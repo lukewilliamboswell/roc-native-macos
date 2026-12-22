@@ -1,4 +1,5 @@
 import Foundation
+@testable import HostTestSupport
 
 @MainActor
 enum ActorIsolationTests {

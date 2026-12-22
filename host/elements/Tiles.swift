@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostObserve
 
 @MainActor
 private final class TileView: NSView {

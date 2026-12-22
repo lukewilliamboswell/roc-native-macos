@@ -1,4 +1,9 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostDrawing
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum WindowFrameModelTests {
@@ -252,7 +257,13 @@ enum WindowFrameModelTests {
         }
 
         var state: ItfValue {
-            .record(["state": .record([
+            let reports: [ItfValue] = turnQueue.queued.map { .text(String(decoding: $0.payload, as: UTF8.self)) }
+            var frames: [ItfValue: ItfValue] = [:]
+            for (name, descriptor) in savedFrames {
+                guard let rect = WindowFrame.savedRect(descriptor) else { continue }
+                frames[.text(name)] = .record(["position": .int(Int(rect.minX)), "size": .int(Int(rect.width))])
+            }
+            return .record(["state": .record([
                 "fit": .int(fit), "minSize": .int(minSize), "maxSize": .int(maxSize),
                 "room": .int(room), "contentSize": .int(contentSize), "opening": .int(opening),
                 "mode": .text(mode), "flexible": .bool(flexible), "mounted": .bool(mounted),
@@ -265,15 +276,11 @@ enum WindowFrameModelTests {
                 "presentationStarted": .bool(presentation.startupApplied),
                 "lastReportedState": .text(presentation.lastReportedState?.rawValue ?? ""),
                 "lastDelivered": .text(lastDelivered?.rawValue ?? ""), "duplicateReports": .int(duplicateReports),
-                "pendingReports": .list(turnQueue.queued.map { .text(String(decoding: $0.payload, as: UTF8.self)) }),
+                "pendingReports": .list(reports),
                 "applying": .bool(turnQueue.applying), "needsRefit": .bool(needsRefit),
                 "fitWrites": .int(fitWrites), "fitWritesAtPresentation": .int(fitWritesAtPresentation),
                 "frameName": .text(frameName), "otherFrameName": .text(otherFrameName),
-                "savedFrames": .map(Dictionary(uniqueKeysWithValues: savedFrames.compactMap { name, descriptor in
-                    WindowFrame.savedRect(descriptor).map { rect in
-                        (.text(name), .record(["position": .int(Int(rect.minX)), "size": .int(Int(rect.width))]))
-                    }
-                })),
+                "savedFrames": .map(frames),
                 "position": .int(position), "attachedScreens": .set(Set(attachedScreens.map(ItfValue.int))),
                 "restoredFromSavedFrame": .bool(restoredFromSavedFrame), "restoredFit": .int(restoredFit),
                 "justRestored": .bool(justRestored), "usedStartup": .bool(usedStartup),
@@ -344,7 +351,7 @@ enum WindowFrameModelTests {
         return run
     }
 
-    static let cases = frameCases + savedFrameCases + presentationCases + statusBarCases
+    static let cases: [Case] = frameCases + savedFrameCases + presentationCases + statusBarCases
 
     private static let frameCases: [Case] = [
         Case("WindowFrameModelTests.contentOutgrowsMaximumTest") {
@@ -609,10 +616,10 @@ enum WindowFrameModelTests {
     private static let frameKey = LocalStorage.windowFramePrefix + "main"
 
     private static func frameBatch(_ name: String, size: String = "fit", startupState: String = "normal") -> [UInt8] {
-        [UInt8(0)] + element("ui-window", 1, 0) + attr("frame-name", name, 1)
-            + attr("startup-size", size, 1) + attr("startup-position", "27,31", 1)
-            + attr("startup-state", startupState, 1)
-            + element("ui-vstack", 2, 1) + attr("height", "fixed:240", 2)
+        commandBatch(element("ui-window", 1, 0), attr("frame-name", name, 1),
+                     attr("startup-size", size, 1), attr("startup-position", "27,31", 1),
+                     attr("startup-state", startupState, 1),
+                     element("ui-vstack", 2, 1), attr("height", "fixed:240", 2))
     }
 
     private static func moveAndResize(_ host: Host) throws {

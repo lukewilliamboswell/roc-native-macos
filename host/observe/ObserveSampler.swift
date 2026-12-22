@@ -1,7 +1,8 @@
 import Foundation
+import HostCore
 import Synchronization
 
-final class ObserveGauges: Sendable {
+package final class ObserveGauges: Sendable {
     struct State {
         var rocLive: Int64 = 0
         var rocPeak: Int64 = 0
@@ -18,8 +19,8 @@ final class ObserveGauges: Sendable {
         }
     }
 
-    func effects(_ change: Int) { state.withLock { $0.effects += Int64(change) } }
-    func workers(_ change: Int) { state.withLock { $0.workers += Int64(change) } }
+    package func effects(_ change: Int) { state.withLock { $0.effects += Int64(change) } }
+    package func workers(_ change: Int) { state.withLock { $0.workers += Int64(change) } }
     func read() -> State { state.withLock { $0 } }
 }
 

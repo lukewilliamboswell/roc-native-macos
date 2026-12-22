@@ -1,4 +1,7 @@
 import AppKit
+import HostCore
+import HostObserve
+import RocHost
 
 /// One job in flight, on the main thread.
 @MainActor

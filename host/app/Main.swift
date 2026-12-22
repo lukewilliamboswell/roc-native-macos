@@ -1,10 +1,13 @@
 import AppKit
+import HostCore
+import HostObserve
 
 @main
 @MainActor
 struct Main {
     static func main() {
         let launched = HostClock.now()
+        installFatalHandler()
         let bundle = Bundle.main
         let options = Settings.launchOptions(bundlePath: bundle.bundlePath,
                                              infoDictionary: bundle.infoDictionary,

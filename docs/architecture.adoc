@@ -82,7 +82,7 @@ error, not a silent skip.
 [cols="1,3",options="header"]
 |===
 | Directory | Responsibility
-| `host/` | Generated Swift and C glue, the linker catalog and its provenance. `bridging.h` imports the Roc ABI and Zig C interface for Swift and wraps the fixed arguments for exclusive `openat` capture creation.
+| `host/` | Generated Swift and C glue, the linker catalog and its provenance. `bridging.h` includes the Roc ABI and Zig C interface and wraps the fixed arguments for exclusive `openat` capture creation. `module.modulemap` gives it to Swift as the module `RocABI`.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
 | `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes and native counters in `Work.swift`.
@@ -96,6 +96,54 @@ error, not a silent skip.
 | `host/driver/` | Spec step dispatch and delivery of simulated replies, scripts, dumps and bench instrumentation.
 | `host/observe/` | The recorder, its double buffer, writer thread, schema and SQLite connection.
 |===
+
+[#host-modules]
+=== The modules
+
+The host is several Swift modules in one package. `HostModules.host` in
+`scripts/src/HostModules.roc` lists their sources. A module mostly holds
+whole directories and names the few files it takes from another. Its `sees`
+list names the modules that it can import. Each module's interface has a
+directory of its own, and the compiler searches only the directories of the
+modules in that list. An import that the list does not allow fails in an
+incremental build, where every interface is on disk, as it does in a clean one.
+
+[cols="1,3,2",options="header"]
+|===
+| Module | Holds | Imports
+| `RocABI` | The C declarations in `bridging.h` | none
+| `HostCore` | The generated glue, `core/`, allocation totals and ordered callbacks. It runs without AppKit. | `RocABI`
+| `HostObserve` | The observatory in `observe/` | `HostCore`
+| `HostDrawing` | Drawing surfaces, Metal rendering and audio/video timing | the modules above
+| `RocHost` | The app: the page engine, nodes, windows, elements, the services every app has and the spec driver | the modules above
+| `HostHttp` | The HTTP service | `RocHost` and the modules below it
+| `HostWorkers` | The worker service, its pool and hosted effects | `RocHost` and the modules below it
+| `HostAudio` | The audio service and its spec steps | `RocHost` and the modules below it
+|===
+
+`HostHttp`, `HostWorkers` and `HostAudio` are the services an app asks for
+with a grant. They register themselves with `Grants`, and nothing beneath
+them refers to them, so the compiler keeps an ungranted service out of
+the rest of the host.
+
+`RocHost` stays whole. The page, its nodes, windows and element kinds call
+each other in every turn, and the spec driver reads the state of each
+control it dumps. Splitting them would open most of their declarations
+without making a boundary.
+
+Each lower module reaches up through one narrow point:
+
+* `fatal` in `HostCore` calls the handler `Runtime.swift` installs, which
+  stops the page and the recording before the app exits.
+* A drawing surface knows its page as a `SurfacePage`.
+* `Observe.drainAudioClicks` lets a closing capture ask the timing harness
+  for the clicks it still holds.
+
+Give a declaration that another module uses `package` access. Leave the
+rest internal or private. Only the C entry points are `public`. A type's
+implicit memberwise initializer belongs to its own module, so write one
+out when another module constructs the type. Import each module a file
+names.
 
 [#host-probes]
 === Observing the host
@@ -136,13 +184,15 @@ removed when that change lands.
   `swiftc` uses the file's name for its object and private declarations.
 . Keep `RocGlueCore.swift, RocGlueWorkers.swift, RocGlueHosted.swift`
   and `roc_swift_abi.h`
-  at `host/`, where the glue generator writes them. The bridging header
+  at `host/`, where the glue generator writes them. `bridging.h`
   includes the Roc ABI and the worker runtime's `zl.h`. Keep
   `interfaces.json` and `PROVENANCE.md` there too, since the linker-input
   fingerprint names them by path.
-. Limit `host/core/` to Foundation, Synchronization and generated glue.
+. Limit `HostCore` to Foundation, Synchronization and generated glue.
   Pass time, environment and screen information as values so the core
-  can compile and run without AppKit.
+  can compile and run without AppKit. The build checks these imports. The
+  compiler checks every other boundary, because a module sees only what
+  it imports.
 . Place every symbol Roc calls and every host export to Roc in
   `host/abi/` or the generated glue, except the registration callbacks
   owned by the optional services. Keep their C declarations in the

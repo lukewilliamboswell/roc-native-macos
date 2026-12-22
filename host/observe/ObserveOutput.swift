@@ -1,4 +1,5 @@
 import Foundation
+import RocABI
 
 /// The launching thread reserves a new file before the spec driver can
 /// change directory. Only the writer opens it as a SQLite database.

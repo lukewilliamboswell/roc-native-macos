@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 extension WindowHost {
     var identity: WindowIdentity { WindowIdentity(windowID: windowID, generation: generation) }

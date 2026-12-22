@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// AppKit attachments carry these objects. Unfinished editor text stays a string.
 final class TokenText: NSObject {

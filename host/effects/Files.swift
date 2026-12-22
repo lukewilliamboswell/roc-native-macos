@@ -14,22 +14,23 @@
 // dedicated queue. Only FileEntry values and bytes cross that boundary.
 
 import AppKit
+import HostCore
 
 // MARK: - Files and handles
 
 /// A file the host holds for a handle: plain Swift data, safe to hand to a
 /// background job or to another instance's table.
-final class FileEntry: HeldResource, Sendable {
+package final class FileEntry: HeldResource, Sendable {
     /// The file's absolute path. A non-sandboxed app needs no
     /// security-scoped bookmark to read it again later.
-    let path: String
-    let size: UInt64
-    let name: String
-    let mime: String
+    package let path: String
+    package let size: UInt64
+    package let name: String
+    package let mime: String
     /// Entries naming the same temporary file keep it alive together.
     let backing: TempFile?
 
-    init(path: String, size: UInt64, name: String, mime: String, backing: TempFile? = nil) {
+    package init(path: String, size: UInt64, name: String, mime: String, backing: TempFile? = nil) {
         self.path = path
         self.size = size
         self.name = name
@@ -38,11 +39,11 @@ final class FileEntry: HeldResource, Sendable {
     }
 
     /// A file job or another instance may still hold this entry.
-    func released() {}
+    package func released() {}
 }
 
 extension HandleTable {
-    func batchFile(_ token: UInt64) -> FileEntry? {
+    package func batchFile(_ token: UInt64) -> FileEntry? {
         batchFileResource(token) as? FileEntry
     }
 }

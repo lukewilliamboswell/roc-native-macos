@@ -1,4 +1,7 @@
+import EngineStub
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
 
 @MainActor
 enum RunnerTests {
@@ -100,7 +103,7 @@ enum RunnerTests {
     ] + sanitizerFixtures + unwindFixtures
 
     private static let expectedFatalMessage = "intentional fatal fixture"
-    private static let sanitizerFixtures = ["Thread", "Address"].map { name in
+    private static let sanitizerFixtures: [Case] = ["Thread", "Address"].map { name in
         Case("RunnerTests.\(name)SanitizerFixture", fatalMessage: expectedFatalMessage) {
             fputs("WARNING: \(name)Sanitizer: intentional runner self-check\n", stderr)
             fatal(expectedFatalMessage)

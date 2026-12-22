@@ -1,4 +1,4 @@
-// The test bridging header imports the same engine ABI as the shipped host.
+// The stub engine for host tests, over the same engine ABI as the shipped host.
 #ifndef ROC_TEST_ENGINE_STUB_H
 #define ROC_TEST_ENGINE_STUB_H
 

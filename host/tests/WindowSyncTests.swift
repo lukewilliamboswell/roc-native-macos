@@ -1,4 +1,8 @@
 import AppKit
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum WindowSyncTests {
@@ -46,7 +50,7 @@ enum WindowSyncTests {
         return try statement.step() ? statement.text(0) : nil
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("WindowSyncTests.recordsPathsThroughSplit") {
             let root = Node(.element("ui-vstack"))
             let split = Node(.element("ui-split"))

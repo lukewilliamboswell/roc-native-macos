@@ -1,8 +1,12 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum MenusTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("Standard menus are installed under regular and accessory activation") {
             for test in startupCases {
                 let child = try ChildRun.run(["--case", test.name])
@@ -65,13 +69,13 @@ enum MenusTests {
 
     private static func invalidMenuKey(_ word: String) throws {
         try AlertTests.withHost { host in
-            host.apply([0] + AlertTests.elem("ui-menu-bar", 1, in: 0) + AlertTests.elem("ui-menu", 2, in: 1)
-                       + AlertTests.elem("ui-menu-item", 3, in: 2) + AlertTests.attr("keymap-down", word, at: 3))
+            host.apply(commandBatch(AlertTests.elem("ui-menu-bar", 1, in: 0), AlertTests.elem("ui-menu", 2, in: 1),
+                                    AlertTests.elem("ui-menu-item", 3, in: 2), AlertTests.attr("keymap-down", word, at: 3)))
         }
     }
 
     // AppKit registers the Services menu once, so each startup gets its own process.
-    private static let startupCases = [
+    private static let startupCases: [Case] = [
         Case("MenusTests.regular") { try verifyMenus(policy: .regular, mode: .inPlace) },
         Case("MenusTests.accessory") { try verifyMenus(policy: .accessory, mode: .rebuild) },
         Case("MenusTests.release") { try verifyMenus(policy: .regular, mode: nil) },
@@ -85,7 +89,7 @@ enum MenusTests {
         try verifyNativeToolbarVisibility()
     }
 
-    static let childCases = startupCases + [nativeDispatchChild, nativeToolbarVisibilityChild]
+    static let childCases: [Case] = startupCases + [nativeDispatchChild, nativeToolbarVisibilityChild]
 
     private static var receivedKeys: [UInt32] = []
 
@@ -309,13 +313,13 @@ enum MenusTests {
         systemQuit.action = #selector(MenuAction.run(_:))
         systemQuit.target = standardAction
 
-        host.apply([0] + AlertTests.elem("ui-menu-bar", 4, in: 0)
-                   + AlertTests.elem("ui-menu", 5, in: 4) + AlertTests.attr("title", "Commands", at: 5))
+        host.apply(commandBatch(AlertTests.elem("ui-menu-bar", 4, in: 0),
+                                AlertTests.elem("ui-menu", 5, in: 4), AlertTests.attr("title", "Commands", at: 5)))
         for (id, title) in [(6 as UInt32, "First Command"), (7 as UInt32, "Second Command")] {
-            host.apply([0] + AlertTests.elem("ui-menu-item", id, in: 5)
-                       + AlertTests.attr("title", title, at: id)
-                       + AlertTests.attr("keymap-down", "pa----P1:q", at: id)
-                       + listen(at: id, handler: id, event: "select", kind: 0, policies: 0))
+            host.apply(commandBatch(AlertTests.elem("ui-menu-item", id, in: 5),
+                                    AlertTests.attr("title", title, at: id),
+                                    AlertTests.attr("keymap-down", "pa----P1:q", at: id),
+                                    listen(at: id, handler: id, event: "select", kind: 0, policies: 0)))
             let native = try require(host.menuMirror.item(host.node(id)), "Missing declared command.")
             // AppKit can clear an installed equivalent that conflicts with Quit.
             native.keyEquivalent = ""

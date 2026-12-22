@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostObserve
 
 /// A view whose origin is its top-left, so a scroll area's content starts at the top.
 @MainActor
@@ -316,7 +318,8 @@ extension WindowHost {
                                       bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
                                       removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,
                                       layout: layout, paths: changes.paths.joined(separator: "\n"), views: heldViews, work: counts)
-            WorkSentry.current?.report(id: id, changes: changes, duration: end - started, views: heldViews, work: counts)
+            WorkSentry.current?.report(id: id, changed: changes.changed, removed: changes.removed, mount: changes.mount, paths: changes.paths,
+                                        duration: end - started, views: heldViews, work: counts)
         }
         probes.report { $0.layoutEnded(measured: full, at: $1) }
     }

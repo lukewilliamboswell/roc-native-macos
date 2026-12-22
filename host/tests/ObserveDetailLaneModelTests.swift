@@ -1,10 +1,12 @@
 import Foundation
+@testable import HostObserve
+@testable import HostTestSupport
 import Synchronization
 
 @MainActor
 enum ObserveDetailLaneModelTests {
     static let model = "observe_detail_lane"
-    static let cases = [
+    static let cases: [Case] = [
         Case("ObserveDetailLaneModelTests.poolFullDropsDetailOnlyTest") { try dropsDetailOnly() },
         Case("ObserveDetailLaneModelTests.poolFullWaitsThenChunkReturnsTest") { try waiters(stop: false) },
         Case("ObserveDetailLaneModelTests.stopWithThreadsWaitingForChunksTest") { try waiters(stop: true) },

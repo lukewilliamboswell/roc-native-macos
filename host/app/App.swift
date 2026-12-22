@@ -1,6 +1,8 @@
 // One application runs one engine, shared by all its document windows.
 
 import AppKit
+import HostCore
+import HostObserve
 
 // MARK: - The application
 

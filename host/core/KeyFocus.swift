@@ -3,7 +3,7 @@ import Foundation
 /// The responder and raw key loop are provided by the window. The policy
 /// neither interprets native key events nor retains unmounted controls.
 @MainActor
-protocol FocusWindow: AnyObject {
+package protocol FocusWindow: AnyObject {
     var currentFocus: NSObject? { get }
     func focusOrder() -> [NSObject]
     func canRestoreFocus(_ view: NSObject) -> Bool
@@ -12,21 +12,23 @@ protocol FocusWindow: AnyObject {
 }
 
 @MainActor
-final class KeyFocus {
+package final class KeyFocus {
+
+    package init() {}
     fileprivate struct Reference {
         weak var view: NSObject?
     }
 
-    struct Recovery {
+    package struct Recovery {
         fileprivate let responder: Reference
         fileprivate let following: [Reference]
         fileprivate let focusRevision: UInt64
     }
 
-    enum Operation {
+    package enum Operation {
         case focus, blur, selectText
 
-        init?(wire: UInt8) {
+        package init?(wire: UInt8) {
             switch wire {
             case 1, 5: self = .focus
             case 2: self = .blur
@@ -44,35 +46,35 @@ final class KeyFocus {
     private var pending: [Request] = []
     private var removal: Recovery?
     private var sheet: Recovery?
-    private(set) var focusRevision: UInt64 = 0
+    package private(set) var focusRevision: UInt64 = 0
 
     var fallback: NSObject? { (sheet ?? removal)?.following.first?.view }
 
     /// Save the old order before AppKit detaches or disables the responder.
     /// Keep the whole suffix so later edits in the batch can take out the
     /// first candidate as well. Wrap once to the beginning of the loop.
-    func forget(in window: any FocusWindow, contains: (NSObject) -> Bool) {
+    package func forget(in window: any FocusWindow, contains: (NSObject) -> Bool) {
         guard sheet == nil, removal == nil, let responder = window.currentFocus, contains(responder) else { return }
         removal = recovery(responder, in: window, excluding: contains)
     }
 
     /// A native divider previews collapse before Roc accepts or declines it.
     /// Keep its snapshot separate from recovery for a running Roc turn.
-    func capture(in window: any FocusWindow, contains: (NSObject) -> Bool) -> Recovery? {
+    package func capture(in window: any FocusWindow, contains: (NSObject) -> Bool) -> Recovery? {
         guard sheet == nil, let responder = window.currentFocus, contains(responder) else { return nil }
         return recovery(responder, in: window, excluding: { _ in false })
     }
 
-    func resume(_ recovery: Recovery) {
+    package func resume(_ recovery: Recovery) {
         guard sheet == nil, removal == nil, recovery.focusRevision == focusRevision else { return }
         removal = recovery
     }
 
-    func request(_ operation: Operation, target: @escaping () -> NSObject?) {
+    package func request(_ operation: Operation, target: @escaping () -> NSObject?) {
         pending.append(Request(operation: operation, target: target))
     }
 
-    func sync(in window: any FocusWindow) {
+    package func sync(in window: any FocusWindow) {
         let requests = pending
         pending.removeAll()
         guard sheet == nil else { return }
@@ -93,7 +95,7 @@ final class KeyFocus {
         }
     }
 
-    func beginSheet(in window: any FocusWindow, opener: NSObject? = nil) {
+    package func beginSheet(in window: any FocusWindow, opener: NSObject? = nil) {
         guard sheet == nil else { return }
         if let opener {
             sheet = recovery(opener, in: window, excluding: { _ in false })
@@ -107,19 +109,19 @@ final class KeyFocus {
         cancelRecovery()
     }
 
-    func endSheet(in window: any FocusWindow) {
+    package func endSheet(in window: any FocusWindow) {
         guard let sheet else { return }
         self.sheet = nil
         restore(sheet, in: window)
     }
 
-    func cancelRecovery() {
+    package func cancelRecovery() {
         removal = nil
         // A successful explicit action also supersedes a divider snapshot.
         focusRevision &+= 1
     }
 
-    func reset() {
+    package func reset() {
         pending.removeAll()
         cancelRecovery()
         sheet = nil

@@ -28,11 +28,13 @@
 // on the main thread; a frame never calls the engine.
 
 import AppKit
+import HostCore
+import HostObserve
 import Metal
 import QuartzCore
 
 /// Which renderer a display-paced surface uses.
-enum SurfaceRenderer {
+package enum SurfaceRenderer {
     /// Metal when there is a device, else Core Graphics.
     case auto
     case metal
@@ -40,7 +42,7 @@ enum SurfaceRenderer {
 
     /// `ROC_SURFACE_RENDERER` (`auto`, `metal` or `cg`), or a spec's
     /// `(renderer …)` step; a spec draws with Core Graphics unless told.
-    @MainActor static var choice: SurfaceRenderer = {
+    @MainActor package static var choice: SurfaceRenderer = {
         if let word = Settings.current.surfaceRenderer {
             guard let chosen = named(word) else { fatal("ROC_SURFACE_RENDERER=\(word) is not auto, metal or cg") }
             return chosen
@@ -48,7 +50,7 @@ enum SurfaceRenderer {
         return Settings.current.frames == .manual ? .cg : .auto
     }()
 
-    static func named(_ word: String) -> SurfaceRenderer? {
+    package static func named(_ word: String) -> SurfaceRenderer? {
         if word == "auto" { return .auto }
         if word == "metal" { return .metal }
         if word == "cg" { return .cg }
@@ -65,10 +67,10 @@ enum SurfaceRenderer {
 /// The device, its queue and the pipeline states, while any surface renders
 /// with Metal.
 @MainActor
-final class MetalRenderer {
+package final class MetalRenderer {
     /// The system's default device, looked up once (nil on a Mac or a
     /// virtual machine without one).
-    static let device: MTLDevice? = MTLCreateSystemDefaultDevice()
+    package static let device: MTLDevice? = MTLCreateSystemDefaultDevice()
 
     /// The pipelines, kept while a surface holds them.
     private static weak var live: MetalRenderer?
@@ -728,7 +730,7 @@ final class MetalSurface {
             sum += t
             most = max(most, t)
         }
-        fputs("surface \"\(label)\" \(size.0)x\(size.1) px: gpu \(Host.decimal(sum / Double(gpuTimes.count), 2)) ms mean, \(Host.decimal(most, 2)) ms most, \(gpuTimes.count) frames\n", __stderrp)
+        fputs("surface \"\(label)\" \(size.0)x\(size.1) px: gpu \(SpecSteps.decimal(sum / Double(gpuTimes.count), 2)) ms mean, \(SpecSteps.decimal(most, 2)) ms most, \(gpuTimes.count) frames\n", __stderrp)
         gpuTimes = []
         reportedAt = now
     }
@@ -749,13 +751,13 @@ final class MetalSurface {
 
 // MARK: - Measuring (a spec's `bench-surfaces` step)
 
-extension Host {
+extension DrawingSurface {
     /// One trail frame (the previous frame turned, zoomed and faded, a
     /// 512-point stroke and 24 bars) drawn `frames` times offscreen at three
     /// sizes, with Core Graphics (as `composite` draws, at full size) and,
-    /// with a device, Metal; prints the time a frame of each, waiting for
+    /// with a device, Metal; reports the time a frame of each, waiting for
     /// the GPU to finish.
-    func benchSurfaces(frames: Int) {
+    package static func bench(frames: Int, report: (String) -> Void) {
         var wave: [PathStep] = []
         for i in 0..<512 {
             let x = Double(i) / 511 * 1000, y = 250 + sin(Double(i) * 0.05) * 120
@@ -807,7 +809,7 @@ extension Host {
                 previous = c.makeImage()
             }
             let cg = Double(HostClock.elapsed(from: began, to: HostClock.now())) / 1_000_000 / Double(frames)
-            var line = "bench \(px)x\(py) px: core graphics \(Host.decimal(cg, 2)) ms"
+            var line = "bench \(px)x\(py) px: core graphics \(SpecSteps.decimal(cg, 2)) ms"
             if let renderer = MetalRenderer.acquire() {
                 let target = MetalTarget(renderer: renderer, width: px, height: py, scale: scale)
                 began = HostClock.now()
@@ -819,9 +821,9 @@ extension Host {
                 }
                 last?.waitUntilCompleted()
                 let metal = Double(HostClock.elapsed(from: began, to: HostClock.now())) / 1_000_000 / Double(frames)
-                line += ", metal \(Host.decimal(metal, 2)) ms (\(renderer.device.name))"
+                line += ", metal \(SpecSteps.decimal(metal, 2)) ms (\(renderer.device.name))"
             }
-            say("\(line) a frame")
+            report("\(line) a frame")
         }
     }
 }

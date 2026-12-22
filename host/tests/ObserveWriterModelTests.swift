@@ -1,9 +1,12 @@
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
 
 @MainActor
 enum ObserveWriterModelTests {
     static let model = "observe_writer"
-    static let cases = [
+    static let cases: [Case] = [
         Case("ObserveWriterModelTests.slowWriterAtQuitTest") { try delayedQuit(expire: false) },
         Case("ObserveWriterModelTests.frameFlushBeforeQuit") { try frameFlushBeforeQuit() },
         Case("ObserveWriterModelTests.blockedDiagnostic") { try blockedDiagnostic() },

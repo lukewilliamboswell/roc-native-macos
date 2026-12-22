@@ -1,5 +1,11 @@
 import Foundation
 import AVFAudio
+@testable import HostAudio
+@testable import HostCore
+@testable import HostDrawing
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum AudioServiceTests {
@@ -14,7 +20,7 @@ enum AudioServiceTests {
     private static func flush() throws {
         var done = false
         MainActorFIFO.shared.post { done = true }
-        try Services.wait { done }
+        try MainLoop.wait { done }
     }
 
     private static func observeClicks() throws {
@@ -41,7 +47,7 @@ enum AudioServiceTests {
                 analysis.setAnchor(anchor)
                 analysis.start()
                 analysis.renderForTest(samples, at: anchor.startNode, offline: true, host: host)
-                try Services.wait { analysis.drained }
+                try MainLoop.wait { analysis.drained }
             }
             let anchor = AudioAnchor(playing: true, sampleRate: 48_000)
             try render(anchor, host: firstHost)
@@ -122,24 +128,24 @@ enum AudioServiceTests {
                 let old = try require(host.requests[1]?.task, "Playback did not start a periodic status task.")
                 // The first answer is immediate. A second answer requires
                 // the live task to wake, publish and sleep again.
-                try Services.wait { Services.received.count >= 2 }
+                try MainLoop.wait { Services.received.count >= 2 }
                 let beforeCancel = Services.received.count
                 host.apply([0] + Services.cancel(1), layout: false)
                 try check(old.isCancelled && host.request(1) == nil, "CANCEL did not stop the sleeping status task.")
                 var elapsed = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { elapsed = true }
-                try Services.wait { elapsed }
+                try MainLoop.wait { elapsed }
                 try check(Services.received.count == beforeCancel, "A cancelled status task sent a late answer.")
 
                 host.apply([0] + subscribe, layout: false)
                 let replacement = try require(host.requests[1]?.task, "The reused ID had no periodic task.")
-                try Services.wait { Services.received.count >= beforeCancel + 2 }
+                try MainLoop.wait { Services.received.count >= beforeCancel + 2 }
                 let beforeRetire = Services.received.count
                 host.retire()
                 try check(replacement.isCancelled && host.request(1) == nil, "Retirement did not stop the sleeping status task.")
                 elapsed = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { elapsed = true }
-                try Services.wait { elapsed }
+                try MainLoop.wait { elapsed }
                 try check(Services.received.count == beforeRetire, "A retired status task sent a late answer.")
             }
         },
@@ -194,7 +200,7 @@ enum AudioServiceTests {
 
                 var firstDrainCount: Int?
                 MainActorFIFO.shared.post { firstDrainCount = Services.received.count }
-                try Services.wait { firstDrainCount != nil }
+                try MainLoop.wait { firstDrainCount != nil }
                 try check(firstDrainCount == 64, "The drain did not yield before delivering newly queued events.")
                 try flush()
 

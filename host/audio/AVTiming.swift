@@ -20,22 +20,39 @@
 
 import AppKit
 import AVFAudio
+import HostCore
+import HostObserve
+
+/// One click's onset in the audio output.
+package struct TimedClick: Sendable {
+    package let host: UInt64
+    package let offset: Int64
+    package let rate: Double
+    package let latency: Double
+
+    package init(host: UInt64, offset: Int64, rate: Double, latency: Double) {
+        self.host = host
+        self.offset = offset
+        self.rate = rate
+        self.latency = latency
+    }
+}
 
 @MainActor
-protocol TimingAudio: AnyObject {
+package protocol TimingAudio: AnyObject {
     func markOnsets()
     var drawnCentre: Int64 { get }
     var drawnShort: Double { get }
     var outputLatency: Double { get }
     func audibleClicks() -> [Double]
-    func takeTimedClicks() -> [AudioAnalysis.TimedClick]
+    func takeTimedClicks() -> [TimedClick]
     func audibleTimes(_ frames: [Int64]) -> [Double?]
     func outputReport() -> String
 }
 
 @MainActor
-final class AVTiming {
-    static let shared = AVTiming()
+package final class AVTiming {
+    package static let shared = AVTiming()
 
     static let every: UInt64 = 5_000_000_000
     /// The level (0…1, as `audio.level` reads) a flash reaches.
@@ -62,16 +79,18 @@ final class AVTiming {
         var gpuMs = -1.0
     }
 
-    private(set) var recording = Settings.current.avTiming
+    package private(set) var recording = Settings.current.avTiming
     private var frames = [Frame](repeating: Frame(), count: AVTiming.capacity)
     private var nextId = 1
     /// Frames due that the GPU was too far behind to draw.
     private var skipped = 0
     private var reportedAt: UInt64 = 0
-    weak var audio: TimingAudio?
+    package weak var audio: TimingAudio? {
+        didSet { Observe.current?.drainAudioClicks = { AVTiming.shared.drainAudioClicks(to: $0, mayWait: false) } }
+    }
 
     /// Start again from now (a spec's `(mark-av-timing)`).
-    func mark() {
+    package func mark() {
         drainAudioClicks(to: Observe.current)
         recording = true
         frames = [Frame](repeating: Frame(), count: AVTiming.capacity)
@@ -79,7 +98,7 @@ final class AVTiming {
         audio?.markOnsets()
     }
 
-    func drainAudioClicks(to session: Observe?, mayWait: Bool = true) {
+    package func drainAudioClicks(to session: Observe?, mayWait: Bool = true) {
         guard recording, let session, session.recordsSurfaceFrames, let audio else { return }
         for click in audio.takeTimedClicks() {
             let heard = Self.audibleTime(host: click.host, offset: click.offset, rate: click.rate, latency: click.latency)
@@ -87,7 +106,7 @@ final class AVTiming {
         }
     }
 
-    static func audibleTime(host: UInt64, offset: Int64, rate: Double, latency: Double) -> Double {
+    package static func audibleTime(host: UInt64, offset: Int64, rate: Double, latency: Double) -> Double {
         AVAudioTime.seconds(forHostTime: host) + Double(offset) / rate + latency
     }
 
@@ -223,9 +242,9 @@ final class AVTiming {
     }
 
     /// The report as `name value` lines.
-    func summary() -> [String] {
+    package func summary() -> [String] {
         let r = report()
-        func ms(_ v: Double?) -> String { v.map { Host.decimal($0, 1) } ?? "-" }
+        func ms(_ v: Double?) -> String { v.map { SpecSteps.decimal($0, 1) } ?? "-" }
         let mean = r.offsets.isEmpty ? nil : r.offsets.reduce(0, +) / Double(r.offsets.count)
         let abs95 = AVTiming.percentile(r.offsets.map { abs($0) }, 95)
         return [
@@ -256,9 +275,9 @@ final class AVTiming {
             "refresh \(ms(r.refreshMs))",
             "frame-p50 \(ms(AVTiming.percentile(r.frameMs, 50)))",
             "frame-p99 \(ms(AVTiming.percentile(r.frameMs, 99)))",
-            "gpu-p50 \(Host.decimal(AVTiming.percentile(r.gpuMs, 50) ?? 0, 2))",
-            "gpu-p99 \(Host.decimal(AVTiming.percentile(r.gpuMs, 99) ?? 0, 2))",
-            "offsets \(r.offsets.map { Host.decimal($0, 1) }.joined(separator: " "))",
+            "gpu-p50 \(SpecSteps.decimal(AVTiming.percentile(r.gpuMs, 50) ?? 0, 2))",
+            "gpu-p99 \(SpecSteps.decimal(AVTiming.percentile(r.gpuMs, 99) ?? 0, 2))",
+            "offsets \(r.offsets.map { SpecSteps.decimal($0, 1) }.joined(separator: " "))",
         ]
     }
 

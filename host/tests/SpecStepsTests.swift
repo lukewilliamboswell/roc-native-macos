@@ -1,3 +1,6 @@
+@testable import HostCore
+@testable import HostTestSupport
+
 @MainActor
 enum SpecStepsTests {
     static let cases: [Case] = [

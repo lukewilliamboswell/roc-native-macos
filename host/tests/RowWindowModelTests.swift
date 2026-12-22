@@ -1,10 +1,15 @@
 import AppKit
+import EngineStub
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum RowWindowModelTests {
     static let model = "row_window"
-    static let cases = [
+    static let cases: [Case] = [
         Case("RowWindowModelTests.scrollPastWindowTest") { try scrollPastWindow() },
         Case("RowWindowModelTests.filterShrinksUnderScrollTest") { try filterShrinksUnderScroll() },
         Case("RowWindowModelTests.staleWindowAnswerTest") { try staleWindowAnswer() },
@@ -672,6 +677,12 @@ enum RowWindowModelTests {
             + AlertTests.elem("ui-text", id + 1, in: id) + AlertTests.text("Tile \(id)", id + 2, in: id + 1)
     }
 
+    private static func tiles(_ count: Int, from first: Int) -> [UInt8] {
+        var commands: [UInt8] = []
+        for index in 0..<count { commands += tile(UInt32(first + 3 * index)) }
+        return commands
+    }
+
     private static func layOut(_ host: Host, _ box: TilesBox, width: Int) {
         // The platform window imposes its own document minimum independent
         // of NSScrollView. Size the mounted grid in its offscreen window.
@@ -695,7 +706,7 @@ enum RowWindowModelTests {
     private static func widenChangesWindow() throws {
         try AlertTests.withHost { host in
             let box = try mountTiles(host, windowed: true)
-            host.apply([0] + (0..<65).flatMap { tile(UInt32(100 + 3 * $0)) })
+            host.apply(commandBatch(tiles(65, from: 100)))
             layOut(host, box, width: 15)
             let flow = try require(box.collection.collectionViewLayout as? NSCollectionViewFlowLayout, "Missing tile flow layout.")
             try check(box.perLine == 1 && box.bounds.width == 15 && box.contentView.bounds.width > 28
@@ -727,7 +738,7 @@ enum RowWindowModelTests {
     private static func recycleWhileWindowMoves() throws {
         try AlertTests.withHost { host in
             let box = try mountTiles(host, windowed: true)
-            host.apply([0] + (0..<65).flatMap { tile(UInt32(100 + 3 * $0)) })
+            host.apply(commandBatch(tiles(65, from: 100)))
             layOut(host, box, width: 50)
             let node = host.node(100)
             let view = try require(node.view, "The first visible tile was never realized.")
@@ -738,8 +749,8 @@ enum RowWindowModelTests {
             try check(box.visibleRowRange().contains(65) && box.rowModel.pendingRow == 65,
                       "A positional placeholder pick did not scroll and wait for its tile.")
             var replacement = [UInt8(0)] + AlertTests.attr("window-start", "60", at: 10)
-            replacement += (0..<65).flatMap { AlertTests.remove(UInt32(100 + 3 * $0)) }
-            replacement += (0..<30).flatMap { tile(UInt32(400 + 3 * $0)) }
+            for index in 0..<65 { replacement += AlertTests.remove(UInt32(100 + 3 * index)) }
+            replacement += tiles(30, from: 400)
             host.apply(replacement)
             layOut(host, box, width: 50)
             try drainPosted(host)

@@ -1,4 +1,8 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum AlertTests {
@@ -94,7 +98,7 @@ enum AlertTests {
         return bytes
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("AlertTests.specUsesViewlessTreeAndBlocksOutsideActions") {
             try withHost { host in
                 let outside = elem("ui-button", 90, in: 0) + text("Outside", 91, in: 90)
@@ -162,7 +166,7 @@ enum AlertTests {
                           "A request in the dismissal turn did not reach the new control.")
             }
         },
-        Case("AlertTests.criticalPrecedence") {
+        Case("AlertTests.criticalPrecedence", instantSheets: true) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var presented: [NSAlert] = []
@@ -170,7 +174,7 @@ enum AlertTests {
                 owner.window.makeKeyAndOrderFront(nil)
                 defer { owner.window.orderOut(nil) }
                 host.apply([0] + alert("Warning", id: 10))
-                try ServiceTableTests.wait { owner.window.attachedSheet === presented.first?.window }
+                try MainLoop.wait { owner.window.attachedSheet === presented.first?.window }
                 host.apply([0] + alert("Urgent", id: 20, firstRole: "cancel") + attr("style", "critical", at: 20))
                 try check(presented.count == 2, "Missing first critical sheet.")
                 try check(owner.window.attachedSheet === presented[1].window &&
@@ -186,11 +190,11 @@ enum AlertTests {
                                            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)
                 let event = try require(key, "Expected Return.")
                 try check(owner.alertKey(event), "The active critical sheet did not handle Return.")
-                try ServiceTableTests.wait { events.count == 1 }
+                try MainLoop.wait { events.count == 1 }
                 try check(events[0].node == 32,
                           "Return chose the wrong critical sheet or button.")
                 host.retire()
-                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try MainLoop.wait { owner.window.sheets.isEmpty }
             }
         },
         Case("AlertTests.nativeSheetsRetireAndAnswerAfterTheBatch") {
@@ -207,7 +211,7 @@ enum AlertTests {
                           "AppKit did not receive the alert text or style.")
                 try check(first.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"] && first.buttons[0].hasDestructiveAction,
                           "AppKit did not receive the declared keys and destructive role.")
-                try ServiceTableTests.wait { owner.window.attachedSheet === first.window }
+                try MainLoop.wait { owner.window.attachedSheet === first.window }
                 try check(owner.window.attachedSheet === first.window, "The first alert was not attached to its owner.")
                 host.apply([0] + remove(20))
                 try check(owner.window.attachedSheet === first.window && !owner.window.sheets.contains { $0 === queued.window },
@@ -218,9 +222,9 @@ enum AlertTests {
                     owner.window.endSheet(first.window, returnCode: .alertFirstButtonReturn)
                     return [0] + remove(10)
                 }
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 try check(events.isEmpty && owner.alerts.ordered.count == 1, "A completion raced with removal and sent a stale click.")
-                try ServiceTableTests.wait { owner.window.attachedSheet === cancel.window && host.pending.posted == 0 }
+                try MainLoop.wait { owner.window.attachedSheet === cancel.window && host.pending.posted == 0 }
                 try check(cancel.buttons.map(\.keyEquivalent) == ["\u{1b}", ""], "The first Cancel button lost Escape.")
                 let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                                             timestamp: 0, windowNumber: cancel.window.windowNumber, context: nil,
@@ -228,18 +232,18 @@ enum AlertTests {
                 let returnEvent = try require(key, "Could not construct a Return key event.")
                 try check(owner.alertKey(returnEvent), "Return did not activate the first Cancel button.")
                 try check(events.isEmpty, "The click ran inside AppKit's completion.")
-                try ServiceTableTests.wait { events.count == 1 }
+                try MainLoop.wait { events.count == 1 }
                 try check(events == [QueuedEvent(node: 32, handler: 132, payload: [])] && presented.count == 4,
                           "Return failed to send a unit click or the mounted alert did not open again.")
 
                 host.apply([0] + alert("Queued on retirement", id: 50))
                 host.retire()
-                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try MainLoop.wait { owner.window.sheets.isEmpty }
                 try check(owner.window.sheets.isEmpty && owner.alerts.ordered.isEmpty && events.count == 1,
                           "Reload left an active or queued sheet, or sent another click.")
             }
         },
-        Case("AlertTests.reentrantRemovalSkipsUnsubmittedAlert") {
+        Case("AlertTests.reentrantRemovalSkipsUnsubmittedAlert", instantSheets: true) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var shown: [NSAlert] = []
@@ -257,11 +261,11 @@ enum AlertTests {
                 try check(shown.map(\.messageText) == ["First"] && owner.window.sheets.count == 1,
                           "The sync submitted an alert removed while opening the first sheet.")
                 host.apply([0] + remove(10))
-                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try MainLoop.wait { owner.window.sheets.isEmpty }
                 try check(owner.window.sheets.isEmpty && events.isEmpty, "Closing the first alert exposed an orphan or delivered a click.")
             }
         },
-        Case("AlertTests.reentrantStopSkipsUnsubmittedAlert") {
+        Case("AlertTests.reentrantStopSkipsUnsubmittedAlert", instantSheets: true) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var shown: [String] = []
@@ -276,12 +280,12 @@ enum AlertTests {
                 }
                 owner.window.makeKeyAndOrderFront(nil)
                 host.apply([0] + alert("First", id: 10) + alert("Retired", id: 20))
-                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try MainLoop.wait { owner.window.sheets.isEmpty }
                 try check(shown == ["First"] && owner.window.sheets.isEmpty && events.isEmpty,
                           "A retired owner submitted another sheet.")
             }
         },
-        Case("AlertTests.queuedTextAndAccessibilityWithNativeFocusRecovery") {
+        Case("AlertTests.queuedTextAndAccessibilityWithNativeFocusRecovery", instantSheets: true) {
             try withHost { host in
                 let owner = host.primaryWindow
                 var shown: [NSAlert] = []
@@ -294,7 +298,7 @@ enum AlertTests {
                 host.apply([0] + alert("Visible", id: 10) + alert("Queued", id: 20))
                 try check(shown.count == 2, "The host did not submit both sheets.")
                 let first = shown[0], queued = shown[1]
-                try ServiceTableTests.wait { owner.window.attachedSheet === first.window }
+                try MainLoop.wait { owner.window.attachedSheet === first.window }
                 try check(owner.window.attachedSheet === first.window && owner.focusSheetCount == 1,
                           "Opening the alert queue did not hold the owner's focus.")
                 let initialHeight = queued.window.frame.height
@@ -305,7 +309,7 @@ enum AlertTests {
                 try check(original.contains(#"(sheet "alert""#) && original.contains(#":value "Visible""#) &&
                           original.contains(#":value "Read carefully.""#), "A visible alert changed or lost its native sheet role.")
                 host.apply([0] + remove(80) + remove(10))
-                try ServiceTableTests.wait { owner.window.attachedSheet === queued.window }
+                try MainLoop.wait { owner.window.attachedSheet === queued.window }
                 try check(owner.window.attachedSheet === queued.window && owner.focusSheetCount == 1,
                           "AppKit did not retain the focus hold while promoting the next alert.")
                 let promoted = try AccessibilityProbe.window(queued.window).joined(separator: "\n")
@@ -316,7 +320,7 @@ enum AlertTests {
                 try check(accessibleButton.hasPrefix(#"(button "Continue""#),
                           "The native alert button has the wrong accessibility role or name.")
                 host.apply([0] + remove(20))
-                try ServiceTableTests.wait { owner.window.attachedSheet == nil && owner.focusResponder === host.node(90).view }
+                try MainLoop.wait { owner.window.attachedSheet == nil && owner.focusResponder === host.node(90).view }
                 try check(owner.window.attachedSheet == nil && owner.focusSheetCount == 0 &&
                           owner.focusResponder === host.node(90).view && events.isEmpty,
                           "The owner's native focus did not move to the next control after the final sheet closed.")

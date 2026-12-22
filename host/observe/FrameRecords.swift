@@ -1,37 +1,43 @@
 /// The clock sample taken for one logical surface frame. Display-link
 /// values use system uptime, while a stepped frame can use virtual time.
-struct SurfaceFrameTiming {
-    let label: String
-    let time: Double
-    let link: (tick: Double, target: Double)?
+package struct SurfaceFrameTiming {
+    package let label: String
+    package let time: Double
+    package let link: (tick: Double, target: Double)?
+
+    package init(label: String, time: Double, link: (tick: Double, target: Double)?) {
+        self.label = label
+        self.time = time
+        self.link = link
+    }
 }
 
 /// Metal callbacks carry a token and their raw times. Only the main actor
 /// joins the two deliveries and writes the frame.
-struct ObservedMetalFrame: Sendable {
+package struct ObservedMetalFrame: Sendable {
     fileprivate let session: Observe
     let id: Int64
     let surface: Int64
     var instance: String { "frame-\(id)" }
 
-    func step(_ action: FrameRecords.Action, mayWait: Bool = true) {
+    package func step(_ action: FrameRecords.Action, mayWait: Bool = true) {
         session.step("frame_records", instance, action.rawValue, [id, surface], mayWait: mayWait)
     }
 
     @MainActor
-    func presented(at time: Double) {
+    package func presented(at time: Double) {
         session.frames.receive(self, .presented, value: FrameRecords.presentation(time, origin: session.origin))
     }
 
     @MainActor
-    func gpu(duration: Int64?) {
+    package func gpu(duration: Int64?) {
         session.frames.receive(self, .gpu, value: duration)
     }
 }
 
 @MainActor
-final class FrameRecords {
-    enum Action: String {
+package final class FrameRecords {
+    package enum Action: String {
         case frame, skippedFrame, noDrawable
         case presentedPosted, gpuPosted, presented, gpu
         case retire, stop
@@ -75,7 +81,7 @@ final class FrameRecords {
         }
     }
 
-    struct Draw {
+    package struct Draw {
         let tick: Int64
         let tickStart: Int64
         let window: Int64
@@ -84,10 +90,10 @@ final class FrameRecords {
         let target: Int64
         let drawnFor: Int64
         let started: Int64
-        unowned let session: Observe
+        package unowned let session: Observe
 
         @MainActor
-        init(_ tick: ObserveTick, timing: SurfaceFrameTiming, manualUsesUptime: Bool = false) {
+        package init(_ tick: ObserveTick, timing: SurfaceFrameTiming, manualUsesUptime: Bool = false) {
             self.tick = tick.id
             tickStart = tick.start
             window = tick.window
@@ -132,14 +138,14 @@ final class FrameRecords {
         self.session = session
     }
 
-    func coreGraphics(_ draw: Draw, surface: Int64) {
+    package func coreGraphics(_ draw: Draw, surface: Int64) {
         guard !stopped else { return }
         draw.record(session.nextID(), surface: surface, duration: session.now() - draw.started, metal: false)
     }
 
     /// Register before committing, so posting a callback cannot race the
     /// frame's start transition.
-    func metal(_ draw: Draw, surface: Int64, skipped: Bool = false) -> ObservedMetalFrame? {
+    package func metal(_ draw: Draw, surface: Int64, skipped: Bool = false) -> ObservedMetalFrame? {
         guard !stopped else { return nil }
         let duration = session.now() - draw.started
         let frame = ObservedMetalFrame(session: session, id: session.nextID(), surface: surface)
@@ -160,11 +166,11 @@ final class FrameRecords {
         }
     }
 
-    func noDrawable(_ frame: ObservedMetalFrame) {
+    package func noDrawable(_ frame: ObservedMetalFrame) {
         receive(frame, .noDrawable)
     }
 
-    func retire(_ surface: Int64, mayWait: Bool = true) {
+    package func retire(_ surface: Int64, mayWait: Bool = true) {
         for id in pending.keys.sorted() where pending[id]?.surface == surface {
             receive(ObservedMetalFrame(session: session, id: id, surface: surface), .retire, mayWait: mayWait)
         }
@@ -194,7 +200,7 @@ final class FrameRecords {
         return relative(time, origin: origin)
     }
 
-    nonisolated static func gpuDuration(start: Double, end: Double) -> Int64? {
+    package nonisolated static func gpuDuration(start: Double, end: Double) -> Int64? {
         guard start > 0, end > start else { return nil }
         return nanoseconds(end - start)
     }

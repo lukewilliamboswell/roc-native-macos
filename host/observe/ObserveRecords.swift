@@ -1,3 +1,5 @@
+import HostCore
+
 /// Private frame payloads, shared by the producer and SQLite sink. Every
 /// frame starts with its thread id. Numeric fields precede UTF-8 strings.
 struct ObserveRecord {

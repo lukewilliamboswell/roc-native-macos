@@ -7,6 +7,8 @@
 // (AudioService.sampledNatively), and a second without a sample releases it.
 
 import AppKit
+import HostCore
+import HostDrawing
 
 @MainActor
 final class AudioSurfaceSource: SurfaceSource {

@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// A window's bottom bar, with its own inset stack and native separator.
 @MainActor

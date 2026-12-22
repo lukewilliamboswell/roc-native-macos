@@ -1,28 +1,30 @@
 // Parse the one recorder setting before starting any page or worker.
 extension Settings {
-    struct Observation: Sendable, Equatable {
-        enum Detail: String, Sendable { case summary, standard, full }
+    package struct Observation: Sendable, Equatable {
+        package enum Detail: String, Sendable { case summary, standard, full }
 
-        var detail: Detail = .standard
-        var lossless = false
-        var maxMiB: Int64 = 2048
-        var destination: String?
-        var sampleRate: UInt32 = 64
+        package var detail: Detail = .standard
+        package var lossless = false
+        package var maxMiB: Int64 = 2048
+        package var destination: String?
+        package var sampleRate: UInt32 = 64
         var detailBuffer: UInt32?
-        var signposts = false
-        var sentry = false
-        var noFile = false
+        package var signposts = false
+        package var sentry = false
+        package var noFile = false
 
-        var detailBufferMiB: Int { detailBuffer.map(Int.init) ?? (detail == .full ? 256 : 16) }
+        package var detailBufferMiB: Int { detailBuffer.map(Int.init) ?? (detail == .full ? 256 : 16) }
     }
 
-    struct InvalidObservation: Error {
-        let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, signposts, sentry, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once, or combine to=none with sentry or signposts and omit lossless and max=N."
+    package struct InvalidObservation: Error {
+        package let message = "Use ROC_HOST_OBSERVE or --host-observe with 1 or a comma-separated list of summary, standard or full, signposts, sentry, lossless, max=1 through 1048576, sample=1 through 1000000, buffer=1 through 4096 and a final to=PATH, each at most once, or combine to=none with sentry or signposts and omit lossless and max=N."
+
+        package init() {}
     }
 
     /// The flag takes precedence over the environment, even if that value
     /// was invalid. Strip only recorder switches from the host arguments.
-    static func observation(environment: [String: String], arguments: [String]) throws
+    package static func observation(environment: [String: String], arguments: [String]) throws
         -> (options: Observation?, arguments: [String]) {
         var option: String?
         var rest: [String] = []

@@ -1,4 +1,7 @@
 import Darwin
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum BootEnvironmentTests {
@@ -20,7 +23,7 @@ enum BootEnvironmentTests {
         return nil
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("BootEnvironmentTests.valuesAndLimits") {
             let empty = "MACOS_BOOT_TEST_EMPTY"
             let invalid = "MACOS_BOOT_TEST_INVALID"

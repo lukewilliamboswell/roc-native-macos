@@ -4,20 +4,20 @@ import Foundation
 /// the platform attaches sections 2, 6, 10, 11 and 12 as `tag:u8 len:u32 body`.
 /// The engine attaches the startup profile in section 14. The platform
 /// appends empty section 15 only for a nonempty worker catalogue.
-struct Declarations {
-    var hasWorkers = false
-    var localKeys: [String] = []
-    var mediaQueries: [String] = []
-    var zoneDays: UInt16 = 0
-    var sessionKeys: [String] = []
-    var envVars: [String] = []
+package struct Declarations {
+    package var hasWorkers = false
+    package var localKeys: [String] = []
+    package var mediaQueries: [String] = []
+    package var zoneDays: UInt16 = 0
+    package var sessionKeys: [String] = []
+    package var envVars: [String] = []
     /// The whole section 14 body: profile 0 is `[0]`; profile 1 carries the
     /// declared mount root, which the boot's section 13 must then match.
-    var startup: [UInt8] = [0]
+    package var startup: [UInt8] = [0]
 
-    init() {}
+    package init() {}
 
-    init(_ bytes: [UInt8]) {
+    package init(_ bytes: [UInt8]) {
         var r = Reader(bytes)
         var seen: [UInt8] = []
         while !r.done {

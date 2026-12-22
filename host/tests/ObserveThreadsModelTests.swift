@@ -1,11 +1,14 @@
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
 import Synchronization
 
 @MainActor
 enum ObserveThreadsModelTests {
     static let model = "observe_threads"
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("ObserveThreadsModelTests.workerExitsDuringSampleTest") { try workerExitsDuringSample() },
         Case("ObserveThreadsModelTests.fullSampleQueueDropsTest") { try fullSampleQueueDrops() },
         Case("ObserveThreadsModelTests.concurrentQueueWrap") { try concurrentQueueWrap() },

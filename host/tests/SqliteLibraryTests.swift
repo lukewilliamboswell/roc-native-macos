@@ -1,4 +1,6 @@
 import Foundation
+@testable import HostObserve
+@testable import HostTestSupport
 
 @MainActor
 enum SqliteLibraryTests {

@@ -351,8 +351,18 @@ Give the file an enum of the same name with `static let cases: [Case]`
 and name each case `Suite.case`. Use `try check` for assertions. Keep
 recorded bytes under `host/tests/corpus/` with their origin. The script
 discovers suites in the flat test directory, generates
-`Cases.swift` in each build's directory, and compiles the tests with the
-Swift host using the pinned Xcode and Zig. The full plain run also
+`Cases.swift` in each build's directory, and compiles the host's modules
+and the tests with the pinned Xcode and Zig. Import the module a test needs
+with `@testable import`, which also opens its internal declarations.
+List a suite that needs only `HostCore` in `HostModules.core_suites`, and one
+that also needs only `HostObserve` in `HostModules.observe_suites`. Each list
+is a test module of its own. The other suites are in `HostTests`. Give
+a case that waits for a native sheet or a file panel to open or close
+`instantSheets: true`, which turns off AppKit's slide for that case alone.
+`AlertTests.nativeSheetsRetireAndAnswerAfterTheBatch` keeps the slide, so that
+one case answers and removes alerts while AppKit animates. Join commands into
+one batch with `commandBatch` instead of a long chain of `+`, which the compiler
+takes seconds to check. The full plain run also
 runs `zig build test` against the C interface for the current architecture.
 The test runner replaces the app's
 `Main.swift` and a C stub provides the engine entry points. Sanitizer
@@ -360,8 +370,13 @@ instrumentation and runtimes are confined to these test executables.
 
 The tests compile file by file. After an edit the Swift driver compiles
 only the files that the change reaches, from its records in each build's
-`objects/` directory. A new compiler, option, header or source file starts
-those records again. The full gate always compiles from clean, or uses a
+`objects/` directory. A change to a type's members also compiles the files
+of other modules that use the type. A new top-level declaration or extension
+compiles every file that imports its module. A new compiler, option, header or source file starts
+the records of its module again. The records hold the checkout's path, so a
+checkout that was copied or moved with its `build/` starts them all again. Every run of the whole suite also
+checks that each module can import the modules that `HostModules.roc` lists
+for it and no others. The full gate always compiles from clean, or uses a
 runner that was compiled from clean with the same inputs, so older records
 cannot decide it.
 

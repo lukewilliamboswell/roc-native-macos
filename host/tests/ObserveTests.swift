@@ -1,4 +1,8 @@
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum ObserveTests {

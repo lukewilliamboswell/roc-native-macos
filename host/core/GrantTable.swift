@@ -1,6 +1,6 @@
 import Foundation
 
-enum Feature: Hashable, Sendable {
+package enum Feature: Hashable, Sendable {
     case http
     case workers
     case audio
@@ -13,7 +13,7 @@ enum Feature: Hashable, Sendable {
         self = Self.allCases[Int(wireID) - 1]
     }
 
-    var grantName: String {
+    package var grantName: String {
         switch self {
         case .http: return "Grants.http"
         case .workers: return "Grants.workers"
@@ -27,16 +27,16 @@ struct GrantProblem: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
-struct GrantTable: Equatable, Sendable {
+package struct GrantTable: Equatable, Sendable {
     private let features: [Feature]
     private let origins: [HttpOrigin]
 
-    static let empty = GrantTable(features: [], origins: [])
+    package static let empty = GrantTable(features: [], origins: [])
     private static let malformed = GrantProblem("the engine returned a malformed grant table")
 
-    func contains(_ feature: Feature) -> Bool { features.contains(feature) }
+    package func contains(_ feature: Feature) -> Bool { features.contains(feature) }
 
-    func validateWorkerDeclarations(present: Bool) throws {
+    package func validateWorkerDeclarations(present: Bool) throws {
         if present && !contains(.workers) {
             throw GrantProblem("the app declares worker tasks, which need Grants.workers in its grants")
         }
@@ -44,19 +44,19 @@ struct GrantTable: Equatable, Sendable {
 
     /// Validate the same URL passed to the transport. The original spelling
     /// also matters when Foundation normalizes an authority while parsing.
-    func admits(url: URL, source: String? = nil) -> Bool {
+    package func admits(url: URL, source: String? = nil) -> Bool {
         guard let origin = HttpOrigin(url), origins.contains(origin) else { return false }
         guard let source else { return true }
         return HttpOrigin.authority(in: source) == origin
     }
 
-    enum RedirectDecision: Equatable {
+    package enum RedirectDecision: Equatable {
         case follow
         case returnResponse
         case deny
     }
 
-    func redirect(from initial: URL, to target: URL?) -> RedirectDecision {
+    package func redirect(from initial: URL, to target: URL?) -> RedirectDecision {
         guard let target, let destination = HttpOrigin(target), origins.contains(destination) else { return .deny }
         return destination == HttpOrigin(initial) ? .follow : .returnResponse
     }

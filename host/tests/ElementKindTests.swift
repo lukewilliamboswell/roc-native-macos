@@ -1,4 +1,8 @@
 import AppKit
+@testable import HostCore
+@testable import HostDrawing
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum ElementKindTests {

@@ -11,6 +11,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import src/Build
 import src/Bundle
 import src/Release
 import src/Repo
@@ -80,6 +81,13 @@ main! = |raw_args| {
 	for input in Bundle.host_libraries.append(Bundle.sysroot) {
 		if !(Path.exists!(Path.utf8("platform/${input}"))?) {
 			warn!("bundle: platform/${input} is not built: run `blueprint run build` (or drop --prebuilt)")
+			return Err(Exit(1))
+		}
+	}
+	for target in Build.host_targets {
+		recorded = Path.read_utf8!(Path.utf8("platform/${Build.host_fingerprint_file(target)}")) ?? ""
+		if Build.is_development(recorded) {
+			warn!("bundle: platform/${Build.host_library(target)} is a development build: run `blueprint run build -- --platform` first")
 			return Err(Exit(1))
 		}
 	}

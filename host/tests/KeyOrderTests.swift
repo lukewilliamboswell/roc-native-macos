@@ -1,8 +1,13 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum KeyOrderTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("KeyOrderTests.searchFieldHasOneStop") {
             try AlertTests.withHost { host in
                 host.apply([0] + AlertTests.elem("ui-search-field", 1, in: 0) + AlertTests.elem("ui-button", 2, in: 0))
@@ -435,9 +440,9 @@ enum KeyOrderTests {
 
     private static func keptDefault() throws {
         try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
-            host.apply([0] + AlertTests.elem("ui-button", 1, in: 0) + AlertTests.text("Play", 2, in: 1)
-                       + AlertTests.attr("keymap-down", "ka-----10:ArrowRight", at: 1)
-                       + listen(at: 1, handler: 10, policies: 0))
+            host.apply(commandBatch(AlertTests.elem("ui-button", 1, in: 0), AlertTests.text("Play", 2, in: 1),
+                                    AlertTests.attr("keymap-down", "ka-----10:ArrowRight", at: 1),
+                                    listen(at: 1, handler: 10, policies: 0)))
             mountShortcut(host, map: "pa-----10:ArrowRight")
             let button = try require(host.node(1).view, "Expected a keyboard target.")
             try check(host.primaryWindow.window.makeFirstResponder(button), "Could not focus the keyboard target.")

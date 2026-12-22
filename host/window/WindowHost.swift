@@ -1,4 +1,7 @@
 import AppKit
+import HostCore
+import HostDrawing
+import HostObserve
 
 /// The view tree's attachment, input and layout state for one native window.
 @MainActor

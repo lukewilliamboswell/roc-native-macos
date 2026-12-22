@@ -1,8 +1,11 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum LayoutCountsTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("LayoutCountsTests.countingChangesNoLayout") {
             final class Probe: NSTextField {
                 var requests = 0, passes = 0

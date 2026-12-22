@@ -1,9 +1,11 @@
 // Platform services and request ownership, on the main actor.
 
 import AppKit
+import HostCore
+import HostObserve
 
 @MainActor
-protocol ServiceHandler: RequestOwner {
+package protocol ServiceHandler: RequestOwner {
     /// The request kinds this handler serves.
     var kinds: [UInt16] { get }
     func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader)
@@ -24,61 +26,61 @@ protocol ServiceHandler: RequestOwner {
 }
 
 extension ServiceHandler {
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    package func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         fatal("effect kind \(Int(kind)) is not supported by this host")
     }
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
+    package func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         fatal("service command kind \(Int(kind)) is not supported by this host")
     }
-    func allowsUpdates(_ kind: UInt16) -> Bool { false }
+    package func allowsUpdates(_ kind: UInt16) -> Bool { false }
 
-    func cancel(_ id: UInt32) -> Bool { false }
-    func teardown() {}
-    func releaseStates(_ tokens: [UInt64]) {}
-    var jobsInFlight: Int { 0 }
-    var jobSummary: String { "" }
-    func holds(_ kind: UInt16) -> Bool { false }
-    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
+    package func cancel(_ id: UInt32) -> Bool { false }
+    package func teardown() {}
+    package func releaseStates(_ tokens: [UInt64]) {}
+    package var jobsInFlight: Int { 0 }
+    package var jobSummary: String { "" }
+    package func holds(_ kind: UInt16) -> Bool { false }
+    package func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? { nil }
 }
 
 /// Dependencies available to a handler without an engine or page reference.
 @MainActor
-struct ServiceContext {
-    let requests: Requests
-    let pageHandles: HandleTable
-    var grants: GrantTable = .empty
+package struct ServiceContext {
+    package let requests: Requests
+    package let pageHandles: HandleTable
+    package var grants: GrantTable = .empty
     var probes: Probes = .empty
-    var post: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
+    package var post: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
     var deliver: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], Bool, Bool) -> Void = { _, _, _, _, _, _ in }
-    var hold: (UInt32, HeldEffect.Kind) -> Bool = { _, _ in false }
-    var denyHTTP: (UInt32, HttpRequest, [UInt8]) -> Void = { _, _, _ in }
-    var canTurn: () -> Bool = { true }
-    var applying: () -> Bool = { false }
-    var say: (String) -> Void = { _ in }
-    var fileService: () -> FileService? = { nil }
+    package var hold: (UInt32, HeldEffect.Kind) -> Bool = { _, _ in false }
+    package var denyHTTP: (UInt32, HttpRequest, [UInt8]) -> Void = { _, _, _ in }
+    package var canTurn: () -> Bool = { true }
+    package var applying: () -> Bool = { false }
+    package var say: (String) -> Void = { _ in }
+    package var fileService: () -> FileService? = { nil }
     var declarations: () -> Declarations? = { nil }
     var specTime: () -> Int64? = { nil }
 
-    func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
+    package func answer(_ request: ServiceRequest, tag: UInt16, _ body: [UInt8],
                 handles: [UnsafeMutableRawPointer] = [], last: Bool, timer: Bool = false) {
         deliver(request, tag, body, handles, last, timer)
     }
 
-    func answer(_ request: ServiceRequest, _ payload: [UInt8], last: Bool) {
+    package func answer(_ request: ServiceRequest, _ payload: [UInt8], last: Bool) {
         guard let tag = payload.first else { fatal("a service answer has no tag") }
         answer(request, tag: UInt16(tag), Array(payload.dropFirst()), last: last)
     }
 
-    func observe(_ id: UInt32) -> EffectObservation? {
+    package func observe(_ id: UInt32) -> EffectObservation? {
         requests[id]?.observation as? EffectObservation
     }
 
-    func resolve(_ token: UInt64) -> FileEntry {
+    package func resolve(_ token: UInt64) -> FileEntry {
         guard let entry = pageHandles.batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
         return entry
     }
 
-    func trace(_ line: @autoclosure () -> String) { probes.note(line) }
+    package func trace(_ line: @autoclosure () -> String) { probes.note(line) }
 }
 
 /// Window access is weak because the window can be reused at reload.
@@ -270,7 +272,7 @@ extension Host {
     }
 
     /// Tagged byte payloads used by the existing transfer and file encoders.
-    func answer(_ id: UInt32, _ payload: [UInt8], last: Bool, timer: Bool = false) {
+    package func answer(_ id: UInt32, _ payload: [UInt8], last: Bool, timer: Bool = false) {
         guard let tag = payload.first else { fatal("a service answer has no tag") }
         answer(id, tag: UInt16(tag), Array(payload.dropFirst()), last: last, timer: timer)
     }
@@ -333,21 +335,21 @@ extension Host {
 }
 
 extension EffectObservation: RequestObservation {
-    func requestCancelled() {
+    package func requestCancelled() {
         token.requestCapture?.record(.cancelEffect)
         step(.cancelEffect, outcome: .cancelled)
     }
 
-    func requestTornDown() {
+    package func requestTornDown() {
         token.requestCapture?.record(.teardownEffects)
         step(.teardownEffects, outcome: .cancelled)
     }
 
-    func requestDelivered(_ delivery: ServiceDelivery, payload: [UInt8]) {
+    package func requestDelivered(_ delivery: ServiceDelivery, payload: [UInt8]) {
         guard let trace = token.requestCapture else { return }
         let tag = UInt16(payload[2]) | UInt16(payload[3]) << 8
         trace.delivery(delivery, kind: token.kind, tag: tag)
     }
 
-    func requestFinished() { step(.send) }
+    package func requestFinished() { step(.send) }
 }

@@ -13,14 +13,17 @@
 // work record list. It never interprets the state.
 //
 // The ABI comes from glue/SwiftGlue.roc: `roc_swift_abi.h` declares the
-// symbols and record layouts and is this file's bridging header for every file here, and
+// symbols and record layouts, which Swift imports as `RocABI`, and
 // `RocGlueCore.swift` builds and reads Roc lists and wraps the page procedures.
 
 import AppKit
+import HostCore
+import HostDrawing
+import HostObserve
 // MARK: - Applying commands to AppKit
 
 @MainActor
-final class Host: NSObject {
+package final class Host: NSObject {
     let elements = ElementRegistry()
     let engine = EngineInstance()
     let turnQueue = TurnQueue()
@@ -36,7 +39,7 @@ final class Host: NSObject {
     // the active tick so node writes still test just one Boolean.
     private(set) var trackingWork = WorkSentry.current != nil
     private(set) var trackingWrites = WorkSentry.current != nil || Signposts.active
-    var observation: ObserveTick? {
+    package var observation: ObserveTick? {
         didSet {
             trackingWork = observation != nil || WorkSentry.current != nil
             trackingWrites = trackingWork || Signposts.active
@@ -127,7 +130,7 @@ final class Host: NSObject {
     var specSteps: SpecSteps?
     weak var specPointerWindow: WindowHost?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
-    var held: HeldEffects?
+    package var held: HeldEffects?
     let probes: Probes
     let bench: Bench?
     private let captureProbe: CaptureProbe?
@@ -272,7 +275,7 @@ final class Host: NSObject {
 
     /// Post work owned by this page in submission order. A body that posts
     /// another has counted it before finishing, even across FIFO batches.
-    func post(_ body: @escaping @MainActor @Sendable () -> Void) {
+    package func post(_ body: @escaping @MainActor @Sendable () -> Void) {
         guard !turnQueue.retired else { return }
         pending.begin(.posted)
         MainActorFIFO.shared.post { [weak self, pending] in
@@ -898,7 +901,7 @@ final class Host: NSObject {
         return commands
     }
 
-    func markSurfaceAccessibility(_ surface: DrawingSurface) {
+    package func markSurfaceAccessibility(_ surface: DrawingSurface) {
         dirtySurfaceAccessibility[ObjectIdentifier(surface)] = surface
     }
 

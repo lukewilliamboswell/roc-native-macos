@@ -1,9 +1,10 @@
 import Foundation
+import HostCore
 
 /// One seal per app delegate. Only the optional service whose Roc thunk
 /// runs contributes a factory to this registry. The registry survives reload.
 @MainActor
-final class Grants {
+package final class Grants {
     private var sealState = GrantSeal()
     private static var registering: Grants?
     private(set) var services = ServiceRegistry.core
@@ -34,7 +35,7 @@ final class Grants {
 
     /// Called only by each optional service's own C entry point. Reject
     /// off-main calls without reading the process's mutable launch state.
-    nonisolated static func register(_ feature: Feature, teardownOrder: Int,
+    package nonisolated static func register(_ feature: Feature, teardownOrder: Int,
                                      _ factory: @escaping @MainActor (ServiceContext) -> ServiceHandler) -> UInt8 {
         guard Thread.isMainThread else { return 254 }
         return MainActor.assumeIsolated {

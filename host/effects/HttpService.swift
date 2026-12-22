@@ -1,4 +1,8 @@
 import Foundation
+import HostCore
+import HostObserve
+import RocHost
+import class RocHost.Host
 
 // MARK: - The main thread's side
 

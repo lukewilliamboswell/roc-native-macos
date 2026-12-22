@@ -22,6 +22,7 @@
 // loop (docs/architecture-media.adoc, "Surface shaders").
 
 import AppKit
+import HostCore
 import Metal
 
 /// The two stages.

@@ -1,6 +1,9 @@
+@testable import HostObserve
+@testable import HostTestSupport
+
 @MainActor
 enum ObserveSummaryTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("ObserveSummaryTests.complete") {
             try compare("", header + table)
         },

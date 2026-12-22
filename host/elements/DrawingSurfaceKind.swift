@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostDrawing
 
 @MainActor
 final class DrawingSurfaceKind: ElementHandler, ElementKind {
@@ -39,4 +41,11 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
         surface.onShaderStatus = nil
         surface.host = nil
     }
+}
+
+extension Host: SurfacePage {
+    package var isRetired: Bool { turnQueue.retired }
+    package var isDriven: Bool { specSteps != nil }
+    package func observationID(of window: NSWindow?) -> Int64 { self.window(for: window)?.observationID ?? 0 }
+    package func isMinimized(_ window: NSWindow) -> Bool { self.window(for: window)?.state == .minimized }
 }

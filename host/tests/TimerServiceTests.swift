@@ -1,4 +1,7 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 import Synchronization
 
 private final class ManualTimerClock: Clock {
@@ -51,7 +54,7 @@ private final class ManualTimerClock: Clock {
 
 @MainActor
 enum TimerServiceTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("TimerServiceTests.intervalClampsStalledDeadlineAndCancelsSleep") {
             let pending = Pending()
             let requests = Requests(pending: pending)
@@ -67,14 +70,14 @@ enum TimerServiceTests {
             let ticket = try require(requests[7]?.request, "Missing interval request.")
             var period = Reader([10, 0, 0, 0])
             timers.start(id: 7, kind: 4, progressMS: 0, handles: [], &period)
-            try ServiceTableTests.wait { clock.deadline == origin.advanced(by: .milliseconds(10)) }
+            try MainLoop.wait { clock.deadline == origin.advanced(by: .milliseconds(10)) }
             try check(pending.requests == 0, "An interval counted as work for await-work.")
             clock.advance(.milliseconds(45))
-            try ServiceTableTests.wait { answers.count == 1 && clock.deadline == origin.advanced(by: .milliseconds(55)) }
+            try MainLoop.wait { answers.count == 1 && clock.deadline == origin.advanced(by: .milliseconds(55)) }
             clock.advance(.milliseconds(9))
             try check(answers == [ticket], "A stalled interval emitted catch-up ticks.")
             clock.advance(.milliseconds(1))
-            try ServiceTableTests.wait { answers.count == 2 && clock.deadline != nil }
+            try MainLoop.wait { answers.count == 2 && clock.deadline != nil }
             requests.cancel(7, cancelHeld: { _ in false }, drop: { _ in })
             try check(clock.deadline == nil && requests[7] == nil, "Cancellation left the interval sleeping.")
             clock.advance(.seconds(10))

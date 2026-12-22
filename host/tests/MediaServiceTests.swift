@@ -1,4 +1,8 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum MediaServiceTests {
@@ -35,7 +39,7 @@ enum MediaServiceTests {
         guard case .next = result else { throw ItfProblem("set-media rejected a declared query.") }
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("MediaServiceTests.systemFactQueries") {
             let allOn = MediaFacts(dark: true, increaseContrast: true, reduceMotion: true,
                                    reduceTransparency: true, invertColors: true)
@@ -62,12 +66,12 @@ enum MediaServiceTests {
             let spec = SpecSteps("roc-spec 1\n0\tinitial-media\t\(motion)\ttrue\n")
             try ServiceTableTests.recording(spec: spec, configure: { keys([motion, light], &$0) }) { host in
                 host.apply([0] + subscribe(7, motion) + subscribe(8, motion), layout: false)
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 try check(ServiceTableTests.received.isEmpty, "Mount resent a seeded value.")
                 try set(motion, "false", on: host)
                 host.cancelEffect(id: 7)
                 host.apply([0] + subscribe(7, light) + ServiceTableTests.effect(9, kind: 22), layout: false)
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 let frames = ServiceTableTests.received
                 try check(frames.map(\.id) == [8, 9], "A stale update answered a cancelled or re-used id.")
                 try check(frames[0].bytes == Wire.serviceAnswer(tag: 22, [0], handleCount: 0, last: false),
@@ -90,7 +94,7 @@ enum MediaServiceTests {
                 try check(host.request(8) != nil && host.request(9) == nil,
                           "The update closed a subscription or the snapshot left its request open.")
                 try set(motion, "false", on: host)
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 try check(ServiceTableTests.received == frames, "Setting the same value emitted another update.")
             }
         },
@@ -103,14 +107,14 @@ enum MediaServiceTests {
                 NSApp.appearance = NSAppearance(named: .darkAqua)
                 host.apply([0] + subscribe(4, light), layout: false)
                 try check(ServiceTableTests.received.isEmpty, "A boot-gap update entered Roc during subscription.")
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 let dark = ServiceTableTests.Frame(id: 4, bytes: Wire.serviceAnswer(tag: 22, [0], handleCount: 0, last: false))
                 try check(ServiceTableTests.received == [dark], "A light-to-dark change before subscription was lost.")
 
                 let window = host.primaryWindow.window
                 window.appearance = NSAppearance(named: .darkAqua)
                 NSApp.appearance = NSAppearance(named: .aqua)
-                try ServiceTableTests.wait { ServiceTableTests.received.count >= 2 && host.pending.posted == 0 }
+                try MainLoop.wait { ServiceTableTests.received.count >= 2 && host.pending.posted == 0 }
                 let bright = ServiceTableTests.Frame(id: 4, bytes: Wire.serviceAnswer(tag: 22, [1], handleCount: 0, last: false))
                 try check(ServiceTableTests.received == [dark, bright],
                           "An application appearance change should update a subscription even when its window stays dark.")

@@ -1,12 +1,14 @@
+import HostCore
+
 /// The main actor owns one instance per use of an effect id. A background
 /// callback holds only the immutable ObservedEffect. A late result can
 /// therefore describe a queue crossing without reopening a cancelled use.
-struct EffectRecords {
+package struct EffectRecords {
     enum Phase: String {
         case fresh, asked, queued, running, answered, timedOut, cancelled, delivered
     }
 
-    enum Action: String {
+    package enum Action: String {
         case effect, startWork, post, progressHttp, finishHttp, complete, workerReplied
         case timedOut, cancelEffect, send, teardownEffects, resultPosted, resultDelivered
     }
@@ -58,7 +60,7 @@ extension ObservedEffect {
     }
 
     /// Taken on the producing thread, before hopping to the main actor.
-    func resultPosted(_ outcome: ObserveOutcome) {
+    package func resultPosted(_ outcome: ObserveOutcome) {
         transition(.resultPosted, outcome: outcome)
         switch kind {
         case 1: requestCapture?.record(.finishHttpPosted)
@@ -71,21 +73,21 @@ extension ObservedEffect {
 
 /// The producer takes both timestamps on its own queue. Its interval and
 /// posted result exist even if the main actor can no longer accept them.
-struct EffectJob: Sendable {
-    let token: ObservedEffect
+package struct EffectJob: Sendable {
+    package let token: ObservedEffect
     let start: Int64
 
-    init(_ token: ObservedEffect) {
+    package init(_ token: ObservedEffect) {
         self.token = token
         self.start = token.now()
     }
 
-    struct Result: Sendable {
+    package struct Result: Sendable {
         let key: Int64
         let outcome: ObserveOutcome
     }
 
-    func finish(_ outcome: ObserveOutcome) -> Result {
+    package func finish(_ outcome: ObserveOutcome) -> Result {
         let end = token.now()
         token.span(.job, thread: Observe.threadID(), start: start, end: end)
         token.resultPosted(outcome)
@@ -94,17 +96,17 @@ struct EffectJob: Sendable {
 }
 
 @MainActor
-final class EffectObservation {
-    let token: ObservedEffect
+package final class EffectObservation {
+    package let token: ObservedEffect
     private var records = EffectRecords()
 
-    init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
+    package init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         token = ObservedEffect(session, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates)
         session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
         step(.effect)
     }
 
-    func step(_ action: EffectRecords.Action, at: Int64? = nil, outcome: ObserveOutcome = .ok, bytes: Int = 0) {
+    package func step(_ action: EffectRecords.Action, at: Int64? = nil, outcome: ObserveOutcome = .ok, bytes: Int = 0) {
         token.transition(action, outcome: outcome)
         guard let event = records.apply(action) else { return }
         let turn = event == .requested || event == .delivered ? token.session.currentTurn : 0
@@ -112,14 +114,14 @@ final class EffectObservation {
         token.record(event, at: at, turn: turn, bytes: bytes, outcome: terminal ? outcome : nil)
     }
 
-    func accept(_ result: EffectJob.Result) {
+    package func accept(_ result: EffectJob.Result) {
         guard result.key == token.key else { return }
         step(.resultDelivered, outcome: result.outcome)
     }
 
     /// The same envelope is used by real services and held spec answers.
     /// Status depends only on the answer tag and the worker fault byte.
-    func answer(_ payload: [UInt8], last: Bool) {
+    package func answer(_ payload: [UInt8], last: Bool) {
         if !last {
             if token.kind == 1 { step(.progressHttp, bytes: payload.count) }
             return

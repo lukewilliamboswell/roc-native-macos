@@ -1,3 +1,6 @@
+@testable import HostCore
+@testable import HostTestSupport
+
 @MainActor
 enum WireTests {
     static let cases: [Case] = [

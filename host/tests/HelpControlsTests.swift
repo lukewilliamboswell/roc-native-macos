@@ -1,4 +1,8 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum HelpControlsTests {
@@ -120,7 +124,7 @@ enum HelpControlsTests {
         return reason
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("HelpControlsTests.refCommandsWaitForMountedViews") {
             try withRecordingHost { host in
                 host.timed { batch(element("ui-button", 1)) }
@@ -512,7 +516,7 @@ enum HelpControlsTests {
             if replace {
                 host.timed { batch(remove(3), element("ui-row", 4, in: 2), listener("select", kind: 0, handler: 16, at: 4)) }
             }
-            try ServiceTableTests.wait { host.pending.posted == 0 }
+            try MainLoop.wait { host.pending.posted == 0 }
             if replace {
                 try check(selected.parent == nil && events.isEmpty, "Selection should reach neither the detached row nor its replacement.")
             } else {

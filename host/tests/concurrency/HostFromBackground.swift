@@ -1,3 +1,4 @@
+@testable import RocHost
 import Dispatch
 
 func callHostFromBackground(_ host: Host) {

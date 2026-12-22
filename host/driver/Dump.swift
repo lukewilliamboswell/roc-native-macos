@@ -1,6 +1,8 @@
 // The window as an S-expression (`expect-dump`, `expect-tree`).
 
 import AppKit
+import HostCore
+import HostDrawing
 
 /// One item of a dumped node: a node, or a fixed form such as `(more)`.
 @MainActor
@@ -354,14 +356,7 @@ extension Host {
         SpecSteps.quote(s)
     }
 
-    /// A value as a bare word when it is one (`secondary-label`,
-    /// `line:1:separator`, `64`), and quoted otherwise.
-    static func atom(_ s: String) -> String {
-        let plain = !s.isEmpty && s.unicodeScalars.allSatisfy { c in
-            (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "-" || c == ":" || c == "." || c == "_"
-        }
-        return plain ? s : quote(s)
-    }
+    static func atom(_ s: String) -> String { SpecSteps.atom(s) }
 }
 
 /// The host's menu structure, before AppKit adds system content and validates actions.

@@ -29,6 +29,10 @@
 // docs/architecture-services.adoc states why unwinding is safe.
 
 import Foundation
+import HostCore
+import HostObserve
+import RocABI
+import RocHost
 import Synchronization
 
 /// One job, as the main thread hands it to a worker thread: plain Swift

@@ -1,9 +1,10 @@
+import HostCore
 import Synchronization
 
 /// One wire-ID use, shared with its producer. The lock keeps the periodic
 /// snapshots in the same order as the producer and main-actor events.
-final class ServiceRequestCapture: Sendable {
-    enum Action: String, Sendable {
+package final class ServiceRequestCapture: Sendable {
+    package enum Action: String, Sendable {
         case effect, cancelEffect, teardownEffects
         case progressHttpPosted, finishHttpPosted, deliverWorkPosted, fileAnswerPosted, storageAnswerPosted
         case progressHttp, finishHttp, expireHttp, deliverWork, fileAnswer, storageAnswer, fire, answer
@@ -35,7 +36,7 @@ final class ServiceRequestCapture: Sendable {
         session.step("service_requests", instance, "", prefix + [current.phase, current.posted, current.progress])
     }
 
-    func record(_ action: Action, args: [Int64] = []) {
+    package func record(_ action: Action, args: [Int64] = []) {
         state.withLock { current in
             session.step("service_requests", instance, action.rawValue, identity + args)
             switch action {
@@ -56,7 +57,7 @@ final class ServiceRequestCapture: Sendable {
         }
     }
 
-    func delivery(_ delivery: ServiceDelivery, kind: UInt16, tag: UInt16) {
+    package func delivery(_ delivery: ServiceDelivery, kind: UInt16, tag: UInt16) {
         let action: Action
         switch (kind, tag) {
         case (1, 26): action = .progressHttp

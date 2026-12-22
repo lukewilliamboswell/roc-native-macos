@@ -1,4 +1,8 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 import Synchronization
 
 @MainActor
@@ -69,21 +73,15 @@ enum RocListTests {
 }
 
 enum HostTestHeapFrees {
-    private static let outstanding = Mutex(Set<UInt>())
-
-    static func didFree(_ address: UInt) {
-        _ = outstanding.withLock { $0.remove(address) }
-    }
-
     static func check(_ lists: [RocList], during release: () -> Void,
                       file: StaticString = #filePath, line: UInt = #line) throws {
         let addresses = Set(lists.map { UInt(bitPattern: $0.elements! - MemoryLayout<Int>.size) })
-        outstanding.withLock { $0 = addresses }
-        defer { outstanding.withLock { $0.removeAll() } }
+        TestHeapFrees.outstanding.withLock { $0 = addresses }
+        defer { TestHeapFrees.outstanding.withLock { $0.removeAll() } }
 
         release()
 
-        let remaining = outstanding.withLock { $0.count }
+        let remaining = TestHeapFrees.outstanding.withLock { $0.count }
         if remaining > 0 {
             throw CheckFailure(message: "Freed \(addresses.count - remaining) of \(addresses.count) allocations.",
                                file: file, line: line)

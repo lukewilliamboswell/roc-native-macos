@@ -1,6 +1,9 @@
+@testable import HostCore
+@testable import HostTestSupport
+
 @MainActor
 enum WorkTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("WorkTests.generatedDeltas") {
             let names = specWorkCounterNames
             let ops = WorkOp.allCases

@@ -27,6 +27,9 @@ a pull request.
   recompiles only what changed, so do not delete `build/` between edits.
   Keep one checkout for one task, because its build state is what makes the
   next build quick.
+- After a host change, `blueprint run build -- --platform --native` compiles
+  what the change reaches and links it for apps. The full gate, the bundle and a
+  release do not accept that host and compile their own from clean.
 - Build apps with `--opt=dev`. Use `--opt=speed` to ship or to measure.
 - Run `blueprint run check -- --smoke` before you hand over or commit a
   change. It reuses results whose inputs are unchanged and lists what it did
@@ -139,6 +142,9 @@ a pull request.
   in the platform only when a platform module imports it. Keep an app's
   shared package URL identical to the platform's in this repository.
 
+- The host is several Swift modules, listed in `scripts/src/HostModules.roc`.
+  Give a declaration another module needs `package` access and leave the
+  rest internal or private.
 - The host layout and standing rules are in [Host structure](docs/architecture.adoc#host-structure).
 - The native vocabulary in `platform/Ui.roc`; the platform root in
   `platform/main.roc`.

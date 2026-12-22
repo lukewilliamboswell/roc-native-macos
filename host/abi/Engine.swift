@@ -1,6 +1,8 @@
 // The engine instance across the ABI, through the generated glue.
 
 import Foundation
+import HostCore
+import RocABI
 
 // MARK: - The engine across the ABI
 

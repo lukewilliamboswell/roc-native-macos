@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// A native titled border with one inset child in the box's content view.
 @MainActor

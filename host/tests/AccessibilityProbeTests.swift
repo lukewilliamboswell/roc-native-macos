@@ -1,4 +1,6 @@
 import AppKit
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum AccessibilityProbeTests {

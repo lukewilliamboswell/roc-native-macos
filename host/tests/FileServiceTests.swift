@@ -1,8 +1,12 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum FileServiceTests {
-    static let cases = readCases + panelCases
+    static let cases: [Case] = readCases + panelCases
 
     private static let readCases: [Case] = [
         Case("FileServiceTests.cancelInBatchAndReuseFileRequest") {
@@ -28,7 +32,7 @@ enum FileServiceTests {
                 files.didSubmitRead = { submitted.append($0.sequence) }
                 host.apply([0] + read(start: 0) + ServiceTableTests.cancel(3) + read(start: 2), layout: false)
                 try check(host.pending.requests == 1, "Reusing the ID leaked or undercounted a pending claim.")
-                try ServiceTableTests.wait { host.pending.requests == 0 }
+                try MainLoop.wait { host.pending.requests == 0 }
                 let reply = Wire.serviceAnswer(tag: 16, [3, 4], handleCount: 0, last: true)
                 try check(submitted == [2] && ServiceTableTests.received == [.init(id: 3, bytes: reply)] && host.request(3) == nil,
                           "The cancelled read started on the file queue, answered, or kept its flight.")
@@ -52,7 +56,7 @@ enum FileServiceTests {
                 // Retain the old node and reuse its engine ID before the
                 // posted retry runs. The original view is no longer mounted.
                 host.apply(batch)
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)
                 let count = roc_test_engine_calls(&calls, calls.count)
                 try check(!calls.prefix(count).contains(ROC_TEST_HANDLES),
@@ -60,7 +64,7 @@ enum FileServiceTests {
                 try check(host.node(11) !== retired, "The test did not reuse the file button's engine ID.")
             }
         },
-        Case("FileServiceTests.nativeFilePanelsUseTheOriginAndPendingSaveFollowsItsOwner") {
+        Case("FileServiceTests.nativeFilePanelsUseTheOriginAndPendingSaveFollowsItsOwner", instantSheets: true) {
             try ServiceTableTests.recording(.core) { host in
                 let owner = host.primaryWindow
                 let files = try require(host.fileService, "Missing file service.")
@@ -116,7 +120,7 @@ enum FileServiceTests {
         },
     ]
     private static func waitForPanel(_ message: String, until done: () -> Bool) throws {
-        do { try ServiceTableTests.wait(until: done) }
+        do { try MainLoop.wait(until: done) }
         catch { throw CheckFailure(message: message, file: #filePath, line: #line) }
     }
 }

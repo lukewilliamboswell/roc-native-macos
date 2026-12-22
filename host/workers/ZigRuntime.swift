@@ -1,3 +1,6 @@
+import HostCore
+import RocABI
+
 // Zig traps and unrecoverable worker runtime errors take the same path as
 // a host failure. The message borrows the panic frame only for this call.
 @_cdecl("zl_host_fatal")

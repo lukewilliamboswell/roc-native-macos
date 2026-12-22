@@ -10,8 +10,8 @@ enum Denial: Equatable {
 }
 
 /// Policy is complete even when the corresponding handler is absent from the binary.
-enum ServicePolicy {
-    enum Decision: Equatable {
+package enum ServicePolicy {
+    package enum Decision: Equatable {
         case run
         case deny([UInt8])
         case stop
@@ -29,7 +29,7 @@ enum ServicePolicy {
         342: .grant(.audio, denied: .stop), 343: .grant(.audio, denied: .stop),
     ]
 
-    static let specFeatures: [String: Feature] = [
+    package static let specFeatures: [String: Feature] = [
         "stub-http": .http, "fail-http": .http, "http-progress": .http,
         "pool": .workers, "workers": .workers, "hold-worker-replies": .workers,
         "audio-clock": .audio, "render": .audio, "require-av-timing": .audio, "mark-av-timing": .audio,
@@ -37,7 +37,7 @@ enum ServicePolicy {
         "snapshot": .audio, "history": .audio, "eq": .audio, "sources": .audio,
     ]
 
-    static func check(kind: UInt16, grants: GrantTable) -> Decision {
+    package static func check(kind: UInt16, grants: GrantTable) -> Decision {
         switch authorities[kind] {
         case nil: return .unknown
         case .free: return .run
@@ -50,7 +50,7 @@ enum ServicePolicy {
         }
     }
 
-    static func httpDenied(_ url: String) -> [UInt8] {
+    package static func httpDenied(_ url: String) -> [UInt8] {
         notGranted("\(url) is not an origin this app grants in Grants.http")
     }
 

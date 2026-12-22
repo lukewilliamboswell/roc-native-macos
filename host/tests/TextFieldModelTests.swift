@@ -1,4 +1,6 @@
 import AppKit
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum TextFieldModelTests {
@@ -290,7 +292,7 @@ enum TextFieldModelTests {
 }
 
 extension TextFieldModelTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("TextFieldModelTests.acceptedEditWritesNothing") {
             try withReady { run in
                 run.respond("abc", Selection(3))

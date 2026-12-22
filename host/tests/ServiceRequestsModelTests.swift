@@ -1,9 +1,12 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum ServiceRequestsModelTests {
     static let model = "service_requests"
-    static let cases = [
+    static let cases: [Case] = [
         Case("ServiceRequestsModelTests.cancelBeforeDenialDeliveredTest") { try cancelBeforeDenialDeliveredTest() },
         Case("ServiceRequestsModelTests.progressCancelDropTest") { try progressCancelDropTest() },
         Case("ServiceRequestsModelTests.intervalTickCancelTest") { try intervalTickCancelTest() },
@@ -360,7 +363,7 @@ enum ServiceRequestsModelTests {
             host.apply([0] + denied + ServiceTableTests.cancel(7) + replacement, layout: false)
             var finished = false
             host.post { finished = true }
-            try ServiceTableTests.wait { finished }
+            try MainLoop.wait { finished }
             let ledger = try require(host.held, "No spec ledger.")
             try check(ledger.issued.map(\.number) == [1, 2] && ledger.issued.map(\.stateName) == ["denied", "pending"],
                       "A refusal lost its number or answered the replacement.")
@@ -423,7 +426,7 @@ enum ServiceRequestsModelTests {
             host.apply([0] + read, layout: false)
             var drained = false
             host.post { drained = true }
-            try ServiceTableTests.wait { drained }
+            try MainLoop.wait { drained }
             let expected = Wire.serviceAnswer(tag: 3, Array("new".utf8), handleCount: 0, last: true)
             try check(ServiceTableTests.received == [.init(id: 1, bytes: expected)],
                       "The cancelled read answered the reused id.")

@@ -80,8 +80,3 @@ struct SyncChanges {
         }
     }
 }
-
-struct CommandTotals {
-    var count = 0
-    var bytes = 0
-}

@@ -1,11 +1,16 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum SplitPanesModelTests {
     static let model = "split_panes"
     private static var events: [QueuedEvent] = []
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("SplitPanesModelTests.dragPastMinimumCollapsesTest") {
             let run = Run()
             run.finish()

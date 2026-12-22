@@ -1,4 +1,7 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum ToolbarItemsModelTests {

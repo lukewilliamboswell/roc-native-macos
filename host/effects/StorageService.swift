@@ -1,4 +1,6 @@
 import Foundation
+import HostCore
+import HostObserve
 
 @MainActor
 final class StorageService: ServiceHandler {

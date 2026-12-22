@@ -1,4 +1,4 @@
-// Drawing surfaces (`ui-surface`) and overlays (`ui-overlay`).
+// Drawing surfaces (`ui-surface`).
 //
 // A surface is one view that draws an ordered scene (`Ui.Mark`s, one per
 // line of its `scene` attribute) with Core Graphics. A new scene redraws
@@ -25,6 +25,8 @@
 // surface leaves its window (docs/architecture-media.adoc, "Drawing surfaces").
 
 import AppKit
+import HostCore
+import HostObserve
 import QuartzCore
 
 // MARK: - The scene
@@ -89,14 +91,14 @@ enum Scene {
             switch verb {
             case "fill":
                 let word = w.word("a colour")
-                marks.append(.fill(w.shape(&points), Host.color(word), word))
+                marks.append(.fill(w.shape(&points), ColorWords.color(word), word))
             case "stroke":
                 let word = w.word("a colour")
                 // A constant width is not negative; a bound one below 0
                 // draws as 0.
                 let width = w.sceneNumber()
                 if width.source == nil, width.offset < 0 { w.fail("a line width is not negative") }
-                marks.append(.stroke(w.shape(&points), Host.color(word), word, width))
+                marks.append(.stroke(w.shape(&points), ColorWords.color(word), word, width))
             case "save":
                 depth += 1
                 marks.append(.save)
@@ -465,8 +467,8 @@ struct TrailSpec: Equatable {
 
 /// `ui-surface`: a drawing surface (see the top of this file).
 @MainActor
-final class DrawingSurface: NSView {
-    weak var host: Host?
+package final class DrawingSurface: NSView {
+    package weak var host: (any SurfacePage)?
     /// The most pixels one history bitmap holds; a larger surface keeps its
     /// history below its backing scale. Measured on Apple silicon (M-series,
     /// Core Graphics on the CPU), compositing the previous frame costs about
@@ -492,10 +494,10 @@ final class DrawingSurface: NSView {
     private(set) var displayPaced = false
     private var trail: TrailSpec?
     private var resetWord: String?
-    private(set) var label = ""
+    package private(set) var label = ""
     private var surfaceAccessibility = SurfaceAccessibility()
     private var descriptionDetails: String?
-    var regionCount: Int { surfaceAccessibility.count }
+    package var regionCount: Int { surfaceAccessibility.count }
     #if HOST_TEST
     var onAccessibilityLayoutChanged: (() -> Void)?
     #endif
@@ -533,12 +535,12 @@ final class DrawingSurface: NSView {
     private var shadersDirty = false
     /// Reports the shader status (`none`, `running`, `fallback`, or
     /// `failed` and an error a line) as the `shader` event's payload.
-    var onShaderStatus: ((String) -> Void)?
+    package var onShaderStatus: ((String) -> Void)?
     /// The next frame time a `ROC_SURFACE_SHOTS` snapshot is due, and how many.
     private var nextShot: Double?
     private var shots = 0
 
-    init() {
+    package init() {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
@@ -551,12 +553,12 @@ final class DrawingSurface: NSView {
 
     required init?(coder: NSCoder) { fatal("DrawingSurface is not archived") }
 
-    override var isFlipped: Bool { true }
+    package override var isFlipped: Bool { true }
 
     /// The attributes a surface reads. `DrawingSurfaceKind` classifies their layout cost.
-    static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params"]
+    package static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params"]
 
-    func apply(_ name: String, _ value: String?) {
+    package func apply(_ name: String, _ value: String?) {
         let word = value ?? ""
         switch name {
         case "scene":
@@ -572,7 +574,7 @@ final class DrawingSurface: NSView {
             }
             markAccessibilityChanged()
         case "background":
-            background = Host.color(value ?? "clear")
+            background = ColorWords.color(value ?? "clear")
         case "pacing":
             switch value ?? "on-demand" {
             case "on-demand": displayPaced = false
@@ -643,7 +645,7 @@ final class DrawingSurface: NSView {
         host?.markSurfaceAccessibility(self)
     }
 
-    func reconcileAccessibility() -> Bool {
+    package func reconcileAccessibility() -> Bool {
         // The state calls the surface's AppKit setters while updating its
         // own region records. Move it out to avoid overlapping Swift access.
         var state = surfaceAccessibility
@@ -657,13 +659,13 @@ final class DrawingSurface: NSView {
         setAccessibilityHelp(toolTip)
     }
 
-    override func setAccessibilityHelp(_ accessibilityHelp: String?) {
+    package override func setAccessibilityHelp(_ accessibilityHelp: String?) {
         // A tooltip wrapper also supplies help. Keep the graphic's own
         // description in the tree and leave the visual tooltip in place.
         super.setAccessibilityHelp(descriptionDetails ?? accessibilityHelp)
     }
 
-    func postAccessibilityLayoutChanged() {
+    package func postAccessibilityLayoutChanged() {
         guard window != nil else { return }
         NSAccessibility.post(element: self, notification: .layoutChanged)
         #if HOST_TEST
@@ -672,7 +674,7 @@ final class DrawingSurface: NSView {
     }
 
     /// Draw a new frame at the next repaint.
-    func wantFrame() {
+    package func wantFrame() {
         due = true
         needsDisplay = true
     }
@@ -703,7 +705,7 @@ final class DrawingSurface: NSView {
         }
         let host = host
         let previous = host?.observation
-        let tick = ObserveTick(session, window: host?.window(for: window)?.observationID ?? 0)
+        let tick = ObserveTick(session, window: host?.observationID(of: window) ?? 0)
         tick.paint = true
         host?.observation = tick
         defer {
@@ -723,7 +725,7 @@ final class DrawingSurface: NSView {
 
     /// The new frame, if one is due. A surface on the frame clock draws
     /// its frames at its ticks alone, so a change waits for the next one.
-    func produceIfDue() {
+    package func produceIfDue() {
         if due, !ticking { produce(SurfaceFrameTiming(label: label, time: FrameClock.shared.now, link: nil)) }
     }
 
@@ -891,7 +893,7 @@ final class DrawingSurface: NSView {
     /// (at 2 pixels a point, the scene fitted as the surface fits it), each
     /// waited for; the GPU's mean and most time a frame, in milliseconds,
     /// or nil without a shader running.
-    func benchShaders(frames: Int, width: Int, height: Int) -> (Double, Double)? {
+    package func benchShaders(frames: Int, width: Int, height: Int) -> (Double, Double)? {
         guard let metal, warpProgram != nil || compositeProgram != nil else { return nil }
         let target = MetalTarget(renderer: metal.renderer, width: width, height: height, scale: 2)
         let w = Double(width) / 2, h = Double(height) / 2
@@ -1043,7 +1045,7 @@ final class DrawingSurface: NSView {
 
     /// Draw with Metal while display-paced, on the frame clock and Metal is
     /// chosen and there; with Core Graphics otherwise.
-    func updateRenderer() {
+    package func updateRenderer() {
         let wants = ticking && SurfaceRenderer.usesMetal
         if wants, metal == nil {
             metal = MetalSurface.make(over: layer)
@@ -1052,7 +1054,7 @@ final class DrawingSurface: NSView {
             layoutMetal()
             needsDisplay = true
         } else if !wants, let old = metal {
-            old.remove(mayWait: host?.turnQueue.retired == false)
+            old.remove(mayWait: host?.isRetired == false)
             metal = nil
             wantFrame()
         }
@@ -1062,7 +1064,7 @@ final class DrawingSurface: NSView {
     /// Which renderer draws this surface.
     var rendererName: String { metal == nil ? "core graphics" : "metal (\(MetalRenderer.device?.name ?? ""))" }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         surfaceAccessibility.updateFrames(in: self)
         layoutMetal()
@@ -1093,11 +1095,11 @@ final class DrawingSurface: NSView {
     }
 
     private var capturing = false
-    private(set) var captureReadFailed = false
+    package private(set) var captureReadFailed = false
 
     /// Use the view's drawing path just for the cache pass, then restore
     /// both the presentation layer and the normal drawing policy.
-    func prepareCapture() -> (@MainActor () -> Void)? {
+    package func prepareCapture() -> (@MainActor () -> Void)? {
         captureReadFailed = false
         guard wantsUpdateLayer else { return nil }
         let previous = layer?.contents
@@ -1117,9 +1119,9 @@ final class DrawingSurface: NSView {
 
     /// With a trail the layer shows the latest history bitmap; without one,
     /// `draw(_:)` draws the frame at the backing scale.
-    override var wantsUpdateLayer: Bool { !capturing && (trail != nil || metal != nil) }
+    package override var wantsUpdateLayer: Bool { !capturing && (trail != nil || metal != nil) }
 
-    override func updateLayer() {
+    package override func updateLayer() {
         if metal != nil {
             // The Metal layer above shows the frame.
             layer?.contents = nil
@@ -1129,7 +1131,7 @@ final class DrawingSurface: NSView {
         layer?.contents = current
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         if capturing {
             if !withLayerFrame({ image in
                 DrawingSurface.drawImage(image, width: bounds.width, height: bounds.height)
@@ -1150,7 +1152,7 @@ final class DrawingSurface: NSView {
         c.restoreGState()
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    package override func setFrameSize(_ newSize: NSSize) {
         let changed = newSize != frame.size
         super.setFrameSize(newSize)
         if changed {
@@ -1160,18 +1162,18 @@ final class DrawingSurface: NSView {
         }
     }
 
-    override func viewDidChangeBackingProperties() {
+    package override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         clearHistory()
         layoutMetal()
     }
 
-    override func viewDidChangeEffectiveAppearance() {
+    package override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         wantFrame()
     }
 
-    override func viewDidMoveToWindow() {
+    package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil {
             // Removed: let go of the history and stop the frames.
@@ -1183,22 +1185,22 @@ final class DrawingSurface: NSView {
         wantFrame()
     }
 
-    override func viewDidHide() {
+    package override func viewDidHide() {
         super.viewDidHide()
         updateTicking()
     }
 
-    override func viewDidUnhide() {
+    package override func viewDidUnhide() {
         super.viewDidUnhide()
         updateTicking()
     }
 
     /// Display-paced surfaces run while their window is visible.
-    func updateTicking() {
+    package func updateTicking() {
         let wants: Bool
         if displayPaced, let window, !isHiddenOrHasHiddenAncestor {
-            let driven = host?.specSteps != nil || Settings.current.screen == .virtual || Settings.current.avTiming
-            let minimized = window.isMiniaturized || host?.window(for: window)?.state == .minimized
+            let driven = host?.isDriven == true || Settings.current.screen == .virtual || Settings.current.avTiming
+            let minimized = window.isMiniaturized || host?.isMinimized(window) == true
             wants = window.isVisible && !minimized && (driven || window.occlusionState.contains(.visible))
         } else {
             wants = false
@@ -1207,10 +1209,10 @@ final class DrawingSurface: NSView {
         updateRenderer()
     }
 
-    var ticking: Bool { FrameClock.shared.isTicking(self) }
+    package var ticking: Bool { FrameClock.shared.isTicking(self) }
 
     /// Whether a mark of the scene reads `source`.
-    func reads(_ source: String) -> Bool {
+    package func reads(_ source: String) -> Bool {
         func shape(_ s: SceneShape) -> Bool {
             switch s {
             case .path: return false
@@ -1236,7 +1238,7 @@ final class DrawingSurface: NSView {
     /// What the surface shows, drawn at twice its size in points into an
     /// sRGB bitmap; the colour at the point (`x`, `y`) from its top-left, as
     /// percentages of red, green, blue (not premultiplied) and opacity.
-    func probe(_ x: Double, _ y: Double) -> [Int] {
+    package func probe(_ x: Double, _ y: Double) -> [Int] {
         produceIfDue()
         if let metal {
             // The read follows the frames on the same queue.
@@ -1280,7 +1282,7 @@ final class DrawingSurface: NSView {
 
     /// The surface's head in a spec's dump: its label, size, pacing and
     /// trail (`:trail held` once its trail has a bitmap, `empty` before).
-    func dumpHead(topOffset: CGFloat?) -> String {
+    package func dumpHead(topOffset: CGFloat?) -> String {
         let pacing = displayPaced ? "display" : "on-demand"
         // `if case`, not `current != nil`: Swift 6.3 resolves `!=` on an
         // optional CF type to `Equatable`'s, through the CoreFoundation
@@ -1291,17 +1293,17 @@ final class DrawingSurface: NSView {
         let history = trail == nil ? "" : " :trail \(held ? "held" : "empty")"
         let shading = shaderWord.map { " :shader \($0)" } ?? ""
         let top = topOffset.map { " :top-offset \(Int($0.rounded()))" } ?? ""
-        return "\(Host.quote(label)) :width \(Int(bounds.width)) :height \(Int(bounds.height))\(top) :pacing \(pacing)\(displayPaced ? " :ticking \(ticking ? "#t" : "#f")" : "")\(history)\(shading)"
+        return "\(SpecSteps.quote(label)) :width \(Int(bounds.width)) :height \(Int(bounds.height))\(top) :pacing \(pacing)\(displayPaced ? " :ticking \(ticking ? "#t" : "#f")" : "")\(history)\(shading)"
     }
 
     /// The last frame's scene, one form a line, for a spec's dump: the
     /// space it maps from, then each step in the order it drew.
-    func sceneForms() -> [String] {
+    package func sceneForms() -> [String] {
         guard !last.isEmpty || space != nil else { return [] }
         var lines: [String] = []
         let m = mapping()
         if let space {
-            lines.append("(space :fit \(Host.decimal(space.width)) \(Host.decimal(space.height)) :scale \(Host.decimal(m.scale, 3)) :offset \(Host.decimal(m.dx)) \(Host.decimal(m.dy)))")
+            lines.append("(space :fit \(SpecSteps.decimal(space.width)) \(SpecSteps.decimal(space.height)) :scale \(SpecSteps.decimal(m.scale, 3)) :offset \(SpecSteps.decimal(m.dx)) \(SpecSteps.decimal(m.dy)))")
         } else {
             lines.append("(space :points)")
         }
@@ -1312,17 +1314,17 @@ final class DrawingSurface: NSView {
                 for p in path {
                     switch p {
                     case let .move(x, y), let .line(x, y), let .quad(_, _, x, y), let .curve(_, _, _, _, x, y):
-                        ends.append("\(Host.decimal(x)),\(Host.decimal(y))")
+                        ends.append("\(SpecSteps.decimal(x)),\(SpecSteps.decimal(y))")
                     case .close: ends.append("close")
                     }
                 }
-                let paint = fill ? "fill \(Host.atom(word))" : "stroke \(Host.atom(word)) \(Host.decimal(width))"
+                let paint = fill ? "fill \(SpecSteps.atom(word))" : "stroke \(SpecSteps.atom(word)) \(SpecSteps.decimal(width))"
                 lines.append("(\(paint) \(ends.joined(separator: " ")))")
             case .save: lines.append("(save)")
             case .restore: lines.append("(restore)")
             case let .transform(a, b, c, d, tx, ty):
-                lines.append("(transform \([a, b, c, d, tx, ty].map { Host.decimal($0, 3) }.joined(separator: " ")))")
-            case let .opacity(amount): lines.append("(opacity \(Host.decimal(amount, 3)))")
+                lines.append("(transform \([a, b, c, d, tx, ty].map { SpecSteps.decimal($0, 3) }.joined(separator: " ")))")
+            case let .opacity(amount): lines.append("(opacity \(SpecSteps.decimal(amount, 3)))")
             }
         }
         return lines
@@ -1336,13 +1338,13 @@ final class DrawingSurface: NSView {
 /// under a spec, only when a `frame` step advances the controlled clock,
 /// so a spec runs the same everywhere.
 @MainActor
-final class FrameClock {
-    static let shared = FrameClock()
+package final class FrameClock {
+    package static let shared = FrameClock()
 
     /// Whether frames come from `frame` steps rather than the display.
-    private(set) var manual = Settings.current.frames == .manual
+    package private(set) var manual = Settings.current.frames == .manual
     /// The controlled clock's time, in seconds.
-    private(set) var manualTime = 0.0
+    package private(set) var manualTime = 0.0
     private var manualUsesUptime = false
     /// The surfaces on the clock, in the order they started.
     private var ticking: [DrawingSurface] = []
@@ -1357,7 +1359,7 @@ final class FrameClock {
 
     func isTicking(_ s: DrawingSurface) -> Bool { ticking.contains { $0 === s } }
 
-    var tickingCount: Int { ticking.count }
+    package var tickingCount: Int { ticking.count }
 
     func start(_ s: DrawingSurface) {
         guard !isTicking(s) else { return }
@@ -1372,14 +1374,14 @@ final class FrameClock {
 
     /// The controlled clock on by `seconds`, and one frame for every
     /// surface on it.
-    func advance(_ seconds: Double) {
+    package func advance(_ seconds: Double) {
         manualTime += seconds
         for s in ticking { s.tick(at: manualTime, manualUsesUptime: manualUsesUptime) }
     }
 
     /// Frames from the display from here on (`clock:display`), or from
     /// `frame` steps (`clock:manual`).
-    func use(manual: Bool) {
+    package func use(manual: Bool) {
         guard manual != self.manual else { return }
         let surfaces = ticking
         for s in surfaces { stop(s) }
@@ -1422,210 +1424,5 @@ final class FrameLink: NSObject {
     func stop() {
         link?.invalidate()
         link = nil
-    }
-}
-
-// MARK: - Overlay
-
-/// `ui-overlay`: a background filling the view and sizing it, and a
-/// foreground over it, inside `padding`, placed by `horizontal` and
-/// `vertical`. The foreground is drawn by its own views, above the
-/// background's layer, so it never enters a surface's history.
-@MainActor
-final class Overlay: NSView {
-    private(set) var back: NSView?
-    private(set) var front: NSView?
-    private var pins: [NSLayoutConstraint] = []
-    private var horizontal = "fill"
-    private var vertical = "bottom"
-    private var insets: [Double] = [16, 16, 16, 16]
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-    }
-
-    required init?(coder: NSCoder) { fatal("Overlay is not archived") }
-
-    override var isFlipped: Bool { true }
-
-    func configure(_ attrs: [String: String]) {
-        horizontal = attrs["horizontal"] ?? "fill"
-        vertical = attrs["vertical"] ?? "bottom"
-        if !["leading", "center", "trailing", "fill"].contains(horizontal) { fatal("overlay horizontal \(horizontal) is not leading, center, trailing or fill") }
-        if !["top", "center", "bottom", "fill"].contains(vertical) { fatal("overlay vertical \(vertical) is not top, center, bottom or fill") }
-        let e = Host.insets(attrs["padding"] ?? "16 16 16 16")
-        insets = [Double(e.top), Double(e.left), Double(e.bottom), Double(e.right)]
-        place()
-    }
-
-    /// Hold `background` and `foreground` (either may be nil).
-    func hold(_ background: NSView?, _ foreground: NSView?) {
-        if back === background, front === foreground { return }
-        for old in [back, front] where old !== background && old !== foreground { old?.removeFromSuperview() }
-        back = background
-        front = foreground
-        for v in [background, foreground].compactMap({ $0 }) {
-            v.translatesAutoresizingMaskIntoConstraints = false
-            if v.superview !== self { addSubview(v) }
-        }
-        // The foreground above the background.
-        if let background, let foreground { addSubview(foreground, positioned: .above, relativeTo: background) }
-        place()
-    }
-
-    private func place() {
-        NSLayoutConstraint.deactivate(pins)
-        pins = []
-        if let back {
-            pins += [
-                back.topAnchor.constraint(equalTo: topAnchor),
-                back.leadingAnchor.constraint(equalTo: leadingAnchor),
-                back.trailingAnchor.constraint(equalTo: trailingAnchor),
-                back.bottomAnchor.constraint(equalTo: bottomAnchor),
-            ]
-        }
-        if let front {
-            let top = front.topAnchor, bottom = bottomAnchor, lead = front.leadingAnchor, trail = trailingAnchor
-            // Always inside the padding.
-            pins += [
-                top.constraint(greaterThanOrEqualTo: topAnchor, constant: insets[0]),
-                lead.constraint(greaterThanOrEqualTo: leadingAnchor, constant: insets[1]),
-                bottom.constraint(greaterThanOrEqualTo: front.bottomAnchor, constant: insets[2]),
-                trail.constraint(greaterThanOrEqualTo: front.trailingAnchor, constant: insets[3]),
-            ]
-            switch horizontal {
-            case "leading": pins.append(lead.constraint(equalTo: leadingAnchor, constant: insets[1]))
-            case "trailing": pins.append(trail.constraint(equalTo: front.trailingAnchor, constant: insets[3]))
-            case "center": pins.append(front.centerXAnchor.constraint(equalTo: centerXAnchor, constant: (insets[1] - insets[3]) / 2))
-            default:
-                pins.append(lead.constraint(equalTo: leadingAnchor, constant: insets[1]))
-                pins.append(trail.constraint(equalTo: front.trailingAnchor, constant: insets[3]))
-            }
-            switch vertical {
-            case "top": pins.append(top.constraint(equalTo: topAnchor, constant: insets[0]))
-            case "bottom": pins.append(bottom.constraint(equalTo: front.bottomAnchor, constant: insets[2]))
-            case "center": pins.append(front.centerYAnchor.constraint(equalTo: centerYAnchor, constant: (insets[0] - insets[2]) / 2))
-            default:
-                pins.append(top.constraint(equalTo: topAnchor, constant: insets[0]))
-                pins.append(bottom.constraint(equalTo: front.bottomAnchor, constant: insets[2]))
-            }
-        }
-        NSLayoutConstraint.activate(pins)
-    }
-}
-
-// MARK: - Spec steps
-
-extension Host {
-    /// A spec's drawing steps and expectations (cli/Spec.roc, docs/specs.adoc);
-    /// nil for a verb that is not one of them.
-    func drawingStep(_ line: SpecSteps.Line) -> Performed? {
-        let clock = FrameClock.shared
-        let f = line.fields
-        switch line.verb {
-        case "frame":
-            // `(frame MS)` (a 60 Hz refresh, 16.667, if none): the manual
-            // clock on by MS, and one frame for each display-paced surface on it.
-            guard clock.manual else { return .failed("frame needs the manual frame clock, not (frame-clock display)", nil) }
-            let arg = f.first ?? ""
-            let ms = arg.isEmpty ? 1000.0 / 60 : (Double(arg) ?? -1)
-            guard ms >= 0, ms.isFinite else { return .failed("frame takes milliseconds, not \(arg)", nil) }
-            clock.advance(ms / 1000)
-        case "frame-clock":
-            switch f.first ?? "" {
-            case "display": clock.use(manual: false)
-            case "manual": clock.use(manual: true)
-            default: return .failed("frame-clock is manual or display, not \(f.first ?? "")", nil)
-            }
-        case "step-source":
-            // `(step-source "NAME" N)`: a synthetic source on by N steps.
-            guard let name = f.first, let source = SyntheticSource.named[name], let count = Int(f.count > 1 ? f[1] : "1"), count >= 1
-            else { return .failed("step-source names no synthetic source; they are \(SurfaceSources.shared.names.joined(separator: ", "))", nil) }
-            source.step(count)
-            for s in allSurfaces() where !s.ticking && s.reads(name) { s.wantFrame() }
-        case "repaint":
-            // Redraw every surface now, as AppKit may at any time.
-            for s in allSurfaces() { s.display() }
-        case "window-size":
-            guard f.count == 2, let w = Double(f[0]), let h = Double(f[1]), w > 0, h > 0 else { return .failed("window-size needs a width and a height", nil) }
-            specWindow.resizeForSpec(NSSize(width: w, height: h))
-        case "screen-size":
-            // The window from here on has room for this much content, as on
-            // a screen this size, and the page scrolls what does not fit.
-            guard let size = SpecScreen.size(f) else { return .failed("screen-size needs a width and a height", nil) }
-            SpecScreen.room = size
-            specWindow.refit()
-            specWindow.window.contentView?.layoutSubtreeIfNeeded()
-        case "renderer":
-            // Display-paced surfaces from here on draw with this renderer
-            // (`metal` without a device is Core Graphics).
-            guard let chosen = SurfaceRenderer.named(f.first ?? "") else { return .failed("renderer is metal, cg or auto, not \(f.first ?? "")", nil) }
-            SurfaceRenderer.choice = chosen
-            for s in allSurfaces() { s.updateRenderer() }
-        case "require-metal":
-            // The rest of the spec needs a GPU: without one (or with
-            // `ROC_SURFACE_RENDERER=cg`, to check this) the run ends here,
-            // and the tool judges nothing after it.
-            let forced = Settings.current.surfaceRenderer == "cg"
-            guard MetalRenderer.device != nil, !forced else {
-                return .skipped(forced ? "ROC_SURFACE_RENDERER=cg" : "no Metal device")
-            }
-        case "bench-surfaces":
-            // N frames of a trail at three sizes with each renderer,
-            // reported on standard error and never judged.
-            let n = Int(f.first ?? "") ?? 100
-            benchSurfaces(frames: n)
-            // And each surface running shaders, its own frame, GPU time alone.
-            for s in allSurfaces() {
-                for (w, h) in [(1600, 1000), (2560, 1664), (2880, 1800)] {
-                    guard let (mean, most) = s.benchShaders(frames: n, width: w, height: h) else { continue }
-                    say("bench shaders \"\(s.label)\" \(w)x\(h) px: gpu \(Host.decimal(mean, 2)) ms mean, \(Host.decimal(most, 2)) ms most a frame")
-                }
-            }
-        case "probe":
-            // The colour a surface shows at a point, from its top-left, in
-            // percent of red, green, blue and opacity.
-            let (parts, rest) = Host.locator(f)
-            let found = locate(parts)
-            guard found.nodes.count == 1, let s = found.nodes[0].view as? DrawingSurface else {
-                return .failed("found \(found.nodes.isEmpty ? "no" : "\(found.nodes.count) of") \(Host.describe(parts)), looking for a drawing surface; a step acts on exactly one", found)
-            }
-            guard rest.count == 2, let x = Double(rest[0]), let y = Double(rest[1]) else { return .failed("probe needs x and y", nil) }
-            let v = s.probe(x, y)
-            emit("@\(line.k) obs")
-            for (name, value) in zip(["r", "g", "b", "a"], v) { emit("|\(name) \(value)") }
-        case "surfaces":
-            emit("@\(line.k) obs")
-            emit("|shown \(allSurfaces().count)")
-            emit("|ticking \(clock.tickingCount)")
-            emit("|time \(Host.decimal(clock.manualTime * 1000))")
-        default:
-            return nil
-        }
-        return .next
-    }
-
-    /// A source's change redraws the on-demand surfaces that read it.
-    func watchSurfaceSources() {
-        SurfaceSources.shared.onChange = { [weak self] name in
-            for s in self?.allSurfaces() ?? [] where !s.ticking && s.reads(name) { s.wantFrame() }
-        }
-    }
-
-    func allSurfaces() -> [DrawingSurface] {
-        var found: [DrawingSurface] = []
-        root.walk { if let s = $0.view as? DrawingSurface { found.append(s) } }
-        return found
-    }
-
-    /// `value` to `places` decimal places, without a negative zero.
-    static func decimal(_ value: Double, _ places: Int = 1) -> String {
-        var factor = 1.0
-        for _ in 0..<places { factor *= 10 }
-        let n = Int((value * factor).rounded())
-        let whole = abs(n) / Int(factor), part = abs(n) % Int(factor)
-        let digits = String(part)
-        return "\(n < 0 ? "-" : "")\(whole).\(String(repeating: "0", count: places - digits.count))\(digits)"
     }
 }

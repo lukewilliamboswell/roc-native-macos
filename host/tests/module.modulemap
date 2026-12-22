@@ -1,0 +1,5 @@
+// The stub engine that host tests drive in place of compiled Roc.
+module EngineStub {
+    header "EngineStub.h"
+    export *
+}

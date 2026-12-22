@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 extension Node {
     // A stable slot keeps the popup content distinct when the anchor's

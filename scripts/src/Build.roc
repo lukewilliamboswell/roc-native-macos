@@ -1,3 +1,4 @@
+import HostModules
 import Meta
 
 ## The pure decisions of the build script: what it was asked to do, how the
@@ -85,6 +86,18 @@ Build := [].{
 	## makes the same commit build the same `libhost.a` on any checkout path.
 	objects_dir : HostTarget -> Str
 	objects_dir = |target| "build/host-${target.roc}"
+
+	## Where a development build keeps its objects between builds.
+	development_dir : HostTarget -> Str
+	development_dir = |target| "build/host-dev-${target.roc}"
+
+	## What a development build records in place of a fingerprint. The gate,
+	## the bundle and a release accept only a host compiled from clean.
+	development_fingerprint : Str -> Str
+	development_fingerprint = |fingerprint| "development ${fingerprint}"
+
+	is_development : Str -> Bool
+	is_development = |recorded| recorded.starts_with("development ")
 
 	## A target's host archive and its recorded fingerprint, under `platform/`.
 	host_library : HostTarget -> Str
@@ -176,43 +189,29 @@ Build := [].{
 	swift_language_args = |allow_warnings|
 		if (allow_warnings) ["-swift-version", "6"] else ["-swift-version", "6", "-warnings-as-errors"]
 
-	## The files used by both the standalone typecheck and the core test runner.
-	core_swift_args : List(Str) -> List(Str)
-	core_swift_args = |sources|
-		["-parse-as-library", "-import-objc-header", "host/roc_swift_abi.h", "host/RocGlueCore.swift", "host/tests/CoreShim.swift"].concat(sources)
-
-	## Compile the test module from the repository root. The test bridge
-	## includes the real generated header and declares the engine stub.
-	host_test_args : { target : HostTarget, host_sources : List(Str), test_sources : List(Str), sanitizer : Sanitizer } -> { sources : List(Str), compile : List(Str), link : List(Str) }
-	host_test_args = |{ target, host_sources, test_sources, sanitizer }| {
-		sources = host_sources.drop_if(|path| path.ends_with("/Main.swift")).concat(test_sources).sort_with(Build.compare)
+	## Compile the test modules and the host beneath them from the repository
+	## root. The host's internal declarations are open to `@testable import`.
+	host_test_args : { target : HostTarget, group : HostModules.Group, sanitizer : Sanitizer } -> List(Str)
+	host_test_args = |{ target, group, sanitizer }| {
 		build = Build.host_test_build(sanitizer)
 		# The driver compiles files in batches and, with its records of the last
-		# compile, only what a change reaches. One whole-module frontend
-		# would repeat all of it for any change.
+		# compile, only what a change reaches.
 		# Keep -Onone for the sanitizer reports and the debugger. The objects
 		# stay beside the runner, so its debug map needs no dSYM.
-		{
-			sources,
-			compile: ["-c", "-target", target.swift, "-Onone", "-g", "-incremental", "-enable-batch-mode", "-output-file-map", "${build.dir}/outputs.json", "-module-name", "runner", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST"].concat(Build.host_test_flags(sanitizer)).concat(sources),
-			link: ["-target", target.swift, "-g", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))].concat(build.swift_flags).concat(sources.map(|source| Build.swift_output("${build.dir}/objects", source, "o"))),
-		}
+		["-target", target.swift, "-Onone", "-g", "-incremental", "-enable-batch-mode", "-enable-testing", "-D", "HOST_TEST"]
+			.concat(HostModules.args({ group, dir: "${build.dir}/objects", up: "" }))
+			.concat(["-I", "host/tests"])
+			.concat(Build.host_test_flags(sanitizer))
+			.concat(group.sources)
 	}
 
-	## Every source has its own file name, which `shared_names` checks.
-	swift_output : Str, Str, Str -> Str
-	swift_output = |dir, source, kind| "${dir}/${(source.split_on("/").last() ?? source).drop_suffix(".swift")}.${kind}"
-
-	## Tells the Swift driver where one module's objects and records go.
-	swift_output_map : Str, List(Str) -> Str
-	swift_output_map = |dir, sources| {
-		entry = |source, kinds| "${Str.inspect(source)}: {${Str.join_with(kinds.map(|(kind, path)| "${Str.inspect(kind)}: ${Str.inspect(path)}"), ", ")}}"
-		whole = entry("", [("swift-dependencies", "${dir}/module.swiftdeps")])
-		each = sources.map(|source| entry(source, [("object", "o"), ("swift-dependencies", "swiftdeps"), ("dependencies", "d")].map(|(kind, suffix)| (kind, Build.swift_output(dir, source, suffix)))))
-		"{\n${Str.join_with([whole].concat(each), ",\n")}\n}\n"
+	host_test_link_args : HostTarget, List(HostModules.Group), Sanitizer -> List(Str)
+	host_test_link_args = |target, groups, sanitizer| {
+		build = Build.host_test_build(sanitizer)
+		["-target", target.swift, "-g", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))].concat(build.swift_flags).concat(HostModules.objects("${build.dir}/objects", groups))
 	}
 
-	## Inline C imported through either bridge needs its own instrumentation.
+	## Inline C imported through either Clang module needs its own instrumentation.
 	host_test_flags : Sanitizer -> List(Str)
 	host_test_flags = |sanitizer| {
 		build = Build.host_test_build(sanitizer)
@@ -221,12 +220,23 @@ Build := [].{
 		Build.swift_language_args(Bool.False).concat(flags)
 	}
 
+	## The generated list reads every suite's cases. Without their type the
+	## compiler infers it there from each test's body, so a change to what a
+	## test uses compiles the list again.
+	suite_check : Str, Str -> Try({}, Str)
+	suite_check = |name, source|
+		if source.contains("static let cases: [Case]") {
+			Ok({})
+		} else {
+			Err("Declare `static let cases: [Case]` in host/tests/${name}.swift, so that the generated list of suites does not depend on what its tests use.")
+		}
+
 	## Generate one suite list, independent of directory enumeration order.
 	## Append in statements so Swift need not infer a chain of array additions.
 	cases_swift : List(Str) -> Try(Str, [DuplicateSuiteName(Str)])
 	cases_swift = |names| {
 		var $previous = ""
-		var $lines = ["// Generated by scripts/host_tests.roc.", "@MainActor enum GeneratedCases {", "    static let all: [Case] = {", "        var cases: [Case] = []"]
+		var $lines = ["// Generated by scripts/host_tests.roc.", "@testable import HostCoreTests", "@testable import HostObserveTests", "@testable import HostTestSupport", "", "@MainActor enum GeneratedCases {", "    static let all: [Case] = {", "        var cases: [Case] = []"]
 		for name in names.sort_with(Build.compare) {
 			if name == $previous {
 				return Err(DuplicateSuiteName(name))
@@ -237,8 +247,10 @@ Build := [].{
 		Ok(Str.join_with($lines.concat(["        return cases", "    }()", "}", ""]), "\n"))
 	}
 
-	## The swiftc arguments for the host's sources (paths relative to the
-	## checkout) for a target, run from a directory two levels below it.
+	## The swiftc arguments for one of the host's modules for a target, run
+	## from the target's objects directory two levels below the checkout.
+	## A development build keeps the driver's records and compiles only what
+	## changed. It keeps every other flag, so the import audit still holds.
 	## Framework autolinking and FORCE_LOAD symbols are off: the frameworks
 	## the host links are exactly those the catalog generates stubs for.
 	## Objective-C selector stubs are off too: from Swift 6.3, Swift's
@@ -249,25 +261,22 @@ Build := [].{
 	## 6.2 always emits it. Clang's `-fno-objc-msgsend-selector-stubs` is the
 	## spelling both Xcode 26.3's and later Clangs take; Swift's own
 	## `-disable-objc-msgsend-selector-stubs` is new in Swift 6.3.
-	swiftc_args : HostTarget, List(Str), Bool -> List(Str)
-	swiftc_args = |target, sources, allow_warnings|
+	swiftc_args : HostTarget, HostModules.Group, Bool -> List(Str)
+	swiftc_args = |target, group, allow_warnings|
 		[
 			"-target",
 			target.swift,
 			"-O",
-			"-parse-as-library",
-			"-c",
-			"-module-name",
-			"RocHost",
 			"-Xfrontend",
 			"-disable-force-load-symbols",
 			"-Xfrontend",
 			"-disable-autolink-frameworks",
 			"-Xcc",
 			"-fno-objc-msgsend-selector-stubs",
-			"-import-objc-header",
-			"../../host/bridging.h",
-		].concat(Build.swift_language_args(allow_warnings)).concat(sources.sort_with(Build.compare).map(|source| "../../${source}"))
+		]
+			.concat(HostModules.args({ group, dir: ".", up: "../../" }))
+			.concat(Build.swift_language_args(allow_warnings))
+			.concat(group.sources.map(|source| "../../${source}"))
 
 	## The Xcode that builds the host: its application under /Applications,
 	## its version and build (`xcodebuild -version`), and its Swift
@@ -465,8 +474,8 @@ Build := [].{
 					}
 					$at = past_import
 					name = imported.drop_prefix("`").drop_suffix("`")
-					if name != "Foundation" and name != "Synchronization" {
-						return Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation and Synchronization.")
+					if name != "Foundation" and name != "Synchronization" and name != "RocABI" {
+						return Err("${path} imports ${Str.inspect(name)}, but the host core allows only Foundation, Synchronization and RocABI.")
 					}
 					$previous = imported
 				} else {
@@ -918,9 +927,11 @@ Build := [].{
 	host_inputs : List(Str), List(Str) -> List(Str)
 	host_inputs = |swift_sources, zig_sources| swift_sources.concat(zig_sources).concat([
 		"host/bridging.h",
+		"host/module.modulemap",
 		"host/roc_swift_abi.h",
 		"scripts/build.roc",
 		"scripts/src/Build.roc",
+		"scripts/src/HostModules.roc",
 		"scripts/src/HostSources.roc",
 		"scripts/src/ZigBuild.roc",
 	]).sort_with(Build.compare)
@@ -936,7 +947,7 @@ Build := [].{
 	host_fingerprint_text = |{ target, swiftc, xcode, zig, allow_warnings, files }| {
 		swift = swiftc.trim().split_on("\n").drop_if(|line| line.starts_with("Target:"))
 		lines =
-			["roc-native-macos host v3", "target ${target.swift}", "swiftc ${Str.join_with(swift, " / ")}", "xcode ${Str.join_with(xcode.trim().split_on("\n"), " / ")}", "zig ${zig.trim()}", "args ${Str.join_with(Build.swiftc_args(target, [], allow_warnings), " ")}"]
+			["roc-native-macos host v4", "target ${target.swift}", "swiftc ${Str.join_with(swift, " / ")}", "xcode ${Str.join_with(xcode.trim().split_on("\n"), " / ")}", "zig ${zig.trim()}", "args ${Str.join_with(Build.swiftc_args(target, { name: "MODULE", sees: [], sources: [] }, allow_warnings), " ")}"]
 				.concat(files.map(|file| "${file.sha256}  ${file.path}"))
 		"${Str.join_with(lines, "\n")}\n"
 	}
@@ -1001,6 +1012,9 @@ Build := [].{
 		}
 }
 
+no_module : HostModules.Group
+no_module = { name: "MODULE", sees: [], sources: [] }
+
 expect Build.native_targets("arm64").map(|target| target.roc) == ["arm64mac"] and Build.native_targets("x86_64").map(|target| target.roc) == ["x64mac"]
 expect Build.options([]) == Ok({ command: All, link_inputs: "" })
 expect Build.options(["--", "--platform"]) == Ok({ command: Platform, link_inputs: "" })
@@ -1040,22 +1054,22 @@ expect Build.shared_names(["host/alpha/Views.swift", "host/beta/views.swift"]) =
 ## Sources are sorted and named from two levels below the checkout, for
 ## the explicit target.
 expect
-	Build.swiftc_args(x64, ["host/window/menu/Menu.swift", "host/app/App.swift"], Bool.False).take_last(2) == ["../../host/app/App.swift", "../../host/window/menu/Menu.swift"]
-		and Build.swiftc_args(x64, [], Bool.False).take_first(2) == ["-target", "x86_64-apple-macos15.0"]
-		and Build.swiftc_args(x64, [], Bool.False).contains("-disable-autolink-frameworks")
-		and Build.swiftc_args(x64, [], Bool.False).contains("-disable-force-load-symbols")
+	Build.swiftc_args(x64, { name: "RocHost", sees: [], sources: ["host/app/App.swift", "host/window/menu/Menu.swift"] }, Bool.False).take_last(2) == ["../../host/app/App.swift", "../../host/window/menu/Menu.swift"]
+		and Build.swiftc_args(x64, no_module, Bool.False).take_first(2) == ["-target", "x86_64-apple-macos15.0"]
+		and Build.swiftc_args(x64, no_module, Bool.False).contains("-disable-autolink-frameworks")
+		and Build.swiftc_args(x64, no_module, Bool.False).contains("-disable-force-load-symbols")
 
 expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"], "/x/libzl.a") == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o", "/x/libzl.a"]
 
 ## Fingerprint inputs include each nested source under its full path.
-expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"], ["host/zig/src/zl.zig", "host/zig/build.zig.zon"]) == ["host/app/App.swift", "host/bridging.h", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "host/zig/build.zig.zon", "host/zig/src/zl.zig", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc", "scripts/src/ZigBuild.roc"]
+expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"], ["host/zig/src/zl.zig", "host/zig/build.zig.zon"]) == ["host/app/App.swift", "host/bridging.h", "host/module.modulemap", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "host/zig/build.zig.zon", "host/zig/src/zl.zig", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostModules.roc", "scripts/src/HostSources.roc", "scripts/src/ZigBuild.roc"]
 
 ## The machine's default target is not part of the fingerprint: the
 ## explicit one is.
 expect {
 	text = Build.host_fingerprint_text({ target: x64, allow_warnings: Bool.False, zig: "0.17.1\n", swiftc: "Apple Swift 6.2\nTarget: arm64-apple-macosx15.0\n", xcode: "Xcode 26.3\nBuild version 17C529\n", files: [{ path: "host/A.swift", sha256: "aa" }] })
 	on_intel = Build.host_fingerprint_text({ target: x64, allow_warnings: Bool.False, zig: "0.17.1\n", swiftc: "Apple Swift 6.2\nTarget: x86_64-apple-macosx15.0\n", xcode: "Xcode 26.3\nBuild version 17C529\n", files: [{ path: "host/A.swift", sha256: "aa" }] })
-	text.starts_with("roc-native-macos host v3\ntarget x86_64-apple-macos15.0\nswiftc Apple Swift 6.2\nxcode Xcode 26.3 / Build version 17C529\nzig 0.17.1\nargs -target x86_64-apple-macos15.0 -O ")
+	text.starts_with("roc-native-macos host v4\ntarget x86_64-apple-macos15.0\nswiftc Apple Swift 6.2\nxcode Xcode 26.3 / Build version 17C529\nzig 0.17.1\nargs -target x86_64-apple-macos15.0 -O ")
 		and text.ends_with("\naa  host/A.swift\n")
 		and text == on_intel
 }
@@ -1070,10 +1084,10 @@ expect {
 		and plist.contains("<key>RocDevelopmentVariables</key><true/>\n")
 }
 
-expect Build.swiftc_args(x64, [], Bool.False).contains("-fno-objc-msgsend-selector-stubs")
-expect Build.swiftc_args(x64, [], Bool.False).take_last(3) == ["-swift-version", "6", "-warnings-as-errors"]
-expect Build.swiftc_args(x64, [], Bool.True).take_last(2) == ["-swift-version", "6"]
-	and !Build.swiftc_args(x64, [], Bool.True).contains("-warnings-as-errors")
+expect Build.swiftc_args(x64, no_module, Bool.False).contains("-fno-objc-msgsend-selector-stubs")
+expect Build.swiftc_args(x64, no_module, Bool.False).take_last(3) == ["-swift-version", "6", "-warnings-as-errors"]
+expect Build.swiftc_args(x64, no_module, Bool.True).take_last(2) == ["-swift-version", "6"]
+	and !Build.swiftc_args(x64, no_module, Bool.True).contains("-warnings-as-errors")
 
 ## The pin is the setup-xcode action's input defaults.
 expect {
@@ -1117,16 +1131,16 @@ expect Build.parse_mode(["--filter"]) == Err(MissingFilter) and Build.parse_mode
 ## Unknown flags, positional arguments and extra selectors are rejected.
 expect Build.parse_mode(["--unknown"]) == Err(UnknownFlag("--unknown")) and Build.parse_mode(["--list", "extra"]) == Err(UnexpectedArg("extra")) and Build.parse_mode(["--filter", "a", "b"]) == Err(UnexpectedArg("b"))
 
-## The shipped main stays out of the test executable and all other sources are sorted.
+## A test module can use its host's internal declarations and the stub engine.
 expect {
-	args = Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain })
-	args.sources == ["build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
-		and args.compile == ["-c", "-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-incremental", "-enable-batch-mode", "-output-file-map", "build/host-tests/plain/outputs.json", "-module-name", "runner", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-swift-version", "6", "-warnings-as-errors"].concat(args.sources)
-		and args.link == ["-target", "x86_64-apple-macos15.0", "-g", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/zig/x64mac-plain/lib/libzl.a"].concat(["Cases", "A", "Z", "Runner"].map(|name| "build/host-tests/plain/objects/${name}.o"))
+	group = { name: "HostTests", sees: [], sources: ["host/tests/Runner.swift"] }
+	args = Build.host_test_args({ target: x64, group, sanitizer: Plain })
+	args.contains("-enable-testing") and args.contains("host/tests") and args.contains("build/host-tests/plain/objects/HostTests.json") and args.last() == Ok("host/tests/Runner.swift")
+		and Build.host_test_link_args(x64, [group], Plain).last() == Ok("build/host-tests/plain/objects/HostTests/Runner.o")
 }
 
-## Each source has its own outputs, and the module has its own record.
-expect Build.swift_output_map("out", ["host/app/A.swift"]) == "{\n\"\": {\"swift-dependencies\": \"out/module.swiftdeps\"},\n\"host/app/A.swift\": {\"object\": \"out/A.o\", \"swift-dependencies\": \"out/A.swiftdeps\", \"dependencies\": \"out/A.d\"}\n}\n"
+## A development host never passes for one compiled from clean.
+expect Build.is_development(Build.development_fingerprint("ab")) and !Build.is_development("ab")
 
 ## All sanitizer spellings compose with a selection and specify a single build.
 expect Build.take_sanitizer(["--sanitize", "none"], Default, []) == Ok((Selected(Plain), []))
@@ -1147,8 +1161,8 @@ expect Build.host_test_sanitizers(RunAll, Selected(Thread)) == [Thread]
 expect Build.host_test_build(Thread) == { dir: "build/host-tests/tsan", swift_flags: ["-sanitize=thread"], clang_flags: ["-fsanitize=thread"], runtime: [("TSAN_OPTIONS", "halt_on_error=1")] }
 expect Build.host_test_build(Address) == { dir: "build/host-tests/asan", swift_flags: ["-sanitize=address", "-D", "HOST_TEST_ASAN"], clang_flags: ["-fsanitize=address"], runtime: [("ASAN_OPTIONS", "abort_on_error=1")] }
 expect {
-	thread_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Thread }).compile
-	address_args = Build.host_test_args({ target: x64, host_sources: [], test_sources: [], sanitizer: Address }).compile
+	thread_args = Build.host_test_args({ target: x64, group: no_module, sanitizer: Thread })
+	address_args = Build.host_test_args({ target: x64, group: no_module, sanitizer: Address })
 	["-sanitize=thread", "-Xcc", "-fsanitize=thread"].all(|flag| thread_args.contains(flag))
 		and ["-sanitize=address", "-Xcc", "-fsanitize=address"].all(|flag| address_args.contains(flag))
 }
@@ -1160,6 +1174,8 @@ expect {
 }
 
 ## Duplicate suite names are errors even if separated by other names.
+expect Build.suite_check("ATests", "    static let cases: [Case] = []") == Ok({}) and Build.suite_check("ATests", "    static let cases = []").is_err()
+
 expect Build.cases_swift(["ATests", "BTests", "ATests"]) == Err(DuplicateSuiteName("ATests"))
 
 ## Display names and copyright are XML text, and prerelease suffixes stay out of bundle versions.
@@ -1256,7 +1272,7 @@ expect {
 expect Build.core_import_check("Reader.swift", "// import AppKit\n/* import AppKit /* nested */ import Metal */\nlet `import` = 1\nlet message = \"import AppKit\"\nimport Foundation; import Synchronization") == Ok({})
 expect Build.core_import_check("Reader.swift", "let raw = #\"import AppKit\"#\nlet multiline = \"\"\"\nimport Metal\n\"\"\"\nimport Foundation") == Ok({})
 expect Build.core_import_check("Reader.swift", "let interpolation = \"\\(String(\"import AppKit\"))\"\nimport Foundation") == Ok({})
-expect Build.core_import_check("Reader.swift", "@_exported import struct /* module */ AppKit.NSView") == Err("Reader.swift imports \"AppKit\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "@_exported import struct /* module */ AppKit.NSView") == Err("Reader.swift imports \"AppKit\", but the host core allows only Foundation, Synchronization and RocABI.")
 expect Build.core_import_check("Reader.swift", "import Foundation; import `Metal`").is_err()
 expect Build.core_import_check("Reader.swift", "#if NEVER\nimport Metal\n#endif").is_err()
 
@@ -1264,27 +1280,27 @@ expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy([0xef, 0xbb, 
 expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy("import".to_utf8().concat([0, 11]).concat("AppKit".to_utf8()))).is_err()
 
 ## Regex literals can contain quotes and import-shaped text without consuming the next declaration.
-expect Build.core_import_check("Reader.swift", "let a = #/\"/#\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "let a = #/\"/#\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
 expect Build.core_import_check("Reader.swift", "let a = #/import AppKit/#\nlet b = /import Dispatch/\nimport Foundation") == Ok({})
 expect Build.core_import_check("Reader.swift", "let a = ##/import AppKit \" /# \\/## end/##\nimport Synchronization") == Ok({})
 expect Build.core_import_check("Reader.swift", "// #/import Metal/#\n/* /import AppKit/ */\nlet a = #/  \n   # import AppKit \"\n   import Dispatch\n   /#\nimport Foundation") == Ok({})
 expect Build.core_import_check("Reader.swift", "let a = /[)]\\//\nlet b = /import AppKit\\ /\nlet c = /[\" ]/; import Foundation") == Ok({})
-expect Build.core_import_check("Reader.swift", "let a = /[\" ]/; import Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
-expect Build.core_import_check("Reader.swift", "let a = \"\\(String(describing: /import AppKit/))\"\nimport Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "let a = /[\" ]/; import Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
+expect Build.core_import_check("Reader.swift", "let a = \"\\(String(describing: /import AppKit/))\"\nimport Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
 
 ## Division, unapplied operators and comments retain their meaning in Swift 6.
 expect Build.core_import_check("Reader.swift", "let ratio = 36/3/2; let n = [36, 3, 2].reduce(1, /) / 5\nlet q = n/* /import AppKit/ */ / 2 // /import Dispatch/\nimport Foundation") == Ok({})
-expect Build.core_import_check("Reader.swift", "let a = 36 / 3 / 2; import Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "let a = 36 / 3 / 2; import Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
 
 ## The keyword can also be a member name or a label in a declaration or call.
 expect Build.core_import_check("Reader.swift", "struct M { var `import` = 0 }\nfunc make() -> M? { M() }\nlet a = M().import\nlet b = make()?.import\nlet c = M()/* comment */.import\nfunc probe(import value: Int) -> Int { value }\nlet n = probe(import: 1)\nimport Foundation") == Ok({})
-expect Build.core_import_check("Reader.swift", "func probe(import value: Int) -> Int { value }\nlet n = probe(import: 1)\nimport Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "func probe(import value: Int) -> Int { value }\nlet n = probe(import: 1)\nimport Dispatch") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
 
 expect Build.core_import_check("Reader.swift", "let a = #/\n   import AppKit\\\n   /#\nimport Foundation") == Ok({})
 expect Build.core_import_check("Reader.swift", "prefix operator ^^\nlet r = ^^/import AppKit/\nimport Foundation") == Ok({})
 
 ## Lexical nesting in an inactive branch cannot hide the following import.
-expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = (\n#endif\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = (\n#endif\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
 expect Build.core_import_check("Reader.swift", "#if compiler(>=999)\nlet future = [\n#else\nimport Dispatch\n#endif\n").is_err()
 expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = `\n#endif\nimport Dispatch\n").is_err()
 expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nlet future = \"\\(String(\n#endif\nimport Dispatch\n").is_err()
@@ -1292,7 +1308,7 @@ expect Build.core_import_check("Reader.swift", "#if swift(>=999)\nimport Dispatc
 expect Build.core_import_check("Reader.swift", Str.from_utf8_lossy("import".to_utf8().concat([0xc2, 0xa0]).concat("Dispatch".to_utf8()))).is_err()
 
 expect Build.core_import_check("Reader.swift", "infix operator ÷\nlet r = 2 ÷ /import AppKit/\nimport Foundation\n") == Ok({})
-expect Build.core_import_check("Reader.swift", "prefix operator √\nlet r = √/import AppKit/\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation and Synchronization.")
+expect Build.core_import_check("Reader.swift", "prefix operator √\nlet r = √/import AppKit/\nimport Dispatch\n") == Err("Reader.swift imports \"Dispatch\", but the host core allows only Foundation, Synchronization and RocABI.")
 expect Build.core_import_check("Reader.swift", "let αριθμός = 42; let q = αριθμός/2/3; import Dispatch").is_err()
 
 expect Build.host_task_check("host/app/App.swift", "// Task { }\nlet message = \"Task { }\"\nTask /* actual */ \n { run() }") == Err("host/app/App.swift starts a task outside the host's task entry points.")

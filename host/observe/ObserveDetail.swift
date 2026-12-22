@@ -1,14 +1,15 @@
 import Foundation
+import HostCore
 import Synchronization
 
 /// Kept on the producing thread. A partial chunk is handed off on swap,
 /// on exit, or when the writer closes the lane.
-struct ObserveDetailProducer {
+package struct ObserveDetailProducer {
     let thread: Int64
     fileprivate var chunk: ObserveDetailChunk?
     var hasChunk: Bool { chunk != nil }
 
-    init(thread: Int64) { self.thread = thread }
+    package init(thread: Int64) { self.thread = thread }
 }
 
 struct ObserveDetailLoss {
@@ -112,7 +113,7 @@ struct ObserveDetailBatch {
 
 /// The pool lock only protects ownership and accounting. SQLite reads a
 /// detached batch without holding it. Waiting producers own no chunk.
-final class ObserveDetailLane: @unchecked Sendable {
+package final class ObserveDetailLane: @unchecked Sendable {
     static let chunkBytes = ObserveDetailChunk.size
     static let batchBytes = 4 << 20
 
@@ -246,7 +247,7 @@ final class ObserveDetailLane: @unchecked Sendable {
         }
     }
 
-    func flush(_ producer: inout ObserveDetailProducer) {
+    package func flush(_ producer: inout ObserveDetailProducer) {
         guard producer.hasChunk else { return }
         condition.lock()
         let queued = enqueue(&producer)
@@ -329,8 +330,8 @@ final class ObserveDetailLane: @unchecked Sendable {
     }
 }
 
-struct ObserveAllocationSampler: Sendable {
-    enum Kind: Int64 { case alloc, realloc, free }
+package struct ObserveAllocationSampler: Sendable {
+    package enum Kind: Int64 { case alloc, realloc, free }
 
     static let alwaysBytes = 64 << 10
     private let rate: Int64
@@ -348,7 +349,7 @@ struct ObserveAllocationSampler: Sendable {
         return hash >> 32 < threshold ? rate : 0
     }
 
-    func record(_ kind: Kind, address: UInt, bytes: Int, prior: UInt = 0, priorBytes: Int = -1,
+    package func record(_ kind: Kind, address: UInt, bytes: Int, prior: UInt = 0, priorBytes: Int = -1,
                 turn: Int64, origin: UInt64, lane: ObserveDetailLane, producer: inout ObserveDetailProducer) {
         guard lane.isOpen else { return }
         let currentWeight = kind == .free ? 0 : weight(address: address, bytes: bytes)

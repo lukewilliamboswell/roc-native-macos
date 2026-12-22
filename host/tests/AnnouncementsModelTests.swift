@@ -1,4 +1,9 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum AnnouncementsModelTests {
@@ -103,7 +108,7 @@ enum AnnouncementsModelTests {
         return trace.states.count - 1
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("AnnouncementsModelTests.seqBeforeTextTest") { try event(seqFirst: true) },
         Case("AnnouncementsModelTests.textBeforeSeqTest") { try event(seqFirst: false) },
         Case("AnnouncementsModelTests.changedTwiceTest") {

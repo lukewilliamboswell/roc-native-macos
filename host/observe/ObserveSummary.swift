@@ -51,7 +51,7 @@ struct ObserveSummary {
         var output = """
             roc-native-macos: observatory capture saved
               file          \(path)
-              recorded      \(Self.seconds(duration)), \(detail) detail, \(Self.grouped(count)) rows, \(Host.decimal(bytes, perWhole: 1 << 20, places: 1)) MiB
+              recorded      \(Self.seconds(duration)), \(detail) detail, \(Self.grouped(count)) rows, \(ObserveSummary.decimal(bytes, perWhole: 1 << 20, places: 1)) MiB
               status        \(state)
 
             """
@@ -173,11 +173,11 @@ struct ObserveSummary {
     }
 
     static func milliseconds(_ ns: Int64) -> String {
-        Host.decimal(ns / 1000, perWhole: 1000, places: 2) + " ms"
+        ObserveSummary.decimal(ns / 1000, perWhole: 1000, places: 2) + " ms"
     }
 
     private static func seconds(_ ns: Int64) -> String {
-        Host.decimal(ns / 1000, perWhole: 1_000_000, places: 1) + " s"
+        ObserveSummary.decimal(ns / 1000, perWhole: 1_000_000, places: 1) + " s"
     }
 
     private static func column(_ value: String, width: Int) -> String {
@@ -191,7 +191,7 @@ struct ObserveSummary {
     }
 }
 
-extension Host {
+extension ObserveSummary {
     /// Round nonnegative measurements without converting to Double or
     /// multiplying the full count (which may be near Int64.max).
     nonisolated static func decimal(_ count: Int64, perWhole unit: Int64, places: Int) -> String {

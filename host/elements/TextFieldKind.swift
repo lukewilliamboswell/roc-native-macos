@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSearchFieldDelegate {

@@ -1,10 +1,10 @@
 import Foundation
 
-enum WorkOp: Int, CaseIterable {
+package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, windowResize, listReload, listRowReload, rowMaterialize, displayForced
 
-    var name: String {
+    package var name: String {
         switch self {
         case .rocTurn: "roc-turn"
         case .commandBytes: "command-bytes"
@@ -27,26 +27,49 @@ enum WorkOp: Int, CaseIterable {
 }
 
 /// Inline, main-thread totals. Taking a snapshot copies only the counters.
-struct WorkCounters {
-    var rocTurn: Int64 = 0
-    var commandBytes: Int64 = 0
-    var viewCreate: Int64 = 0
-    var viewRemove: Int64 = 0
-    var attrApply: Int64 = 0
-    var refresh: Int64 = 0
-    var arrange: Int64 = 0
-    var layoutPass: Int64 = 0
+package struct WorkCounters {
+    package var rocTurn: Int64 = 0
+    package var commandBytes: Int64 = 0
+    package var viewCreate: Int64 = 0
+    package var viewRemove: Int64 = 0
+    package var attrApply: Int64 = 0
+    package var refresh: Int64 = 0
+    package var arrange: Int64 = 0
+    package var layoutPass: Int64 = 0
     /// Counted for a spec, a recording or the sentry (`LayoutCounts`).
     var constraintPass: Int64 = 0
     var sizeRequest: Int64 = 0
-    var fittingSize: Int64 = 0
-    var windowResize: Int64 = 0
-    var listReload: Int64 = 0
-    var listRowReload: Int64 = 0
-    var rowMaterialize: Int64 = 0
-    var displayForced: Int64 = 0
+    package var fittingSize: Int64 = 0
+    package var windowResize: Int64 = 0
+    package var listReload: Int64 = 0
+    package var listRowReload: Int64 = 0
+    package var rowMaterialize: Int64 = 0
+    package var displayForced: Int64 = 0
 
-    subscript(op: WorkOp) -> Int64 {
+    package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
+                 attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
+                 constraintPass: Int64 = 0, sizeRequest: Int64 = 0, fittingSize: Int64 = 0, windowResize: Int64 = 0,
+                 listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
+                 displayForced: Int64 = 0) {
+        self.rocTurn = rocTurn
+        self.commandBytes = commandBytes
+        self.viewCreate = viewCreate
+        self.viewRemove = viewRemove
+        self.attrApply = attrApply
+        self.refresh = refresh
+        self.arrange = arrange
+        self.layoutPass = layoutPass
+        self.constraintPass = constraintPass
+        self.sizeRequest = sizeRequest
+        self.fittingSize = fittingSize
+        self.windowResize = windowResize
+        self.listReload = listReload
+        self.listRowReload = listRowReload
+        self.rowMaterialize = rowMaterialize
+        self.displayForced = displayForced
+    }
+
+    package subscript(op: WorkOp) -> Int64 {
         get {
             switch op {
             case .rocTurn: rocTurn
@@ -89,9 +112,9 @@ struct WorkCounters {
         }
     }
 
-    var liveViews: Int64 { max(0, viewCreate - viewRemove) }
+    package var liveViews: Int64 { max(0, viewCreate - viewRemove) }
 
-    static func delta(from before: Self, to after: Self) -> Self {
+    package static func delta(from before: Self, to after: Self) -> Self {
         var result = Self()
         for op in WorkOp.allCases {
             result[op] = max(0, after[op] - before[op])
@@ -99,32 +122,32 @@ struct WorkCounters {
         return result
     }
 
-    mutating func add(_ other: Self) {
+    package mutating func add(_ other: Self) {
         for op in WorkOp.allCases { self[op] += other[op] }
     }
 }
 
 /// The same rules apply to a live pass and to its row in the writer.
-enum WorkBudget {
-    static let frame: Int64 = 16_000_000
+package enum WorkBudget {
+    package static let frame: Int64 = 16_000_000
     static let judged: [WorkOp] = [
         .viewCreate, .viewRemove, .attrApply, .refresh, .arrange,
         .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize,
     ]
     /// AppKit's own work. The manual gives its allowance and the reasons
     /// (docs/checking.adoc, "Watch a running app's budget").
-    static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
+    package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
 
-    struct Finding: Equatable {
-        let op: WorkOp?
-        let value: Int64
-        let allowance: Int64
+    package struct Finding: Equatable {
+        package let op: WorkOp?
+        package let value: Int64
+        package let allowance: Int64
 
-        var kind: String { op == nil ? "slow" : "per-node" }
-        var name: String { op?.name ?? "duration-ns" }
+        package var kind: String { op == nil ? "slow" : "per-node" }
+        package var name: String { op?.name ?? "duration-ns" }
     }
 
-    static func judge(_ work: WorkCounters, changed: Int64, removed: Int64 = 0, views: Int64, duration: Int64, mount: Bool) -> [Finding] {
+    package static func judge(_ work: WorkCounters, changed: Int64, removed: Int64 = 0, views: Int64, duration: Int64, mount: Bool) -> [Finding] {
         guard !mount else { return [] }
         func sum(_ a: Int64, _ b: Int64) -> Int64 { a > .max - b ? .max : a + b }
         func allowed(_ nodes: Int64) -> Int64 { nodes > .max / 16 ? .max : 16 * max(16, nodes) }
@@ -149,11 +172,16 @@ enum WorkBudget {
 
     /// A line reports the worst counter and a slow duration together.
     /// Count only findings that the reader did not see.
-    struct Limiter {
+    package struct Limiter {
         private var last: UInt64?
         private var held = 0
 
-        mutating func report(at now: UInt64, count: Int, slow: Bool) -> Int? {
+        package init(last: UInt64? = nil, held: Int = 0) {
+            self.last = last
+            self.held = held
+        }
+
+        package mutating func report(at now: UInt64, count: Int, slow: Bool) -> Int? {
             guard count > 0 else { return nil }
             if let last, now < last || now - last < 1_000_000_000 {
                 held += count
@@ -168,9 +196,16 @@ enum WorkBudget {
 }
 
 /// Cumulative main-thread phase timings sampled at the start of a spec action.
-struct SpecStepStart {
-    let time: Int64
-    let engine: Int64
-    let apply: Int64
-    let layout: Int64
+package struct SpecStepStart {
+    package let time: Int64
+    package let engine: Int64
+    package let apply: Int64
+    package let layout: Int64
+
+    package init(time: Int64, engine: Int64, apply: Int64, layout: Int64) {
+        self.time = time
+        self.engine = engine
+        self.apply = apply
+        self.layout = layout
+    }
 }

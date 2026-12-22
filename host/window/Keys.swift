@@ -3,6 +3,7 @@
 // and 5), as roc-signals' design.md "Keyboard input" specifies.
 
 import AppKit
+import HostCore
 
 /// The monitor's snapshot for an event AppKit may leave unhandled.
 @MainActor

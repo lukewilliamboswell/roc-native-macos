@@ -1,11 +1,16 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum ListColumnsModelTests {
     static let model = "list_columns"
-    static let cases = editingCases + columnCases
+    static let cases: [Case] = editingCases + columnCases
 
-    private static let editingCases = [
+    private static let editingCases: [Case] = [
         Case("ListColumnsModelTests.reorderColumnWhileEditingTest") {
             try withRun(editing: true) { run in
                 let field = try run.beginEdit(1, 0)
@@ -246,12 +251,12 @@ enum ListColumnsModelTests {
                 try check(AlertTests.events.last?.handler == row + 400_000 && !first.editing, "A double-click did not activate the selected row.")
                 let start = HostClock.now()
                 let interval = NSEvent.doubleClickInterval + 0.02
-                try ServiceTableTests.wait {
+                try MainLoop.wait {
                     HostClock.seconds(HostClock.elapsed(from: start, to: HostClock.now())) >= interval
                 }
                 try check(!first.editing, "The first half of a double-click started a delayed edit.")
                 try click(1)
-                try ServiceTableTests.wait { first.editing }
+                try MainLoop.wait { first.editing }
                 try run.press("Escape")
             }
         },
@@ -311,7 +316,7 @@ enum ListColumnsModelTests {
                 let next = try require(field.editor, "Return did not reopen the editor.")
                 field.replaceDraft(with: "saved", range: NSRange(location: 0, length: next.string.utf16.count))
                 try key("Tab")
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 try check(owner.focusResponder === after && !field.editing, "Tab did not leave the editor and skip the locked label.")
                 try check(AlertTests.events == [QueuedEvent(node: 20, handler: 20, payload: Array("saved".utf8))],
                           "Escape or Tab emitted an incorrect edit event.")
@@ -351,7 +356,7 @@ enum ListColumnsModelTests {
                 try check(owner.focusResponder === button, "Tab did not follow the driven loop to the next button.")
                 try press("shift+Tab")
                 try check(owner.focusResponder === field && !field.editing, "Shift-Tab did not return to the idle label.")
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 try check(AlertTests.events.isEmpty, "Escape emitted a commit.")
             }
         },
@@ -365,7 +370,7 @@ enum ListColumnsModelTests {
                     guard case .next = host.perform(SpecSteps.Line(k: 1, verb: "edit", fields: args)) else {
                         throw ItfProblem("The edit spec could not edit the standalone label.")
                     }
-                    try ServiceTableTests.wait { host.pending.posted == 0 }
+                    try MainLoop.wait { host.pending.posted == 0 }
                 }
                 try edit("", "new")
                 let committed = QueuedEvent(node: 10, handler: 10, payload: Array("new".utf8))
@@ -381,7 +386,7 @@ enum ListColumnsModelTests {
         },
     ]
 
-    private static let columnCases = [
+    private static let columnCases: [Case] = [
         Case("ListColumnsModelTests.pressTwiceReversesTest") {
             try withRun { run in
                 try run.perform("reorder", 2, 0)
@@ -1105,7 +1110,7 @@ enum ListColumnsModelTests {
             guard case .delivered = host.press(chord) else { throw ItfProblem("Could not press \(chord).") }
         }
 
-        func wait() throws { try ServiceTableTests.wait { self.host.pending.posted == 0 } }
+        func wait() throws { try MainLoop.wait { self.host.pending.posted == 0 } }
 
         func moveRows() throws {
             let first = try require(box.rowModel.node(at: 1)?.id, "No first editable row.")

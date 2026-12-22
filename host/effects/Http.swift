@@ -18,6 +18,9 @@
 //   always its own turn and never re-enters Roc mid-batch.
 
 import Foundation
+import HostCore
+import HostObserve
+import RocHost
 
 @_cdecl("roc_grant_register_http")
 nonisolated func rocGrantRegisterHttp() -> UInt8 {

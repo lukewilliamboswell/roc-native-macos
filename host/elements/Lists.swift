@@ -2,6 +2,8 @@
 // children, as the engine inserts, removes and moves them.
 
 import AppKit
+import HostCore
+import HostObserve
 
 struct ListColumn {
     let key: String

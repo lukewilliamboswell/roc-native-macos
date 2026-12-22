@@ -2,6 +2,7 @@
 // spec's steps (Spec.swift).
 
 import AppKit
+import HostCore
 
 /// The pointer, keys and lists as a spec's steps drive them (Spec.swift).
 extension Host {
@@ -139,7 +140,7 @@ extension Host {
         return .delivered(heard)
     }
 
-    func say(_ line: String) { fputs(line + "\n", __stderrp) }
+    package func say(_ line: String) { fputs(line + "\n", __stderrp) }
 
     /// `x,y` as a point.
     static func point(_ text: String) -> NSPoint? {

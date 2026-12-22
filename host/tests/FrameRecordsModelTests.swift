@@ -1,9 +1,12 @@
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
 
 @MainActor
 enum FrameRecordsModelTests {
     static let model = "frame_records"
-    static let cases = [
+    static let cases: [Case] = [
         Case("FrameRecordsModelTests.threadedCapture") { try threadedCapture() },
     ]
 
@@ -199,6 +202,6 @@ enum FrameRecordsModelTests {
             posted.signal()
         }.start()
         try check(posted.wait(timeout: .now() + 5) == .success, "The \(threadName) producer did not finish.")
-        try ServiceTableTests.wait { delivered }
+        try MainLoop.wait { delivered }
     }
 }

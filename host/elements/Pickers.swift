@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// The wire uses proleptic Gregorian dates and times of day, even when AppKit
 /// presents the picker's segments using a different calendar or locale.

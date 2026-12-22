@@ -1,9 +1,12 @@
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
 
 @MainActor
 enum EffectRecordsModelTests {
     static let model = "effect_records"
-    static let cases = [
+    static let cases: [Case] = [
         Case("EffectRecordsModelTests.threadedCapture") { try threadedCapture() },
     ]
 
@@ -133,7 +136,7 @@ enum EffectRecordsModelTests {
         }.start()
         posted.wait()
         dropped.step(.cancelEffect, outcome: .cancelled)
-        try ServiceTableTests.wait { delivered }
+        try MainLoop.wait { delivered }
         producerDone.wait()
         tick.finish()
         try check(recording.writer.stop() == .complete, "Effect capture did not finish.")

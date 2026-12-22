@@ -1,5 +1,5 @@
-// Swift imports the generated Roc ABI and the worker runtime's C interface.
-// The AppKit-free core is type-checked with the Roc ABI alone.
+// The generated Roc ABI and the worker runtime's C interface. Swift imports
+// them as the module RocABI (module.modulemap).
 #ifndef ROC_NATIVE_MACOS_BRIDGING_H
 #define ROC_NATIVE_MACOS_BRIDGING_H
 

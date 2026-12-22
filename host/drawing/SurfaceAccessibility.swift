@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// A scene's text and ordered read-only regions, reconciled after the host
 /// has applied every attribute in a command batch.

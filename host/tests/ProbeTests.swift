@@ -1,4 +1,10 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum ProbeTests {
@@ -62,7 +68,7 @@ enum ProbeTests {
         return Host(window: window, services: services, probes: probes)
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("ProbeTests.firstDisplayRoundsHalfTenthsFromNanoseconds") {
             try check(Bench.displayMilliseconds(2_449_999) == "2.4"
                 && Bench.displayMilliseconds(2_450_000) == "2.5"

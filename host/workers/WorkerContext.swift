@@ -1,4 +1,8 @@
 import Foundation
+import HostCore
+import HostObserve
+import RocABI
+import RocHost
 import Synchronization
 
 /// The platform's hosted functions, which glue/SwiftGlue.roc exports as the

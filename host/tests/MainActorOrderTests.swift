@@ -1,4 +1,9 @@
+import EngineStub
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 import Synchronization
 
 @MainActor

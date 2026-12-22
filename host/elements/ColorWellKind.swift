@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostDrawing
 
 /// Driven runs set the colour through the action without showing native pickers.
 @MainActor
@@ -108,7 +110,7 @@ extension Host {
 
     fileprivate func colorWellValue(_ node: Node) -> NSColor {
         let word = node.attrs["value"] ?? ""
-        guard let color = Host.rgb(word) else { fatal("colour well value \(Host.quote(word)) must be six hexadecimal digits") }
+        guard let color = ColorWords.rgb(word) else { fatal("colour well value \(Host.quote(word)) must be six hexadecimal digits") }
         return color
     }
 }

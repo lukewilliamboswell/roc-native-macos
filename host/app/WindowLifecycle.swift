@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostObserve
 
 /// The decisions shared by native and driven window and application callbacks.
 struct WindowLifecycle {

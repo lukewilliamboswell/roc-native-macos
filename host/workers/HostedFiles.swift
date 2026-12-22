@@ -1,3 +1,6 @@
+import HostCore
+import RocABI
+
 /// The hosted functions for files and builders. Each runs on the worker
 /// thread inside a job's call; anywhere else it is a contract error. A hosted
 /// function owns its list arguments and releases them. When one must unwind

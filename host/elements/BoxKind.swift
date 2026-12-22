@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// `ui-box`: one child inside `insets`, over a rounded fill with a border.
 /// It draws with `NSColor`s in `draw(_:)`, where AppKit has set the view's

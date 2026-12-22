@@ -1,4 +1,7 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum SheetToolbarTests {
@@ -19,7 +22,7 @@ enum SheetToolbarTests {
             + AlertTests.attr("title", "Sheet action", at: 4)
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("ToolbarItemsModelTests.viewMenuResizesToScreen") {
             try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
                 let room = SpecScreen.room

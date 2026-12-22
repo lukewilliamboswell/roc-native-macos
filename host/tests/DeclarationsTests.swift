@@ -1,3 +1,6 @@
+@testable import HostCore
+@testable import HostTestSupport
+
 @MainActor
 enum DeclarationsTests {
     private static func environment(_ names: [String]) -> [UInt8] {

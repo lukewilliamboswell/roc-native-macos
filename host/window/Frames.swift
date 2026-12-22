@@ -32,6 +32,7 @@
 // below its children.
 
 import AppKit
+import HostCore
 
 /// `ui-hstack`, `ui-vstack`, `ui-form`, `ui-row`: an NSStackView, or, while
 /// framed, a container that places its fixed-size children itself.

@@ -1,4 +1,6 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
 
 /// The pool's schedule against models/worker_pool.qnt, against a schedule
 /// that looks through everything, and at two sizes.

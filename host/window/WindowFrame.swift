@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// Content sizes are independent of the title bar and the window's position.
 struct WindowFrame {

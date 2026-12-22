@@ -5,8 +5,8 @@ import Synchronization
 /// `FileEntry` naming it holds this, in whichever instance's table or
 /// request it is; the file is removed when the last one goes, and every
 /// one left is removed at quit.
-final class TempFile: Sendable {
-    let path: String
+package final class TempFile: Sendable {
+    package let path: String
 
     private struct Registry {
         var serial = 0
@@ -16,7 +16,7 @@ final class TempFile: Sendable {
     private static let registry = Mutex(Registry())
 
     /// A new, empty temporary file and a stream writing it, or nil.
-    static func create() -> (TempFile, UnsafeMutableRawPointer)? {
+    package static func create() -> (TempFile, UnsafeMutableRawPointer)? {
         let n = registry.withLock { state in
             state.serial += 1
             return state.serial
@@ -38,7 +38,7 @@ final class TempFile: Sendable {
     }
 
     /// At quit: remove every temporary file still held.
-    static func removeAll() {
+    package static func removeAll() {
         let paths = registry.withLock { state in
             let paths = state.live
             state.live = []

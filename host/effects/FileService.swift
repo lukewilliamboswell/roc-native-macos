@@ -1,11 +1,14 @@
 import AppKit
 import CommonCrypto
+import HostCore
+import HostObserve
+import RocABI
 import Synchronization
 
 // MARK: - Jobs off the main thread
 
 /// The blocking loop checks this flag between chunks.
-final class FileJob: Sendable {
+package final class FileJob: Sendable {
     private let cancelled = Atomic(false)
 
     func cancel() { cancelled.store(true, ordering: .relaxed) }
@@ -20,11 +23,11 @@ enum FileOutcome: Sendable {
 }
 
 @MainActor
-final class FileService: ServiceHandler {
-    let kinds: [UInt16] = [11, 13, 14, 107]
+package final class FileService: ServiceHandler {
+    package let kinds: [UInt16] = [11, 13, 14, 107]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
-    let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
+    package let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
 
     private struct Save {
         let entry: FileEntry
@@ -60,9 +63,9 @@ final class FileService: ServiceHandler {
         self.window = window
     }
 
-    var jobsInFlight: Int { activeReads.count }
+    package var jobsInFlight: Int { activeReads.count }
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    package func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard kind != 107 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
@@ -137,7 +140,7 @@ final class FileService: ServiceHandler {
         }
     }
 
-    func cancel(_ id: UInt32) -> Bool { activeReads.remove(id) != nil }
+    package func cancel(_ id: UInt32) -> Bool { activeReads.remove(id) != nil }
 
     func pickFiles(in window: ServiceWindow, opener: NSView, deliver: @escaping @MainActor ([String]) -> Void) {
         guard !closed, openPanel == nil, savePanel == nil, let owner = window.owner else { return }
@@ -170,7 +173,7 @@ final class FileService: ServiceHandler {
         #endif
     }
 
-    func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
+    package func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
         guard kind == 107 else { fatal("service command kind \(Int(kind)) is not supported by this host") }
         guard handles.count == 1 else { fatal("a file save expects one handle") }
         let start = r.u64(), length = r.u64(), name = r.str()
@@ -267,7 +270,7 @@ final class FileService: ServiceHandler {
         }
     }
 
-    func teardown() {
+    package func teardown() {
         closed = true
         activeReads.removeAll()
         for save in saveObservations.values { save.step(.teardownEffects, outcome: .cancelled) }
@@ -284,12 +287,12 @@ final class FileService: ServiceHandler {
 // MARK: - The work itself (any thread; plain Swift data only)
 
 extension FileService {
-    enum Progress: Sendable {
+    package enum Progress: Sendable {
         case done, cancelled, unreadable
 
         /// Whether every chunk was visited. A `switch`, not `== .done`, for
         /// the reason `ShaderStage.isWarp` gives.
-        var isDone: Bool {
+        package var isDone: Bool {
             switch self {
             case .done: return true
             case .cancelled, .unreadable: return false
@@ -301,7 +304,7 @@ extension FileService {
     /// (POSIX `pread`), stopping when `job` is
     /// cancelled. A file that cannot be opened, or that now holds fewer
     /// bytes than the range, is unreadable.
-    nonisolated static func chunks(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob?, _ visit: (UnsafeRawBufferPointer) -> Void) -> Progress {
+    package nonisolated static func chunks(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, _ job: FileJob?, _ visit: (UnsafeRawBufferPointer) -> Void) -> Progress {
         if job?.isCancelled == true { return .cancelled }
         guard let offset = off_t(exactly: start) else { return .unreadable }
         let fd = roc_file_open_read(entry.path)

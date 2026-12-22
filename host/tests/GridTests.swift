@@ -1,8 +1,13 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum GridTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("GridTests.mountedLayoutUsesNativeColumnsBaselinesAndSpans") {
             try withHost { host in
                 let gridNode = add("ui-form-grid", 1, to: 0, in: host, attrs: [

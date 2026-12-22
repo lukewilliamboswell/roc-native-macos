@@ -6,18 +6,18 @@
 /// The main thread pays for every transition, however many jobs wait. So no
 /// transition looks through the jobs or the workers: each costs the same at
 /// any size, or grows with the logarithm of the number waiting.
-struct WorkerSchedule {
+package struct WorkerSchedule {
     /// A job's id is never used again, and a later job has a larger one. The
     /// engine reuses its request ids, so this is the request's sequence.
-    typealias JobID = UInt64
-    typealias WorkerID = Int
+    package typealias JobID = UInt64
+    package typealias WorkerID = Int
 
     /// How a worker runs a job: over nothing, over a state it prepares first,
     /// or over the state it holds.
-    enum Mode: Hashable, Sendable {
+    package enum Mode: Hashable, Sendable {
         case work, prepare, ask
 
-        var name: String {
+        package var name: String {
             switch self {
             case .work: return "work"
             case .prepare: return "prepare"
@@ -26,7 +26,7 @@ struct WorkerSchedule {
         }
     }
 
-    enum Command: Hashable {
+    package enum Command: Hashable {
         case start(WorkerID)
         case run(JobID, on: WorkerID, Mode)
         case forget(WorkerID)
@@ -34,10 +34,10 @@ struct WorkerSchedule {
     }
 
     /// Where a job was when it left the schedule.
-    enum Departure: Equatable { case waiting, running(WorkerID) }
+    package enum Departure: Equatable { case waiting, running(WorkerID) }
 
     /// What an answer that reached the main thread is worth.
-    enum Verdict: Equatable {
+    package enum Verdict: Equatable {
         /// The page still wants it.
         case deliver
         /// Its job was cancelled, and was left to finish.
@@ -47,8 +47,8 @@ struct WorkerSchedule {
     }
 
     /// For a spec's `expect-workers` and ROC_TRACE.
-    struct Counts: Equatable {
-        var started = 0, answered = 0, lost = 0, stopped = 0, timedOut = 0, dropped = 0
+    package struct Counts: Equatable {
+        package var started = 0, answered = 0, lost = 0, stopped = 0, timedOut = 0, dropped = 0
     }
 
     private struct Job {
@@ -88,15 +88,15 @@ struct WorkerSchedule {
 
     /// Receives each transition by its name in the model, with its integers.
     /// An empty name gives the whole state.
-    typealias Record = (_ action: String, _ args: [Int64]) -> Void
-    var record: Record?
+    package typealias Record = (_ action: String, _ args: [Int64]) -> Void
+    package var record: Record?
     private var steps: Int?
 
     /// The most workers at once. A spec sets it before the first job.
-    var limit: Int
-    private(set) var counts = Counts()
+    package var limit: Int
+    package private(set) var counts = Counts()
     private(set) var closed = false
-    private(set) var waiting = 0
+    package private(set) var waiting = 0
     private(set) var pumps: UInt64 = 0
 
     private var jobs = Table<JobID, Job>()
@@ -118,7 +118,7 @@ struct WorkerSchedule {
     private var ready = EarliestFirst()
     private var deadlines = EarliestFirst()
 
-    init(limit: Int) {
+    package init(limit: Int) {
         self.limit = limit
         groups[Self.plain] = Group(key: nil)
     }
@@ -129,20 +129,20 @@ struct WorkerSchedule {
     var reads: Int { jobs.meter.reads + workers.meter.reads + groups.meter.reads + ready.moves + deadlines.moves }
     #endif
 
-    var live: Int { workers.count }
-    var running: Int { jobs.count - waiting }
+    package var live: Int { workers.count }
+    package var running: Int { jobs.count - waiting }
     /// Whether a pump passed the job over before it got a worker.
-    func hasWaited(_ id: JobID) -> Bool {
+    package func hasWaited(_ id: JobID) -> Bool {
         guard let job = jobs[id] else { return false }
         return job.worker == nil ? job.pumps < pumps : job.waited
     }
-    func isFinishing(_ id: JobID) -> Bool { jobs[id]?.finishing == true }
+    package func isFinishing(_ id: JobID) -> Bool { jobs[id]?.finishing == true }
 
     // MARK: Transitions
 
     /// A job to place at the next `pump`. `deadline` is its timeout, and
     /// `lastEnd` when it is stopped if it is cancelled and left to finish.
-    mutating func submit(_ id: JobID, key: PrepKey?, finish: Bool, deadline: UInt64? = nil, lastEnd: UInt64 = .max) {
+    package mutating func submit(_ id: JobID, key: PrepKey?, finish: Bool, deadline: UInt64? = nil, lastEnd: UInt64 = .max) {
         precondition(!closed && jobs[id] == nil)
         if record != nil, steps == nil { save() }
         let group = key.map { intern($0) } ?? Self.plain
@@ -164,7 +164,7 @@ struct WorkerSchedule {
     /// goes there first. The others follow in order, each to an idle worker
     /// that holds nothing, to a new worker while there is room, or to the
     /// holder idle the longest. A job whose state a busy worker holds waits.
-    mutating func pump() -> [Command] {
+    package mutating func pump() -> [Command] {
         guard !closed else { return [] }
         var commands: [Command] = []
         for group in askable {
@@ -192,7 +192,7 @@ struct WorkerSchedule {
     }
 
     /// A worker's answer to `id`. `held` says whether it still holds a state.
-    mutating func answered(_ id: JobID, by worker: WorkerID, held: Bool, lost: Bool) -> (Verdict, [Command]) {
+    package mutating func answered(_ id: JobID, by worker: WorkerID, held: Bool, lost: Bool) -> (Verdict, [Command]) {
         guard !closed, workers[worker]?.job == id, let job = jobs.removeValue(forKey: id) else { return (.stale, []) }
         defer { note("answered", [Int64(id), Int64(worker), held ? 1 : 0, lost ? 1 : 0]) }
         trimDeadlines()
@@ -209,7 +209,7 @@ struct WorkerSchedule {
     }
 
     /// The worker released its state.
-    mutating func forgot(_ worker: WorkerID) {
+    package mutating func forgot(_ worker: WorkerID) {
         guard !closed, workers[worker]?.forgetting == true else { return }
         workers[worker]!.forgetting = false
         forgetting -= 1
@@ -218,7 +218,7 @@ struct WorkerSchedule {
     }
 
     /// `CANCEL`. A running job that may finish keeps its worker.
-    mutating func cancel(_ id: JobID) -> (Departure, [Command])? {
+    package mutating func cancel(_ id: JobID) -> (Departure, [Command])? {
         guard let job = jobs[id], !job.finishing else { return nil }
         defer { note("cancel", [Int64(id)]) }
         guard let worker = job.worker else {
@@ -234,7 +234,7 @@ struct WorkerSchedule {
     }
 
     /// The job's timeout. It is stopped even if it could finish.
-    mutating func timedOut(_ id: JobID) -> (Departure, [Command])? {
+    package mutating func timedOut(_ id: JobID) -> (Departure, [Command])? {
         guard let job = jobs[id], !job.finishing else { return nil }
         defer { note("timedOut", [Int64(id)]) }
         counts.timedOut += 1
@@ -245,7 +245,7 @@ struct WorkerSchedule {
     }
 
     /// A cancelled job was still finishing at its deadline.
-    mutating func overran(_ id: JobID) -> (Departure, [Command])? {
+    package mutating func overran(_ id: JobID) -> (Departure, [Command])? {
         guard let job = jobs[id], job.finishing, let worker = job.worker else { return nil }
         defer { note("overran", [Int64(id)]) }
         return (.running(worker), [stop(worker)])
@@ -253,7 +253,7 @@ struct WorkerSchedule {
 
     /// The page released these files. No state that was made from one stays,
     /// except to answer the jobs that are already here.
-    mutating func release(_ tokens: [UInt64]) -> [Command] {
+    package mutating func release(_ tokens: [UInt64]) -> [Command] {
         var commands: [Command] = []
         guard !closed else { return commands }
         for token in tokens {
@@ -267,7 +267,7 @@ struct WorkerSchedule {
     }
 
     /// Stop every worker and drop every job.
-    mutating func teardown() -> [Command] {
+    package mutating func teardown() -> [Command] {
         guard !closed else { return [] }
         let commands = workers.map { Command.stop($0.key, job: $0.value.job) }
         note("teardown", [])
@@ -281,11 +281,11 @@ struct WorkerSchedule {
     // MARK: Deadlines
 
     /// When `due` next has a job.
-    var nextDeadline: UInt64? { deadlines.first?.key }
+    package var nextDeadline: UInt64? { deadlines.first?.key }
 
     /// The job with the earliest deadline, once that has passed. The caller
     /// ends it with `timedOut` or `overran` before it asks again.
-    func due(at now: UInt64) -> JobID? {
+    package func due(at now: UInt64) -> JobID? {
         guard let first = deadlines.first, first.key <= now else { return nil }
         return first.value
     }

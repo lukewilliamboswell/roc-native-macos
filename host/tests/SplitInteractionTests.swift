@@ -1,10 +1,15 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum SplitInteractionTests {
     private static var events: [QueuedEvent] = []
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("SplitInteractionTests.hiddenRowReferenceLeavesViewportAlone") { try hiddenRowReferenceLeavesViewportAlone() },
         Case("SplitInteractionTests.replacingSiblingPreservesFieldEditor") { try replacingSiblingPreservesFieldEditor() },
         Case("SplitInteractionTests.keyboardKeepsNativeNavigation") { try keyboardKeepsNativeNavigation() },
@@ -329,7 +334,7 @@ enum SplitInteractionTests {
             try check(owner.focus(host.node(2)), "Expected focus on the primary text field.")
             reply(.first)
             // Enter the native tracker with the field still focused.
-            try drag(split.mouseDown(with:))
+            try drag { split.mouseDown(with: $0) }
             try check(events.map(\.payload) == [Array("first".utf8)] && split.actual == .first &&
                       owner.focusResponder === host.node(3).view,
                       "The native tracker must move focus from the collapsed first pane into the second.")

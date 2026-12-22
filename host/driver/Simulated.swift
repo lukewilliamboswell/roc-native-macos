@@ -6,6 +6,9 @@
 // Everything here is main-thread state, and an answer enters the engine
 // through `Host.deliverHeld` from a step, never from inside a turn.
 
+import HostCore
+import HostObserve
+
 extension Host {
     /// Whether spec mode held the effect instead of letting its handler run it.
     func hold(id: UInt32, _ what: HeldEffect.Kind) -> Bool {

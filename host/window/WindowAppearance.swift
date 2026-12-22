@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 extension Settings.Appearance {
     var appearanceName: NSAppearance.Name? {

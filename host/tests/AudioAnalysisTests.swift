@@ -1,5 +1,8 @@
 import Foundation
 import AVFAudio
+@testable import HostAudio
+@testable import HostDrawing
+@testable import HostTestSupport
 
 @MainActor
 enum AudioAnalysisTests {

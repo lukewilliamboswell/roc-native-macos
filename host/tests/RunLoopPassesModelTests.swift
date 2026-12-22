@@ -1,9 +1,14 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum RunLoopPassesModelTests {
     static let model = "run_loop_passes"
-    static let cases = [
+    static let cases: [Case] = [
         Case("RunLoopPassesModelTests.inputRows") { try inputRows() },
         Case("RunLoopPassesModelTests.queuedNativeInput") { try queuedNativeInput() },
         Case("RunLoopPassesModelTests.pendingLimit") { try pendingLimit() },

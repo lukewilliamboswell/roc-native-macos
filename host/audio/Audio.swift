@@ -5,6 +5,10 @@
 
 import AVFAudio
 import AppKit
+import HostCore
+import HostDrawing
+import HostObserve
+import RocHost
 
 private enum AudioFailure: UInt8, Sendable {
     case unsupported, corrupt, output
@@ -597,7 +601,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         if capturesClicks { updateAnalysis() }
     }
 
-    func takeTimedClicks() -> [AudioAnalysis.TimedClick] { analysis.takeTimedClicks() }
+    func takeTimedClicks() -> [TimedClick] { analysis.takeTimedClicks() }
 
     func updateAnalysis() {
         guard consumed, engine?.isRunning == true else {
@@ -717,8 +721,8 @@ final class AudioService: ServiceHandler, TimingAudio {
         let d = AudioOutput.device(of: engine)
         let l = AudioOutput.latency(d)
         let rate = l.rate > 0 ? l.rate : 48000
-        func ms(_ frames: UInt32) -> String { Host.decimal(Double(frames) * 1000 / rate, 1) }
-        return "\"\(AudioOutput.name(d))\" compensated \(Host.decimal(outputLatency * 1000, 1)) ms; presentationLatency \(Host.decimal(engine.outputNode.presentationLatency * 1000, 1)) ms; device \(ms(l.device)) + safety \(ms(l.safety)) + stream \(ms(l.stream)) ms, buffer \(l.buffer) frames (\(ms(l.buffer)) ms) at \(Int(rate)) Hz"
+        func ms(_ frames: UInt32) -> String { SpecSteps.decimal(Double(frames) * 1000 / rate, 1) }
+        return "\"\(AudioOutput.name(d))\" compensated \(SpecSteps.decimal(outputLatency * 1000, 1)) ms; presentationLatency \(SpecSteps.decimal(engine.outputNode.presentationLatency * 1000, 1)) ms; device \(ms(l.device)) + safety \(ms(l.safety)) + stream \(ms(l.stream)) ms, buffer \(l.buffer) frames (\(ms(l.buffer)) ms) at \(Int(rate)) Hz"
     }
 
     /// The window centre of the snapshot a surface last drew, in source

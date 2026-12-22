@@ -1,8 +1,12 @@
 import Foundation
+@testable import HostCore
+@testable import HostHttp
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum HttpServiceTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("HttpServiceTests.ignoresCompletionAfterTeardown") {
             let pending = Pending()
             let requests = Requests(pending: pending)

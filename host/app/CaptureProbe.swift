@@ -1,3 +1,6 @@
+import HostCore
+import HostObserve
+
 /// Relates the shared engine-return timestamp to the capture's own origin.
 /// The host consumes it before applying the batch, where layout callbacks
 /// can start another turn and publish a new timestamp.
@@ -22,5 +25,21 @@ final class CaptureProbe: Probe {
 
     func engineReturned(batchBytes: Int, at: UInt64) {
         engineDone = Int64(HostClock.elapsed(from: session.origin, to: at))
+    }
+}
+
+extension Host {
+    func observeTick(_ window: WindowHost?, activity: ObserveTick.Activity? = nil) -> ObserveTick? {
+        guard let session = Observe.current else { return nil }
+        let previous = observation
+        if activity == nil, let previous, previous.paint, previous.isInCurrentRunLoop { return previous }
+        observation = ObserveTick(session, window: window?.observationID ?? 0, activity: activity)
+        return previous
+    }
+
+    func endTick(_ previous: ObserveTick?) {
+        guard let observation, observation !== previous else { return }
+        self.observation = previous
+        observation.finish()
     }
 }

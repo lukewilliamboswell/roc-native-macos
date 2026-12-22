@@ -1,11 +1,11 @@
 import Foundation
 
-struct WorkSet: Sendable {
+package struct WorkSet: Sendable {
     private let rawValue: UInt8
 
-    static let posted = WorkSet(rawValue: 1 << 0)
+    package static let posted = WorkSet(rawValue: 1 << 0)
     static let requests = WorkSet(rawValue: 1 << 1)
-    static let all = WorkSet(rawValue: posted.rawValue | requests.rawValue)
+    package static let all = WorkSet(rawValue: posted.rawValue | requests.rawValue)
 
     fileprivate func contains(_ other: WorkSet) -> Bool {
         rawValue & other.rawValue == other.rawValue
@@ -15,26 +15,28 @@ struct WorkSet: Sendable {
 /// Work owned by one page. A suspended waiter is claimed once, on the main
 /// actor, by completion, cancellation or retirement.
 @MainActor
-final class Pending {
+package final class Pending {
+
+    package init() {}
     private struct Waiter {
         let kinds: WorkSet
         let continuation: CheckedContinuation<Void, Never>
     }
 
-    private(set) var posted = 0
-    private(set) var requests = 0
+    package private(set) var posted = 0
+    package private(set) var requests = 0
     private var waiters: [UInt64: Waiter] = [:]
     private var nextID: UInt64 = 0
     private var retired = false
 
     var waiterCount: Int { waiters.count }
 
-    func begin(_ kinds: WorkSet) {
+    package func begin(_ kinds: WorkSet) {
         if kinds.contains(.posted) { posted += 1 }
         if kinds.contains(.requests) { requests += 1 }
     }
 
-    func end(_ kinds: WorkSet) {
+    package func end(_ kinds: WorkSet) {
         if kinds.contains(.posted) {
             guard posted > 0 else { fatal("posted work ended without a matching start") }
             posted -= 1
@@ -52,7 +54,7 @@ final class Pending {
         (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0)
     }
 
-    func settled(_ kinds: WorkSet) async {
+    package func settled(_ kinds: WorkSet) async {
         // Other main-actor work can start between a resume and execution
         // of the waiting task. Check again before giving the driver its turn.
         while !retired, !Task.isCancelled, !isSettled(kinds) {
@@ -76,7 +78,7 @@ final class Pending {
         waiters.removeValue(forKey: id)?.continuation.resume()
     }
 
-    func cancelAllWaiters() {
+    package func cancelAllWaiters() {
         retired = true
         for id in waiters.keys { cancelWaiter(id) }
     }
@@ -84,7 +86,7 @@ final class Pending {
     /// A callback-based operation can be abandoned before its answer
     /// arrives. The cancellation and the late answer share this claim.
     @MainActor
-    final class Request {
+    package final class Request {
         private var pending: Pending?
 
         init(_ pending: Pending) {
@@ -92,7 +94,7 @@ final class Pending {
             pending.begin(.requests)
         }
 
-        func finish() {
+        package func finish() {
             let owner = pending
             pending = nil
             owner?.end(.requests)

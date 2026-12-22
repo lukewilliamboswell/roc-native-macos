@@ -6,6 +6,8 @@
 import Foundation
 import Accelerate
 import AudioToolbox
+import HostCore
+import HostDrawing
 import Synchronization
 
 /// One measurement of one analysis window. Plain Swift data, safe to hand
@@ -102,13 +104,6 @@ final class AudioAnalysis: @unchecked Sendable {
         /// Where this chunk starts in its render buffer, in node frames.
         var bufferOffset: Int64 = 0
         var captureLatency: Double = 0
-    }
-
-    struct TimedClick: Sendable {
-        let host: UInt64
-        let offset: Int64
-        let rate: Double
-        let latency: Double
     }
 
     private struct RenderState: ~Copyable {

@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 extension Node {
     var alertMessage: String {

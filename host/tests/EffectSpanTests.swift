@@ -1,14 +1,19 @@
 import Foundation
+@testable import HostCore
+@testable import HostHttp
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum EffectSpanTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("EffectSpanTests.transferCapture") { try runChild("driveTransfers") },
         Case("EffectSpanTests.appCommandsFinishTheirCapture") { try runChild("driveAppCommands") },
         Case("EffectSpanTests.asyncSaveOnQuitWaitsThenQuitsTest") { try runChild("driveQuitSaves") },
     ]
 
-    static let childCases = [
+    static let childCases: [Case] = [
         Case("EffectSpanTests.driveTransfers", driveTransfers),
         Case("EffectSpanTests.driveAppCommands", driveAppCommands),
         Case("EffectSpanTests.driveQuitSaves", driveQuitSaves),
@@ -48,7 +53,7 @@ enum EffectSpanTests {
             }
             host.send(51, 73, [])
             try check(!host.canTurn() && !terminated, "Exit ran before the delivering turn finished its tick.")
-            try ServiceTableTests.wait { terminated }
+            try MainLoop.wait { terminated }
         }
         let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
         let foreignKeys = try db.prepare("PRAGMA foreign_key_check")
@@ -99,11 +104,11 @@ enum EffectSpanTests {
                 do {
                     defer { fileService.queue.resume() }
                     host.post { host.apply([0] + save) }
-                    try ServiceTableTests.wait { host.pending.requests == 1 && host.pending.posted == 0 }
+                    try MainLoop.wait { host.pending.requests == 1 && host.pending.posted == 0 }
                     try check(fileService.hasSaveWork && host.lifecycle.terminationPending && replies.isEmpty,
                               "Quit ended before the submitted save had a chance to write.")
                 }
-                try ServiceTableTests.wait { host.pending.requests == 0 && !replies.isEmpty }
+                try MainLoop.wait { host.pending.requests == 0 && !replies.isEmpty }
                 try check(replies == [false] && !host.lifecycle.terminationPending && host.canTurn(),
                           "A save without a Roc result failed to release the held quit.")
                 try check(ServiceTableTests.received.isEmpty, "File.save unexpectedly delivered a Roc answer.")
@@ -113,7 +118,7 @@ enum EffectSpanTests {
                     var terminated = false
                     host.terminateApplication = { terminated = true }
                     host.apply([0] + ServiceTableTests.command(WindowLifecycle.Command.quitNow.rawValue, body: []))
-                    try ServiceTableTests.wait { terminated }
+                    try MainLoop.wait { terminated }
                     try check(replies == [false] && !host.canTurn(), "Quit now repeated a refused native reply.")
                 } else {
                     try check(!FileManager.default.fileExists(atPath: output.path), "A rejected write created a file.")
@@ -151,7 +156,7 @@ enum EffectSpanTests {
             http.transport.queue.waitUntilAllOperationsAreFinished()
             host.apply([0] + ServiceTableTests.cancel(1), layout: false)
             http.expireHttp(id: 2)
-            try ServiceTableTests.wait { finished == 2 }
+            try MainLoop.wait { finished == 2 }
 
             let entry = try require(host.fileEntry(source.path), "Missing file fixture.")
             let box = try require(host.pageHandles.mint(entry, as: .file), "Could not mint the file.")
@@ -171,14 +176,14 @@ enum EffectSpanTests {
             do {
                 defer { files.queue.resume() }
                 host.apply([0] + reading(3) + reading(4), layout: false)
-                try ServiceTableTests.wait { Set(submitted) == [3, 4] }
+                try MainLoop.wait { Set(submitted) == [3, 4] }
                 host.apply([0] + ServiceTableTests.cancel(3), layout: false)
             }
             files.queue.sync(flags: .barrier) {}
             // The producer posted the successful read for 4. Its main actor
             // task has not resumed yet, so CANCEL still wins.
             host.apply([0] + ServiceTableTests.cancel(4) + reading(5), layout: false)
-            try ServiceTableTests.wait { host.pending.requests == 0 }
+            try MainLoop.wait { host.pending.requests == 0 }
             let wanted = [
                 ServiceTableTests.Frame(id: 2, bytes: Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)),
                 .init(id: 5, bytes: Wire.serviceAnswer(tag: 16, Array(data), handleCount: 0, last: true)),
@@ -191,7 +196,7 @@ enum EffectSpanTests {
                 return ServiceTableTests.command(107, handles: [token], body: body)
             }
             host.apply([0] + saving("copied") + saving("missing/failed"), layout: false)
-            try ServiceTableTests.wait { host.pending.posted == 0 && host.pending.requests == 0 }
+            try MainLoop.wait { host.pending.posted == 0 && host.pending.requests == 0 }
             try check(try Data(contentsOf: directory.appendingPathComponent("copied")) == data,
                       "The copy changed the file contents.")
 
@@ -199,11 +204,11 @@ enum EffectSpanTests {
                 files.queue.suspend()
                 defer { files.queue.resume() }
                 host.apply([0] + saving("late"), layout: false)
-                try ServiceTableTests.wait { host.pending.requests == 1 }
+                try MainLoop.wait { host.pending.requests == 1 }
                 host.apply([0] + saving("abandoned"), layout: false)
                 host.stop()
             }
-            try ServiceTableTests.wait { host.pending.requests == 0 }
+            try MainLoop.wait { host.pending.requests == 0 }
             try check(ServiceTableTests.received == wanted, "A save command sent a Roc reply.")
             try check(try Data(contentsOf: directory.appendingPathComponent("late")) == data,
                       "Teardown interrupted the submitted copy.")

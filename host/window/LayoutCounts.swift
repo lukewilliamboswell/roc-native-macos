@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 import ObjectiveC
 
 /// Counts AppKit's own repeats of layout work, which no window-level pass

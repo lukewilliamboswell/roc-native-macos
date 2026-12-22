@@ -8,14 +8,14 @@ import Foundation
 /// per fact; a step it cannot take prints `@k fail MESSAGE` and ends the
 /// run. `@done` marks the end of a run. The tool compares; the host never
 /// judges an expectation.
-final class SpecSteps {
-    struct Line {
-        let k: Int
-        let verb: String
-        let fields: [String]
+package final class SpecSteps {
+    package struct Line {
+        package let k: Int
+        package let verb: String
+        package let fields: [String]
 
         /// These steps inspect or wait for the work of the previous action.
-        var startsWork: Bool {
+        package var startsWork: Bool {
             switch verb {
             case "dump", "menu-bar", "tree", "focused", "tab-order", "accessible", "accessibility", "find", "list-sort", "workers", "effects", "announcements", "media-subscriptions", "metrics", "work", "screenshot",
                  "observe-date", "observe-time", "tokens", "completions", "probe", "surfaces", "audio-status", "tone", "eq", "snapshot", "history", "sources",
@@ -28,32 +28,32 @@ final class SpecSteps {
         }
     }
 
-    static let omittedWorkSource = "[source omitted to fit spec input limit]"
+    package static let omittedWorkSource = "[source omitted to fit spec input limit]"
 
-    var hasWorkAction = false
+    package var hasWorkAction = false
     // An action can remove the window that performed it. Preserve its
     // counters when it leaves the live window list, including on reload.
-    var retiredWork = WorkCounters()
-    var workBaseline = WorkCounters()
-    var measuredWork: WorkCounters?
-    var workSource: (file: String, test: String)?
-    var measuredSource: (line: Int64, column: Int64, text: String)?
-    var capturedWorkStart: SpecStepStart?
+    package var retiredWork = WorkCounters()
+    package var workBaseline = WorkCounters()
+    package var measuredWork: WorkCounters?
+    package var workSource: (file: String, test: String)?
+    package var measuredSource: (line: Int64, column: Int64, text: String)?
+    package var capturedWorkStart: SpecStepStart?
 
     private let appPaths: [String]
-    var lines: [Line] = []
-    var environment: [[UInt8]: String] = [:]
-    var next = 0
-    var captureDirectory: String?
-    var captureFailure = false
-    var nativeInteractionFailure: String?
-    var announcements: [(text: String, politeness: Announcer.Politeness)] = []
+    package var lines: [Line] = []
+    package var environment: [[UInt8]: String] = [:]
+    package var next = 0
+    package var captureDirectory: String?
+    package var captureFailure = false
+    package var nativeInteractionFailure: String?
+    package var announcements: [(text: String, politeness: Announcer.Politeness)] = []
     /// The virtual clock, in milliseconds since 1970: what a timer's tick
     /// and the boot facts read. Only `advance-time` moves it, and it
     /// carries over a reload.
-    let clock = SpecClock()
+    package let clock = SpecClock()
 
-    init(_ text: String, appDirectory: String? = nil) {
+    package init(_ text: String, appDirectory: String? = nil) {
         if let appDirectory, appDirectory != "/" {
             let encoded = (NSURL(fileURLWithPath: appDirectory, isDirectory: false).absoluteString ?? "")
                 .replacingOccurrences(of: "file://", with: "", options: .anchored)
@@ -79,7 +79,7 @@ final class SpecSteps {
         }
     }
 
-    func normalize(_ line: String) -> String {
+    package func normalize(_ line: String) -> String {
         appPaths.reduce(line) { $0.replacingOccurrences(of: $1, with: "<app>") }
     }
 
@@ -106,7 +106,7 @@ final class SpecSteps {
         return String(decoding: out, as: UTF8.self)
     }
 
-    static func escape(_ s: String, quotes: Bool = false) -> String {
+    package static func escape(_ s: String, quotes: Bool = false) -> String {
         var out: [UInt8] = []
         out.reserveCapacity(s.utf8.count)
         for byte in s.utf8 {
@@ -127,7 +127,26 @@ final class SpecSteps {
     }
 
     /// A string, quoted with the escapes a spec reads.
-    static func quote(_ s: String) -> String {
+    package static func quote(_ s: String) -> String {
         "\"" + escape(s, quotes: true) + "\""
+    }
+
+    /// A value as a bare word when it is one (`secondary-label`,
+    /// `line:1:separator`, `64`), and quoted otherwise.
+    package static func atom(_ s: String) -> String {
+        let plain = !s.isEmpty && s.unicodeScalars.allSatisfy { c in
+            (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "-" || c == ":" || c == "." || c == "_"
+        }
+        return plain ? s : quote(s)
+    }
+
+    /// `value` to `places` decimal places, without a negative zero.
+    package static func decimal(_ value: Double, _ places: Int = 1) -> String {
+        var factor = 1.0
+        for _ in 0..<places { factor *= 10 }
+        let n = Int((value * factor).rounded())
+        let whole = abs(n) / Int(factor), part = abs(n) % Int(factor)
+        let digits = String(part)
+        return "\(n < 0 ? "-" : "")\(whole).\(String(repeating: "0", count: places - digits.count))\(digits)"
     }
 }

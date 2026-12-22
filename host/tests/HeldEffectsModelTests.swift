@@ -1,9 +1,11 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
 
 @MainActor
 enum HeldEffectsModelTests {
     static let model = "held_effects"
-    static let cases = [
+    static let cases: [Case] = [
         Case("HeldEffectsModelTests.fireImmediateTimerTest") { try fireImmediateTimerTest() },
         Case("HeldEffectsModelTests.zeroMsTimerDuringAdvanceTest") { try zeroMsTimerDuringAdvanceTest() },
         Case("HeldEffectsModelTests.cancelLaterDueTimerTest") { try cancelLaterDueTimerTest() },

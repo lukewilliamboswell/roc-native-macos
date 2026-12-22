@@ -1,4 +1,7 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum MenuMirrorModelTests {
@@ -264,7 +267,7 @@ enum MenuMirrorModelTests {
         .record(["item": .int(id), "kind": .text("change"), "value": .text(String(value))])
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("MenuMirrorModelTests.itemRemovedWhileMenuOpenTest") {
             try withOpenMenu { run in
                 try run.validate(0)

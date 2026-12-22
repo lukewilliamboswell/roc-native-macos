@@ -68,6 +68,7 @@ nix run github:lukewilliamboswell/roc-blueprint/0.16.0 run run -- counter
 blueprint run build                  # Swift host, stubs, examples and fixtures
 blueprint run build -- counter       # one example, after the platform is built
 blueprint run build -- --platform    # only the platform's native inputs
+blueprint run build -- --platform --native  # the same for this Mac, compiling only what changed
 ./examples/counter/counter      # or stopwatch, todos, releases, checksum, contacts, starter, mandelbrot
 open examples/counter/counter.app
 ----
@@ -75,12 +76,10 @@ open examples/counter/counter.app
 The build is `scripts/build.roc`, which builds examples and fixtures with the `roc` on
 PATH, or `$ROC`. Building the platform is two steps over committed inputs:
 
-. *Host.* The build checks the imports in `host/core/` and runs
-  `swiftc -typecheck` on that directory with the generated core glue, the
-  Roc ABI header and the test shim. Then `swiftc` compiles sources in
-  `host/` and its subdirectories
-  for each target, skipping `host/tests/` and `host/zig/`, with the
-  bridging header `host/bridging.h` and an
+. *Host.* The build checks that `HostCore` imports nothing that needs
+  AppKit. Then `swiftc` compiles each of the host's
+  xref:architecture-build.adoc#compiling-the-host[modules]
+  for each target with an
   explicit `-target` (`arm64-apple-macos15.0`, `x86_64-apple-macos15.0`),
   object by object under `build/host-<target>`. Zig compiles the worker
   runtime for the same target. `libtool -static -D` archives both into `platform/targets/arm64mac/libhost.a` and

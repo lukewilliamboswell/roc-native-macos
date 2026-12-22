@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// A page owns the engine and its app-level declarations. Each document
 /// owns a separate content stack, focus loop, sheet queue and native window.

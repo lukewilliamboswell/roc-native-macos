@@ -1,9 +1,11 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
 
 @MainActor
 enum KeyFocusModelTests {
     static let model = "key_focus"
-    static let cases = [
+    static let cases: [Case] = [
         Case("KeyFocusModelTests.removeFocusedRowTest") { try removeFocusedRow() },
         Case("KeyFocusModelTests.removeLastRowTest") { try removeLastRow() },
         Case("KeyFocusModelTests.switchTabsTest") { try switchTabs() },

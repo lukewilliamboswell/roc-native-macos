@@ -1,10 +1,15 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum ChoiceControlsTests {
     private static var events: [QueuedEvent] = []
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("ChoiceControlsTests.radioRestoresIndexAndAppliesGroupAttributes") {
             try withControl("radio-group", listens: "change") { host, node in
                 let group = try require(node.view as? RadioGroup, "Expected a native radio group.")

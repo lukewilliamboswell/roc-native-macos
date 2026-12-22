@@ -1,4 +1,9 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum HostSplitTests {
@@ -115,7 +120,7 @@ enum HostSplitTests {
         return stub
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("HostSplitTests.rejectsLegacyProtocol", fatalMessage: "engine speaks protocol 23, this host speaks 26") {
             var stub = mountStub()
             stub.version = 23

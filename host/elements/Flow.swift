@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// The layout is computed in reading order from the leading edge. A native
 /// view mirrors the frames when the window reads right to left.

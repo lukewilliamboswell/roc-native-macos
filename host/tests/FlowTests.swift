@@ -1,8 +1,11 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum FlowTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("FlowTests.wrapPlacement") { try randomized(grid: false) },
         Case("FlowTests.gridPlacement") { try randomized(grid: true) },
         Case("FlowTests.widthChangesMeasureNativeChildren") { try widthChangesMeasureNativeChildren() },

@@ -1,9 +1,11 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
 
 @MainActor
 enum TurnQueueModelTests {
     static let model = "turn_queue"
-    static let cases = [
+    static let cases: [Case] = [
         Case("TurnQueueModelTests.oneTurnAtATimeTest") { try oneTurnAtATimeTest() },
         Case("TurnQueueModelTests.queuedInArrivalOrderTest") { try queuedInArrivalOrderTest() },
         Case("TurnQueueModelTests.acknowledgeFirstTest") { try acknowledgeFirstTest() },

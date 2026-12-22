@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// Exact task counts shared by the Dock and native progress controls.
 enum TaskProgress: Equatable {

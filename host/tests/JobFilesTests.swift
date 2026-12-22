@@ -1,4 +1,8 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+@testable import HostWorkers
+@testable import RocHost
 
 /// The files and builders of a job, with no thread and no Roc instance.
 @MainActor

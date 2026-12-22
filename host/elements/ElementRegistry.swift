@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// How a viewless element responds to a change in its children or text.
 enum RefreshOwner {

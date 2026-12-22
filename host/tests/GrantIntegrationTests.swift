@@ -1,4 +1,12 @@
 import AppKit
+@testable import HostAudio
+@testable import HostCore
+@testable import HostCoreTests
+@testable import HostHttp
+@testable import HostTestSupport
+@testable import HostWorkers
+import RocABI
+@testable import RocHost
 import Synchronization
 
 /// The C engine stub stores a borrowed declaration list. As in the generated
@@ -99,7 +107,7 @@ enum GrantIntegrationTests {
                 host.apply([0] + ServiceTableTests.effect(12, kind: 1, body: body), layout: false)
                 try check(host.held?.issued.map(\.stateName) == ["denied"] && ServiceTableTests.received.isEmpty,
                           "An ungranted request was held or answered synchronously.")
-                try ServiceTableTests.wait { ServiceTableTests.received.count == 1 }
+                try MainLoop.wait { ServiceTableTests.received.count == 1 }
                 let reason = Array("HTTP needs Grants.http in the app's grants".utf8)
                 let frame = Wire.serviceAnswer(tag: 253, reason, handleCount: 0, last: true)
                 try check(ServiceTableTests.received == [.init(id: 12, bytes: frame)], "Missing denial frame.")

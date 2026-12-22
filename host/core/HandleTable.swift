@@ -1,15 +1,15 @@
 import Foundation
 
 /// The total number of slots in one instance, across all kinds.
-let handleCapacity = 64
+package let handleCapacity = 64
 
-enum HandleKind: UInt8 {
+package enum HandleKind: UInt8 {
     case file = 1
     #if HOST_TEST
     case testOnly = 2
     #endif
 
-    var name: String {
+    package var name: String {
         switch self {
         case .file: return "file"
         #if HOST_TEST
@@ -27,12 +27,12 @@ enum HandleKind: UInt8 {
         }
     }
 
-    static func of(_ token: UInt64) -> HandleKind? {
+    package static func of(_ token: UInt64) -> HandleKind? {
         HandleKind(rawValue: UInt8(truncatingIfNeeded: token >> 16))
     }
 }
 
-protocol HeldResource: AnyObject {
+package protocol HeldResource: AnyObject {
     /// Called once when this slot gives up ownership. Runs on the table's
     /// owner thread. Release callbacks must not reenter the table.
     func released()
@@ -45,7 +45,7 @@ protocol HeldResource: AnyObject {
 ///
 /// The page's table is owned by the main thread and each worker's table
 /// by that worker. Only the address range is read from another thread.
-final class HandleTable {
+package final class HandleTable {
     private struct Slot {
         var generation: UInt64 = 0
         var token: UInt64 = 0
@@ -60,12 +60,12 @@ final class HandleTable {
     private var retiredSlots: [Int] = []
     private var counts = Array(repeating: 0, count: 256)
 
-    typealias Record = (_ action: String, _ args: [Int64], _ mayWait: Bool) -> Void
+    package typealias Record = (_ action: String, _ args: [Int64], _ mayWait: Bool) -> Void
     private let record: Record?
     private var stepsSinceSnapshot: Int?
     private var tracedRetirements = 0
 
-    init(capacity: Int = handleCapacity, record: Record? = nil) {
+    package init(capacity: Int = handleCapacity, record: Record? = nil) {
         precondition((1...handleCapacity).contains(capacity))
         self.capacity = capacity
         self.record = record
@@ -86,17 +86,17 @@ final class HandleTable {
 
     var liveCount: Int { capacity - freeSlots.count }
 
-    func liveCount(of kind: HandleKind) -> Int { counts[Int(kind.rawValue)] }
+    package func liveCount(of kind: HandleKind) -> Int { counts[Int(kind.rawValue)] }
 
-    func free(of kind: HandleKind) -> Int {
+    package func free(of kind: HandleKind) -> Int {
         min(freeSlots.count, kind.cap - liveCount(of: kind))
     }
 
-    var slots: UnsafeMutableRawPointer { table }
-    var slotBytes: Int { RocBoxU64.stride * capacity }
+    package var slots: UnsafeMutableRawPointer { table }
+    package var slotBytes: Int { RocBoxU64.stride * capacity }
 
     /// Mint a unique box Roc will own, if both the kind and table have room.
-    func mint(_ value: HeldResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
+    package func mint(_ value: HeldResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
         flushRouteTraces()
         guard liveCount(of: kind) < kind.cap, let index = freeSlots.popLast() else {
             trace("mint", [Int64(kind.rawValue), -1, 0])
@@ -120,7 +120,7 @@ final class HandleTable {
 
     /// Offer an address `roc_dealloc` is freeing. An address in the table
     /// must be aligned to the start of a live box with its expected token.
-    func route(_ ptr: UnsafeMutableRawPointer) -> Bool {
+    package func route(_ ptr: UnsafeMutableRawPointer) -> Bool {
         guard contains(ptr) else { return false }
         let offset = ptr - table
         let index = offset / RocBoxU64.stride
@@ -137,7 +137,7 @@ final class HandleTable {
 
     /// Record retirements in order before another traced operation changes
     /// the table or the owner leaves the turn or job.
-    func flushRouteTraces(mayWait: Bool = true) {
+    package func flushRouteTraces(mayWait: Bool = true) {
         guard record != nil else { return }
         while tracedRetirements < retiredSlots.count {
             let index = retiredSlots[tracedRetirements]
@@ -153,7 +153,7 @@ final class HandleTable {
         return index
     }
 
-    func held(_ token: UInt64, as kind: HandleKind) -> HeldResource? {
+    package func held(_ token: UInt64, as kind: HandleKind) -> HeldResource? {
         flushRouteTraces()
         let resource = slot(token, as: kind).flatMap { entries[$0].retired ? nil : entries[$0].resource }
         trace("held", Self.traceToken(token) + [Int64(kind.rawValue), resource == nil ? 0 : 1])
@@ -162,19 +162,19 @@ final class HandleTable {
 
     /// Resolve tokens emitted in the current batch or worker answer. Roc
     /// can drop the last box before returning the batch that names it.
-    func batchResource(_ token: UInt64) -> HeldResource? {
+    package func batchResource(_ token: UInt64) -> HeldResource? {
         guard let kind = HandleKind.of(token), let index = slot(token, as: kind) else { return nil }
         return entries[index].resource
     }
 
-    func batchFileResource(_ token: UInt64) -> HeldResource? {
+    package func batchFileResource(_ token: UInt64) -> HeldResource? {
         guard HandleKind.of(token) == .file else { return nil }
         return batchResource(token)
     }
 
     /// The host minted this box for a frame that never entered Roc. Free
     /// that slot now, leaving Roc's batch-retired boxes for the batch drain.
-    func releaseUnsent(_ box: UnsafeMutableRawPointer) {
+    package func releaseUnsent(_ box: UnsafeMutableRawPointer) {
         flushRouteTraces()
         let ptr = RocBoxU64.allocation(of: box)
         let offset = ptr - table
@@ -190,7 +190,7 @@ final class HandleTable {
 
     /// Replace the resource owned by a live slot without changing the token.
     @discardableResult
-    func update(_ token: UInt64, with value: HeldResource, as kind: HandleKind) -> Bool {
+    package func update(_ token: UInt64, with value: HeldResource, as kind: HandleKind) -> Bool {
         flushRouteTraces()
         guard let index = slot(token, as: kind), !entries[index].retired,
               let previous = entries[index].resource else {
@@ -216,7 +216,7 @@ final class HandleTable {
     }
 
     /// Release the slots Roc retired since the last drain, in retirement order.
-    func drainReleased() -> [UInt64] {
+    package func drainReleased() -> [UInt64] {
         flushRouteTraces()
         let tokens = retiredSlots.map { release($0) }
         retiredSlots.removeAll(keepingCapacity: true)
@@ -227,7 +227,7 @@ final class HandleTable {
 
     /// Release every resource. Keep the last generations so a reused table
     /// never resolves a token from before the discard.
-    func discard() {
+    package func discard() {
         flushRouteTraces()
         for index in entries.indices where entries[index].resource != nil {
             _ = release(index)

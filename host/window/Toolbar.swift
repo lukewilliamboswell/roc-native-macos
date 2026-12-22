@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// The toolbar declaration and its AppKit projection belong to one window.
 @MainActor

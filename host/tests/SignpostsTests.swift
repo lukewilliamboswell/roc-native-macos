@@ -1,4 +1,11 @@
+import EngineStub
 import Foundation
+@testable import HostCore
+@testable import HostDrawing
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import HostWorkers
+@testable import RocHost
 import Synchronization
 
 @MainActor
@@ -30,7 +37,7 @@ enum SignpostsTests {
 
     private enum Failure: Error { case expected }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("SignpostsTests.scopes") {
             try isolated("scopes") {
                 var requested = 0
@@ -126,7 +133,7 @@ enum SignpostsTests {
                     for _ in 0..<3 { Wire.putU32(&body, 0) }
                     body += [1, 0]
                     host.apply([0] + ServiceTableTests.effect(9, kind: 8, body: body), layout: false)
-                    try ServiceTableTests.wait { host.request(9) == nil }
+                    try MainLoop.wait { host.request(9) == nil }
                     let jobs = log.marks.filter { if case .job = $0.event { true } else { false } }
                     // Without a capture, a job is named by its request's own number, not by the
                     // engine's effect ID (9), which a later request can use again.

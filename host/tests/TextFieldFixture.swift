@@ -1,4 +1,9 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 /// A real field, editor and listener using one controlled reply per turn.
 /// Tests keep the response buffers alive for the stub's borrowed results.

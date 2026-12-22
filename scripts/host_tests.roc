@@ -11,6 +11,7 @@ import cli.Stderr
 import cli.Stdout
 import src/Build
 import src/HostTestLock
+import src/HostModules
 import src/HostSources
 import src/Jobs
 import src/Programs
@@ -66,22 +67,16 @@ run! = |args| {
 	sanitizers = Build.host_test_sanitizers(mode, chosen)
 	{ version: zig, .. } = ZigBuild.check!("")?
 	# What the compiler or a test reads: sources, headers, corpora and the
-	# assets that a test sets as its app's.
+	# assets that a test sets as its app's. The driver's records and the
+	# runner hold the checkout's path.
 	inputs = {
 		files: Reuse.sources!(["host", "models/traces", "platform/Ui.roc", "examples/counter/assets", "tests/apps/windows/assets"])?.drop_if(|path| path.ends_with(".md") or path == "host/interfaces.json"),
-		facts: [Reuse.tool!("swiftc", ["--version"])?, "xcode ${xcode.trim()}", "zig ${zig}"],
-	}
-	match mode {
-		RunAll => core_test!(target, mode, sanitizers.first() ?? Plain, inputs)?
-		_ => {}
+		facts: [Reuse.tool!("swiftc", ["--version"])?, "xcode ${xcode.trim()}", "zig ${zig}", "checkout ${ZigBuild.root!()?}"],
 	}
 
 	host_sources = HostSources.collect!("host", ["host/tests", "host/zig"])?
 	diagnostics = "host/tests/concurrency"
-	test_sources = HostSources.collect!("host/tests", [diagnostics])?.drop_if(|path| path == "host/tests/CoreShim.swift")
-	if mode == RunAll {
-		check_concurrency!(target, host_sources, diagnostics, inputs)?
-	}
+	test_sources = HostSources.collect!("host/tests", [diagnostics])?
 	var $names = []
 	for path in test_sources {
 		name = path.drop_prefix("host/tests/").drop_suffix(".swift")
@@ -89,6 +84,8 @@ run! = |args| {
 			return Err("Put ${path} directly under host/tests/.")
 		}
 		if name.ends_with("Tests") {
+			source = Path.read_utf8!(Path.utf8(path)) ? |_| "Could not read ${path}."
+			Build.suite_check(name, source)?
 			$names = $names.append(name)
 		}
 	}
@@ -105,10 +102,15 @@ run! = |args| {
 		linked = linked_inputs(inputs, ZigBuild.library!(target, sanitizer)?)
 		$builds = $builds.append(test_build!(target, host_sources, test_sources, generated, sanitizer, jobs, linked)?)
 	}
-	built!(Reuse, $builds)?
+	compile_changed!($builds.map(|{ modules, .. }| modules).drop_if(List.is_empty))?
+	built!(Reuse, $builds.map(|{ runner, .. }| runner))?
 	if mode == RunAll and sanitizers.contains(Plain) {
 		# Run the C interface stress and panic tests once, in the plain pass.
 		built!(Programs.keep!(), [ZigBuild.work!(target, Plain, Tests)?])?
+	}
+	if mode == RunAll {
+		check_imports!(target, sanitizers.first() ?? Plain, inputs)?
+		check_concurrency!(target, diagnostics, sanitizers.first() ?? Plain, inputs)?
 	}
 	# The cases time out and race on purpose, so each build's run is alone.
 	for sanitizer in sanitizers {
@@ -143,6 +145,26 @@ built! = |keep, builds|
 		Err(_) => Ok({})
 	}
 
+## Every interface is on disk by now, as in any build after the first. Check
+## that each module's search paths still find only the modules it sees.
+check_imports! : Build.HostTarget, Build.Sanitizer, Inputs => Try({}, Str)
+check_imports! = |target, sanitizer, inputs| {
+	{ dir, .. } = Build.host_test_build(sanitizer)
+	groups = HostModules.groups(HostModules.host.concat(HostModules.tests), [])
+	# Nothing can import the last module, which has no interface.
+	names = groups.map(|group| group.name).drop_last(1)
+	Path.create_all!(Path.utf8("${dir}/imports")) ? |_| "Could not create ${dir}/imports."
+	var $checks = []
+	for group in groups {
+		path = "${dir}/imports/${group.name}.swift"
+		write_changed!(path, HostModules.import_check(group, names))?
+		# A file can always import its own module, so this one has another name.
+		args = ["-target", target.swift, "-typecheck", "-module-name", "ImportCheck"].concat(HostModules.search({ group, dir: "${dir}/objects", up: "" })).append(path)
+		$checks = $checks.append(work({ ..inputs, files: [path] }, "imports/${group.name}", "", [Jobs.step("swiftc", args)]))
+	}
+	built!(Programs.keep!(), $checks)
+}
+
 ## Code that Swift must refuse, with the error that it must give.
 refused : List({ fixture : Str, expected : Str })
 refused = [
@@ -157,14 +179,17 @@ each_named_once = |fixtures, rows| !rows.is_empty() and rows.len() == fixtures.l
 expect each_named_once(["a", "b"], ["b", "a"])
 expect !each_named_once([], []) and !each_named_once(["a"], []) and !each_named_once([], ["a"]) and !each_named_once(["a"], ["a", "a"]) and !each_named_once(["a", "b"], ["a"])
 
-## Compile negative fixtures individually against the production host.
-check_concurrency! : Build.HostTarget, List(Str), Str, Inputs => Try({}, Str)
-check_concurrency! = |target, host_sources, dir, inputs| {
+## Compile negative fixtures individually against the host's modules.
+check_concurrency! : Build.HostTarget, Str, Build.Sanitizer, Inputs => Try({}, Str)
+check_concurrency! = |target, dir, sanitizer, inputs| {
 	fixtures = HostSources.collect!(dir, [])?
 	if !each_named_once(fixtures, refused.map(|entry| "${dir}/${entry.fixture}")) {
 		return Err("Name each Swift fixture under ${dir} once in scripts/host_tests.roc, with the error that it must give. There must be at least one.")
 	}
-	flags = ["-target", target.swift, "-whole-module-optimization", "-typecheck", "-import-objc-header", "host/bridging.h"].concat(Build.swift_language_args(Bool.False))
+	groups = HostModules.groups(HostModules.host, [])
+	page = groups.find_first(|group| group.name == "RocHost") ? |_| "The host has no RocHost module."
+	search = HostModules.search({ group: { ..page, sees: page.sees.append(page.name) }, dir: "${Build.host_test_build(sanitizer).dir}/objects", up: "" })
+	flags = ["-target", target.swift, "-typecheck", "-package-name", HostModules.package_name].concat(search).concat(Build.swift_language_args(Bool.False))
 	concurrency = work(inputs, "concurrency", "", [Jobs.step("swiftc", flags)])
 	# This script judges what the compiler reports.
 	subject = { ..concurrency.subject, files: concurrency.subject.files.append("scripts/host_tests.roc") }
@@ -175,7 +200,7 @@ check_concurrency! = |target, host_sources, dir, inputs| {
 	Reuse.forget!(plan)?
 	for { fixture: name, expected } in refused {
 		fixture = "${dir}/${name}"
-		result = Cmd.new("swiftc").args(flags.concat(host_sources).append(fixture).map(OsStr.from_str)).run!() ? |err| "Could not typecheck ${fixture}: ${Str.inspect(err)}."
+		result = Cmd.new("swiftc").args(flags.append(fixture).map(OsStr.from_str)).run!() ? |err| "Could not typecheck ${fixture}: ${Str.inspect(err)}."
 		diagnostics = Str.from_utf8_lossy(result.stderr_bytes)
 		errors = diagnostics.split_on("\n").keep_if(|line| !line.starts_with(" ") and line.contains(": error: "))
 		match errors {
@@ -189,54 +214,143 @@ check_concurrency! = |target, host_sources, dir, inputs| {
 
 ## One sanitizer's runner. Model replay and the capture checks use the same
 ## executables, so an unchanged host is compiled once for all of them.
-test_build! : Build.HostTarget, List(Str), List(Str), Str, Build.Sanitizer, U64, Inputs => Try(Programs.Work, Str)
+## `modules` are to be compiled first, and there are none when the runner is
+## current or compiles everything itself.
+TestBuild : { runner : Programs.Work, modules : List(Module) }
+
+## `reads` are the interfaces of the modules it sees, which appear or change
+## as those are compiled.
+Module : { work : Programs.Work, reads : List(Str) }
+
+test_build! : Build.HostTarget, List(Str), List(Str), Str, Build.Sanitizer, U64, Inputs => Try(TestBuild, Str)
 test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, inputs| {
 	{ dir, clang_flags, .. } = Build.host_test_build(sanitizer)
 	output = "${dir}/runner"
 	registry = "${dir}/Cases.swift"
-	sources = test_sources.append(registry)
-	match Build.shared_names(host_sources.concat(sources)) {
+	names = "${dir}/WorkCounterNames.swift"
+	match Build.shared_names(host_sources.concat(test_sources).concat([registry, names])) {
 		[collision, ..] => return Err("Every Swift source needs its own name, but ${Str.join_with(collision.paths, ", ")} share ${collision.name}.")
 		[] => {}
 	}
 	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-	write_changed!(registry, generated.concat(work_counter_names_swift))?
+	write_changed!(registry, generated)?
+	write_changed!(names, work_counter_names_swift)?
+	tests = HostModules.groups(HostModules.tests, test_sources).map(
+		|group| match group.name {
+			"HostTests" => { ..group, sources: group.sources.append(registry) }
+			"HostCoreTests" => { ..group, sources: group.sources.append(names) }
+			_ => group
+		},
+	)
+	# The app's own entry point stays out of the test executable.
+	groups = HostModules.groups(HostModules.host, host_sources.drop_if(|path| path.ends_with("/Main.swift"))).concat(tests)
 	clang_args = ["clang", "-target", target.swift, "-g", "-c", "host/tests/engine_stub.c", "-o", "${dir}/engine_stub.o"].concat(clang_flags)
-	swift = Build.host_test_args({ target, host_sources, test_sources: sources, sanitizer })
-	# The number of jobs changes only the time, so it is not in the step's name.
-	compile = { ..Jobs.step("swiftc", swift.compile), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(swift.compile)).command }
-	steps = [Jobs.step("xcrun", clang_args), compile, Jobs.step("swiftc", swift.link)]
-	registered = { ..inputs, files: inputs.files.append(registry) }
+	registered = { ..inputs, files: inputs.files.concat([registry, names]) }
 	objects = "${dir}/objects"
-	keep_records!(objects, "${dir}/outputs.json", swift.sources, registered, swift.compile)?
-	fresh = [Jobs.step("rm", ["-rf", objects]), Jobs.step("mkdir", ["-p", objects])]
-	clean = work({ ..registered, facts: registered.facts.append("compiled from clean") }, output, output, fresh.concat(steps))
+	compiles = groups.map(|group| { group, args: Build.host_test_args({ target, group, sanitizer }) })
+	keep_records!(objects, compiles, registered)?
+	headers = headers_of(registered)
+	modules = compiles.map(
+		|{ group, args }| {
+			# The number of jobs changes only the time, so it is not in the step's name.
+			step = { ..Jobs.step("swiftc", args), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(args)).command }
+			made = if (group.name == "HostTests") "" else HostModules.interface_file(objects, group.name)
+			{ work: work({ ..registered, files: group.sources.concat(headers) }, "${objects}/${group.name}", made, [step]), reads: group.sees.map(|name| HostModules.interface_file(objects, name)) }
+		},
+	)
+	stub = Jobs.step("xcrun", clang_args)
+	link = Jobs.step("swiftc", Build.host_test_link_args(target, groups, sanitizer))
+	directories = HostModules.directories(objects, groups)
+	fresh = [Jobs.step("rm", ["-rf"].concat(directories)), Jobs.step("mkdir", ["-p"].concat(directories)), stub]
+	clean = work({ ..registered, facts: registered.facts.append("compiled from clean") }, output, output, fresh.concat(modules.map(|item| item.work.steps).join()).append(link))
 	if Programs.keep!() == Rerun {
-		return Ok(clean)
+		# These objects replace the ones that the modules' own results describe.
+		for { work: { subject, .. }, .. } in modules {
+			Reuse.forget!({ name: subject.name, text: "" })?
+		}
+		return Ok({ runner: clean, modules: [] })
 	}
 	# A runner that was compiled from clean serves here as well.
-	plan = Reuse.plans!([clean.subject])?.first() ? |_| "${output} has no fingerprint."
-	Ok(if (Reuse.current!(plan, output)) clean else work(registered, output, output, steps))
+	linked = work({ ..registered, facts: registered.facts.concat(compiles.map(|{ args, .. }| args).join()) }, output, output, [stub, link])
+	plans = Reuse.plans!([clean.subject, linked.subject])?
+	Ok(
+		match Reuse.current_all!(plans.map(|plan| (plan, output))) {
+			[True, _] => { runner: clean, modules: [] }
+			[_, True] => { runner: linked, modules: [] }
+			_ => { runner: linked, modules }
+		},
+	)
 }
 
-## The driver follows changes to Swift sources. Start its records again when
-## anything else that it compiles with changes: the compiler, the options,
-## the list of files or a header.
-keep_records! : Str, Str, List(Str), Inputs, List(Str) => Try({}, Str)
-keep_records! = |objects, outputs, sources, inputs, args| {
-	headers = inputs.files.keep_if(|path| path.ends_with(".h") or path.ends_with(".modulemap"))
-	plan = Reuse.plans!([{ name: "", roots: [], files: headers, facts: inputs.facts.concat(args) }])?.first() ? |_| "The Swift options have no fingerprint."
-	key = "${objects}.txt"
-	if (Path.read_utf8!(Path.utf8(key)) ?? "") != plan.text {
-		if Path.exists!(Path.utf8(objects)) ?? Bool.False {
-			Path.delete_all!(Path.utf8(objects)) ? |_| "Could not clear ${objects}."
+## Compile the modules whose own sources changed or that import a module
+## whose interface did. An edit inside a function leaves its module's
+## interface as it was, so the modules after it are not compiled. Builds
+## for different sanitizers run together.
+compile_changed! : List(List(Module)) => Try({}, Str)
+compile_changed! = |builds| {
+	var $left = builds
+	while !$left.is_empty() {
+		var $ready = []
+		var $later = []
+		for modules in $left {
+			var $works = []
+			for { work: item, reads } in modules {
+				var $found = []
+				for path in reads {
+					if Path.exists!(Path.utf8(path)) ?? Bool.False {
+						$found = $found.append(path)
+					}
+				}
+				$works = $works.append({ ..item, subject: { ..item.subject, files: item.subject.files.concat($found) } })
+			}
+			plans = Reuse.plans!($works.map(|{ subject, .. }| subject))?
+			current = Reuse.current_all!(List.map2($works, plans, |item, plan| (plan, item.output)))
+			var $skipped = 0.U64
+			while current.get($skipped) == Ok(Bool.True) {
+				$skipped = $skipped + 1
+			}
+			match $works.get($skipped) {
+				Ok(item) => {
+					$ready = $ready.append(item)
+					$later = $later.append(modules.drop_first($skipped + 1))
+				}
+				Err(_) => {}
+			}
 		}
-		Path.create_all!(Path.utf8(objects)) ? |_| "Could not create ${objects}."
-		Path.write_utf8!(Path.utf8(outputs), Build.swift_output_map(objects, sources)) ? |_| "Could not write ${outputs}."
-		Path.write_utf8!(Path.utf8(key), plan.text) ? |_| "Could not write ${key}."
+		if !$ready.is_empty() {
+			built!(Reuse, $ready)?
+		}
+		$left = $later
 	}
 	Ok({})
 }
+
+## The driver follows changes to Swift sources and to the modules they
+## import. Start a module's records again when anything else that it
+## compiles with changes: the compiler, the options, the list of files, a
+## header or the checkout's path.
+keep_records! : Str, List({ group : HostModules.Group, args : List(Str) }), Inputs => Try({}, Str)
+keep_records! = |objects, compiles, inputs| {
+	headers = headers_of(inputs)
+	plans = Reuse.plans!(compiles.map(|{ args, .. }| { name: "", roots: [], files: headers, facts: inputs.facts.concat(args) }))?
+	for ({ group, .. }, plan) in List.map2(compiles, plans, |compile, plan| (compile, plan)) {
+		key = "${objects}/${group.name}.txt"
+		dir = "${objects}/${group.name}"
+		for path in HostModules.directories(objects, [group]) {
+			Path.create_all!(Path.utf8(path)) ? |_| "Could not create ${path}."
+		}
+		if (Path.read_utf8!(Path.utf8(key)) ?? "") != plan.text {
+			Path.delete_all!(Path.utf8(dir)) ? |_| "Could not clear ${dir}."
+			Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
+			Path.write_utf8!(Path.utf8(HostModules.map_file(objects, group)), HostModules.output_map(objects, "", group)) ? |_| "Could not write the outputs of ${group.name}."
+			Path.write_utf8!(Path.utf8(key), plan.text) ? |_| "Could not write ${key}."
+		}
+	}
+	Ok({})
+}
+
+headers_of : Inputs -> List(Str)
+headers_of = |inputs| inputs.files.keep_if(|path| path.ends_with(".h") or path.ends_with(".modulemap"))
 
 ## The driver compares times, so leave a file that already holds this text.
 write_changed! : Str, Str => Try({}, Str)
@@ -247,29 +361,8 @@ write_changed! = |path, text|
 		Path.write_utf8!(Path.utf8(path), text).map_err(|_| "Could not write ${path}.")
 	}
 
-## Link the core with its own test runner and the generated ABI alone. Whole-module
-## optimization removes the unused generated wrappers that call into Roc.
-core_test! : Build.HostTarget, Build.Mode, Build.Sanitizer, Inputs => Try({}, Str)
-core_test! = |target, mode, sanitizer, inputs| {
-	{ dir, runtime, .. } = Build.host_test_build(sanitizer)
-	output = "${dir}/core-runner"
-	registry = "${dir}/CoreCases.swift"
-	suites = ["DeclarationsTests", "HandleTableModelTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
-	generated = Build.cases_swift(suites) ? |DuplicateSuiteName(name)| "Duplicate core test suite ${name}."
-	Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-	Path.write_utf8!(Path.utf8(registry), generated.concat(work_counter_names_swift)) ? |_| "Could not write ${registry}."
-	sources = HostSources.collect!("host/core", [])?
-	test_sources = ["host/tests/Runner.swift", "host/tests/ItfTrace.swift", registry].concat(suites.map(|suite| "host/tests/${suite}.swift"))
-	args = ["-target", target.swift, "-O", "-whole-module-optimization", "-D", "HOST_TEST", "-D", "CORE_TEST", "-o", output, "-Xlinker", "-dead_strip"]
-		.concat(Build.host_test_flags(sanitizer))
-		.concat(Build.core_swift_args(sources))
-		.concat(test_sources)
-	built!(Reuse, [work({ ..inputs, files: inputs.files.append(registry) }, output, output, [Jobs.step("swiftc", args)])])?
-	run_tests!(output, runtime, mode)
-}
-
 # Check the tool's names against the actual enum in the Swift test runner.
-work_counter_names_swift = "\nlet specWorkCounterNames = [${Str.join_with(Spec.work_counter_names.map(Str.inspect), ", ")}]\n"
+work_counter_names_swift = "// Generated by scripts/host_tests.roc.\nlet specWorkCounterNames = [${Str.join_with(Spec.work_counter_names.map(Str.inspect), ", ")}]\n"
 
 ## Run every case, unless this runner passed them with the same files. The
 ## full gate always runs them.

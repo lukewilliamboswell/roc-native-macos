@@ -1,4 +1,5 @@
 import Foundation
+import HostCore
 import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
@@ -463,13 +464,13 @@ private final class ObserveWriterSignal: @unchecked Sendable {
     }
 }
 
-final class ObserveWriter: @unchecked Sendable {
+package final class ObserveWriter: @unchecked Sendable {
     private let signal = ObserveWriterSignal()
     private var mutex: UnsafeMutablePointer<pthread_mutex_t> { signal.mutex }
     private var condition: UnsafeMutablePointer<pthread_cond_t> { signal.condition }
     private let buffer: ObserveBuffer
-    let detailLane: ObserveDetailLane?
-    let gauges = ObserveGauges()
+    package let detailLane: ObserveDetailLane?
+    package let gauges = ObserveGauges()
     let samples = ObserveSampleQueue()
     private let registry: ObserveThreadRegistry
     let lossless: Bool
@@ -599,14 +600,14 @@ final class ObserveWriter: @unchecked Sendable {
     }
 
     /// Distinguish a detector that heard no clicks from a disabled detector.
-    func noteAudioTiming() {
+    package func noteAudioTiming() {
         pthread_mutex_lock(mutex)
         buffer.timedAudio = true
         pthread_mutex_unlock(mutex)
     }
 
     // Only turn and job boundaries publish changes to shared heap usage.
-    func noteHeap(delta: Int, peakDelta: Int) {
+    package func noteHeap(delta: Int, peakDelta: Int) {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
         buffer.noteHeap(delta: delta, peakDelta: peakDelta)

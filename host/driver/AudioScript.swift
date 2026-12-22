@@ -2,6 +2,10 @@
 // without speakers (cli/Spec.roc, docs/specs.adoc, "Steps").
 
 import AppKit
+import HostCore
+import HostDrawing
+import RocHost
+import class RocHost.Host
 
 extension AudioService {
     /// The audio steps and expectations; nil for a verb that is not one.

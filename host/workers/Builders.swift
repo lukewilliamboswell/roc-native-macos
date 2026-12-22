@@ -1,4 +1,6 @@
 import Foundation
+import HostCore
+import RocHost
 
 /// A file a job is writing (`Files.build!`): a temporary file open for
 /// writing, until `finish!` makes it a file or the call that opened it

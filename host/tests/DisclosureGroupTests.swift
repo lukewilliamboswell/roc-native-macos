@@ -1,10 +1,14 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum DisclosureGroupTests {
     private static var events: [QueuedEvent] = []
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("DisclosureGroupTests.disclosureUsesNativeBezelAndEngineState") {
             var stub = HostSplitTests.mountStub()
             stub.eventCall = { node, handler, payload in

@@ -1,4 +1,5 @@
 import Foundation
+import HostCore
 
 @MainActor
 final class TimerService: ServiceHandler {

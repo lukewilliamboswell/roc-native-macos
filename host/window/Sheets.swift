@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// Ordinary alerts and form sheets share AppKit's native submission order.
 /// A driven run uses this sequence to identify the same input target.

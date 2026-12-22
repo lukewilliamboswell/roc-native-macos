@@ -1,10 +1,11 @@
 import AppKit
 import CoreFoundation
+import HostCore
 
 /// Main-thread bookkeeping, driven by Core Foundation in the app and by
 /// supplied activities and timestamps in the model replay.
 @MainActor
-final class ObserveRunLoop {
+package final class ObserveRunLoop {
     enum Activity: String {
         case entry, afterWaiting, beforeTimers, beforeWaiting, exit, stop
     }
@@ -38,7 +39,7 @@ final class ObserveRunLoop {
 
     /// One list callback's reservation. Cancellation releases the
     /// reservation without writing any input.
-    @MainActor final class DeferredInput {
+    @MainActor package final class DeferredInput {
         fileprivate enum Reservation {
             case tracked(Int64, ObjectIdentifier)
             case overflow(OverflowInput)
@@ -52,7 +53,7 @@ final class ObserveRunLoop {
             self.reservation = reservation
         }
 
-        func claim(queued: Bool) -> Int64? {
+        package func claim(queued: Bool) -> Int64? {
             switch reservation {
             case let .tracked(id, _):
                 return loop.claimDeferred(id, queued: queued)
@@ -110,12 +111,12 @@ final class ObserveRunLoop {
     private let writeInput: (Input, Bool) -> Void
     private var dispatch: Dispatch?
 
-    var dispatchedInput: NSEvent? {
+    package var dispatchedInput: NSEvent? {
         guard !stopped, let dispatch, dispatch.runLoopID == runLoopID else { return nil }
         return dispatch.event
     }
 
-    func dispatching(_ event: NSEvent, at: Int64, _ send: () -> Void) {
+    package func dispatching(_ event: NSEvent, at: Int64, _ send: () -> Void) {
         let previous = beginDispatch(event, at: at)
         defer { finishDispatch(restoring: previous) }
         send()
@@ -135,7 +136,7 @@ final class ObserveRunLoop {
         dispatch = previous
     }
 
-    func controlAction(_ event: NSEvent?, at: Int64, _ action: () -> Bool) -> Bool {
+    package func controlAction(_ event: NSEvent?, at: Int64, _ action: () -> Bool) -> Bool {
         let previous = dispatch
         defer { finishDispatch(restoring: previous) }
         if let event {
@@ -252,7 +253,7 @@ final class ObserveRunLoop {
         if let input { cancelQueuedInput(input) }
     }
 
-    func cancelQueuedInput(_ input: Int64) {
+    package func cancelQueuedInput(_ input: Int64) {
         inputs[input]?.queued = false
     }
 
@@ -271,7 +272,7 @@ final class ObserveRunLoop {
         }
     }
 
-    func send(_ event: NSEvent, window: Int64, at: Int64, queued: Bool, id: () -> Int64) -> Int64? {
+    package func send(_ event: NSEvent, window: Int64, at: Int64, queued: Bool, id: () -> Int64) -> Int64? {
         guard inputType(event.type) else { return nil }
         return send(identity: event, message: Int64(event.type.rawValue), timestamp: event.timestamp,
                     window: window, at: at, queued: queued, id: id)
@@ -302,7 +303,7 @@ final class ObserveRunLoop {
         return input.id
     }
 
-    func deferInput(_ event: NSEvent, window: Int64, at: Int64, id: () -> Int64) -> DeferredInput? {
+    package func deferInput(_ event: NSEvent, window: Int64, at: Int64, id: () -> Int64) -> DeferredInput? {
         guard !stopped, inputType(event.type) else { return nil }
         let key = ObjectIdentifier(event)
         if let prior = seen[key], prior.event != nil {
@@ -367,7 +368,7 @@ final class ObserveRunLoop {
         }
     }
 
-    func engineEnded(input: Int64, turn: Int64, at: Int64) {
+    package func engineEnded(input: Int64, turn: Int64, at: Int64) {
         guard inputs[input]?.turn == nil else { return }
         inputs[input]?.turn = turn
         inputs[input]?.turnEnd = at

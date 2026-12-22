@@ -2,10 +2,12 @@ import Foundation
 
 /// Coalesces accessibility announcements at the end of one host batch.
 @MainActor
-final class Announcer {
-    enum Kind: String { case statusText, announce }
-    enum Politeness: String { case polite, assertive }
-    enum Level: String {
+package final class Announcer {
+
+    package init() {}
+    package enum Kind: String { case statusText, announce }
+    package enum Politeness: String { case polite, assertive }
+    package enum Level: String {
         case quiet, polite, assertive
 
         var politeness: Politeness? { Politeness(rawValue: rawValue) }
@@ -26,38 +28,38 @@ final class Announcer {
     private var elements: [UInt32: Element] = [:]
     private var queue: [UInt32] = []
 
-    func mount(_ element: UInt32, _ kind: Kind) {
+    package func mount(_ element: UInt32, _ kind: Kind) {
         elements[element] = Element(kind: kind)
         enqueue(element)
     }
 
-    func setText(_ element: UInt32, _ text: String) {
+    package func setText(_ element: UInt32, _ text: String) {
         guard let state = elements[element], state.text != text else { return }
         elements[element]?.text = text
         if state.kind == .statusText { enqueue(element) }
     }
 
-    func setSeq(_ element: UInt32, _ seq: UInt64) {
+    package func setSeq(_ element: UInt32, _ seq: UInt64) {
         guard let state = elements[element], state.kind == .announce, state.seq != seq else { return }
         elements[element]?.seq = seq
         enqueue(element)
     }
 
-    func setPoliteness(_ element: UInt32, _ level: Level) {
+    package func setPoliteness(_ element: UInt32, _ level: Level) {
         elements[element]?.level = level
     }
 
-    func forget(_ element: UInt32) {
+    package func forget(_ element: UInt32) {
         elements.removeValue(forKey: element)
         queue.removeAll { $0 == element }
     }
 
-    func reload() {
+    package func reload() {
         elements.removeAll()
         queue.removeAll()
     }
 
-    func endBatch(post: (UInt32, String, Politeness) -> Void) {
+    package func endBatch(post: (UInt32, String, Politeness) -> Void) {
         guard !queue.isEmpty else { return }
         var messages: [(UInt32, String, Politeness)] = []
         for element in queue {

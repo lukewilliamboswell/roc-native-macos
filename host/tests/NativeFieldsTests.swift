@@ -1,4 +1,10 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum NativeFieldsTests {
@@ -10,7 +16,7 @@ enum NativeFieldsTests {
     private static let search: UInt32 = 3
     private static let combo: UInt32 = 4
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("NativeFieldsTests.secureFieldRedactsWhileEditing") {
             try withFields { host in
                 let node = host.node(secure)

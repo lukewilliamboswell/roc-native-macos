@@ -1,9 +1,14 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum ListSelectionModelTests {
     static let model = "list_selection"
-    static let cases = [
+    static let cases: [Case] = [
         Case("ListSelectionModelTests.selectThenFilterTest") {
             try witness([("userSelect", 1), ("engineSetSelected", 1), ("finish", 0),
                          ("engineRemoveRow", 1), ("engineInsertRow", 2), ("finish", 0)]) { run in
@@ -104,7 +109,7 @@ enum ListSelectionModelTests {
         },
     ] + sectionCases
 
-    private static let sectionCases = [
+    private static let sectionCases: [Case] = [
         Case("ListSelectionModelTests.selectedRowBecomesSectionTest") { try selectedRowBecomesSection() },
         Case("ListSelectionModelTests.sectionPolicy") {
             for windowed in [false, true] {
@@ -243,7 +248,7 @@ enum ListSelectionModelTests {
             held = next
             finished = true
             // Observe after the batch's viewport report and any arriving select have run.
-            try ServiceTableTests.wait { host.pending.posted == 0 }
+            try MainLoop.wait { host.pending.posted == 0 }
         }
 
         func perform(_ action: String, _ value: Int, _ total: Int = 4) throws {
@@ -263,7 +268,7 @@ enum ListSelectionModelTests {
             case "userSelectAll": box.table.selectAll(nil)
             case "rangeAsksWindow":
                 if let range = box.rowModel.pendingRangeBounds {
-                    try ServiceTableTests.wait { host.pending.posted == 0 }
+                    try MainLoop.wait { host.pending.posted == 0 }
                     try check(box.rowModel.asked == RowWindow(start: range.lowerBound, count: range.count),
                               "The native list did not ask for the range window.")
                 } else {
@@ -863,7 +868,7 @@ enum ListSelectionModelTests {
                     deferredWindow: false) { run in
             // The last placeholder resolves to a heading without a select handler.
             run.host.apply([0] + AlertTests.elem("ui-row", 102, in: 10))
-            try ServiceTableTests.wait { run.host.pending.posted == 0 }
+            try MainLoop.wait { run.host.pending.posted == 0 }
             try check(run.changes.map(\.node) == [101] && run.words == ["added"],
                       "A deferred range did not stop at the last selectable row.")
             run.host.apply([0] + AlertTests.attr("selected", "true", at: 101))
@@ -1028,7 +1033,7 @@ enum ListSelectionModelTests {
             // A caret field listens to a different event with the same name.
             run.host.apply([0] + AlertTests.elem("ui-text-field", 102, in: 10)
                            + Run.listen("select", 9, at: 102))
-            try ServiceTableTests.wait { run.host.pending.posted == 0 }
+            try MainLoop.wait { run.host.pending.posted == 0 }
             try check(run.box.rowModel.pendingRow == nil && run.box.rowModel.node(at: 2)?.id == 102,
                       "The pending intent did not resolve when the field arrived.")
             try check(!run.events.contains { $0.handler == 9 } && run.box.rowModel.anchorRow == nil,

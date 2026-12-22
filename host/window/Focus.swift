@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 extension WindowHost: FocusWindow {
     var currentFocus: NSObject? { focusResponder }

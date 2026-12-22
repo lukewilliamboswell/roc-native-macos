@@ -1,4 +1,9 @@
 import Foundation
+@testable import HostCore
+@testable import HostCoreTests
+@testable import HostHttp
+@testable import HostTestSupport
+@testable import RocHost
 import Synchronization
 
 @MainActor
@@ -75,7 +80,7 @@ enum HttpGrantTests {
             transport.urlSession(session, task: task, didCompleteWithError: nil)
         }
         transport.queue.waitUntilAllOperationsAreFinished()
-        try ServiceTableTests.wait { !finished.isEmpty }
+        try MainLoop.wait { !finished.isEmpty }
         try check(finished.count == 1 && finished[0].0 == 42 && finished[0].1 === task,
                   "The delegate did not finish only the tracked task.")
         return (proposed, decisions.withLock { $0 }, finished[0].2)
@@ -97,7 +102,7 @@ enum HttpGrantTests {
                 try check(ServiceTableTests.received.isEmpty, "An origin denial answered synchronously.")
                 let handler = try require(host.serviceTable[1] as? HttpService, "The host has no HTTP handler.")
                 try check(handler.flights.isEmpty, "A refused or held request started a transfer.")
-                try ServiceTableTests.wait { ServiceTableTests.received.count == 3 }
+                try MainLoop.wait { ServiceTableTests.received.count == 3 }
                 let expected = denied.enumerated().map { index, url in
                     let reason = "\(url) is not an origin this app grants in Grants.http"
                     return ServiceTableTests.Frame(id: UInt32(index + 1),
@@ -116,7 +121,7 @@ enum HttpGrantTests {
                 let current = try require(host.request(id), "No replacement request was registered.")
                 var drained = false
                 host.post { drained = true }
-                try ServiceTableTests.wait { drained }
+                try MainLoop.wait { drained }
                 try check(ServiceTableTests.received.isEmpty && host.request(id) == current,
                           "A cancelled denial reached the replacement request.")
                 try check(host.held?.issued.map(\.stateName) == ["denied", "pending"],
@@ -129,7 +134,7 @@ enum HttpGrantTests {
                 host.apply([0] + effect(5, "relative/path"), layout: false)
                 try check(host.held?.issued.map(\.stateName) == ["denied"], "A malformed URL was held as a runnable request.")
                 try check(ServiceTableTests.received.isEmpty, "A malformed URL answered synchronously.")
-                try ServiceTableTests.wait { ServiceTableTests.received.count == 1 }
+                try MainLoop.wait { ServiceTableTests.received.count == 1 }
                 let reason = Array("not an absolute http(s) URL: relative/path".utf8)
                 let wanted = Wire.serviceAnswer(tag: 2, reason, handleCount: 0, last: true)
                 try check(ServiceTableTests.received == [.init(id: 5, bytes: wanted)], "The malformed URL changed its Network failure.")

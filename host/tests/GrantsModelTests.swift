@@ -1,4 +1,6 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
 
 @MainActor
 enum GrantsModelTests {

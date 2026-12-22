@@ -1,4 +1,5 @@
 import Foundation
+import HostCore
 
 /// The writer thread owns this object, its connection and all the statements.
 /// SQLite never sees a pointer into the producer's active buffer.

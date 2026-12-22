@@ -2,6 +2,9 @@
 // tool parses and lowers (cli/Spec.roc), performed on the real controls.
 
 import AppKit
+import HostCore
+import HostDrawing
+import HostObserve
 
 private extension NSControl {
     /// Exercise the same target and action AppKit uses for this control.
@@ -81,7 +84,7 @@ struct LocPart {
 
 /// What a locator found: the nodes, and when there is not exactly one, the
 /// texts of the things of its kind, for the tool to name the nearest.
-struct Located {
+package struct Located {
     var nodes: [Node]
     var candidates: [String]
     var want: String
@@ -90,7 +93,7 @@ struct Located {
 extension Host {
     /// Print a line of spec output on standard output (flushed when the
     /// app exits, which every run does through `exit`).
-    func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
+    package func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
 
     var specWindow: WindowHost { activeWindow ?? primaryWindow }
 
@@ -348,7 +351,7 @@ extension Host {
         }
     }
 
-    enum Performed {
+    package enum Performed {
         case next
         case wait(Double)
         case awaitWork
@@ -803,7 +806,7 @@ extension Host {
                 return .failed("pick needs a colour well", nil)
             }
             guard well.isEnabled else { return .failed("the colour well is disabled", nil) }
-            guard rest.count == 1, let color = Host.rgb(rest[0]) else {
+            guard rest.count == 1, let color = ColorWords.rgb(rest[0]) else {
                 return .failed("pick needs six hexadecimal digits", nil)
             }
             well.color = color

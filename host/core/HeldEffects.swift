@@ -1,18 +1,18 @@
 import Foundation
 
 /// Mount facts and held effects read the same clock across spec reloads.
-final class SpecClock {
-    var now: Int64 = 0
+package final class SpecClock {
+    package var now: Int64 = 0
 }
 
 /// One effect the app issued in this window, in issue order.
 @MainActor
-final class HeldEffect {
-    enum Kind {
+package final class HeldEffect {
+    package enum Kind {
         case http(HttpRequest), timer(UInt32), interval(UInt32)
 
         /// The service has already decoded the body and checked its grant.
-        var service: UInt16 {
+        package var service: UInt16 {
             switch self {
             case .http: return 1
             case .timer: return 3
@@ -20,13 +20,13 @@ final class HeldEffect {
             }
         }
     }
-    enum State { case pending, answered, cancelled, denied, live }
-    let number: Int
-    let id: UInt32
-    let kind: Kind
+    package enum State { case pending, answered, cancelled, denied, live }
+    package let number: Int
+    package let id: UInt32
+    package let kind: Kind
     /// The virtual time it was issued at, for timers and HTTP timeouts.
     let issuedAt: Int64
-    fileprivate(set) var state = State.pending
+    package fileprivate(set) var state = State.pending
 
     init(number: Int, id: UInt32, kind: Kind, issuedAt: Int64) {
         self.number = number
@@ -35,7 +35,7 @@ final class HeldEffect {
         self.issuedAt = issuedAt
     }
 
-    var kindName: String {
+    package var kindName: String {
         switch kind {
         case .http: return "http"
         case .timer: return "timer"
@@ -43,7 +43,7 @@ final class HeldEffect {
         }
     }
 
-    var stateName: String {
+    package var stateName: String {
         switch state {
         case .pending: return "pending"
         case .answered: return "answered"
@@ -53,7 +53,7 @@ final class HeldEffect {
         }
     }
 
-    var ms: UInt32 {
+    package var ms: UInt32 {
         switch kind {
         case .http(let request): return request.timeoutMs
         case .timer(let ms), .interval(let ms): return ms
@@ -61,7 +61,7 @@ final class HeldEffect {
     }
 }
 
-enum LiveEffects {
+package enum LiveEffects {
     case none, all, httpOnly, timeOnly
 
     func includes(_ kind: HeldEffect.Kind) -> Bool {
@@ -77,15 +77,15 @@ enum LiveEffects {
 /// The held effects of one window, and the answer staged for the next
 /// HTTP request `run-effect` answers.
 @MainActor
-final class HeldEffects {
+package final class HeldEffects {
     /// An already framed service reply. Deliveries run synchronously:
     /// one can cancel a later member of a timer snapshot.
-    struct Delivery {
-        let id: UInt32
+    package struct Delivery {
+        package let id: UInt32
         let number: Int
-        let payload: [UInt8]
-        let last: Bool
-        let timer: Bool
+        package let payload: [UInt8]
+        package let last: Bool
+        package let timer: Bool
 
         fileprivate init(_ effect: HeldEffect, tag: UInt16, body: [UInt8], last: Bool, timer: Bool) {
             id = effect.id
@@ -97,20 +97,20 @@ final class HeldEffects {
     }
 
     let clock: SpecClock
-    var live: LiveEffects = .none
-    private(set) var issued: [HeldEffect] = []
+    package var live: LiveEffects = .none
+    package private(set) var issued: [HeldEffect] = []
     private(set) var staged: (url: String, payload: [UInt8])?
 
-    init(clock: SpecClock = SpecClock()) { self.clock = clock }
+    package init(clock: SpecClock = SpecClock()) { self.clock = clock }
 
-    func stage(url: String, payload: [UInt8]) -> String? {
+    package func stage(url: String, payload: [UInt8]) -> String? {
         guard staged == nil else { return "an answer is already staged, and no run-effect has used it" }
         guard !payload.isEmpty else { return "a service answer has no tag" }
         staged = (url, payload)
         return nil
     }
 
-    func hold(id: UInt32, _ kind: HeldEffect.Kind) -> HeldEffect? {
+    package func hold(id: UInt32, _ kind: HeldEffect.Kind) -> HeldEffect? {
         // Every HTTP request takes an ordinal, whether it is denied,
         // held or sent live. Grant changes must leave later numbers alone.
         // A timer or interval sent live never needs a grant or an ordinal.
@@ -126,25 +126,25 @@ final class HeldEffects {
 
     /// Denial takes a number even though the request cannot run. There
     /// is no staged reply to consume and a subsequent cancel leaves it denied.
-    func deny(id: UInt32, request: HttpRequest) {
+    package func deny(id: UInt32, request: HttpRequest) {
         let effect = HeldEffect(number: issued.count + 1, id: id, kind: .http(request), issuedAt: clock.now)
         effect.state = .denied
         issued.append(effect)
     }
 
-    func cancelHeld(id: UInt32) -> Bool {
+    package func cancelHeld(id: UInt32) -> Bool {
         guard let effect = issued.first(where: { $0.id == id && $0.state == .pending }) else { return false }
         effect.state = .cancelled
         return true
     }
 
-    func cancelAll() {
+    package func cancelAll() {
         for effect in issued where effect.state == .pending { effect.state = .cancelled }
     }
 
     /// All operations return a diagnostic on refusal. Successful answers
     /// are delivered in issuance order, after updating that effect's state.
-    func advanceTime(by delta: Int64, deliver: (Delivery) -> Void) -> String? {
+    package func advanceTime(by delta: Int64, deliver: (Delivery) -> Void) -> String? {
         guard delta >= 0 else { return "advance-time needs a non-negative number of milliseconds" }
         let (now, overflow) = clock.now.addingReportingOverflow(delta)
         guard !overflow else { return "advance-time would overflow the virtual clock" }
@@ -170,7 +170,7 @@ final class HeldEffects {
         return nil
     }
 
-    func fireTimer(ms: UInt32, deliver: (Delivery) -> Void) -> String? {
+    package func fireTimer(ms: UInt32, deliver: (Delivery) -> Void) -> String? {
         // Unlike an interval, a one-shot may be due immediately.
         guard let effect = issued.first(where: {
             if case .timer(ms) = $0.kind { return $0.state == .pending }
@@ -181,7 +181,7 @@ final class HeldEffects {
         return nil
     }
 
-    func tickInterval(ms: UInt32, deliver: (Delivery) -> Void) -> String? {
+    package func tickInterval(ms: UInt32, deliver: (Delivery) -> Void) -> String? {
         let intervals = issued.filter {
             if case .interval(ms) = $0.kind { return $0.state == .pending }
             return false
@@ -197,7 +197,7 @@ final class HeldEffects {
         return Delivery(effect, tag: 5, body: body, last: last, timer: true)
     }
 
-    func runEffect(index number: Int, spelling: String? = nil, deliver: (Delivery) -> Void) -> String? {
+    package func runEffect(index number: Int, spelling: String? = nil, deliver: (Delivery) -> Void) -> String? {
         guard number >= 1, number <= issued.count else {
             return "there is no effect #\(spelling ?? String(number)) yet: the app has issued \(issued.count)"
         }

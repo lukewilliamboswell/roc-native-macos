@@ -9,6 +9,7 @@
 // stdout with the view count and peak RSS.
 
 import AppKit
+import HostCore
 
 @MainActor
 final class Bench: Probe {

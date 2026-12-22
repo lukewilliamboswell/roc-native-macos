@@ -1,9 +1,12 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum OutlineRowsModelTests {
     static let model = "outline_rows"
-    static let cases = [
+    static let cases: [Case] = [
         Case("OutlineRowsModelTests.expandThenCollapseParentTest") {
             try withRun { run in
                 run.insert(1, depth: 0, disclosure: "collapsed")

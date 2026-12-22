@@ -1,6 +1,7 @@
 // Boot facts: the program's declarations in, the boot sections out.
 
 import AppKit
+import HostCore
 
 // MARK: - Local and session storage
 

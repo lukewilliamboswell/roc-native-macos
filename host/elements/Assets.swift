@@ -2,6 +2,7 @@
 
 import AppKit
 import CoreText
+import HostCore
 
 // MARK: - Finding an asset
 
@@ -23,7 +24,7 @@ import CoreText
 /// image is kept by name for the life of the process. A missing asset, or a
 /// file AppKit cannot read as an image, is a fatal error naming it.
 @MainActor
-enum Assets {
+package enum Assets {
     /// The directories looked in, in order.
     static let searched: [String] = {
         if let dir = Settings.current.assetsDir { return [dir] }
@@ -49,9 +50,9 @@ enum Assets {
 
     /// Where an asset name leads: the file, or why there is none, for a
     /// caller that reports it rather than stopping (`Audio`'s `LoadAsset`).
-    enum Lookup { case found(String), missing(String) }
+    package enum Lookup { case found(String), missing(String) }
 
-    static func lookup(_ name: String, in directory: String? = Assets.directory) -> Lookup {
+    package static func lookup(_ name: String, in directory: String? = Assets.directory) -> Lookup {
         // POSIX splits paths at slash bytes, including a slash followed by a combining mark.
         let parts = name.utf8.split(separator: 0x2f, omittingEmptySubsequences: false)
         if name.utf8.contains(0) || parts.contains(where: {

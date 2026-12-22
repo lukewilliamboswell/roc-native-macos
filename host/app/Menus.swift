@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 enum Menus {

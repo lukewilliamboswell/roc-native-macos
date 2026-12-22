@@ -1,3 +1,6 @@
+@testable import HostCore
+@testable import HostTestSupport
+
 @MainActor
 enum KeymapTests {
     static let cases: [Case] = [

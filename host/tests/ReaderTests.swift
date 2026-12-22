@@ -1,3 +1,6 @@
+@testable import HostCore
+@testable import HostTestSupport
+
 @MainActor
 enum ReaderTests {
     static let cases: [Case] = [

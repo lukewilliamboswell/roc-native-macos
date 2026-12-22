@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class LabeledKind: ElementHandler, ElementKind {

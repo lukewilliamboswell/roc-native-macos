@@ -1,6 +1,7 @@
 // Row templates (`TEMPLATE`), decoded once and cloned per row (`INST`).
 
 import AppKit
+import HostCore
 
 extension Host {
     // MARK: Templates

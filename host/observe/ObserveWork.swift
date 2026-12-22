@@ -1,6 +1,8 @@
+import HostCore
+
 /// Service results cross queues as integer tags. Only the owning main
 /// actor writes author-facing lifecycle events, once it accepts a result.
-enum ObserveOutcome: Int64, Sendable {
+package enum ObserveOutcome: Int64, Sendable {
     case ok, cancelled, timeout, failed, lostCrash, lostMemory
 
     var name: String {
@@ -14,7 +16,7 @@ enum ObserveOutcome: Int64, Sendable {
         }
     }
 
-    static func fault(_ code: UInt8) -> Self {
+    package static func fault(_ code: UInt8) -> Self {
         switch code {
         case 3: .lostMemory
         case 4, 5: .lostCrash
@@ -25,13 +27,13 @@ enum ObserveOutcome: Int64, Sendable {
 
 /// A single use of a wire id, even when a page reloads or recycles ids.
 /// Commands have no reply number and use negative capture-local ids.
-struct ObservedEffect: Sendable {
-    let session: Observe
+package struct ObservedEffect: Sendable {
+    package let session: Observe
     let id: Int64
-    let kind: UInt16
-    let key: Int64
+    package let kind: UInt16
+    package let key: Int64
     let instance: String
-    let requestCapture: ServiceRequestCapture?
+    package let requestCapture: ServiceRequestCapture?
 
     init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         self.session = session
@@ -45,7 +47,7 @@ struct ObservedEffect: Sendable {
         }
     }
 
-    func now() -> Int64 { session.now() }
+    package func now() -> Int64 { session.now() }
 
     enum Event: String, Sendable {
         case requested, queued, started, progress, completed, delivered, cancelled
@@ -60,18 +62,18 @@ struct ObservedEffect: Sendable {
         session.writer.record(.effects, row.bytes)
     }
 
-    enum Span: String, Sendable {
+    package enum Span: String, Sendable {
         case job = "effect-job"
         case roc = "roc-work"
     }
 
-    func span(_ kind: Span, thread: Int64, start: Int64, end: Int64) {
+    package func span(_ kind: Span, thread: Int64, start: Int64, end: Int64) {
         let row = ObserveRecord([thread, start, session.nextID(), id, end], [kind.rawValue])
         session.writer.record(.spans, row.bytes)
     }
 
     @MainActor
-    func workerJob(thread: Int64, task: String, queued: Int64, started: Int64, ended: Int64,
+    package func workerJob(thread: Int64, task: String, queued: Int64, started: Int64, ended: Int64,
                    waited: Bool, run: Int64, outcome: ObserveOutcome,
                    work: AllocationCost = .none, prepare: AllocationCost = .none) {
         let row = ObserveRecord([
@@ -85,7 +87,7 @@ struct ObservedEffect: Sendable {
 extension ObserveTick {
     /// Record a pass even when the dirty check chose the cheap path.
     @discardableResult
-    func recordSync(window: Int64, start: Int64, end: Int64, turns: Int, bytes: Int,
+    package func recordSync(window: Int64, start: Int64, end: Int64, turns: Int, bytes: Int,
                     changed: Int, structure: Int, removed: Int, full: Bool, mount: Bool,
                     arrange: Int64, layout: Int64, paths: String, views: Int64, work: WorkCounters) -> Int64 {
         let sync = session.nextID()
@@ -114,7 +116,7 @@ extension ObserveTick {
 
 extension Observe {
     /// Work between updates has no sync to join, so it has its own rows.
-    func recordIdle(window: Int64, work: WorkCounters) {
+    package func recordIdle(window: Int64, work: WorkCounters) {
         for op in WorkBudget.layout where work[op] > 0 {
             let row = ObserveRecord([ui, now(), nextID(), window, work[op]], [op.name])
             writer.record(.idleWork, row.bytes)
@@ -125,8 +127,8 @@ extension Observe {
 /// One limiter across windows and reloads. When there is no SQLite session
 /// a local sequence still identifies the pass in a live diagnostic.
 @MainActor
-final class WorkSentry {
-    private(set) static var current: WorkSentry?
+package final class WorkSentry {
+    package private(set) static var current: WorkSentry?
     private var limiter = WorkBudget.Limiter()
     private var sequence: Int64 = 0
 
@@ -135,15 +137,15 @@ final class WorkSentry {
         current = WorkSentry()
     }
 
-    func report(id: Int64?, changes: SyncChanges, duration: Int64, views: Int64, work: WorkCounters) {
+    package func report(id: Int64?, changed: Int, removed: Int, mount: Bool, paths: [String], duration: Int64, views: Int64, work: WorkCounters) {
         if id == nil { sequence += 1 }
-        let findings = WorkBudget.judge(work, changed: Int64(changes.changed), removed: Int64(changes.removed), views: views, duration: duration, mount: changes.mount)
+        let findings = WorkBudget.judge(work, changed: Int64(changed), removed: Int64(removed), views: views, duration: duration, mount: mount)
         guard !findings.isEmpty,
               let held = limiter.report(at: HostClock.now(), count: findings.count, slow: duration > WorkBudget.frame) else { return }
         // A count is incomparable with nanoseconds. Name the largest
         // counter, and always include the pass duration.
-        var line = "roc-native-macos: budget: sync \(id ?? sequence) changed \(changes.changed) node"
-        if changes.changed != 1 { line += "s" }
+        var line = "roc-native-macos: budget: sync \(id ?? sequence) changed \(changed) node"
+        if changed != 1 { line += "s" }
         var worst: WorkBudget.Finding?
         for finding in findings where finding.op != nil && finding.value > (worst?.value ?? 0) { worst = finding }
         if let worst {
@@ -152,7 +154,7 @@ final class WorkSentry {
         line += ", \(ObserveSummary.milliseconds(duration))"
         if duration > WorkBudget.frame { line += " (allowed 16 ms)" }
         if held != 0 { line += ", \(held) held back" }
-        if !changes.paths.isEmpty { line += "  " + changes.paths.joined(separator: ", ") }
+        if !paths.isEmpty { line += "  " + paths.joined(separator: ", ") }
         ObserveReport.stderr(line + "\n")
     }
 }

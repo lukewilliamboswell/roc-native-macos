@@ -1,8 +1,11 @@
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
 
 @MainActor
 enum FrameRecordsTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("FrameRecordsTests.arrivalOrder") { try arrivalOrder() },
         Case("FrameRecordsTests.forcedCompletion") { try forcedCompletion() },
         Case("FrameRecordsTests.timestamps") { try timestamps() },

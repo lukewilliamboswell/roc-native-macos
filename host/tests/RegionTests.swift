@@ -1,11 +1,14 @@
 import AppKit
+@testable import HostDrawing
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum RegionTests {
     private static let sample = "a\tFirst\t=10\t10 20 30 15"
     private static let second = "b\tSecond\t\t40 35 0 10"
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("RegionTests.allBatchOrders") { try allBatchOrders() },
         Case("RegionTests.identityAndNotifications") { try identityAndNotifications() },
         Case("RegionTests.regionLabelAndArea") { try regionLabelAndArea() },

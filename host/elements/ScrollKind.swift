@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// The allowed scroll directions and their wire words.
 enum ScrollAxis: String {

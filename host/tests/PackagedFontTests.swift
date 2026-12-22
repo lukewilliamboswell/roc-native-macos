@@ -1,5 +1,7 @@
 import AppKit
 import CoreText
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum PackagedFontTests {
@@ -31,7 +33,7 @@ enum PackagedFontTests {
         }
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("packaged-font validates path components as POSIX bytes") {
             try inAssets { assets in
                 let files = FileManager.default

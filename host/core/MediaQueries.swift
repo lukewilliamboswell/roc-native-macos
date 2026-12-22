@@ -1,11 +1,20 @@
 import Foundation
 
-struct MediaFacts {
-    let dark: Bool
-    let increaseContrast: Bool
-    let reduceMotion: Bool
-    let reduceTransparency: Bool
-    let invertColors: Bool
+package struct MediaFacts {
+    package let dark: Bool
+    package let increaseContrast: Bool
+    package let reduceMotion: Bool
+    package let reduceTransparency: Bool
+    package let invertColors: Bool
+
+    package init(dark: Bool, increaseContrast: Bool, reduceMotion: Bool, reduceTransparency: Bool,
+                 invertColors: Bool) {
+        self.dark = dark
+        self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
+        self.reduceTransparency = reduceTransparency
+        self.invertColors = invertColors
+    }
 
     private typealias Read = @Sendable (MediaFacts) -> Bool
 
@@ -26,7 +35,7 @@ struct MediaFacts {
         return result
     }()
 
-    static var supported: String {
+    package static var supported: String {
         options.flatMap { feature, on, off, _ in
             ["(\(feature): \(on))", "(\(feature): \(off))"]
         }.joined(separator: ", ")
@@ -36,38 +45,46 @@ struct MediaFacts {
         queries[text.lowercased().filter { $0 != " " }]
     }
 
-    static func supports(_ text: String) -> Bool { query(text) != nil }
+    package static func supports(_ text: String) -> Bool { query(text) != nil }
 
-    func matches(_ text: String) -> Bool? {
+    package func matches(_ text: String) -> Bool? {
         Self.query(text).map { read, wanted in read(self) == wanted }
     }
 }
 
 /// Per-page media settings and subscriptions. The host posts a delivery
 /// when inFlight becomes true, then samples every subscriber once at delivery.
-struct MediaQueries {
-    struct Subscription: Equatable {
-        let query: String
+package struct MediaQueries {
+    package struct Subscription: Equatable {
+        package let query: String
         var lastSent: Bool
     }
 
-    struct Update: Equatable {
-        let id: UInt32
-        let matches: Bool
+    package struct Update: Equatable {
+        package let id: UInt32
+        package let matches: Bool
     }
 
-    private(set) var settings: [String: Bool] = [:]
+    package private(set) var settings: [String: Bool] = [:]
     private(set) var booted: [String: Bool] = [:]
-    private(set) var subs: [UInt32: Subscription] = [:]
-    private(set) var inFlight = false
+    package private(set) var subs: [UInt32: Subscription] = [:]
+    package private(set) var inFlight = false
 
-    mutating func boot(_ initial: [String: Bool]) {
+    package init(settings: [String: Bool] = [:], booted: [String: Bool] = [:], subs: [UInt32: Subscription] = [:],
+                 inFlight: Bool = false) {
+        self.settings = settings
+        self.booted = booted
+        self.subs = subs
+        self.inFlight = inFlight
+    }
+
+    package mutating func boot(_ initial: [String: Bool]) {
         settings = initial
         booted = initial
     }
 
     @discardableResult
-    mutating func subscribe(_ id: UInt32, query: String) -> Bool {
+    package mutating func subscribe(_ id: UInt32, query: String) -> Bool {
         guard let mounted = booted[query], let current = settings[query] else { return false }
         subs[id] = Subscription(query: query, lastSent: mounted)
         if mounted != current { inFlight = true }
@@ -75,10 +92,10 @@ struct MediaQueries {
     }
 
     @discardableResult
-    mutating func cancelEffect(_ id: UInt32) -> Bool { subs.removeValue(forKey: id) != nil }
+    package mutating func cancelEffect(_ id: UInt32) -> Bool { subs.removeValue(forKey: id) != nil }
 
     @discardableResult
-    mutating func settingChanged(_ query: String, matches: Bool) -> Bool {
+    package mutating func settingChanged(_ query: String, matches: Bool) -> Bool {
         guard let current = settings[query] else { return false }
         if current != matches {
             settings[query] = matches
@@ -87,7 +104,7 @@ struct MediaQueries {
         return true
     }
 
-    mutating func deliverChange() -> [Update] {
+    package mutating func deliverChange() -> [Update] {
         guard inFlight else { return [] }
         inFlight = false
         return subs.keys.sorted().compactMap { id in
@@ -100,11 +117,11 @@ struct MediaQueries {
         }
     }
 
-    func environment(_ queries: [String]) -> [UInt8] {
+    package func environment(_ queries: [String]) -> [UInt8] {
         queries.map { settings[$0] == true ? 1 : 0 }
     }
 
-    mutating func cancelAll() {
+    package mutating func cancelAll() {
         subs.removeAll()
         inFlight = false
     }

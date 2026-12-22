@@ -1,4 +1,12 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostDrawing
+@testable import HostHttp
+@testable import HostTestSupport
+@testable import HostWorkers
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum ServiceTableTests {
@@ -120,14 +128,6 @@ enum ServiceTableTests {
         if let spec { host.drive(spec) }
         host.start()
         try body(host)
-    }
-
-    static func wait(until done: () -> Bool) throws {
-        let deadline = Date().addingTimeInterval(5)
-        while !done(), Date() < deadline {
-            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
-        }
-        try check(done(), "The main actor did not deliver the expected service frames.")
     }
 
     private static func str(_ value: String) -> [UInt8] {
@@ -284,7 +284,7 @@ enum ServiceTableTests {
                     SessionStorage.values.removeValue(forKey: "new")
                 }
                 try check(received.isEmpty, "A storage read answered within its batch.")
-                try wait { host.request(21) == nil }
+                try MainLoop.wait { host.request(21) == nil }
                 let expected: [UInt8] = [32, 1, 3, 0, 0, 0, 0, 0, 7, 0, 0, 0] + Array("current".utf8)
                 try check(received == [Frame(id: 21, bytes: expected)], "A cancelled read answered the reused id.")
             }
@@ -418,7 +418,7 @@ enum ServiceTableTests {
                 Wire.putU32(&body, 0)
                 body += [1, 0]
                 host.apply([0] + effect(9, kind: 8, body: body), layout: false)
-                try wait { host.request(9) == nil }
+                try MainLoop.wait { host.request(9) == nil }
                 let expected: [UInt8] = [32, 1, 11, 0, 0, 0, 0, 0, 1, 0, 0, 0, 8]
                 try check(received == [Frame(id: 9, bytes: expected)], "The worker did not answer with fault class 8.")
             }
@@ -451,11 +451,11 @@ enum ServiceTableTests {
         },
     ]
 
-    private static let legacyCases = [UInt8(13), 15, 16, 17, 19, 20, 27].map { opcode in
+    private static let legacyCases: [Case] = [UInt8(13), 15, 16, 17, 19, 20, 27].map { opcode in
         Case("ServiceTableTests.rejectsLegacyOpcode\(opcode)", fatalMessage: "command \(opcode) is not supported by this host") {
             makeHost().apply([0, opcode], layout: false)
         }
     }
 
-    static let cases = dispatchCases + commandCases + requestCases + answerCases + lifecycleCases + legacyCases
+    static let cases: [Case] = dispatchCases + commandCases + requestCases + answerCases + lifecycleCases + legacyCases
 }

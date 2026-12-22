@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 enum SplitCollapse: String {
     case expanded, first, second

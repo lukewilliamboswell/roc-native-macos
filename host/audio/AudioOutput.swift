@@ -7,6 +7,7 @@
 
 import AVFAudio
 import CoreAudio
+import HostCore
 
 enum AudioOutput {
     /// A four-character code, as Core Audio's property selectors are.

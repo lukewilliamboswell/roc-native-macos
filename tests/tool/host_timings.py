@@ -55,12 +55,12 @@ CIVIL_PICKER_DATES = {
 }
 DEADLINE_TESTS = {
     "host/tests/AudioAnalysisTests.swift",
+    "host/tests/Case.swift",
     "host/tests/HostSplitTests.swift",
     "host/tests/MainActorOrderTests.swift",
     "host/tests/ObserveAllocationTests.swift",
     "host/tests/PendingModelTests.swift",
     "host/tests/RunLoopPassesModelTests.swift",
-    "host/tests/ServiceTableTests.swift",
     "host/tests/SpecRecordingTests.swift",
 }
 TEST_DEADLINE = re.compile(

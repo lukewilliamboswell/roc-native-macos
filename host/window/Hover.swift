@@ -14,6 +14,7 @@
 // node to the tree but no view.
 
 import AppKit
+import HostCore
 
 /// The window's content view: the one tracking area every hover comes from.
 @MainActor

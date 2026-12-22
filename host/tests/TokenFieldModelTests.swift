@@ -1,4 +1,9 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+import RocABI
+@testable import RocHost
 
 @MainActor
 enum TokenFieldModelTests {
@@ -184,7 +189,7 @@ enum TokenFieldModelTests {
         try check(f.host.pending.posted == 0, "The posted token correction did not finish.")
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("TokenFieldModelTests.addAccepted") {
             try withField { f in
                 try f.type("  c ")
@@ -508,7 +513,7 @@ enum TokenFieldModelTests {
                 try check(f.requests == [["a", "b", "c"]], "Popover teardown must not request another change. Saw \(f.requests).")
             }
         },
-        Case("TokenFieldModelTests.removedFromNativeSheet") {
+        Case("TokenFieldModelTests.removedFromNativeSheet", instantSheets: true) {
             let f = try Fixture(presentation: .sheet)
             defer { f.stop() }
             let owner = f.host.primaryWindow

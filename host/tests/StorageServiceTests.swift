@@ -1,8 +1,11 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum StorageServiceTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("StorageServiceTests.dropsPostedReadAfterCancelAndTeardown") {
             let pending = Pending()
             let requests = Requests(pending: pending)

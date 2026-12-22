@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostDrawing
 import ImageIO
 
 /// A spec's picture of the window content, made without reading the screen.

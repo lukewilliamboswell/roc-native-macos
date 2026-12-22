@@ -1,4 +1,10 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import HostWorkers
+@testable import RocHost
 import Synchronization
 
 private final class GatedDetailSink: ObserveSink {

@@ -1,8 +1,11 @@
 import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum TextEditingTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("TextEditingTests.scalarAndUTF16Boundaries") {
             let text = "a😀e\u{0301}b"
             let cursor = ScalarSelection(range: NSRange(location: 2, length: 0), in: text)
@@ -76,7 +79,7 @@ enum TextEditingTests {
             f.host.setAttr(f.node, "suggestions", "Paris\nRome")
             let combo = try require(f.node.view as? NSComboBox, "Expected a combo box.")
             combo.selectItem(at: 1)
-            try ServiceTableTests.wait { f.host.pending.posted == 0 }
+            try MainLoop.wait { f.host.pending.posted == 0 }
             try check(combo.indexOfSelectedItem == -1 && combo.stringValue == "Old",
                       "A refused selection must restore the old value after AppKit finishes selecting.")
             try check(f.events.count == 1 && f.events[0].payload == "Rome", "Expected one selection event.")
@@ -91,7 +94,7 @@ enum TextEditingTests {
                 for next in ["abc", "updated"] {
                     editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
                                          replacementRange: editor.selectedRange())
-                    try ServiceTableTests.wait { f.host.pending.posted == 0 }
+                    try MainLoop.wait { f.host.pending.posted == 0 }
                     try check(editor.hasMarkedText() && editor.string == "aにc" && f.events.isEmpty,
                               "\(kind) reported or replaced an unfinished composition.")
                     if next != "abc" {
@@ -100,7 +103,7 @@ enum TextEditingTests {
                     }
                     editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
                                          replacementRange: editor.markedRange())
-                    try ServiceTableTests.wait { f.host.pending.posted == 0 }
+                    try MainLoop.wait { f.host.pending.posted == 0 }
                     try check(editor.string == next && f.events.isEmpty && !f.editing.waiting,
                               "\(kind) did not restore the latest value after a quiet cancellation.")
                     if next == "abc" {
@@ -113,7 +116,7 @@ enum TextEditingTests {
                 f.apply(value: "deferred")
                 f.respond(value: "updatedに")
                 editor.unmarkText()
-                try ServiceTableTests.wait { f.host.pending.posted == 0 }
+                try MainLoop.wait { f.host.pending.posted == 0 }
                 try check(f.events.count == 1 && f.events[0].payload == "updatedに" && editor.string == "updatedに",
                           "\(kind) lost a commit or sent it twice.")
             }
@@ -144,7 +147,7 @@ enum TextEditingTests {
             try check(before.nextValidKeyView === field,
                       "The field must be the next valid key view.")
             previous.insertTab(nil)
-            try ServiceTableTests.wait { f.host.pending.posted == 0 }
+            try MainLoop.wait { f.host.pending.posted == 0 }
             let editor = try require(f.editor, "Tab did not enter the native field.")
             try check(editor.selectedRange() == NSRange(location: 1, length: 2) && f.events.isEmpty,
                       "Tab into the field must apply its bound range without sending an edit or selection.")
@@ -161,7 +164,7 @@ enum TextEditingTests {
             editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
                                  replacementRange: editor.markedRange())
             f.blur()
-            try ServiceTableTests.wait { f.host.pending.posted == 0 }
+            try MainLoop.wait { f.host.pending.posted == 0 }
             let field = try require(f.node.view as? NSTextField, "Expected a field after blur.")
             try check(f.editor == nil && field.stringValue == "latest" && !f.editing.waiting && f.events.isEmpty,
                       "Blur before the deferred callback should keep the app value without reporting a cancelled mark.")
@@ -178,7 +181,7 @@ enum TextEditingTests {
             try check(f.editing.waiting && editor.hasMarkedText() && f.events.isEmpty,
                       "The marked text must defer app writes.")
             f.blur()
-            try ServiceTableTests.wait { f.host.pending.posted == 0 }
+            try MainLoop.wait { f.host.pending.posted == 0 }
             let field = try require(f.node.view as? NSTextField, "Expected a field after blur.")
             try check(f.editor == nil && field.stringValue == "pending" && !f.editing.waiting,
                       "Leaving the field should reconcile its latest value.")
@@ -200,7 +203,7 @@ enum TextEditingTests {
                 f.blur()
                 let field = try require(f.node.view as? NSTextField, "Expected a field after blur.")
                 try check(f.window.makeFirstResponder(field), "The field must accept immediate refocus.")
-                try ServiceTableTests.wait { f.host.pending.posted == 0 }
+                try MainLoop.wait { f.host.pending.posted == 0 }
                 let active = try require(f.editor, "The field must still be focused.")
                 try check(active.string == "pending" && active.selectedRange() == NSRange(location: 0, length: 2)
                           && !f.editing.waiting && f.events.count == (cancel ? 0 : 1),

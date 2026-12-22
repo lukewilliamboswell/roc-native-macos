@@ -1,3 +1,6 @@
+@testable import HostTestSupport
+@testable import RocHost
+
 @MainActor
 enum TemplateTests {
     static let cases: [Case] = [

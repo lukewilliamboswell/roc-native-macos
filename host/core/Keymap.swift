@@ -1,32 +1,32 @@
 /// The phase in which a window shortcut may hear its chord.
-enum DocumentShortcutScope {
+package enum DocumentShortcutScope {
     case immediate
     case afterResponder
 }
 
 /// A decoded keymap: `(p|k)(a|o)(C|-)(A|-)(S|-)(M|-)(P|-)<len>:<key>` entries,
 /// then an optional `a*` or `o*` (every).
-struct Keymap {
-    struct Entry {
+package struct Keymap {
+    package struct Entry {
         let prevent: Bool
         let outside: Bool
         let mods: UInt8  // Ctrl 1, Alt 2, Shift 4, Meta 8, Primary 16
-        let key: String
+        package let key: String
 
         func shortcutScope(inText: Bool) -> DocumentShortcutScope {
             commandModifiers & 8 != 0 || (!inText && mods & 1 != 0) ? .immediate : .afterResponder
         }
 
-        var commandModifiers: UInt8 {
+        package var commandModifiers: UInt8 {
             (mods | ((mods & 16) >> 1)) & 15
         }
     }
 
-    var entries: [Entry] = []
+    package var entries: [Entry] = []
     /// `every`, and whether it is restricted to outside text entry.
-    var every: Bool?
+    package var every: Bool?
 
-    init(_ encoded: String) {
+    package init(_ encoded: String) {
         let b = Array(encoded.utf8)
         var i = 0
         func bad() -> Never { fatal("malformed keymap \(encoded)") }
@@ -67,7 +67,7 @@ struct Keymap {
 
     /// The chord this map hears for an event, and whether it prevents the
     /// event's default; nil when it hears nothing.
-    func match(key: String, code: String, flags: UInt8, inText: Bool,
+    package func match(key: String, code: String, flags: UInt8, inText: Bool,
                shortcutScope: DocumentShortcutScope? = nil) -> (mods: UInt8, key: String, prevent: Bool)? {
         let composing = flags & 32 != 0
         if !composing {
@@ -87,7 +87,7 @@ struct Keymap {
 
     /// Ctrl, Alt and Meta compare exactly; Shift too, except for a chord of
     /// one punctuation or symbol scalar.
-    static func modsMatch(_ e: Entry, _ flags: UInt8) -> Bool {
+    package static func modsMatch(_ e: Entry, _ flags: UInt8) -> Bool {
         let ignoreShift = isPunctuationOrSymbol(e.key)
         let mask: UInt8 = ignoreShift ? 1 | 2 | 8 : 15
         return e.commandModifiers & mask == flags & mask
@@ -106,7 +106,7 @@ struct Keymap {
         }
     }
 
-    static func asciiLetter(_ s: String) -> UInt8? {
+    package static func asciiLetter(_ s: String) -> UInt8? {
         let b = Array(s.utf8)
         guard b.count == 1, (65...90).contains(b[0]) || (97...122).contains(b[0]) else { return nil }
         return b[0] | 0x20
@@ -119,7 +119,7 @@ struct Keymap {
     }
 
     /// One ASCII letter compares without case; any other key exactly.
-    static func keyMatches(_ chord: String, _ key: String) -> Bool {
+    package static func keyMatches(_ chord: String, _ key: String) -> Bool {
         if chord.isEmpty { return false }
         if let c = asciiLetter(chord) { return asciiLetter(key) == c }
         return chord == key
@@ -134,7 +134,7 @@ struct Keymap {
         return false
     }
 
-    static let namedKeys: [UInt16: String] = [
+    package static let namedKeys: [UInt16: String] = [
         36: "Enter", 76: "Enter", 48: "Tab", 51: "Backspace", 53: "Escape", 117: "Delete",
         123: "ArrowLeft", 124: "ArrowRight", 125: "ArrowDown", 126: "ArrowUp",
         115: "Home", 119: "End", 116: "PageUp", 121: "PageDown",
@@ -143,7 +143,7 @@ struct Keymap {
     ]
 
     /// The DOM `code` of an AppKit key code (ANSI layout positions).
-    static func keyCode(_ code: UInt16) -> String {
+    package static func keyCode(_ code: UInt16) -> String {
         if let name = codes[code] { return name }
         return namedKeys[code] ?? ""
     }
@@ -171,17 +171,17 @@ struct Keymap {
         (49, "Space", " ", " "),
     ]
 
-    struct SpecKey {
-        let name: String
-        let code: String
-        let keyCode: UInt16?
-        let characters: String
-        let ignoringModifiers: String
+    package struct SpecKey {
+        package let name: String
+        package let code: String
+        package let keyCode: UInt16?
+        package let characters: String
+        package let ignoringModifiers: String
     }
 
     /// Specs use ANSI key positions and a fixed Shift mapping. Literal
     /// Unicode input does not depend on the active hardware input source.
-    static func specKey(_ word: String, flags: UInt8) -> SpecKey {
+    package static func specKey(_ word: String, flags: UInt8) -> SpecKey {
         let name = word == "Space" || word == "space" ? " " : word
         let shifted = flags & 4 != 0
         let keyCode: UInt16?

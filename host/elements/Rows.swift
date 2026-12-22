@@ -1,4 +1,5 @@
 import Foundation
+import HostCore
 
 struct RowWindow: Equatable {
     let start: Int

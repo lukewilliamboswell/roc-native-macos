@@ -1,5 +1,6 @@
 // Keep the native editor and the app's controlled value in agreement.
 import AppKit
+import HostCore
 
 /// Wire offsets count Unicode scalars. AppKit counts UTF-16 code units.
 struct ScalarSelection: Equatable {

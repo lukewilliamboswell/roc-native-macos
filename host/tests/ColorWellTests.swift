@@ -1,4 +1,8 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum ColorWellTests {
@@ -30,7 +34,7 @@ enum ColorWellTests {
         override var redComponent: CGFloat { .infinity }
     }
 
-    static let cases = [
+    static let cases: [Case] = [
         Case("ColorWellTests.clampsFiniteComponentsAndRejectsNonFiniteComponents") {
             try check(Host.colorWellText(ConvertedColor()) == "ff0080",
                       "Clamp both ends of the sRGB range before rounding.")

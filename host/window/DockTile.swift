@@ -1,6 +1,7 @@
 // The page's single, viewless Dock declaration and its live presentation.
 
 import AppKit
+import HostCore
 
 @MainActor
 final class DockTile {

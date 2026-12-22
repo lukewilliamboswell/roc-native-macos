@@ -1,14 +1,14 @@
 import Foundation
 
 /// The launch configuration shared by the page and its workers.
-struct Settings: Sendable {
-    enum Appearance: String, Sendable { case system, dark, light }
-    enum Screen: Sendable { case live, virtual }
-    enum Storage: Equatable, Sendable { case standard, suite(String), ephemeral }
-    enum Scale: Equatable, Sendable { case window, fixed(Int) }
-    enum Saves: Equatable, Sendable { case panel, directory(String), skipped }
-    enum Pointer: Sendable { case live, scripted }
-    enum Frames: Sendable { case display, manual }
+package struct Settings: Sendable {
+    package enum Appearance: String, Sendable { case system, dark, light }
+    package enum Screen: Sendable { case live, virtual }
+    package enum Storage: Equatable, Sendable { case standard, suite(String), ephemeral }
+    package enum Scale: Equatable, Sendable { case window, fixed(Int) }
+    package enum Saves: Equatable, Sendable { case panel, directory(String), skipped }
+    package enum Pointer: Sendable { case live, scripted }
+    package enum Frames: Sendable { case display, manual }
 
     private final class Installed: Sendable {
         let value: Settings
@@ -18,24 +18,24 @@ struct Settings: Sendable {
 
     // Installed once on the main thread, before any Roc entry point or worker starts.
     nonisolated(unsafe) private static var installed: Installed?
-    static var current: Settings { installed!.value }
+    package static var current: Settings { installed!.value }
 
     // These accessors load the flags without copying the settings on every allocation.
-    static var poisonAllocations: Bool { installed!.value.poisonAllocations }
-    static var countAllocations: Bool { installed!.value.countAllocations }
+    package static var poisonAllocations: Bool { installed!.value.poisonAllocations }
+    package static var countAllocations: Bool { installed!.value.countAllocations }
 
-    static func isApplicationBundle(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
+    package static func isApplicationBundle(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
         bundlePath.lowercased().hasSuffix(".app") || infoDictionary?["CFBundlePackageType"] as? String == "APPL"
     }
 
-    static func allowsDevelopmentVariables(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
+    package static func allowsDevelopmentVariables(bundlePath: String, infoDictionary: [String: Any]?) -> Bool {
         if !isApplicationBundle(bundlePath: bundlePath, infoDictionary: infoDictionary) { return true }
         // A Bool cast also accepts NSNumber integers. Compare with the bridged plist boolean itself.
         return (infoDictionary?["RocDevelopmentVariables"] as? NSNumber) === NSNumber(value: true)
     }
 
     /// Only the host consumes these inputs. App-declared environment and TMPDIR still use the process environment.
-    static func launchOptions(bundlePath: String, infoDictionary: [String: Any]?,
+    package static func launchOptions(bundlePath: String, infoDictionary: [String: Any]?,
                               environment: [String: String], arguments: [String])
         -> (environment: [String: String], arguments: [String], warning: String?) {
         if allowsDevelopmentVariables(bundlePath: bundlePath, infoDictionary: infoDictionary) {
@@ -52,39 +52,39 @@ struct Settings: Sendable {
         return ([:], [], warning)
     }
 
-    @MainActor static func start(environment: [String: String] = ProcessInfo.processInfo.environment,
+    @MainActor package static func start(environment: [String: String] = ProcessInfo.processInfo.environment,
                                  spec: Bool = false, observing: Bool = false, allowsAlerts: Bool = true) {
         precondition(installed == nil)
         installed = Installed(Settings(environment: environment,
                                        spec: spec, observing: observing, allowsAlerts: allowsAlerts))
     }
 
-    let trace: Bool
-    let bench: Bool
+    package let trace: Bool
+    package let bench: Bool
     let poisonAllocations: Bool
     let countAllocations: Bool
-    let assetsDir: String?
-    let appearance: Appearance
-    let storage: Storage
-    let storageFallback: Storage
-    let saves: Saves
-    let maxFileBytes: UInt64
-    let maxOutputBytes: UInt64
-    let workers: Int
-    let surfaceRenderer: String?
-    let surfaceTiming: Bool
-    let surfaceShots: String?
-    let avTiming: Bool
-    let audioDevice: String?
+    package let assetsDir: String?
+    package let appearance: Appearance
+    package let storage: Storage
+    package let storageFallback: Storage
+    package let saves: Saves
+    package let maxFileBytes: UInt64
+    package let maxOutputBytes: UInt64
+    package let workers: Int
+    package let surfaceRenderer: String?
+    package let surfaceTiming: Bool
+    package let surfaceShots: String?
+    package let avTiming: Bool
+    package let audioDevice: String?
 
-    let screen: Screen
-    let alerts: Bool
-    let scale: Scale
-    let pointer: Pointer
-    let frames: Frames
+    package let screen: Screen
+    package let alerts: Bool
+    package let scale: Scale
+    package let pointer: Pointer
+    package let frames: Frames
 
     private let spec: Bool
-    var timeZone: TimeZone { spec ? NSTimeZone.default : TimeZone.current }
+    package var timeZone: TimeZone { spec ? NSTimeZone.default : TimeZone.current }
 
     init(environment: [String: String], spec: Bool = false, observing: Bool = false, allowsAlerts: Bool = true,
          activeProcessorCount: Int = ProcessInfo.processInfo.activeProcessorCount) {

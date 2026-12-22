@@ -3,10 +3,10 @@ import Synchronization
 /// A task per callback can reorder events from different priorities.
 /// Serialize submission, then run a batch on the main actor without
 /// holding the lock. Even a nested run loop cannot start another drain.
-final class MainActorFIFO: Sendable {
-    static let shared = MainActorFIFO()
+package final class MainActorFIFO: Sendable {
+    package static let shared = MainActorFIFO()
 
-    typealias Job = @MainActor @Sendable () -> Void
+    package typealias Job = @MainActor @Sendable () -> Void
 
     private struct Pending: Sendable {
         var jobs: [Job] = []
@@ -14,7 +14,7 @@ final class MainActorFIFO: Sendable {
     }
     private let pending = Mutex(Pending())
 
-    func post(_ job: @escaping Job) {
+    package func post(_ job: @escaping Job) {
         let schedule = pending.withLock { state in
             state.jobs.append(job)
             if state.scheduled { return false }

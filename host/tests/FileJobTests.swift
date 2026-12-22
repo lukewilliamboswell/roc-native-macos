@@ -1,4 +1,7 @@
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
 import Synchronization
 
 @MainActor

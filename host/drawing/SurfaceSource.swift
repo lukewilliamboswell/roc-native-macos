@@ -12,9 +12,10 @@
 // (docs/architecture-media.adoc, "Surface sources").
 
 import Foundation
+import HostCore
 
 /// One reading of a source: a bounded series, or one number.
-enum SurfaceSample {
+package enum SurfaceSample {
     /// At most `SurfaceSample.maxSeries` values, oldest first; a longer
     /// series is a fatal error naming its source.
     case series([Float])
@@ -36,7 +37,7 @@ enum SurfaceSample {
 /// have advanced. Return nil when there is nothing to show yet; the mark then
 /// draws nothing, and a number reads as 0.
 @MainActor
-protocol SurfaceSource: AnyObject {
+package protocol SurfaceSource: AnyObject {
     /// The stable name a scene refers to, such as `audio.waveform`: letters,
     /// digits, `.`, `-` and `_`.
     var name: String { get }
@@ -45,14 +46,14 @@ protocol SurfaceSource: AnyObject {
 
 /// The registered sources, by name. Main thread only.
 @MainActor
-final class SurfaceSources {
-    static let shared = SurfaceSources()
+package final class SurfaceSources {
+    package static let shared = SurfaceSources()
 
     private var byName: [String: SurfaceSource] = [:]
 
     /// Called with a source's name when it is registered, unregistered or
     /// `changed`; the host redraws the on-demand surfaces that name it.
-    var onChange: ((String) -> Void)?
+    package var onChange: ((String) -> Void)?
 
     /// Register `source` under its name, replacing any other of that name.
     func register(_ source: SurfaceSource) {
@@ -69,14 +70,14 @@ final class SurfaceSources {
     }
 
     /// The source registered as `name`, if any.
-    func source(_ name: String) -> SurfaceSource? { byName[name] }
+    package func source(_ name: String) -> SurfaceSource? { byName[name] }
 
     /// A source's value changed while no display-paced surface is reading
     /// it: on-demand surfaces that name it draw a new frame.
     func changed(_ name: String) { onChange?(name) }
 
     /// The registered names, sorted.
-    var names: [String] { byName.keys.sorted() }
+    package var names: [String] { byName.keys.sorted() }
 
     nonisolated static func valid(_ name: String) -> Bool {
         !name.isEmpty && name.utf8.allSatisfy { c in
@@ -87,16 +88,18 @@ final class SurfaceSources {
 
 /// Sources that a native producer registers and removes together.
 @MainActor
-final class SurfaceSourceGroup {
-    private var sources: [SurfaceSource] = []
-    var names: [String] { sources.map { $0.name } }
+package final class SurfaceSourceGroup {
 
-    func register(_ source: SurfaceSource) {
+    package init() {}
+    private var sources: [SurfaceSource] = []
+    package var names: [String] { sources.map { $0.name } }
+
+    package func register(_ source: SurfaceSource) {
         sources.append(source)
         SurfaceSources.shared.register(source)
     }
 
-    func unregister() {
+    package func unregister() {
         let registry = SurfaceSources.shared
         for source in sources where registry.source(source.name) === source {
             registry.unregister(source.name)
@@ -105,7 +108,7 @@ final class SurfaceSourceGroup {
     }
 
     /// The producer changed without a new sample arriving.
-    func changed() {
+    package func changed() {
         let registry = SurfaceSources.shared
         for source in sources where registry.source(source.name) === source {
             registry.changed(source.name)
@@ -119,8 +122,8 @@ final class SurfaceSourceGroup {
 /// spec's `(step-source NAME)`; with the display clock it also moves with time, two
 /// steps a second.
 @MainActor
-final class SyntheticSource: SurfaceSource {
-    let name: String
+package final class SyntheticSource: SurfaceSource {
+    package let name: String
     private let series: Bool
     /// Steps taken by `step`.
     private(set) var steps = 0
@@ -132,9 +135,9 @@ final class SyntheticSource: SurfaceSource {
         self.series = series
     }
 
-    func step(_ count: Int = 1) { steps += count }
+    package func step(_ count: Int = 1) { steps += count }
 
-    func latest(at frameTime: Double) -> SurfaceSample? {
+    package func latest(at frameTime: Double) -> SurfaceSample? {
         let phase = Double(steps) + (SyntheticSource.followsTime ? frameTime * 2 : 0)
         if series {
             return .series((0..<9).map { i in Float(sin(2 * Double.pi * (Double(i) + phase) / 8)) })
@@ -144,7 +147,7 @@ final class SyntheticSource: SurfaceSource {
     }
 
     /// The synthetic sources, by name.
-    static var named: [String: SyntheticSource] = [:]
+    package static var named: [String: SyntheticSource] = [:]
 
     static func registerAll() {
         for (name, series) in [("synthetic.wave", true), ("synthetic.level", false)] where named[name] == nil {

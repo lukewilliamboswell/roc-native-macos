@@ -1,5 +1,7 @@
 import AppKit
+@testable import HostTestSupport
 import ImageIO
+@testable import RocHost
 
 @MainActor
 enum SpecRecordingTests {

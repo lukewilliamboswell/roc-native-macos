@@ -1,4 +1,9 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostCoreTests
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum PopoverModelTests {
@@ -58,7 +63,7 @@ enum PopoverModelTests {
         }),
     ]
 
-    static let cases = witnesses.map { name, walk in
+    static let cases: [Case] = witnesses.map { name, walk in
         Case("PopoverModelTests.\(name)") {
             let run = Walk()
             defer { run.clean() }
@@ -160,7 +165,7 @@ enum PopoverModelTests {
         },
     ]
 
-    static let childCases = [Case("PopoverModelTests.nativeSmoke") { try nativeSmoke() }]
+    static let childCases: [Case] = [Case("PopoverModelTests.nativeSmoke") { try nativeSmoke() }]
 
     private static func drivenLocatorRequiresContent() throws {
         try AlertTests.withHost { host in
@@ -391,8 +396,8 @@ enum PopoverModelTests {
         window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
         window.orderFront(nil)
         defer { window.orderOut(nil) }
-        let batch = [0] + element("ui-popover", 10, 0) + attr("presentation", "presented", 10)
-            + listen("dismiss", at: 10, handler: 70) + element("ui-popover-anchor", 17, 10)
+        let batch = commandBatch(element("ui-popover", 10, 0), attr("presentation", "presented", 10),
+                                 listen("dismiss", at: 10, handler: 70), element("ui-popover-anchor", 17, 10))
         let anchorCommands = element("ui-button", 11, 17) + attr("width", "fixed:80", 11)
         var controls = anchorCommands + element("ui-tooltip", 12, 10) + element("ui-form", 15, 12)
         controls += listen("submit", at: 15, handler: 71) + element("ui-text-field", 13, 15)
@@ -418,7 +423,7 @@ enum PopoverModelTests {
         host.turnQueue.endApply()
         host.drain()
         try check(nativeDismissals == escaped + 1 && entry.nativeWindow === native, "Ignoring dismiss changed native presentation.")
-        try ServiceTableTests.wait { !entry.awaitingAnswer }
+        try MainLoop.wait { !entry.awaitingAnswer }
         appKit.performClose(nil)
         try check(nativeDismissals == escaped + 2 && appKit.isShown, "AppKit closed without the app's permission.")
         let beforeDetach = nativeDismissals
@@ -449,7 +454,7 @@ enum PopoverModelTests {
         host.turnQueue.endApply()
         host.drain()
         try check(nativeDismissals == beforeDetach + 1, "A stale dismissal was delivered after reanchoring.")
-        try ServiceTableTests.wait { !entry.awaitingAnswer }
+        try MainLoop.wait { !entry.awaitingAnswer }
         let afterReanchor = nativeDismissals
 
         host.turnQueue.beginApply()

@@ -1,4 +1,11 @@
+import EngineStub
 import Foundation
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import HostWorkers
+import RocABI
+@testable import RocHost
 import Synchronization
 
 @MainActor
@@ -12,7 +19,7 @@ enum WorkerRecordingTests {
         },
     ]
 
-    static let childCases = [
+    static let childCases: [Case] = [
         Case("WorkerRecordingTests.driveService", driveService),
     ]
 
@@ -32,7 +39,7 @@ enum WorkerRecordingTests {
                 try check(false, "The await-work step failed.")
             }
             @MainActor func waitForHeld(_ count: Int) throws {
-                try ServiceTableTests.wait { service.work.heldReplies?.count == count }
+                try MainLoop.wait { service.work.heldReplies?.count == count }
             }
 
             try startHold()
@@ -97,30 +104,30 @@ enum WorkerRecordingTests {
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 1
             host.apply([0] + effect(1), layout: false)
-            try ServiceTableTests.wait { ServiceTableTests.received.count == 1 }
+            try MainLoop.wait { ServiceTableTests.received.count == 1 }
             host.apply([0] + effect(2, finish: true), layout: false)
-            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 2 }
+            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 2 }
 
             host.apply([0] + effect(3) + effect(4, timeout: 100), layout: false)
             service.pumpWork()
             host.apply([0] + ServiceTableTests.cancel(3), layout: false)
-            try ServiceTableTests.wait { ServiceTableTests.received.map(\.id) == [1, 4] }
+            try MainLoop.wait { ServiceTableTests.received.map(\.id) == [1, 4] }
             host.apply([0] + ServiceTableTests.cancel(2), layout: false)
             try check(host.request(2) == nil && host.pending.requests == 1,
                       "The cancelled flight should close while await-work still counts the finishing worker.")
 
             releasedAt[2] = capture.now()
             workerRecordingRelease.signal()
-            try ServiceTableTests.wait { service.work.schedule.counts.dropped == 1 }
+            try MainLoop.wait { service.work.schedule.counts.dropped == 1 }
             try check(host.pending.requests == 0, "The finishing worker leaked its pending-work claim.")
             host.apply([0] + effect(6, timeout: 60_000), layout: false)
-            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 6 }
+            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 6 }
             weak let timedWorker = service.work.workers.values.first
             try expire(6, service)
-            try ServiceTableTests.wait { ServiceTableTests.received.map(\.id) == [1, 4, 6] }
+            try MainLoop.wait { ServiceTableTests.received.map(\.id) == [1, 4, 6] }
             releasedAt[6] = capture.now()
             workerRecordingRelease.signal()
-            try ServiceTableTests.wait { timedWorker == nil }
+            try MainLoop.wait { timedWorker == nil }
 
             let path = directory.appendingPathComponent("empty.txt")
             try Data().write(to: path)
@@ -129,7 +136,7 @@ enum WorkerRecordingTests {
                 try require(host.pageHandles.mint(file, as: .file), "Could not fill the page's file table.")
             }
             host.apply([0] + effect(9, file: RocBoxU64.value(of: boxes[0])), layout: false)
-            try ServiceTableTests.wait { ServiceTableTests.received.count == 4 }
+            try MainLoop.wait { ServiceTableTests.received.count == 4 }
             let fault = Wire.serviceAnswer(tag: 11, [WorkFault.resourceLimit.rawValue], handleCount: 0, last: true)
             try check(ServiceTableTests.received.last == .init(id: 9, bytes: fault),
                       "A worker file rejected by the page must answer with ResourceLimit.")
@@ -140,11 +147,11 @@ enum WorkerRecordingTests {
             // Retire the host with a stopped job and a finishing job still
             // inside their guards. Both must be recorded before either exits.
             host.apply([0] + effect(8), layout: false)
-            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 8 }
+            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 8 }
             weak let stoppedWorker = service.work.workers.values.first
             host.apply([0] + ServiceTableTests.cancel(8), layout: false)
             host.apply([0] + effect(7, finish: true), layout: false)
-            try ServiceTableTests.wait { workerRecordingEntered.load(ordering: .acquiring) == 7 }
+            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 7 }
             weak let finishingWorker = service.work.workers.values.first
             weak let finishingJob = service.work.jobs.values.first
             host.apply([0] + ServiceTableTests.cancel(7) + effect(5), layout: false)
@@ -154,7 +161,7 @@ enum WorkerRecordingTests {
                       "Teardown retained a worker, job, or pending-work claim.")
             workerRecordingRelease.signal()
             workerRecordingReleaseStopped.signal()
-            try ServiceTableTests.wait { finishingWorker == nil && stoppedWorker == nil }
+            try MainLoop.wait { finishingWorker == nil && stoppedWorker == nil }
             try check(ServiceTableTests.received.map(\.id) == [1, 4, 6, 9], "A stopped worker delivered an answer.")
         }
         try check(capture.writer.stop() == .complete, "The worker capture failed to close.")

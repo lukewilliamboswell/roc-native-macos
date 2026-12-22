@@ -33,7 +33,7 @@ the Xcode tools. The stages run in the order shown.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and the launcher regression exercises variant selection and a conflicting universal build. The launcher builds Checksum against the local platform and checks its document type in `Info.plist`
-| `host-tests` | Standalone Swift core tests, native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
+| `host-tests` | Native Zig runtime tests through `zl.h` and Swift host unit tests with a stub engine in plain, Thread Sanitizer and Address Sanitizer builds (xref:checking.adoc#testing-the-host[Testing the host])
 | `test` | `roc test` on `platform/main.roc`, every fixture app and every example (its `src/main.roc`, with the starter's logic package), plus negative checks for app declarations and host behavior
 | `star` | `roc check` and `roc test` on all roc-star suites, including `controls` for choice and slider words and `ui` for accessibility labels, plus seeded correctness campaigns and growth ceilings where the runner is available (xref:checking.adoc#check-pure-roc[Check pure Roc with roc-star])
 | `examples` | example layout, public feature coverage and generated tables in xref:examples.adoc#the-examples[The examples], then all example specs against the `speed` build (`--opt=speed --specialize=no`), with allocation bounds judged, and every SQL query against Counter’s capture and frame checks against Surface with double-quoted string literals disabled
@@ -189,7 +189,7 @@ speed build, and a smoke run compares allocations with the earlier recording.
 
 | `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages and `check -- --smoke` a quick subset
 | `blueprint run captures` | the last whole check's recordings: `-- keep` keeps them as the set of this commit, `-- compare [COMMIT]` compares them with an earlier set
-| `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for this Mac's host alone, `build -- glue` to regenerate the glue
+| `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for an incremental build of this Mac's host alone, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
 | `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), after building the platform's inputs for this Mac where they are missing or out of date
 | `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed, --max-steps, --max-samples, --n-traces` and `--evaluator`. `parse` writes the parsed forms and needs Node.js (xref:checking.adoc#parse-a-model[Parse a model])

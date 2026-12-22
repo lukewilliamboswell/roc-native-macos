@@ -3,19 +3,19 @@ import Foundation
 /// The engine already caps `timeout_ms` at 600 s; the host caps it again.
 let maxHttpTimeoutMs: UInt32 = 600_000
 
-struct HttpRequest {
-    let method: String
-    let url: String
+package struct HttpRequest {
+    package let method: String
+    package let url: String
     let headers: [(String, String)]
-    let body: String
-    let timeoutMs: UInt32
-    let cache: UInt8
-    let credentials: UInt8
-    let progressMs: UInt32
+    package let body: String
+    package let timeoutMs: UInt32
+    package let cache: UInt8
+    package let credentials: UInt8
+    package let progressMs: UInt32
 
     /// `method:str url:str n:u32 (name:str value:str)* body:str timeout_ms:u32
     /// cache:u8 credentials:u8`
-    init(_ r: inout Reader, progressMS: UInt32) {
+    package init(_ r: inout Reader, progressMS: UInt32) {
         method = r.str()
         url = r.str()
         headers = (0..<r.u32()).map { _ in (r.str(), r.str()) }
@@ -42,7 +42,7 @@ struct HttpRequest {
     /// cross-origin: SameOrigin sends and stores no cookies
     /// (`httpShouldHandleCookies = false`); Include uses the shared cookie
     /// store.
-    func urlRequest() -> URLRequest? {
+    package func urlRequest() -> URLRequest? {
         guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", u.host != nil else {
             return nil
         }

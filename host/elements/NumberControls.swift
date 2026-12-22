@@ -1,6 +1,7 @@
 // Integer values belong to the engine. AppKit draws the controls and
 // supplies pointer input, but cannot represent every Int64 as a Double.
 import AppKit
+import HostCore
 
 struct WholeControlValue {
     let bounds: ClosedRange<Int64>

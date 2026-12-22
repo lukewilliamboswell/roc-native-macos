@@ -50,10 +50,11 @@ jobs:
         run: blueprint run build -- host --fingerprint
       # A cache is storage, not trust: the entry is this repository's own
       # earlier build of the same fingerprint, and the build audits it again.
+      # A smoke check builds a development host, so its key names one.
       - id: cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         with:
-          key: libhost-arm64-${{ steps.fingerprint.outputs.fingerprint }}
+          key: libhost-development-arm64-${{ steps.fingerprint.outputs.fingerprint }}
           path: |
             platform/targets/arm64mac/libhost.a
             platform/targets/arm64mac/libhost.fingerprint
@@ -70,7 +71,7 @@ jobs:
           hashFiles('platform/targets/arm64mac/libhost.fingerprint') != ''
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         with:
-          key: libhost-arm64-${{ steps.fingerprint.outputs.fingerprint }}
+          key: libhost-development-arm64-${{ steps.fingerprint.outputs.fingerprint }}
           path: |
             platform/targets/arm64mac/libhost.a
             platform/targets/arm64mac/libhost.fingerprint

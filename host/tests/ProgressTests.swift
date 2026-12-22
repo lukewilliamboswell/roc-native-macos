@@ -1,8 +1,10 @@
 import AppKit
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum ProgressTests {
-    static let cases = [
+    static let cases: [Case] = [
         Case("ProgressTests.bar") { try exercise("progress") },
         Case("ProgressTests.spinner") { try exercise("spinner") },
         Case("ProgressTests.barMotion") { try exerciseMotion(.bar) },

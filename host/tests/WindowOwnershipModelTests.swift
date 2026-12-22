@@ -1,9 +1,14 @@
 import AppKit
+import EngineStub
+@testable import HostCore
+@testable import HostObserve
+@testable import HostTestSupport
+@testable import RocHost
 
 @MainActor
 enum WindowOwnershipModelTests {
     static let model = "window_ownership"
-    static let cases = alertCases + sheetCases + nativeCases + reviewCases + lifecycleCases + ownershipCases + documentCases + [
+    static let cases: [Case] = alertCases + sheetCases + nativeCases + reviewCases + lifecycleCases + ownershipCases + documentCases + [
         Case("WindowOwnershipModelTests.seededWalk") { try seededWalk() },
     ]
 
@@ -185,7 +190,7 @@ enum WindowOwnershipModelTests {
                 let removed = WorkCounters.delta(from: edit, to: host.specWork(steps))
                 try check(removed.viewRemove > 0 && host.specWork(steps).rocTurn >= edit.rocTurn,
                           "Removing a document lost the work of the window that closed.")
-                try ServiceTableTests.wait { host.ownership.lastActivated === first }
+                try MainLoop.wait { host.ownership.lastActivated === first }
                 try check(AlertTests.events.map(\.handler) == [220, 210], "Closing the active document lost its successor's activation.")
             }
         },
@@ -232,7 +237,7 @@ enum WindowOwnershipModelTests {
                 try check(host.shouldTerminate(keyWindow: clean.window) == .terminateLater,
                           "The edited document did not hold quit.")
                 try check(AlertTests.events.isEmpty, "The close turn ran before returning terminateLater.")
-                try ServiceTableTests.wait { !replies.isEmpty }
+                try MainLoop.wait { !replies.isEmpty }
                 try check(AlertTests.events.map(\.handler) == [120] && replies == [false] && !clean.window.isDocumentEdited,
                           "Guarded quit bypassed the edited window or failed to balance the reply.")
             }
@@ -247,7 +252,7 @@ enum WindowOwnershipModelTests {
                 host.replyToTermination = { replies.append($0) }
                 try check(host.shouldTerminate(keyWindow: second.window) == .terminateLater,
                           "An unrelated sheet prevented asking the edited document.")
-                try ServiceTableTests.wait { !replies.isEmpty }
+                try MainLoop.wait { !replies.isEmpty }
                 try check(AlertTests.events.map(\.handler) == [120] && replies == [false] && first.drivenSheet === sheet,
                           "A sheet in the first document kept the second document's quit request pending.")
                 host.apply([0] + AlertTests.remove(41))
@@ -286,7 +291,7 @@ enum WindowOwnershipModelTests {
                           "A transient empty set of windows terminated the app.")
                 host.apply([0] + AlertTests.remove(30))
                 try check(!host.canTurn() && host.windows.isEmpty, "The last window did not commit exit.")
-                try ServiceTableTests.wait { exits == 1 }
+                try MainLoop.wait { exits == 1 }
             }
         },
     ]
@@ -497,7 +502,7 @@ enum WindowOwnershipModelTests {
             window.sendEvent(try escape())
             try check(cancels == 3 && window.firstResponder === editor, "Escape reached the sheet during IME composition.")
         },
-        Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire") {
+        Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire", instantSheets: true) {
             try AlertTests.withHost { host in
                 let owner = host.primaryWindow
                 owner.showsNativeSheetsForTests = true
@@ -516,7 +521,7 @@ enum WindowOwnershipModelTests {
                 try check(entries.count == 2, "Expected two mounted sheet windows.")
                 let first = try require(entries[0].content.window as? HostWindow, "The sheet does not use HostWindow.")
                 let second = entries[1].content.window
-                try ServiceTableTests.wait { owner.window.attachedSheet === first }
+                try MainLoop.wait { owner.window.attachedSheet === first }
                 try check(owner.window.attachedSheet !== second, "The second sheet replaced the first.")
                 let period = try key(".", code: 47, modifiers: .command, in: first)
                 try check(first.performKeyEquivalent(with: period), "The attached sheet did not handle Command-period.")
@@ -524,10 +529,10 @@ enum WindowOwnershipModelTests {
                           owner.window.attachedSheet === first, "Cancellation should deliver once and leave dismissal to Roc.")
                 AlertTests.events.removeAll()
                 host.apply([0] + AlertTests.remove(10))
-                try ServiceTableTests.wait { owner.window.attachedSheet === second }
+                try MainLoop.wait { owner.window.attachedSheet === second }
                 try check(!owner.window.sheets.contains { $0 === first }, "A dismissed sheet remained attached.")
                 host.retire()
-                try ServiceTableTests.wait { owner.window.sheets.isEmpty }
+                try MainLoop.wait { owner.window.sheets.isEmpty }
                 try check(owner.sheets.ordered.isEmpty && owner.window.attachedSheet == nil &&
                           AlertTests.events.isEmpty, "Retirement left an orphan or delivered an unsolicited cancel.")
             }
@@ -612,7 +617,7 @@ enum WindowOwnershipModelTests {
                           "The stale enter event ran after sheet retirement.")
             }
         },
-        Case("WindowOwnershipModelTests.focusRefFromAListRowStaysInTheAttachedSheet") {
+        Case("WindowOwnershipModelTests.focusRefFromAListRowStaysInTheAttachedSheet", instantSheets: true) {
             try AlertTests.withHost { host in
                 let owner = host.primaryWindow
                 owner.showsNativeSheetsForTests = true
@@ -628,7 +633,7 @@ enum WindowOwnershipModelTests {
                 host.apply(batch)
 
                 let sheet = try require(owner.sheets.drivenSheet?.content, "Missing row-owned sheet.")
-                try ServiceTableTests.wait { owner.window.attachedSheet === sheet.window }
+                try MainLoop.wait { owner.window.attachedSheet === sheet.window }
                 host.bindReference(25, to: host.node(12))
                 var focus: [UInt8] = [0, 18, 1]
                 Wire.putU32(&focus, 25)
@@ -697,7 +702,7 @@ enum WindowOwnershipModelTests {
                 try check(AlertTests.events.last == closeEvent && exits == 0, "Declining close did not retain the window.")
                 host.apply([0] + AlertTests.remove(1))
                 try check(exits == 0 && !host.canTurn(), "The window accepted input while its exit was queued.")
-                try ServiceTableTests.wait { exits == 1 }
+                try MainLoop.wait { exits == 1 }
                 try check(window.delegate == nil && !host.canTurn(),
                           "Unmounting the last window did not commit exit.")
             }
@@ -714,7 +719,7 @@ enum WindowOwnershipModelTests {
                 host.apply([0, 25, 1] + AlertTests.elem("ui-window", 1, in: 0))
                 try check(!window.isDocumentEdited, "A guard marked a clean declared window edited.")
                 window.performClose(nil)
-                try ServiceTableTests.wait { exits == 1 }
+                try MainLoop.wait { exits == 1 }
                 try check(AlertTests.events.isEmpty && !host.canTurn(), "Default close dispatched a Roc turn.")
             }
         },
@@ -726,7 +731,7 @@ enum WindowOwnershipModelTests {
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
                 try check(AlertTests.events.isEmpty, "The close handler ran before AppKit received terminateLater.")
                 host.apply([0] + AlertTests.remove(1))
-                try ServiceTableTests.wait { !replies.isEmpty }
+                try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [true] && !host.canTurn(), "Unmounting a held window failed to reply once.")
             }
         },
@@ -739,11 +744,11 @@ enum WindowOwnershipModelTests {
                 host.apply([0] + appCommand(.cancel) + appCommand(.cancel))
                 try check(replies == [false] && !host.lifecycle.terminationPending && host.canTurn(),
                           "Cancel did not consume exactly one held reply.")
-                try ServiceTableTests.wait { host.pending.posted == 0 }
+                try MainLoop.wait { host.pending.posted == 0 }
                 try check(!host.lifecycle.terminationPending, "A cancelled close request started another hold.")
             }
         },
-        Case("WindowOwnershipModelTests.savePanelCancellationReleasesHeldQuit") {
+        Case("WindowOwnershipModelTests.savePanelCancellationReleasesHeldQuit", instantSheets: true) {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing save service.")
                 let window = host.primaryWindow.window
@@ -763,11 +768,11 @@ enum WindowOwnershipModelTests {
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
                 // The alert answer starts a save command before the ask settles.
                 host.post { host.apply([0] + save) }
-                try ServiceTableTests.wait { panel?.sheetParent === window && host.pending.posted == 0 }
+                try MainLoop.wait { panel?.sheetParent === window && host.pending.posted == 0 }
                 try check(host.lifecycle.terminationPending && files.hasSaveWork && replies.isEmpty,
                           "Quit was cancelled in the gap before the save panel attached.")
                 panel?.cancel(nil)
-                try ServiceTableTests.wait { !replies.isEmpty }
+                try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [false] && !files.hasSaveWork && host.canTurn(),
                           "Dismissing the native save panel without choosing a file did not cancel quit.")
             }
@@ -797,7 +802,7 @@ enum WindowOwnershipModelTests {
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
-                try ServiceTableTests.wait { host.primaryWindow.drivenAlert != nil }
+                try MainLoop.wait { host.primaryWindow.drivenAlert != nil }
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateCancel,
                           "A second quit scheduled an extra close handler.")
                 try check(!host.shouldClose(host.primaryWindow.window) && replies.isEmpty,
@@ -813,7 +818,7 @@ enum WindowOwnershipModelTests {
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
                 host.apply([0] + appCommand(.quitNow) + appCommand(.cancel))
-                try ServiceTableTests.wait { !replies.isEmpty }
+                try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [true] && host.shouldTerminate(keyWindow: nil) == .terminateNow,
                           "Force quit did not resolve an outstanding reply or bypass the guard.")
             }

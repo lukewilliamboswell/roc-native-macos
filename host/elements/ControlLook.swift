@@ -1,4 +1,6 @@
 import AppKit
+import HostCore
+import HostObserve
 
 /// AppKit controls can retrieve events inside mouseDown and send actions
 /// without returning those events through NSApplication.sendEvent.

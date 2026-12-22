@@ -1,6 +1,7 @@
 // A label whose field editor holds a draft until the user accepts it.
 
 import AppKit
+import HostCore
 
 @MainActor
 final class EditableLabel: Label, NSTextFieldDelegate {

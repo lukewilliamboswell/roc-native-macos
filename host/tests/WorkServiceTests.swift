@@ -1,4 +1,10 @@
+import EngineStub
 import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+@testable import HostWorkers
+import RocABI
+@testable import RocHost
 import Synchronization
 
 @MainActor
@@ -91,7 +97,7 @@ enum WorkServiceTests {
             @MainActor func fill() throws {
                 let before = threadsEntered.load(ordering: .acquiring)
                 host.apply([0] + (1...UInt32(threads)).flatMap { start($0, endless: true) }, layout: false)
-                try ServiceTableTests.wait { threadsEntered.load(ordering: .acquiring) == before + threads }
+                try MainLoop.wait { threadsEntered.load(ordering: .acquiring) == before + threads }
                 noteWorkers()
             }
 
@@ -119,7 +125,7 @@ enum WorkServiceTests {
                 noteWorkers()
                 try readAnswers()
             }
-            try ServiceTableTests.wait { host.pending.requests == 0 }
+            try MainLoop.wait { host.pending.requests == 0 }
             try readAnswers()
             let schedule = service.work.schedule, counts = schedule.counts
             try check(open.isEmpty && service.jobsInFlight == 0 && schedule.running == 0 && schedule.waiting == 0,
@@ -134,7 +140,7 @@ enum WorkServiceTests {
             try fill()
             host.stop()
             try check(service.work.workers.isEmpty && host.pending.requests == 0, "Teardown kept a worker or a claim.")
-            try ServiceTableTests.wait { seen.values.allSatisfy { $0.worker == nil } }
+            try MainLoop.wait { seen.values.allSatisfy { $0.worker == nil } }
             try check(ServiceTableTests.received.count == read, "A stopped worker delivered an answer.")
         }
     }

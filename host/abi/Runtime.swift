@@ -4,26 +4,9 @@
 // handle tables, and unwind a failure only as far as the current job.
 
 import AppKit
+import HostCore
+import HostObserve
 import Synchronization
-
-/// A nil table leaves the page independent of the worker implementation.
-/// A hook returns nil or false when the caller runs no worker. These C
-/// functions carry no captured state across a guarded call's jump point.
-struct WorkerRuntimeHooks {
-    /// Roc also emits hosted task calls in programs with an empty catalogue.
-    /// Only worker registration supplies the implementation of those calls.
-    let hosted: RocHostedFunctions.Type
-    let allocate: @convention(c) (Int, Int) -> UnsafeMutableRawPointer?
-    let deallocate: @convention(c) (UnsafeMutableRawPointer) -> Bool
-    let reallocate: @convention(c) (UnsafeMutableRawPointer?, Int, Int) -> UnsafeMutableRawPointer?
-    let checkStop: @convention(c) () -> Void
-    let observedJob: @convention(c) () -> Int64
-    let flushHandleTraces: @convention(c) () -> Void
-    let fault: @convention(c) (Bool, UnsafePointer<UInt8>?, Int) -> Void
-}
-
-// Zero-initialized storage. Written once on main, before workers can start.
-nonisolated(unsafe) var workerRuntimeHooks: WorkerRuntimeHooks?
 
 /// The active page is selected when it mounts. Stop leaves it selected
 /// through the final Roc call, and reload abandons it before selecting another.
@@ -76,7 +59,7 @@ final class PageHandleRange {
     deinit { slot.start.store(0, ordering: .releasing) }
 }
 
-func isPageHandle(_ ptr: UnsafeMutableRawPointer) -> Bool {
+package func isPageHandle(_ ptr: UnsafeMutableRawPointer) -> Bool {
     let address = Int(bitPattern: ptr)
     var candidate: PageRangeSlot? = pageHandleRanges
     while let slot = candidate {
@@ -121,9 +104,16 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     return out!
 }
 
-/// Page totals stay cumulative for the spec driver across ticks and reloads.
-@MainActor var pageHeap = AllocTally()
-@MainActor var pageLive = AllocLive()
+#if HOST_TEST
+/// The allocations a test expects Roc's release to free.
+enum TestHeapFrees {
+    static let outstanding = Mutex(Set<UInt>())
+
+    static func didFree(_ address: UInt) {
+        _ = outstanding.withLock { $0.remove(address) }
+    }
+}
+#endif
 
 @_cdecl("roc_dealloc")
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
@@ -168,7 +158,7 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
     #endif
     free(allocation)
     #if HOST_TEST
-    HostTestHeapFrees.didFree(address)
+    TestHeapFrees.didFree(address)
     #endif
 }
 
@@ -288,12 +278,15 @@ private func text(_ bytes: UnsafePointer<UInt8>?, _ len: Int) -> String {
 /// Set once the app is stopping on an error: no further turn runs, so the
 /// alert's modal loop cannot re-enter Roc from a timer or queued event.
 private let haltFlag = Atomic(false)
-var halted: Bool { haltFlag.load(ordering: .relaxed) }
+package var halted: Bool { haltFlag.load(ordering: .relaxed) }
+
+/// Runs `stop` for every `fatal`. Installed before the first page or worker.
+func installFatalHandler() { setFatalHandler { stop($0) } }
 
 /// Stop on an error: print it, show it in an alert (not in a spec run,
 /// which must never block), then exit non-zero. A Roc crash arrives here
 /// from inside a Roc call, so nothing after it calls Roc again.
-func fatal(_ message: String) -> Never {
+private func stop(_ message: String) -> Never {
     let diagnostic = "roc-native-macos: \(message)\n"
     if let recorder = Observe.current {
         if Thread.isMainThread {
