@@ -17,14 +17,41 @@ HostModules := [].{
 	package_name : Str
 	package_name = "roc-native-macos"
 
+	## The C modules, each found through the directory of its module map. Clang
+	## also looks one directory below a search path.
+	clang : List({ name : Str, dir : Str })
+	clang = [{ name: "RocABI", dir: "host" }, { name: "EngineStub", dir: "host/tests/stub" }]
+
+	is_module_map : Str -> Bool
+	is_module_map = |path| path.ends_with(".modulemap") or path.ends_with("/module.map")
+
+	## What is wrong with the module maps on disk. Each has one row in `clang`
+	## with the one module that it declares, and none is in a directory where
+	## Clang finds it through another's search path.
+	module_map_problems : List({ name : Str, dir : Str }), List({ path : Str, source : Str }) -> List(Str)
+	module_map_problems = |listed, found| {
+		declared = found.map(
+			|{ path, source }| {
+				words = Str.join_with(source.split_on("\n").map(|line| line.split_on("//").first() ?? ""), " ").replace_each("{", " { ").split_on(" ").map(Str.trim).drop_if(Str.is_empty)
+				names = words.map_with_index(|word, index| if (word == "module") words.get(index + 1) ?? "" else "").drop_if(Str.is_empty)
+				{ path, names }
+			},
+		)
+		unlisted = declared.drop_if(|{ path, names }| listed.any(|row| path == "${row.dir}/module.modulemap" and names == [row.name])).map(|{ path, names }| "${path} declares ${Str.join_with(names, ", ")}, but HostModules.clang has no such row.")
+		missing = listed.drop_if(|row| found.any(|{ path, .. }| path == "${row.dir}/module.modulemap")).map(|row| "HostModules.clang lists ${row.name}, but ${row.dir} has no module.modulemap.")
+		parent = |dir| Str.join_with(dir.split_on("/").drop_last(1), "/")
+		exposed = listed.keep_if(|row| listed.any(|other| other.dir == parent(row.dir))).map(|row| "Every module that searches ${parent(row.dir)} can also import ${row.name}. Move ${row.dir}/module.modulemap one directory further down.")
+		unlisted.concat(missing).concat(exposed)
+	}
+
 	## In the order they are compiled. The last three are the services an app
 	## asks for with a grant, which nothing below them refers to.
 	host : List(Module)
 	host = [
-		{ name: "HostCore", sees: [], paths: ["host/core/", "host/RocGlueCore.swift", "host/RocGlueWorkers.swift", "host/RocGlueHosted.swift", "host/abi/AllocTally.swift", "host/app/MainActorFIFO.swift"] },
-		{ name: "HostObserve", sees: ["HostCore"], paths: ["host/observe/"] },
-		{ name: "HostDrawing", sees: ["HostCore", "HostObserve"], paths: ["host/drawing/", "host/audio/AVTiming.swift"] },
-		{ name: "RocHost", sees: ["HostCore", "HostObserve", "HostDrawing"], paths: ["host/"] },
+		{ name: "HostCore", sees: ["RocABI"], paths: ["host/core/", "host/RocGlueCore.swift", "host/RocGlueWorkers.swift", "host/RocGlueHosted.swift", "host/abi/AllocTally.swift", "host/app/MainActorFIFO.swift"] },
+		{ name: "HostObserve", sees: ["RocABI", "HostCore"], paths: ["host/observe/"] },
+		{ name: "HostDrawing", sees: ["RocABI", "HostCore", "HostObserve"], paths: ["host/drawing/", "host/audio/AVTiming.swift"] },
+		{ name: "RocHost", sees: ["RocABI", "HostCore", "HostObserve", "HostDrawing"], paths: ["host/"] },
 		{ name: "HostHttp", sees: HostModules.page, paths: ["host/effects/Http.swift", "host/effects/HttpService.swift"] },
 		{ name: "HostWorkers", sees: HostModules.page, paths: ["host/workers/", "host/effects/WorkService.swift"] },
 		{ name: "HostAudio", sees: HostModules.page, paths: ["host/audio/", "host/driver/AudioScript.swift"] },
@@ -32,7 +59,7 @@ HostModules := [].{
 
 	## What each of the three services builds on.
 	page : List(Str)
-	page = ["HostCore", "HostObserve", "HostDrawing", "RocHost"]
+	page = ["RocABI", "HostCore", "HostObserve", "HostDrawing", "RocHost"]
 
 	core_suites : List(Str)
 	core_suites = ["DeclarationsTests", "GrantsModelTests", "HandleTableModelTests", "HeldEffectsModelTests", "HttpOriginTests", "HttpRequestTests", "KeyFocusModelTests", "KeymapTests", "MediaQueriesModelTests", "PendingModelTests", "ReaderTests", "SettingsTests", "SpecStepsTests", "TurnQueueModelTests", "WireTests", "WorkTests", "WorkerPoolModelTests"]
@@ -45,9 +72,9 @@ HostModules := [].{
 	tests : List(Module)
 	tests = [
 		{ name: "HostTestSupport", sees: [], paths: ["host/tests/Case.swift", "host/tests/Itf.swift"] },
-		{ name: "HostCoreTests", sees: ["HostCore", "HostTestSupport"], paths: HostModules.core_suites.map(|suite| "host/tests/${suite}.swift") },
-		{ name: "HostObserveTests", sees: ["HostCore", "HostObserve", "HostTestSupport"], paths: HostModules.observe_suites.map(|suite| "host/tests/${suite}.swift") },
-		{ name: "HostTests", sees: HostModules.host.map(|item| item.name).concat(["HostTestSupport", "HostCoreTests", "HostObserveTests"]), paths: ["host/tests/"] },
+		{ name: "HostCoreTests", sees: ["RocABI", "HostCore", "HostTestSupport"], paths: HostModules.core_suites.map(|suite| "host/tests/${suite}.swift") },
+		{ name: "HostObserveTests", sees: ["RocABI", "HostCore", "HostObserve", "HostTestSupport"], paths: HostModules.observe_suites.map(|suite| "host/tests/${suite}.swift") },
+		{ name: "HostTests", sees: HostModules.host.map(|item| item.name).concat(["RocABI", "EngineStub", "HostTestSupport", "HostCoreTests", "HostObserveTests"]), paths: ["host/tests/"] },
 	]
 
 	groups : List(Module), List(Str) -> List(Group)
@@ -75,15 +102,26 @@ HostModules := [].{
 	interface_file : Str, Str -> Str
 	interface_file = |dir, name| "${dir}/modules/${name}/${name}.swiftmodule"
 
-	## The search paths of one module: the modules it sees and the C modules.
+	## The interfaces of the Swift modules it sees.
+	interfaces : Str, Group -> List(Str)
+	interfaces = |dir, group| group.sees.drop_if(|name| HostModules.clang.any(|module_map| module_map.name == name)).map(|name| HostModules.interface_file(dir, name))
+
+	## The search paths of one module: a directory for each module it sees.
 	search : { group : Group, dir : Str, up : Str } -> List(Str)
-	search = |{ group, dir, up }| group.sees.map(|name| ["-I", "${dir}/modules/${name}"]).join().concat(["-I", "${up}host"])
+	search = |{ group, dir, up }|
+		group.sees.map(
+			|name| match HostModules.clang.find_first(|module_map| module_map.name == name) {
+				Ok(found) => ["-I", "${up}${found.dir}"]
+				Err(_) => ["-I", "${dir}/modules/${name}"]
+			},
+		).join()
 
 	## A source that compiles with a module's search paths only when they
-	## find each module of `all` that it sees and none of the others.
+	## find each module of `all` that it sees and none of the others. A module
+	## can always import itself.
 	import_check : Group, List(Str) -> Str
 	import_check = |group, all| {
-		checks = all.map(
+		checks = all.drop_if(|name| name == group.name).map(
 			|name|
 				if group.sees.contains(name) {
 					"#if !canImport(${name})\n#error(\"${group.name} cannot import ${name}\")\n#endif\n"
@@ -94,22 +132,17 @@ HostModules := [].{
 		Str.join_with(checks, "")
 	}
 
-	## Compile one module from its own directory under `dir`. `up` leads from
-	## the working directory to the checkout.
-	args : { group : Group, dir : Str, up : Str } -> List(Str)
-	args = |{ group, dir, up }| {
+	## What a module's sources mean: its names and the modules it can import.
+	## `up` leads from the working directory to the checkout.
+	options : { group : Group, dir : Str, up : Str } -> List(Str)
+	options = |{ group, dir, up }| ["-parse-as-library", "-module-name", group.name, "-package-name", HostModules.package_name].concat(HostModules.search({ group, dir, up }))
+
+	## Compile a module into its own directory under `dir`.
+	outputs : Str, Group -> List(Str)
+	outputs = |dir, group| {
 		# Nothing imports the last module, so it has no interface to write.
 		emitted = if (group.name == "HostTests") [] else ["-emit-module", "-emit-module-path", HostModules.interface_file(dir, group.name)]
-		[
-			"-c",
-			"-parse-as-library",
-			"-module-name",
-			group.name,
-			"-package-name",
-			HostModules.package_name,
-			"-output-file-map",
-			HostModules.map_file(dir, group),
-		].concat(HostModules.search({ group, dir, up })).concat(emitted)
+		["-c", "-output-file-map", HostModules.map_file(dir, group)].concat(emitted)
 	}
 
 	map_file : Str, Group -> Str
@@ -147,9 +180,20 @@ expect HostModules.objects(".", [{ name: "A", sees: [], sources: ["host/app/B.sw
 
 ## A module sees only modules compiled before it.
 expect {
-	names = HostModules.host.concat(HostModules.tests).map(|item| item.name)
-	HostModules.host.concat(HostModules.tests).map_with_index(|item, index| item.sees.all(|name| names.take_first(index).contains(name))).all(|before| before)
+	modules = HostModules.host.concat(HostModules.tests)
+	c_names = HostModules.clang.map(|item| item.name)
+	modules.map_with_index(|item, index| item.sees.all(|name| c_names.concat(modules.take_first(index).map(|earlier| earlier.name)).contains(name))).all(|before| before)
 }
+
+## A module sees everything that a module it sees does, because the compiler
+## loads those too.
+expect {
+	modules = HostModules.host.concat(HostModules.tests)
+	modules.all(|item| modules.keep_if(|other| item.sees.contains(other.name)).all(|other| other.sees.all(|name| item.sees.contains(name))))
+}
+
+## Only the last test module sees the stub engine.
+expect HostModules.host.concat(HostModules.tests).keep_if(|item| item.sees.contains("EngineStub")).map(|item| item.name) == ["HostTests"]
 
 ## The three services do not see each other.
 expect {
@@ -157,5 +201,19 @@ expect {
 	services.all(|item| !services.any(|other| item.sees.contains(other.name)))
 }
 
-expect HostModules.search({ group: { name: "B", sees: ["A"], sources: [] }, dir: "out", up: "../" }) == ["-I", "out/modules/A", "-I", "../host"]
-expect HostModules.import_check({ name: "B", sees: ["A"], sources: [] }, ["A", "C"]) == "#if !canImport(A)\n#error(\"B cannot import A\")\n#endif\n#if canImport(C)\n#error(\"B can import C\")\n#endif\n"
+expect HostModules.search({ group: { name: "B", sees: ["RocABI", "A"], sources: [] }, dir: "out", up: "../" }) == ["-I", "../host", "-I", "out/modules/A"]
+expect HostModules.import_check({ name: "B", sees: ["A"], sources: [] }, ["A", "B", "C"]) == "#if !canImport(A)\n#error(\"B cannot import A\")\n#endif\n#if canImport(C)\n#error(\"B can import C\")\n#endif\n"
+
+## A module map that no row names, a row without its map, a second module in a
+## map and a directory that Clang searches from another are each a problem.
+expect {
+	core = { name: "A", dir: "host" }
+	map = { path: "host/module.modulemap", source: "// module B\nmodule A {\n    header \"a.h\"\n    export *\n}\n" }
+	deep = { path: "host/tests/stub/module.modulemap", source: "module C{ export * }" }
+	problems = |listed, found| HostModules.module_map_problems(listed, found).len()
+	problems([core, { name: "C", dir: "host/tests/stub" }], [map, deep]) == 0
+		and problems([core], [map, deep]) == 1
+		and problems([core, { name: "C", dir: "host/tests/stub" }], [map]) == 1
+		and problems([core], [{ ..map, source: "module A { module B { export * } }" }]) == 1
+		and problems([core, { name: "C", dir: "host/tests" }], [map, { ..deep, path: "host/tests/module.modulemap" }]) == 1
+}

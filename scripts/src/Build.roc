@@ -193,16 +193,25 @@ Build := [].{
 	## root. The host's internal declarations are open to `@testable import`.
 	host_test_args : { target : HostTarget, group : HostModules.Group, sanitizer : Sanitizer } -> List(Str)
 	host_test_args = |{ target, group, sanitizer }| {
-		build = Build.host_test_build(sanitizer)
 		# The driver compiles files in batches and, with its records of the last
 		# compile, only what a change reaches.
+		Build.host_test_options({ target, group, sanitizer })
+			.concat(["-incremental", "-enable-batch-mode"])
+			.concat(HostModules.outputs("${Build.host_test_build(sanitizer).dir}/objects", group))
+			.concat(group.sources)
+	}
+
+	## Check one source with every option that the module's own sources get.
+	host_test_import_args : { target : HostTarget, group : HostModules.Group, sanitizer : Sanitizer }, Str -> List(Str)
+	host_test_import_args = |compile, path| Build.host_test_options(compile).concat(["-typecheck", path])
+
+	host_test_options : { target : HostTarget, group : HostModules.Group, sanitizer : Sanitizer } -> List(Str)
+	host_test_options = |{ target, group, sanitizer }| {
 		# Keep -Onone for the sanitizer reports and the debugger. The objects
 		# stay beside the runner, so its debug map needs no dSYM.
-		["-target", target.swift, "-Onone", "-g", "-incremental", "-enable-batch-mode", "-enable-testing", "-D", "HOST_TEST"]
-			.concat(HostModules.args({ group, dir: "${build.dir}/objects", up: "" }))
-			.concat(["-I", "host/tests"])
+		["-target", target.swift, "-Onone", "-g", "-enable-testing", "-D", "HOST_TEST"]
+			.concat(HostModules.options({ group, dir: "${Build.host_test_build(sanitizer).dir}/objects", up: "" }))
 			.concat(Build.host_test_flags(sanitizer))
-			.concat(group.sources)
 	}
 
 	host_test_link_args : HostTarget, List(HostModules.Group), Sanitizer -> List(Str)
@@ -263,6 +272,17 @@ Build := [].{
 	## `-disable-objc-msgsend-selector-stubs` is new in Swift 6.3.
 	swiftc_args : HostTarget, HostModules.Group, Bool -> List(Str)
 	swiftc_args = |target, group, allow_warnings|
+		Build.swiftc_options({ target, group, allow_warnings, dir: ".", up: "../../" })
+			.concat(HostModules.outputs(".", group))
+			.concat(group.sources.map(|source| "../../${source}"))
+
+	## Check one source with every option that the app's own sources get,
+	## against the interfaces under `dir`.
+	host_import_args : HostTarget, HostModules.Group, Str, Str -> List(Str)
+	host_import_args = |target, group, dir, path| Build.swiftc_options({ target, group, allow_warnings: Bool.False, dir, up: "" }).concat(["-typecheck", path])
+
+	swiftc_options : { target : HostTarget, group : HostModules.Group, allow_warnings : Bool, dir : Str, up : Str } -> List(Str)
+	swiftc_options = |{ target, group, allow_warnings, dir, up }|
 		[
 			"-target",
 			target.swift,
@@ -274,9 +294,8 @@ Build := [].{
 			"-Xcc",
 			"-fno-objc-msgsend-selector-stubs",
 		]
-			.concat(HostModules.args({ group, dir: ".", up: "../../" }))
+			.concat(HostModules.options({ group, dir, up }))
 			.concat(Build.swift_language_args(allow_warnings))
-			.concat(group.sources.map(|source| "../../${source}"))
 
 	## The Xcode that builds the host: its application under /Applications,
 	## its version and build (`xcodebuild -version`), and its Swift
@@ -1085,8 +1104,8 @@ expect {
 }
 
 expect Build.swiftc_args(x64, no_module, Bool.False).contains("-fno-objc-msgsend-selector-stubs")
-expect Build.swiftc_args(x64, no_module, Bool.False).take_last(3) == ["-swift-version", "6", "-warnings-as-errors"]
-expect Build.swiftc_args(x64, no_module, Bool.True).take_last(2) == ["-swift-version", "6"]
+expect Build.swift_language_args(Bool.False) == ["-swift-version", "6", "-warnings-as-errors"] and Build.swift_language_args(Bool.False).all(|arg| Build.swiftc_args(x64, no_module, Bool.False).contains(arg))
+expect Build.swift_language_args(Bool.True) == ["-swift-version", "6"]
 	and !Build.swiftc_args(x64, no_module, Bool.True).contains("-warnings-as-errors")
 
 ## The pin is the setup-xcode action's input defaults.
@@ -1135,8 +1154,18 @@ expect Build.parse_mode(["--unknown"]) == Err(UnknownFlag("--unknown")) and Buil
 expect {
 	group = { name: "HostTests", sees: [], sources: ["host/tests/Runner.swift"] }
 	args = Build.host_test_args({ target: x64, group, sanitizer: Plain })
-	args.contains("-enable-testing") and args.contains("host/tests") and args.contains("build/host-tests/plain/objects/HostTests.json") and args.last() == Ok("host/tests/Runner.swift")
+	args.contains("-enable-testing") and args.contains("build/host-tests/plain/objects/HostTests.json") and args.last() == Ok("host/tests/Runner.swift")
 		and Build.host_test_link_args(x64, [group], Plain).last() == Ok("build/host-tests/plain/objects/HostTests/Runner.o")
+}
+
+## No module's compile, of the app or of the tests, searches a place beyond
+## those of the modules it sees.
+expect {
+	# Swift and Clang both take a path joined to its flag, as in `-Ihost`.
+	places = |args| args.map_with_index(|arg, index| if (["-I", "-F", "-Fsystem", "-Xcc"].contains(arg)) args.get(index + 1) ?? "" else if (arg.starts_with("-I") or arg.starts_with("-F")) arg else "").drop_if(|value| value.is_empty() or value == "-fno-objc-msgsend-selector-stubs")
+	host = HostModules.groups(HostModules.host, [])
+	host.all(|group| places(Build.swiftc_args(x64, group, Bool.False)) == places(HostModules.search({ group, dir: ".", up: "../../" })))
+		and host.concat(HostModules.groups(HostModules.tests, [])).all(|group| places(Build.host_test_args({ target: x64, group, sanitizer: Plain })) == places(HostModules.search({ group, dir: "build/host-tests/plain/objects", up: "" })))
 }
 
 ## A development host never passes for one compiled from clean.

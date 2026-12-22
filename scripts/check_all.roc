@@ -20,6 +20,7 @@ import src/CaptureCheck
 import src/CaptureFixtures
 import src/CaptureRun
 import src/CaptureTimes
+import src/HostModules
 import src/HostTestLock
 import src/Icon
 import src/Jobs
@@ -728,7 +729,8 @@ clear_slowest! = || {
 	Ok({})
 }
 
-## The `expect`s of every script, and so of every module under scripts/src.
+## The `expect`s of every script, and so of every module under scripts/src,
+## and the C modules on disk against the list that the host is compiled with.
 scripts! : () => Try(List(Str), _)
 scripts! = || {
 	var $problems = []
@@ -736,7 +738,12 @@ scripts! = || {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
 	$problems = $problems.concat(CaptureFixtures.run!()?)
-	Ok($problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?))
+	$problems = $problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?)
+	var $maps = []
+	for path in tracked!(["host"])?.keep_if(HostModules.is_module_map) {
+		$maps = $maps.append({ path, source: Path.read_utf8!(Path.utf8(path))? })
+	}
+	Ok($problems.concat(HostModules.module_map_problems(HostModules.clang, $maps)))
 }
 
 test! : Repo.Tier => Try(List(Str), _)

@@ -107,6 +107,10 @@ list names the modules that it can import. Each module's interface has a
 directory of its own, and the compiler searches only the directories of the
 modules in that list. An import that the list does not allow fails in an
 incremental build, where every interface is on disk, as it does in a clean one.
+`RocABI` and `EngineStub`, the C declarations of the tests' stub engine, are in
+these lists too. The module map of `EngineStub` is in `host/tests/stub/`, because
+Clang also searches one directory below each search path, and the modules of the
+app search `host/`.
 
 [cols="1,3,2",options="header"]
 |===

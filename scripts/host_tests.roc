@@ -146,21 +146,27 @@ built! = |keep, builds|
 	}
 
 ## Every interface is on disk by now, as in any build after the first. Check
-## that each module's search paths still find only the modules it sees.
+## that a module still finds only the modules it sees, with the options of the
+## tests and, for the app's modules, with those of a release.
 check_imports! : Build.HostTarget, Build.Sanitizer, Inputs => Try({}, Str)
 check_imports! = |target, sanitizer, inputs| {
 	{ dir, .. } = Build.host_test_build(sanitizer)
 	groups = HostModules.groups(HostModules.host.concat(HostModules.tests), [])
 	# Nothing can import the last module, which has no interface.
-	names = groups.map(|group| group.name).drop_last(1)
+	names = HostModules.clang.map(|item| item.name).concat(groups.map(|group| group.name).drop_last(1))
 	Path.create_all!(Path.utf8("${dir}/imports")) ? |_| "Could not create ${dir}/imports."
+	# Moving or adding a module map changes what a search path finds.
+	headers = headers_of(inputs)
 	var $checks = []
 	for group in groups {
 		path = "${dir}/imports/${group.name}.swift"
 		write_changed!(path, HostModules.import_check(group, names))?
-		# A file can always import its own module, so this one has another name.
-		args = ["-target", target.swift, "-typecheck", "-module-name", "ImportCheck"].concat(HostModules.search({ group, dir: "${dir}/objects", up: "" })).append(path)
-		$checks = $checks.append(work({ ..inputs, files: [path] }, "imports/${group.name}", "", [Jobs.step("swiftc", args)]))
+		tested = Build.host_test_import_args({ target, group, sanitizer }, path)
+		released = Build.host_import_args(target, group, "${dir}/objects", path)
+		compiles = if (HostModules.host.any(|item| item.name == group.name)) [("tests", tested), ("release", released)] else [("tests", tested)]
+		for (name, args) in compiles {
+			$checks = $checks.append(work({ ..inputs, files: [path].concat(headers) }, "imports/${group.name}/${name}", "", [Jobs.step("swiftc", args)]))
+		}
 	}
 	built!(Programs.keep!(), $checks)
 }
@@ -255,7 +261,7 @@ test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, i
 			# The number of jobs changes only the time, so it is not in the step's name.
 			step = { ..Jobs.step("swiftc", args), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(args)).command }
 			made = if (group.name == "HostTests") "" else HostModules.interface_file(objects, group.name)
-			{ work: work({ ..registered, files: group.sources.concat(headers) }, "${objects}/${group.name}", made, [step]), reads: group.sees.map(|name| HostModules.interface_file(objects, name)) }
+			{ work: work({ ..registered, files: group.sources.concat(headers) }, "${objects}/${group.name}", made, [step]), reads: HostModules.interfaces(objects, group) }
 		},
 	)
 	stub = Jobs.step("xcrun", clang_args)
@@ -350,7 +356,7 @@ keep_records! = |objects, compiles, inputs| {
 }
 
 headers_of : Inputs -> List(Str)
-headers_of = |inputs| inputs.files.keep_if(|path| path.ends_with(".h") or path.ends_with(".modulemap"))
+headers_of = |inputs| inputs.files.keep_if(|path| path.ends_with(".h") or HostModules.is_module_map(path))
 
 ## The driver compares times, so leave a file that already holds this text.
 write_changed! : Str, Str => Try({}, Str)
