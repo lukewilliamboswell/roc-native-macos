@@ -67,7 +67,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
 | 241 | [Make a write reach only what reads it](foundation/13-reach-only-the-readers.md) | foundation | M | 1 |
 | 242 | [Give each new view a fixed, small cost](foundation/15-cost-of-a-new-view.md) | foundation | L |  |
-| 243 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
+| 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 
 ### 4. Apps and native UI
 
@@ -75,8 +75,8 @@ Split the list's row model first, then give each element kind one file, so every
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 244 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
-| 245 | [Find why a row's cells leave the table, and stop reloading the list to edit](collections/13-keep-a-rows-cells-attached.md) | collections | S |  |
+| 272 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
+| 273 | [Find why a row's cells leave the table, and stop reloading the list to edit](collections/15-keep-a-rows-cells-attached.md) | collections | S |  |
 | 104 | [Draw a hand-ordered table in a windowed list](collections/08-ordered-list.md) | collections | S | 2 |
 | 108 | [Audit every builder with VoiceOver and the keyboard, and record a baseline](accessibility/03-voiceover-keyboard-audit.md) | accessibility | M |  |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
@@ -135,7 +135,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 246 | [Wake the audio analysis worker, and never wait for it on the main thread](media/16-wake-the-analysis-worker.md) | media | M |  |
+| 274 | [Wake the audio analysis worker, and never wait for it on the main thread](media/16-wake-the-analysis-worker.md) | media | M |  |
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
