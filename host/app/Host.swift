@@ -723,7 +723,7 @@ package final class Host: NSObject {
                     for hole in template.holes {
                         var target = row
                         for index in hole.path { target = target.children[index] }
-                        row.holes.append((target, hole.attr))
+                        row.holes.append(Node.Target(node: target, attr: hole.attr))
                         switch hole.kind {
                         case 1: target.text = r.str()
                         case 2: setAttr(target, hole.attr!, r.presence(), record: false)
@@ -1147,7 +1147,7 @@ package final class Host: NSObject {
         for (i, hole) in template.holes.enumerated() {
             var target = row
             for index in hole.path { target = target.children[index] }
-            row.holes.append((target, hole.attr))
+            row.holes.append(Node.Target(node: target, attr: hole.attr))
             let value = lazy.values[i]
             switch hole.kind {
             case 1: target.text = value ?? ""

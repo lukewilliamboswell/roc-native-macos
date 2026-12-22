@@ -254,7 +254,13 @@ final class RowModel {
         let previousCount = rows.count
         let reordered = orderChanged
         orderChanged = false
-        if windowed || bulk { rows = owner.children.filter { $0.layoutName != nil } }
+        if windowed || bulk {
+            rows = owner.children.filter { $0.layoutName != nil }
+        } else {
+            // Nothing else reads the children after a patch, and the removed
+            // rows stay with their views until something does.
+            owner.compact()
+        }
         start = nextStart
         total = windowed ? nextTotal : rows.count
         let stale = windowed && start + rows.count > total

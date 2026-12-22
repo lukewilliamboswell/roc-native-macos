@@ -63,7 +63,8 @@ final class Node {
     private var tag = 0
     private static var tags = 0
 
-    private func compact() {
+    /// Merges the changes in, and lets go of the children that were detached.
+    func compact() {
         guard stale > 0 || !pending.isEmpty else { return }
         // Each anchor's waiting children, in the order they were inserted;
         // they go just before it, where it stood when they were inserted.
@@ -100,8 +101,14 @@ final class Node {
 
     /// Event type → (handler number, payload kind).
     var listeners: [String: (handler: UInt32, kind: UInt8, policies: UInt32)] = [:]
+    /// Where a row's template puts one of its values: the row itself or a
+    /// node below it, which the row already owns.
+    struct Target {
+        unowned let node: Node
+        let attr: String?
+    }
     /// A row root's hole targets, by the template's hole index.
-    var holes: [(node: Node, attr: String?)] = []
+    var holes: [Target] = []
     var view: NSView?
     weak var sheetWindow: WindowHost?
     weak var documentWindow: WindowHost?
