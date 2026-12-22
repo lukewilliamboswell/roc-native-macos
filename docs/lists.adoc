@@ -5,10 +5,9 @@
 Use a query to change which rows appear while keeping the original data
 and the keys that identify each row.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#filter-a-list]
 == Filter a list from a search field
-
-// spec: examples/contacts/tests/specs/search-select.scm
 
 Give the query a cell that starts at `""`. In Contacts, the search field
 shows that cell's value. Each edit writes the latest query back to it.
@@ -35,10 +34,9 @@ use the field's label to drive the same interaction.
 (expect-visible (text "200 of 200"))
 ----
 
+[specs="examples/contacts/tests/specs/columns.scm"]
 [#show-rows-in-a-table]
 == Show rows in a table
-
-// spec: examples/contacts/tests/specs/columns.scm
 
 Set `columns` on the Contacts `Ui.table_list`. Give each column a stable
 key, a visible heading, and an initial width.
@@ -58,10 +56,10 @@ to highlight a column. Add Shift to move it or Command to resize it.
 Close and reopen Contacts to restore that order and those widths. AppKit
 saves them under the name passed to `Remember`.
 
+[specs="examples/contacts/tests/specs/sort.scm"]
 [#sort-from-a-header]
 === Sort from a header
 
-// spec: examples/contacts/tests/specs/sort.scm
 Give the Name, Company and City columns `sort: Sortable`. Leave Email
 at its default. Start an order cell at `Unsorted` and pass its signal
 to the list's `sort` field. In `on_sort`, write the requested order to
@@ -88,10 +86,10 @@ arrow independently of the values in each row.
 (expect-sort "company" descending)
 ----
 
+[specs="examples/contacts/tests/specs/sections.scm"]
 [#group-rows]
 === Group rows under headers
 
-// spec: examples/contacts/tests/specs/sections.scm
 In Contacts, click *Name* to group the search results by family name.
 Scroll to the first person under *L*. The letter takes one row, so the
 next row holds a contact. Selecting a range skips the letter.
@@ -111,10 +109,9 @@ table with four columns. Use `section_headers: Floating` to pin a header
 while the window of held rows includes it. The default `Auto` scrolls
 headings with their rows in a windowed table.
 
+[specs="examples/contacts/tests/specs/multi-select.scm"]
 [#select-several-rows]
 === Select several rows
-
-// spec: examples/contacts/tests/specs/multi-select.scm
 
 Set `selection: Many({})` on the list. Give the selected keys a
 table cell of their own. Each key needs only an empty record as its
@@ -138,16 +135,15 @@ from the selection. Try the same operation from the keyboard. Select
 the first contact, press Shift-Down, then Shift-Space to drop the
 middle contact and Shift-Down to add the third.
 
-// spec: examples/contacts/tests/specs/keyboard-multi.scm
+[specs="examples/contacts/tests/specs/keyboard-multi.scm"]
 To let Command-A select every match, give `Many`
 an `on_select_all: Handled(handler)` that builds the set from the
 current search. Use those same keys to delete the selected contacts
 together.
 
+[specs="tests/apps/builders/tests/specs/table-tiles.scm"]
 [#show-a-grid-of-tiles]
 == Show a grid of tiles
-
-// spec: tests/apps/builders/tests/specs/table-tiles.scm
 
 Use `Ui.grid` to lay out all the cells at once when their sizes vary.
 For same-sized items, `Ui.tiles` builds native views as you scroll.
@@ -167,9 +163,9 @@ Select the second tile. Widen the window and the grid fits more tiles
 on each line. Scroll to the end and back. The second tile still has
 its highlight because the key survived the change of window.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#long-list-beside-detail]
 == Show a long list beside a detail
-// spec: examples/contacts/tests/specs/search-select.scm
 
 Open Contacts, press Command-F to select the search text, type `Lisbon` and select *Alma Ruiz*. The list stays
 on the left while the card on the right shows Alma's email and notes.
@@ -254,10 +250,9 @@ xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
 include::../examples/contacts/src/main.roc[tag=contact-worker-sites]
 ----
 
+[specs="tests/apps/builders/tests/specs/outline.scm"]
 [#show-a-tree]
 == Show a tree
-
-// spec: tests/apps/builders/tests/specs/outline.scm
 
 Start with the roots of your tree and a set of open folder IDs.
 In Checksum's `Tree` module each ID is an index into `entries`. Each
@@ -281,10 +276,9 @@ Project. Only its descendants disappear. Try opening Restricted to
 see a branch whose handler declines the request. For several columns,
 give the outline column names and each row a child for each column.
 
+[specs="examples/todos/tests/specs/add-toggle-filter.scm"]
 [#keep-a-list]
 == Keep a list and save it between launches
-
-// spec: examples/todos/tests/specs/add-toggle-filter.scm
 
 To-Do saves tasks in the order you add them. Try adding two tasks,
 checking one off and choosing “Active”. Choose “All” again to see the
@@ -350,10 +344,10 @@ include::../examples/todos/src/main.roc[tag=filter-plan]
 include::../examples/todos/src/main.roc[tag=table-view]
 ----
 
+[specs="examples/todos/tests/specs/rename.scm"]
 [#rename-a-task]
 === Rename a task in place
 
-// spec: examples/todos/tests/specs/rename.scm
 In To-Do, Tab from a task’s checkbox to its title and press Return,
 or click the title. Type a new title and press Return to save it.
 The checkbox, notes, due date and reminder stay with the same task.
@@ -370,9 +364,8 @@ the original task if the result is blank. `todo.set_value` updates just
 that row. Keep the key independent of the title so a rename preserves
 the task’s identity.
 
+[specs="examples/todos/tests/specs/mark-all.scm"]
 === Act on every row at once
-
-// spec: examples/todos/tests/specs/mark-all.scm
 
 Use an aggregate checkbox above the filtered list. Pass every task’s
 completion flag to `Ui.check_state`, including flags from tasks outside

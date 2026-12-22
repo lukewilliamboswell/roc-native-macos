@@ -6,9 +6,9 @@
 Maintainers can follow these steps to publish a release, update the Roc
 pin, check repository settings and run release checks by hand.
 
+[stage=bundle]
 [#cut-a-release]
 == Cut a release
-// stage: bundle
 
 `.github/workflows/release.yml` builds what a release contains once, tests
 those exact bytes, and publishes them once, as roc-automation's platform
@@ -125,9 +125,9 @@ flowchart LR
   intel --> publish
 ----
 
+[stage=pins]
 [#move-to-a-new-roc-release]
 == Move to a new Roc release
-// stage: pins
 
 When roc-lang/roc publishes a numbered release, change the pin and the
 code it builds in one pull request.
@@ -147,9 +147,9 @@ code it builds in one pull request.
   Follow the xref:architecture-build.adoc#linker-inputs[linker-input release process]
   to update the lock through the trusted publisher.
 
+[stage=scripts]
 [#repository-settings]
 == Check repository settings
-// stage: scripts
 
 The workflows enforce nothing by themselves; these settings, from
 roc-automation's "Repository settings" chapter, do:
@@ -185,9 +185,9 @@ Every failing line is printed with the settings page or `gh api` command that
 fixes it. A real pull request with a failing check is still what shows that a
 merge is blocked.
 
+[stage=bundle]
 [#nightly-compatibility]
 == Check nightly compatibility
-// stage: bundle
 
 `.github/workflows/nightly.yml` tests the latest final release against
 the latest Roc nightly each day. It never blocks a merge or release.
@@ -198,9 +198,9 @@ so that the nightly builds each archived example against the published
 bundle. For a release that supports `roc install`, it also installs the tool and
 creates, builds, tests and packages an app. See xref:contributing.adoc#reporting[Report a problem] for reproducing a failure.
 
+[stage=fixtures]
 [#checks-by-hand]
 == Checks by hand
-// stage: fixtures
 
 Run these checks before you release.
 

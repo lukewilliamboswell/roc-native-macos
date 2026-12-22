@@ -10,7 +10,7 @@ Use this table to choose an app to try or to find code that uses a platform feat
 
 A dash in the Keys column means the app lists no dedicated shortcuts.
 
-// BEGIN example-apps
+// tag::example-apps[]
 [cols="1,2,2,2",options="header"]
 |===
 | App | Purpose | Keys | Manual
@@ -24,7 +24,7 @@ A dash in the Keys column means the app lists no dedicated shortcuts.
 | `examples/stopwatch` | Compare lap times or run a countdown from a preset or a duration you can type or step by the minute. | Space activates a focused control or operates the selected clock when no control uses it. L records a lap, Esc resets a stopped clock, and Return activates the default button. | xref:background.adoc#run-on-a-timer[Run intervals only while needed and model countdown states]
 | `examples/todos` | Save and filter a task list, edit task notes and schedules and see the open count on the Dock icon. | Return, Command-N or File > New To-Do adds the typed task. | xref:commands.adoc#declare-a-menu-bar[Declare a menu bar], xref:lists.adoc#keep-a-list[Keep a list and save it between launches], xref:windows.adoc#show-details-in-a-popover[Show details in a popover], xref:controls.adoc#ask-for-a-date-or-a-time[Ask for a date or a time], xref:desktop.adoc#show-a-count-or-progress-on-the-dock-icon[Show a count or progress on the Dock icon]
 |===
-// END example-apps
+// end::example-apps[]
 
 Each app's README shows a PNG captured by one of its specs. See
 xref:extending.adoc#refresh-example-screenshots[Refresh the example screenshots].
@@ -34,7 +34,7 @@ xref:extending.adoc#refresh-example-screenshots[Refresh the example screenshots]
 
 The Uses column comes from the platform features referenced in each app’s source.
 
-// BEGIN example-uses
+// tag::example-uses[]
 [cols="1,4",options="header"]
 |===
 | App | Uses
@@ -48,14 +48,14 @@ The Uses column comes from the platform features referenced in each app’s sour
 | `examples/stopwatch` | Ui.box, Ui.button, Ui.choices, Ui.empty, Ui.hstack, Ui.plain_key, Ui.progress_bar, Ui.shortcut, Ui.spacer, Ui.stepper, Ui.tabs, Ui.text, Ui.text_field, Ui.vstack
 | `examples/todos` | Ui.aggregate_checkbox, Ui.box, Ui.button, Ui.check_state, Ui.checkbox, Ui.command_key, Ui.date_picker, Ui.dock_tile, Ui.editable_text, Ui.empty, Ui.form, Ui.hstack, Ui.image, Ui.menu_action, Ui.menu_bar, Ui.popover, Ui.scroll, Ui.segmented, Ui.spacer, Ui.submit_button, Ui.text, Ui.text_area, Ui.text_field, Ui.text_s, Ui.time_picker, Ui.tooltip, Ui.vstack, Ui.window
 |===
-// END example-uses
+// end::example-uses[]
 
 [#fixture-only]
 == Features covered in fixtures
 
 These source paths belong to the platform’s checkout tests.
 
-// BEGIN fixture-only
+// tag::fixture-only[]
 
 [cols="1,1,3",options="header"]
 |===
@@ -121,4 +121,4 @@ These source paths belong to the platform’s checkout tests.
 | `Worker.resource_when` | `tests/apps/worker-resources` | The resource fixture checks that empty input clears a job’s answer.
 | `Worker.status` | `tests/apps/worker-resources` | The resource fixture checks the statuses of a completed and a skipped job.
 |===
-// END fixture-only
+// end::fixture-only[]

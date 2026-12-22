@@ -2,11 +2,9 @@
 :form: how-to
 :audience: author
 
+[specs="examples/starter/tests/specs/menus.scm, examples/todos/tests/specs/menu.scm"]
 [#declare-a-menu-bar]
 == Declare a menu bar
-
-// spec: examples/starter/tests/specs/menus.scm
-// spec: examples/todos/tests/specs/menu.scm
 
 Mount `Ui.menu_bar` beside the views of your app. Pass the items for the
 standard menus in its first argument and the custom menus in its second.
@@ -36,10 +34,9 @@ the App menu's name to follow the project the user created.
 See xref:ui.adoc#menus[Menus] for slot placement and key equivalents, and
 xref:specs.adoc#menu-bar-dumps[Menu bars] for the specification grammar.
 
+[specs="tests/apps/menus/tests/specs/toolbar.scm"]
 [#share-a-command]
 == Share a command with the toolbar
-
-// spec: tests/apps/menus/tests/specs/toolbar.scm
 
 Give a frequently used command a symbol and put the shortcut on the
 command. In the Menus example, pinning a note changes the title, and

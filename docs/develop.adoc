@@ -5,9 +5,9 @@
 App authors can use these tasks to run a development build, reload it on
 save, share packages with the platform and recover from common mistakes.
 
+[specs="examples/stopwatch/tests/specs/reload.scm"]
 [#hot-reloading]
 == Reload as you save
-// spec: examples/stopwatch/tests/specs/reload.scm
 
 Try this with Stopwatch from the examples archive. Its `reload` spec
 checks what happens to the stopwatch state when the engine mounts again.
@@ -60,9 +60,9 @@ Compiler:: Use Roc 0.1.0. `roc --opt=interpreter
 src/main.roc` runs the app too, but only the default development backend hot
 reloads.
 
+[stage=bundle]
 [#develop-inside-the-bundle]
 == Develop inside the bundle
-// stage: bundle
 
 Use `dev --bundle` on a Mac when you need the app's `Info.plist`, icon or
 bundle identifier. These are used by macOS features such as notifications,
@@ -90,9 +90,9 @@ development modes. Session storage, window placement and work in flight
 start fresh on a bundled relaunch. Run `roc run macos run` to try a build of
 the app you intend to ship.
 
+[specs="tests/apps/http/tests/specs/answer.scm"]
 [#declared-environment]
 == Read declared environment variables
-// spec: tests/apps/http/tests/specs/answer.scm
 
 The checkout fixture `tests/apps/http` declares `HTTP_FETCH_URL` and uses it as the initial URL.
 If the variable is missing, the field starts at `https://example.com`.
@@ -126,9 +126,9 @@ For saved preferences, declare `storage_keys` and read them with
 `Engine.boot_storage`. On macOS, `defaults write` sets a value in the
 app's defaults domain.
 
+[stage=fixtures]
 [#choose-a-build-variant]
 == Choose a build variant
-// stage: fixtures
 
 Music imports `config/selected/build.txt` in `src/Build.roc`. The
 release file contains `off`, which hides the visualizer's frame timing
@@ -173,9 +173,9 @@ watcher reads `config/selected/` on reload and can pick up the other
 command's selection. See xref:security.adoc#keep-secrets-out-of-builds[Keep secrets out of builds]
 before deciding what belongs in these files.
 
+[specs="tests/apps/packages/tests/specs/dates.scm"]
 [#use-a-package]
 == Use a package
-// spec: tests/apps/packages/tests/specs/dates.scm
 
 Name each package in the header that imports it. To put a date in a row
 of a native table, add `time` alongside your existing `pf` entry in
@@ -203,18 +203,18 @@ generated facades for the engine. A package used only by your app, such
 as the CSV writer in xref:files.adoc#export-csv[Export a table as CSV],
 belongs in the app header alone.
 
-// package-pins
+// tag::package-pins[]
 [cols="1,4",options="header"]
 |===
 | Name | Release (copy the link address)
 | `engine` | https://github.com/lukewilliamboswell/roc-signals/releases/download/0.10.0/engine-DEgjeYswFwzf74NtPnnwgoTVc2rToDkrsjxUhHRS5nAF.tar.zst[0.10.0]
 | `time` | https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst[0.6.1]
 |===
-// end-package-pins
+// end::package-pins[]
 
+[stage=bundle]
 [#choose-a-build-profile]
 == Choose a build profile
-// stage: bundle
 
 Use `roc run macos run` to build a `.app` and start it with the fast
 `dev` profile. `roc run macos test` uses the same profile for a quick
@@ -226,9 +226,9 @@ To build a smaller executable, run `roc run macos build --profile size`.
 See xref:tool.adoc#build-profiles[Build profiles] for the compiler flags and
 measured build costs.
 
+[stage=bundle]
 [#try-another-platform-or-compiler]
 == Try another platform or compiler
-// stage: bundle
 
 From the app's directory, pass a bundle URL or the path to a built
 checkout's platform. The tool reports the replacement on standard error.
@@ -253,9 +253,9 @@ the tool's compiler by path and put the app's compiler first on `PATH`:
 PATH="$HOME/roc-nightly:$PATH" "$HOME/roc-0.1.0/roc" run macos build
 ----
 
+[stage=tool]
 [#try-a-newer-release]
 == Try a newer release
-// stage: tool
 
 Install the newer tool bundle under another shorthand, such as `macos_next`.
 Copy its URL from that release's notes. Roc keeps each shorthand under
@@ -272,9 +272,9 @@ too, give its bundle URL to `--platform`. To switch the app permanently,
 update the platform URL in `src/main.roc` and the tool's install URL in the
 release workflow.
 
+[stage=test]
 [#gotchas]
 == Recover from common mistakes
-// stage: test
 // TODO(single-field-builder)
 // TODO(open-top-level)
 

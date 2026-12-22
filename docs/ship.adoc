@@ -6,9 +6,9 @@
 App authors can follow these steps to package an app for others and set
 up GitHub to release it.
 
+[stage=bundle]
 [#package-app]
 == Package your app
-// stage: bundle
 
 `roc run macos package` builds the app and writes
 `dist/<name>-<version>.zip`, the file people download. It works on macOS,
@@ -25,9 +25,9 @@ one time, 1980-01-01, or `SOURCE_DATE_EPOCH` when it is set. The files are
 compressed with DEFLATE (by https://github.com/lukewilliamboswell/roc-zip[roc-zip]),
 so the counter's zip is about 1 MB, a little smaller than `zip -9` makes.
 
+[stage=bundle]
 [#share-with-friends]
 == Share it with friends
-// stage: bundle
 
 With no Apple account, `package` seals the app ad hoc:
 
@@ -54,9 +54,9 @@ quarantine instead:
 xattr -dr com.apple.quarantine counter.app
 ----
 
+[stage=bundle]
 [#distribute]
 == Distribute it with a Developer ID
-// stage: bundle
 
 An app signed with a Developer ID and notarized by Apple opens on any Mac
 with no warning. That takes a membership of the
@@ -113,9 +113,9 @@ on your PATH. The app needs no entitlements under the hardened runtime: Roc
 compiles it ahead of time, so it makes no executable memory, and it is not
 sandboxed, so it needs none to reach the network or the files a person picks.
 
+[stage=bundle]
 [#automate]
 == Let GitHub release it
-// stage: bundle
 
 `init` writes `.github/workflows/release.yml`. Push a tag and it releases
 the app:
@@ -181,9 +181,9 @@ to skip them, delete the `test` job and the package job's `needs: test`.
 For an app made before the tool wrote the workflow, run `roc run macos init`
 in an empty directory and copy the file from there.
 
+[stage=matrix]
 [#without-the-tool]
 == Build without the tool
-// stage: matrix
 
 `roc run macos build` works the same on macOS, Linux and Windows: the
 platform carries everything the link needs, and Roc's linker signs the

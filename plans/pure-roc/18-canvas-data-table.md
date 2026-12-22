@@ -181,7 +181,7 @@ roc-star: `tests/star/canvas/correctness.roc` gains a `Model` machine of the lin
 
 - `docs/data.adoc`, "Canvas", "Viz", and "Charts" (reference): `Canvas.data_table`, `Canvas.with_table`, `Canvas.export`, `Canvas.copy_picture`, `Viz.table`, `Charts.chart_card`, `GeoMap` `TableMode`, short rows, CSV formula neutralization, and grants (`Grants.clipboard` for copy, `Grants.files` when saving an exported handle).
 - `docs/wire-numbers.adoc`: record `SERVICE_FX` kind `241` for `Canvas.copy_picture`.
-- `docs/visualize.adoc` (how-to): `[#pair-table-drawing]` "Put a table beside a drawing" (`// spec:` and `include::` from Harbourline), covering shared ids, copy, export, and why dense drawings pair with a table.
+- `docs/visualize.adoc` (how-to): `[#pair-table-drawing]` "Put a table beside a drawing" (`[specs=…]` and `include::` from Harbourline), covering shared ids, copy, export, and why dense drawings pair with a table.
 - `docs/accessibility.adoc`, "Lists and drawing surfaces": link its dense-drawing rule to that how-to.
 - `docs/search-config.tsv`: `term` rows for `Canvas.data_table`, `Canvas.with_table`, `Canvas.export`, `Canvas.copy_picture`, `Viz.table`, and `Charts.chart_card`.
 - Release note: "`Canvas.data_table`, `Canvas.with_table`, `Viz.table` and `Charts.chart_card` pair a drawing with its data."

@@ -204,7 +204,7 @@ A second `Model` machine is the declared plot's: events `dataChanged(v)`, `answe
 ## Documentation
 
 - `docs/data.adoc`, "Viz" (reference): `Viz.plot`, `Viz.view` and their props, `Column`, the 64 KiB of a declared plot, selection, hover readout, and non-positive dimension clamping.
-- `docs/visualize.adoc` (how-to): `[#show-plan-in-window]` "Show a plot in a window", which starts from the complete app, `[#plot-loaded-data]` "Plot data that a job loads", `[#share-selection-table]` "Share a selection between a plot and a table", and `[#fit-long-labels]` "Fit long labels", each with `// spec:` and `include::` from Harbourline (`examples/business-dashboard`). The chapter opens with the walkthrough of Harbourline, a quarter played week by week.
+- `docs/visualize.adoc` (how-to): `[#show-plan-in-window]` "Show a plot in a window", which starts from the complete app, `[#plot-loaded-data]` "Plot data that a job loads", `[#share-selection-table]` "Share a selection between a plot and a table", and `[#fit-long-labels]` "Fit long labels", each with `[specs=…]` and `include::` from Harbourline (`examples/business-dashboard`). The chapter opens with the walkthrough of Harbourline, a quarter played week by week.
 - `examples/business-dashboard/README.md` stays a front door (under 40 lines): what the app is for, a picture, how to run it, and a link to `docs/visualize.adoc`.
 - `docs/ui.adoc`, "Drawing" (reference): a link to `Viz.view` for an author who wants a chart rather than raw marks.
 - `docs/background.adoc`: send numbers as a `Column`.

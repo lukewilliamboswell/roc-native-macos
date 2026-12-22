@@ -6,17 +6,16 @@
 Give each control a clear name, make the app's tasks possible from the
 keyboard, and check the result with VoiceOver.
 
+[specs="tests/apps/builders/tests/specs/locators.scm"]
 [#name-every-control]
 == Name every control
 
-// spec: tests/apps/builders/tests/specs/locators.scm
 Give buttons and checkboxes titles that make sense on their own, such as
 “Save Copy” or “Show completed tasks”. For an icon-only button, give the
 button a title and set `title_display: Hidden` to keep the name while hiding
 the visible title. See `TitleDisplay` in xref:ui.adoc#ui-looks[Looks].
 
-// spec: tests/apps/assets/tests/specs/switch.scm
-// spec: examples/contacts/tests/specs/search-select.scm
+[specs="tests/apps/assets/tests/specs/switch.scm, examples/contacts/tests/specs/search-select.scm"]
 If you removed the image, what would a reader miss? Give that information
 in `description: Described("Email")`, for example, on the envelope beside
 an address. Use `description: Decorative` for a portrait beside the person's
@@ -25,16 +24,14 @@ choice. Check the name with `(expect-accessible (image "Email") :role image
 :label "Email")` and check that decorative graphics are absent with
 `expect-accessibility`.
 
-// spec: tests/apps/builders/tests/specs/accessibility.scm
-// spec: examples/starter/tests/specs/default.scm
+[specs="tests/apps/builders/tests/specs/accessibility.scm, examples/starter/tests/specs/default.scm"]
 Give controls without a title a `label` signal that names their purpose.
 Music names the seek and volume sliders “Position” and “Volume”. Use a
 placeholder to suggest a format or give an example. A label that evaluates
 to empty or whitespace leaves the control unnamed. Check a field's name
 both before and after entering text.
 
-// spec: tests/apps/builders/tests/specs/visible-labels.scm
-// spec: examples/starter/tests/specs/eq.scm
+[specs="tests/apps/builders/tests/specs/visible-labels.scm, examples/starter/tests/specs/eq.scm"]
 Use `label_placement: Leading` for a caption beside a control or `Above`
 for one over it. Leave `Hidden`, the default, when the purpose is clear
 on screen. A separate `Ui.text` would give VoiceOver a second stop.
@@ -49,15 +46,15 @@ Find the slider with `(slider "250 Hz")` and check that the recorded
 accessibility tree includes the frequency only once.
 See xref:ui.adoc#ui-looks[Label placement].
 
+[specs="examples/starter/tests/specs/lyrics.scm"]
 [#describe-a-picture]
 == Describe a picture
 
-// spec: examples/starter/tests/specs/lyrics.scm
 Give a drawing a short name and put the changing part of the story in
 `details`. Music names the picture after the preset and supplies the
 track title while it plays. Switch to `NoDetails` when playback pauses.
 
-// spec: tests/apps/surface/tests/specs/regions.scm
+[specs="tests/apps/surface/tests/specs/regions.scm"]
 For a chart, build the marks and the `regions` from the same rows.
 Give each bar a key that survives a change in its value. Order the
 regions the way you want someone to read them. The Surface fixture uses
@@ -75,16 +72,15 @@ to check each day and its value. For a dense series, summarise the trend
 in `details` and group points into meaningful intervals, such as weeks.
 Keep the number of xref:ui.adoc#drawing[regions] at or below 1,024.
 
-// spec: tests/apps/audio/tests/specs/meter-cg.scm
+[specs="tests/apps/audio/tests/specs/meter-cg.scm"]
 Use `description: Decorative` for effects like the glow behind a meter
 that already reports its level. Check that the glow is absent from the
 accessibility tree.
 
+[specs="tests/apps/builders/tests/specs/primary.scm, examples/checksum/tests/specs/keyboard.scm"]
 [#make-every-action-work-from-the-keyboard]
 == Make every action work from the keyboard
 
-// spec: tests/apps/builders/tests/specs/primary.scm
-// spec: examples/checksum/tests/specs/keyboard.scm
 Set `role: Default` on the button that should respond to Return, and
 `role: Cancel` on a button that should respond to Escape. Use `Ui.shortcut`
 for actions people repeat. Keep those actions reachable through visible
@@ -105,7 +101,7 @@ When a focused control is removed, hidden or disabled, focus advances
 to the next available control. Try completing your app's main task
 with the keyboard and check that the focus indicator is visible.
 
-// spec: examples/todos/tests/specs/keyboard.scm
+[specs="examples/todos/tests/specs/keyboard.scm"]
 In To-Do, with Keyboard navigation enabled in macOS, use Tab to reach
 the new-item field. Type a task and press Return to add it. Tab to the
 task's checkbox and press Space to complete it. Tab to its Remove
@@ -125,10 +121,10 @@ response should leave the user's focus where it is.
 Use `focus_name` to name the target and `Focus` or `SelectText` to move focus
 from an effect site. See xref:ui.adoc#focus[Move focus].
 
+[specs="examples/releases/tests/specs/not-found.scm"]
 [#tell-voiceover-what-changed]
 == Tell VoiceOver what changed
 
-// spec: examples/releases/tests/specs/not-found.scm
 Keep a `Ui.status_text` mounted where people can find the latest result.
 Its initial hint is silent and subsequent messages speak while focus
 stays where the user left it. In Releases, the repository field keeps
@@ -144,10 +140,10 @@ Reserve `Assertive` for urgent errors that need the user's immediate
 attention. A native progress indicator already exposes its value to
 VoiceOver when the user navigates to it.
 
+[specs="tests/apps/builders/tests/specs/styles-text.scm"]
 [#follow-system-settings]
 == Follow the user's settings
 
-// spec: tests/apps/builders/tests/specs/styles-text.scm
 Use semantic colours such as `Label` for text, `WindowBackground` for a
 window background and `Accent` for emphasis. AppKit resolves them for the
 active appearance and settings.
@@ -157,7 +153,7 @@ of both the light and dark values against the surrounding content. Pair
 colour with a second cue, such as a text label for an error. See
 xref:ui.adoc#ui-looks[Looks] for the available colours.
 
-// spec: examples/starter/tests/specs/reduced-motion.scm
+[specs="examples/starter/tests/specs/reduced-motion.scm"]
 Declare `media: SystemFacts.queries` when you call `Engine.program_store`.
 In the store initializer, set the initial value of a cell from
 `SystemFacts.at_boot(boot) ?? SystemFacts.usual`. Put an `Engine.watch`
@@ -172,17 +168,17 @@ motion setting changes. Test both paths with
 `(initial-media "(prefers-reduced-motion: reduce)" true)` in setup
 and `(set-media "(prefers-reduced-motion: reduce)" false)` during playback.
 
-// spec: examples/starter/tests/specs/lyric-contrast.scm
+[specs="examples/starter/tests/specs/lyric-contrast.scm"]
 When `facts.contrast` is `Increased` or `facts.transparency` is `Reduced`,
 Music puts a solid `WindowBackground` behind lyrics and uses `Label`
 for the words. Both colours already follow the light or dark appearance.
 Use `facts.scheme` for artwork that needs a different drawing in each
 appearance. See xref:services.adoc#system-facts[Display settings].
 
+[specs="examples/todos/tests/specs/add-toggle-filter.scm"]
 [#assert-what-voiceover-is-given]
 == Assert what VoiceOver is given
 
-// spec: examples/todos/tests/specs/add-toggle-filter.scm
 Add `(expect-accessibility _)` to a spec after it opens the screen you want
 to check. Run `roc run macos test --update` and read the resulting tree.
 If an icon-only button appears as `(button)`, AppKit is offering no name
@@ -199,10 +195,10 @@ The tree is AppKit's answer inside the running app. Check the screen in
 Accessibility Inspector or VoiceOver too, since attaching an assistive
 app can change which elements AppKit supplies.
 
+[specs="examples/checksum/tests/specs/sums-file.scm"]
 [#check-with-voiceover]
 == Check an app with VoiceOver
 
-// spec: examples/checksum/tests/specs/sums-file.scm
 Try this walkthrough in Checksum. Its `sums-file` spec checks the
 visible verdicts. Listen to the spoken names and values by hand.
 

@@ -233,7 +233,7 @@ roc-star: a new family `tests/star/canvas/`. The gesture logic is a state machin
 ## Documentation
 
 - `docs/data.adoc`, a new section "Canvas" (reference): world coordinates and fit, layer kinds and channels, column mismatch rules, interaction props, `scale_bar`, `hud`, and the limits of `16` layers and `65,536` points of the page's own.
-- `docs/visualize.adoc` (how-to): `[#choose-surface-viz-canvas]` "Choose between a surface, `Viz.view` and `Canvas.view`", and `[#canvas-viewport-state]` "Keep a canvas's viewport in the app's state", with brush and lasso (`// spec:` and `include::` from Harbourline once Harbourline lands).
+- `docs/visualize.adoc` (how-to): `[#choose-surface-viz-canvas]` "Choose between a surface, `Viz.view` and `Canvas.view`", and `[#canvas-viewport-state]` "Keep a canvas's viewport in the app's state", with brush and lasso (`[specs=…]` and `include::` from Harbourline once Harbourline lands).
 - `docs/architecture-media.adoc`, "Drawing surfaces" (explanation): why the viewport is Roc state and the host previews nothing, with a Mermaid state diagram of one drag: idle, panning, brushing, lassoing.
 - `docs/ui.adoc`, "Drawing" (reference): a link to `Canvas`.
 - `docs/search-config.tsv`: `term` rows for `Canvas` entries.

@@ -87,7 +87,7 @@ Every connection in these specs of `tests/apps/tcp` is replayed from a fixture.
 ## Documentation
 
 - `docs/services.adoc`, "TCP and TLS" (reference): a `Connection` can be answered and sent, sending moves it, bytes that arrive between jobs wait for the next read, and what `Closed` means after a move, a stop or the server's own close.
-- `docs/connections.adoc`, "Talk to a server over TCP" (how-to), gains "Keep a connection between jobs": answer with the connection, keep it in a cell, send it with the next request, connect again on `Closed`. Its code is included from `tests/apps/tcp/src/` with `// spec:`.
+- `docs/connections.adoc`, "Talk to a server over TCP" (how-to), gains "Keep a connection between jobs": answer with the connection, keep it in a cell, send it with the next request, connect again on `Closed`. Its code is included from `tests/apps/tcp/src/` with `[specs=…]`.
 - `docs/specs.adoc`, "Expectations" (reference): `expect-connections`.
 - `docs/architecture-services.adoc`, "TCP and TLS" (explanation): the record's holder, who can be parked at the event, why a pinned connection cannot move and an outstanding receive can, and who cancels in each case; the state diagram gains the holder.
 - Release notes: "A `Tcp.Connection` can travel in a job's request and answer, so an app keeps a connection across jobs."

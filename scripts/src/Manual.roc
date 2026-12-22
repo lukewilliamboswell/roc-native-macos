@@ -9,7 +9,10 @@ Manual := [].{
 	}
 
 	Source : { path : Str, text : Str }
-	ManualInput : { files : List(Source), stages : List(Str), tracked_specs : List(Str) }
+
+	## What `scripts/docs.py --evidence` found, so that the check and the
+	## published manual read the chapters in one way.
+	ManualInput : { files : List(Source), evidence : Str, stages : List(Str), tracked_specs : List(Str) }
 
 	## The files outside docs/ that a chapter includes, from the checkout's root.
 	included : Str -> List(Str)
@@ -20,12 +23,13 @@ Manual := [].{
 
 	## Every problem in the chapter map, present chapters, index and links.
 	check : ManualInput -> List(Str)
-	check = |{ files, stages, tracked_specs }| {
+	check = |{ files, evidence, stages, tracked_specs }| {
 		chapter_files = files.keep_if(|file| Manual.is_chapter(file.path))
 		present = chapter_files.map(|file| file.path)
 		map = Manual.read_table(Manual.content(files, conventions))
 		index = Manual.content(files, index_path)
-		var $problems = map.problems.concat(index_problems(map.rows, present, index))
+		tests = read_evidence(evidence)
+		var $problems = map.problems.concat(index_problems(map.rows, present, index)).concat(evidence_problems(tests, stages, tracked_specs))
 		for file in chapter_files {
 			chapter_row = map.rows.find_first(|row| row.file == file.path)
 			match chapter_row {
@@ -35,7 +39,7 @@ Manual := [].{
 				Ok(want) => {
 					$problems = $problems.concat(header_problems(file, want))
 					if want.form == Tutorial or want.form == HowTo {
-						$problems = $problems.concat(task_problems(file, files, stages, tracked_specs))
+						$problems = $problems.concat(task_problems(file, files, tests))
 					}
 				}
 			}
@@ -101,9 +105,9 @@ conventions = "docs/conventions.adoc"
 
 index_path = "docs/index.adoc"
 
-begin_includes = "// BEGIN MANUAL INCLUDES"
+begin_includes = "// tag::chapters[]"
 
-end_includes = "// END MANUAL INCLUDES"
+end_includes = "// end::chapters[]"
 
 chapter_name : Str -> Bool
 chapter_name = |name| name.ends_with(".adoc") and !name.drop_suffix(".adoc").is_empty() and !name.contains("/")
@@ -326,39 +330,59 @@ headings = |text| {
 	$headings
 }
 
-task_problems : Manual.Source, List(Manual.Source), List(Str), List(Str) -> List(Str)
-task_problems = |file, files, stages, tracked_specs| {
-	prose = prose_lines(file.text)
+task_problems : Manual.Source, List(Manual.Source), List(Evidence) -> List(Str)
+task_problems = |file, files, tests| {
 	lines = file.text.split_on("\n").map(Str.trim)
-	sections = headings(file.text).keep_if(|heading| heading.level == 2)
-	var $problems = roc_listings(file.path, prose, lines, files)
-	var $section = 0
-	for heading in sections {
-		next = sections.get($section + 1).map_ok(|after| after.line) ?? lines.len()
-		body = prose.drop_first(heading.line + 1).take_first(next - heading.line - 1).map(Str.trim)
+	var $problems = roc_listings(file.path, prose_lines(file.text), lines, files)
+	for heading in headings(file.text).keep_if(|heading| heading.level == 2) {
 		shown = "${file.path}'s ${heading.title} section"
 		if heading.id.is_empty() {
 			$problems = $problems.append("${shown} needs an explicit [#id].")
 		}
-		specs = body.keep_if(|line| line.starts_with("// spec:")).map(|line| line.drop_prefix("// spec:").trim())
-		stage_names = body.keep_if(|line| line.starts_with("// stage:")).map(|line| line.drop_prefix("// stage:").trim())
-		if specs.is_empty() and stage_names.is_empty() {
-			$problems = $problems.append("${shown} needs a // spec: or // stage: line.")
+		if !tests.any(|test| test.path == file.path and test.section == heading.line + 1 and test.kind != Mistake) {
+			$problems = $problems.append("${shown} needs a [specs=\"PATH\"] or [stage=NAME] attribute.")
 		}
-		for spec in specs {
-			if !app_path(spec) or !spec.contains("/tests/specs/") or !spec.ends_with(".scm") or !tracked_specs.contains(spec) {
-				$problems = $problems.append("${shown} names ${spec}, which is not a tracked app spec.")
-			}
-		}
-		for stage in stage_names {
-			if !stages.contains(stage) {
-				$problems = $problems.append("${shown} names the unknown gate stage ${stage}.")
-			}
-		}
-		$section = $section + 1
 	}
 	$problems
 }
+
+## A test that a chapter names, or a mistake in how it does. `section` is the
+## line of the heading that the test belongs to, or 0 before the first.
+Evidence : { path : Str, line : U64, section : U64, kind : [Specs, Stage, Mistake, Unreadable], text : Str }
+
+read_evidence : Str -> List(Evidence)
+read_evidence = |printed|
+	printed.split_on("\n").drop_if(Str.is_empty).map(
+		|row| match row.split_on("\t") {
+			[path, line, section, kind, text] => {
+				known = match kind {
+					"specs" => Specs
+					"stage" => Stage
+					"mistake" => Mistake
+					_ => Unreadable
+				}
+				{ path, line: U64.from_str(line) ?? 0, section: U64.from_str(section) ?? 0, kind: known, text }
+			}
+			_ => { path: "", line: 0, section: 0, kind: Unreadable, text: row }
+		},
+	)
+
+## Every chapter shows its tests, so each must exist, whatever its form.
+evidence_problems : List(Evidence), List(Str), List(Str) -> List(Str)
+evidence_problems = |tests, stages, tracked_specs|
+	tests.map(
+		|{ path, line, kind, text, .. }| {
+			at = "${path}:${line.to_str()}"
+			match kind {
+				Specs if app_path(text) and text.contains("/tests/specs/") and text.ends_with(".scm") and tracked_specs.contains(text) => ""
+				Specs => "${at} names ${text}, which is not a tracked app spec."
+				Stage if stages.contains(text) => ""
+				Stage => "${at} names the unknown gate stage ${text}."
+				Mistake => "${at}: ${text}"
+				Unreadable => "The check cannot read ${Str.inspect(text)} from scripts/docs.py --evidence."
+			}
+		},
+	).drop_if(Str.is_empty)
 
 app_path : Str -> Bool
 app_path = |path| path.starts_with("examples/") or path.starts_with("tests/apps/")
@@ -462,7 +486,7 @@ test_table = "== Add to the manual\n\n|===\n|File |Title |Form |Audience\n|docs/
 
 test_start = "= Start\n:form: tutorial\n:audience: author\n\nAn introduction."
 
-test_task = "= Do a task\n:form: how-to\n:audience: author\n\nA task to try.\n\n[#try-it]\n== Try it\n// spec: examples/sample/tests/specs/basic.scm\n\n[source,roc]\n----\ninclude::../examples/sample/src/main.roc[tag=run]\n----\n\n[#check-it]\n== Check it\n// stage: scripts\n\nSee xref:start.adoc#opening[the start]."
+test_task = "= Do a task\n:form: how-to\n:audience: author\n\nA task to try.\n\n[specs=\"examples/sample/tests/specs/basic.scm\"]\n[#try-it]\n== Try it\n\n[source,roc]\n----\ninclude::../examples/sample/src/main.roc[tag=run]\n----\n\n[stage=scripts]\n[#check-it]\n== Check it\n\nSee xref:start.adoc#opening[the start]."
 
 test_index = "= Manual\n\n${begin_includes}\ninclude::start.adoc[leveloffset=+1]\n\ninclude::task.adoc[leveloffset=+1]\n\ninclude::conventions.adoc[leveloffset=+1]\n${end_includes}\n\nEnd.\n"
 
@@ -482,8 +506,14 @@ test_files = [
 	{ path: "docs/releases/0.0.3.adoc", text: "Release notes have no chapter row." },
 ]
 
+## What `scripts/docs.py --evidence` prints for `test_task`.
+test_evidence = "docs/task.adoc\t9\t9\tspecs\texamples/sample/tests/specs/basic.scm\ndocs/task.adoc\t18\t18\tstage\tscripts\n"
+
 test_check : List(Manual.Source) -> List(Str)
-test_check = |files| Manual.check({ files, stages: ["scripts"], tracked_specs: ["examples/sample/tests/specs/basic.scm", "tests/apps/fixture/tests/specs/basic.scm"] })
+test_check = |files| test_tests(files, test_evidence)
+
+test_tests : List(Manual.Source), Str -> List(Str)
+test_tests = |files, evidence| Manual.check({ files, evidence, stages: ["scripts"], tracked_specs: ["examples/sample/tests/specs/basic.scm", "tests/apps/fixture/tests/specs/basic.scm"] })
 
 test_edit : Str, Str, Str -> List(Manual.Source)
 test_edit = |path, old, new|
@@ -561,31 +591,30 @@ expect {
 		Manual.update_index(rows, { present, index: indented }) == Ok(test_index)
 }
 
-## Every top-level task section needs its own explicit id and evidence.
+## Every top-level task section needs its own explicit id and evidence. A
+## mistake is not evidence, and another section's does not count.
 expect {
-	without_id = test_check(test_edit("docs/task.adoc", "[#try-it]\n", ""))
-	without_spec = test_check(test_edit("docs/task.adoc", "// spec: examples/sample/tests/specs/basic.scm\n", ""))
-	without_id.contains("docs/task.adoc's Try it section needs an explicit [#id].") and
-		without_spec == ["docs/task.adoc's Try it section needs a // spec: or // stage: line."]
+	id_problem = "docs/task.adoc's Try it section needs an explicit [#id]."
+	problem = "docs/task.adoc's Try it section needs a [specs=\"PATH\"] or [stage=NAME] attribute."
+	elsewhere = "docs/start.adoc\t7\t9\tstage\tscripts\n"
+	mistake = "docs/task.adoc\t7\t9\tmistake\tWrite it well.\n"
+	test_check(test_edit("docs/task.adoc", "[#try-it]", "[role=lead]")).contains(id_problem) and
+		test_tests(test_files, test_evidence.replace_each("\t9\t9\t", "\t9\t18\t")) == [problem] and
+			test_tests(test_files, test_evidence.split_on("\n").drop_first(1).append(elsewhere).fold("", |all, row| "${all}${row}\n")) == [problem] and
+				test_tests(test_files, "${mistake}docs/task.adoc\t18\t18\tstage\tscripts\n") == ["docs/task.adoc:7: Write it well.", problem]
 }
 
-## A spec must be available as tracked evidence and a named stage must exist.
+## A spec must be a tracked file of an app, and a named stage must exist, in
+## a chapter of any form and before its first section.
 expect {
-	spec = test_check(test_edit("docs/task.adoc", "basic.scm", "missing.scm"))
-	stage = test_check(test_edit("docs/task.adoc", "// stage: scripts", "// stage: imaginary"))
-	spec == ["docs/task.adoc's Try it section names examples/sample/tests/specs/missing.scm, which is not a tracked app spec."] and
-		stage == ["docs/task.adoc's Check it section names the unknown gate stage imaginary."]
+	names = |kind, text| test_tests(test_files, "${test_evidence}docs/conventions.adoc\t5\t0\t${kind}\t${text}\n")
+	names("specs", "tests/apps/fixture/tests/specs/basic.scm") == [] and
+		names("specs", "examples/sample/tests/specs/missing.scm") == ["docs/conventions.adoc:5 names examples/sample/tests/specs/missing.scm, which is not a tracked app spec."] and
+			names("specs", "examples/sample/src/main.roc") == ["docs/conventions.adoc:5 names examples/sample/src/main.roc, which is not a tracked app spec."] and
+				names("stage", "imaginary") == ["docs/conventions.adoc:5 names the unknown gate stage imaginary."] and
+					names("mistake", "Write it well.") == ["docs/conventions.adoc:5: Write it well."] and
+						names("spec", "x") == ["The check cannot read \"x\" from scripts/docs.py --evidence."]
 }
-
-## A spec on disk must also be present in the Git index.
-expect {
-	path = "examples/sample/tests/specs/pending.scm"
-	files = test_edit("docs/task.adoc", "basic.scm", "pending.scm").append({ path, text: "" })
-	test_check(files) == ["docs/task.adoc's Try it section names ${path}, which is not a tracked app spec."]
-}
-
-## Fixture app code and specs can also support a task.
-expect test_check(test_edit("docs/task.adoc", "examples/sample", "tests/apps/fixture")) == []
 
 ## An inline listing or a listing from another directory does not support a task.
 expect {
@@ -607,7 +636,7 @@ expect test_check(test_edit("README.md", "task.html#try-it", "apps.html#try-it")
 ## Published anchors must be attached explicitly to a heading.
 expect {
 	implicit = test_check(test_edit("README.md", "#try-it", "#_check_it"))
-	paragraph = test_check(test_edit("docs/task.adoc", "A task to try.", "[#paragraph]\nA task to try.").map(|file| if (file.path == "README.md") { ..file, text: file.text.replace_each("#try-it", "#paragraph") } else file))
+	paragraph = test_check(test_edit("docs/task.adoc", "[the start].", "[the start].\n\n[#paragraph]\nMore.").map(|file| if (file.path == "README.md") { ..file, text: file.text.replace_each("#try-it", "#paragraph") } else file))
 	implicit == ["README.md links to task.html#_check_it, which needs an explicit [#id] on a heading."] and
 		paragraph == ["README.md links to task.html#paragraph, which needs an explicit [#id] on a heading."]
 }

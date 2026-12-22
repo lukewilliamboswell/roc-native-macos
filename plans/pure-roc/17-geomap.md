@@ -193,7 +193,7 @@ roc-star: a new family `tests/star/geomap/`. `roc-native-windows` has no suite f
 ## Documentation
 
 - `docs/data.adoc`, a new section "GeoMap" (reference): the layers in drawing order, the classification modes, palette audits, degenerate geometry/polar/antimeridian rules, selection, label culling, and the limit of `1,048,576` points in a drawing.
-- `docs/visualize.adoc` (how-to): `[#shade-a-map]` "Shade a map and choose its classes", written with `// spec:` and `include::` against Harbourline's Territories screen: when each classification misleads, how to choose and audit a palette, and why a dense map pairs with a table.
+- `docs/visualize.adoc` (how-to): `[#shade-a-map]` "Shade a map and choose its classes", written with `[specs=…]` and `include::` against Harbourline's Territories screen: when each classification misleads, how to choose and audit a palette, and why a dense map pairs with a table.
 - `docs/search-config.tsv`: `term` rows for `GeoMap` entries.
 - Release note: "New module `GeoMap`: choropleths, symbols, flows and labels on a zoomable map, with palette audits."
 

@@ -31,7 +31,7 @@ https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf[for a
 and one
 https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos-contributors.pdf[for contributors].
 
-// BEGIN MANUAL INCLUDES
+// tag::chapters[]
 include::get-started.adoc[leveloffset=+1]
 
 include::first-app.adoc[leveloffset=+1]
@@ -99,4 +99,4 @@ include::architecture-services.adoc[leveloffset=+1]
 include::architecture-build.adoc[leveloffset=+1]
 
 include::releasing.adoc[leveloffset=+1]
-// END MANUAL INCLUDES
+// end::chapters[]

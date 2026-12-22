@@ -6,11 +6,9 @@ A response can arrive after the user has moved on. Keep the request,
 its response and any work that reads the response together so a new
 choice can replace them.
 
+[specs="examples/releases/tests/specs/loaded.scm, examples/releases/tests/specs/superseded.scm, examples/releases/tests/specs/rate-limited.scm"]
 [#fetch-web-api]
 == Fetch from a web API
-// spec: examples/releases/tests/specs/loaded.scm
-// spec: examples/releases/tests/specs/superseded.scm
-// spec: examples/releases/tests/specs/rate-limited.scm
 
 In `examples/releases`, enter `roc-lang/roc` and press Return. Choose a
 version to see its notes and files. Load a second project while the first

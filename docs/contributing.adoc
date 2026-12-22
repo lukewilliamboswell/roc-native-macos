@@ -7,9 +7,9 @@ before making changes. See xref:architecture.adoc#how-it-fits-together[Architect
 for the design and xref:get-started.adoc#get-started[Get started] to build
 an app from a release.
 
+[stage=build]
 [#build-the-platform]
 == Build the platform
-// stage: build
 
 Building the platform itself (not an app: an app needs only Roc, on any
 system) needs Apple silicon macOS, exactly Xcode 26.3 (build 17C529, Swift
@@ -186,9 +186,9 @@ Review the licences and `sbom/composition.json`. Run
 Review any changed imports against public source evidence following
 xref:architecture-build.adoc#linker-inputs[the linker-input rules].
 
+[specs="examples/counter/tests/specs/increment.scm"]
 [#run-the-examples]
 == Run the examples
-// spec: examples/counter/tests/specs/increment.scm
 
 The examples under `examples/` are apps that name the platform by its path in
 the checkout, `pf: platform "../../../platform/main.roc"` from each
@@ -206,9 +206,9 @@ README's examples grid with its demo (see
 xref:checking.adoc#demos[Demos]), and a row in
 xref:examples.adoc#the-examples[The examples].
 
+[stage=tool]
 [#the-tool]
 == Build the tool
-// stage: tool
 
 The app author's tool is a standalone app on basic-cli in `cli/`.
 A release bundles the app and both project templates for authors to install
@@ -322,9 +322,9 @@ of Roc first on PATH as `roc`; Rosetta runs it, and
 `roc-stable scripts/check_all.roc -- build examples fixtures` builds every example and fixture app for
 `x64v1mac` and runs its cases under Rosetta.
 
+[stage=pins]
 [#engine-package]
 == Update a platform package
-// stage: pins
 
 Change the same URL in `platform/main.roc`, `platform/test.roc`,
 `THIRD_PARTY_LICENSES.md`, `sbom/composition.json`,
@@ -357,9 +357,9 @@ A defect or cost that turns out to be the compiler's goes into
 section. See
 xref:conventions.adoc#fix-the-cause[Fix the cause at its source].
 
+[stage=scripts]
 [#reporting]
 == Report a problem
-// stage: scripts
 
 Report bugs, and propose follow-up work, in the repository's issues; report
 vulnerabilities as `SECURITY.md` describes.

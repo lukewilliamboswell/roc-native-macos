@@ -9,9 +9,9 @@ payloads, typed text, file names, URLs and request bodies. An app can
 still put private information in a diagnostic. Review its `dbg` messages,
 failures and the executable and capture paths before sharing the file.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#record-a-session]
 == Record a session
-// spec: examples/contacts/tests/specs/search-select.scm
 
 Use the Contacts example to find out how much work a keystroke does
 over a large address book. With the tool installed and the
@@ -45,9 +45,9 @@ example from the repository root after building Contacts with
 ROC_HOST_OBSERVE=lossless,to=build/contacts.db examples/contacts/contacts
 ----
 
+[stage=examples]
 [#read-the-summary]
 == Read the summary
-// stage: examples
 
 After you quit Contacts, read `status` first. A complete session with no
 lost rows gives you the whole run. If the status lists losses, check the
@@ -78,9 +78,9 @@ fell before dispatch, during the job or before its answer turn. The
 xref:captures.adoc#exit-summary[exit summary reference] gives the source
 of each number.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#see-native-work]
 == See what the host did for a change
-// spec: examples/contacts/tests/specs/search-select.scm
 
 Start a new Contacts capture as in
 xref:observatory.adoc#record-a-session[Record a session]. Type `Lisbon` in
@@ -116,9 +116,9 @@ counts with your recording after importing the large directory. The
 xref:captures.adoc#capture-sync-work[native work reference] describes each
 counter.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#find-what-was-slow]
 == Find what was slow
-// spec: examples/contacts/tests/specs/search-select.scm
 
 Record a session, repeat the action that felt slow and quit the app. Then
 ask for the findings, with the path the exit summary printed.
@@ -147,9 +147,9 @@ xref:captures.adoc#time-targets[time targets] explain each limit.
 To check that a change helped, or that it did not make something else
 worse, xref:observatory.adoc#compare-two-captures[compare the two captures].
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#read-budget-findings]
 == Read the sentry's findings
-// spec: examples/contacts/tests/specs/search-select.scm
 
 Run `roc run macos dev` from `examples/contacts` and type `Lisbon` in
 *Search contacts*. The xref:lists.adoc#filter-a-list[search-field walkthrough]
@@ -175,9 +175,9 @@ counts the findings held back since the previous line. Check
 xref:observatory.adoc#check-a-capture[capture completeness] before
 concluding that no pass exceeded its budget.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#read-the-work-report]
 == Read the work report
-// spec: examples/contacts/tests/specs/search-select.scm
 
 From `examples/contacts`, record `search-select` and read its measured
 steps.
@@ -197,9 +197,9 @@ peak resident memory as of that measurement. The spec result printed by
 xref:captures.adoc#capture-spec-work[spec step tables] for the data
 behind the report.
 
+[stage=examples]
 [#check-a-capture]
 == Check that a capture is complete
-// stage: examples
 
 First read how recording ended, which families were measured and where
 records were lost.
@@ -220,9 +220,9 @@ toward the timings. Keep captures from the same pressure mode together.
 See xref:captures.adoc#capture-metadata[the capture reference] for the
 other endings and the units used by each table.
 
+[stage=examples]
 [#find-the-slowest-handler]
 == Find the slowest handler
-// stage: examples
 
 Read the Contacts capture from xref:observatory.adoc#record-a-session[Record a session]
 with the `turns` query. Use the printed path if the recorder chose the name.
@@ -240,9 +240,9 @@ of total turn time in `pct_of_turn_time`, and how many `command_bytes`
 it produced. Run `slow_ticks` to include window work that can be shared
 by several turns.
 
+[stage=examples]
 [#measure-how-long-a-keystroke-takes]
 == Measure how long a keystroke takes
-// stage: examples
 
 Open Contacts from the checkout with the directory you imported in
 xref:observatory.adoc#record-a-session[Record a session]. Type in the window for this check. A driven spec does not supply
@@ -273,9 +273,9 @@ If the run loop took longer than the turns explain, use `slow_ticks`
 on the same capture. In `poll` rows, `appkit_system_ms` gives the
 remainder after subtracting the time covered by host ticks.
 
+[stage=examples]
 [#check-frame-pacing]
 == Check frame pacing
-// stage: examples
 
 From Music's directory (`examples/starter` in the checkout), record while
 the visualizer is visible.
@@ -309,9 +309,9 @@ timestamp. Missing Metal callbacks also leave the corresponding measurements
 blank. See xref:captures.adoc#capture-frames[Surface frames and audio clicks]
 for the clock and units.
 
+[specs="examples/starter/tests/specs/transport.scm"]
 [#profile-with-instruments]
 == Profile with Instruments
-// spec: examples/starter/tests/specs/transport.scm
 
 A capture can tell you which Roc handler took longest. To see which
 functions ran during that turn or when the GPU was busy, open the same
@@ -353,9 +353,9 @@ occurred while Instruments was recording. The ID belongs to this run.
 To collect just the timeline, use `--observe=signposts,to=none`. There
 is then no capture to look up, and the turn ID in the message is zero.
 
+[stage=examples]
 [#compare-two-captures]
 == Compare two captures
-// stage: examples
 
 Record the same Contacts search and selection in two versions of the
 app. Use the same recording detail and pressure and give each run a
@@ -391,9 +391,9 @@ You can also record one version of the app twice, with a little data and
 with a lot. Every row then names a turn whose work grows with the data. A
 search that shows ten rows should not be among them.
 
+[specs="examples/starter/tests/specs/transport.scm"]
 [#find-allocating-handlers]
 == Find which handler allocates
-// spec: examples/starter/tests/specs/transport.scm
 
 Open Music, the app from `examples/starter`, with capture enabled.
 Run `roc run macos dev --observe` in its directory, select the *Queue*
@@ -422,9 +422,9 @@ handles, updating the queue and constructing engine output. To see which
 size of block accounts for a change, inspect the `class_*` columns in
 xref:captures.adoc#capture-allocations[Allocation totals].
 
+[stage=bench]
 [#find-survivors]
 == Find the blocks that survive
-// stage: bench
 
 Use `full` for a session of a few minutes. In Music's directory
 (`examples/starter` in the checkout), start a fresh capture.
@@ -460,9 +460,9 @@ exact count, record with `--observe=full,lossless,sample=1` and check
 for gaps. See xref:captures.adoc#sampled-allocations[Sampled allocations]
 for the weights and address history.
 
+[stage=star]
 [#compare-a-turn]
 == Compare a turn with a performance suite
-// stage: star
 
 A roc-star `Bench.workload` measures a pure function over inputs of
 increasing size. A turn also includes the engine's graph work, followed

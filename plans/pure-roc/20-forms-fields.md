@@ -82,7 +82,7 @@ roc-star: `tests/star/forms/correctness.roc` gains a `Model` machine of the guar
 ## Documentation
 
 - `docs/data.adoc`, "Forms" (reference): `field`, `section`, `focus_first_invalid` and `unsaved_guard`.
-- `docs/controls.adoc`, `[#build-a-form]` "Build a form" (how-to), with `// spec:` and `include::` from Contacts' editor: `Ui.form_grid`, `ValidationMode`, undo in the menu, and the guard with a state diagram.
+- `docs/controls.adoc`, `[#build-a-form]` "Build a form" (how-to), with `[specs=…]` and `include::` from Contacts' editor: `Ui.form_grid`, `ValidationMode`, undo in the menu, and the guard with a state diagram.
 - `docs/ui.adoc`, "Builders": links to "Forms" beside the controls.
 - `docs/search-config.tsv`: `term` rows.
 - Release note: "`Forms.field`, `section`, `focus_first_invalid` and `unsaved_guard` build a form with labels, messages and a guard."

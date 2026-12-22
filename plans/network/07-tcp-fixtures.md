@@ -96,7 +96,7 @@ roc-star. `tests/star/fixture/correctness.roc`, which the process fixtures issue
 ## Documentation
 
 - `docs/specs.adoc`, "Setup" (reference): `tcp-fixture`. "Fixture files" gains "TCP" with the table of lines above and the 256 KiB lowered bound.
-- `docs/test.adoc` gains "Test an app that uses TCP" (how-to): write a fixture for a greeting and one for a failure, read a fixture line by line, record one against a local server, and the rule that the grant is checked before a fixture is asked. Its spec and fixtures are included from `tests/apps/tcp/` with `// spec:`.
+- `docs/test.adoc` gains "Test an app that uses TCP" (how-to): write a fixture for a greeting and one for a failure, read a fixture line by line, record one against a local server, and the rule that the grant is checked before a fixture is asked. Its spec and fixtures are included from `tests/apps/tcp/` with `[specs=…]`.
 - `docs/tool.adoc`, "Commands" (reference): `record-fixtures` records connections too.
 - `docs/services.adoc`, "TCP and TLS" (reference): the three `Cause` tags a spec can produce.
 - `docs/architecture-services.adoc`, "TCP and TLS" (explanation): the player, where it stands in for the transport, deterministic virtual-clock replay, and the 256 KiB bound.

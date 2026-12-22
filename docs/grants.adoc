@@ -5,10 +5,9 @@
 App authors choose the optional services their app and its dependencies
 can use. Start with the smallest declaration that supports your app.
 
+[specs="tests/apps/http/tests/specs/denied.scm, tests/apps/http/tests/specs/after-denial.scm"]
 [#select-grants]
 == Select grants
-// spec: tests/apps/http/tests/specs/denied.scm
-// spec: tests/apps/http/tests/specs/after-denial.scm
 
 . Export `grants` beside `main` in your app header, keeping your platform
   URL. Import `pf.Grants`. For an app like Counter, set

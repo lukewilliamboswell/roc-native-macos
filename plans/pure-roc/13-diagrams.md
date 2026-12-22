@@ -131,7 +131,7 @@ The modules' 40 `expect`s come with them (with `##` doc comments), plus negative
 ## Documentation
 
 - `docs/data.adoc`, a new section "Diagrams" (reference): each constructor, `DiagramSchedule` types, how keys and labels differ, node/edge caps, error tags, and the fallback rule for unrouted edges.
-- `docs/visualize.adoc` (how-to): `[#draw-a-diagram]` "Draw a diagram", ported from `roc-native-windows/docs/visual-reviews.adoc` ("Follow a relationship"), with `// spec:` / `// stage:` and `include::` from Harbourline once Harbourline lands.
+- `docs/visualize.adoc` (how-to): `[#draw-a-diagram]` "Draw a diagram", ported from `roc-native-windows/docs/visual-reviews.adoc` ("Follow a relationship"), with `[specs=…]` / `[stage=…]` and `include::` from Harbourline once Harbourline lands.
 - `docs/architecture.adoc`, "How it fits together" (reference): `roc-graph-layout` joins the list of packages the platform names, with the modules that import it.
 - `docs/search-config.tsv`: `term` rows for `Diagrams` and `DiagramSchedule`.
 - Release notes: "New module `Diagrams`: trees, graphs, swimlanes, sequences and roadmaps as `Viz.Plan`s", and "The platform now depends on roc-graph-layout 0.4.0."

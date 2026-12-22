@@ -198,7 +198,7 @@ A spec holds every HTTP request and answers it from the spec's text unless `(liv
 ## Documentation
 
 - `docs/services.adoc`, "Effects" and "Workers" (reference): `Worker.http`, `HttpError`, `Response` and its file, `HttpProps.max_bytes` and its 8 MiB default, the file's name and media type, and each `HttpFailure` tag with one line.
-- `docs/connections.adoc`, "Fetch from a web API" (how-to), becomes the declaration above, with its code from Releases. It gains "Handle a failed request": match the tags, word each for a person in Roc, decide which to retry. The code is included from `examples/releases/` with `// spec:`.
+- `docs/connections.adoc`, "Fetch from a web API" (how-to), becomes the declaration above, with its code from Releases. It gains "Handle a failed request": match the tags, word each for a person in Roc, decide which to retry. The code is included from `examples/releases/` with `[specs=…]`.
 - `docs/specs.adoc`, "Effects" (reference): the new `fail-http` forms and `:max-bytes`.
 - `docs/architecture-services.adoc`, "HTTP" (explanation): "Body size", "Text" and "Timeout" are revised to the file, the bound, the failure classes on the wire and the table above. `docs/wire-numbers.adoc`: answer tag 21. A Mermaid sequence diagram shows one request crossing from the main thread to the transfer queue and back, with where the bound is checked and where a cancel can land.
 - `docs/conventions.adoc`, "The models" (reference), and `models/README.md`: `http_transfer.qnt` joins the list of models and what its captures come from.

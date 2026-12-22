@@ -101,7 +101,7 @@ roc-star: the Roc added is the request encoder and the answer decoder in `Ui.roc
 ## Documentation
 
 - `docs/ui.adoc`, "Drawing", a new section "Exporting" (reference): `SurfaceProps.reference`, `export_surface`, `ExportFormat`, `ExportProps`, `ExportError`, the sRGB/light defaults, what an export leaves out, the 16,384-px limit, and `Files.save_file` integration.
-- `docs/media.adoc`: a how-to, "Save a picture of a drawing", written against Harbourline's Export menu (`// spec:`): ask for the export, then save the file it answers with `Files.save_file`.
+- `docs/media.adoc`: a how-to, "Save a picture of a drawing", written against Harbourline's Export menu (`[specs=…]`): ask for the export, then save the file it answers with `Files.save_file`.
 - `docs/architecture-media.adoc`, "Drawing surfaces", and `docs/architecture.adoc`, "Effects and threads" (explanation): the request and its threads, with a Mermaid sequence diagram of the page's turn, the snapshot on the main thread, the draw and the encode on their queue and the answer back on the main thread.
 - `docs/specs.adoc` (reference): `expect-export` and `(hold-export)` / `(release-export)`.
 - `docs/wire-numbers.adoc`: service kind `240` (`export_surface`).

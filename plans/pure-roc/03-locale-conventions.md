@@ -53,7 +53,7 @@ roc-star: `tests/star/system/correctness.roc` gains one target. For any `System.
 ## Documentation
 
 - `docs/services.adoc`, "The environment at launch" > "System settings" (reference): `System.format_locale`, pattern normalization, and fallback rules.
-- `docs/controls.adoc`: a how-to, "Show numbers, sizes and times", written against Checksum (`// spec:`). It says which function suits which quantity and ends with asking for the user's conventions at mount and passing them to every call.
+- `docs/controls.adoc`: a how-to, "Show numbers, sizes and times", written against Checksum (`[specs=…]`). It says which function suits which quantity and ends with asking for the user's conventions at mount and passing them to every call.
 - `docs/search-config.tsv`: add `term` row for `System.format_locale`.
 - Release note: "`System.format_locale` turns the user's regional settings into a locale `Format` reads."
 

@@ -6,10 +6,9 @@
 This tutorial takes app authors from Roc and a downloaded release to a
 running Music app made by `init`, with a change you can try and test.
 
+[specs="examples/starter/tests/specs/transport.scm, examples/starter/tests/specs/keyboard.scm"]
 [#create-and-run-starter]
 == Create and run the starter
-// spec: examples/starter/tests/specs/transport.scm
-// spec: examples/starter/tests/specs/keyboard.scm
 
 Install https://github.com/roc-lang/roc/releases/tag/0.1.0[Roc 0.1.0] as
 `roc` on your PATH on macOS, Linux or Windows. The
@@ -158,13 +157,13 @@ tool reads the root module from `src/main.roc` alone. Each release's notes give 
 can also be written and built without the tool (see
 xref:ship.adoc#without-the-tool[Without the tool]).
 
+[specs="examples/starter/tests/specs/lyrics.scm"]
 [#work-on-the-starter]
 == Work on the starter
-// spec: examples/starter/tests/specs/lyrics.scm
 
+[specs="examples/starter/tests/specs/lyrics.scm"]
 [#follow-the-lyrics-toggle]
 === Follow the lyrics toggle through the store
-// spec: examples/starter/tests/specs/lyrics.scm
 
 Open `src/Store.roc` and find `Store.toggled_lyrics`. It reverses the
 lyrics setting and clears Read all so the current line follows playback.
@@ -211,9 +210,9 @@ flashes on each click, to set it by (a flash before its click wants a
 positive offset). The queue holds at most 60 songs, leaving 4 of the
 platform's 64 file handles for lyric and preset files being read.
 
+[specs="examples/starter/tests/specs/presets.scm"]
 [#edit-a-preset]
 === Edit a visualizer preset
-// spec: examples/starter/tests/specs/presets.scm
 
 Choose a built-in preset and click Edit. Change a layer's colour with one of
 its wells to make a custom palette. See
@@ -237,9 +236,9 @@ built-in preset is a value in `logic/Library.roc` (or `logic/Gallery.roc`,
 which holds twelve shaded ones to read) added to `Library.builtins`;
 `Library.default` is the one a first launch shows.
 
+[specs="examples/starter/tests/specs/ember.scm"]
 [#export-a-preset]
 === Follow a preset export into a worker
-// spec: examples/starter/tests/specs/ember.scm
 
 Click Export in the preset editor. `src/Export.roc` describes how to
 register a task, ask for a job and handle the result. The task builds the
@@ -251,9 +250,9 @@ and offers it for saving.
 include::../examples/starter/src/Export.roc[tag=export-task]
 ----
 
+[specs="examples/starter/tests/specs/default.scm"]
 [#change-the-default-song]
 === Change what Music plays on first launch
-// spec: examples/starter/tests/specs/default.scm
 
 The default song, _Polymorphic Defunctionalization Through Lambda Set
 Specialization_, by Luke Boswell, a song about the PLDI 2023 paper
@@ -265,9 +264,9 @@ To ship without it, follow `Store.default`'s comment in `src/Store.roc`:
 delete the two `assets/polymorphic-defunctionalization.*` files, their
 credit, and `Store.default`, and start the queue empty.
 
+[specs="examples/starter/tests/specs/fallback.scm"]
 [#change-and-test-starter]
 === Change and test the starter
-// spec: examples/starter/tests/specs/fallback.scm
 
 On a Mac, run `ROC_SURFACE_RENDERER=cg roc run macos dev` to start the app
 with Core Graphics. Choose Plasma Weave and check that "Simple visuals"
@@ -280,10 +279,9 @@ logic tests and specs. The `fallback` spec checks for "Simple visuals"
 with the Core Graphics renderer. See xref:test.adoc#test-an-app[Test an app]
 for how to change a spec alongside an app.
 
+[specs="examples/todos/tests/specs/add-toggle-filter.scm, examples/todos/tests/specs/keyboard.scm"]
 [#try-an-example]
 == Try an example
-// spec: examples/todos/tests/specs/add-toggle-filter.scm
-// spec: examples/todos/tests/specs/keyboard.scm
 
 Each release attaches `roc-native-macos-examples-<version>.zip`: every
 example, each with its header naming that release, and the specs it was

@@ -98,7 +98,7 @@ roc-star. `tests/star/tcp/correctness.roc` gains `StartTlsError` in its answer g
 ## Documentation
 
 - `docs/services.adoc`, "TCP and TLS" (reference): `upgrade`, `start_tls!` and each tag of `StartTlsError`.
-- `docs/connections.adoc`, "Talk to a server over TCP" (how-to), gains "Upgrade with StartTLS": the SMTP exchange step by step, and the rule to read everything the server sent before upgrading. Its code is included from `tests/apps/tcp/src/` with `// spec:`.
+- `docs/connections.adoc`, "Talk to a server over TCP" (how-to), gains "Upgrade with StartTLS": the SMTP exchange step by step, and the rule to read everything the server sent before upgrading. Its code is included from `tests/apps/tcp/src/` with `[specs=…]`.
 - `docs/specs.adoc`, "Setup", "Fixture files", "TCP" (reference): the `starttls` line.
 - `docs/architecture-services.adoc`, "TCP and TLS" (explanation): the framer (`TcpFramer.swift`), the four steps, and why the check and the switch are one block. A Mermaid sequence diagram shows the upgrade between the job, the framer on the connection queue and the server.
 - `docs/security.adoc` (explanation): the `UnreadPlaintext` rule and the injection attack it stops.

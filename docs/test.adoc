@@ -6,9 +6,9 @@
 This chapter shows app authors how to run behaviour specs and `expect`
 tests, check pure Roc logic with roc-star and measure audio/visual timing.
 
+[specs="examples/counter/tests/specs/increment.scm"]
 [#run-app-tests]
 == Run an app's tests
-// spec: examples/counter/tests/specs/increment.scm
 
 Try these steps from the Counter example's directory.
 
@@ -102,9 +102,9 @@ add `--skip-expects` to skip that stage.
 
 See xref:specs.adoc#steps[The spec reference] for all steps, locators and expectations.
 
+[specs="examples/counter/tests/specs/increment.scm"]
 [#record-a-spec-run]
 == Record a spec run
-// spec: examples/counter/tests/specs/increment.scm
 
 From the Counter example's directory, run the increment spec with recording.
 
@@ -127,9 +127,9 @@ the spec in either mode.
 See xref:observatory.adoc#check-a-capture[Check that a capture is complete]
 for queries to inspect the file.
 
+[specs="examples/contacts/tests/specs/search-select.scm"]
 [#assert-native-work]
 == Assert native work
-// spec: examples/contacts/tests/specs/search-select.scm
 
 From `examples/contacts`, record the search and selection and open the
 xref:observatory.adoc#read-the-work-report[work report].
@@ -157,9 +157,9 @@ work report has count zero. To print the counts while tuning a bound,
 run the spec with `--metrics`. Run it again without `--metrics` to enforce
 the bound.
 
+[specs="examples/starter/tests/specs/demo.scm"]
 [#record-a-demo]
 == Record a demo
-// spec: examples/starter/tests/specs/demo.scm
 
 Open Music's `tests/specs/demo.scm` in a new app. A `(demo "Music" …)`
 uses the same steps as a test. Give the viewer time to follow each
@@ -194,9 +194,9 @@ Open `.macos/specs/demo/frame-0001.png`. Each line in `frames.txt`
 pairs a filename with the number of milliseconds to display it, separated
 by a tab. The images keep the content view's proportions.
 
+[specs="examples/stopwatch/tests/specs/timer.scm"]
 [#test-something-that-waits]
 == Test something that waits
-// spec: examples/stopwatch/tests/specs/timer.scm
 
 The Stopwatch example's
 link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/stopwatch/tests/specs/timer.scm[`timer.scm`]
@@ -225,9 +225,9 @@ the deadline and verify that finishing cancels the interval.
 For a spec that calls a loopback server, set `(live-effects http)` to use
 real HTTP while keeping timers on the virtual clock.
 
+[specs="examples/starter/tests/specs/default.scm"]
 [#take-a-screenshot]
 == Take a screenshot
-// spec: examples/starter/tests/specs/default.scm
 
 Add a screenshot step after the actions you want to see in the window.
 
@@ -262,9 +262,9 @@ Use these images to inspect a run by eye. Fonts and native rendering
 vary between Macs, so use xref:specs.adoc#dumps[dumps] or surface probes
 for assertions.
 
+[specs="examples/counter/tests/specs/increment.scm"]
 [#run-one-spec-without-the-tool]
 == Run one spec without the tool
-// spec: examples/counter/tests/specs/increment.scm
 
 A built app can perform lowered spec steps read from standard input. From
 Counter's directory in a built checkout, lower its increment spec and run it.
@@ -281,9 +281,9 @@ the app looks for relative fixtures and, for a bare binary, its assets.
 The xref:specs.adoc#the-spec-protocol[spec protocol] describes the output and
 exit status.
 
+[stage=star]
 [#fuzz-the-logic]
 == Check the logic with roc-star
-// stage: star
 
 Run these commands from Music's directory, `examples/starter` in a checkout
 or the app directory created by `roc run macos init`. The app and both suites
@@ -397,9 +397,9 @@ commands to write a report and open its browser view.
 See the https://lukewilliamboswell.github.io/roc-star/[roc-star manual]
 for reporting, replay and profiling options.
 
+[specs="tests/apps/surface/tests/specs/av-sync.scm"]
 [#av-sync]
 == Measure audio/visual sync
-// spec: tests/apps/surface/tests/specs/av-sync.scm
 
 A visualization should move with what the listener hears. The platform
 measures it end to end. The starter's Sync Test plays

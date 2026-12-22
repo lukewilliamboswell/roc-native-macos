@@ -5,10 +5,9 @@
 Use these layouts to let people decide how much space each part of
 your app needs.
 
+[specs="examples/todos/tests/specs/layout.scm"]
 [#title-and-size-the-window]
 == Title and size the window
-
-// spec: examples/todos/tests/specs/layout.scm
 
 Wrap your page once with `Ui.window(props, content)`. To-Do passes the
 following props and its page. It keeps its app name in the title bar and
@@ -20,8 +19,7 @@ updates when a task is added or completed.
 include::../examples/todos/src/main.roc[tag=todo-window]
 ----
 
-// spec: examples/todos/tests/specs/frame.scm
-
+[specs="examples/todos/tests/specs/frame.scm"]
 To-Do opens at 520 by 640 points of content the first time. Drag it
 larger, move it and reopen the app. With `frame: Remember("main")` the
 window returns to the position and size you chose. Use a stable name
@@ -36,10 +34,9 @@ For a document window, map the document name signal to `Title(name)`.
 Set `max_size` to limit how large the content can get, or set
 `resizing: FixedSize` to disable resizing from the edges.
 
+[specs="examples/contacts/tests/specs/windows.scm"]
 [#open-a-window-for-each-item]
 == Open a window for each item
-
-// spec: examples/contacts/tests/specs/windows.scm
 
 Contacts keeps its directory and its editors in one `Ui.windows`
 root. The committed contacts live in a shared table, and the store
@@ -67,10 +64,9 @@ and any remaining editors to end the app.
 See xref:ui.adoc#several-windows[Several windows] for placement and
 shortcut rules.
 
+[specs="examples/mandelbrot/tests/specs/title-bar.scm"]
 [#picture-under-title-bar]
 == Run a picture under the title bar
-
-// spec: examples/mandelbrot/tests/specs/title-bar.scm
 
 Put the picture first in a stack that fills the window. Give the stack
 no top padding. In Mandelbrot the plot touches the top edge and the zoom
@@ -91,10 +87,9 @@ use `title_bar: Transparent` with `background: Material(UnderWindowBackground)`.
 The xref:ui.adoc#window-appearance[window appearance reference] lists
 the available materials.
 
+[specs="examples/starter/tests/specs/full-screen.scm"]
 [#full-screen-layout]
 == Change the layout in full screen
-
-// spec: examples/starter/tests/specs/full-screen.scm
 
 Music gives the visualizer and lyrics the whole window in full screen.
 It keeps the controls in a zoomed window, even if that window is just
@@ -125,10 +120,9 @@ include::../examples/starter/logic/Presentation.roc[]
 The host removes its usual 20-point page margin in full screen. Set
 padding on your own stack if the content needs space around it.
 
+[specs="tests/apps/windows/tests/specs/status-bar.scm"]
 [#keep-a-status-line-in-view]
 == Keep a status line in view
-
-// spec: tests/apps/windows/tests/specs/status-bar.scm
 
 Pass `StatusBar(element)` in `Ui.window`'s `status_bar` prop. The Windows
 fixture puts an item count, a sync state and a button in an `hstack`.
@@ -143,10 +137,9 @@ When the page needs to scroll, its items move while the bar stays at the
 bottom. Bind the bar's text to a signal to update it in place.
 Use `NoStatusBar` to omit the bar.
 
+[specs="tests/apps/builders/tests/specs/split.scm"]
 [#lay-out-a-window-in-panes]
 == Lay out a window in panes
-
-// spec: tests/apps/builders/tests/specs/split.scm
 
 Put a divider between two panes with `Ui.split`. Use `primary` for the pane
 that should keep its size as the window grows. Use `secondary`
@@ -186,10 +179,9 @@ The last split shows what happens when the two requested minimums
 exceed the space available. See xref:ui.adoc#split-panes[Split panes]
 for the sizing rules.
 
+[specs="examples/starter/tests/specs/clear-queue.scm"]
 [#ask-before-a-destructive-action]
 == Ask before a destructive action
-
-// spec: examples/starter/tests/specs/clear-queue.scm
 
 In Music, open the Queue panel and choose *Clear Queue*. Keep the
 question in a local cell so it lives with the panel. Music starts the
@@ -210,11 +202,9 @@ Return and Escape keep the queue.
 Run the `clear-queue` spec to exercise both answers. See
 xref:ui.adoc#alerts[Alerts] for the button rules and presentation lifecycle.
 
+[specs="examples/starter/tests/specs/close-discard.scm, examples/starter/tests/specs/quit-save.scm"]
 [#ask-before-closing-with-unsaved-work]
 == Ask before closing with unsaved work
-
-// spec: examples/starter/tests/specs/close-discard.scm
-// spec: examples/starter/tests/specs/quit-save.scm
 
 In Music, choose *New* and name the preset *Aurora*. Close the window
 or press Command-Q. Both requests ask whether to save the edits.
@@ -255,10 +245,9 @@ save succeeds. If the save fails or the user cancels it, send
 `App.cancel_quit()` and keep the draft. macOS can then wait for the save
 to finish during Quit or logout.
 
+[specs="examples/contacts/tests/specs/tag-wrap.scm"]
 [#flow-content-onto-new-lines]
 == Flow content onto new lines
-
-// spec: examples/contacts/tests/specs/tag-wrap.scm
 
 Contacts shows vCard categories as tags under the selected name.
 `Ui.wrap` keeps each chip at its natural width while it fits. Narrowing
@@ -271,8 +260,7 @@ omits the wrap.
 include::../examples/contacts/src/main.roc[tag=contact-tags]
 ----
 
-// spec: tests/apps/builders/tests/specs/flow.scm
-
+[specs="tests/apps/builders/tests/specs/flow.scm"]
 Use `Ui.grid` for cards that share a column width. With
 `AutoFill({ min_width: 195 })`, the grid adds another column each time an
 extra 195-point card and its spacing fit.
@@ -285,10 +273,10 @@ include::../tests/apps/builders/src/main.roc[tag=flow-grid]
 Both layouts keep every child view mounted. See
 xref:ui.adoc#flow-layouts[Flow layouts] for the sizing rules and
 xref:lists.adoc[Show lists, tables and trees] for windowed collections.
+
+[specs="tests/apps/windows/tests/specs/submit.scm"]
 [#collect-input-in-a-sheet]
 == Collect input in a sheet
-
-// spec: tests/apps/windows/tests/specs/submit.scm
 
 Use `Ui.sheet` when the person needs to enter information before continuing.
 The Windows fixture starts its `adding` cell at `Dismissed`. *New Contact…*
@@ -310,10 +298,9 @@ answered with up to three buttons. Run the `submit`, `dismiss` and `queue`
 specs in the Windows fixture to exercise the form and its lifecycle.
 
 
+[specs="examples/todos/tests/specs/details.scm"]
 [#show-details-in-a-popover]
 == Show details in a popover
-
-// spec: examples/todos/tests/specs/details.scm
 
 Use `Ui.popover` for details someone can edit alongside the main window.
 To-Do keeps a draft in a local state cell belonging to each task row.

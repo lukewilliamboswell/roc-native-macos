@@ -2,11 +2,9 @@
 :form: how-to
 :audience: author
 
+[specs="examples/todos/tests/specs/add-toggle-filter.scm, examples/releases/tests/specs/dock-progress.scm"]
 [#show-a-count-or-progress-on-the-dock-icon]
 == Show a count or progress on the Dock icon
-
-// spec: examples/todos/tests/specs/add-toggle-filter.scm
-// spec: examples/releases/tests/specs/dock-progress.scm
 
 Mount `Ui.dock_tile` once. To-Do feeds the same count to the footer and
 badge, so the badge shows all open tasks regardless of the selected filter.
@@ -30,10 +28,9 @@ include::../examples/releases/src/main.roc[tag=release-dock]
 
 See xref:ui.adoc#the-dock-tile[The Dock tile].
 
+[stage=tool]
 [#open-files-and-links-from-finder]
 == Open files and links from Finder
-
-// stage: tool
 
 Add a `document_types` entry in `macos.json` to offer an app in
 Finder's Open With menu. Checksum declares `public.data` with rank

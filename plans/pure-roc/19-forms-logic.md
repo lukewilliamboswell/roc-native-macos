@@ -146,7 +146,7 @@ The pure halves' `expect`s come with them (with `##` doc comments) and run in th
 ## Documentation
 
 - `docs/data.adoc`, a new section "Forms" (reference): `Check` and its record builder, `ValidationMode` and `FormMeta`, masks and preset patterns, exact decimals and locale-aware parsing, date ranges and presets over `roc-time`, option ranking, bounded undo history (`max_depth: 100`), and wizard step validation.
-- `docs/controls.adoc`: two how-tos, ported from `roc-native-windows/docs/guide-forms-and-formatting.adoc`: `[#validate-record-errors]` "Validate a record and report every error", and `[#rank-options]` "Rank options against what the user typed" (`// spec:` and `include::` from `examples/contacts`).
+- `docs/controls.adoc`: two how-tos, ported from `roc-native-windows/docs/guide-forms-and-formatting.adoc`: `[#validate-record-errors]` "Validate a record and report every error", and `[#rank-options]` "Rank options against what the user typed" (`[specs=…]` and `include::` from `examples/contacts`).
 - `docs/search-config.tsv`: `term` rows for `Forms` pure types and functions.
 - Release note: "New module `Forms` (logic): checks, masks, decimal parsing, date ranges, option ranking and undo history."
 

@@ -5,10 +5,9 @@
 Use native controls to give people actions they can discover by pointing,
 using the keyboard or navigating with VoiceOver.
 
+[specs="examples/todos/tests/specs/add-toggle-filter.scm"]
 [#offer-a-choice-and-store-its-key]
 == Offer a choice and store its key
-
-// spec: examples/todos/tests/specs/add-toggle-filter.scm
 
 Pick a short key for each filter. To-Do shows “Active” for open tasks.
 The key stays `"active"` if you translate the label or change it to
@@ -35,10 +34,9 @@ task disappears while the open one remains.
 For a menu whose labels also serve as keys, pass
 `choices: Ui.choices(["Small", "Large"])` to `Ui.dropdown`.
 
+[specs="examples/starter/tests/specs/layer-colour.scm"]
 [#let-the-user-choose-a-colour]
 == Let the user choose a colour
-
-// spec: examples/starter/tests/specs/layer-colour.scm
 
 Bind the well to a signal carrying an sRGB `U32` such as `0xff9500`.
 Give it an accessible label that identifies what the colour affects,
@@ -62,10 +60,9 @@ include::../examples/starter/src/Visual.roc[tag=fixed-srgb-color]
 Run `roc run macos test layer-colour` in `examples/starter`. The spec
 changes a colour and checks that the layer's palette reads “Custom”.
 
+[specs="examples/todos/tests/specs/pickers.scm"]
 [#ask-for-a-date-or-a-time]
 == Ask for a date or a time
-
-// spec: examples/todos/tests/specs/pickers.scm
 
 In To-Do, open a task's Details to set its due date and reminder time.
 Pin the same roc-time release as `platform/main.roc` in the app header.
@@ -93,7 +90,7 @@ Set `title_display: Hidden` to show the symbol on its own. Wrap the button
 with `Ui.tooltip` to describe what happens when it is pressed. Counter's
 plus button uses `+` as its title and “Increase count” as its tooltip.
 
-// spec: examples/counter/tests/specs/increment.scm
+[specs="examples/counter/tests/specs/increment.scm"]
 [source,roc]
 ----
 include::../examples/counter/src/main.roc[tag=counter-tooltip]
@@ -109,7 +106,7 @@ Wrap related controls in `Ui.group_box` with a short title. Music groups its
 preamp and bands under Equalizer. Its Bands disclosure lets people fold away
 the individual band sliders.
 
-// spec: examples/starter/tests/specs/eq.scm
+[specs="examples/starter/tests/specs/eq.scm"]
 [source,roc]
 ----
 include::../examples/starter/src/Panels.roc[tag=eq-group]
@@ -119,7 +116,7 @@ Keep the expanded state in a cell. Pass the cell's signal as `expanded` and
 write the new Boolean in `on_toggle`. Pass the body as a zero-argument
 function. Music keeps the disclosure state local to each section.
 
-// spec: examples/starter/tests/specs/eq.scm
+[specs="examples/starter/tests/specs/eq.scm"]
 [source,roc]
 ----
 include::../examples/starter/src/Widgets.roc[tag=section-disclosure]
@@ -138,7 +135,7 @@ warning and critical colours begin. The range below uses decibels
 relative to full scale. The meter follows the audio analysis while the
 volume slider beside it controls the output volume.
 
-// spec: examples/starter/tests/specs/eq.scm
+[specs="examples/starter/tests/specs/eq.scm"]
 [source,roc]
 ----
 include::../examples/starter/src/Player.roc[tag=audio-level]
@@ -148,10 +145,9 @@ Give the control a label with the unit so a screen reader can name the
 measurement. The native bar reflects the quantity in its fill. Use
 xref:ui.adoc#progress-indicators[`Ui.progress_bar`] to show how much of a finite task is complete.
 
+[specs="examples/contacts/tests/specs/add-edit-delete.scm"]
 [#lay-out-a-form]
 == Lay out a form
-
-// spec: examples/contacts/tests/specs/add-edit-delete.scm
 
 In Contacts' New Contact form, put each label and its field in the same
 `Ui.form_row`. `Trailing` aligns the labels against the control column.
@@ -165,10 +161,9 @@ include::../examples/contacts/src/main.roc[tag=contact-form]
 The single cell in the Note row spans both columns. Wrap the grid in
 `Ui.form` when Return or a submit button should save the contact.
 
+[specs="examples/contacts/tests/specs/tags.scm"]
 [#edit-a-list-of-tags]
 == Edit a list of tags
-
-// spec: examples/contacts/tests/specs/tags.scm
 
 Keep the tags in the open card’s draft. Map the draft signal to its tags
 and pass the result to `Ui.token_field`. In `on_change`, decide which tags
@@ -186,10 +181,9 @@ address book. Choosing one goes through the same validation as typing it.
 Save copies the draft list to the contact. Cancel leaves the saved
 tags alone.
 
+[specs="tests/apps/builders/tests/specs/caret-phone.scm"]
 [#format-text-as-the-user-types]
 == Format text as the user types
-
-// spec: tests/apps/builders/tests/specs/caret-phone.scm
 
 A phone field can insert spaces while keeping the caret beside the last
 digit the user typed. Give `Ui.caret_field` one state for its text and

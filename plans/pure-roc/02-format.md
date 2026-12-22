@@ -131,7 +131,7 @@ roc-star: a new family `tests/star/format/`.
 ## Documentation
 
 - `docs/data.adoc`, a new section "Format" (reference): each function with its props and defaults, the eight presets, `LocaleInfo.from_parts`, `NaN`/`Inf`/`-0.0` behavior, how a compact number rounds, the base-1000 units `bytes` uses, and the rule that `Format` never guesses a locale: the author passes one.
-- `docs/controls.adoc`: a how-to, "Show numbers, sizes and times", written against Checksum (`// spec:`). It says which function suits which quantity and where an app keeps its locale.
+- `docs/controls.adoc`: a how-to, "Show numbers, sizes and times", written against Checksum (`[specs=…]`). It says which function suits which quantity and where an app keeps its locale.
 - `docs/search-config.tsv`: add `term` rows for `Format` and `Format.LocaleInfo`.
 - Release note: "New module `Format`: numbers, currency, percentages, sizes, durations and relative times in a named locale."
 

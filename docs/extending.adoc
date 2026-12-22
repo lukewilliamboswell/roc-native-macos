@@ -5,9 +5,9 @@
 Contributors can follow these steps to change the Swift host, add a
 control, service or look to the platform.
 
+[stage=build]
 [#change-the-host]
 == Change the host
-// stage: build
 
 Find the owner of the code in xref:architecture.adoc#host-directories[The
 directories] and follow the xref:architecture.adoc#host-standing-rules[standing
@@ -55,9 +55,9 @@ It schedules one main-actor task to drain a batch. Separate tasks may run
 in a different order when priorities differ. Keep the audio render
 notification free of tasks and allocation.
 
+[stage=host-tests]
 [#add-a-control]
 == Add a control
-// stage: host-tests
 
 Use `Ui.slider` and `host/elements/SliderKind.swift` as a worked example.
 The slider can receive its range and value in any order and sends an
@@ -85,9 +85,9 @@ input event when the user moves it.
   `docs/search-config.tsv`. Run `blueprint run docs` and check that the
   search result takes you to the control.
 
+[stage=host-tests]
 [#add-a-service]
 == Add a service
-// stage: host-tests
 
 . Consult xref:wire-numbers.adoc#allocating-wire-numbers[Wire numbers] before choosing a
   service kind, answer tag, handle kind or hosted function prefix. Record
@@ -115,9 +115,9 @@ input event when the user moves it.
   See xref:architecture.adoc#effects-and-threads[Effects and threads] and
   xref:specs.adoc[Write a spec].
 
+[stage=host-tests]
 [#add-a-hosted-family]
 == Add a family of hosted effects
-// stage: host-tests
 
 A worker job calls the host through hosted functions. Add a
 xref:architecture-services.adoc#worker-families[family] for a new kind of
@@ -144,9 +144,9 @@ resource, such as a database.
 . Test the state type alone, as `JobFilesTests` does, and the functions with
   a spec in `tests/apps/workers`.
 
+[stage=host-tests]
 [#grant-service]
 == Put a service behind a grant
-// stage: host-tests
 
 . Add a public builder to `platform/Grants.roc`. In `GrantHost.roc` give
   the feature a number, a pure encoding and a registration thunk. Declare
@@ -164,9 +164,9 @@ resource, such as a database.
   xref:services.adoc#grants[Grants]. Verify with `nm -U` that Counter
   keeps its spec driver and omits the new implementation.
 
+[specs="tests/apps/builders/tests/specs/styles-text.scm"]
 [#styling]
 == Add a look
-// spec: tests/apps/builders/tests/specs/styles-text.scm
 
 Apps style elements through props records in AppKit's own vocabulary; the
 API is in xref:ui.adoc#ui-looks[the Ui reference] and the attribute grammar and
@@ -194,9 +194,9 @@ The capture uses AppKit's content-view cache. During that pass a layered
 drawing surface paints its latest frame through the view's drawing method,
 so AppKit applies its normal clip and stacking order.
 
+[stage=host-tests]
 [#count-native-work]
 == Count a new kind of native work
-// stage: host-tests
 
 Add a case and its stable name to `WorkOp` in `host/core/Work.swift`.
 Extend the inline storage in `WorkCounters` and add the counter to
@@ -211,9 +211,9 @@ every build and run mode. For conditional operations, place the
 increment inside the branch that does the work. Drive a spec that
 exercises the call, capture it and check its count in `sync_work`.
 
+[stage=examples]
 [#refresh-example-screenshots]
 == Refresh the example screenshots
-// stage: examples
 
 Each example's README shows the `(screenshot "readme")` from one of its own
 specs. Build the example binaries, then regenerate the PNGs under
@@ -227,9 +227,9 @@ REFRESH_EXAMPLE_SCREENSHOTS=1 blueprint run examples
 Set `EXAMPLES` to a space-separated list of example directories to refresh
 only those images.
 
+[stage=host-tests]
 [#record-a-transition]
 == Record a transition
-// stage: host-tests
 
 Give the model and each live instance a stable name. Write a snapshot
 when the instance starts recording. Encode its constants first, then

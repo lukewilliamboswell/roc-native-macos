@@ -543,6 +543,27 @@ The pins stage compares the marks with the sections, and fails on the word in
 any other form. It also fails when a compiler section does not name the pinned
 Roc version, so whoever moves the pin tries every workaround again.
 
+[#information-not-in-comments]
+== Keep information where it is checked
+
+Nothing checks a comment. A misspelled one is ignored without a word, and one
+that is out of date still looks true. So important information never lives in
+a comment. What a tool or a check reads, such as a limit or an expected
+failure, is part of the spec grammar, an attribute in the manual, a data file
+or a typed value, where a mistake is an error. The reason for a workaround, and when it can go, is in
+the list of compiler bugs or in the plan that removes it. What the next author
+must know is in the manual, with a check that holds it where one can.
+
+When the right place does not exist, build it first: add the form to the
+grammar, the field to the capture or the check to the harness. The same change
+moves everything of that kind and removes the code that read the comments.
+Leave no second syntax.
+
+A comment explains the code beside it, or points to one of these places.
+Deleting it must not change what a check does or lose something that is
+written nowhere else. An example's comments teach the code they stand beside.
+AsciiDoc's tag lines are its own syntax for including a part of a file.
+
 [#one-system-for-recordings]
 == One system for recordings
 
@@ -843,9 +864,14 @@ be created.
   the index includes.
 . Base a how-to on an example, or use a fixture app under `tests/apps/`
   when the examples do not reach the case. Include Roc listings from the
-  app, and add a standalone `// spec: PATH` comment to each task section
-  naming its tracked spec. Use `// stage: NAME` when a gate stage is the
-  evidence. Link each example-based task from its row in
+  app. Above the `[#id]` of each task section, name the tracked specs that
+  test it, as in `[specs="examples/counter/tests/specs/increment.scm"]`,
+  with commas between several. Use `[stage=NAME]` when a gate stage is the
+  evidence. An attribute above a paragraph or a listing counts for its
+  section. Write it alone on a line, with a blank line above and the
+  heading or block, or another attribute, directly below. A chapter of any
+  form can name tests, and each must exist. The manual ends each section with these names, so that a reader
+  can open the test. Link each example-based task from its row in
   xref:examples.adoc#the-examples[The examples].
 . Give every tutorial or how-to section and every section linked from
   another file an explicit `[#id]`. Keep an existing id when a section

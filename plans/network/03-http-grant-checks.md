@@ -93,7 +93,7 @@ Specs cover a same-origin redirect, a redirect to a second granted origin, a red
 ## Documentation
 
 - `docs/services.adoc`, "Effects" (reference): `NotGranted` (`253`) and `RefusedHeader`, the header rules (256 KiB total, forbidden names), and what a redirect does in each of the three cases.
-- `docs/connections.adoc` gains "Follow a redirect to another origin" (how-to): a second granted origin answers the 3xx, and the app reads `Location` and asks again without forwarding first-origin credentials. Its code is included from `examples/releases/` with `// spec:`.
+- `docs/connections.adoc` gains "Follow a redirect to another origin" (how-to): a second granted origin answers the 3xx, and the app reads `Location` and asks again without forwarding first-origin credentials. Its code is included from `examples/releases/` with `[specs=…]`.
 - `docs/specs.adoc`, "Effects" (reference): `redirect-http`.
 - `docs/architecture-services.adoc`, "HTTP", "URLs and redirects" (explanation): the order of the checks (headers, origin, hold, transfer, each hop) and the one decision function, with a Mermaid flowchart of the decision.
 - `docs/security.adoc` (explanation): why a request's headers stay at its own origin across redirects, and why `Host`, `Proxy-Authorization`, CR, LF, and NUL are refused.

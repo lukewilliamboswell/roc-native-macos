@@ -5,10 +5,9 @@
 Use the file picker and a drop zone to receive files. This guide also
 covers bundling assets, choosing an app icon and exporting CSV.
 
+[specs="examples/checksum/tests/specs/sums-file.scm, examples/checksum/tests/specs/report.scm"]
 [#work-with-files]
 == Work with files the user gives the app
-// spec: examples/checksum/tests/specs/sums-file.scm
-// spec: examples/checksum/tests/specs/report.scm
 
 In `examples/checksum`, choose a download and paste its published SHA-256
 digest. For a batch, drop the downloads and the publisher's `SHA256SUMS`
@@ -66,9 +65,9 @@ The panel uses the file's name. The page can confirm that the report is
 ready, but it receives no confirmation that the user saved it. See
 xref:files.adoc#export-csv[Export a table as CSV] for the encoding step.
 
+[specs="tests/apps/assets/tests/specs/switch.scm"]
 [#assets]
 == Ship assets and an icon with an app
-// spec: tests/apps/assets/tests/specs/switch.scm
 
 The Music example ships `examples/starter/assets/icon.png` with the app.
 In the checkout, the `tests/apps/assets` fixture shows how an app loads
@@ -145,9 +144,9 @@ include::../examples/stopwatch/src/main.roc[tag=clock-font]
 If the requested family or face is missing, use the names and faces
 listed in the error. See xref:ui.adoc#packaged-fonts[Packaged fonts].
 
+[specs="examples/contacts/tests/specs/export.scm"]
 [#export-csv]
 == Export a table as CSV
-// spec: examples/contacts/tests/specs/export.scm
 
 For a checksum report, start with a header row such as `["File", "Status"]`.
 Build one row per verified file, keeping the filename and its verdict in

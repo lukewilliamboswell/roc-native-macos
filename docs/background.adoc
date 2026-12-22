@@ -6,9 +6,9 @@ Use a timer to keep time while the app handles other events. Use a worker
 when your app needs to keep handling clicks and keystrokes while it
 computes a result.
 
+[specs="examples/stopwatch/tests/specs/timer.scm"]
 [#run-on-a-timer]
 == Run something on a timer
-// spec: examples/stopwatch/tests/specs/timer.scm
 
 Open `examples/stopwatch`. Use *Lap* while the stopwatch is running to
 compare splits. The list shows which splits are *Fastest* and *Slowest*.
@@ -59,10 +59,9 @@ Run `roc run macos test timer timer-pause` in `examples/stopwatch` to
 drive the same clock with deterministic ticks. See
 xref:test.adoc#test-something-that-waits[Test something that waits].
 
+[specs="tests/apps/workers/tests/specs/file.scm"]
 [#slow-work-off-main-thread]
 == Do slow work off the main thread
-
-// spec: tests/apps/workers/tests/specs/file.scm
 
 The main thread draws the window and handles every click and keystroke.
 While it runs your code, the window can do neither. Run anything that
@@ -123,9 +122,8 @@ include::../tests/apps/workers/src/main.roc[tag=lines-question]
 Run `roc run macos test file` in `tests/apps/workers` to ask two questions
 of one file.
 
+[specs="examples/mandelbrot/tests/specs/home.scm"]
 === Split a computation across jobs
-
-// spec: examples/mandelbrot/tests/specs/home.scm
 
 Open `examples/mandelbrot`, choose a place and zoom in. Each horizontal
 band of the picture can be calculated independently. The page draws a
@@ -212,10 +210,10 @@ Run `roc run macos test home supersede` in `examples/mandelbrot` to
 check both an uninterrupted drawing and a change of view. For task
 inputs, cancellations and failures, see xref:services.adoc#workers[Workers].
 
+[specs="tests/apps/workers/tests/specs/draw.scm"]
 [#show-progress]
 == Show that work is under way
 
-// spec: tests/apps/workers/tests/specs/draw.scm
 Keep a spinner beside the result. In the workers fixture, `drawing`
 says whether the current request is active and `done` counts the bands
 that have arrived for it. Start spinning immediately. Once the first

@@ -6,9 +6,9 @@
 This tutorial is for app authors writing a first program. Follow Counter,
 a one-module tally counter, through state, buttons and keyboard shortcuts.
 
+[specs="examples/counter/tests/specs/increment.scm"]
 [#build-the-counter]
 == Build the counter
-// spec: examples/counter/tests/specs/increment.scm
 
 Install the tool as shown in
 xref:get-started.adoc#create-and-run-starter[Create and run the starter].
@@ -83,9 +83,9 @@ Reset button writes zero. A stopwatch with shared state can return
 A text field's `on_input` receives the text, a checkbox's `on_change` its new
 state.
 
+[specs="examples/counter/tests/specs/keyboard.scm"]
 [#add-a-keyboard-shortcut]
 == Add a keyboard shortcut
-// spec: examples/counter/tests/specs/keyboard.scm
 
 Press Up and then `=` to count to two. Press Down and then `-` to return to
 zero. Press Up again and use Command-0 to reset. The shortcut elements go
@@ -102,9 +102,9 @@ Add `Ui.plain_key("i")` to the first shortcut's list, after
 the tally. Remove the extra key and run `roc run macos test keyboard`
 to check the original shortcuts and the zero floor.
 
+[specs="tests/apps/http/tests/specs/answer.scm"]
 [#explore-other-app-patterns]
 == Explore other app patterns
-// spec: tests/apps/http/tests/specs/answer.scm
 
 Effects:: HTTP requests, timers and intervals, file reads and digests are
 asks that a watch site issues when a signal changes, and whose answers come

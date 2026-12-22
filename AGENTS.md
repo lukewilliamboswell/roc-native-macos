@@ -79,7 +79,7 @@ a pull request.
   not land a comment to convert later. What a person must know belongs in the
   manual, a plan or `UPSTREAM_COMPILER_BUGS.md`, and a check holds it where
   one can. A comment only explains the code beside it or points to that
-  place.
+  place. See [Keep information where it is checked](docs/conventions.adoc#information-not-in-comments).
 - **Slow work runs on a worker, never on the UI thread.** Work that waits, or
   whose cost grows with the user's data, such as parsing, sorting, searching
   or encoding, belongs in a worker job or a host service. The page applies a

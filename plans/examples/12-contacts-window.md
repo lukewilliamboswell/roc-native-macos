@@ -54,7 +54,7 @@ roc-star, extending `examples/contacts/tests/star/`:
 
 ## Documentation
 
-- `docs/lists.adoc` (`"Show a long list beside a detail"`): revised for the sidebar, split, toolbar search, editor sheet, and status bar (`// spec:` and `include::` updated).
+- `docs/lists.adoc` (`"Show a long list beside a detail"`): revised for the sidebar, split, toolbar search, editor sheet, and status bar (`[specs=…]` and `include::` updated).
 - `examples/contacts/README.md` stays <= 40 lines with no feature bloat.
 - `README.md`: Contacts tile (`docs/images/contacts.gif`) re-recorded.
 - Release notes: "Contacts now uses a sidebar of groups, a split list and card, a toolbar with search, an editor sheet, and a status bar."

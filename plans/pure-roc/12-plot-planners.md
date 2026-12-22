@@ -137,7 +137,7 @@ The planners' own `expect`s come with them (38 across the thirteen modules, with
 ## Documentation
 
 - `docs/data.adoc`, new sections "Plots", "ComparisonPlots", and "Scorecards" (reference): each planner's input, frame bounds (`240 x 160` to `100,000 x 100,000` points), degenerate-input behavior, and error tags.
-- `docs/visualize.adoc` (how-to): `[#choose-a-plot]` "Choose a plot", ported from `roc-native-windows/docs/visual-reviews.adoc`, with a table from the question a person is asking to the planner that answers it, `// spec:` / `// stage:` annotation, and `include::` from Harbourline once Harbourline lands.
+- `docs/visualize.adoc` (how-to): `[#choose-a-plot]` "Choose a plot", ported from `roc-native-windows/docs/visual-reviews.adoc`, with a table from the question a person is asking to the planner that answers it, `[specs=…]` / `[stage=…]` annotation, and `include::` from Harbourline once Harbourline lands.
 - `docs/search-config.tsv`: `term` rows for `Plots`, `ComparisonPlots`, and `Scorecards`.
 - Release note: "New planners: `Plots`, `ComparisonPlots` and `Scorecards` build 33 plots as `Viz.Plan`s."
 

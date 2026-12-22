@@ -584,10 +584,10 @@ Repo := [].{
 	package_table_problems : List(PackagePin), Str -> List(Str)
 	package_table_problems = |pins, docs| {
 		lines = docs.split_on("\n").map(Str.trim)
-		begin = lines.find_first_index(|line| line == "// package-pins")
-		end = lines.find_first_index(|line| line == "// end-package-pins")
+		begin = lines.find_first_index(|line| line == "// tag::package-pins[]")
+		end = lines.find_first_index(|line| line == "// end::package-pins[]")
 		region = match (begin, end) {
-			(Ok(first), Ok(last)) if first < last and lines.keep_if(|line| line == "// package-pins" or line == "// end-package-pins").len() == 2 =>
+			(Ok(first), Ok(last)) if first < last and lines.keep_if(|line| line == "// tag::package-pins[]" or line == "// end::package-pins[]").len() == 2 =>
 				lines.sublist({ start: first + 1, len: last - first - 1 })
 			_ => return ["docs/develop.adoc is missing one delimited package-pins table."]
 		}
@@ -1194,7 +1194,7 @@ example_package_inputs = {
 	apps: [{ path: "tests/apps/packages/src/main.roc", source: "app [main] { pf: platform \"../platform/main.roc\", date: \"${example_package_url}\" }" }],
 	licenses: "- [roc-time](${example_package_url})",
 	sbom: "{\"components\":[{\"name\":\"roc-time\",\"download\":\"${example_package_url}\"}],\"profile\":\"example\"}",
-	docs: "// package-pins\n|===\n| Name | Release (copy the link address)\n| `time` | ${example_package_url}[0.6.1]\n|===\n// end-package-pins",
+	docs: "// tag::package-pins[]\n|===\n| Name | Release (copy the link address)\n| `time` | ${example_package_url}[0.6.1]\n|===\n// end::package-pins[]",
 }
 
 ## Complete records agree even when an app uses another alias for the release.
@@ -1211,7 +1211,7 @@ expect {
 		apps: [{ path: "examples/date/src/main.roc", source: "app [main] { date: \"${old}\" }" }],
 		licenses: "- [roc-time 0.6.1](${old})\n- [roc-time 0.7.0](${new})",
 		sbom: "{\"components\":[{\"download\":\"${old}\"},{\"download\":\"${new}\"}]}",
-		docs: example_package_inputs.docs.replace_each("|===\n// end-package-pins", "| `newer` | ${new}[0.7.0]\n|===\n// end-package-pins"),
+		docs: example_package_inputs.docs.replace_each("|===\n// end::package-pins[]", "| `newer` | ${new}[0.7.0]\n|===\n// end::package-pins[]"),
 	}
 	Repo.package_pin_problems(inputs) == []
 }
@@ -1240,7 +1240,7 @@ expect {
 
 ## The manual is an exact table of pins, and the pure test root must name them.
 expect {
-	docs = example_package_inputs.docs.replace_each("|===\n// end-package-pins", "| extra | https://example.test/new\n|===\n// end-package-pins")
+	docs = example_package_inputs.docs.replace_each("|===\n// end::package-pins[]", "| extra | https://example.test/new\n|===\n// end::package-pins[]")
 	problems = Repo.package_pin_problems({ ..example_package_inputs, docs, test_root: "package [Ui] {}" })
 	problems.contains("docs/develop.adoc has a package row that differs from platform/main.roc: | extra | https://example.test/new.")
 		and problems.contains("platform/test.roc is missing time at ${example_package_url}.")
@@ -1555,8 +1555,8 @@ code_words = |line| {
 ## Treat the markers as part of the document and replace only their contents.
 marked_table : Str, Str -> Try({ before : Str, table : Str, after : Str }, Str)
 marked_table = |manual, label| {
-	begin = "// BEGIN ${label}\n"
-	end = "// END ${label}"
+	begin = "// tag::${label}[]\n"
+	end = "// end::${label}[]"
 	match manual.split_on(begin) {
 		[before, rest] =>
 			match rest.split_on(end) {

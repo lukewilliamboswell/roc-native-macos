@@ -184,7 +184,7 @@ roc-star: `tests/star/charts/`, a port of what remains of `roc-native-windows/te
 ## Documentation
 
 - `docs/data.adoc`, a new section "Charts" (reference): `Charts.chart` and its limit, each builder, shared props (axes, formats, `DecimateMode`, crosshair, brush), degenerate/non-finite handling, and the legend and series visibility.
-- `docs/visualize.adoc` (how-to): `[#first-chart]` "Draw a first chart", which is the complete app, `[#zoom-chart-range]` "Zoom a chart to a range", and `[#keep-large-series-responsive]` "Keep a large series responsive" (restating the `roc-native-windows` guidance on `AutoDecimate`, in a job, written with `// spec:` and `include::` from Harbourline's Finance screen).
+- `docs/visualize.adoc` (how-to): `[#first-chart]` "Draw a first chart", which is the complete app, `[#zoom-chart-range]` "Zoom a chart to a range", and `[#keep-large-series-responsive]` "Keep a large series responsive" (restating the `roc-native-windows` guidance on `AutoDecimate`, in a job, written with `[specs=…]` and `include::` from Harbourline's Finance screen).
 - `docs/search-config.tsv`: `term` rows for `Charts` builders.
 - Release note: "New module `Charts`: bar and line charts with a crosshair, a legend and zoom to a range."
 

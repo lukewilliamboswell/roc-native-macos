@@ -11,7 +11,68 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from docs import (AUTHORS, CONTRIBUTORS, LISTING_ROW, PDF_RUNS, TextRuns, build, output_directory,
-                  print_chapters, runs_report, web_chapter)
+                  print_chapters, read_evidence, runs_report, show_evidence, web_chapter)
+
+
+class Evidence(unittest.TestCase):
+    chapter = ("= Title\n\n[specs=\"examples/a/x.scm, examples/a/y.scm\"]\n[#one]\n== One\n\nText.\n\n"
+               "[specs=\"examples/a/y.scm\"]\n[source,roc]\n----\n[stage=build]\n----\n\n"
+               "[stage=models]\n[#two]\n== Two\n\nEnd.")
+
+    def test_each_section_ends_with_its_tests(self):
+        shown = show_evidence("title", self.chapter)
+        link = "link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/a/{0}.scm[`examples/a/{0}.scm`]"
+        self.assertIn(f"----\n\nTested by {link.format('x')} and {link.format('y')}.\n\n[#two]\n== Two", shown)
+        self.assertIn("----\n[stage=build]\n----", shown)
+        self.assertNotIn("[specs=", shown)
+        self.assertTrue(shown.endswith(
+            "End.\n\nTested by the `models` stage of xref:conventions.adoc#the-check-gate[the check gate].\n\n"))
+
+    def test_finds_each_test_with_the_line_of_its_section(self):
+        found, mistakes = read_evidence(self.chapter)
+        self.assertEqual(found, [(3, 5, "specs", ["examples/a/x.scm", "examples/a/y.scm"]),
+                                 (9, 5, "specs", ["examples/a/y.scm"]), (15, 17, "stage", ["models"])])
+        self.assertEqual(mistakes, [])
+        # A test before the first section belongs to the chapter, and is shown there.
+        opening = "= Title\n\n[stage=pins]\nOpening.\n\n[#one]\n== One\n\nText.\n"
+        self.assertEqual(read_evidence(opening), ([(3, 0, "stage", ["pins"])], []))
+        self.assertIn("Opening.\n\nTested by the `pins` stage", show_evidence("title", opening))
+
+    def test_refuses_what_nothing_would_read(self):
+        write, unknown = "Write the tests as", "AsciiDoc has no block attribute or style named"
+        above, comment = "Put the attribute directly above", "nothing reads a comment"
+        # Each mistake stands in a section that has good evidence too.
+        for line, wrong, message in (
+            (11, '[spec="x.scm"]\nText.', write), (11, "[Stage=nope]\nText.", write),
+            (11, "[#i,stage=nope]\nText.", write), (11, "[#i]\n[stage=]\nText.", None),
+            (11, "[stage=no pe]\nText.", write), (11, "[specs=x.scm]\nText.", write),
+            (11, "[source,roc,stage=pins]\n----\n----", write), (11, " [stage=pins]\nText.", write),
+            (11, "[stage=pins] Text.", write), (11, '[specs="a.scm, a.scm"]\nText.', "Name each spec once"),
+            (11, '[specs="a.scm,"]\nText.', "Name each spec once"),
+            (11, "// spec: x.scm", comment), (11, "//stage: pins", comment), (11, "// Specs: x.scm\nText.", comment),
+            (11, "[stage=pins]\n\n[#two]\n== Two", above), (11, "[stage=pins]\n// Note.\nText.", above),
+            (11, "[stage=pins]", above), (12, "Text.\n[stage=pins]\n[#two]\n== Two", "Leave a blank line"),
+            (12, "--\n[stage=pins]\nText.\n--", "outside the block"), (12, "////\n[stage=pins]\n////", "outside the block"),
+            (11, "[rolle=lead]\nText.", f"{unknown} rolle"), (11, "[sorce,roc]\n----\n----", f"{unknown} sorce"),
+            (11, "[role=lead,colls=2]\nText.", f"{unknown} colls"),
+        ):
+            chapter = f"= Title\n\nOpening.\n\n[stage=scripts]\n[#one]\n== One\n\nText.\n\n{wrong}\n"
+            with self.subTest(wrong=wrong):
+                _, mistakes = read_evidence(chapter)
+                self.assertEqual([at for at, _ in mistakes], [line + (message is None)])
+                self.assertIn(message or write, mistakes[0][1])
+                with self.assertRaisesRegex(ValueError, rf"docs/title\.adoc:{line + (message is None)}: "):
+                    show_evidence("title", chapter)
+
+    def test_the_index_names_no_tests(self):
+        with self.assertRaisesRegex(ValueError, r"docs/index\.adoc:3: Name the tests in a chapter"):
+            show_evidence("index", "= Manual\n\n[stage=pins]\nText.\n")
+
+    def test_accepts_what_asciidoc_has(self):
+        for line in ("[source,roc]", "[source,shell,subs=\"attributes+\"]", '[cols="1,3",options="header"]', "[.lead]",
+                     "[#id.role%option]", "[quote, A person, A book]", "[NOTE]", "[mermaid]", "[[old-id]]", "[%autowidth,cols=2*]", "[]"):
+            with self.subTest(line=line):
+                self.assertEqual(read_evidence(f"= Title\n\n{line}\nText.\n"), ([], []))
 
 
 class ManualEditions(unittest.TestCase):

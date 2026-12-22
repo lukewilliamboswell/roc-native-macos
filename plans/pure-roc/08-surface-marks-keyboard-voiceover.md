@@ -97,7 +97,7 @@ roc-star: `tests/star/ui/correctness.roc` gains two properties: a `Named` string
 ## Documentation
 
 - `docs/ui.adoc`, "Drawing" > "Picking" (reference): `PickProps.name`, `MarkChange.Focused`/`Unfocused`, keyboard navigation keys, focus ring behavior, and how VoiceOver moves through any number of groups.
-- `docs/accessibility.adoc`, "Lists and drawing surfaces" (how-to): name each group with its value, and pair a dense chart with a table for a quick search (`// spec:`).
+- `docs/accessibility.adoc`, "Lists and drawing surfaces" (how-to): name each group with its value, and pair a dense chart with a table for a quick search (`[specs=…]`).
 - `docs/specs.adoc` (reference): the `(key (surface ...) ...)` step.
 - `docs/architecture-media.adoc`, "Drawing surfaces" > "Picking" (explanation): `pick` wire name field, `drawFocusRingMask`, and the blocks of `NSAccessibilityElement` children.
 - `docs/releasing.adoc`, "Checks by hand": the walk of "First step", for each release.

@@ -95,20 +95,25 @@ INLINE = re.compile(
 )
 
 
-def markup(text):
-    """Exclude listings, literal blocks and comments from structural edits."""
+def fenced(text):
+    """Give each line with the delimiter of the block around it, or None."""
     fence = None
     for line in text.splitlines(keepends=True):
         delimiter = line.rstrip("\r\n")
         if fence:
+            yield fence, line
             if delimiter == fence:
                 fence = None
-            yield False, line
-        elif re.fullmatch(r"--|/{4,}|\+{4,}|-{4,}|\.{4,}", delimiter):
-            fence = delimiter
-            yield False, line
         else:
-            yield not line.startswith(("//", "\t", "    ")), line
+            if re.fullmatch(r"--|/{4,}|\+{4,}|-{4,}|\.{4,}", delimiter):
+                fence = delimiter
+            yield fence, line
+
+
+def markup(text):
+    """Exclude listings, literal blocks and comments from structural edits."""
+    for fence, line in fenced(text):
+        yield not fence and not line.startswith(("//", "\t", "    ")), line
 
 
 def audience(source):
@@ -177,6 +182,141 @@ def contributors_index(index):
     return index.replace("= roc-native-macos\n", "= Work on roc-native-macos\n", 1)
 
 
+EVIDENCE = re.compile(r'\[specs="([^"\[\]]+)"\]|\[stage=([a-z][a-z-]*)\]')
+# What starts out as evidence, whether or not it is written correctly.
+LIKE_EVIDENCE = re.compile(r"\[[^\]]*\b(?:specs?|stages?)\b\s*=|\[\s*(?:specs?|stages?)\b", re.IGNORECASE)
+OLD_EVIDENCE = re.compile(r"//+\s*(?:specs?|stages?)\s*:", re.IGNORECASE)
+# AsciiDoc's own names for a block's style and attributes.
+STYLES = set("""source listing literal stem latexmath asciimath verse quote pass comment example open
+    sidebar abstract partintro normal horizontal qanda glossary bibliography discrete float appendix
+    preface colophon dedication index NOTE TIP IMPORTANT WARNING CAUTION arabic decimal loweralpha
+    upperalpha lowerroman upperroman lowergreek disc circle square none unstyled mermaid""".split())
+NAMES = set("""id role options opts title caption reftext subs style cols width frame grid stripes format
+    separator orientation language lang linenums start highlight indent attribution citetitle align
+    valign float height alt link window scale level tablepcwidth textlabels labelwidth itemwidth
+    reversed notitle""".split())
+
+
+def unknown_attribute(line):
+    """The name in a block's attribute line that AsciiDoc does not have, or None."""
+    content = line[1:-1].strip()
+    if re.fullmatch(r"\[[\w:.-]+(?:,.*)?\]", content):
+        return None
+    for number, part in enumerate(re.findall(r'(?:"[^"]*"|[^,"])+', content)):
+        name, named, _ = part.partition("=")
+        name = name.strip()
+        if named and not re.search(r'[#.%"]', name):
+            if name not in NAMES:
+                return name
+        elif number == 0:
+            style = re.split(r"[#.%]", name)[0]
+            if style and style not in STYLES:
+                return style
+    return None
+
+
+def read_evidence(text):
+    """Find the tests that a chapter names, and each mistake in how it does.
+
+    Both the site and the check rely on this, so they cannot disagree. Each
+    find is (line, the line of its section's heading or 0, "specs" or
+    "stage", the names). Each mistake is (line, what to do).
+    """
+    found, mistakes, waiting = [], [], []
+    section = 0
+    before = ""
+    attributes = False
+    for number, (fence, line) in enumerate([*fenced(text), (None, "")], 1):
+        line = line.rstrip()
+        attribute = not fence and line.startswith("[") and line.endswith("]")
+        if fence and (fence == "--" or fence[0] == "/") and LIKE_EVIDENCE.match(line.strip()):
+            mistakes.append((number, "Name the tests outside the block, because nothing reads them in it."))
+        elif not fence and OLD_EVIDENCE.match(line.strip()):
+            mistakes.append((number, 'Name the tests in a [specs="PATH"] or [stage=NAME] attribute, because nothing reads a comment.'))
+        elif attribute and (evidence := EVIDENCE.fullmatch(line)):
+            kind, names = ("specs", evidence[1].split(",")) if evidence[1] else ("stage", [evidence[2]])
+            names = [name.strip() for name in names]
+            if not all(names) or len(set(names)) < len(names):
+                mistakes.append((number, "Name each spec once, with one comma between two."))
+            elif before and not attributes:
+                mistakes.append((number, "Leave a blank line above the attribute."))
+            else:
+                waiting.append((number, kind, names))
+        elif not fence and LIKE_EVIDENCE.match(line.strip()):
+            mistakes.append((number, 'Write the tests as [specs="PATH, PATH"] or [stage=NAME], alone on a line.'))
+        elif attribute and (name := unknown_attribute(line)):
+            mistakes.append((number, f"AsciiDoc has no block attribute or style named {name}."))
+        if not attribute:
+            if not line or not fence and line.startswith("//"):
+                mistakes += [(at, "Put the attribute directly above the heading or block that it belongs to.")
+                             for at, _, _ in waiting]
+            else:
+                if not fence and line.startswith("== "):
+                    section = number
+                found += [(at, section, kind, names) for at, kind, names in waiting]
+            waiting.clear()
+        attributes = attribute
+        before = line
+    return found, sorted(mistakes)
+
+
+def chapter_evidence(name, text):
+    """The same for one file. The index is no chapter, so it shows no tests."""
+    found, mistakes = read_evidence(text)
+    if name == "index":
+        mistakes += [(at, "Name the tests in a chapter, because the index does not show them.") for at, *_ in found]
+        found = []
+    return found, mistakes
+
+
+def show_evidence(name, text):
+    """End each section with a line for the tests that it names."""
+    found, mistakes = chapter_evidence(name, text)
+    if mistakes:
+        raise ValueError("\n".join(f"docs/{name}.adoc:{line}: {message}" for line, message in mistakes))
+    tests = {}
+    for _, section, kind, names in found:
+        for test in names:
+            shown = (f"link:{REPOSITORY}/blob/main/{test}[`{test}`]" if kind == "specs" else
+                     f"the `{test}` stage of xref:conventions.adoc#the-check-gate[the check gate]")
+            tests.setdefault(section, {})[shown] = None
+    evidence = {line for line, _, _, _ in found}
+    lines, attributes = [], []
+    section = 0
+
+    def end_section():
+        if named := list(tests.get(section, ())):
+            if lines[-1].strip():
+                lines.append("\n" if lines[-1].endswith("\n") else "\n\n")
+            lines.append(f"Tested by {', '.join(named[:-1])}{' and ' * (len(named) > 1)}{named[-1]}.\n\n")
+
+    for number, (editable, line) in enumerate(markup(text), 1):
+        if number in evidence:
+            continue
+        if editable and line.startswith("[") and line.rstrip().endswith("]"):
+            attributes.append(line)
+            continue
+        if editable and line.startswith("== "):
+            end_section()
+            section = number
+        lines += [*attributes, line]
+        attributes.clear()
+    lines += attributes
+    end_section()
+    return "".join(lines)
+
+
+def print_evidence():
+    """List every chapter's tests and mistakes for the check, one a line."""
+    for path in sorted(Path("docs").glob("*.adoc")):
+        found, mistakes = chapter_evidence(path.stem, path.read_text(encoding="utf-8"))
+        for line, section, kind, names in found:
+            for name in names:
+                print(path.as_posix(), line, section, kind, name, sep="\t")
+        for line, message in mistakes:
+            print(path.as_posix(), line, 0, "mistake", message, sep="\t")
+
+
 def web_chapter(text):
     # roc-docs builds both formats together and uses the PDF outline to
     # resolve web links. Preserve the original heading hierarchy in this
@@ -234,17 +374,22 @@ def publish(web, output):
     print(f"Site: {site}/index.html\nFor app authors: {books[0]}\nFor contributors: {books[1]}")
 
 
+REPOSITORY = "https://github.com/lukewilliamboswell/roc-native-macos"
 SITE = "https://lukewilliamboswell.github.io/roc-native-macos/"
 # The published manual's settings. The check renders with the same ones.
 PUBLISHED = ["--workspace", ".", "--pdf-image-dpi", "72", "--site-url", SITE,
-             "--repository-url", "https://github.com/lukewilliamboswell/roc-native-macos"]
+             "--repository-url", REPOSITORY]
 
 
 def build(args):
     # Stage sources beside docs/ so includes still point at the real examples.
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--output-directory", default=".docs-out")
+    parser.add_argument("--evidence", action="store_true")
     options, rest = parser.parse_known_args(args)
+    if options.evidence:
+        print_evidence()
+        return 0
     output = output_directory(options.output_directory)
     with tempfile.TemporaryDirectory(prefix="docs-", dir=".") as web_docs, \
             tempfile.TemporaryDirectory(prefix="docs-", dir=".") as author_docs, \
@@ -256,8 +401,8 @@ def build(args):
                 raise ValueError(f"Expected a regular file at docs/{path.name}")
             return path.read_text(encoding="utf-8")
 
-        index = read("index")
-        chapters = {name: read(name) for name in INCLUDE.findall(index)}
+        index = show_evidence("index", read("index"))
+        chapters = {name: show_evidence(name, read(name)) for name in INCLUDE.findall(index)}
         # Advertise only paths in the finished build, never a staging directory.
         environment = os.environ.copy()
         environment.pop("GITHUB_OUTPUT", None)

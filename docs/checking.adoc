@@ -5,9 +5,9 @@
 Contributors can follow these steps to drive an app unattended, write
 its specs and demos, check pure Roc and test the Swift host.
 
+[stage=models]
 [#check-a-pull-request]
 == Check a pull request
-// stage: models
 
 Run the full gate from the checkout. CI runs it when the pull request has
 the `deep` label (xref:conventions.adoc#the-check-gate[The check gate]).
@@ -36,9 +36,9 @@ The driven Counter capture checks run loop passes.
 Follow xref:releasing.adoc#input-latency-by-hand[Input latency] to
 check the path that starts with a live AppKit event.
 
+[stage=examples]
 [#read-a-failed-capture-check]
 == Read a failed capture check
-// stage: examples
 
 Read the app, spec, rule and database path in the failure. For example,
 a regression can produce a line like this one.
@@ -94,10 +94,9 @@ To repeat just the Counter checks after a fix, run this from the checkout.
 EXAMPLES=counter blueprint run check -- examples
 ----
 
+[specs="examples/todos/tests/specs/add-toggle-filter.scm, tests/apps/http/tests/specs/answer.scm"]
 [#driving-an-app]
 == Drive an app
-// spec: examples/todos/tests/specs/add-toggle-filter.scm
-// spec: tests/apps/http/tests/specs/answer.scm
 
 A spec drives the real controls through the same action methods AppKit
 calls. Its steps and the `ROC_*` variables are app-author material, listed
@@ -130,9 +129,9 @@ with `roc run macos dev --bundle`, add a distinctive to-do, and press
 Command-R. The terminal should report a new native build and the new
 window should still list your to-do. Remove that to-do when done.
 
+[specs="examples/counter/tests/specs/increment.scm"]
 [#specs]
 == Write and check specs
-// spec: examples/counter/tests/specs/increment.scm
 
 Every example, fixture app and bench harness keeps its tests as an app does, under
 `tests/`: its specs in `tests/specs/<name>.scm`
@@ -185,9 +184,9 @@ A fixture used only to test build options belongs under `tests/matrix/`.
 Only the `matrix` stage builds and runs `tests/matrix/arith`.
 Use `blueprint run check -- matrix --update` to record its dumps.
 
+[stage=star]
 [#check-pure-roc]
 == Check pure Roc with roc-star
-// stage: star
 
 Put a repository suite in `tests/star/<family>/`, with `correctness.roc`
 for properties and `perf.roc` for workloads. The package header reader in
@@ -226,9 +225,9 @@ On Intel Macs it checks and tests the sources. Give each workload
 The third command runs longer CPU and allocation profiles. Look under
 `build/star/` for reports and corpora.
 
+[stage=scripts]
 [#demos]
 == Record a demo
-// stage: scripts
 
 The README's tiles, `docs/images/<example>.gif`, are recorded from the
 built examples. An example's demo is its one spec written `(demo "name" …)`
@@ -267,9 +266,9 @@ machine stays silent. Review each GIF before committing it. To record
 an app outside the checkout, follow
 xref:test.adoc#record-a-demo[Record a demo].
 
+[stage=bench]
 [#watch-a-budget]
 == Watch a running app's budget
-// stage: bench
 
 Start the app with `roc run macos dev`. A pass after mount gets at
 least 256 operations of each judged kind, or 16 times the number of
@@ -313,9 +312,9 @@ machine can also record a `slow` finding when a pass really takes more
 than 16 ms. See xref:captures.adoc#capture-findings[Budget findings]
 for the two kinds of rows.
 
+[stage=examples]
 [#check-instruments]
 == Check the Instruments timeline
-// stage: examples
 
 The `examples` stage drives Counter with a paired capture and with
 `signposts,to=none`. The host tests check the interval pairs, including
@@ -330,9 +329,9 @@ a worker fault. Only a listening instrument can verify the trace.
   the node and handler as well. Repeat with `signposts,to=none` and
   check that intervals still appear and the tool prints no capture path.
 
+[stage=host-tests]
 [#testing-the-host]
 == Testing the host
-// stage: host-tests
 
 A change to host behaviour that an app spec cannot reach needs a unit
 test. Run the same stage as the gate without a window or a Roc app.
@@ -398,9 +397,9 @@ A crash, timeout, normal return or sanitizer report fails the test. Run
 `build/host-tests/plain/runner --case Suite.case` from the checkout root
 to inspect that child directly.
 
+[stage=models]
 [#model-the-hosts-state-machines]
 == Model the host's state machines
-// stage: models
 
 When a change lets actions happen in different orders, write down which
 orders are safe before changing the host. For example, Roc can release a

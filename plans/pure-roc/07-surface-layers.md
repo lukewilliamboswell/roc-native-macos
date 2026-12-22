@@ -118,7 +118,7 @@ roc-star: `tests/star/ui/correctness.roc` gains the layer encoder: for generated
 ## Documentation
 
 - `docs/ui.adoc`, "Drawing", a new section "Layers" (reference): `layered_surface`, `Layer`, `LayerKey`, `LayerSpace`, `Transform`, the limit of 16 layers, the shared 65,536-point budget across `Shown` layers, singular `Transform` hit-testing, and that a view change sends no scene.
-- `docs/media.adoc`: a how-to, "Split a drawing into layers" (`// spec:`), which says when a second layer pays: a part that changes on every pointer move over a part that does not.
+- `docs/media.adoc`: a how-to, "Split a drawing into layers" (`[specs=…]`), which says when a second layer pays: a part that changes on every pointer move over a part that does not.
 - `docs/architecture-media.adoc`, "Drawing surfaces", a new section "Layers and their pictures" (explanation): the attributes, the picture's key (max 16 cached), inverse-transform hit-testing, and a Mermaid flowchart from each kind of change to the layers it redraws.
 - `docs/specs.adoc` (reference): a layered surface's dump.
 - `docs/conventions.adoc` ("The models") and `models/README.md`: `surface_layers` in the index of models.

@@ -580,7 +580,8 @@ manual! = |update| {
 			$tracked_specs = $tracked_specs.append(path)
 		}
 	}
-	input = { files: $files, stages: Repo.stages, tracked_specs: $tracked_specs }
+	evidence = Cmd.new("python3").args(["-I", "scripts/docs.py", "--evidence"]).capture!()?
+	input = { files: $files, evidence, stages: Repo.stages, tracked_specs: $tracked_specs }
 	if !update {
 		return Ok(Manual.check(input))
 	}

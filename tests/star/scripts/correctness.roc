@@ -111,7 +111,7 @@ detects_drift = |position, byte| {
 		apps: [{ path, source: "app [main] { ${alias}: \"${candidate}\" }" }],
 		licenses: "- [roc-time](${url})",
 		sbom: "{\"components\":[{\"download\":\"${url}\"}]}",
-		docs: "// package-pins\n|===\n| Name | Release (copy the link address)\n| `time` | ${url}[0.6.1]\n|===\n// end-package-pins",
+		docs: "// tag::package-pins[]\n|===\n| Name | Release (copy the link address)\n| `time` | ${url}[0.6.1]\n|===\n// end::package-pins[]",
 	})
 	# Only the hash changes here. Both URLs therefore identify the same
 	# release bundle even though the app uses a different Roc alias.
