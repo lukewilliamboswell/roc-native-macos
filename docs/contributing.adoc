@@ -351,6 +351,12 @@ xref:architecture.adoc#how-it-fits-together[How it fits together],
 commit. A change the platform needs in the engine is made in roc-signals
 first.
 
+Between releases, `platform/main.roc` can name the engine by the path of a
+roc-signals checkout. `Facade.engine_commit` in `scripts/src/Facade.roc` then
+says which commit that checkout must be at. The build stops if it is at another
+commit or its `engine/` has changes, and prints the command that puts it right.
+To try an engine of your own, commit it there and change that line.
+
 A defect or cost that turns out to be the compiler's goes into
 `UPSTREAM_COMPILER_BUGS.md`, and its workaround carries a `TODO` that names the
 section. See

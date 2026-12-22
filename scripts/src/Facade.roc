@@ -42,6 +42,24 @@ Facade := [].{
 			_ => Err(NoPackage)
 		}
 
+	## The commit of roc-signals that an engine named by a path is built from.
+	## To try another engine, commit it there and name that commit here.
+	engine_commit : Str
+	engine_commit = "8c596c09da11f87dd09fb7148d3aafd91875ebe8"
+
+	## Whether the checkout in `dir` is what `engine_commit` says: `head` is
+	## its commit, and `changes` what `git status` lists below `engine/`.
+	checkout : { dir : Str, head : Try(Str, _), changes : Str } -> Try({}, Str)
+	checkout = |{ dir, head, changes }| {
+		move = "`git -C ${dir} checkout --detach ${Facade.engine_commit}`"
+		match head {
+			Err(_) => Err("${dir} is no checkout of roc-signals, which holds the engine: run `git clone https://github.com/lukewilliamboswell/roc-signals ${dir}`, then ${move}")
+			Ok(found) if found != Facade.engine_commit => Err("the engine in ${dir} is at ${found}, not at the commit this checkout is tested with: run ${move}")
+			Ok(_) if !changes.is_empty() => Err("the engine in ${dir} has changes that no commit names: put them aside with `git -C ${dir} stash -u -- engine`")
+			Ok(_) => Ok({})
+		}
+	}
+
 	## Merge the sources in priority order, forwarding each declaration once.
 	## A value's annotation supplies its comment and its definition is skipped.
 	source_of : Str, List({ source : Source, text : Str }), Str -> Try(Str, [NoBlock(Str), NoMember({ module_name : Str, member : Str })])
@@ -180,6 +198,11 @@ declarations = |name, source| {
 expect Facade.package_url("\tpackages { engine: \"https://x.invalid/engine-A.tar.zst\" }\n") == Ok("https://x.invalid/engine-A.tar.zst")
 expect Facade.package_url("\tpackages { engine: \"../../signals/engine/main.roc\" }\n") == Ok("../../signals/engine/main.roc")
 expect Facade.package_url("\tpackages { cbor: \"https://x.invalid/c.tar.zst\" }\n") == Err(NoPackage)
+
+expect Facade.checkout({ dir: "../signals", head: Ok(Facade.engine_commit), changes: "" }) == Ok({})
+expect Facade.checkout({ dir: "../signals", head: Ok("87d78c64"), changes: "" }) == Err("the engine in ../signals is at 87d78c64, not at the commit this checkout is tested with: run `git -C ../signals checkout --detach ${Facade.engine_commit}`")
+expect Facade.checkout({ dir: "../signals", head: Ok(Facade.engine_commit), changes: " M engine/Core.roc" }).is_err()
+expect Facade.checkout({ dir: "../signals", head: Err(NoCheckout), changes: "" }).is_err()
 
 expect Facade.member("\tCell(st, a) : EngineCell(st, a)") == Ok(Type("Cell(st, a)"))
 expect Facade.member("\tCells(whole, st, h) :: { d : Core.Cells(whole, st, h) }.{") == Ok(Type("Cells(whole, st, h)"))

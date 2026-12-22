@@ -145,6 +145,7 @@ print_fingerprint! = || {
 ## compiler's run shims against them.
 platform! : Str, Str, List(Build.HostTarget), HostBuild => Try({}, Str)
 platform! = |roc, candidate, hosts, mode| {
+	engine_checkout!()?
 	zig_note = host!(hosts, mode)?
 	link_inputs!(candidate)?
 	audit!(roc, zig_note, hosts)
@@ -590,6 +591,19 @@ glue! = |roc, check| {
 	}
 }
 
+## Require the engine that `platform/main.roc` names by a path to be the
+## commit in `Facade.engine_commit`. A release's URL holds its own hash.
+engine_checkout! : () => Try({}, Str)
+engine_checkout! = || {
+	url = Facade.package_url(read!("platform/main.roc")?) ? |_| "platform/main.roc names no `engine:` package"
+	if url.starts_with("https://") {
+		return Ok({})
+	}
+	dir = url.drop_prefix("../").drop_suffix("/engine/main.roc")
+	git! = |args| Cmd.new("git").args(["-C", dir].concat(args).map(OsStr.from_str)).capture!().map_ok(Str.trim)
+	Facade.checkout({ dir, head: git!(["rev-parse", "HEAD"]), changes: git!(["status", "--porcelain", "--", "engine"]) ?? "" })
+}
+
 ## Regenerate the engine facades, `platform/{Engine,Layout}.roc`,
 ## from the engine package `platform/main.roc` names (`scripts/src/Facade.roc`),
 ## or check that the committed ones are current. The package is downloaded
@@ -597,6 +611,7 @@ glue! = |roc, check| {
 ## whenever it builds the platform. A path to a checkout is read in place.
 engine! : Bool => Try({}, Str)
 engine! = |check| {
+	engine_checkout!()?
 	url = Facade.package_url(read!("platform/main.roc")?) ? |_| "platform/main.roc names no `engine:` package"
 	archive = url.split_on("/").last() ? |_| "${url} names no file"
 	cache = "build/engine-package"
@@ -644,6 +659,7 @@ engine! = |check| {
 ## for a few at once, and not at all for one whose inputs are unchanged.
 build_apps! : Str, List((Str, Str)) => Try({}, Str)
 build_apps! = |roc, apps| {
+	engine_checkout!()?
 	var $staged = []
 	for (parent, name) in apps {
 		$staged = $staged.append(stage_app!("${parent}/${name}", name, parent == "examples")?)
