@@ -6,11 +6,18 @@ import cli.Path
 import cli.Stdout
 import cli.System
 import CaptureCheck
+import Programs
+import Reuse
+import SpecCase
 
 ## Only the gate owns this directory. Standalone model validation has its
 ## own temporary directory and cannot supply recordings to a later check.
 CaptureRun := [].{
-	Stage : { problems : List(Str), ran : List(CaptureCheck.SpecMetadata) }
+
+	## `ran` recorded now and `reused` passed in an earlier smoke run with the
+	## same inputs. The checks judge both. `passes` holds what to record once
+	## the stage and the run's recordings have passed.
+	Stage : { problems : List(Str), ran : List(SpecCase.Recording), reused : List(SpecCase.Recording), passes : List(Reuse.Pass) }
 	Pass : { ns : U64, id : U64, spec : Str }
 	Report : { problems : List(Str), slow : U64, longest : List(Pass), writer_ns : U64, check_ms : U64 }
 
@@ -18,30 +25,47 @@ CaptureRun := [].{
 	empty = { problems: [], slow: 0, longest: [], writer_ns: 0, check_ms: 0 }
 
 	none : List(Str) -> Stage
-	none = |problems| { problems, ran: [] }
+	none = |problems| { problems, ran: [], reused: [], passes: [] }
 
-	directory : Str
-	directory = "build/observatory"
+	## Name what a spec's result is recorded under after its recording.
+	result_name : Str, Str -> Str
+	result_name = |dir, spec| "spec/${SpecCase.capture(dir, spec)}"
 
-	prepare! : () => Try({}, _)
-	prepare! = || {
-		dir = Path.utf8(CaptureRun.directory)
-		if Path.exists!(dir)? {
+	## The gate starts with an empty directory. A smoke run keeps the
+	## recording of each spec that passed before and still exists. Give the
+	## recordings that were kept, for `inventory!`.
+	prepare! : Programs.Keep => Try(List(Str), _)
+	prepare! = |keep| {
+		dir = Path.utf8(SpecCase.directory)
+		if keep == Rerun and Path.exists!(dir)? {
 			Path.delete_all!(dir)?
 		}
-		Path.create_all!(dir)
+		Path.create_all!(dir)?
+		var $kept = []
+		for path in Path.list!(dir)? {
+			name = Path.filename(path).map_ok(Path.display) ?? ""
+			spec = (Reuse.recorded!("spec/${database(name)}") ?? "").split_on("\n").first() ?? ""
+			if spec.starts_with("spec ") and (Path.is_file!(Path.utf8(spec.drop_prefix("spec "))) ?? Bool.False) {
+				$kept = $kept.append(name)
+			} else {
+				Path.delete!(path)?
+			}
+		}
+		Ok($kept)
 	}
 
-	## Escape the escape character and separator before flattening.
-	## An app or spec name containing a doubled hyphen is ordinary text.
-	metadata : Str, Str, Str -> CaptureCheck.SpecMetadata
-	metadata = |root, example, spec| {
-		name = "${example}/${spec.drop_prefix("tests/specs/").drop_suffix(".scm")}".replace_each("%", "%25").replace_each("+", "%2B").replace_each("/", "+")
-		{ example, spec, capture_path: "${root}/${CaptureRun.directory}/${name}.db" }
+	## Remove a spec's recording before it runs again, so that an old one
+	## cannot stand in for a missing one.
+	clear! : Str, Str => Try({}, _)
+	clear! = |dir, spec| {
+		for suffix in ["", "-shm", "-wal"] {
+			path = Path.utf8("${SpecCase.directory}/${SpecCase.capture(dir, spec)}${suffix}")
+			if Path.exists!(path)? {
+				Path.delete!(path)?
+			}
+		}
+		Ok({})
 	}
-
-	settings : CaptureCheck.SpecMetadata -> (Str, Str)
-	settings = |run| ("ROC_HOST_OBSERVE", "lossless,sentry,to=${run.capture_path}")
 
 	## The app tool owns the destination of variant recordings. Once it
 	## exits, keep its database and WAL together. A fresh read-only SQLite
@@ -58,48 +82,24 @@ CaptureRun := [].{
 		}
 	}
 
-	inventory! : List(CaptureCheck.SpecMetadata) => Try(List(Str), _)
-	inventory! = |runs| {
-		dir = Path.absolute!(Path.utf8(CaptureRun.directory))?
+	## Every spec this run judged has one recording, and nothing else
+	## appeared. `kept` were there before, from stages or apps this run did
+	## not select.
+	inventory! : List(SpecCase.Recording), List(Str) => Try(List(Str), _)
+	inventory! = |runs, kept| {
+		dir = Path.absolute!(Path.utf8(SpecCase.directory))?
 		ran = runs.map(|item| item.capture_path)
 		selected = Set.from_list(ran)
 		names = Path.list!(dir)?.keep_oks(|path| Path.filename(path).map_ok(Path.display))
 		# A read-only SQLite connection can leave shared-memory and WAL
 		# companions. Ignore a companion only for a database in this run.
-		found = names.map(|name| dir.join(name).display())
-			.drop_if(|path| (path.ends_with(".db-shm") or path.ends_with(".db-wal")) and selected.contains(path.drop_suffix("-shm").drop_suffix("-wal")))
+		found = names.drop_if(
+			|name| {
+				selected_here = selected.contains(dir.join(database(name)).display())
+				if (selected_here) name != database(name) else kept.contains(name)
+			},
+		).map(|name| dir.join(name).display())
 		Ok(CaptureCheck.verify_capture_set({ ran, found }))
-	}
-
-	## Both .dbconfig commands echo their state. Keep the result rows
-	## tab-separated, and reject a shell that didn't disable both options.
-	query! : Str, Str => Try(List(Str), Str)
-	query! = |path, sql| {
-		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off", path]
-		result = Cmd.new("/usr/bin/sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(sql.to_utf8())).timeout(Duration.seconds(60)).run!() ? |_| "could not start sqlite3"
-		if result.status != Exited(0) {
-			detail = Str.from_utf8_lossy(result.stderr_bytes).split_on("\n").first() ?? "query failed"
-			return Err("sqlite3 ${detail}")
-		}
-		match Str.from_utf8_lossy(result.stdout_bytes).drop_suffix("\n").split_on("\n") {
-			[dml, ddl, .. as lines] if dml.trim() == "dqs_dml off" and ddl.trim() == "dqs_ddl off" => Ok(lines)
-			_ => Err("double-quoted string literals still enabled")
-		}
-	}
-
-	## The ordinary recorded run and the poisoned Counter control must
-	## both report the same peak on stderr as in their database.
-	check_peak! : Str, Str => Try({}, Str)
-	check_peak! = |path, stderr| {
-		peak = match CaptureRun.query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")? {
-			[value] => value
-			_ => return Err("Expected one recorded peak in ${path}.")
-		}
-		actual = stderr.split_on("\n").keep_if(|line| line.starts_with("  memory        ") and line.contains("peak Roc heap ")).map(|line| Str.join_with((line.split_on("peak Roc heap ").last() ?? "").drop_suffix(" bytes").split_on(","), ""))
-		if (U64.from_str(peak) ?? 0) == 0 or actual != [peak] {
-			return Err("The peak in the exit summary did not match the ${peak} bytes recorded in ${path}.")
-		}
-		Ok({})
 	}
 
 	merge : Report, Report -> Report
@@ -111,7 +111,7 @@ CaptureRun := [].{
 		check_ms: total.check_ms + item.check_ms,
 	}
 
-	check! : List(CaptureCheck.SpecMetadata) => Try(Report, _)
+	check! : List(SpecCase.Recording) => Try(Report, _)
 	check! = |runs| {
 		if runs.is_empty() {
 			return Ok(CaptureRun.empty)
@@ -138,7 +138,7 @@ CaptureRun := [].{
 		Ok({ ..$summary, check_ms: Monotonic.elapsed!(started).to_millis() })
 	}
 
-	check_one! : CaptureCheck.SpecMetadata, Str, Str => Try(Report, Str)
+	check_one! : SpecCase.Recording, Str, Str => Try(Report, Str)
 	check_one! = |meta, source, sql| {
 		expected = CaptureCheck.parse_expectations(source) ? |BadCaptureComment({ line, .. })| "invalid capture comment on line ${line.to_str()}"
 		path = meta.capture_path
@@ -146,12 +146,12 @@ CaptureRun := [].{
 		if exists.status != Exited(0) {
 			return Err("empty or missing database")
 		}
-		rows = match CaptureRun.query!(path, sql) {
+		rows = match SpecCase.query!(path, sql) {
 			Ok(result) => result
 			Err(message) => {
 				# If SQLite cannot even read the schema, the UNION may
 				# fail before it can report a failed integrity check.
-				match CaptureRun.query!(path, "PRAGMA quick_check;") {
+				match SpecCase.query!(path, "PRAGMA quick_check;") {
 					Ok(["ok"]) => return Err(message)
 					_ => {
 						problem = CaptureCheck.problem(meta, { rule: "quick_check", detail: message })
@@ -187,7 +187,7 @@ CaptureRun := [].{
 
 	## Music reads the very same clicks.lrc bytes as the first lrc parse
 	## case. A turn includes the rest of the app and the engine, too.
-	allocations! : List(CaptureCheck.SpecMetadata) => Try(List(Str), _)
+	allocations! : List(SpecCase.Recording) => Try(List(Str), _)
 	allocations! = |runs| {
 		if System.target!().arch() == X64 {
 			# roc-star checks the sources on Intel Macs without measuring.
@@ -204,7 +204,7 @@ CaptureRun := [].{
 					\\)
 					\\SELECT s.allocations, t.alloc_calls FROM suite s, turns t
 					\\JOIN effects e ON e.turn_id=t.id WHERE e.kind=11 AND e.event='delivered';
-				match CaptureRun.query!(run.capture_path, sql) {
+				match SpecCase.query!(run.capture_path, sql) {
 					Ok([row]) => match row.split_on("\t") {
 						[pure, total] if U64.from_str(pure).is_ok() and U64.from_str(total).is_ok() => {
 							Stdout.line!("Music lyrics allocations: ${pure} for lrc parse, ${total} for the recorded file-response turn.")?
@@ -230,5 +230,6 @@ CaptureRun := [].{
 	}
 }
 
-expect CaptureRun.metadata(".", "examples/foo-bar", "tests/specs/baz--qux.scm").capture_path != CaptureRun.metadata(".", "examples/foo-bar--baz", "tests/specs/qux.scm").capture_path
-expect CaptureRun.metadata(".", "examples/foo+bar", "tests/specs/baz%2Bqux.scm").capture_path == "./build/observatory/examples+foo%2Bbar+baz%252Bqux.db"
+## The database a file belongs to: itself, or the one it accompanies.
+database : Str -> Str
+database = |name| name.drop_suffix("-shm").drop_suffix("-wal")

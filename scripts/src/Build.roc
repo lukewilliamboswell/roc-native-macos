@@ -195,7 +195,7 @@ Build := [].{
 		{
 			sources,
 			compile: ["-c", "-target", target.swift, "-Onone", "-g", "-incremental", "-enable-batch-mode", "-output-file-map", "${build.dir}/outputs.json", "-module-name", "runner", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST"].concat(Build.host_test_flags(sanitizer)).concat(sources),
-			link: ["-target", target.swift, "-g", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", "${build.dir}/zig/lib/libzl.a"].concat(build.swift_flags).concat(sources.map(|source| Build.swift_output("${build.dir}/objects", source, "o"))),
+			link: ["-target", target.swift, "-g", "-o", "${build.dir}/runner", "${build.dir}/engine_stub.o", Build.zig_library(Build.zig_dir(target, sanitizer))].concat(build.swift_flags).concat(sources.map(|source| Build.swift_output("${build.dir}/objects", source, "o"))),
 		}
 	}
 
@@ -347,10 +347,18 @@ Build := [].{
 			"\nROC_HOST_TOOLCHAIN=any used Zig ${actual}, which may import other symbols, so check with Zig ${expected} pinned in ${Build.zig_pin_path}."
 		}
 
-	## Zig 0.17.1 calls its safe release mode `safe`. Keep each local cache
-	## with that target's objects, including when the host is built twice.
-	zig_args : HostTarget, Str, Sanitizer -> List(Str)
-	zig_args = |target, dir, sanitizer| {
+	## Where a target's worker runtime is installed. Address Sanitizer does
+	## not instrument Zig, so its tests link the plain runtime.
+	zig_dir : HostTarget, Sanitizer -> Str
+	zig_dir = |target, sanitizer| "build/zig/${target.roc}-${if (sanitizer == Thread) "tsan" else "plain"}"
+
+	zig_library : Str -> Str
+	zig_library = |dir| "${dir}/lib/libzl.a"
+
+	## Zig 0.17.1 calls its safe release mode `safe`. Every target uses the
+	## checkout's one local cache, except when the host is built twice.
+	zig_args : HostTarget, { prefix : Str, caches : Str }, Sanitizer -> List(Str)
+	zig_args = |target, { prefix, caches }, sanitizer| {
 		arch = if target.tapi == "arm64-macos" {
 			"aarch64"
 		} else {
@@ -361,11 +369,11 @@ Build := [].{
 			"-Doptimize=safe",
 			"-Dtarget=${arch}-macos.${Build.deployment_target}",
 			"--prefix",
-			"${dir}/zig",
+			prefix,
 			"--cache-dir",
-			"${dir}/zig-cache",
+			"${caches}/zig-cache",
 			"--pkg-dir",
-			"${dir}/zig-packages",
+			"${caches}/zig-packages",
 		]
 		if sanitizer == Thread {
 			args.append("-Dsanitize-thread=true")
@@ -902,8 +910,8 @@ Build := [].{
 
 	## `libtool -static -D` over the sorted objects: zero dates, IDs and modes
 	## in the archive (with `ZERO_AR_DATE=1` for the table of contents).
-	libtool_args : Str, List(Str) -> List(Str)
-	libtool_args = |output, objects| ["-static", "-D", "-o", output].concat(objects.append("zig/lib/libzl.a").sort_with(Build.compare))
+	libtool_args : Str, List(Str), Str -> List(Str)
+	libtool_args = |output, objects, runtime| ["-static", "-D", "-o", output].concat(objects.sort_with(Build.compare)).append(runtime)
 
 	## Every archive input, including custom bridge declarations and the
 	## dependency hash inside the Zig package manifest.
@@ -1037,7 +1045,7 @@ expect
 		and Build.swiftc_args(x64, [], Bool.False).contains("-disable-autolink-frameworks")
 		and Build.swiftc_args(x64, [], Bool.False).contains("-disable-force-load-symbols")
 
-expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"]) == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o", "zig/lib/libzl.a"]
+expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"], "/x/libzl.a") == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o", "/x/libzl.a"]
 
 ## Fingerprint inputs include each nested source under its full path.
 expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"], ["host/zig/src/zl.zig", "host/zig/build.zig.zon"]) == ["host/app/App.swift", "host/bridging.h", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "host/zig/build.zig.zon", "host/zig/src/zl.zig", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostSources.roc", "scripts/src/ZigBuild.roc"]
@@ -1114,7 +1122,7 @@ expect {
 	args = Build.host_test_args({ target: x64, host_sources: ["host/Z.swift", "host/app/Main.swift", "host/A.swift"], test_sources: ["host/tests/Runner.swift", "build/host-tests/plain/Cases.swift"], sanitizer: Plain })
 	args.sources == ["build/host-tests/plain/Cases.swift", "host/A.swift", "host/Z.swift", "host/tests/Runner.swift"]
 		and args.compile == ["-c", "-target", "x86_64-apple-macos15.0", "-Onone", "-g", "-incremental", "-enable-batch-mode", "-output-file-map", "build/host-tests/plain/outputs.json", "-module-name", "runner", "-parse-as-library", "-import-objc-header", "host/tests/EngineStub.h", "-D", "HOST_TEST", "-swift-version", "6", "-warnings-as-errors"].concat(args.sources)
-		and args.link == ["-target", "x86_64-apple-macos15.0", "-g", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/host-tests/plain/zig/lib/libzl.a"].concat(["Cases", "A", "Z", "Runner"].map(|name| "build/host-tests/plain/objects/${name}.o"))
+		and args.link == ["-target", "x86_64-apple-macos15.0", "-g", "-o", "build/host-tests/plain/runner", "build/host-tests/plain/engine_stub.o", "build/zig/x64mac-plain/lib/libzl.a"].concat(["Cases", "A", "Z", "Runner"].map(|name| "build/host-tests/plain/objects/${name}.o"))
 }
 
 ## Each source has its own outputs, and the module has its own record.
@@ -1194,11 +1202,12 @@ expect {
 ## Both targets use safe release mode. Only Thread Sanitizer instruments Zig.
 expect {
 	arm = { ..x64, roc: "arm64mac", tapi: "arm64-macos", swift: "arm64-apple-macos15.0", also: [] }
-	plain = ["build", "-Doptimize=safe", "-Dtarget=x86_64-macos.15.0", "--prefix", "out/zig", "--cache-dir", "out/zig-cache", "--pkg-dir", "out/zig-packages"]
-	Build.zig_args(x64, "out", Plain) == plain
-		and Build.zig_args(x64, "out", Thread) == plain.append("-Dsanitize-thread=true")
-		and Build.zig_args(x64, "out", Address) == plain
-		and Build.zig_args(arm, "out", Plain).get(2) == Ok("-Dtarget=aarch64-macos.15.0")
+	plain = ["build", "-Doptimize=safe", "-Dtarget=x86_64-macos.15.0", "--prefix", "out", "--cache-dir", "build/zig-cache", "--pkg-dir", "build/zig-packages"]
+	dirs = { prefix: "out", caches: "build" }
+	Build.zig_args(x64, dirs, Plain) == plain
+		and Build.zig_args(x64, dirs, Thread) == plain.append("-Dsanitize-thread=true")
+		and Build.zig_args(x64, dirs, Address) == plain
+		and Build.zig_args(arm, dirs, Plain).get(2) == Ok("-Dtarget=aarch64-macos.15.0")
 }
 
 ## These digests are for host/zig/build.zig before and after appending one LF.

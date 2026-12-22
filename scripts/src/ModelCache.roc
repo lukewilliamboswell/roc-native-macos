@@ -2,7 +2,7 @@ import cli.Cmd
 import cli.Env
 import cli.OsStr
 import cli.Path
-import Repo
+import Programs
 import Reuse
 
 ## Reuse the search of a model that has not changed. An archive under the
@@ -45,7 +45,7 @@ ModelCache := [].{
 
 	## The full gate searches and replays every model whatever passed before.
 	ignored! : () => Bool
-	ignored! = || (Env.var_str!(OsStr.from_str(Repo.from_clean_variable)) ?? "") == "1"
+	ignored! = || (Env.var_str!(OsStr.from_str(Programs.from_clean_variable)) ?? "") == "1"
 
 	## Save the traces in `root/name`. A search whose inputs changed while it
 	## ran has no single input to record it under.

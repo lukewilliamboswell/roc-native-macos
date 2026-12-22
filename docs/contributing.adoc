@@ -162,8 +162,8 @@ Building an app with a released platform only needs Roc.
 Before compiling, `scripts/build.roc` reads the same action's version.
 On a mismatch it reports the required and installed versions.
 `ROC_HOST_TOOLCHAIN=any` allows an experimental build with a warning.
-The first build fetches zio. Package downloads are cached under
-`build/zig-cache/p`, and each target gets its own compilation directory.
+The first build fetches zio. Zig keeps package downloads in its own global cache, and this checkout's
+builds share `build/zig-cache/`.
 
 To move Zig, change the action's version and both digests together using
 https://ziglang.org/download/index.json[Zig's release index]. Check the

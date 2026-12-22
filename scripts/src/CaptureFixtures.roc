@@ -4,6 +4,7 @@ import cli.Path
 import cli.Random
 import cli.Stdout
 import CaptureRun
+import SpecCase
 
 ## Exercise the real SQLite schema, query and judge together. Each run
 ## starts with a clean database so one broken rule cannot hide another.
@@ -89,7 +90,7 @@ CaptureFixtures := [].{
 				incomplete = { example: output, spec: "app.scm", capture_path: path }
 				missing = { ..incomplete, capture_path: "${output}/missing.db" }
 				for run in [missing, incomplete] {
-					if CaptureRun.check_peak!(run.capture_path, "").is_ok() {
+					if SpecCase.check_peak!(run.capture_path, "").is_ok() {
 						$problems = $problems.append("Expected a missing peak in ${run.capture_path}.")
 					}
 				}

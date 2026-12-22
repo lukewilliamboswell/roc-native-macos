@@ -12,6 +12,7 @@ import cli.Stdout
 import cli.System
 import src/Jobs
 import src/Programs
+import src/Reuse
 
 ## Each family has correctness properties. Families with meaningful growth
 ## ceilings also declare performance workloads. Examples
@@ -67,18 +68,22 @@ run! = |args| {
 	widths = Jobs.machine!()
 	# Check the roots directly even before a suite needs their first module.
 	roots = ["build/star/platform/test.roc", "scripts/src/test.roc", "cli/test.roc"].map(|path| { name: path, steps: [Jobs.step("roc", ["check", path])] })
+	Jobs.check(Jobs.run!(widths.light, roots)?)?
+	compiler = Reuse.tool!("roc", ["version"])?
 	checks = suites.map(
 		|suite| {
-			name: suite.name,
+			subject: { name: "star/${suite.name}/checks", roots: files(suite).map(|file| entry(suite, file)), files: [], facts: [compiler] },
+			output: "",
 			steps: files(suite).map(|file| ["check", "test"].map(|action| at(suite.cwd, "roc", [action, "${suite.dir}/${file}"]))).join(),
 		},
 	)
-	Jobs.check(Jobs.run!(widths.light, roots.concat(checks))?)?
+	keep = if (mode == Smoke) Reuse else Rerun
+	passed(Programs.run!(keep, widths.light, checks)?)?
 	match native {
 		CheckOnly => Ok({})
 		RunNative(suffix) => {
 			if mode != Profile {
-				campaigns!(mode, widths, suffix)?
+				campaigns!(mode, keep, widths, suffix)?
 			}
 			if (mode == Smoke) Ok({}) else growth!(mode, widths.heavy, suffix)
 		}
@@ -106,10 +111,10 @@ passed = |problems| match problems.first() {
 }
 
 ## Build every suite, then run each one's properties in order beside other
-## suites. A campaign repeats exactly for the same program and seed, so one
-## that passed is not run again until its program or its options change.
-campaigns! : Mode, Jobs.Widths, Str => Try({}, Str)
-campaigns! = |mode, widths, suffix| {
+## suites. A campaign repeats exactly for the same program and seed, so a
+## smoke run keeps one that passed until its program or options change.
+campaigns! : Mode, Programs.Keep, Jobs.Widths, Str => Try({}, Str)
+campaigns! = |mode, keep, widths, suffix| {
 	name = "campaign${suffix}"
 	runs = if (mode == Smoke) 500 else 10000
 	passed(Programs.build!("roc", widths.heavy, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: campaign_flags }))?)?
@@ -123,7 +128,9 @@ campaigns! = |mode, widths, suffix| {
 		if lines.is_empty() {
 			return Err("${suite.name} declared no correctness targets.")
 		}
-		var $steps = []
+		# Reports pile up to gigabytes. Those of the last campaign stay until
+		# the next one, and the corpora always do.
+		var $steps = [Jobs.step("rm", ["-rf", "${dir}/.roc-star/reports"])]
 		for line in lines {
 			args = target_args(line, runs) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
 			$steps = $steps.append(at(dir, program, args))
@@ -134,7 +141,7 @@ campaigns! = |mode, widths, suffix| {
 			steps: $steps,
 		})
 	}
-	passed(Programs.run!(widths.light, $work)?)
+	passed(Programs.run!(keep, widths.light, $work)?)
 }
 
 ## Growth is a ratio of measured costs, so each workload runs alone, and

@@ -21,11 +21,14 @@ def main():
     build.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="platform-override-", dir=build) as tmp:
         root = Path(tmp)
-        launcher = root / "macos"
-        subprocess.run(
-            ["roc", "build", "--opt=dev", "cli/main.roc", f"--output={launcher}"],
-            check=True,
-        )
+        if len(sys.argv) > 1:
+            launcher = Path(sys.argv[1]).resolve()
+        else:
+            launcher = root / "macos"
+            subprocess.run(
+                ["roc", "build", "--opt=dev", "cli/main.roc", f"--output={launcher}"],
+                check=True,
+            )
         check_paths(repo, root, launcher)
         check_simple_init(repo, root, launcher)
         check_invalid_metadata(root, launcher)

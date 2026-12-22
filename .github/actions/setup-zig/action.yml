@@ -56,5 +56,5 @@ runs:
     - name: Cache Zig package downloads
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
       with:
-        path: build/zig-cache/p
+        path: ~/.cache/zig/p
         key: zig-packages-${{ inputs.version }}-${{ hashFiles('host/zig/build.zig.zon') }}

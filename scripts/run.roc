@@ -18,8 +18,8 @@ import tool.VariantFiles
 ##
 ##     blueprint run run -- counter
 ##
-## It builds the platform's host for this Mac first when it is not built
-## (`scripts/build.roc -- --platform`), and runs the `roc` on PATH, the
+## It first brings the platform's host for this Mac up to date
+## (`scripts/build.roc -- --platform --native`), and runs the `roc` on PATH, the
 ## release pinned by Blueprint. With no name, or a name that is
 ## not an example, it lists the examples.
 main! : List(OsStr) => Try({}, _)
@@ -37,14 +37,10 @@ main! = |raw| {
 			return Err(Exit(2))
 		}
 	}
-	target = native_target!()
-	if !(Path.exists!(Path.utf8("platform/targets/${target}/libhost.a")) ?? Bool.False) {
-		Stdout.line!("run: the ${target} host is not built; building the platform first")?
-		built = Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform"]).env("ROC", "roc").inherit_stdio().run!()?
-		if built.status != Exited(0) {
-			Stderr.line!("run: the platform did not build")?
-			return Err(Exit(1))
-		}
+	built = Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native"]).env("ROC", "roc").inherit_stdio().run!()?
+	if built.status != Exited(0) {
+		Stderr.line!("run: the platform did not build")?
+		return Err(Exit(1))
 	}
 	selection = VariantFiles.select_in!("examples/${name}", DevCmd, DefaultVariant)?
 	VariantFiles.verify!(selection)?
@@ -71,13 +67,6 @@ examples! = || {
 		}
 	}
 	$found.sort_with(compare)
-}
-
-## The platform target this Mac runs natively.
-native_target! : () => Str
-native_target! = || {
-	machine = Cmd.new("uname").args(["-m"]).capture!() ?? "arm64"
-	if (machine.trim() == "x86_64") "x64mac" else "arm64mac"
 }
 
 ## Byte order, for a stable listing.

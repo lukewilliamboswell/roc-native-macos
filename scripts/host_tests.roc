@@ -5,7 +5,6 @@ app [main!] {
 }
 
 import cli.Cmd
-import cli.Env
 import cli.OsStr
 import cli.Path
 import cli.Stderr
@@ -15,7 +14,6 @@ import src/HostTestLock
 import src/HostSources
 import src/Jobs
 import src/Programs
-import src/Repo
 import src/Reuse
 import src/Spec
 import src/ZigBuild
@@ -67,9 +65,10 @@ run! = |args| {
 
 	sanitizers = Build.host_test_sanitizers(mode, chosen)
 	{ version: zig, .. } = ZigBuild.check!("")?
-	# Everything under host/ is an input, with the corpora and headers.
+	# What the compiler or a test reads: sources, headers, corpora and the
+	# assets that a test sets as its app's.
 	inputs = {
-		files: Reuse.sources!(["host"])?,
+		files: Reuse.sources!(["host", "models/traces", "platform/Ui.roc", "examples/counter/assets", "tests/apps/windows/assets"])?.drop_if(|path| path.ends_with(".md") or path == "host/interfaces.json"),
 		facts: [Reuse.tool!("swiftc", ["--version"])?, "xcode ${xcode.trim()}", "zig ${zig}"],
 	}
 	match mode {
@@ -103,23 +102,32 @@ run! = |args| {
 	jobs = Jobs.at_least_one(swift_width // Jobs.at_least_one(together))
 	var $builds = []
 	for sanitizer in sanitizers {
-		$builds = $builds.append(test_build!(target, host_sources, test_sources, generated, sanitizer, jobs, inputs)?)
+		linked = linked_inputs(inputs, ZigBuild.library!(target, sanitizer)?)
+		$builds = $builds.append(test_build!(target, host_sources, test_sources, generated, sanitizer, jobs, linked)?)
 	}
+	built!(Reuse, $builds)?
 	if mode == RunAll and sanitizers.contains(Plain) {
 		# Run the C interface stress and panic tests once, in the plain pass.
-		step = ZigBuild.step!(target, "build/host-tests/plain", Plain, Tests)?
-		$builds = $builds.append(work(inputs, "zig-tests", "", [step]))
+		built!(Programs.keep!(), [ZigBuild.work!(target, Plain, Tests)?])?
 	}
-	built!($builds)?
 	# The cases time out and race on purpose, so each build's run is alone.
 	for sanitizer in sanitizers {
 		{ dir, runtime, .. } = Build.host_test_build(sanitizer)
-		run_tests!("${dir}/runner", runtime, mode)?
+		runner = "${dir}/runner"
+		if mode == RunAll and Programs.keep!() == Reuse {
+			run_changed!(runner, runtime, linked_inputs(inputs, Build.zig_library(Build.zig_dir(target, sanitizer))))?
+		} else {
+			run_tests!(runner, runtime, mode)?
+		}
 	}
 	Ok({})
 }
 
 Inputs : { files : List(Str), facts : List(Str) }
+
+## A runner links the worker runtime too.
+linked_inputs : Inputs, Str -> Inputs
+linked_inputs = |inputs, library| { ..inputs, files: inputs.files.append(library) }
 
 work : Inputs, Str, Str, List(Jobs.Step) -> Programs.Work
 work = |inputs, name, output, steps| {
@@ -128,9 +136,9 @@ work = |inputs, name, output, steps| {
 	steps,
 }
 
-built! : List(Programs.Work) => Try({}, Str)
-built! = |builds|
-	match Programs.run!(Jobs.machine!().heavy, builds)?.first() {
+built! : Programs.Keep, List(Programs.Work) => Try({}, Str)
+built! = |keep, builds|
+	match Programs.run!(keep, Jobs.machine!().heavy, builds)?.first() {
 		Ok(problem) => Err(problem)
 		Err(_) => Ok({})
 	}
@@ -145,9 +153,9 @@ check_concurrency! = |target, host_sources, dir, inputs| {
 	flags = ["-target", target.swift, "-whole-module-optimization", "-typecheck", "-import-objc-header", "host/bridging.h"].concat(Build.swift_language_args(Bool.False))
 	concurrency = work(inputs, "concurrency", "", [Jobs.step("swiftc", flags)])
 	# This script judges what the compiler reports.
-	subject = { ..concurrency.subject, roots: ["scripts/host_tests.roc"] }
+	subject = { ..concurrency.subject, files: concurrency.subject.files.append("scripts/host_tests.roc") }
 	plan = Reuse.plans!([subject])?.first() ? |_| "Could not plan the concurrency checks."
-	if Reuse.current!(plan, "") {
+	if Programs.keep!() == Reuse and Reuse.current!(plan, "") {
 		return Stdout.line!("REUSE ${dir}").map_err(|_| "Could not print the concurrency check result.")
 	}
 	Reuse.forget!(plan)?
@@ -186,24 +194,19 @@ test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, i
 	swift = Build.host_test_args({ target, host_sources, test_sources: sources, sanitizer })
 	# The number of jobs changes only the time, so it is not in the step's name.
 	compile = { ..Jobs.step("swiftc", swift.compile), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(swift.compile)).command }
-	steps = [ZigBuild.step!(target, dir, sanitizer, Library)?, Jobs.step("xcrun", clang_args), compile, Jobs.step("swiftc", swift.link)]
+	steps = [Jobs.step("xcrun", clang_args), compile, Jobs.step("swiftc", swift.link)]
 	registered = { ..inputs, files: inputs.files.append(registry) }
 	objects = "${dir}/objects"
 	keep_records!(objects, "${dir}/outputs.json", swift.sources, registered, swift.compile)?
 	fresh = [Jobs.step("rm", ["-rf", objects]), Jobs.step("mkdir", ["-p", objects])]
 	clean = work({ ..registered, facts: registered.facts.append("compiled from clean") }, output, output, fresh.concat(steps))
-	if from_clean!() {
+	if Programs.keep!() == Rerun {
 		return Ok(clean)
 	}
 	# A runner that was compiled from clean serves here as well.
 	plan = Reuse.plans!([clean.subject])?.first() ? |_| "${output} has no fingerprint."
 	Ok(if (Reuse.current!(plan, output)) clean else work(registered, output, output, steps))
 }
-
-## The full gate sets this for its runs, so the driver's records of an
-## earlier compile never decide it. Other runs compile what changed.
-from_clean! : () => Bool
-from_clean! = || (Env.var_str!(OsStr.from_str(Repo.from_clean_variable)) ?? "") == "1"
 
 ## The driver follows changes to Swift sources. Start its records again when
 ## anything else that it compiles with changes: the compiler, the options,
@@ -250,12 +253,32 @@ core_test! = |target, mode, sanitizer, inputs| {
 		.concat(Build.host_test_flags(sanitizer))
 		.concat(Build.core_swift_args(sources))
 		.concat(test_sources)
-	built!([work({ ..inputs, files: inputs.files.append(registry) }, output, output, [Jobs.step("swiftc", args)])])?
+	built!(Reuse, [work({ ..inputs, files: inputs.files.append(registry) }, output, output, [Jobs.step("swiftc", args)])])?
 	run_tests!(output, runtime, mode)
 }
 
 # Check the tool's names against the actual enum in the Swift test runner.
 work_counter_names_swift = "\nlet specWorkCounterNames = [${Str.join_with(Spec.work_counter_names.map(Str.inspect), ", ")}]\n"
+
+## Run every case, unless this runner passed them with the same files. The
+## full gate always runs them.
+run_changed! : Str, List((Str, Str)), Inputs => Try({}, Str)
+run_changed! = |runner, runtime, inputs| {
+	system = Cmd.new("sw_vers").capture!() ? |_| "Could not read the macOS version."
+	subject = {
+		name: "host-tests/${runner}-passed",
+		roots: [],
+		files: inputs.files.append(runner),
+		facts: [system.trim()].concat(runtime.map(|(name, value)| "${name}=${value}")),
+	}
+	plan = Reuse.plans!([subject])?.first() ? |_| "${runner} has no fingerprint."
+	if Reuse.current!(plan, "") {
+		return Stdout.line!("REUSE ${runner}, which passed every case with these files").map_err(|_| "Could not print the reused result.")
+	}
+	Reuse.forget!(plan)?
+	run_tests!(runner, runtime, RunAll)?
+	Reuse.record!(subject, plan, "")
+}
 
 run_tests! : Str, List((Str, Str)), Build.Mode => Try({}, Str)
 run_tests! = |output, runtime, mode| {

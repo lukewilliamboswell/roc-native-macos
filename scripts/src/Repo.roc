@@ -62,12 +62,6 @@ Repo := [].{
 			},
 		).join()
 
-	## Set for a full gate's Swift tests, whose objects must not come from an
-	## earlier compile. It changes how a result is made, so it is not part of
-	## the environment that identifies one.
-	from_clean_variable : Str
-	from_clean_variable = "ROC_MACOS_FROM_CLEAN"
-
 	Selection : { stages : List(Str), update : Bool, tier : Tier }
 
 	## The stages named on the command line, or every stage of the tier when

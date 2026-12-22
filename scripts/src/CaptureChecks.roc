@@ -3,7 +3,7 @@ import cli.Env
 import cli.OsStr
 import cli.Path
 import cli.Random
-import CaptureRun
+import SpecCase
 import Repo
 import SpecRun
 import Validate
@@ -52,7 +52,7 @@ CaptureChecks := [].{
 			app_name = paths.last() ?? ""
 			# Only paths from this invocation can supply gate captures. The
 			# standalone stage and filtered checks fill in missing fixtures.
-			saved = CaptureRun.metadata(root, app_dir, "tests/specs/${name}.scm").capture_path
+			saved = SpecCase.metadata(root, app_dir, "tests/specs/${name}.scm").capture_path
 			path = if recorded.contains(saved) {
 				saved
 			} else {

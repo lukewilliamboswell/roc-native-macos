@@ -188,7 +188,7 @@ worker_archive = |choice, bytes| {
 	names = bytes.map_with_index(|byte, index| "${byte.to_str()}-${index.to_str()}.o")
 	part = choice % (names.len() + 1)
 	rotated = names.drop_first(part).concat(names.take_first(part))
-	if Build.libtool_args("host.a", names) != Build.libtool_args("host.a", rotated) {
+	if Build.libtool_args("host.a", names, "libzl.a") != Build.libtool_args("host.a", rotated, "libzl.a") {
 		return Bool.False
 	}
 	files = bytes.append(0).map_with_index(|byte, index| { path: "host/zig/src/${index.to_str()}.zig", sha256: byte.to_str() })

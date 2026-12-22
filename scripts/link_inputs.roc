@@ -11,6 +11,7 @@ import cli.Path
 import cli.Stderr
 import cli.Stdout
 import src/LinkInputs
+import src/Reuse
 import src/Tar
 
 ## The `link-inputs` task: the producer of the platform's external linker
@@ -130,9 +131,10 @@ stubs! = |dir| {
 fingerprint! : () => Try(Str, Str)
 fingerprint! = || {
 	compiler = LinkInputs.tooling_compiler(read!("Blueprint.roc")?) ? |_| "Blueprint.roc names no tooling compiler"
+	digests = Reuse.digests!(LinkInputs.inputs)?
 	var $files = []
 	for path in LinkInputs.inputs {
-		$files = $files.append({ path, sha256: sha256!(path)? })
+		$files = $files.append({ path, sha256: digests.get(path) ? |_| "${path} has no digest" })
 	}
 	text_path = "build/link-inputs-fingerprint.txt"
 	write!(text_path, LinkInputs.fingerprint_text(compiler, $files))?

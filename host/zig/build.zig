@@ -47,21 +47,27 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Check the runtime through its C interface and run a fatal-error child");
     const stress = b.addRunArtifact(tests);
+    // Zig would otherwise answer from its cache. The scripts decide when to
+    // reuse a result.
+    stress.has_side_effects = true;
     stress.expectExitCode(0);
     test_step.dependOn(&stress.step);
 
     const startup_failure = b.addRunArtifact(tests);
+    startup_failure.has_side_effects = true;
     startup_failure.addArg("startup-failure");
     startup_failure.expectExitCode(0);
     test_step.dependOn(&startup_failure.step);
 
     const nested = b.addRunArtifact(tests);
+    nested.has_side_effects = true;
     nested.addArg("nested");
     nested.expectStdErrEqual("roc-native-macos: the worker runtime stopped: zl_spawn cannot run inside a worker coroutine\n");
     nested.expectExitCode(73);
     test_step.dependOn(&nested.step);
 
     const panic_child = b.addRunArtifact(tests);
+    panic_child.has_side_effects = true;
     panic_child.addArg("panic");
     panic_child.expectStdErrEqual("roc-native-macos: the worker runtime stopped: zl_spawn called before the worker runtime started\n");
     panic_child.expectExitCode(73);

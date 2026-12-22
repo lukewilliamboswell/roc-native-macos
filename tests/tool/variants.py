@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from platform import machine
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from zipfile import ZipFile
@@ -13,11 +14,14 @@ def main():
     (repo / "build").mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="variant-test-", dir=repo / "build") as tmp:
         work = Path(tmp)
-        launcher = work / "macos"
-        subprocess.run(
-            ["roc", "build", "--opt=dev", "cli/main.roc", f"--output={launcher}"],
-            check=True,
-        )
+        if len(sys.argv) > 1:
+            launcher = Path(sys.argv[1]).resolve()
+        else:
+            launcher = work / "macos"
+            subprocess.run(
+                ["roc", "build", "--opt=dev", "cli/main.roc", f"--output={launcher}"],
+                check=True,
+            )
         run_cases(work, launcher)
 
 

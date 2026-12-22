@@ -1,0 +1,185 @@
+import cli.Cmd
+import cli.Duration
+import cli.Env
+import cli.OsStr
+import cli.Path
+import cli.Stdout
+import Icon
+import Jobs
+import Programs
+import Reuse
+import Spec
+import SpecRun
+
+## Run one app's spec and keep its recording. A spec's reused result depends
+## on this module and its imports, so code that only judges a finished
+## recording belongs in `CaptureRun` or the check script.
+SpecCase := [].{
+
+	## Built runs the program, Update rewrites its dumps and RunMode runs
+	## `roc src/main.roc` in the app's directory without a recording.
+	## `dir` and `program` are paths from the checkout's root.
+	Run : { dir : Str, spec : Str, program : Str, bounds : Spec.Bounds, metrics : Bool, how : [Built, Update, RunMode] }
+
+	## The database a spec's run leaves behind.
+	Recording : { example : Str, spec : Str, capture_path : Str }
+
+	directory : Str
+	directory = "build/observatory"
+
+	## The recording's file name. Escape the escape character and separator
+	## before flattening, so that no two specs share one.
+	capture : Str, Str -> Str
+	capture = |dir, spec| "${"${dir}/${spec.drop_prefix("tests/specs/").drop_suffix(".scm")}".replace_each("%", "%25").replace_each("+", "%2B").replace_each("/", "+")}.db"
+
+	metadata : Str, Str, Str -> Recording
+	metadata = |root, example, spec| { example, spec, capture_path: "${root}/${SpecCase.directory}/${SpecCase.capture(example, spec)}" }
+
+	settings : Recording -> (Str, Str)
+	settings = |run| ("ROC_HOST_OBSERVE", "lossless,sentry,to=${run.capture_path}")
+
+	## Both .dbconfig commands echo their state. Keep the result rows
+	## tab-separated, and reject a shell that didn't disable both options.
+	query! : Str, Str => Try(List(Str), Str)
+	query! = |path, sql| {
+		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs", "-cmd", ".dbconfig dqs_dml off", "-cmd", ".dbconfig dqs_ddl off", path]
+		result = Cmd.new("/usr/bin/sqlite3").args(args.map(OsStr.from_str)).stdin(Bytes(sql.to_utf8())).timeout(Duration.seconds(60)).run!() ? |_| "could not start sqlite3"
+		if result.status != Exited(0) {
+			detail = Str.from_utf8_lossy(result.stderr_bytes).split_on("\n").first() ?? "query failed"
+			return Err("sqlite3 ${detail}")
+		}
+		match Str.from_utf8_lossy(result.stdout_bytes).drop_suffix("\n").split_on("\n") {
+			[dml, ddl, .. as lines] if dml.trim() == "dqs_dml off" and ddl.trim() == "dqs_ddl off" => Ok(lines)
+			_ => Err("double-quoted string literals still enabled")
+		}
+	}
+
+	## The ordinary recorded run and the poisoned Counter control must
+	## both report the same peak on stderr as in their database.
+	check_peak! : Str, Str => Try({}, Str)
+	check_peak! = |path, stderr| {
+		peak = match SpecCase.query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")? {
+			[value] => value
+			_ => return Err("Expected one recorded peak in ${path}.")
+		}
+		actual = stderr.split_on("\n").keep_if(|line| line.starts_with("  memory        ") and line.contains("peak Roc heap ")).map(|line| Str.join_with((line.split_on("peak Roc heap ").last() ?? "").drop_suffix(" bytes").split_on(","), ""))
+		if (U64.from_str(peak) ?? 0) == 0 or actual != [peak] {
+			return Err("The peak in the exit summary did not match the ${peak} bytes recorded in ${path}.")
+		}
+		Ok({})
+	}
+
+	run! : Run => Try(Try([Passed, Recorded], Str), _)
+	run! = |{ dir, spec, program, bounds, metrics, how }| {
+		root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
+		if how != RunMode and !(Path.exists!(Path.utf8(program))?) {
+			return Ok(Err("${program} is not built: run the `build` stage first"))
+		}
+		recording = SpecCase.metadata(root, dir, spec)
+		observe = if (how == RunMode) [] else [SpecCase.settings(recording)]
+		# A smoke program is not beside its app's assets.
+		apart = !program.starts_with("${dir}/")
+		assets = if (apart and (Path.is_dir!(Path.utf8("${dir}/assets")) ?? Bool.False)) [("ROC_ASSETS", "${root}/${dir}/assets")] else []
+		(runner, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else ("${root}/${program}", [])
+		surface_shot = dir == "tests/apps/surface" and spec.starts_with("tests/specs/screenshot-")
+		# Give the effects fixture a synthetic process value so the spec must isolate it.
+		env = if dir == "tests/apps/effects" {
+			[("MACOS_FIXTURE_FLAG", "from the process")]
+		} else if surface_shot {
+			[("ROC_APPEARANCE", "light")]
+		} else {
+			[]
+		}
+		{ outcome, shots, stderr, .. } = SpecRun.run!({ program: runner, dir: "${root}/${dir}", spec, update: how == Update, bounds, metrics: how != RunMode and metrics, failure_shot: NoFailureShot, args, env: env.concat(assets).concat(observe) })?
+		if !is_failed(outcome) {
+			if how != RunMode {
+				match SpecCase.check_peak!(recording.capture_path, stderr) {
+					Ok({}) => {}
+					Err(message) => return Ok(Err(message))
+				}
+			}
+			for shot in shots {
+				match check_screenshot!(dir, shot) {
+					Ok({}) => {}
+					Err(problem) => return Ok(Err(problem))
+				}
+				if surface_shot {
+					match check_surface_screenshot!("${dir}/${shot.path}") {
+						Ok({}) => {}
+						Err(problem) => return Ok(Err(problem))
+					}
+				}
+
+				if dir.starts_with("examples/") and shot.path.ends_with("/readme.png") and (Env.var_str!(OsStr.from_str("REFRESH_EXAMPLE_SCREENSHOTS")) ?? "") == "1" {
+					# Written, not read, so its directory is not part of the path.
+					images = "docs/images"
+					image = "${images}/${dir.drop_prefix("examples/")}.png"
+					Path.copy!(Path.utf8("${dir}/${shot.path}"), Path.utf8(image))?
+					Stdout.line!("wrote ${image}")?
+				}
+			}
+		}
+		match outcome {
+			Measured(lines) => {
+				Stdout.line!(Str.join_with(lines.map(|line| "${dir}/${line}"), "\n"))?
+				Ok(Ok(Passed))
+			}
+			Passed => Ok(Ok(Passed))
+			Updated => Ok(Ok(Recorded))
+			Failed(problems) => Ok(Err(Str.join_with(problems, "\n  ")))
+		}
+	}
+}
+
+is_failed : SpecRun.Outcome -> Bool
+is_failed = |outcome|
+	match outcome {
+		Failed(_) => Bool.True
+		_ => Bool.False
+	}
+
+## Check the file format and the size expected from the window's backing scale.
+check_screenshot! : Str, SpecRun.Shot => Try({}, Str)
+check_screenshot! = |dir, { path, width, height }| {
+	bytes = Path.read_bytes!(Path.utf8("${dir}/${path}")) ? |_| "could not read ${path}"
+	signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+	if bytes.take_first(8) != signature or bytes.drop_first(12).take_first(4) != "IHDR".to_utf8() {
+		return Err("${path} is not a PNG")
+	}
+	actual = (Icon.be32(bytes, 16), Icon.be32(bytes, 20))
+	if actual != (width, height) {
+		return Err("${path} is ${Str.inspect(actual)} pixels, expected ${width.to_str()} × ${height.to_str()}")
+	}
+	Ok({})
+}
+
+## Decode the fixture's PNG and sample the same marker and trail as its probe.
+check_surface_screenshot! : Str => Try({}, Str)
+check_surface_screenshot! = |path| {
+	checker = "build/check-surface-screenshot"
+	source = "scripts/check_surface_screenshot.swift"
+	unbuilt = Programs.run!(
+		Reuse,
+		1,
+		[
+			{
+				subject: { name: checker, roots: [], files: [source], facts: [Reuse.tool!("swiftc", ["--version"])?] },
+				output: checker,
+				steps: [Jobs.step("xcrun", ["swiftc", source, "-o", checker])],
+			},
+		],
+	)?
+	match unbuilt.first() {
+		Ok(problem) => return Err(problem)
+		Err(_) => {}
+	}
+	checked = Cmd.new(OsStr.from_str(checker)).args([OsStr.from_str(path)]).run!() ? |_| "could not start the surface screenshot pixel check"
+	if checked.status == Exited(0) {
+		Ok({})
+	} else {
+		Err(Str.from_utf8_lossy(checked.stderr_bytes).trim())
+	}
+}
+
+expect SpecCase.metadata(".", "examples/foo-bar", "tests/specs/baz--qux.scm").capture_path != SpecCase.metadata(".", "examples/foo-bar--baz", "tests/specs/qux.scm").capture_path
+expect SpecCase.metadata(".", "examples/foo+bar", "tests/specs/baz%2Bqux.scm").capture_path == "./build/observatory/examples+foo%2Bbar+baz%252Bqux.db"

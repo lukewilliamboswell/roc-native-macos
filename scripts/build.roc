@@ -163,9 +163,11 @@ swift_sources! = || {
 
 host_fingerprint! : Build.HostTarget, List(Str), Str => Try(Str, Str)
 host_fingerprint! = |target, sources, zig| {
+	paths = Build.host_inputs(sources, HostSources.zig!()?)
+	digests = Reuse.digests!(paths)?
 	var $files = []
-	for path in Build.host_inputs(sources, HostSources.zig!()?) {
-		$files = $files.append({ path, sha256: sha256!(path)? })
+	for path in paths {
+		$files = $files.append({ path, sha256: digests.get(path) ? |_| "${path} has no digest" })
 	}
 	text = Build.host_fingerprint_text({ target, zig, allow_warnings: allow_warnings!(), swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: $files })
 	path = "build/host-fingerprint-${target.roc}.txt"
@@ -211,7 +213,17 @@ check_core! = || {
 		Build.core_import_check(path, read!(path)?)?
 	}
 	args = ["-typecheck"].concat(Build.swift_language_args(allow_warnings!())).concat(Build.core_swift_args(sources))
-	step!(Cmd.new("swiftc").args(args.map(OsStr.from_str)), "swiftc -typecheck (the AppKit-free host core)")
+	subject = {
+		name: "core-typecheck",
+		roots: [],
+		files: sources.concat(["host/bridging.h", "host/roc_swift_abi.h"]),
+		facts: [Reuse.tool!("swiftc", ["--version"])?, "swiftc ${Str.join_with(args, " ")}"],
+	}
+	problems = Programs.run!(Programs.keep!(), 1, [{ subject, output: "", steps: [{ shown: "swiftc -typecheck (the AppKit-free host core)", command: Cmd.new("swiftc").args(args.map(OsStr.from_str)) }] }])?
+	match problems.first() {
+		Ok(problem) => Err(problem)
+		Err(_) => Ok({})
+	}
 }
 
 ## Build each target's host unless its recorded fingerprint is this
@@ -230,7 +242,7 @@ host! = |hosts| {
 		if current {
 			note!("build: ${library} is current (host fingerprint ${fingerprint})")
 		} else {
-			compile!(target, sources, Build.objects_dir(target), library)?
+			compile!(target, sources, Build.objects_dir(target), library, Shared)?
 			write!(recorded, "${fingerprint}\n")?
 			note!("build: ${library}, host fingerprint ${fingerprint}")
 		}
@@ -254,8 +266,8 @@ copies! = |target| {
 
 ## Compile a target's host objects in `dir` (two levels below the checkout)
 ## and archive them into `library`.
-compile! : Build.HostTarget, List(Str), Str, Str => Try({}, Str)
-compile! = |target, sources, dir, library| {
+compile! : Build.HostTarget, List(Str), Str, Str, [Shared, Private] => Try({}, Str)
+compile! = |target, sources, dir, library, caches| {
 	root = cwd!()?
 	fresh!(dir)?
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
@@ -273,9 +285,11 @@ compile! = |target, sources, dir, library| {
 	Build.archive_members(objects, sources.len(), dir)?
 	swift_imports = capture!("nm", ["-A", "-u", "-j"].concat(objects.map(|file| "${dir}/${file}")))?
 	Build.park_check(swift_imports.split_on("\n"), Build.beneath_roc)?
-	note!("RUN zig build (the worker runtime for ${target.roc}, into ${dir})")
-	ZigBuild.compile!(target, dir, Plain)?
-	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects).map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")
+	runtime = match caches {
+		Shared => ZigBuild.library!(target, Plain)?
+		Private => ZigBuild.private!(target, dir)?
+	}
+	step!(Cmd.new("libtool").args(Build.libtool_args("${root}/${library}", objects, "${root}/${runtime}").map(OsStr.from_str)).cwd(Path.utf8(dir)).env("ZERO_AR_DATE", "1"), "libtool -static -D (${objects.len().to_str()} Swift objects and libzl.a)")
 }
 
 ## Build each target's host twice, in two directories, require the same
@@ -290,8 +304,8 @@ reproduce! = || {
 		fingerprint = host_fingerprint!(target, sources, version)?
 		first_path = "build/host-${target.roc}-first.a"
 		second_path = "build/host-${target.roc}-second.a"
-		compile!(target, sources, Build.objects_dir(target), first_path)?
-		compile!(target, sources, "build/again-${target.roc}", second_path)?
+		compile!(target, sources, Build.objects_dir(target), first_path, Private)?
+		compile!(target, sources, "build/again-${target.roc}", second_path, Private)?
 		first = sha256!(first_path)?
 		second = sha256!(second_path)?
 		if first != second {
@@ -448,7 +462,7 @@ shims_current! = |roc, catalog| {
 		facts: [Reuse.tool!(roc, ["version"])?],
 	}
 	plan = Reuse.plans!([subject])?.first() ? |_| "The run shims have no fingerprint."
-	if Reuse.current!(plan, "") {
+	if Programs.keep!() == Reuse and Reuse.current!(plan, "") {
 		note!("REUSE the run shims' audit, whose inputs are unchanged")
 		return Ok({})
 	}

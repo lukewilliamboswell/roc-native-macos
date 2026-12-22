@@ -192,9 +192,12 @@ LinkInputs := [].{
 	audit : { undefined : List(Str), defined : List(Str), owners : List((Str, Str)), run_shim : List(Str) } -> { missing : List(Str), unused : List(Str) }
 	audit = |{ undefined, defined, owners, run_shim }| {
 		wanted = LinkInputs.references(undefined, defined)
+		# A host names tens of thousands of symbols, so look each up in a set.
 		owned = owners.map(|(name, _)| name)
-		missing = wanted.drop_if(|name| owned.contains(name) or LinkInputs.roc_provided(name) or name == "___dso_handle").sort_with(LinkInputs.compare)
-		unused = owned.drop_if(|name| wanted.contains(name) or run_shim.contains(name)).sort_with(LinkInputs.compare)
+		owned_set = Set.from_list(owned)
+		wanted_set = Set.from_list(wanted)
+		missing = wanted.drop_if(|name| owned_set.contains(name) or LinkInputs.roc_provided(name) or name == "___dso_handle").sort_with(LinkInputs.compare)
+		unused = owned.drop_if(|name| wanted_set.contains(name) or run_shim.contains(name)).sort_with(LinkInputs.compare)
 		{ missing, unused }
 	}
 
@@ -203,7 +206,7 @@ LinkInputs := [].{
 	references : List(Str), List(Str) -> List(Str)
 	references = |undefined, defined| {
 		symbols = |lines| lines.map(Str.trim).keep_if(|line| !line.is_empty() and !line.ends_with(":"))
-		local = symbols(defined)
+		local = Set.from_list(symbols(defined))
 		LinkInputs.unique(symbols(undefined).drop_if(|name| local.contains(name)))
 	}
 
@@ -436,7 +439,11 @@ LinkInputs := [].{
 	hex = |digit| Str.from_utf8_lossy([if (digit < 10) '0' + digit else 'a' + digit - 10])
 
 	unique : List(Str) -> List(Str)
-	unique = |names| names.fold([], |seen, name| if (seen.contains(name)) seen else seen.append(name))
+	unique = |names|
+		names.fold(
+			{ seen: Set.empty(), kept: [] },
+			|{ seen, kept }, name| if (seen.contains(name)) { seen, kept } else { seen: seen.insert(name), kept: kept.append(name) },
+		).kept
 
 	compare : Str, Str -> [Before, Same, After]
 	compare = |a, b| LinkInputs.compare_bytes(a.to_utf8(), b.to_utf8())

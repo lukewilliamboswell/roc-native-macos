@@ -45,10 +45,17 @@ the Xcode tools. The stages run in the order shown.
 
 `examples, fixtures` and `bench` record and check each test spec as
 they run it. A new app takes part automatically. `(demo …)` recordings
-and the separate negative sentry test are excluded. These stages share a
-fresh `build/observatory/` directory. Concurrent runs wait for the previous
-gate to finish reading its captures. Each test must leave one nonempty
-database there. Extra, missing and duplicate paths fail the gate.
+and the separate negative sentry test are excluded. These stages share
+`build/observatory/`, which the gate empties first. Concurrent runs wait for
+the previous one to finish reading its captures. Each test must leave one
+nonempty database there. Extra, missing and duplicate paths fail the run.
+
+A smoke run keeps the capture of each spec that it does not run again, and
+checks it with the new ones. A change to the checks or their queries thus
+judges every capture without running the specs. A spec whose capture is
+missing or changed runs again. Its pass is recorded only after the whole set
+of captures is accounted for, and `METRICS=1`, which judges nothing, records
+none.
 
 The gate records with `lossless,sentry`. It checks SQLite integrity and
 foreign keys, final state `complete`, a clean shutdown and pressure mode
@@ -82,10 +89,16 @@ replaces the gate, and it refuses `--update`.
 
 Every run ends with the time each stage took and, after `host-tests`, the
 slowest suites in each build. Look there when a change makes the gate
-slower. Programs, host test runners and seeded campaigns that passed are
-kept while their sources, compiler, options and environment stay the same.
-Their records are in `build/reuse/`. A failure is never kept. Delete that
-directory to run everything again.
+slower. Programs, host libraries and host test runners are kept while their
+sources, compiler, options and environment stay the same. A smoke run also
+keeps the app tests, star suites, specs and plain host tests that passed
+with the same files, and the core typecheck, concurrency diagnostics, Zig
+runtime tests and the audit of the compiler's run shims. The gate runs all
+of those checks again every time and keeps only what was built from the same
+inputs. The records are in `build/reuse/`, and a failure is never kept.
+
+When `build` fails, the stages that run its programs are reported as
+`SKIPPED` and the run fails. The other stages still run.
 
 On a terminal the result
 words (`PASS, FAIL, SKIP, passed, failed`) are coloured; `NO_COLOR`
@@ -105,7 +118,7 @@ when checking an example or scaffold.
 | `blueprint run check` | the pull-request gate; `check -- STAGE...` runs the named stages and `check -- --smoke` a quick subset
 | `blueprint run build` | `scripts/build.roc`: host, stubs, examples and fixture apps; `build -- counter` for one, `build -- --platform` for none, with `--native` for this Mac's host alone, `build -- glue` to regenerate the glue
 | `blueprint run link-inputs` | `scripts/link_inputs.roc`, the producer of the linker-input release: `-- build DIR`, `-- stubs DIR`, `-- fingerprint`
-| `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), building the host first when it is missing
+| `blueprint run run` | `scripts/run.roc`: `run -- NAME` starts one example from its directory (`roc src/main.roc`), after building the platform's inputs for this Mac where they are missing or out of date
 | `blueprint run test-models` | run all Quint models, or the named models, with optional `--seed, --max-steps, --max-samples, --n-traces` and `--quint`
 | `blueprint run test-host` | compile and run the Swift host unit tests in all three builds, with `-- --sanitize MODE` for one build, `-- --list` to list cases or `-- --filter NAME` to select cases
 | `blueprint run test` | `roc test` on the platform root, every example and every fixture app
