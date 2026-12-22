@@ -21,8 +21,11 @@ The `bench` stage records each spec and compares the recordings:
 
 * A job that answers makes the same allocations and lets its thread go four
   times (`alloc_calls, alloc_bytes, waits` in `worker_jobs`), at every size.
-* A stop tries to interrupt a job twice at most, on average (`stop_tries`), and
-  sends one signal to a job that computes, or a second one to a few.
+* A stop tries to interrupt a job no more often than its time allows: once after
+  1 ms and then every 10 ms (`stop_tries` against `cancel_done_ns -
+  cancel_requested_ns`). A thread that waits for a core gets no second signal, so
+  most jobs that compute need one. On a busy machine a stop takes longer, and may
+  send more.
 * What the page allocates and sends for one more job does not rise.
 
 Only counts are compared. The check prints the threads that jobs ran on but does

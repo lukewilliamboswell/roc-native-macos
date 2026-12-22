@@ -1344,6 +1344,10 @@ capture_waits_work! = |root| {
 					"SELECT (SELECT COUNT(DISTINCT thread_id) FROM spans WHERE span='roc-work'),",
 					"(SELECT SUM(stop_tries) FROM worker_jobs WHERE cancel_requested_ns IS NOT NULL),",
 					"(SELECT COALESCE(SUM(stop_tries), 0) FROM worker_jobs WHERE task='bench/waits/endless'),",
+					# The first try comes 1 ms after the stop at the earliest, and
+					# the others 10 ms apart (host/zig/src/timers.zig). A job that
+					# waited may have one more, on its way to a thread.
+					"(SELECT COUNT(*) FROM worker_jobs WHERE cancel_requested_ns IS NOT NULL AND stop_tries > (cancel_done_ns - cancel_requested_ns + 9000000) / 10000000 + (task<>'bench/waits/endless')),",
 					"(SELECT SUM(alloc_calls) FROM turns), (SELECT SUM(command_bytes) FROM turns),",
 					"(SELECT group_concat(DISTINCT alloc_calls || ' allocations, ' || alloc_bytes || ' bytes, ' || waits || ' waits') FROM worker_jobs WHERE outcome='ok' AND task='bench/waits/nap');",
 				],
@@ -1351,23 +1355,21 @@ capture_waits_work! = |root| {
 			)
 			read = allocation_query!(path, sql)?
 			match read.trim().split_on("|") {
-				[threads, tries, signals, allocations, command_bytes, job] => {
+				[threads, tries, signals, hurried, allocations, command_bytes, job] => {
 					run = {
 						jobs,
 						job,
-						tries: U64.from_str(tries) ?? 0,
 						signals: U64.from_str(signals) ?? 0,
 						allocations: U64.from_str(allocations) ?? 0,
 						command_bytes: U64.from_str(command_bytes) ?? 0,
 					}
-					# A job that waits may end before the first try.
-					if run.tries > 2 * jobs {
-						$problems = $problems.append("${shown}: the stops tried ${tries} times to interrupt ${jobs.to_str()} jobs")
+					if hurried != "0" {
+						$problems = $problems.append("${shown}: ${hurried} stops tried to interrupt their jobs more often than the time they took allows")
 					}
-					# One signal ends a job that computes, and an eighth of the
-					# jobs of `stops` do. A few may need a second.
+					# Only a signal ends a job that computes, and an eighth of the
+					# jobs of `stops` do.
 					computing = if (name == "stops") jobs // 8 else 0
-					if run.signals < computing or 4 * run.signals > 5 * computing + 4 {
+					if run.signals < computing {
 						$problems = $problems.append("${shown}: ${signals} signals stopped ${computing.to_str()} jobs that compute")
 					}
 					if !job.ends_with(" 4 waits") or job.contains(" waits,") {

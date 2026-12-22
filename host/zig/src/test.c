@@ -344,6 +344,19 @@ static uint8_t spinning_job(void *context) {
     return 0;
 }
 
+// Its work after the jump takes longer than a stop waits between two signals.
+static uint8_t landed_job(void *context) {
+    struct computing *job = context;
+    atomic_store(&job->running, true);
+    if (_setjmp(job->guard) == 0) MOVED(spin, job->image)(&job->turns);
+    zl_stop_landed();
+    const uint32_t tries = zl_stop_tries();
+    usleep(50 * 1000);
+    check(zl_stop_tries() == tries, "a signal was sent to a job that had left Roc's code");
+    atomic_store(&job->unwound, true);
+    return 0;
+}
+
 // It computes with less room on its stack than the frame of a signal takes.
 static uint8_t narrow_job(void *context) {
     struct computing *job = context;
@@ -510,6 +523,11 @@ static void stops(unsigned strays) {
     }
 
     run_jobs(deaf_job, 1);
+    zl_cancel(jobs[0].handle);
+    wait_for_completed(++completed);
+    zl_drop(jobs[0].handle);
+
+    run_jobs(landed_job, 1);
     zl_cancel(jobs[0].handle);
     wait_for_completed(++completed);
     zl_drop(jobs[0].handle);

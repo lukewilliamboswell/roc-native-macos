@@ -45,6 +45,9 @@ void *zl_current(void);
 // How often a stop has tried to interrupt the running coroutine: each signal
 // sent, and each time that it was found without a thread. Zero outside one.
 uint32_t zl_stop_tries(void);
+// The stopped job that calls this has left Roc's code for good, so no more
+// signals are sent to it.
+void zl_stop_landed(void);
 
 // Yields the running coroutine, which may resume on another executor thread.
 void zl_yield(void);

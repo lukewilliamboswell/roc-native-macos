@@ -388,6 +388,7 @@ final class WorkerThread: @unchecked Sendable {
 
     /// The call unwound: report why, and replace the instance.
     private func lost() -> JobOutcome {
+        if context.pointee.fault == 0 { zl_stop_landed() }
         let outcome = JobOutcome.lost(context.pointee.fault, context.faultMessage)
         if Settings.current.trace {
             let why = context.pointee.fault == 0 ? "stopped" : WorkFault.of(context.pointee.fault).name

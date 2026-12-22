@@ -33,6 +33,7 @@ comptime {
     checkExport("roc_wait_sleep", jobs.sleep);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
+    checkExport("zl_stop_landed", runtime.stopLanded);
     checkExport("zl_stop_tries", runtime.stopTries);
     checkExport("zl_yield", runtime.yield);
     checkExport("zl_stat", runtime.stat);

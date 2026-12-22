@@ -98,6 +98,11 @@ pub fn drop(task: ?*c.zl_task) callconv(.c) void {
     Task.of(task).release();
 }
 
+pub fn stopLanded() callconv(.c) void {
+    const task = running() orelse return;
+    if (task.stopped.load(.acquire)) timers.ended(task);
+}
+
 pub fn stopTries() callconv(.c) u32 {
     const task = running() orelse return 0;
     return task.tries.load(.monotonic);
