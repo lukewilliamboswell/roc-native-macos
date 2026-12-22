@@ -1739,6 +1739,15 @@ The menu bar gets the next chance. An enabled menu item's key equivalent
 wins over a `Ui.shortcut` on the same key. Plain, Shift and Option menu
 equivalents yield to the text editor while the user is typing.
 
+A standard item such as Hide or Quit can have the key that you gave a
+command. The app then warns you, its author, once on standard error, as in
+`the shortcut "cmd+h" runs the standard menu item "Hide Music", so choose
+another key.` For a menu item the sentence starts with `the key "cmd+h" of the
+menu item`, or says that macOS removed or changed the key. A spec fails with
+the same sentence until you choose another key. If the key is one that a person gave to another menu item in
+System Settings, their choice wins and nobody gets a warning: neither you nor
+they have made a mistake.
+
 Use `Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| ...) })`
 for a key outside the menu bar. A shortcut that hears the key prevents its
 default action. Key names follow the DOM (`Enter, Escape, ArrowUp`, …).
@@ -1834,8 +1843,8 @@ those in menu bar windows and popovers.
 | Edit | Paste | Command-V
 | Edit | Delete |
 | Edit | Select All | Command-A
-| View | Reload (bare development program) | Command-R
-| View | Rebuild and Reload (development bundle) | Command-R
+| View | Reload (only under `roc run macos dev`) | Command-R
+| View | Rebuild and Reload (only under `roc run macos dev --bundle`) | Command-R
 | View | Show Toolbar | Option-Command-T
 | View | Enter Full Screen | Control-Command-F
 | Window | Minimize | Command-M

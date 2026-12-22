@@ -1,7 +1,7 @@
 (test "app commands move focus after layout"
   (steps
     (choose (segmented) "Focus")
-    (press "cmd+m")
+    (press "cmd+j")
     (expect-focused (text-field "Mounted this turn"))
     (press "cmd+e")
     (expect-focused (text-area))
@@ -10,7 +10,7 @@
     (click (button "Disable next"))
     (press "cmd+d")
     (expect-focused (text-area))
-    (press "cmd+h")
+    (press "cmd+u")
     (expect-absent (button "Can hide"))
     (expect-focused (text-area))
     (press "cmd+1")

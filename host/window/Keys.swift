@@ -40,7 +40,7 @@ extension Host {
         let flags = Menus.keyFlags(event.modifierFlags) | (down && event.isARepeat ? 16 : 0)
         let result = routeKey(event, name: name, code: Keymap.keyCode(event.keyCode), flags: flags,
                               in: owner, from: origin, modal: owner.sheetOwner != nil || popover != nil,
-                              menu: menu, driven: Settings.current.screen == .virtual)
+                              menu: menu, using: AppKitMenuCommands())
         guard result == .appKit else { return nil }
         // AppKit's normal dispatch can offer the same event to the menu bar
         // again. Keep the rest of its responder processing intact.
@@ -49,7 +49,7 @@ extension Host {
     }
 
     func routeKey(_ event: NSEvent, name: String, code: String, flags modifiers: UInt8, in owner: WindowHost,
-                  from window: NSWindow, modal: Bool, menu: NSMenu?, driven: Bool) -> KeyDelivery {
+                  from window: NSWindow, modal: Bool, menu: NSMenu?, using commands: any MenuCommands) -> KeyDelivery {
         owner.responderShortcut = nil
         var flags = modifiers
         let responder = window.firstResponder
@@ -64,7 +64,7 @@ extension Host {
         while let v = view, byView[ObjectIdentifier(v)] == nil { view = v.superview }
         let target = view.flatMap { byView[ObjectIdentifier($0)] }
         let result = dispatchKey(event, name: name, code: code, flags: flags, target: target, inText: inText,
-                                 in: owner, modal: modal, menu: menu, driven: driven) {
+                                 in: owner, modal: modal, menu: menu, using: commands) {
             if event.type == .keyDown, flags & 32 == 0 {
                 owner.responderShortcut = ResponderShortcut(event, name: name, code: code, flags: flags, inText: inText)
             }
@@ -73,19 +73,24 @@ extension Host {
     }
 
     func dispatchKey(_ event: NSEvent, name: String, code: String, flags: UInt8, target: Node?, inText: Bool,
-                     in owner: WindowHost, modal: Bool, menu: NSMenu?, driven: Bool,
+                     in owner: WindowHost, modal: Bool, menu: NSMenu?, using commands: any MenuCommands,
                      unhandled: () -> Void = {}) -> KeyDelivery {
         let down = event.type == .keyDown
         if let prevent = hearInElements(down: down, key: name, code: code, flags: flags, target: target,
                                         inText: inText, in: owner) {
             return prevent ? .prevented : .appKit
         }
-        if hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, driven: driven) {
+        if hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, using: commands) {
             return .menu
         }
         if let prevent = hearInDocument(down: down, key: name, code: code, flags: flags, inText: inText,
                                         scope: .immediate, in: owner) {
             return prevent ? .prevented : .appKit
+        }
+        // The shipped app has no such item, and then no second search.
+        if Menus.standard?.development != nil,
+           hearInMenu(event, name: name, flags: flags, inText: inText, modal: modal, menu: menu, development: true, using: commands) {
+            return .menu
         }
         unhandled()
         return .appKit
@@ -103,12 +108,13 @@ extension Host {
     }
 
     func hearInMenu(_ event: NSEvent, name: String, flags: UInt8, inText: Bool, modal: Bool,
-                    menu: NSMenu?, driven: Bool) -> Bool {
+                    menu: NSMenu?, development: Bool = false, using commands: any MenuCommands) -> Bool {
         guard event.type == .keyDown, flags & 32 == 0, !(inText && flags & 9 == 0), let menu else { return false }
         if modal && (name == "Enter" || name == "Escape" || (name == "." && flags & 15 == 8)) {
             return false
         }
-        return Menus.performKeyEquivalent(event, in: menu, driven: driven)
+        return development ? Menus.performDevelopmentKey(event, using: commands)
+            : Menus.performKeyEquivalent(event, in: menu, using: commands)
     }
 
     func hearInDocument(down: Bool, key: String, code: String, flags: UInt8, inText: Bool,
@@ -141,11 +147,24 @@ extension Host {
         return heard.prevent
     }
 
-    func warnAboutShadowedKey(on node: Node, in menu: NSMenu?) {
+    /// A command of the whole app is judged by the window in front.
+    func findLostMenuKeys() {
+        menuKeyProblems = menuMirror.lostKeys { item, node in
+            Menus.isAvailable(item, in: (self.window(of: node) ?? self.activeWindow)?.window)
+        }
+    }
+
+    func findShadowedKey(on node: Node, in menu: NSMenu?) {
+        shortcutProblems.removeValue(forKey: ObjectIdentifier(node))
         guard let map = node.attrs["keymap-down"], let menu,
-              let (item, entry) = Menus.shadowingItem(in: menu, entries: Keymap(map).entries) else { return }
-        let chord = Menus.chordName(entry.key, flags: entry.commandModifiers)
-        say("The document shortcut \(Host.quote(chord)) is shadowed by the menu item \(Host.quote(item.title)).")
+              let (item, entry) = Menus.shadowingItem(in: menu, entries: Keymap(map).entries,
+                                                         window: window(of: node)?.window) else { return }
+        let chord = Host.quote(Menus.chordName(entry.key, flags: entry.commandModifiers)), title = Host.quote(item.title)
+        if item is AppMenuItem {
+            say("The document shortcut \(chord) is shadowed by the menu item \(title).")
+        } else {
+            shortcutProblems[ObjectIdentifier(node)] = "the shortcut \(chord) runs the standard menu item \(title), so choose another key"
+        }
     }
 
     /// The DOM `key` of an AppKit event: a named key, or the characters the

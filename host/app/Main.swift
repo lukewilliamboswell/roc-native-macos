@@ -38,7 +38,10 @@ struct Main {
         let spec = SpecSteps.launch(launch.arguments)
         let app = Observe.current != nil ? CaptureApplication.shared : NSApplication.shared
         app.setActivationPolicy(.regular)
-        let reloadMode = AppDelegate.reloadMode(bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
+        // The keys that this Mac's owner chose in System Settings are not
+        // the app's, so a spec has the same keys on every Mac.
+        if spec != nil { NSMenuItem.usesUserKeyEquivalents = false }
+        let reloadMode = AppDelegate.reloadMode(development: Settings.current.development, bundlePath: bundle.bundlePath, infoDictionary: bundle.infoDictionary)
         let delegate = AppDelegate(spec: spec, reloadMode: reloadMode, probes: probes)
         Menus.buildStandardBar(delegate: delegate)
         app.delegate = delegate

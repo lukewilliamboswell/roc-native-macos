@@ -13,8 +13,8 @@ Try this with Stopwatch from the examples archive. Its `reload` spec
 checks what happens to the stopwatch state when the engine mounts again.
 
 On a Mac, `roc run macos dev`, run from the app's directory,
-starts the app for hot reloading. It runs `roc src/main.roc` (you can run
-that yourself, and `roc run src/main.roc` is the same), which compiles the app with Roc's fast
+starts the app for hot reloading. It runs `ROC_DEV=1 roc src/main.roc` (you can run
+that yourself; without `ROC_DEV=1` the app has no Reload command), which compiles the app with Roc's fast
 development backend and starts it straight from the compiler, with no
 `.app`. Roc also watches the root module and every module and local package
 it imports.
@@ -22,7 +22,8 @@ When you save a change that compiles, Roc rebuilds the app in the background
 and loads the new code into the running program; a change that does not
 compile prints its errors and leaves the running code alone. Quit the app to
 return to the terminal. Choose View > Reload (Command-R) to remount the app.
-In a development bundle this command is View > Rebuild and Reload.
+In a development bundle this command is View > Rebuild and Reload. If your app
+uses Command-R itself, the key runs your command. Reload stays in the menu.
 
 [source,sh]
 ----

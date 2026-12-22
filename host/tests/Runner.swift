@@ -52,8 +52,7 @@ enum Runner {
             limit.start(test.name)
             defer { limit.stop() }
             do {
-                // No run loop empties a pool here, and AppKit's work grows
-                // with the windows that an earlier case left alive.
+                // No run loop empties a pool here.
                 try autoreleasepool { try test.run(inProcess: arguments.first == "--case") }
                 print("PASS \(test.name)")
             } catch let error as CheckFailure {

@@ -506,7 +506,7 @@ App := [].{
 			}
 			$prior = Ok(current)
 			Stdout.line!("Running ${current.path}. Command-R rebuilds and relaunches it, and Command-Q quits it.")?
-			command = Cmd.new(OsStr.from_str(current.program)).inherit_stdio()
+			command = Cmd.new(OsStr.from_str(current.program)).env("ROC_DEV", "1").inherit_stdio()
 			ran = App.observe_command(command, recording).run!()?
 			outcome = match ran.status {
 				Exited(code) => Exited(code)
@@ -570,11 +570,12 @@ App := [].{
 	## for the list of files it watches) lands in `.macos/`, not in the
 	## app's directory. The app then looks for its images in `../assets`, the
 	## app's `assets/`, unless `ROC_ASSETS` already says where they are.
+	## `ROC_DEV` gives the app its *Reload* command.
 	dev_run : Str, Bool, List(Str) -> { dir : Str, args : List(Str), env : List((Str, Str)) }
 	dev_run = |entry, assets_set, replacements| {
 		dir: App.work,
 		args: replacements.append("../${entry}"),
-		env: if (assets_set) [] else [("ROC_ASSETS", "../${App.assets}")],
+		env: [("ROC_DEV", "1")].concat(if (assets_set) [] else [("ROC_ASSETS", "../${App.assets}")]),
 	}
 
 	## Whether the app can run here: a Mac runs it, Apple silicon or Intel,
@@ -817,7 +818,7 @@ expect {
 expect Observing.host_variable(App.dev_observation(Unrecorded, Bool.False)) == Set("sentry,to=none")
 expect Observing.host_variable(App.dev_observation(Unrecorded, Bool.True)) == Cleared
 expect [Bool.True, Bool.False].all(|inherited| App.dev_observation(Recorded({}), inherited) == Recorded({}))
-expect [App.dev_run("src/main.roc", Bool.False, []), App.dev_run("src/main.roc", Bool.True, [])] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [] }]
+expect [App.dev_run("src/main.roc", Bool.False, []), App.dev_run("src/main.roc", Bool.True, [])] == [{ dir: ".macos", args: ["../src/main.roc"], env: [("ROC_DEV", "1"), ("ROC_ASSETS", "../assets")] }, { dir: ".macos", args: ["../src/main.roc"], env: [("ROC_DEV", "1")] }]
 
 ## Preserve the declaration in the pure arguments and put compiler flags
 ## before the app entry in dev, since arguments after it reach the app.

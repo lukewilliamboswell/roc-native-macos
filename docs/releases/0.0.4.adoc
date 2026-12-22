@@ -316,6 +316,16 @@ chapter lists the accessibility requirements for new controls.
 
 Counter has an icon, a README, keyboard shortcuts, and `grants`.
 
+In a spec, `press` now runs what the key runs for a person. A key that a
+standard menu item has first, such as Command-H, no longer reaches the app's
+own command. The specs of an app that asks for such a key fail and name the
+item. Choose another key for the command.
+
+View > Reload appears only under `roc run macos dev`, so specs see the menu
+bar of the shipped app: remove `(item "Reload" :key "cmd+r")` from a full
+menu bar expectation. An app's own Command-R now comes before Reload. To run
+`roc src/main.roc` yourself with Reload, set `ROC_DEV=1`.
+
 == For contributors
 
 The gate records every example, fixture and benchmark test spec and

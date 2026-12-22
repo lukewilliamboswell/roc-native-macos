@@ -502,8 +502,10 @@ At launch, `Main` filters the process environment and arguments for
 in `Info.plist`. In these bundles, host development options require
 `RocDevelopmentVariables` to be a boolean true. The tool includes this
 key in development builds and ad hoc packages and omits it before
-signing for distribution. Bare executables offer *Reload*. Bundles with
-the development marker offer *Rebuild and Reload*. macOS grants a signed app access based on
+signing for distribution. `roc run macos dev` sets `ROC_DEV=1`. Only then
+does a bare executable offer *Reload*, and a bundle *Rebuild and Reload*, so
+a spec and every other run have the menus of the shipped app. The app's own
+Command-R comes before either command. macOS grants a signed app access based on
 its identity. The lock prevents a launcher from using the host's spec
 driver or development overrides with that access. Only `Settings` reads
 host development variables. This filtering leaves the process's

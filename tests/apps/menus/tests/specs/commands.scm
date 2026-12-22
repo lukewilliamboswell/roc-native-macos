@@ -29,7 +29,6 @@
           (item "Backward" :key "cmd+Backspace")
           (item "Forward" :key "cmd+Delete"))
         (menu "View"
-          (item "Reload" :key "cmd+r")
           (item "Show Toolbar" :key "opt+cmd+t")
           (item "Pinned" :checked #f)
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
@@ -74,7 +73,6 @@
           (item "Backward" :key "cmd+Backspace")
           (item "Forward" :key "cmd+Delete"))
         (menu "View"
-          (item "Reload" :key "cmd+r")
           (item "Show Toolbar" :key "opt+cmd+t")
           (item "Pinned" :checked #t)
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
@@ -124,17 +122,16 @@
           (item "Delete")
           (item "Select All" :key "cmd+a"))
         (menu "View"
-          (item "Reload" :key "cmd+r")
           (item "Show Toolbar" :key "opt+cmd+t")
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
-        (menu "Alternate" (item "Choose"))
+        (menu "Alternate" (item "Choose" :key "cmd+r"))
         (menu "Window"
           (item "Minimize" :key "cmd+m")
           (item "Zoom")
           (separator)
           (item "Bring All to Front"))
         (menu "Help")))
-    (menu "Alternate" "Choose")
+    (press "cmd+r" :heard true)
     (expect-visible (text "Alternate"))
     (click (button "Switch Menu Bar"))
     (expect-menu-bar
@@ -165,7 +162,6 @@
           (item "Backward" :key "cmd+Backspace")
           (item "Forward" :key "cmd+Delete"))
         (menu "View"
-          (item "Reload" :key "cmd+r")
           (item "Show Toolbar" :key "opt+cmd+t")
           (item "Pinned" :checked #t)
           (item "Enter Full Screen" :key "cmd+ctrl+f"))
@@ -186,4 +182,4 @@
     (expect-menu-bar :contains
       (menu-bar
         (menu "File" (item "Close Window" :key "cmd+w"))
-        (menu "View" (item "Reload" :key "cmd+r") (item "Show Toolbar" :key "opt+cmd+t") (item "Enter Full Screen" :key "cmd+ctrl+f"))))))
+        (menu "View" (item "Show Toolbar" :key "opt+cmd+t") (item "Enter Full Screen" :key "cmd+ctrl+f"))))))

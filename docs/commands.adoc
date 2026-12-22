@@ -27,6 +27,11 @@ an empty payload. A toggle receives the requested state and its checkmark
 follows the app's `checked` signal.
 
 Call `(menu "Playback" "Next")` in a spec to exercise a command by title.
+Choose keys that the xref:ui.adoc#menus[standard menus] do not use. If a
+standard item comes first in the menu bar, the key runs that item and never
+your command. `roc run macos test` fails with the key and both names when an app
+asks for the key of Hide, Quit, Close Window, Minimize or full screen.
+
 To-Do tests its File command by title and tests Command-N through
 `press`. Use `expect-menu-bar :contains` to check whole menus while allowing
 the App menu's name to follow the project the user created.

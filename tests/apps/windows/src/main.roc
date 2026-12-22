@@ -18,6 +18,7 @@ main = Engine.program_store(
 		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
+		Ok("standard-keys") => standard_keys()
 		Ok("fit") => state_window(Zoomed, Bool.True)
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
@@ -138,6 +139,32 @@ state_window = |state, fit|
 				Ui.text(cells.reports.signal(), {}),
 				Ui.button("Grow", { on_press: Engine.handle(|_| [cells.tall.set(Bool.True)]) }),
 				Engine.when(cells.tall.signal(), || Ui.text("More room", { style: LargeTitle }), || Ui.empty()),
+			],
+		),
+	)
+
+## The window has no full screen and the sheet does not close, so the app can
+## use the keys of both commands there.
+standard_keys : () -> Elem(Engine.StoreRoot(_))
+standard_keys = ||
+	Ui.window(
+		{ resizing: FixedSize },
+		Ui.vstack(
+			{},
+			[
+				Ui.text(cells.last_action.signal(), {}),
+				Ui.button("Open", { on_press: Engine.handle(|_| [cells.adding.set(Presented)]) }),
+				Ui.shortcut([Ui.control("f").primary()], { on_key: Engine.handle(|_| [cells.last_action.set("Full-screen key")]) }),
+				Ui.sheet(
+					{ presentation: cells.adding.signal(), label: "Keys", on_cancel: Engine.handle(|_| [cells.adding.set(Dismissed)]) },
+					Ui.vstack(
+						{},
+						[
+							Ui.text("Press Command-W", {}),
+							Ui.shortcut([Ui.command_key("w")], { on_key: Engine.handle(|_| [cells.last_action.set("Close key"), cells.adding.set(Dismissed)]) }),
+						],
+					),
+				),
 			],
 		),
 	)

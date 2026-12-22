@@ -12,28 +12,37 @@ A spec that passes shows that the app works for the person who uses it. Today th
 
 ## Where the paths part today
 
-Read from the source. No bug has been traced to one of these yet. The first row can hide one that its own comment describes.
+Read from the source. No bug has been traced to one of these yet. A menu shortcut was the worst, and is fixed: a spec ran the app's command for a key that AppKit gives to Hide or Quit.
 
 Worst first:
 
 | # | What | In a spec | What specs miss |
 |---|---|---|---|
-| 1 | Menu shortcuts (`Menus.performKeyEquivalent`, `Keys.swift`) | Uses the shortcut that the app declared, skips `menu.update()`, and ignores items that are not the app's | AppKit can change a shortcut when the menu is installed, for example when a system item has it. The spec passes and the key does nothing for a person |
-| 2 | Popovers (`PopoverHost.sync`) | Never shown. Can be dismissed with no anchor | Anchoring, the popover's window and key loop, native dismissal |
-| 3 | Sheets (`Sheets.swift`) and alerts (`Alerts.swift`) | The queue runs, but no sheet or alert opens. Its answer is dispatched directly | The order in which AppKit ends one sheet and begins the next, default and cancel keys, focus on return |
-| 4 | Quitting and closing (`WindowLifecycle.swift`, six branches) | Calls `shouldTerminate` and exits. No reply to `terminate`, and `post` in place of `MainActorHop.post` | The nested run loop of `terminate`, and the reply that AppKit waits for |
-| 5 | Showing and activating a window (`DocumentWindows.swift`, four branches) | `orderFrontRegardless` and a direct call to `becameMain`. Skips `refit` | Key and main status from AppKit, the second fit after ordering, which window follows a closed one |
-| 6 | Window states (`WindowHost.simulatesPresentation`) | Sets the frame and state itself | `miniaturize`, `zoom`, `toggleFullScreen` and their callbacks |
-| 7 | Saving and choosing files (`FileService.swift`) | A save is dropped unless `ROC_SAVE_DIR` is set. A click on a file button fails the step | The write itself, by default, and the panel's place in the queue of sheets |
-| 8 | Token fields (`TokenField.reconcile`, `TokenFieldKind`) | Does not take focus back after a correction. Gives AppKit no completions | Editing after the app refuses a token, and the completion menu |
-| 9 | Saved layout (`Split.setAttribute`, `Lists.swift`) | `remember` is ignored, and saved columns are not restored | All of restoring. Storage is already empty in a spec, so the branch is not needed |
-| 10 | Colour wells and combo boxes (`ColorWellKind`, `TextFieldKind`) | Mouse, space and `performClick` do nothing. Arrow keys fail the step | Keyboard use of both controls |
-| 11 | Surfaces (`DrawingSurface.updateTicking`, `SurfaceRenderer.choice`, `MetalRenderer.program`) | Draws hidden windows, with Core Graphics, and compiles shaders at once | The Metal renderer unless a step asks for it, a shader that arrives late, `nextDrawable`, the copy to a drawable, presenting and its lag, skipped frames, and a surface whose frame Metal never reports |
-| 12 | Announcements (`Host.swift` 948) | Kept in a list | The post to AppKit |
-| 13 | Recorded input (`Host.swift` 378 and 390) | Not recorded | Nothing the app sees. The recorder should take a step as its input |
-| 14 | Window title (`DocumentWindows.swift` 11) | "Roc" in place of the app's name | The default title |
+| 1 | Popovers (`PopoverHost.sync`) | Never shown. Can be dismissed with no anchor | Anchoring, the popover's window and key loop, native dismissal |
+| 2 | Sheets (`Sheets.swift`) and alerts (`Alerts.swift`) | The queue runs, but no sheet or alert opens. Its answer is dispatched directly | The order in which AppKit ends one sheet and begins the next, default and cancel keys, focus on return |
+| 3 | Quitting and closing (`WindowLifecycle.swift`, six branches) | Calls `shouldTerminate` and exits. No reply to `terminate`, and `post` in place of `MainActorHop.post` | The nested run loop of `terminate`, and the reply that AppKit waits for |
+| 4 | Showing and activating a window (`DocumentWindows.swift`, four branches) | `orderFrontRegardless` and a direct call to `becameMain`. Skips `refit` | Key and main status from AppKit, the second fit after ordering, which window follows a closed one |
+| 5 | Window states (`WindowHost.simulatesPresentation`) | Sets the frame and state itself | `miniaturize`, `zoom`, `toggleFullScreen` and their callbacks |
+| 6 | Saving and choosing files (`FileService.swift`) | A save is dropped unless `ROC_SAVE_DIR` is set. A click on a file button fails the step | The write itself, by default, and the panel's place in the queue of sheets |
+| 7 | Token fields (`TokenField.reconcile`, `TokenFieldKind`) | Does not take focus back after a correction. Gives AppKit no completions | Editing after the app refuses a token, and the completion menu |
+| 8 | Saved layout (`Split.setAttribute`, `Lists.swift`) | `remember` is ignored, and saved columns are not restored | All of restoring. Storage is already empty in a spec, so the branch is not needed |
+| 9 | Colour wells and combo boxes (`ColorWellKind`, `TextFieldKind`) | Mouse, space and `performClick` do nothing. Arrow keys fail the step | Keyboard use of both controls |
+| 10 | Surfaces (`DrawingSurface.updateTicking`, `SurfaceRenderer.choice`, `MetalRenderer.program`) | Draws hidden windows, with Core Graphics, and compiles shaders at once | The Metal renderer unless a step asks for it, a shader that arrives late, `nextDrawable`, the copy to a drawable, presenting and its lag, skipped frames, and a surface whose frame Metal never reports |
+| 11 | Announcements (`Host.swift` 948) | Kept in a list | The post to AppKit |
+| 12 | Recorded input (`Host.swift` 378 and 390) | Not recorded | Nothing the app sees. The recorder should take a step as its input |
+| 13 | Window title (`DocumentWindows.swift` 11) | "Roc" in place of the app's name | The default title |
+| 14 | Keys chosen in System Settings (`Main.swift` 43) | Turned off, so that a spec has the same keys on every Mac | A key that a person gave to another menu item. The boot source supplies the chosen keys, none unless setup gives one with `(menu-key "Hide" "cmd+j")` |
 
 These are edges already, and stay as sources of values: the clock and environment at mount, media queries, the time zone, storage in memory, the scripted pointer, the manual frame clock, the fixed screen and scale, held HTTP requests and timers, and the manual audio clock. The fatal alert is also one: a spec reports the message on standard error.
+
+A key press takes the same path for a menu item, and still differs in these ways:
+
+- `press` sends fixed ANSI key positions, so a shortcut on another keyboard layout is not tested.
+- A Command key that nobody claims stops after the document shortcuts. AppKit would offer it to the views of the window.
+- Paste is available when the person's clipboard has text, because the text view that answers reads it. Give the spec's window a pasteboard of its own.
+- With a sheet open, `press` looks for a target in the sheet and then in the app. AppKit also looks in the main window behind it.
+- A key in a popover goes to its owner's window, because the popover is not shown. A `Ui.shortcut` there is also judged by that window: whether Close Window has its key depends on the owner and not on the popover. Judge it by the popover's own window once that is shown.
+- `models/key_dispatch.qnt` does not have the search for Reload after the document's shortcuts. Add it, with the replay, so that the order is checked for a development session too.
 
 ## How an app could tell
 
@@ -62,9 +71,10 @@ struct Edges {
 }
 ```
 
+- `MenuCommands` is the pattern to follow. The host finds the menu item for a key in one way, and only the last call, to AppKit or to a spec's window, has two sources.
 - No source has a property that says which one it is. `Host`, `WindowHost` and the element kinds hold no `SpecSteps`, and `Settings` loses `spec`.
 - `driver/` owns the spec's sources and calls the host as AppKit does: through actions, delegate methods and events.
-- Sheets, alerts, popovers and menus lose their branch altogether. Their windows open, off the person's screen and without activating the app. Find out first whether AppKit presents a sheet, a popover and a miniaturized window for an app that is never active. Where it does not, the edge is the call to AppKit and the callbacks it would make, behind one of the sources above, and a host test runs the live one.
+- Sheets, alerts and popovers lose their branch altogether. Their windows open, off the person's screen and without activating the app. Find out first whether AppKit presents a sheet, a popover and a miniaturized window for an app that is never active. Where it does not, the edge is the call to AppKit and the callbacks it would make, behind one of the sources above, and a host test runs the live one.
 - A file panel is an answer from a person, so its edge is the panel. The write after it is always real, into the spec's own folder.
 
 Do this one row at a time, in the order of the table. Each removes its branch and adds the spec that was not possible before.
@@ -79,7 +89,6 @@ The Quint models of sheets, popovers and lifecycle describe native callbacks. Ch
 
 ## Tests
 
-- A spec in which a shortcut that the menu bar already uses reports what a person gets.
 - Specs for a popover's dismissal, two sheets in a row, quitting with an edited window, a restored split and column layout, a refused token, and combo box arrow keys.
 - A host test for each live source.
 - `BootEnvironmentTests.appCannotTellASpec` covers languages, the clock and the usual variables.
@@ -105,4 +114,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `host/driver/` is a module that `RocHost` does not import.
 - [ ] No spec brings a window to the front of a person's screen or takes keyboard focus.
 - [ ] An app cannot tell a spec from a launch by its boot facts.
+- [ ] A shortcut in a popover is judged by the popover's own window, and a spec shows it with the key of Close Window.
+- [ ] The key model covers Reload, which hears a key after every command of the app, and its replay passes.
 - [ ] Each bug found on the way has a spec that fails without its fix.

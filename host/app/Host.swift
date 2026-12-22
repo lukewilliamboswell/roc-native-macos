@@ -128,6 +128,17 @@ package final class Host: NSObject {
     private var dirtySurfaceAccessibility: [ObjectIdentifier: DrawingSurface] = [:]
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
+    /// Keys the app declared that run something else, each a sentence.
+    /// They stand until the app changes the key or takes the command away.
+    var keyProblems: [String] {
+        var seen = Set<String>()
+        return (documentKeys.compactMap { shortcutProblems[ObjectIdentifier($0)] } + menuKeyProblems).filter { seen.insert($0).inserted }
+    }
+    var shortcutProblems: [ObjectIdentifier: String] = [:]
+    var menuKeyProblems: [String] = []
+    private var announcedKeyProblems = Set<String>()
+    /// Document shortcuts that came or changed their keys in this batch.
+    private var changedDocumentKeys: [Node] = []
     weak var specPointerWindow: WindowHost?
     /// The effects a spec holds for its steps to answer (Simulated.swift).
     package var held: HeldEffects?
@@ -374,6 +385,23 @@ package final class Host: NSObject {
             }
         }
         drain()
+    }
+
+    /// Ask again about the keys that this batch changed, and say each new
+    /// problem once.
+    private func checkKeys(menuKeysMoved: Bool) {
+        if menuKeysMoved, !turnQueue.retired { findLostMenuKeys() }
+        let changed = changedDocumentKeys
+        changedDocumentKeys.removeAll()
+        for node in changed where documentKeys.contains(where: { $0 === node }) {
+            findShadowedKey(on: node, in: NSApp?.mainMenu)
+        }
+        guard menuKeysMoved || !changed.isEmpty else { return }
+        for problem in keyProblems where announcedKeyProblems.insert(problem).inserted { say("\(problem).") }
+    }
+
+    func documentKeyChanged(_ node: Node) {
+        if !changedDocumentKeys.contains(where: { $0 === node }) { changedDocumentKeys.append(node) }
     }
 
     private func nativeInput() -> (Observe, ObserveRunLoop, NSEvent, WindowHost)? {
@@ -642,7 +670,7 @@ package final class Host: NSObject {
         if flags > 1 { fatal("unknown batch flags \(flags)") }
         var acknowledge = false
         var opportunities: [UInt64] = []
-        var newDocumentKeys: [Node] = []
+        var menuKeysMoved = false
         while !r.done, !turnQueue.retired {
             let commandStart = r.at
             commandCount += 1
@@ -765,7 +793,7 @@ package final class Host: NSObject {
                 if kind == 4, policies & 16 != 0 {
                     if !documentKeys.contains(where: { $0 === n }) { documentKeys.append(n) }
                     if type == "keydown", n.listeners[type]?.handler != handler {
-                        newDocumentKeys.append(n)
+                        documentKeyChanged(n)
                     }
                 }
                 n.listeners[type] = (handler, kind, policies)
@@ -865,7 +893,7 @@ package final class Host: NSObject {
             }
         }
         if !turnQueue.retired {
-            menuMirror.rebuildMarked()
+            menuKeysMoved = menuMirror.rebuildMarked()
             updateWindowDeclaration()
             recordBatch()
             for window in windows { window.toolbar.reconcile() }
@@ -881,9 +909,8 @@ package final class Host: NSObject {
         if !turnQueue.retired {
             for surface in accessibilityChanges { surface.postAccessibilityLayoutChanged() }
         }
-        for node in newDocumentKeys where documentKeys.contains(where: { $0 === node }) {
-            warnAboutShadowedKey(on: node, in: NSApp?.mainMenu)
-        }
+        // Both ask what the window can do, which the batch has now declared.
+        checkKeys(menuKeysMoved: menuKeysMoved)
         if acknowledge { turnQueue.acknowledge() }
         // Direct turns do not drain ordinary callbacks. Give a service
         // reply queued during such a turn a chance to run after the batch.
@@ -1192,6 +1219,7 @@ package final class Host: NSObject {
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let window { forgetView(d, in: window) }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
+            if !shortcutProblems.isEmpty { shortcutProblems.removeValue(forKey: ObjectIdentifier(d)) }
             window?.forgetHover(d)
             for child in d.children { forgetNode(child, in: window) }
             if let document { closeDocument(document) }

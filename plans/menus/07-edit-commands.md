@@ -75,7 +75,7 @@ Quint: `models/edit_commands.qnt` (`module edit_commands_rules` with `const` bou
 - Witnesses: `undoInATextFieldStaysInTheTextTest`, `newerAnswerShadowsThenRestoresTest`, `answerRemovedBetweenValidateAndPerformTest`, `pressReachesTheAnswerTest`.
 - Host test: `host/tests/EditCommandsModelTests.swift` replays generated traces and all four witnesses by sending selectors up the responder chain of an unshown `HostWindow` across all three first-responder states (`firstResponder === window`, a non-text control, and a focused `NSTextView`), and verifies unified `paste:` / `validateMenuItem(_:)` precedence between a focused text editor, `ui-paste-files` (with and without file URLs on the pasteboard), and `ui-edit-command(Paste)`.
 
-Also extends `models/key_dispatch.qnt`: an Edit item with a mounted answer counts as an app item for `press`, while `invPressSkipsSystemItems` continues holding for unanswered standard items.
+Also extends `models/key_dispatch.qnt`: an Edit item with a mounted answer runs the answer, for a person and for `press`. `invFirstEnabledItemRuns` keeps holding for every item, answered or not.
 
 roc-star: extends `tests/star/menus/` and `examples/todos/tests/star/`:
 

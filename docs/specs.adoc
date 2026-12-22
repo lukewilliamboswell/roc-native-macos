@@ -536,9 +536,21 @@ first chance. An eligible app-declared menu item gets the next chance
 before document shortcuts. AppKit's responder chain gets plain keys before
 a window shortcut, and text editors get Control keys before a window
 shortcut. Use `Space` or a literal space for the space bar.
-Driven presses skip standard menu items,
-including Quit and the system Paste command. They match each app item's
-declared equivalent in menu order. Menu dumps show the same declaration.
+A key chooses the first available item in the menu bar that has it, as it
+does for a person. That can be a standard item. A `press` that chooses one
+fails and names it, because running it would use the person's clipboard,
+screen or other apps. Choose another key for your command. To test the
+standard item, use `quit`, `close-window` or `set-window-state`. Only Undo,
+Redo and Select All run, on the spec's window.
+
+A `Ui.shortcut` cannot have the key of a standard item that is available when
+the shortcut appears, such as Hide, Quit or Close Window. It can have the key
+of one that its window lacks: a window of a fixed size has no full screen, and
+a sheet does not close. A menu item of the app cannot have the key of any
+standard item, because macOS removes it. A spec of an app that asks for such a
+key fails at its next step, with a sentence that names the key, the command
+and the standard item, until the app changes the key. A spec
+ignores the keys that you chose for menu items in System Settings.
 Use `(files …)` for a file button and `(choose …)` for a dropdown or a
 combo box suggestion. Those steps supply the selection without starting
 a live dialog or menu. A focused combo box accepts text through `press`,

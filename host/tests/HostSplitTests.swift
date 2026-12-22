@@ -281,13 +281,18 @@ enum HostSplitTests {
                       "The last move did not hand off completion once after the pending reload.")
         },
         Case("HostSplitTests.developmentBundleReloadStopsBeforeExiting") {
-            let mode = AppDelegate.reloadMode(bundlePath: "/dev/Example.app",
+            let mode = AppDelegate.reloadMode(development: true, bundlePath: "/dev/Example.app",
                                               infoDictionary: ["RocDevelopmentVariables": true])
             try check(mode?.title == "Rebuild and Reload", "The development bundle did not offer rebuild.")
-            try check(AppDelegate.reloadMode(bundlePath: "/dist/Example.app", infoDictionary: [:]) == nil,
+            try check(AppDelegate.reloadMode(development: true, bundlePath: "/dist/Example.app", infoDictionary: [:]) == nil,
                       "A distribution bundle offered reload.")
-            try check(AppDelegate.reloadMode(bundlePath: "/dev/example", infoDictionary: nil)?.title == "Reload",
+            try check(AppDelegate.reloadMode(development: true, bundlePath: "/dev/example", infoDictionary: nil)?.title == "Reload",
                       "A bare program did not offer reload.")
+            for path in ["/dev/Example.app", "/dev/example"] {
+                try check(AppDelegate.reloadMode(development: false, bundlePath: path,
+                                                 infoDictionary: ["RocDevelopmentVariables": true]) == nil,
+                          "A build that no development session started offers reload.")
+            }
             var stub = mountStub()
             defer { stub.keys.releaseBytes() }
             stub.dropCall = { _, commands, work in

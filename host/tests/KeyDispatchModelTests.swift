@@ -60,7 +60,6 @@ enum KeyDispatchModelTests {
         var surface = 0
         var chord = -1
         var down = false
-        var driven = false
         var engineReceipts: [QueuedEvent] = []
         var delivery: Host.KeyDelivery?
 
@@ -113,7 +112,6 @@ enum KeyDispatchModelTests {
         func clearOutput() {
             chord = -1
             down = false
-            driven = false
             engineReceipts = []
             actions.received = []
             delivery = nil
@@ -198,10 +196,9 @@ enum KeyDispatchModelTests {
             item.isHidden = hidden
         }
 
-        func performKey(_ chord: Int, down: Bool = true, driven: Bool = false) throws {
+        func performKey(_ chord: Int, down: Bool = true) throws {
             self.chord = chord
             self.down = down
-            self.driven = driven
             let key = chords[chord]
             let event = try KeyDispatchModelTests.event(key.name, key.modifier, down: down,
                                                         window: surface == 2 ? foreign : primary)
@@ -215,7 +212,7 @@ enum KeyDispatchModelTests {
                 owner.responderShortcut = nil
                 delivery = host.dispatchKey(event, name: key.name, code: code, flags: flags, target: elements[focused],
                                             inText: inText, in: owner, modal: surface == 1,
-                                            menu: menu, driven: driven) {
+                                            menu: menu, using: AppKitMenuCommands()) {
                     // These synthetic targets leave key-downs unhandled
                     // except for a text view typing Space.
                     guard down, !(inText && key.name == " ") else { return }
@@ -246,7 +243,7 @@ enum KeyDispatchModelTests {
             return .record(["state": .record([
                 "elements": .map(maps), "document": .list(document.map(\.state)), "menu": .list(menuState),
                 "focused": .int(focused), "inText": .bool(inText), "surface": .int(surface),
-                "chord": .int(chord), "down": .bool(down), "driven": .bool(driven), "received": .list(receipts),
+                "chord": .int(chord), "down": .bool(down), "received": .list(receipts),
                 "prevented": .bool(delivery == .prevented), "taken": .bool(delivery == .menu),
                 "appKit": .bool(delivery == .appKit),
             ])])
@@ -267,7 +264,6 @@ enum KeyDispatchModelTests {
             switch step.action {
             case "init": break
             case "key": try performKey(number("chord"), down: boolean("down"))
-            case "press": try performKey(number("chord"), driven: true)
             case "setKeymap": try setKeymap(binding())
             case "listen": try listen(binding())
             case "forget": try forget(number("node"))
@@ -325,7 +321,8 @@ enum KeyDispatchModelTests {
                 try run.performKey(0)
                 try check(run.delivery == .menu && run.actions.received == [0] && run.engineReceipts.isEmpty,
                           "The menu and document shortcut both heard Command-N.")
-                let shadow = Menus.shadowingItem(in: run.menu, entries: Keymap(run.document[0].keymap).entries)
+                let shadow = Menus.shadowingItem(in: run.menu, entries: Keymap(run.document[0].keymap).entries,
+                                                 window: run.primary)
                 try check(shadow?.0 === run.items[0], "A Primary chord did not report its matching menu item.")
             }
         },
@@ -355,7 +352,7 @@ enum KeyDispatchModelTests {
             try withReplay { run in
                 run.focus(0, inText: false, surface: 1)
                 run.listen(Binding(node: 1, chord: 3, prevent: true))
-                try run.performKey(3, driven: true)
+                try run.performKey(3)
                 try check(run.delivery == .prevented && run.engineReceipts.map(\.handler) == [1],
                           "An unclaimed Escape missed its document shortcut.")
                 run.clearOutput()
@@ -404,17 +401,20 @@ enum KeyDispatchModelTests {
                           "AppKit's menu pass handled the kept-default event again.")
             }
         },
-        Case("KeyDispatchModelTests.pressSkipsQuitTest") {
+        Case("KeyDispatchModelTests.pressStopsAtSystemItemTest") {
             try withReplay { run in
                 let previous = NSApp.mainMenu
                 NSApp.mainMenu = run.menu
                 defer { NSApp.mainMenu = previous }
-                guard case .delivered(false) = run.host.press("cmd+q") else { throw ItfProblem("Could not press Command-Q.") }
+                run.listen(Binding(node: 0, chord: 1, prevent: true))
+                guard case .failed(let reason) = run.host.press("cmd+q"), reason.contains("menu item \"Quit\"") else {
+                    throw ItfProblem("A press of Command-Q did not name the Quit item that a person would choose.")
+                }
                 guard case .delivered(true) = run.host.press("cmd+n") else { throw ItfProblem("Could not press Command-N.") }
-                try check(run.actions.received == [0], "A driven press ran Quit or missed the app command.")
+                try check(run.actions.received == [0], "A press ran Quit or the shortcut behind it, or missed the app command.")
             }
         },
-        Case("KeyDispatchModelTests.pressChoosesFirstEnabledTest") {
+        Case("KeyDispatchModelTests.firstEnabledItemRunsTest") {
             try withReplay { run in
                 let previous = NSApp.mainMenu
                 NSApp.mainMenu = run.menu
@@ -432,7 +432,10 @@ enum KeyDispatchModelTests {
                 try run.removeItem(4)
                 try press("cmd+n", 5)
                 try run.setItemAttr(5, chord: 1, active: true, hidden: false)
-                try press("cmd+q", 5)
+                run.clearOutput()
+                try run.performKey(1)
+                try check(run.delivery == .menu && run.actions.received == [1],
+                          "Quit, which comes first, did not get its own key.")
             }
         },
         Case("KeyDispatchModelTests.systemPanelPassesThroughUntouchedTest") {
@@ -495,7 +498,7 @@ enum KeyDispatchModelTests {
                     case 6:
                         if id != 1 && run.items[id] != nil { try run.removeItem(id) }
                     default:
-                        try run.performKey(binding.chord, down: pick(2) == 0, driven: pick(2) == 0)
+                        try run.performKey(binding.chord, down: pick(2) == 0)
                         try check(run.receipts.count <= 1, "A key ran multiple handlers.")
                         if run.surface >= 2 {
                             try check(run.receipts.isEmpty && run.delivery == .appKit, "A foreign or blocked surface heard a key.")

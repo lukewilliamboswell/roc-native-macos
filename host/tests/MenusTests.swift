@@ -18,10 +18,17 @@ enum MenusTests {
             let child = try ChildRun.run(["--case", nativeDispatchChild.name])
             try check(!child.timedOut && child.reason == .exit && child.status == 0,
                       "The native keyboard test failed.\n\(child.errorText)")
-            let warning = "The document shortcut \"cmd+q\" is shadowed by the menu item \(Host.quote("Quit \(Menus.appName)"))."
-            let warnings = child.errorText.split(separator: "\n").filter { $0.contains("is shadowed by the menu item") }
-            try check(warnings.map(String.init) == [warning, warning],
-                      "Expected one Quit warning per mount.\n\(child.errorText)")
+            let warning = "the shortcut \"cmd+q\" runs the standard menu item \(Host.quote("Quit \(Menus.appName)")), so choose another key."
+            let warnings = child.errorText.split(separator: "\n").filter { $0.hasPrefix("the shortcut ") }
+            try check(warnings.map(String.init) == [warning],
+                      "Expected one Quit warning for two mounts.\n\(child.errorText)")
+        },
+        Case("MenusTests.keysInOneProcessEach") {
+            for test in keyCases {
+                let child = try ChildRun.run(["--case", test.name])
+                try check(!child.timedOut && child.reason == .exit && child.status == 0,
+                          "\(test.name) failed.\n\(child.errorText)")
+            }
         },
         Case("MenusTests.nativeToolbarVisibility") {
             let child = try ChildRun.run(["--case", nativeToolbarVisibilityChild.name])
@@ -58,6 +65,13 @@ enum MenusTests {
             try check(Menus.keyEquivalent("\u{7F}", flags: 8) == nil && Menus.keyEquivalent("\u{08}", flags: 8) == nil,
                       "ASCII control characters should use the named Backspace key.")
         },
+        Case("A menu key keeps its name through AppKit's character") {
+            for key in Set(Keymap.namedKeys.values).union(["n", "7", ","]) {
+                let native = try require(Menus.keyEquivalent(key, flags: 8), "No menu key for \(key).")
+                let name = Menus.chordName(native, flags: 8)
+                try check(name == "cmd+\(key)", "The menu key cmd+\(key) is named \(name).")
+            }
+        },
         Case("Menus reject unknown keys", fatalMessage: invalidKey("Oops")) {
             try invalidMenuKey("pa----P4:Oops")
         },
@@ -81,6 +95,16 @@ enum MenusTests {
         Case("MenusTests.release") { try verifyMenus(policy: .regular, mode: nil) },
     ]
 
+    private static let keyCases: [Case] = [
+        Case("MenusTests.appKeyBeatsReload") { try verifyDevelopmentKey() },
+        Case("MenusTests.standardItemsFollowTheWindow") { try verifyAvailability() },
+        Case("MenusTests.oneSearchForAKey") { try verifyOneSearch(development: false) },
+        Case("MenusTests.oneSearchWithReload") { try verifyOneSearch(development: true) },
+        Case("MenusTests.standardKeysAreReported") { try verifyStandardKeys() },
+        Case("MenusTests.keysChosenInSystemSettings") { try verifyUserKeys() },
+        Case("MenusTests.specRunsStandardCommands") { try verifySpecCommands() },
+    ]
+
     private static let nativeDispatchChild = Case("MenusTests.nativeKeyDispatchChild") {
         try verifyNativeKeyDispatch()
     }
@@ -89,7 +113,7 @@ enum MenusTests {
         try verifyNativeToolbarVisibility()
     }
 
-    static let childCases: [Case] = startupCases + [nativeDispatchChild, nativeToolbarVisibilityChild]
+    static let childCases: [Case] = startupCases + keyCases + [nativeDispatchChild, nativeToolbarVisibilityChild]
 
     private static var receivedKeys: [UInt32] = []
 
@@ -303,14 +327,15 @@ enum MenusTests {
         host.apply([0] + mountQuit)
         host.apply([0] + listen)
         host.apply([0] + AlertTests.remove(quit) + mountQuit)
-        try verifyDrivenMenuKeys(host, in: bar)
+        try verifySpecMenuKeys(host, in: bar)
         try check(!window.isVisible, "The keyboard test revealed its window.")
     }
 
-    private static func verifyDrivenMenuKeys(_ host: Host, in bar: NSMenu) throws {
+    private static func verifySpecMenuKeys(_ host: Host, in bar: NSMenu) throws {
         let systemQuit = try require(bar.items.first?.submenu?.item(withTitle: "Quit \(Menus.appName)"), "Missing standard Quit.")
         let standardAction = MenuAction()
-        systemQuit.action = #selector(MenuAction.run(_:))
+        // Watch the standard action without quitting the test process.
+        systemQuit.action = #selector(NSApplication.terminate(_:))
         systemQuit.target = standardAction
 
         host.apply(commandBatch(AlertTests.elem("ui-menu-bar", 4, in: 0),
@@ -320,33 +345,285 @@ enum MenusTests {
                                     AlertTests.attr("title", title, at: id),
                                     AlertTests.attr("keymap-down", "pa----P1:q", at: id),
                                     listen(at: id, handler: id, event: "select", kind: 0, policies: 0)))
-            let native = try require(host.menuMirror.item(host.node(id)), "Missing declared command.")
-            // AppKit can clear an installed equivalent that conflicts with Quit.
-            native.keyEquivalent = ""
-            native.keyEquivalentModifierMask = .shift
         }
-        try check(host.menuMirror.dump().contains { $0.contains("(item \"First Command\" :key \"cmd+q\")") },
-                  "The dump lost the declared equivalent after AppKit changed it.")
+        try check(host.keyProblems.count == 3 && host.keyProblems[0].hasPrefix("the shortcut \"cmd+q\" runs"),
+                  "The app was not told that Quit has its shortcut and its two menu keys: \(host.keyProblems)")
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:j", at: 7))
+        let lost = host.menuKeyProblems
+        try check(lost == ["the key \"cmd+q\" of the menu item \"First Command\" runs the standard item \"Quit \(Menus.appName)\", so choose another key"],
+                  "An item that changed its key is still reported, or the other one is not: \(lost)")
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:q", at: 7))
 
         let nativeEvent = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                                         timestamp: 0, windowNumber: host.primaryWindow.window.windowNumber,
                                                         context: nil, characters: "q", charactersIgnoringModifiers: "q",
                                                         isARepeat: false, keyCode: 12), "Missing Command-Q event.")
-        try check(Menus.performKeyEquivalent(nativeEvent, in: bar, driven: false) && standardAction.received == [systemQuit],
+        try check(Menus.performKeyEquivalent(nativeEvent, in: bar, using: AppKitMenuCommands())
+                      && standardAction.received == [systemQuit],
                   "Native Command-Q no longer reaches the standard command.")
 
+        // A spec takes the same path and stops at the same item.
         receivedKeys.removeAll()
-        guard case .delivered(true) = host.press("cmd+q") else {
-            throw CheckFailure(message: "A driven press missed the declared Command-Q.", file: #filePath, line: #line)
+        guard case .failed(let reason) = host.press("cmd+q"), reason.contains("Quit \(Menus.appName)"), reason.contains("(quit)") else {
+            throw CheckFailure(message: "A press of a key that Quit has did not name Quit.", file: #filePath, line: #line)
         }
-        try check(receivedKeys == [6] && standardAction.received == [systemQuit],
-                  "The first eligible app command did not receive the driven press.")
+        try check(receivedKeys.isEmpty && standardAction.received == [systemQuit],
+                  "A press ran the app's command, which a person's key never reaches.")
+
+        for id in [6 as UInt32, 7] {
+            host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:j", at: id))
+        }
+        guard case .delivered(true) = host.press("cmd+j") else {
+            throw CheckFailure(message: "A press missed the declared Command-J.", file: #filePath, line: #line)
+        }
+        try check(receivedKeys == [6], "The first eligible app command did not receive the press.")
         host.apply([0] + AlertTests.attr("enabled", "false", at: 6))
-        guard case .delivered(true) = host.press("cmd+q") else {
-            throw CheckFailure(message: "The enabled app command did not receive the driven press.", file: #filePath, line: #line)
+        guard case .delivered(true) = host.press("cmd+j") else {
+            throw CheckFailure(message: "The enabled app command did not receive the press.", file: #filePath, line: #line)
         }
-        try check(receivedKeys == [6, 7] && standardAction.received == [systemQuit],
-                  "The driven press did not skip the disabled app command.")
+        try check(receivedKeys == [6, 7], "The press did not skip the disabled app command.")
+
+        let native = try require(host.menuMirror.item(host.node(7)), "Missing declared command.")
+        native.keyEquivalent = ""
+        try check(host.menuMirror.dump().contains { $0.contains("(item \"Second Command\")") }
+                      && host.menuMirror.lostKeys { _, _ in true } == ["macOS removed the key \"cmd+j\" from the menu item \"Second Command\", so choose another key"],
+                  "A key that macOS cleared is still in the dump, or was not reported.")
+        guard case .delivered(false) = host.press("cmd+j") else {
+            throw CheckFailure(message: "A press ran a command whose key macOS cleared.", file: #filePath, line: #line)
+        }
+    }
+
+    private static func standardItem(_ menu: String, _ title: String) throws -> NSMenuItem {
+        let bar = try require(Menus.standard?.bar, "Missing the menu bar.")
+        let submenu = menu == "app" ? bar.items.first?.submenu : bar.item(withTitle: menu)?.submenu
+        return try require(submenu?.item(withTitle: title), "Missing \(title).")
+    }
+
+    private static func commandKey(_ letter: String, code: UInt16, in window: NSWindow) throws -> NSEvent {
+        try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                     windowNumber: window.windowNumber, context: nil, characters: letter,
+                                     charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code),
+                    "Could not create Command-\(letter).")
+    }
+
+    /// In a development session the app's own Command-R wins, and Reload has
+    /// the key when the app does not use it.
+    private static func verifyDevelopmentKey() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: .inPlace))
+        let reload = try standardItem("View", "Reload")
+        let reloaded = MenuAction()
+        reload.action = #selector(MenuAction.run(_:))
+        reload.target = reloaded
+        var stub = HostSplitTests.mountStub()
+        stub.eventCall = { _, handler, payload in
+            MainActor.assumeIsolated { MenusTests.receivedKeys.append(handler) }
+            payload.releaseBytes()
+        }
+        roc_test_engine_set_results(stub)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let host = HostSplitTests.makeHost(window: window)
+        app.editingWindow = window
+        defer {
+            host.stop()
+            app.editingWindow = nil
+            window.close()
+            roc_test_engine_reset()
+            stub.keys.releaseBytes()
+        }
+        host.start()
+        host.apply(commandBatch(AlertTests.elem("ui-shortcut", 1, in: 0),
+                                AlertTests.attr("keymap-down", "pa----P1:r", at: 1),
+                                listenForKey(at: 1, handler: 11, document: true)))
+        app.sendEvent(try commandKey("r", code: 15, in: window))
+        try check(receivedKeys == [11] && reloaded.received.isEmpty, "Reload took Command-R from the app's shortcut.")
+        host.apply(commandBatch(AlertTests.elem("ui-menu-bar", 4, in: 0), AlertTests.elem("ui-menu", 5, in: 4),
+                                AlertTests.attr("title", "Commands", at: 5), AlertTests.elem("ui-menu-item", 6, in: 5),
+                                AlertTests.attr("keymap-down", "pa----P1:r", at: 6),
+                                listen(at: 6, handler: 22, event: "select", kind: 0, policies: 0)))
+        app.sendEvent(try commandKey("r", code: 15, in: window))
+        try check(receivedKeys == [11, 22] && reloaded.received.isEmpty, "Reload took Command-R from the app's menu item.")
+        try check(reload.keyEquivalent.isEmpty && host.menuMirror.item(host.node(6))?.keyEquivalent == "r",
+                  "AppKit took the key from the app's menu item.")
+        try check(host.keyProblems.isEmpty, "Reload counts as a standard item: \(host.keyProblems)")
+        host.apply([0] + AlertTests.remove(4) + AlertTests.remove(1))
+        try check(reload.keyEquivalent == "r", "Reload did not take its key back.")
+        app.sendEvent(try commandKey("r", code: 15, in: window))
+        try check(receivedKeys == [11, 22] && reloaded.received == [reload], "Command-R does not reload an app that has no use for it.")
+    }
+
+    /// AppKit's own answer for each kind of window, and the same one here.
+    /// AppKit does not hide this process, which has no Dock icon, and does not
+    /// offer it full screen by default, so the ordinary window asks for that.
+    private static func verifyAvailability() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        let items = [try standardItem("app", "Hide \(Menus.appName)"), try standardItem("app", "Quit \(Menus.appName)"),
+                     try standardItem("File", "Close Window"), try standardItem("Window", "Minimize"),
+                     try standardItem("View", "Enter Full Screen")]
+        let kinds: [(String, NSWindow.StyleMask, [Bool])] = [
+            ("an ordinary window", [.titled, .closable, .miniaturizable, .resizable], [false, true, true, true, true]),
+            ("a window of a fixed size", [.titled, .closable, .miniaturizable], [false, true, true, true, false]),
+            ("a sheet", [.titled], [false, true, false, false, false]),
+        ]
+        for (name, style, expected) in kinds {
+            let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200), styleMask: style,
+                                    backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            if style.contains(.resizable) { window.collectionBehavior = .fullScreenPrimary }
+            app.editingWindow = window
+            for item in items { item.menu?.update() }
+            let native = items.map(\.isEnabled)
+            app.editingWindow = nil
+            let found = items.map { Menus.isAvailable($0, in: window) }
+            try check(native == expected && found == expected, "For \(name) AppKit enables \(native), and the host finds \(found).")
+        }
+    }
+
+    /// An app with a Dock icon, as the shipped one, is told of each key that
+    /// it cannot have, until it chooses another.
+    private static func verifyStandardKeys() throws {
+        let app = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        try check(app.setActivationPolicy(.regular), "Could not set the activation policy.")
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        let host = HostSplitTests.makeHost(window: window)
+        defer { host.stop(); window.close() }
+        func shortcut(_ id: UInt32, _ map: String) -> [UInt8] {
+            AlertTests.elem("ui-shortcut", id, in: 0) + AlertTests.attr("keymap-down", map, at: id)
+                + listenForKey(at: id, handler: id, document: true)
+        }
+        func expect(_ problems: [String], _ what: String) throws {
+            try check(host.keyProblems == problems, "\(what): \(host.keyProblems)")
+        }
+        let hide = "the shortcut \"cmd+h\" runs the standard menu item \(Host.quote("Hide \(Menus.appName)")), so choose another key"
+        host.apply([0] + shortcut(1, "pa----P1:h"))
+        try expect([hide], "A shortcut with the key of Hide")
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:j", at: 1))
+        try expect([], "The same shortcut with another key")
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:h", at: 1))
+        try expect([hide], "The first key again")
+        host.apply([0] + AlertTests.remove(1))
+        try expect([], "The removed shortcut")
+
+        // This window has a fixed size and no toolbar, so neither command is there.
+        host.apply([0] + shortcut(2, "paC---P1:f") + shortcut(3, "pa-A--P1:t"))
+        try expect([], "Shortcuts with the keys of Enter Full Screen and Show Toolbar")
+        host.apply([0] + AlertTests.remove(3) + AlertTests.elem("ui-toolbar", 4, in: 0))
+        host.apply([0] + shortcut(3, "pa-A--P1:t"))
+        try expect(["the shortcut \"opt+cmd+t\" runs the standard menu item \"Hide Toolbar\", so choose another key"],
+                   "A shortcut with the key of the toolbar's command")
+        host.apply([0] + AlertTests.remove(3))
+
+        // AppKit takes the key from a menu item though the standard command is not there.
+        host.apply(commandBatch(AlertTests.elem("ui-menu-bar", 5, in: 0), AlertTests.elem("ui-menu", 6, in: 5),
+                                AlertTests.attr("title", "Commands", at: 6), AlertTests.elem("ui-menu-item", 7, in: 6),
+                                AlertTests.attr("title", "Find", at: 7), AlertTests.attr("keymap-down", "paC---P1:f", at: 7)))
+        try expect(["macOS removed the key \"ctrl+cmd+f\" from the menu item \"Find\", so choose another key"],
+                   "A menu item with the key of Enter Full Screen")
+        host.apply([0] + AlertTests.attr("keymap-down", "pa----P1:j", at: 7))
+        try expect([], "The menu item with another key")
+
+        host.apply(commandBatch(AlertTests.elem("ui-menu-item", 8, in: 6), AlertTests.attr("title", "Next", at: 8),
+                                AlertTests.attr("keymap-down", "pa----P1:k", at: 8)))
+        func keys() throws -> [String] {
+            let menu = try require(NSApp.mainMenu?.item(withTitle: "Commands")?.submenu, "Missing the Commands menu.")
+            return menu.items.map(\.keyEquivalent)
+        }
+        host.apply(commandBatch(AlertTests.attr("keymap-down", "pa----P1:k", at: 7),
+                                AlertTests.attr("keymap-down", "pa----P1:j", at: 8)))
+        try check(try keys() == ["k", "j"], "Two items did not swap their keys in one batch: \(try keys())")
+        try expect([], "Two items that swapped keys")
+        try check(!window.isVisible, "The test showed its window.")
+    }
+
+    /// One press looks through the menu bar once.
+    private static func verifyOneSearch(development: Bool) throws {
+        _ = try require(MenuEditingApplication.shared as? MenuEditingApplication, "Missing test application.")
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: development ? .inPlace : nil))
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let menu = CountedMenu()
+        let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                 windowNumber: host.primaryWindow.window.windowNumber, context: nil,
+                                                 characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}",
+                                                 isARepeat: false, keyCode: 125), "Could not create an arrow key.")
+        _ = host.dispatchKey(event, name: "ArrowDown", code: "ArrowDown", flags: 0, target: nil, inText: false,
+                             in: host.primaryWindow, modal: false, menu: menu, using: AppKitMenuCommands())
+        try check(menu.updates == 1, "One arrow key updated the menu bar \(menu.updates) times\(development ? " in a development session" : "").")
+    }
+
+    /// A key that the person chose for a menu item is not a fault of the app.
+    private static func verifyUserKeys() throws {
+        UserDefaults.standard.setVolatileDomain(["NSUserKeyEquivalents": ["Mine": "@k", "Taken": "@y", "Hide \(Menus.appName)": "@j"]],
+                                                forName: UserDefaults.argumentDomain)
+        _ = NSApplication.shared
+        for (follows, key, hide) in [(true, "k", "j"), (false, "n", "h")] {
+            NSMenuItem.usesUserKeyEquivalents = follows
+            // An item takes the person's key only when it joins a menu.
+            let menu = NSMenu(title: "Keys")
+            let item = menu.addItem(withTitle: "Mine", action: nil, keyEquivalent: "n")
+            let standard = menu.addItem(withTitle: "Hide \(Menus.appName)", action: nil, keyEquivalent: "h")
+            try check(item.keyEquivalent == key && standard.keyEquivalent == hide,
+                      "AppKit gave \(item.keyEquivalent) and \(standard.keyEquivalent), so the reason for this rule changed.")
+        }
+        NSMenuItem.usesUserKeyEquivalents = true
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        try AlertTests.withHost { host in
+            host.apply(commandBatch(AlertTests.elem("ui-menu-bar", 1, in: 0), AlertTests.elem("ui-menu", 2, in: 1)))
+            for (id, title, key) in [(3 as UInt32, "Mine", "n"), (4, "Taken", "h"), (5, "Free", "j")] {
+                host.apply(commandBatch(AlertTests.elem("ui-menu-item", id, in: 2), AlertTests.attr("title", title, at: id),
+                                        AlertTests.attr("keymap-down", "pa----P1:\(key)", at: id)))
+            }
+            try check(host.keyProblems.isEmpty, "The person's own keys were reported as the app's fault: \(host.keyProblems)")
+        }
+    }
+
+    /// Each command finds its target from the spec's window, and only those
+    /// that edit in it run.
+    private static func verifySpecCommands() throws {
+        _ = NSApplication.shared
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        let window = HostWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 80))
+        text.allowsUndo = true
+        window.contentView?.addSubview(text)
+        try check(window.makeFirstResponder(text), "Could not focus the text.")
+
+        func run(_ item: NSMenuItem, refuses: Bool) throws {
+            let commands = SpecMenuCommands(window: window)
+            try check(commands.isAvailable(item), "\(item.title) is not available.")
+            try check(commands.perform(item) && (commands.refused === item) == refuses,
+                      "\(item.title) was \(refuses ? "run" : "refused").")
+        }
+        func isAvailable(_ item: NSMenuItem) -> Bool { SpecMenuCommands(window: window).isAvailable(item) }
+
+        let undo = try standardItem("Edit", "Undo"), redo = try standardItem("Edit", "Redo")
+        let copy = try standardItem("Edit", "Copy"), all = try standardItem("Edit", "Select All")
+        try check(!isAvailable(undo) && !isAvailable(redo) && !isAvailable(copy), "An empty text can undo, redo or copy.")
+        text.insertText("Draft", replacementRange: NSRange(location: 0, length: 0))
+        text.breakUndoCoalescing()
+        try check(Menus.target(of: all, in: window) === text && Menus.target(of: copy, in: window) === text,
+                  "An Edit command did not find the focused text.")
+        try run(all, refuses: false)
+        try check(text.selectedRange() == NSRange(location: 0, length: 5), "Select All selected \(text.selectedRange()).")
+        let clipboard = NSPasteboard.general.changeCount
+        try run(copy, refuses: true)
+        try check(NSPasteboard.general.changeCount == clipboard, "A spec's Copy changed the person's clipboard.")
+        try run(undo, refuses: false)
+        try check(text.string.isEmpty && !isAvailable(undo), "Undo left \(text.string).")
+        try run(redo, refuses: false)
+        try check(text.string == "Draft" && !isAvailable(redo), "Redo gave \(text.string).")
+
+        let hide = try standardItem("app", "Hide \(Menus.appName)"), minimize = try standardItem("Window", "Minimize")
+        try check(Menus.target(of: hide, in: window) === NSApp && Menus.target(of: minimize, in: window) === window,
+                  "Hide or Minimize found another target.")
+        try run(minimize, refuses: true)
+        try check(!window.isMiniaturized, "A spec put the window in the Dock.")
     }
 
     private static func listenForKey(at node: UInt32, handler: UInt32, document: Bool) -> [UInt8] {
@@ -367,6 +644,7 @@ enum MenusTests {
     private final class MenuAction: NSObject {
         var received: [NSMenuItem] = []
         @objc func run(_ sender: NSMenuItem) { received.append(sender) }
+        @objc func terminate(_ sender: NSMenuItem) { received.append(sender) }
     }
 
     private static func verifyMenus(policy: NSApplication.ActivationPolicy, mode: AppDelegate.ReloadMode?) throws {
@@ -461,6 +739,15 @@ enum MenusTests {
                   "AppKit did not resolve Undo through the responder chain")
         try check(app.sendAction(undoAction, to: nil, from: undo), "AppKit did not send Undo")
         try check(editor.string == original, "Undo did not restore the original text")
+    }
+}
+
+@MainActor
+private final class CountedMenu: NSMenu {
+    nonisolated(unsafe) private(set) var updates = 0
+    override func update() {
+        updates += 1
+        super.update()
     }
 }
 

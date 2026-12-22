@@ -61,6 +61,8 @@ package struct Settings: Sendable {
 
     package let trace: Bool
     package let bench: Bool
+    /// `roc run macos dev` started the app and waits for it.
+    package let development: Bool
     let poisonAllocations: Bool
     let countAllocations: Bool
     package let assetsDir: String?
@@ -91,6 +93,7 @@ package struct Settings: Sendable {
         self.spec = spec
         trace = environment["ROC_TRACE"] != nil
         bench = environment["ROC_BENCH"] != nil
+        development = environment["ROC_DEV"] == "1"
         poisonAllocations = environment["ROC_POISON"] != nil
         countAllocations = spec || observing
         assetsDir = environment["ROC_ASSETS"]

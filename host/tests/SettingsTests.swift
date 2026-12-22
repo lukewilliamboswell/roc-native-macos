@@ -196,6 +196,8 @@ enum SettingsTests {
                 "ROC_HOST_TOOLCHAIN": "irrelevant",
             ])
             try check(settings.trace && settings.bench && settings.poisonAllocations, "Presence-based switches required a specific value.")
+            try check(!settings.development && Settings(environment: ["ROC_DEV": "1"]).development,
+                      "Only ROC_DEV=1 starts a development session.")
             try check(!settings.countAllocations && settings.appearance == .dark && settings.assetsDir == "",
                       "The launch mode, dark appearance or empty asset override changed.")
             try check(settings.surfaceRenderer == "invalid-renderer" && settings.audioDevice == "unavailable-device",

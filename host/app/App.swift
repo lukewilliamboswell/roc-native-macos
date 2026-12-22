@@ -297,7 +297,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         terminate(82)
     }
 
-    static func reloadMode(bundlePath: String, infoDictionary: [String: Any]?) -> ReloadMode? {
+    /// Only `roc run macos dev` can answer a request for a new build, so a
+    /// build that it did not start has the menus of the shipped app.
+    static func reloadMode(development: Bool, bundlePath: String, infoDictionary: [String: Any]?) -> ReloadMode? {
+        guard development else { return nil }
         if !Settings.isApplicationBundle(bundlePath: bundlePath, infoDictionary: infoDictionary) {
             return .inPlace
         }

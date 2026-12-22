@@ -20,7 +20,7 @@ module key_dispatch_rules {
   type State = {
     elements: int -> Binding, document: List[Binding], menu: List[MenuItem],
     focused: int, inText: bool, surface: int,
-    chord: int, down: bool, driven: bool, received: List[Receipt],
+    chord: int, down: bool, received: List[Receipt],
     prevented: bool, taken: bool, appKit: bool,
   }
   var state: State
@@ -29,12 +29,12 @@ module key_dispatch_rules {
     elements: Map(), document: List(),
     menu: List(1, 0, 2, 3).foldl(List(), (items, id) => items.append(menuItem(id, id, true, false))),
     focused: 0, inText: false, surface: 0,
-    chord: -1, down: false, driven: false, received: List(),
+    chord: -1, down: false, received: List(),
     prevented: false, taken: false, appKit: false,
   }
 
   pure def clear(s: State): State = {
-    ...s, chord: -1, down: false, driven: false, received: List(),
+    ...s, chord: -1, down: false, received: List(),
     prevented: false, taken: false, appKit: false,
   }
 
@@ -49,7 +49,7 @@ module key_dispatch_rules {
       and not(s.surface == 1 and s.chord == escape)
 
   pure def matches(s: State, entry: MenuItem): bool =
-    entry.chord == s.chord and entry.enabled and not(entry.hidden) and not(s.driven and entry.id == quit)
+    entry.chord == s.chord and entry.enabled and not(entry.hidden)
 
   pure def matchingMenu(s: State): List[MenuItem] =
     if (menuAllowed(s)) s.menu.foldl(List(), (out, entry) => if (matches(s, entry)) out.append(entry) else out)
@@ -71,8 +71,8 @@ module key_dispatch_rules {
     prevented: binding.prevent, appKit: not(binding.prevent),
   }
 
-  pure def dispatch(old: State, chord: int, down: bool, driven: bool): State = {
-    val s = { ...clear(old), chord: chord, down: down, driven: driven }
+  pure def dispatch(old: State, chord: int, down: bool): State = {
+    val s = { ...clear(old), chord: chord, down: down }
     val elements = hearInElements(s)
     val document = hearInDocument(s)
     val menu = matchingMenu(s)
@@ -83,8 +83,7 @@ module key_dispatch_rules {
     else { ...s, appKit: true }
   }
 
-  action key(chord, down) = state' = dispatch(state, chord, down, false)
-  action press(chord) = state' = dispatch(state, chord, true, true)
+  action key(chord, down) = state' = dispatch(state, chord, down)
   action setKeymap(node, chord, prevent) = {
     val s = clear(state)
     state' = { ...s, elements: s.elements.put(node, { node: node, chord: chord, prevent: prevent }) }
@@ -127,8 +126,6 @@ module key_dispatch_rules {
     nondet chord = chords.oneOf()
     nondet down = Bool.oneOf()
     key(chord, down),
-    nondet chord = chords.oneOf()
-    press(chord),
     nondet node = nodes.oneOf()
     nondet chord = chords.oneOf()
     nondet prevent = Bool.oneOf()
@@ -185,13 +182,12 @@ module key_dispatch_rules {
     else if (r.phase == "document") state.document.indices().exists(j => state.document[j].node == r.id)
     else true
   })
-  val invPressSkipsSystemItems = (state.driven and menuRan) implies state.received[0].id != quit
-  val invPressChoosesFirstEnabled =
-    (state.driven and state.chord >= 0 and state.surface < 2 and not(nodes.exists(id => elementHears(state, id))))
+  val invFirstEnabledItemRuns =
+    (state.chord >= 0 and state.surface < 2 and not(nodes.exists(id => elementHears(state, id))))
       implies {
         val eligible = state.menu.indices().filter(index => {
           val entry = state.menu[index]
-          entry.id != quit and entry.chord == state.chord and entry.enabled and not(entry.hidden)
+          entry.chord == state.chord and entry.enabled and not(entry.hidden)
         })
         if (not(menuAllowed(state)) or eligible == Set()) not(menuRan)
         else eligible.exists(index =>
@@ -205,7 +201,7 @@ module key_dispatch_rules {
   val allInvariants = and {
     invAtMostOneHandler, invOneOutcome, invMenuItemOnce, invFocusedKeymapFirst,
     invMenuBeforeDocument, invMenuNeverTakesTypedText, invNothingAfterForget,
-    invPressSkipsSystemItems, invPressChoosesFirstEnabled, invForeignOrBlockedWindowUntouched,
+    invFirstEnabledItemRuns, invForeignOrBlockedWindowUntouched,
   }
 
   run shortcutShadowedByMenuItemTest = init.then(listen(0, 0, true)).then(key(0, true))
@@ -215,22 +211,22 @@ module key_dispatch_rules {
   run focusedKeymapBeatsMenuItemTest = init.then(setKeymap(1, 0, true)).then(setKeymap(0, 0, true))
     .then(key(0, true)).expect(state.received == List({ phase: "element", id: 0 }) and allInvariants)
   run unclaimedEscapeReachesShortcutTest = init.then(focus(0, false, 1)).then(listen(1, escape, true))
-    .then(press(escape)).expect(documentRan and state.prevented and allInvariants)
+    .then(key(escape, true)).expect(documentRan and state.prevented and allInvariants)
     .then(key(escape, false)).expect(state.appKit and not(documentRan) and allInvariants)
   run spaceInTextFieldIsTypedTest = init.then(focus(0, true, 0)).then(listen(1, 2, true)).then(key(2, true))
     .expect(state.appKit and not(menuRan) and not(documentRan) and allInvariants)
   run keptDefaultReachesAppKitTest = init.then(setKeymap(0, 0, false)).then(listen(0, 0, true)).then(key(0, true))
     .expect(state.appKit and state.received == List({ phase: "element", id: 0 }) and allInvariants)
-  run pressSkipsQuitTest = init.then(listen(0, quit, true)).then(press(quit))
-    .expect(documentRan and allInvariants)
-  run pressChoosesFirstEnabledTest = init.then(insertItem(4, 0)).then(insertItem(5, 0)).then(press(0))
+  run systemItemBeatsShortcutTest = init.then(listen(0, quit, true)).then(key(quit, true))
+    .expect(state.received == List({ phase: "menu", id: quit }) and allInvariants)
+  run firstEnabledItemRunsTest = init.then(insertItem(4, 0)).then(insertItem(5, 0)).then(key(0, true))
     .expect(state.received == List({ phase: "menu", id: 0 }) and allInvariants)
-    .then(setItemAttr(0, 0, false, false)).then(press(0))
+    .then(setItemAttr(0, 0, false, false)).then(key(0, true))
     .expect(state.received == List({ phase: "menu", id: 4 }) and allInvariants)
-    .then(removeItem(4)).then(press(0))
+    .then(removeItem(4)).then(key(0, true))
     .expect(state.received == List({ phase: "menu", id: 5 }) and allInvariants)
-    .then(setItemAttr(5, quit, true, false)).then(press(quit))
-    .expect(state.received == List({ phase: "menu", id: 5 }) and allInvariants)
+    .then(setItemAttr(5, quit, true, false)).then(key(quit, true))
+    .expect(state.received == List({ phase: "menu", id: quit }) and allInvariants)
   run systemPanelPassesThroughUntouchedTest = init.then(focus(0, false, 2)).then(listen(0, quit, true))
     .then(key(quit, true)).expect(state.appKit and state.received.length() == 0 and allInvariants)
   run sheetCancelBypassesMenuBarTest = init.then(focus(0, false, 1)).then(key(escape, true))

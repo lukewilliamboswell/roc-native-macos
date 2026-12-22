@@ -318,7 +318,7 @@ when you expose a module or rename an entry.
 | Replay only, with a seeded walk over 60 views
 
 | `key_dispatch` for key and menu dispatch in `host/window/Keys.swift`
-| The focused chain gets first chance, then the enabled menu item, then document keymaps. Each event reaches one handler at most. Typed text and modal keys retain native delivery, and driven presses skip system entries.
+| The focused chain gets first chance, then the enabled menu item, then document keymaps. Each event reaches one handler at most. Typed text and modal keys retain native delivery, and a spec presses the same item that a person would.
 | Replay only, with eight witnesses and a seeded walk
 
 | `row_window` for `RowModel` in `host/elements/Rows.swift`
@@ -639,7 +639,7 @@ checks that an app gets the same boot facts from a launch and a spec, and
 variable.
 
 This does not hold everywhere yet. The host still takes another path in a
-spec for popovers, sheets, alerts, menu shortcuts, window states, quitting,
+spec for popovers, sheets, alerts, window states, quitting,
 file panels and a few controls. An app could also guess from the clock, which
 starts in 1970, or from a missing variable such as `HOME`, and languages come
 from the Mac and not from the spec. `plans/foundation/19-test-what-you-fly.md`

@@ -993,7 +993,12 @@ another document has since become main.
   from the main menu.
   Text editors keep keys without Command or Control, and sheets and popovers
   keep their reserved keys. A matching menu action consumes the event once.
-  A spec's `press` offers keys to app commands and skips standard system items.
+  A spec's `press` makes the same choice. Only the last call differs:
+  `SpecMenuCommands` finds a standard item's target from the spec's window,
+  which is never the key window, and refuses commands that would leave it.
+  `Menus.isAvailable` asks the target as AppKit does, for a press and for the
+  report of a key that an app cannot have. A development session's Reload is
+  offered the key last, after the document shortcuts.
 . `hearInDocument` searches the window's document handlers in reverse
   mount order. The monitor uses `DocumentShortcutScope.immediate` for
   Command chords and for Control chords outside text entry. Direct engine
@@ -1034,9 +1039,11 @@ flowchart TD
   F -- no --> G["AppKit default"]
 ----
 
-On mounting a document key handler, the host warns once on standard error
-if an enabled menu item shadows one of its chords. The warning names the
-chord and item.
+When a document key handler mounts or changes its chords, the host warns on
+standard error if an enabled menu item shadows one of them. The warning names
+the chord and item. When the item is a standard one, it is one of the
+`keyProblems`, which the host says once and which fail a spec until the app
+changes the key or removes the handler.
 
 The engine renders keymaps in property rows 4 and 5. The five modifier
 characters are `C` (Control), `A` (Option), `S` (Shift), `M` (Meta) and
@@ -1046,9 +1053,13 @@ preserves the matched chord, with bit value 16 for primary. For example,
 
 A menu item's idle key listener emits property 4. The host reads its
 chord as an AppKit key equivalent and dispatches `select` or `change`.
-The mirror keeps the declared key and modifiers for driven presses and
-menu dumps. Native presses use AppKit's installed equivalents, which can
-change when the system already owns a chord.
+Key presses and menu dumps use the equivalent that the installed item has.
+AppKit can clear or change it when the system owns the chord, so the mirror
+also keeps the declared key. When an app's item changes, `lostKeys` compares
+the two, and looks earlier in the menu bar for a command with the same chord
+that is always available, such as Hide. The host writes one sentence to standard
+error for each key that is lost and keeps it in `keyProblems`, which the spec
+driver reads before each step.
 A single ASCII letter becomes lowercase with Shift in the modifier mask.
 On Mac keyboards backward Delete produces AppKit's `NSDeleteCharacter`
 (0x7F). Forward Delete uses `NSDeleteFunctionKey` (0xF728).

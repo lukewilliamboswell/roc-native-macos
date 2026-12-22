@@ -193,7 +193,7 @@ primary_bar = ||
 	)
 
 alternate_bar : () -> Engine.Elem(Engine.StoreRoot(_))
-alternate_bar = || Ui.menu_bar({}, [Ui.menu("Alternate", [action("Choose", "Alternate")])])
+alternate_bar = || Ui.menu_bar({}, [Ui.menu("Alternate", [Ui.menu_action({ title: "Choose", enabled: Engine.const(Bool.True), key: Key(Ui.command_key("r")), on_run: Engine.handle(|_| [cells.last.set("Alternate")]) })])])
 
 action : Str, Str -> Engine.Elem(Engine.StoreRoot(_))
 action = |title, result| Ui.menu_action({ title: Engine.const(title), enabled: Engine.const(Bool.True), on_run: Engine.handle(|_| [cells.last.set(result)]) })

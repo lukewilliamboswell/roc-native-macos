@@ -81,6 +81,7 @@ extension Host {
         let sheet = window.drivenSheet
         let owner = sheet?.content ?? window
         var heard = false
+        let commands = SpecMenuCommands(window: owner.window)
         for down in [true, false] {
             guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
                                                timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
@@ -88,7 +89,11 @@ extension Host {
                                                isARepeat: false, keyCode: key.keyCode ?? UInt16.max)
             else { return .failed("Could not create a native key event.") }
             let delivery = routeKey(event, name: key.name, code: key.code, flags: flags, in: owner,
-                                    from: owner.window, modal: sheet != nil, menu: NSApp?.mainMenu, driven: true)
+                                    from: owner.window, modal: sheet != nil, menu: NSApp?.mainMenu, using: commands)
+            if let item = commands.refused {
+                let test = Menus.specStep(for: item).map { "test the standard item with \($0)" } ?? "check the standard item by hand"
+                return .failed("\(chord) runs the standard menu item \(Host.quote(item.title)): choose another key for the app's command, or \(test)")
+            }
             let handled = delivery != .appKit
             let fallback = owner.responderShortcut
             defer { owner.responderShortcut = nil }
@@ -114,8 +119,7 @@ extension Host {
                 }
             }
 
-            // Command equivalents can invoke system commands. The menu
-            // pass already offered the chord to the app's own items.
+            // The menu pass already offered the chord to every item.
             if modifiers.contains(.command) {
                 if down, sheet != nil, key.name == ".", modifiers == .command {
                     _ = owner.window.performKeyEquivalent(with: event)
@@ -185,5 +189,28 @@ extension Node {
         var found = false
         walk { if !found, test($0) { found = true } }
         return found
+    }
+}
+
+/// The standard menu commands of a spec's window, which is never the key
+/// window. Editing commands run in it. The others would act on the person's
+/// clipboard, screen or other apps, so the step that chose one fails.
+@MainActor
+final class SpecMenuCommands: MenuCommands {
+    private static let editing: Set<String> = ["undo:", "redo:", "selectAll:", "delete:"]
+    private let window: NSWindow
+    private(set) var refused: NSMenuItem?
+
+    init(window: NSWindow) { self.window = window }
+
+    func isAvailable(_ item: NSMenuItem) -> Bool { Menus.isAvailable(item, in: window) }
+
+    func perform(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action, let target = Menus.target(of: item, in: window) else { return false }
+        guard Self.editing.contains(NSStringFromSelector(action)) else {
+            refused = item
+            return true
+        }
+        return NSApp.sendAction(action, to: target, from: item)
     }
 }

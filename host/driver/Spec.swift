@@ -227,6 +227,11 @@ extension Host {
         Task { @MainActor in
             while let host = await Host.settleSpec(currentHost, steps: steps) {
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
+                if let problem = host.keyProblems.first, let line = steps.lines[min(steps.next, steps.lines.count)...].first ?? steps.lines.last {
+                    host.emit("@\(line.k) fail \(problem)")
+                    host.failureScreenshot()
+                    host.endSpec(1)
+                }
                 guard steps.next < steps.lines.count else {
                     host.failureScreenshot()
                     await host.finishSpec()

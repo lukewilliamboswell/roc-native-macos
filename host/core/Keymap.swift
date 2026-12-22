@@ -214,6 +214,11 @@ package struct Keymap {
                        characters: typed, ignoringModifiers: characters)
     }
 
+    /// The name of a key that AppKit gives as a control or function character.
+    package static func keyName(character: String) -> String? {
+        namedKeys.values.first { namedCharacters($0) == character }
+    }
+
     private static func namedCharacters(_ name: String) -> String {
         switch name {
         case "Enter": return "\r"

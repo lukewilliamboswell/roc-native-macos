@@ -368,12 +368,8 @@ enum MenuBarDump {
 
         @MainActor init(_ item: NSMenuItem) {
             title = item.title
-            if let appItem = item as? AppMenuItem, appItem.mirror != nil {
-                chord = appItem.declaredEquivalent?.name
-            } else {
-                chord = item.keyEquivalent.isEmpty ? nil :
-                    Menus.chordName(item.keyEquivalent, flags: Menus.keyFlags(item.keyEquivalentModifierMask))
-            }
+            chord = item.keyEquivalent.isEmpty ? nil :
+                Menus.chordName(item.keyEquivalent, flags: Menus.keyFlags(item.keyEquivalentModifierMask))
         }
     }
 

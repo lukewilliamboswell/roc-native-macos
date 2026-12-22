@@ -9,6 +9,9 @@ enum Menus {
         let bar: NSMenu
         let slots: [String: Slot]
         let items: [ObjectIdentifier: MenuBarDump.Label]
+        /// The standing items, in menu order.
+        var standing: [NSMenuItem] = []
+        var development: DevelopmentMenuItem?
     }
 
     struct Slot {
@@ -48,8 +51,12 @@ enum Menus {
         add(to: edit, title: "Select All", action: #selector(NSText.selectAll(_:)), key: "a")
 
         let view = addMenu(to: bar, title: "View")
+        var development: DevelopmentMenuItem?
         if let reloadMode = delegate.reloadMode {
-            view.addItem(withTitle: reloadMode.title, action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r").target = delegate
+            let reload = DevelopmentMenuItem(title: reloadMode.title, action: #selector(AppDelegate.reloadEngine(_:)), keyEquivalent: "r")
+            reload.target = delegate
+            view.addItem(reload)
+            development = reload
         }
         add(to: view, title: "Show Toolbar", action: #selector(NSWindow.toggleToolbarShown(_:)), key: "t",
             modifiers: NSEvent.ModifierFlags.command.rawValue | NSEvent.ModifierFlags.option.rawValue)
@@ -74,14 +81,16 @@ enum Menus {
             "help": Slot(menu: help, anchor: nil),
         ]
         var labels: [ObjectIdentifier: MenuBarDump.Label] = [:]
+        var standing: [NSMenuItem] = []
         func recordLabels(in menu: NSMenu) {
             for item in menu.items {
+                if isStanding(item) { standing.append(item) }
                 labels[ObjectIdentifier(item)] = MenuBarDump.Label(item)
                 if let submenu = item.submenu { recordLabels(in: submenu) }
             }
         }
         recordLabels(in: bar)
-        standard = StandardBar(bar: bar, slots: slots, items: labels)
+        standard = StandardBar(bar: bar, slots: slots, items: labels, standing: standing, development: development)
         NSApp.mainMenu = bar
         NSApp.servicesMenu = services
         NSApp.windowsMenu = window
@@ -114,18 +123,62 @@ enum Menus {
         return flags
     }
 
+    /// A chord as an app writes it, from a key's name or AppKit's character for it.
     static func chordName(_ key: String, flags: UInt8) -> String {
         let modifiers: [(UInt8, String)] = [(1, "ctrl"), (2, "opt"), (4, "shift"), (8, "cmd")]
         let words = modifiers.compactMap { flag, name in flags & flag == 0 ? nil : name }
-        let name = Keymap.asciiLetter(key).map { String(UnicodeScalar($0)) } ?? key
+        let name = Keymap.asciiLetter(key).map { String(UnicodeScalar($0)) } ?? Keymap.keyName(character: key) ?? key
         return (words + [name]).joined(separator: "+")
     }
 
-    static func shadowingItem(in menu: NSMenu, entries: [Keymap.Entry]) -> (NSMenuItem, Keymap.Entry)? {
-        for item in menu.items where !item.isHidden {
+    /// The standard commands that are there whatever has focus, and the step
+    /// that does the same in a spec. An app cannot have their keys, while it
+    /// can use Copy's when nothing is selected.
+    private static let standing: [String: String?] = [
+        NSStringFromSelector(#selector(NSApplication.hide(_:))): nil,
+        NSStringFromSelector(#selector(NSApplication.hideOtherApplications(_:))): nil,
+        NSStringFromSelector(#selector(NSApplication.terminate(_:))): "(quit)",
+        NSStringFromSelector(#selector(NSWindow.performClose(_:))): "(close-window)",
+        NSStringFromSelector(#selector(NSWindow.performMiniaturize(_:))): "(set-window-state minimized)",
+        NSStringFromSelector(#selector(NSWindow.toggleFullScreen(_:))): "(set-window-state full-screen)",
+    ]
+
+    static func isStanding(_ item: NSMenuItem) -> Bool {
+        item.action.map { standing[NSStringFromSelector($0)] != nil } ?? false
+    }
+
+    static func specStep(for item: NSMenuItem) -> String? {
+        item.action.flatMap { standing[NSStringFromSelector($0)] ?? nil }
+    }
+
+    /// AppKit's search for the target of a standard item, as if `window`
+    /// were the key window.
+    static func target(of item: NSMenuItem, in window: NSWindow?) -> NSObject? {
+        guard let action = item.action else { return nil }
+        if let target = item.target { return target as? NSObject }
+        var responder: NSResponder? = window?.firstResponder ?? window
+        while let next = responder {
+            if next.responds(to: action) { return next }
+            responder = next.nextResponder
+        }
+        let others: [Any?] = [window, window?.delegate, NSApp, NSApp?.delegate]
+        return others.lazy.compactMap { $0 as? NSObject }.first { $0.responds(to: action) }
+    }
+
+    /// Whether AppKit would enable a standard item for that window. A sheet
+    /// cannot close, and a window of a fixed size has no full screen.
+    static func isAvailable(_ item: NSMenuItem, in window: NSWindow?) -> Bool {
+        guard let target = target(of: item, in: window) else { return false }
+        let object = target as AnyObject
+        return object.validateMenuItem?(item) ?? object.validateUserInterfaceItem?(item) ?? true
+    }
+
+    static func shadowingItem(in menu: NSMenu, entries: [Keymap.Entry], window: NSWindow?) -> (NSMenuItem, Keymap.Entry)? {
+        for item in menu.items where !item.isHidden && !(item is DevelopmentMenuItem) {
             if let submenu = item.submenu {
-                if let match = shadowingItem(in: submenu, entries: entries) { return match }
-            } else if item.isEnabled, item.action != nil, !item.keyEquivalent.isEmpty {
+                if let match = shadowingItem(in: submenu, entries: entries, window: window) { return match }
+            } else if item.action != nil, !item.keyEquivalent.isEmpty, item.userKeyEquivalent.isEmpty,
+                      item is AppMenuItem ? item.isEnabled : isAvailable(item, in: window) {
                 let flags = keyFlags(item.keyEquivalentModifierMask)
                 if let entry = entries.first(where: {
                     let key = Keymap.specKey($0.key, flags: flags).ignoringModifiers
@@ -139,45 +192,47 @@ enum Menus {
     }
 
     /// AppKit can claim a disabled equivalent and can dispatch hidden
-    /// items. Match only eligible entries, preserving the original sender.
-    static func performKeyEquivalent(_ event: NSEvent, in menu: NSMenu, driven: Bool) -> Bool {
-        var equivalents: [(item: NSMenuItem, key: String, modifiers: NSEvent.ModifierFlags)] = []
+    /// items. Match only eligible entries by the equivalents AppKit kept,
+    /// preserving the original sender.
+    static func performKeyEquivalent(_ event: NSEvent, in menu: NSMenu, using commands: any MenuCommands) -> Bool {
+        var eligible: [NSMenuItem] = []
         func collect(_ menu: NSMenu) {
-            if !driven { menu.update() }
+            menu.update()
             for item in menu.items where !item.isHidden {
                 if let submenu = item.submenu {
                     collect(submenu)
                     continue
                 }
-                guard item.action != nil else { continue }
+                guard item.action != nil, !item.keyEquivalent.isEmpty, !(item is DevelopmentMenuItem) else { continue }
                 if let appItem = item as? AppMenuItem, let mirror = appItem.mirror {
                     guard mirror.validateMenuItem(appItem) else { continue }
-                    if driven {
-                        // Installing a menu can change its native equivalent,
-                        // for example when a system item already uses it.
-                        if let declared = appItem.declaredEquivalent {
-                            equivalents.append((item, declared.key, declared.modifiers))
-                        }
-                        continue
-                    }
                 } else {
-                    guard item.isEnabled, !driven || item is AppMenuItem else { continue }
+                    guard commands.isAvailable(item) else { continue }
                 }
-                if !item.keyEquivalent.isEmpty {
-                    equivalents.append((item, item.keyEquivalent, item.keyEquivalentModifierMask))
-                }
+                eligible.append(item)
             }
         }
         collect(menu)
-        guard !equivalents.isEmpty else { return false }
+        return perform(event, by: eligible, using: commands)
+    }
+
+    /// Reload gives way to every command of the app, so it is asked last and
+    /// alone.
+    static func performDevelopmentKey(_ event: NSEvent, using commands: any MenuCommands) -> Bool {
+        guard let item = standard?.development, !item.keyEquivalent.isEmpty, commands.isAvailable(item) else { return false }
+        return perform(event, by: [item], using: commands)
+    }
+
+    private static func perform(_ event: NSEvent, by eligible: [NSMenuItem], using commands: any MenuCommands) -> Bool {
+        guard !eligible.isEmpty else { return false }
 
         let enabledMenu = NSMenu()
         enabledMenu.autoenablesItems = false
-        let actions = MenuKeyActions()
-        for (item, key, modifiers) in equivalents {
+        let actions = MenuKeyActions(commands)
+        for item in eligible {
             let equivalent = enabledMenu.addItem(withTitle: item.title, action: #selector(MenuKeyActions.run(_:)),
-                                                 keyEquivalent: key)
-            equivalent.keyEquivalentModifierMask = modifiers
+                                                 keyEquivalent: item.keyEquivalent)
+            equivalent.keyEquivalentModifierMask = item.keyEquivalentModifierMask
             equivalent.target = actions
             equivalent.representedObject = item
         }
@@ -205,6 +260,49 @@ enum Menus {
     func redo(_ sender: Any?)
 }
 
+/// Where a standard menu item's command goes. An app's own items do not
+/// pass through here.
+@MainActor
+protocol MenuCommands {
+    /// Whether the command has a target that accepts it now.
+    func isAvailable(_ item: NSMenuItem) -> Bool
+    func perform(_ item: NSMenuItem) -> Bool
+}
+
+/// AppKit's own validation and dispatch, from the key window.
+struct AppKitMenuCommands: MenuCommands {
+    func isAvailable(_ item: NSMenuItem) -> Bool { item.isEnabled }
+
+    func perform(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action else { return false }
+        return NSApp.sendAction(action, to: item.target, from: item)
+    }
+}
+
+/// A command of a development session. Its key gives way to the app's own
+/// commands and shortcuts, because the shipped app does not have it.
+@MainActor
+final class DevelopmentMenuItem: NSMenuItem {
+    private var key: (String, NSEvent.ModifierFlags)?
+
+    /// AppKit clears the key of an item that joins the menu bar when another
+    /// item has it, so this one lets go of it first.
+    func giveWay(to declared: AppMenuItem.DeclaredEquivalent) {
+        guard declared.isKept(by: self) else { return }
+        key = (keyEquivalent, keyEquivalentModifierMask)
+        keyEquivalent = ""
+    }
+
+    func takeBack(unless isTaken: (NSMenuItem) -> Bool) {
+        guard let (own, modifiers) = key else { return }
+        let detached = NSMenuItem(title: "", action: nil, keyEquivalent: own)
+        detached.keyEquivalentModifierMask = modifiers
+        guard !isTaken(detached) else { return }
+        (keyEquivalent, keyEquivalentModifierMask) = (own, modifiers)
+        key = nil
+    }
+}
+
 /// The main menu must yield the event after the host's ordered dispatch.
 @MainActor
 final class HostMenuBar: NSMenu {
@@ -223,13 +321,19 @@ final class HostMenuBar: NSMenu {
     }
 }
 
-/// App-owned commands can run during a spec. Standard and system-inserted items use NSMenuItem.
+/// A command that the app declares. Standard and system-inserted items use NSMenuItem.
 @MainActor
 final class AppMenuItem: NSMenuItem {
     struct DeclaredEquivalent {
+        /// The key and modifiers as AppKit gives them back for an item in no
+        /// menu, so a difference in the menu bar is a change that AppKit made.
         let key: String
         let modifiers: NSEvent.ModifierFlags
         let name: String
+
+        func isKept(by item: NSMenuItem) -> Bool {
+            item.keyEquivalent == key && item.keyEquivalentModifierMask == modifiers
+        }
     }
 
     weak var node: Node?
@@ -240,12 +344,16 @@ final class AppMenuItem: NSMenuItem {
 @MainActor
 private final class MenuKeyActions: NSObject {
     private(set) var handled = false
+    private let commands: any MenuCommands
+
+    init(_ commands: any MenuCommands) { self.commands = commands }
+
     @objc func run(_ sender: NSMenuItem) {
-        guard let item = sender.representedObject as? NSMenuItem, let action = item.action else { return }
+        guard let item = sender.representedObject as? NSMenuItem else { return }
         if let item = item as? AppMenuItem, let mirror = item.mirror {
             handled = mirror.choose(item)
         } else {
-            handled = NSApp.sendAction(action, to: item.target, from: item)
+            handled = commands.perform(item)
         }
     }
 }
@@ -264,9 +372,12 @@ extension Menus {
         private var owned: Set<ObjectIdentifier> = []
         private var marked: [ObjectIdentifier: Node] = [:]
         private var barChanged = false
+        private var keysChanged = false
         private var projected: [(NSMenu, NSMenuItem)] = []
         private(set) var tracking: Set<ObjectIdentifier> = []
         private var retired = false
+        /// The items that have a key and whose problem was not reported.
+        private var keyed: [ObjectIdentifier: AppMenuItem] = [:]
 
         init(standard: StandardBar?, blocked: @escaping (Node) -> Bool,
              toolbarMenuAvailable: @escaping (Node) -> Bool = { _ in false },
@@ -366,6 +477,7 @@ extension Menus {
             marked.removeValue(forKey: key)
             if let item = items.removeValue(forKey: key) {
                 owned.remove(ObjectIdentifier(item))
+                keyed.removeValue(forKey: ObjectIdentifier(item))
             }
         }
 
@@ -390,7 +502,9 @@ extension Menus {
             case "keymap-down":
                 guard let action = item as? AppMenuItem else { return }
                 if inToolbar(node) { return }
+                keysChanged = true
                 guard let word = node.attrs[name] else {
+                    keyed.removeValue(forKey: ObjectIdentifier(item))
                     item.keyEquivalent = ""
                     action.declaredEquivalent = nil
                     return
@@ -403,22 +517,34 @@ extension Menus {
                 guard let key = Menus.keyEquivalent(chord.key, flags: flags) else {
                     fatal("ui-menu-item: invalid menu key \(Host.quote(chord.key)) (use Ui.command_key(\"Backspace\") or Ui.command_key(\"Delete\") for a deletion shortcut)")
                 }
-                item.keyEquivalent = key
                 var modifiers: NSEvent.ModifierFlags = []
                 if flags & 1 != 0 { modifiers.insert(.control) }
                 if flags & 2 != 0 { modifiers.insert(.option) }
                 if flags & 4 != 0 { modifiers.insert(.shift) }
                 if flags & 8 != 0 { modifiers.insert(.command) }
-                item.keyEquivalentModifierMask = modifiers
-                action.declaredEquivalent = AppMenuItem.DeclaredEquivalent(
-                    key: key, modifiers: modifiers, name: Menus.chordName(chord.key, flags: flags)
+                // AppKit can clear the key of an item in the menu bar at once,
+                // so ask what it makes of this one outside it.
+                let detached = NSMenuItem(title: "", action: nil, keyEquivalent: key)
+                detached.keyEquivalentModifierMask = modifiers
+                let declared = AppMenuItem.DeclaredEquivalent(
+                    key: detached.keyEquivalent, modifiers: detached.keyEquivalentModifierMask,
+                    name: Menus.chordName(chord.key, flags: flags)
                 )
+                standard?.development?.giveWay(to: declared)
+                item.keyEquivalent = key
+                item.keyEquivalentModifierMask = modifiers
+                action.declaredEquivalent = declared
+                keyed[ObjectIdentifier(item)] = action
             default: break
             }
         }
 
-        func rebuildMarked() {
+        /// Whether an item came, went, moved or changed its key.
+        @discardableResult
+        func rebuildMarked() -> Bool {
             let changed = marked.values
+            guard !changed.isEmpty || barChanged || keysChanged else { return false }
+            keysChanged = false
             marked.removeAll()
             for node in changed {
                 if let slot = node.attrs["slot"] {
@@ -439,6 +565,62 @@ extension Menus {
                 barChanged = false
                 projectActiveBar()
             }
+            standard?.development?.takeBack { key in
+                items.values.contains { ($0 as? AppMenuItem)?.declaredEquivalent?.isKept(by: key) == true && place(of: $0) != nil }
+            }
+            return true
+        }
+
+        /// The app's items whose declared key never runs them:
+        /// AppKit changed it, or a standing command before it has the same
+        /// key. A key that the person chose in System Settings is theirs.
+        func lostKeys(isAvailable: (NSMenuItem, Node) -> Bool) -> [String] {
+            guard let standard, activeBar != nil, !keyed.isEmpty else { return [] }
+            let standing = standard.standing.filter { !$0.keyEquivalent.isEmpty && $0.userKeyEquivalent.isEmpty }
+            var lost: [(place: [Int], problem: String)] = []
+            for item in keyed.values {
+                guard let declared = item.declaredEquivalent, let node = item.node, item.userKeyEquivalent.isEmpty else { continue }
+                let rivals = standing.filter { declared.isKept(by: $0) }
+                let kept = declared.isKept(by: item)
+                guard !kept || !rivals.isEmpty, let place = place(of: item) else { continue }
+                let name = Host.quote(item.title), key = Host.quote(declared.name)
+                let problem: String
+                if let winner = rivals.first(where: { rival in
+                    isAvailable(rival, node) && self.place(of: rival).map { $0.lexicographicallyPrecedes(place) } == true
+                }) {
+                    problem = "the key \(key) of the menu item \(name) runs the standard item \(Host.quote(winner.title))"
+                } else if kept || isChosen(declared, in: standard.bar) {
+                    continue
+                } else if item.keyEquivalent.isEmpty {
+                    problem = "macOS removed the key \(key) from the menu item \(name)"
+                } else {
+                    let now = Menus.chordName(item.keyEquivalent, flags: Menus.keyFlags(item.keyEquivalentModifierMask))
+                    problem = "macOS changed the key \(key) of the menu item \(name) to \(Host.quote(now))"
+                }
+                lost.append((place, "\(problem), so choose another key"))
+            }
+            return lost.sorted { $0.place.lexicographicallyPrecedes($1.place) }.map(\.problem)
+        }
+
+        /// Whether the person gave this key to another item, which took it
+        /// from the app's.
+        private func isChosen(_ key: AppMenuItem.DeclaredEquivalent, in menu: NSMenu) -> Bool {
+            menu.items.contains { item in
+                (!item.userKeyEquivalent.isEmpty && key.isKept(by: item)) || item.submenu.map { isChosen(key, in: $0) } == true
+            }
+        }
+
+        /// The indexes that lead to an item from the menu bar, or nil when it
+        /// is in no menu of the bar.
+        private func place(of item: NSMenuItem) -> [Int]? {
+            var path: [Int] = []
+            var cursor: NSMenuItem? = item
+            while let current = cursor, let menu = current.menu {
+                path.append(menu.index(of: current))
+                if menu === standard?.bar { return path.reversed() }
+                cursor = menu.supermenu.flatMap { parent in parent.items.first { $0.submenu === menu } }
+            }
+            return nil
         }
 
         private func projectActiveBar() {
@@ -473,6 +655,7 @@ extension Menus {
             owned.removeAll()
             marked.removeAll()
             tracking.removeAll()
+            keyed.removeAll()
         }
 
         func menuWillOpen(_ menu: NSMenu) { tracking.insert(ObjectIdentifier(menu)) }
