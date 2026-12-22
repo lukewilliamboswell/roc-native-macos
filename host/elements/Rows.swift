@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import HostCore
 
 struct RowWindow: Equatable {
@@ -73,6 +73,35 @@ protocol RowContainer: AnyObject {
 extension RowContainer {
     func select(row: Int) { select(row: row, gesture: .plain) }
     func select(_ row: Node) { select(row, gesture: .plain) }
+}
+
+/// The row views of a table, used again in an order that depends only on what
+/// the table showed. AppKit's own order differs from run to run.
+@MainActor
+final class RowViewPool {
+    /// AppKit leaves the selection background in a row view it once drew
+    /// selected, and lays it out again with its next row.
+    private var plain: [NSTableRowView] = [], drawnSelected: [NSTableRowView] = []
+
+    func take(selected: Bool) -> NSTableRowView {
+        guard let view = selected ? drawnSelected.popLast() ?? plain.popLast() : plain.popLast() ?? drawnSelected.popLast() else {
+            return NSTableRowView()
+        }
+        view.prepareForReuse()
+        return view
+    }
+
+    func giveBack(_ view: NSTableRowView) {
+        view.isSelected = false
+        if view.subviews.contains(where: { !($0 is NSTableCellView) }) { drawnSelected.append(view) } else { plain.append(view) }
+    }
+
+    /// AppKit lets go of the row views it no longer shows when a table is
+    /// reloaded, and at no other time. The pool does the same.
+    func empty() {
+        plain = []
+        drawnSelected = []
+    }
 }
 
 @MainActor

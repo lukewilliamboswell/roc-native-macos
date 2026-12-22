@@ -87,6 +87,7 @@ enum ListSelectionModelTests {
         Case("ListSelectionModelTests.anchorOutlivesItsPage") { try anchorOutlivesItsPage() },
         Case("ListSelectionModelTests.waitingClickEndsWithItsQuestion") { try waitingClickEndsWithItsQuestion() },
         Case("ListSelectionModelTests.longListsMeasureOnlyVisibleRows") { try longListsMeasureOnlyVisibleRows() },
+        Case("ListSelectionModelTests.rowViewsAreUsedAgain") { try rowViewsAreUsedAgain() },
         Case("ListSelectionModelTests.newFilterStartsAtTheTop") { try newFilterStartsAtTheTop() },
         Case("ListSelectionModelTests.rangeAfterReorderTest") { try rangeAfterReorder() },
         Case("ListSelectionModelTests.rangeBeforeWaitingReorder") { try rangeBeforeWaitingReorder() },
@@ -908,6 +909,74 @@ enum ListSelectionModelTests {
                 let view = run.box.table.view(atColumn: 0, row: row, makeIfNecessary: true)
                 try check(view?.accessibilityLabel() == "Loading", "A row that has yet to load has no accessibility label.")
             }
+        }
+    }
+
+    /// AppKit keeps every row view until the table is reloaded, so a list
+    /// must give them back to it. It then has at most twice the rows that it
+    /// showed at once since then, and none after it has gone.
+    private static func rowViewsAreUsedAgain() throws {
+        final class Seen { weak var view: NSTableRowView?; init(_ view: NSTableRowView) { self.view = view } }
+        var seen: [Seen] = []
+        try autoreleasepool {
+            try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
+                var most = 0
+                @MainActor func look(_ step: String) throws -> (shown: Int, alive: Int) {
+                    return try autoreleasepool {
+                        try MainLoop.wait { run.host.pending.posted == 0 }
+                        run.box.window?.layoutIfNeeded()
+                        var shown = 0
+                        run.box.table.enumerateAvailableRowViews { view, _ in
+                            shown += 1
+                            if !seen.contains(where: { $0.view === view }) { seen.append(Seen(view)) }
+                        }
+                        most = max(most, shown)
+                        let alive = seen.count { $0.view != nil }
+                        try check(shown > 0 && alive <= 2 * most, "\(step): \(alive) row views are alive, and at most \(most) were shown at once.")
+                        return (shown, alive)
+                    }
+                }
+                @MainActor func resize(_ height: Int) {
+                    autoreleasepool { run.host.apply([0] + AlertTests.attr("height", "fixed:\(height)", at: 10)) }
+                }
+                @MainActor func scroll(_ step: String) throws {
+                    for place in stride(from: 0, to: 1_000, by: 200) {
+                        try autoreleasepool {
+                            run.next.rows = (place..<place + 30).map { Row(key: $0) }
+                            run.next.start = place
+                            try run.finish()
+                            try run.perform("scroll", place)
+                        }
+                        _ = try look(step)
+                    }
+                }
+                resize(200)
+                try scroll("Scrolling")
+                resize(60)
+                try scroll("In a small window")
+                resize(300)
+                try scroll("In a large window")
+                try autoreleasepool {
+                    run.next.rows = (0..<3).map { Row(key: $0) }
+                    run.next.start = 0
+                    run.next.total = 3
+                    try run.finish()
+                }
+                let few = try look("With three rows")
+                try check(few.shown == 3 && few.alive <= 6, "Three rows are left, with \(few.shown) shown and \(few.alive) row views alive.")
+                autoreleasepool { run.host.apply([0] + AlertTests.remove(10)) }
+            }
+        }
+        try MainLoop.wait { !seen.contains { $0.view != nil } }
+        let pool = RowViewPool(), plain = NSTableRowView(), selected = NSTableRowView()
+        selected.isSelected = true
+        selected.addSubview(NSView())
+        for (wantsSelected, first, second) in [(false, plain, selected), (true, selected, plain)] {
+            pool.giveBack(selected)
+            pool.giveBack(plain)
+            let views = [pool.take(selected: wantsSelected), pool.take(selected: wantsSelected)]
+            try check(views[0] === first && views[1] === second && !selected.isSelected,
+                      "A row view with a selection background was given to the wrong row, or was still selected.")
         }
     }
 

@@ -819,6 +819,20 @@ group style and releases any floating header. A cell reload alone leaves
 the previous group style in place. A floating heading is a held row whose
 native `NSTableRowView` reports `isFloating`.
 
+Lists and outlines keep their row views in a `RowViewPool`. AppKit recycles
+row views in an order that differs from run to run, and one that was drawn
+selected keeps its selection background for the next row. So the layout work
+of a scroll or a selection would differ from run to run too. The pool gives a
+row that is not selected a view without that background while it has one. A
+new view for each row is no answer, because AppKit keeps the old ones until the
+table is reloaded. The pool lets go of its views at the same time. Until then
+a list has about as many row views as it has shown at once, as AppKit's own
+recycling does.
+
+AppKit also leaves that background in a row that a person deselects, and shows
+it only while the row is selected. The host can't take it out: the row would
+then have no background when it is selected again.
+
 A collection view implements `RowContainer` for node commands and driver
 actions and `RowPresenter` for viewport queries and redraws. `ListBox`
 implements both for `NSTableView`. `RowModel` holds the rows, tracks the

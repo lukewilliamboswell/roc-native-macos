@@ -5,6 +5,11 @@ import HostCore
 final class OutlineTable: NSOutlineView {
     weak var outline: OutlineBox?
 
+    override func reloadData() {
+        super.reloadData()
+        outline?.rowViews.empty()
+    }
+
     override func keyDown(with event: NSEvent) {
         if (event.keyCode == 36 || event.keyCode == 76), outline?.activateSelection() == true { return }
         if outline?.hasColumns == true, handleColumnArrow(event) { return }
@@ -55,6 +60,7 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     let table = OutlineTable()
     private weak var host: Host?
     private weak var owner: Node?
+    fileprivate let rowViews = RowViewPool()
     private var columns: [ListColumn] = []
     private var declaredIndex: [NSUserInterfaceItemIdentifier: Int] = [:]
     private var entries: [Entry] = []
@@ -303,6 +309,14 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
     }
 
     func isExpanded(_ row: Node) -> Bool { table.isItemExpanded(row) }
+
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        rowViews.take(selected: outlineView.selectedRowIndexes.contains(outlineView.row(forItem: item)))
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, didRemove rowView: NSTableRowView, forRow row: Int) {
+        rowViews.giveBack(rowView)
+    }
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let row = item as? Node, let tableColumn, let host else { return nil }

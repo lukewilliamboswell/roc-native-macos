@@ -209,6 +209,11 @@ private final class FocusListCell: NSTableCellView {
 final class ListTable: NSTableView {
     fileprivate weak var list: ListBox?
 
+    override func reloadData() {
+        super.reloadData()
+        list?.rowViews.empty()
+    }
+
     override func mouseDown(with event: NSEvent) {
         let index = row(at: convert(event.locationInWindow, from: nil))
         if let list {
@@ -286,6 +291,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard let self, let host, host.canTurn() else { return false }
         return host.byView[ObjectIdentifier(self)] === owner
     })
+    fileprivate let rowViews = RowViewPool()
     private var cells: [ObjectIdentifier: (row: Node, section: Bool, views: [NSTableCellView])] = [:]
     private var columns: [ListColumn] = []
     // What decides which rows are shown, and whether to start again at the top.
@@ -1176,6 +1182,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow index: Int) {
         if hasColumns { bindAnchor(rowView, to: nil) }
+        rowViews.giveBack(rowView)
     }
 
     /// Look up an existing AppKit row without creating or retaining one.
@@ -1229,6 +1236,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             default: return
             }
         }
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        rowViews.take(selected: tableView.selectedRowIndexes.contains(row))
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
