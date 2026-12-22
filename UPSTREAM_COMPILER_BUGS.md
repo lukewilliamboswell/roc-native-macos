@@ -15,6 +15,10 @@ that `Blueprint.roc` pins. So when you move that pin, try each workaround again
 with the new version. Then delete the section with its `TODO`s, or add the
 version to "Seen with".
 
+The `Upstream` line of a compiler section names its issue in roc-lang/roc, with
+the state that the issue had on 23 December 2026. A closed issue has its fix in
+no numbered release yet.
+
 ## Omitted signal defaults crash lambda-set solving
 
 - Name: `omitted-signals`
@@ -32,6 +36,8 @@ version to "Seen with".
   `tests/apps/windows/stops/duplicate-dock-tile.roc`,
   `tests/apps/workers/src/main.roc`, `tests/star/menus/correctness.roc`,
   `tests/star/menus/perf.roc`, `tests/star/window/perf.roc`
+- Upstream: [roc#13835](https://github.com/roc-lang/roc/issues/13835) and
+  [roc#13898](https://github.com/roc-lang/roc/issues/13898), both open.
 
 A record field with a signal as its default can crash the compiler when a
 caller omits the field. It exits 139 with `SIGSEGV` in `post-check
@@ -84,6 +90,7 @@ their own diagnostics.
 - Seen with: 0.1.0
 - Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
   `scripts/src/BuildProfile.roc`
+- Upstream: none found.
 
 These crash the compiler as they are, with their signals explicit, and build
 with `--opt=speed --specialize=no`. Each exits 139 with `SIGSEGV` in
@@ -116,6 +123,8 @@ every command here builds.
 - Seen with: 0.1.0
 - Marked in: `.github/workflows/release.yml`, `cli/BuildProfile.roc`,
   `docs/tool.adoc`, `scripts/src/BuildProfile.roc`
+- Upstream: probably [roc#13391](https://github.com/roc-lang/roc/issues/13391),
+  closed on 2026-12-04, after 0.1.0. The link is not proven.
 
 The program builds, runs and computes a wrong value, with no crash and no
 message. That makes it worse than the crashes in "Specialized builds of some
@@ -193,6 +202,9 @@ input must pass too.
   `bench/app/tests/specs/list.scm`, `cli/BuildProfile.roc`,
   `docs/tool.adoc`, `examples/stopwatch/tests/specs/start-stop-reset.scm`,
   `scripts/src/BuildProfile.roc`, `scripts/src/Repo.roc`
+- Upstream: [roc#13412](https://github.com/roc-lang/roc/issues/13412), closed
+  on 2026-12-15, and [roc#13413](https://github.com/roc-lang/roc/issues/13413),
+  closed on 2026-12-13, both after 0.1.0.
 
 The `speed` tool profile uses `--opt=speed --specialize=no`, for three reasons:
 the build time below, the crashes in "Specialized builds of some apps
@@ -239,6 +251,7 @@ after it. See [roc#13412](https://github.com/roc-lang/roc/issues/13412) and
 - Name: `fmt-requires`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
 - Marked in: `platform/main.roc`
+- Upstream: none found.
 
 `roc fmt` sorts the entries of a platform's `requires`. When it moves an entry
 that starts with a type alias, such as `[Store : st] for`, below another entry,
@@ -291,6 +304,9 @@ reproducer checks, declare the alias on `main`, which uses it. Then run
 - Name: `record-list-codec`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2, nightly-2026-12-21-7b8f42a
 - Marked in: `examples/contacts/logic/Contact.roc`
+- Upstream: [roc#13667](https://github.com/roc-lang/roc/issues/13667), closed
+  on 2026-12-13, after 0.1.0. None found for the list of records that it
+  leaves.
 
 Roc 0.1.0 on Apple silicon with roc-signals 0.10.0 and roc-star 0.10.0
 shows near-quadratic cumulative allocation when encoding a list of
@@ -376,6 +392,7 @@ bound.
 - Name: `nested-parse`
 - Seen with: 0.1.0
 - Marked in: `cli/Spec.roc`, `scripts/src/Spec.roc`
+- Upstream: [roc#14152](https://github.com/roc-lang/roc/issues/14152), open.
 
 Roc 0.1.0 gives a duplicate definition diagnostic for two associated
 functions named `parse` when one is inside a nested type. Save this as
@@ -407,6 +424,7 @@ This is [roc#14152](https://github.com/roc-lang/roc/issues/14152), which is open
 - Name: `cached-undeclared-type`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
 - Marked in: nothing
+- Upstream: none found.
 
 With Roc 0.1.0, `roc test` can crash when an imported module has a record
 field with a default and the field's type is not declared. Save these two
@@ -449,6 +467,7 @@ but there the error is in a nested closure.
 - Name: `empty-union-codec`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
 - Marked in: `platform/Worker.roc`
+- Upstream: none found.
 
 With Roc 0.1.0, a type that contains `[]`, or a named type over it, has no
 derived codec. Save this as `main.roc` and run `roc check main.roc`.
@@ -485,6 +504,7 @@ the encoder with this program, and `parser_for` only in a larger one.
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
 - Marked in: `docs/conventions.adoc`, `docs/develop.adoc`,
   `docs/first-app.adoc`, `examples/starter/src/Store.roc`
+- Upstream: none found.
 
 With one field, the compiler reports "This feature is not yet implemented:
 single-field record builder (minimum 2 fields required)". `roc build` still
@@ -531,6 +551,8 @@ store with one cell checks and runs.
 - Name: `watcher-cache`
 - Seen with: 0.1.0
 - Marked in: `cli/App.roc`
+- Upstream: [roc#13420](https://github.com/roc-lang/roc/issues/13420), closed
+  on 2026-12-13, after 0.1.0.
 
 `roc src/main.roc` in Roc 0.1.0 makes a `.zig-cache/` directory in the
 directory it runs in. `macos.roc dev` runs it from `.macos/` to keep the app's
@@ -544,6 +566,7 @@ appears, run `dev` from the app's directory.
 - Name: `open-store`
 - Seen with: 0.1.0, nightly-2026-12-17-47f9cd2
 - Marked in: `docs/develop.adoc`
+- Upstream: [roc#14023](https://github.com/roc-lang/roc/issues/14023), open.
 
 A store with a cell whose type nothing settles, such as `Engine.cell([])` or
 `Engine.cell(Engine.outbox({}))`, passes `roc check` and crashes the build.
@@ -605,6 +628,9 @@ the program above.
   `tests/apps/packages/src/main.roc`, `tests/apps/paged/src/main.roc`,
   `tests/apps/surface/src/main.roc`, `tests/apps/windows/src/main.roc`,
   `tests/apps/workers/src/main.roc`
+- Upstream: no issue found.
+  [roc#13549](https://github.com/roc-lang/roc/pull/13549), merged on 2026-11-26
+  and not in 0.1.0, evaluates such a value once.
 
 Roc 0.1.0 evaluates an annotated top-level value once at compile time.
 When a list, table, outbox or tag leaves its type open, it treats the
@@ -649,7 +675,7 @@ an annotation, compare the `allocations` that `roc run macos test --metrics`
 reports for a spec of that app.
 A nightly build from December 2026 evaluates both values once, so remove the
 annotations with the first release after 0.1.0 that also builds the program
-under `open-store`, which needs them too. We found no issue for it.
+under `open-store`, which needs them too.
 `docs/develop.adoc` and `docs/first-app.adoc` tell authors to annotate, and the
 examples say why. Remove that too.
 
@@ -658,6 +684,7 @@ examples say why. Remove that too.
 - Name: `generic-record-write`
 - Seen with: 0.1.0
 - Marked in: `examples/checksum/src/main.roc`
+- Upstream: none found.
 
 With `--specialize=no`, a value held in a field of a generic record or tuple is
 copied when it is written, because the record still counts as holding it during
@@ -764,6 +791,9 @@ defect here is gone.
 - Name: `generic-closure-write`
 - Seen with: 0.1.0, nightly-2026-12-21-7b8f42a
 - Marked in: nothing
+- Upstream: none found with these programs.
+  [roc#14072](https://github.com/roc-lang/roc/issues/14072), open, describes
+  the same kind of copy.
 
 With `--specialize=no`, a closure that holds a `List(a)`, writes one element
 when it is called and returns the closure that holds the result copies the
@@ -1046,6 +1076,8 @@ the fix, run the three programs above.
 - Name: `range-loop`
 - Seen with: 0.1.0
 - Marked in: `examples/mandelbrot/logic/Bands.roc`, `platform/Audio.roc`
+- Upstream: [roc#12886](https://github.com/roc-lang/roc/issues/12886), closed
+  on 2026-12-10, after 0.1.0.
 
 With `--specialize=no`, a loop over a range of numbers allocates once for each
 number, about 112 bytes, whether it is a `for` or a `fold`. A `while` that
@@ -1154,6 +1186,8 @@ they are, because they are short or run once.
 - Name: `concat-reserve`
 - Seen with: 0.1.0
 - Marked in: `platform/FileInternal.roc`
+- Upstream: [roc#13607](https://github.com/roc-lang/roc/issues/13607), closed
+  on 2026-12-16, after 0.1.0.
 
 `List.with_capacity(n).concat(xs)` returns `xs` with no room beyond its own
 length, so the next `append` allocates again. It happens only when the first
