@@ -137,6 +137,11 @@ to AppKit's [NSLayoutGuide](https://developer.apple.com/documentation/appkit/nsl
 to keep controls below the title bar. These public class declarations
 supply the two Objective-C class names in the AppKit catalog.
 
+A long label is laid out and drawn by copies of its own AppKit
+[NSTextFieldCell](https://developer.apple.com/documentation/appkit/nstextfieldcell).
+Copying a cell returns an untyped object, so the host casts it, which needs the
+class by name.
+
 To track the app's [effective appearance](https://developer.apple.com/documentation/appkit/nsappearancecustomization/effectiveappearance)
 even when a window requests its own colour scheme, `MediaService`
 keeps a Foundation [NSKeyValueObservation](https://developer.apple.com/documentation/foundation/nskeyvalueobservation)

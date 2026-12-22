@@ -162,6 +162,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	)
 	LongText => long_text(320, |round| Bench.prose(size + round))
 	MixedText => long_text(48, |round| Bench.mixed_prose(size + round * 40))
+	WrappedText => wrapped_text(size)
 	Combo => combo()
 	Handles => handles(size)
 	Tags => Ui.vstack(
@@ -500,6 +501,16 @@ long_text = |height, label| Ui.vstack(
 	[
 		Ui.text(cells.round.signal().map(label), { width: Fixed(500), height: Fixed(40) }),
 		Ui.text_area(cells.text.signal(), { label: "Bench text", on_input: Engine.handle(|typed| [cells.text.set(typed)]), width: Fixed(500), height: Fixed(height) }),
+	],
+)
+
+## A label with room for its whole text, below one that changes alone.
+wrapped_text : U64 -> Elem(Engine.StoreRoot(_))
+wrapped_text = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.text(cells.items.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {}),
+		Ui.text(cells.round.signal().map(|round| Bench.prose(size + round)), { overflow: Wrap, width: Fixed(500) }),
 	],
 )
 

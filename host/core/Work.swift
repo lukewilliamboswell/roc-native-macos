@@ -2,8 +2,8 @@ import Foundation
 
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
-    case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
-    case analysisWake
+    case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
+    case analysisWake, textDraw
 
     package var name: String {
         switch self {
@@ -19,6 +19,7 @@ package enum WorkOp: Int, CaseIterable {
         case .sizeRequest: "size-request"
         case .fittingSize: "fitting-size"
         case .viewMeasure: "view-measure"
+        case .textLayout: "text-layout"
         case .windowResize: "window-resize"
         case .listReload: "list-reload"
         case .listRowReload: "list-row-reload"
@@ -26,6 +27,7 @@ package enum WorkOp: Int, CaseIterable {
         case .menuItemInsert: "menu-item-insert"
         case .displayForced: "display-forced"
         case .analysisWake: "analysis-wake"
+        case .textDraw: "text-draw"
         }
     }
 }
@@ -46,6 +48,8 @@ package struct WorkCounters {
     /// Views AppKit solved for a fitting size: the measured view and every
     /// view below it.
     package var viewMeasure: Int64 = 0
+    /// UTF-16 units of label text given to AppKit for their size.
+    var textLayout: Int64 = 0
     package var fittingSize: Int64 = 0
     package var windowResize: Int64 = 0
     package var listReload: Int64 = 0
@@ -54,13 +58,15 @@ package struct WorkCounters {
     package var menuItemInsert: Int64 = 0
     package var displayForced: Int64 = 0
     package var analysisWake: Int64 = 0
+    /// UTF-16 units of long labels given to AppKit to draw them.
+    package var textDraw: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
-                 constraintPass: Int64 = 0, sizeRequest: Int64 = 0, viewMeasure: Int64 = 0,
+                 constraintPass: Int64 = 0, sizeRequest: Int64 = 0, viewMeasure: Int64 = 0, textLayout: Int64 = 0,
                  fittingSize: Int64 = 0, windowResize: Int64 = 0,
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
-                 menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0) {
+                 menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0, textDraw: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -72,6 +78,7 @@ package struct WorkCounters {
         self.constraintPass = constraintPass
         self.sizeRequest = sizeRequest
         self.viewMeasure = viewMeasure
+        self.textLayout = textLayout
         self.fittingSize = fittingSize
         self.windowResize = windowResize
         self.listReload = listReload
@@ -80,6 +87,7 @@ package struct WorkCounters {
         self.menuItemInsert = menuItemInsert
         self.displayForced = displayForced
         self.analysisWake = analysisWake
+        self.textDraw = textDraw
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -97,6 +105,7 @@ package struct WorkCounters {
             case .sizeRequest: sizeRequest
             case .fittingSize: fittingSize
             case .viewMeasure: viewMeasure
+            case .textLayout: textLayout
             case .windowResize: windowResize
             case .listReload: listReload
             case .listRowReload: listRowReload
@@ -104,6 +113,7 @@ package struct WorkCounters {
             case .menuItemInsert: menuItemInsert
             case .displayForced: displayForced
             case .analysisWake: analysisWake
+            case .textDraw: textDraw
             }
         }
         set {
@@ -120,6 +130,7 @@ package struct WorkCounters {
             case .sizeRequest: sizeRequest = newValue
             case .fittingSize: fittingSize = newValue
             case .viewMeasure: viewMeasure = newValue
+            case .textLayout: textLayout = newValue
             case .windowResize: windowResize = newValue
             case .listReload: listReload = newValue
             case .listRowReload: listRowReload = newValue
@@ -127,6 +138,7 @@ package struct WorkCounters {
             case .menuItemInsert: menuItemInsert = newValue
             case .displayForced: displayForced = newValue
             case .analysisWake: analysisWake = newValue
+            case .textDraw: textDraw = newValue
             }
         }
     }
@@ -157,7 +169,7 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + [.analysisWake]
+    package static let idle: [WorkOp] = layout + [.analysisWake, .textDraw]
 
     package struct Finding: Equatable {
         package let op: WorkOp?

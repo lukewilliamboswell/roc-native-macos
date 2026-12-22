@@ -67,11 +67,24 @@ enum LayoutCounts {
         }
     }
 
+    /// Count work that the host asks AppKit for itself, on the main thread.
+    static func count(_ op: WorkOp, _ view: NSView, by amount: Int) {
+        if installed, amount > 0 { window(of: view)?.work[op] += Int64(amount) }
+    }
+
+    static func countDrawing(_ view: NSView, by units: Int) {
+        if installed { window(of: view)?.countDrawing(units) }
+    }
+
+    private static func window(of view: NSView) -> WindowHost? {
+        (view.window?.contentView as? ContentView)?.windowHost ?? updating
+    }
+
     private static func add(_ op: WorkOp, _ view: NSView) {
         #if HOST_TEST
         if op == .sizeRequest, view === watched { watchedRequests += 1 }
         #endif
-        let window = (view.window?.contentView as? ContentView)?.windowHost ?? updating
+        let window = window(of: view)
         #if HOST_TEST
         if window == nil, opening == nil { unowned += 1 }
         #endif

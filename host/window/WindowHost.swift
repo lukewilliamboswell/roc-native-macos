@@ -86,6 +86,8 @@ final class WindowHost {
     }
     private var workBaseline = WorkCounters()
     private var pendingWork = WorkCounters()
+    /// What was drawn since the last row of idle work.
+    private var drawing = WorkCounters()
     private var activeWork: WorkSpan?
 
     /// A pass takes the work since the last sync and collects its own refresh
@@ -674,7 +676,8 @@ final class WindowHost {
     func takeIdleWork() -> WorkCounters {
         let kept = pendingWork
         collectWork()
-        var idle = WorkCounters()
+        var idle = drawing
+        drawing = WorkCounters()
         for op in WorkBudget.layout {
             idle[op] = pendingWork[op] - kept[op]
             pendingWork[op] = kept[op]
@@ -686,6 +689,15 @@ final class WindowHost {
     func addWorkOutsideUpdates(_ extra: WorkCounters) {
         work.add(extra)
         workBaseline.add(extra)
+    }
+
+    /// AppKit draws when it chooses to, so the text it draws is the work of
+    /// no update, even if one is running.
+    func countDrawing(_ units: Int) {
+        var drawn = WorkCounters()
+        drawn.textDraw = Int64(units)
+        addWorkOutsideUpdates(drawn)
+        drawing.add(drawn)
     }
 
     /// The views in the window, with its toolbar's items.

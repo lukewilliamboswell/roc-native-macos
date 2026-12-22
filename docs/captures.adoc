@@ -136,7 +136,7 @@ and the captures of the two larger sizes when running `growth`.
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | Which native updates and view operations cost the most
 | `mounts` | What each turn that made views allocated, for each view it made or removed and for each byte of commands. A rate includes the fixed cost of the turn, so compare turns that made about as many views
-| `idle_work` | The most work AppKit's layout and the audio worker did between updates
+| `idle_work` | The most work AppKit's layout, its drawing of long labels and the audio worker did between updates
 | `effects` | Queue, run and delivery times for effects and their outcomes
 | `workers` | Work on other threads and queue depth over time
 | `frames` | Frame pacing by surface and renderer, and the latest presentations with their overlapping turns
@@ -452,6 +452,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `size-request` | Times a view told AppKit that its natural size may have changed
 | `fitting-size` | Explicit measurements of the window document or a list cell
 | `view-measure` | Views AppKit solved to answer for a fitting size, which are the measured view and every view below it. The time for one answer grows with about the square of this number. No budget judges it until `plans/foundation/14-lay-out-only-what-changed.md` lands, but a comparison of recordings reports a rise
+| `text-layout` | Characters of label text given to AppKit to lay out for a size, in UTF-16 units. A text counts once for each change of its text, font or wrapping width. A label limited to some lines counts only the paragraphs it can show. A label with a fixed height is not measured if it wraps or has a fixed width too
 | `window-resize` | Calls to set the window content size
 | `list-reload` | Whole-table reload calls
 | `list-row-reload` | Table reload calls for individual rows
@@ -459,12 +460,13 @@ its own work. A dropped sync takes all its work rows with it.
 | `menu-item-insert` | Items the host puts into a native menu, because they are new or moved
 | `display-forced` | Display requests forced by the benchmark driver after turns
 | `analysis-wake` | Times the worker that measures audio woke. The main window has the count, in `idle_work` alone
+| `text-draw` | Characters given to AppKit to draw labels with more than three paragraphs, in UTF-16 units. It is in `idle_work` alone, and no spec can bound it
 |===
 
 The counters describe host operations. `constraint-pass` and
 `size-request` also count the views AppKit keeps inside its controls.
 AppKit's other automatic layout and display is outside these counts.
-The host counts these two and `view-measure` only while a spec, a
+The host counts these two, `view-measure`, `text-layout` and `text-draw` only while a spec, a
 recording or the sentry runs. `roc run macos dev` turns the sentry on. A
 plain launch and `signposts,to=none` never install the counting. Each
 count passes the call straight on to AppKit and allocates nothing.
@@ -479,7 +481,7 @@ work, so `sync_work` leaves it out and `idle_work` records it. Each
 `idle_work` row covers one window from the end of a turn or update to the
 start of the next, or to the window's close. The first one covers the
 window's setup, before any turn. It gives the window, the time it ended,
-one of `constraint-pass`, `size-request` and `analysis-wake`, and its
+one of `constraint-pass`, `size-request`, `analysis-wake` and `text-draw`, and its
 positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
@@ -493,6 +495,11 @@ every host tick. The next step and its turns start after it.
 `analysis-wake` belongs to no update, even if the worker wakes during one. It
 follows the audio that plays while an app reads its measurements: at most one
 wake for each buffer rendered, and one when the measuring ends. It stays at zero while playback is paused.
+
+`text-draw` belongs to no update either, even if AppKit draws during one,
+because AppKit chooses when to draw. It follows what the window shows and not
+the length of a text. A label that is not measured has its first layout as it
+is drawn, which counts here too.
 
 For `sync_work`, `measurement_status.rows_recorded` counts counter rows and
 `measurement_status.dropped` counts lost syncs.

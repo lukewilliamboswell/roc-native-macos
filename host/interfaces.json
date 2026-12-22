@@ -3779,6 +3779,10 @@
           "evidence": "the Objective-C class NSTextField (https://developer.apple.com/documentation/appkit/nstextfield)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSTextFieldCell",
+          "evidence": "the Objective-C class NSTextFieldCell (https://developer.apple.com/documentation/appkit/nstextfieldcell)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSTextView",
           "evidence": "the Objective-C class NSTextView (https://developer.apple.com/documentation/appkit/nstextview)"
         },

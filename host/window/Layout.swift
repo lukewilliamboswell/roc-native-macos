@@ -86,6 +86,7 @@ extension Host {
         setSize(view, "\(side)-exact", exact)
         setSize(view, "\(side)-least", least)
         setSize(view, "\(side)-most", most)
+        (view as? Label)?.fix(axis, at: exact)
         let natural = axis == .horizontal ? n.natural?.hugWidth : n.natural?.hugHeight
         view.setContentHuggingPriority(fills ? .init(1) : natural ?? .init(250), for: axis)
         if let parent = n.parent { markChildren(parent) }
@@ -305,10 +306,12 @@ extension Host {
             case .text:
                 if child.text.isEmpty { return nil }
                 if child.view == nil {
-                    child.view = NSTextField(labelWithString: "")
+                    let label = Label(labelWithString: "")
+                    label.maximumNumberOfLines = 1
+                    child.view = label
                     window.work.viewCreate += 1
                 }
-                (child.view as? NSTextField)?.stringValue = child.text
+                (child.view as? Label)?.show(child.text)
                 return child.view
             }
         }

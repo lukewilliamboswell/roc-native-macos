@@ -445,3 +445,13 @@ came after everything that was already there.
 The budget of `--observe=sentry` allows 8 attribute writes for each changed
 node, not 16, and counts the rows that a list builds while an update lays
 it out.
+
+A label with thousands of lines no longer freezes the window. Its text is
+measured and drawn in proportion to its length.
+
+`WrapUpTo(n)` now holds in a label that is taller than `n` lines. Such a label
+showed the lines past its limit when it had room for them. It now stops at `n`
+lines, and the last one ends in "…" if text is left. VoiceOver still reads the
+whole text. A wrapping label is also measured in the width it is drawn in. Its
+last line could be missing before, when the text needed that line only in the
+narrower width. Such a label is now a line taller, and moves what is below it.

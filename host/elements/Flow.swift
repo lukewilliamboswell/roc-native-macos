@@ -217,7 +217,9 @@ final class Flow: NSView {
             let preferredSizes = clip == nil ? [] : constraints.filter { $0.priority == .required }
             for constraint in preferredSizes { constraint.priority = .init(999) }
             if let assignedWidth {
-                let preferred = view.widthAnchor.constraint(equalToConstant: assignedWidth)
+                // The flow places a frame, and a constraint sizes the part of it that aligns.
+                let frame = NSRect(x: 0, y: 0, width: assignedWidth, height: 0)
+                let preferred = view.widthAnchor.constraint(equalToConstant: view.alignmentRect(forFrame: frame).width)
                 if clip != nil { preferred.priority = .init(999) }
                 constraints.append(preferred)
             }

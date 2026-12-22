@@ -30,7 +30,7 @@ Spec := [].{
 	Problem : { pos : Pos, message : Str }
 
 	## The native work counters measured on the spec's window.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -1318,6 +1318,7 @@ work_counters_by_name = [
 	("size-request", SizeRequest),
 	("fitting-size", FittingSize),
 	("view-measure", ViewMeasure),
+	("text-layout", TextLayout),
 	("window-resize", WindowResize),
 	("list-reload", ListReload),
 	("list-row-reload", ListRowReload),

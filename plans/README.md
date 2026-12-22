@@ -82,7 +82,6 @@ Split the list's row model first, then give each element kind one file, so every
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
 | 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |
 | 244 | [Bench a paged list at a million records, a canvas and coalesced effects](collections/14-bench-a-million-records.md) | collections | S |  |
-| 245 | [Measure a long label in proportion to its text](foundation/17-measure-a-long-label-in-proportion.md) | foundation | M |  |
 | 251 | [Order the windows of one turn as a group](foundation/18-order-windows-as-a-group.md) | foundation | S |  |
 | 272 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
 | 273 | [Find why a row's cells leave the table, and stop reloading the list to edit](collections/15-keep-a-rows-cells-attached.md) | collections | S |  |

@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, LongText, MixedText, Tags, Combo, Handles, FormFields, Grid, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Timers, Inserts, Menus, Files, Wasteful]
+	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Timers, Inserts, Menus, Files, Wasteful]
 
 	Config : { scenario : Scenario, size : U64 }
 
@@ -33,6 +33,7 @@ Bench := [].{
 		("depth", Depth),
 		("text", LongText),
 		("mixed", MixedText),
+		("wrapped", WrappedText),
 		("tags", Tags),
 		("combo", Combo),
 		("handles", Handles),
@@ -69,6 +70,7 @@ Bench := [].{
 	items : Config -> Engine.Table(U64, U64)
 	items = |{ scenario, size }| {
 		count = match scenario {
+			WrappedText => 1
 			LongText | MixedText | Tags | Jobs | Handles | Files | Inserts | Paged => 0
 			_ => size
 		}

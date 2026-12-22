@@ -83,7 +83,7 @@ and native wrappers.
 | `ui-box` | `Surface` draws a rounded fill and border around one child
 | `ui-group-box` | `GroupBox` pins its child inside the titled box's content view
 | `ui-split` | `SplitBox` expects exactly two children
-| `ui-text` | `Label` wraps the native text label
+| `ui-text` | `Label` draws text with the native label's cell, a <<long-labels,long text in parts>>
 | `ui-editable-text` | `EditableLabel` displays `value`, accepts `editing` as `editable` or `locked` and sends `commit` with the changed UTF-8 text
 | `ui-text-field` | `NSTextField` sends `input` for a plain field or `edit` and `select` for a field with a `selection` attribute
 | `ui-token-field` | `NSTokenField` reads `tokens` and optional `completions`, requests an ordered list with `change` and reports unfinished text with `typing`
@@ -339,6 +339,39 @@ Otherwise the host reconciles the whole list after the callback,
 provided the node still owns the field. Deletion and moves compare
 the committed tokens with the last list shown. The host waits for
 marked text to finish before applying a replacement.
+
+[#long-labels]
+=== Long labels
+
+AppKit typesets the rest of a text again for each of its paragraphs. A label
+that gives it the whole text at once pays for the length times the number of
+paragraphs, and a few thousand characters in many lines freeze the window.
+
+`Label` therefore gives a text of more than three paragraphs to AppKit in
+parts of two or three paragraphs (`LabelText`). It keeps the height of each
+part for the text, font, wrapping and width it was measured with, and draws
+only the parts that can be seen, each with a copy of the label's own cell. The
+engine is the same for a short and a long text, so both look the same.
+
+* A label with `wrap:N` lays out only the paragraphs that `N` lines can show.
+* A label with a fixed height is not measured if it wraps or has a fixed width
+  too. It lays out only the paragraphs that it has room to draw, whatever the
+  length of its text.
+* A wrapping label is measured in the width it is drawn in, so drawing it
+  keeps the measured parts. `prepareWrapping` takes the width of its frame.
+* `text-layout` in `sync_work` counts the characters given to AppKit to
+  measure a label. It is linear in the text of a label without a limit. The
+  characters given to it to draw one are `text-draw` in `idle_work`, since
+  AppKit chooses when to draw.
+* The label keeps the whole text for VoiceOver.
+* One very long paragraph is still laid out whole, which costs no more than in
+  proportion to its length.
+
+`Label` draws its text itself at any length, with its cell. AppKit otherwise
+draws a label in an inner view, which ignores `maximumNumberOfLines` in a frame
+that is taller than those lines. Every other short label has the same pixels
+either way, and `LabelTests` compares them. A long text whose first line is
+blank also ends in "…" when it is cut, which AppKit's own label forgets.
 
 [#popovers]
 == Popovers

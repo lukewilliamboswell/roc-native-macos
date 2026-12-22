@@ -161,8 +161,8 @@ a AS (
         (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
         (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM main.syncs) AS syncs,
-        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
-        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
+        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 ),
 b AS (
     SELECT
@@ -174,8 +174,8 @@ b AS (
         (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,
         (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM other.syncs) AS syncs,
-        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
-        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
+        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 ),
 stat_rows (ord, stat, family, also, scale, a, b) AS (
     SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b

@@ -506,8 +506,8 @@ sql_compare =
 	\\        (SELECT SUM(command_bytes) FROM main.turns) AS command_bytes,
 	\\        (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
 	\\        (SELECT COUNT(*) FROM main.syncs) AS syncs,
-	\\        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
-	\\        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
+	\\        (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+	\\        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 	\\),
 	\\b AS (
 	\\    SELECT
@@ -519,8 +519,8 @@ sql_compare =
 	\\        (SELECT SUM(command_bytes) FROM other.turns) AS command_bytes,
 	\\        (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
 	\\        (SELECT COUNT(*) FROM other.syncs) AS syncs,
-	\\        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
-	\\        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
+	\\        (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
+	\\        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
 	\\),
 	\\stat_rows (ord, stat, family, also, scale, a, b) AS (
 	\\    SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b
@@ -1540,7 +1540,7 @@ sql_health =
 	\\
 
 sql_idle_work =
-	\\-- idle_work.sql: what work did AppKit's layout and the audio worker do between updates?
+	\\-- idle_work.sql: what work did AppKit's layout, its drawing of long labels and the audio worker do between updates?
 	\\--
 	\\--   sqlite3 -readonly -header -column cap.db < observatory/queries/idle_work.sql
 	\\--
@@ -1548,7 +1548,9 @@ sql_idle_work =
 	\\-- of the next. A live resize works on every frame, so large counts there
 	\\-- are normal. In a window at rest they show a control that never settles.
 	\\-- analysis-wake counts how often the worker that measures audio woke. It is
-	\\-- zero while playback is paused.
+	\\-- zero while playback is paused. text-draw counts the characters given to
+	\\-- AppKit to draw long labels, whenever it drew them. It follows what a window
+	\\-- shows, and never the length of a text.
 	\\-- Only macOS captures record this table.
 	\\
 	\\-- The 20 largest counts, with the turn that ended each one.
@@ -2357,7 +2359,7 @@ sql_syncs =
 	\\-- WindowHost.sync updates one window after a batch. A no-op has
 	\\-- full_sync = 0. Only the separate counter and budget reports need
 	\\-- sync_work or findings, which older captures may not include.
-	\\-- constraint-pass, size-request and view-measure count AppKit's own work, so
+	\\-- constraint-pass, size-request, view-measure and text-layout count AppKit's own work, so
 	\\-- they are kept apart from the host's totals.
 	\\
 	\\-- 1. Overview. p50 and p95 are nearest rank.
@@ -2392,8 +2394,8 @@ sql_syncs =
 	\\        (SELECT SUM(changed) FROM syncs) AS changed,
 	\\        (SELECT SUM(structure) FROM syncs) AS structure,
 	\\        (SELECT SUM(removed) FROM syncs) AS removed,
-	\\        (SELECT SUM(count) FROM sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure')) AS work,
-	\\        (SELECT SUM(count) FROM sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure')) AS appkit_work,
+	\\        (SELECT SUM(count) FROM sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout')) AS work,
+	\\        (SELECT SUM(count) FROM sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout')) AS appkit_work,
 	\\        (SELECT MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN v END) FROM ranked) AS p50,
 	\\        (SELECT MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) FROM ranked) AS p95,
 	\\        (SELECT MAX(v) FROM ranked) AS max,
@@ -2485,14 +2487,14 @@ sql_syncs =
 	\\    SELECT sync_id, op, count FROM (
 	\\        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
 	\\        FROM sync_work
-	\\        WHERE sync_id IN (SELECT id FROM slow) AND op NOT IN ('constraint-pass', 'size-request', 'view-measure')
+	\\        WHERE sync_id IN (SELECT id FROM slow) AND op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout')
 	\\    ) WHERE rn = 1
 	\\),
 	\\top_appkit AS (
 	\\    SELECT sync_id, op, count FROM (
 	\\        SELECT sync_id, op, count, ROW_NUMBER() OVER (PARTITION BY sync_id ORDER BY count DESC, op) AS rn
 	\\        FROM sync_work
-	\\        WHERE sync_id IN (SELECT id FROM slow) AND op IN ('constraint-pass', 'size-request', 'view-measure')
+	\\        WHERE sync_id IN (SELECT id FROM slow) AND op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout')
 	\\    ) WHERE rn = 1
 	\\),
 	\\report AS (

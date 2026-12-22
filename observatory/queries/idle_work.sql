@@ -1,4 +1,4 @@
--- idle_work.sql: what work did AppKit's layout and the audio worker do between updates?
+-- idle_work.sql: what work did AppKit's layout, its drawing of long labels and the audio worker do between updates?
 --
 --   sqlite3 -readonly -header -column cap.db < observatory/queries/idle_work.sql
 --
@@ -6,7 +6,9 @@
 -- of the next. A live resize works on every frame, so large counts there
 -- are normal. In a window at rest they show a control that never settles.
 -- analysis-wake counts how often the worker that measures audio woke. It is
--- zero while playback is paused.
+-- zero while playback is paused. text-draw counts the characters given to
+-- AppKit to draw long labels, whenever it drew them. It follows what a window
+-- shows, and never the length of a text.
 -- Only macOS captures record this table.
 
 -- The 20 largest counts, with the turn that ended each one.

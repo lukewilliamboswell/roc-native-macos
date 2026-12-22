@@ -7,8 +7,9 @@ enum WorkTests {
         Case("WorkTests.generatedDeltas") {
             let names = specWorkCounterNames
             let ops = WorkOp.allCases
-            try check(ops.map(\.name) == names, "The native counter names or order changed.")
-            try check(MemoryLayout<WorkCounters>.size == names.count * MemoryLayout<Int64>.size,
+            // AppKit chooses when to draw, so a spec cannot bound what a drawing counts.
+            try check(ops.filter { $0 != .textDraw }.map(\.name) == names, "The native counter names or order changed.")
+            try check(MemoryLayout<WorkCounters>.size == ops.count * MemoryLayout<Int64>.size,
                       "The counters must fit in one inline value.")
             var state: UInt64 = 0x419
             var cumulative = WorkCounters()
@@ -34,7 +35,7 @@ enum WorkTests {
             }
         },
         Case("WorkTests.judgesEveryCounter") {
-            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .displayForced, .analysisWake]
+            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .textLayout, .displayForced, .analysisWake, .textDraw]
             var seed: UInt64 = 0x51ac
             for index in 0..<2048 {
                 seed = seed &* 6364136223846793005 &+ 1

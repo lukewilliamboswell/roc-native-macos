@@ -24,7 +24,7 @@ enum FlowTests {
         },
     ]
 
-    private static func element(_ name: String, _ id: UInt32, in parent: UInt32 = 0) -> [UInt8] {
+    static func element(_ name: String, _ id: UInt32, in parent: UInt32 = 0) -> [UInt8] {
         var bytes: [UInt8] = [8]
         for value in [id, parent, 0] { Wire.putU32(&bytes, value) }
         bytes.append(0)
@@ -34,7 +34,7 @@ enum FlowTests {
         return bytes
     }
 
-    private static func attr(_ name: String, _ value: String, at id: UInt32) -> [UInt8] {
+    static func attr(_ name: String, _ value: String, at id: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [9]
         Wire.putU32(&bytes, id)
         bytes.append(0)
@@ -45,14 +45,14 @@ enum FlowTests {
         return bytes
     }
 
-    private static func text(_ value: String, at id: UInt32) -> [UInt8] {
+    static func text(_ value: String, at id: UInt32) -> [UInt8] {
         var bytes: [UInt8] = [12]
         Wire.putU32(&bytes, id)
         Wire.putStr(&bytes, value)
         return bytes
     }
 
-    private static func apply(_ host: Host, _ commands: [UInt8]...) {
+    static func apply(_ host: Host, _ commands: [UInt8]...) {
         host.apply([0] + commands.flatMap { $0 })
     }
 

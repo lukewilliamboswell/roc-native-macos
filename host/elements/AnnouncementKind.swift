@@ -47,7 +47,7 @@ extension Host {
         case (_, "text"):
             let text = value ?? ""
             announcer.setText(id, text)
-            if let label = node.view as? Label, label.stringValue != text { label.stringValue = text }
+            (node.view as? Label)?.show(text)
         case ("ui-announce", "seq"):
             guard let seq = UInt64(value ?? "0") else { fatal("ui-announce: invalid seq") }
             announcer.setSeq(id, seq)
