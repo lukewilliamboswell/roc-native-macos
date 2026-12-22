@@ -14,7 +14,7 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 
 	## Keep the categories in their vCard order, including any escaped commas.
 	with_tags : Contact, List(Str) -> Contact
-	with_tags = |contact, tags| Contact.{ name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note, name_parts: contact.name_parts, tags }
+	with_tags = |contact, tags| Contact.{ name: contact.name, company: contact.company, email: contact.email, phone: contact.phone, city: contact.city, note: contact.note, name_parts: contact.name_parts, tags: tags.map(storable) }
 
 	## Saving the six editable fields preserves categories. Keep the imported
 	## name components too, unless the full name itself has changed.
@@ -66,8 +66,20 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 	is_eq = |a, b| a.draft() == b.draft() and a.name_parts == b.name_parts and a.tags == b.tags
 
 	## A name is required. Its spelling and spaces are preserved in the card.
+	## Pasted text can hold control characters, which a vCard cannot store.
+	## Drop them here and from tags, or the saved book could not be read again.
 	validate : Draft -> Try(Contact, [MissingName])
-	validate = |fields| Contact.validate_parts(fields, split_name(fields.name))
+	validate = |typed| {
+		fields = {
+			name: storable(typed.name),
+			company: storable(typed.company),
+			email: storable(typed.email),
+			phone: storable(typed.phone),
+			city: storable(typed.city),
+			note: storable(typed.note),
+		}
+		Contact.validate_parts(fields, split_name(fields.name))
+	}
 
 	## Check the name and use the structured components supplied by the caller.
 	validate_parts : Draft, Name -> Try(Contact, [MissingName])
@@ -92,6 +104,17 @@ Contact := { name : Str, company : Str, email : Str, phone : Str, city : Str, no
 
 ## A whitespace-only name is missing. Optional fields may be blank.
 expect Contact.validate({ ..Contact.blank, name: " \t\n" }) == Err(MissingName)
+
+## Keep line breaks and tabs, and drop the other control characters.
+storable : Str -> Str
+storable = |text| {
+	control = |byte| (byte < 32 and byte != '\n' and byte != '\r' and byte != '\t') or byte == 127
+	bytes = text.to_utf8()
+	if (bytes.any(control)) Str.from_utf8_lossy(bytes.drop_if(control)) else text
+}
+
+expect Contact.validate({ ..Contact.blank, name: "\u(0008)Lee\u(007F) Park" }).map_ok(Contact.draft) == Ok({ ..Contact.blank, name: "Lee Park" })
+	and Contact.validate({ ..Contact.blank, name: "\u(0008)" }) == Err(MissingName)
 
 ## A valid draft makes a contact without changing its fields.
 expect {

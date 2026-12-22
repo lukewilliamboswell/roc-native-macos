@@ -421,3 +421,12 @@ expect {
 		and lines.fold(Bool.False, |found, _, row| found or row == Letter("P"))
 		and Book.directory(book.table(), "no matches", Book.default_order, Bool.True).len() == 0
 }
+
+## A control character pasted into a field or a tag must not make the saved
+## book unreadable at the next launch.
+expect {
+	pasted = "a\u(0001)\u(0008)b\u(007F)"
+	contact = Contact.validate({ name: pasted, company: pasted, email: pasted, phone: pasted, city: pasted, note: pasted })?.with_tags([pasted])
+	table = Book.from_contacts([contact]).table()
+	Book.from_storage(Book.to_storage(table, 2)).map_ok(|book| book.table().fold([], |all, _, held| all.append(held))) == Ok([contact])
+}
