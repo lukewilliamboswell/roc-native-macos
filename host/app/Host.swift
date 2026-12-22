@@ -1052,7 +1052,7 @@ package final class Host: NSObject {
             mountPresentationNode(n)
             if createView, !tileDefersView(n) { makeView(n) }
         }
-        if trackingWrites { n.walk { window(of: $0)?.syncChanges.write($0) } }
+        if trackingWrites { n.walk(recordNodeWrite) }
         (p.view as? RowContainer)?.rowModel.inserted(n, in: p)
         markChildren(p, structure: true)
     }
@@ -1131,6 +1131,7 @@ package final class Host: NSObject {
         controlWindow(of: row).work.rowMaterialize += 1
         row.lazy = nil
         Self.fill(row, from: lazy)
+        if trackingWrites { row.walk(recordNodeWrite) }
     }
 
     static func fill(_ row: Node, from lazy: LazyRow) {

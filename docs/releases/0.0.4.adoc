@@ -412,3 +412,7 @@ the user left it. Specs can move a window with `(move-window X Y)`.
 
 The manual's PDF is now two: `roc-native-macos.pdf` for app authors, and
 `roc-native-macos-contributors.pdf` for people who change the platform.
+
+The budget of `--observe=sentry` allows 8 attribute writes for each changed
+node, not 16, and counts the rows that a list builds while an update lays
+it out.

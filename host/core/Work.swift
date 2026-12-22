@@ -167,10 +167,14 @@ package enum WorkBudget {
         guard !mount else { return [] }
         func sum(_ a: Int64, _ b: Int64) -> Int64 { a > .max - b ? .max : a + b }
         let nodes = sum(changed, removed)
-        let limit = nodes > .max / 16 ? Int64.max : 16 * max(16, nodes)
+        func each(_ count: Int64) -> Int64 { nodes > .max / count ? .max : max(256, count * nodes) }
+        let limit = each(16)
         var findings: [Finding] = []
-        for op in judged where work[op] > limit {
-            findings.append(Finding(op: op, value: work[op], allowance: limit))
+        for op in judged {
+            let allowance = op == .attrApply ? each(8) : limit
+            if work[op] > allowance {
+                findings.append(Finding(op: op, value: work[op], allowance: allowance))
+            }
         }
         let held = sum(views, work.viewRemove)
         for op in layout {

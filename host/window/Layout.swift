@@ -132,7 +132,7 @@ extension Host {
     func markText(_ n: Node) { markChildren(n) }
 
     func recordNodeWrite(_ node: Node) {
-        if trackingWrites { window(of: node)?.syncChanges.write(node) }
+        if trackingWrites { window(of: node)?.recordWrite(node) }
     }
 
     /// Bring every view touched by the batch up to date: a text-bearing
@@ -160,21 +160,21 @@ extension Host {
                 if bench != nil { probes.report { $0.windowsSynced(duration: duration) } }
             }
         }
-        var passes: [ObjectIdentifier: (SyncChanges, WindowHost.WorkSpan)] = [:]
+        var passes: [ObjectIdentifier: WindowHost.WorkSpan] = [:]
         var arrangeNs: [ObjectIdentifier: Int64] = [:]
         if started != nil {
             // Refresh and measure can reenter the host. This pass owns
             // the batches already applied; a nested sync starts afresh.
             for window in windows {
                 recordIdleWork(of: window)
-                passes[ObjectIdentifier(window)] = (window.takeSyncChanges(), window.beginSyncWork())
+                passes[ObjectIdentifier(window)] = window.beginSyncWork()
             }
         }
         // A trace alone needs only the change count. A capture or sentry
         // also needs a work span for each window.
         let interval = Signposts.begin(.sync(changed: started == nil
             ? windows.reduce(0) { $0 + $1.takeSyncChanges().changed }
-            : passes.values.reduce(0) { $0 + $1.0.changed }))
+            : passes.values.reduce(0) { $0 + $1.changes.changed }))
         defer { interval?.end() }
         let singleArrangeStart = windows.count == 1 && !dirty.isEmpty ? tick?.session.now() : nil
         let measureOwnerRefresh = tick != nil && windows.count > 1
@@ -234,8 +234,8 @@ extension Host {
             }
             for window in windows {
                 let key = ObjectIdentifier(window)
-                if let (changes, work) = passes[key] {
-                    window.sync((tick, changes, work, started, arrangeNs[key] ?? 0))
+                if let work = passes[key] {
+                    window.sync((tick, work, started, arrangeNs[key] ?? 0))
                 }
             }
         } else {
@@ -311,7 +311,7 @@ extension Host {
 }
 
 extension WindowHost {
-    func sync(_ pass: (tick: ObserveTick?, changes: SyncChanges, work: WorkSpan,
+    func sync(_ pass: (tick: ObserveTick?, work: WorkSpan,
                        started: Int64, arrange: Int64)? = nil) {
         let full = needsFullLayout
         let layoutStart = full ? pass?.tick?.session.now() : nil
@@ -321,11 +321,12 @@ extension WindowHost {
             syncPopovers(measure: full)
         }
         if let pass {
-            let (tick, changes, span, started, arrange) = pass
+            let (tick, span, started, arrange) = pass
             let end = tick?.session.now() ?? Int64(HostClock.now())
             let layout = layoutStart.map { end - $0 } ?? 0
             tick?.layoutNs += layout
             let counts = endSyncWork(span)
+            let changes = span.changes
             let id = tick?.recordSync(window: observationID, start: started, end: end, turns: changes.turns,
                                       bytes: changes.bytes, changed: changes.changed, structure: changes.structure,
                                       removed: changes.removed, full: full, mount: changes.mount, arrange: arrange,

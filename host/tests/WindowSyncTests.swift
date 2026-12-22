@@ -50,6 +50,63 @@ enum WindowSyncTests {
         return try statement.step() ? statement.text(0) : nil
     }
 
+    private static func rowsBuiltInLayoutCountOnce() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".db").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let recording = try Observe(options: .init(lossless: true, destination: path), onFailure: { print($0) }, onLimit: {})
+        defer { recording.writer.stop() }
+        try AlertTests.withHost { host in
+            let window = host.primaryWindow
+            host.observation = ObserveTick(recording, window: window.observationID)
+            defer { host.observation = nil }
+            // A row with two labels, each with one attribute.
+            func name(_ value: String, into bytes: inout [UInt8]) {
+                bytes.append(0)
+                Wire.putStr(&bytes, "")
+                Wire.putStr(&bytes, value)
+            }
+            var template: [UInt8] = [1]
+            name("ui-row", into: &template)
+            template += [0, 0, 2]
+            for _ in 0..<2 {
+                template.append(1)
+                name("ui-text", into: &template)
+                template += [0, 1]
+                name("color", into: &template)
+                Wire.putStr(&template, "label")
+                template.append(0)
+            }
+            template.append(0)
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-list", 10, in: 0)
+            batch.append(7)
+            Wire.putU32(&batch, 1)
+            Wire.putU32(&batch, UInt32(template.count))
+            batch += template
+            for row: UInt32 in [100, 101] {
+                batch.append(1)
+                for field in [row, 10, 0, 1] { Wire.putU32(&batch, field) }
+            }
+            host.apply(batch, layout: false)
+            let row = host.node(100)
+            try check(row.lazy != nil, "The list did not defer its row.")
+            try check(window.syncChanges.changed == 3, "The turn changed the list and two rows, not \(window.syncChanges.changed) nodes.")
+
+            let update = window.beginSyncWork()
+            host.materialize(row)
+            try check(update.changes.changed == 5, "Building a row of three nodes should add its two labels: \(update.changes.changed).")
+            host.recordNodeWrite(row.children[0])
+            host.materialize(row)
+            try check(update.changes.changed == 5, "A node built and then changed in one update counted twice.")
+            _ = window.endSyncWork(update)
+            try check(window.syncChanges.changed == 0, "The next update would pay for rows that this one built.")
+
+            // Between updates, as while scrolling, the next one pays.
+            host.materialize(host.node(101))
+            try check(window.syncChanges.changed == 3, "Rows built between updates were not kept for the next one.")
+        }
+    }
+
     static let cases: [Case] = [
         Case("WindowSyncTests.recordsPathsThroughSplit") {
             let root = Node(.element("ui-vstack"))
@@ -187,6 +244,8 @@ enum WindowSyncTests {
             try check(replacement !== original && anchor.view != nil && anchor.view !== anchorView
                       && sheetBody.view === sheetView, "The realized tile has stale views or presentation.")
         },
+        // A list builds a row's nodes while an update lays it out.
+        Case("WindowSyncTests.rowsBuiltInLayoutCountOnce") { try rowsBuiltInLayoutCountOnce() },
         Case("WindowSyncTests.emptyBatchFlushesDeferredAttribute") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),

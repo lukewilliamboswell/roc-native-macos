@@ -45,10 +45,11 @@ enum WorkTests {
                 var expected: [WorkBudget.Finding] = []
                 for op in WorkOp.allCases where !WorkBudget.layout.contains(op) {
                     seed = seed &* 6364136223846793005 &+ 1
-                    let value = limit + Int64((seed >> 20) % 5) - 2
+                    let allowance = op == .attrApply ? max(256, changed * 8) : limit
+                    let value = allowance + Int64((seed >> 20) % 5) - 2
                     work[op] = value
-                    if !exempt.contains(op) && value > limit {
-                        expected.append(.init(op: op, value: value, allowance: limit))
+                    if !exempt.contains(op) && value > allowance {
+                        expected.append(.init(op: op, value: value, allowance: allowance))
                     }
                 }
                 if duration > 16_000_000 {
@@ -107,6 +108,19 @@ enum WorkTests {
             let stalled = judge(changed: 1, views: 25, passes: 2104, sizes: 14_712)
             try check(stalled == [.init(op: .constraintPass, value: 2104, allowance: 356),
                                   .init(op: .sizeRequest, value: 14_712, allowance: 356)], "A stalled update gave \(stalled).")
+        },
+        // Checksum's list drew twelve rows in one update. The larger count is
+        // from a host that set every attribute of a built row three times.
+        Case("WorkTests.repeatedAttributesOfBuiltRows") {
+            func judge(_ writes: Int64) -> [WorkBudget.Finding] {
+                var work = WorkCounters()
+                work.attrApply = writes
+                return WorkBudget.judge(work, changed: 187, removed: 4, views: 170, duration: 0, mount: false)
+            }
+            try check(judge(623).isEmpty, "Building twelve rows was reported: \(judge(623)).")
+            let repeated = judge(1847)
+            try check(repeated == [.init(op: .attrApply, value: 1847, allowance: 1528)],
+                      "Setting each attribute three times gave \(repeated).")
         },
         // Every judged counter, at three sizes: work in proportion to the
         // nodes that an update adds or removes passes, and work that grows

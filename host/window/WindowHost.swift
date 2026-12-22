@@ -92,10 +92,12 @@ final class WindowHost {
     /// and layout. AppKit may start another pass synchronously inside it.
     final class WorkSpan {
         fileprivate var counts: WorkCounters
+        fileprivate(set) var changes: SyncChanges
         fileprivate let outer: WorkSpan?
 
-        fileprivate init(_ counts: WorkCounters, outer: WorkSpan?) {
+        fileprivate init(_ counts: WorkCounters, _ changes: SyncChanges, outer: WorkSpan?) {
             self.counts = counts
+            self.changes = changes
             self.outer = outer
         }
     }
@@ -640,6 +642,13 @@ final class WindowHost {
         sizePresentedSpecWindow()
     }
 
+    /// Count `node` as changed in the running update, or in the next one.
+    /// A list builds its rows during layout, after the update took the
+    /// changes of its turns, and pays for them in the same update.
+    func recordWrite(_ node: Node) {
+        if let activeWork { activeWork.changes.write(node) } else { syncChanges.write(node) }
+    }
+
     func takeSyncChanges() -> SyncChanges {
         let changes = syncChanges
         syncChanges = SyncChanges()
@@ -684,7 +693,7 @@ final class WindowHost {
 
     func beginSyncWork() -> WorkSpan {
         collectWork()
-        let span = WorkSpan(pendingWork, outer: activeWork)
+        let span = WorkSpan(pendingWork, takeSyncChanges(), outer: activeWork)
         pendingWork = WorkCounters()
         activeWork = span
         return span

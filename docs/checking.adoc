@@ -283,13 +283,24 @@ removal, attribute writes, refresh, arrangement, fitting measurements,
 window resizes, list and row reloads, and row materialization. It
 also reports any pass longer than 16 ms, even with no changed nodes.
 
+Attribute writes get 8 for each node, not 16. The healthy update that
+writes most for each node, in this repository's specs, needs about 4. So
+twice the usual work passes, and an update that writes every attribute
+three times does not.
+
+A list builds the nodes of a row when it first shows the row. They count as
+changed then, once in the life of the row, in the update that builds them.
+A list that gives its rows new views again and again gets nothing more for
+it. Rows built between updates, as while the user scrolls, count in the next
+update, because their attribute writes are charged there too.
+
 One change can lay out a whole window, so AppKit's own work has an
 allowance that follows the window. `constraint-pass` gets 256, plus 4 for
 each view the window holds or that the update removes. `size-request` gets
 16 for each changed or removed node, at least 256, plus 4 for each of those
 views, because views ask for a size when they change and when they leave.
-Toolbar items count as views. The 16 is what every other judged counter gets
-for a changed or removed node. The 4 is just above the most constraint
+Toolbar items count as views. The 16 is what every other judged counter
+except attribute writes gets for a changed or removed node. The 4 is just above the most constraint
 passes for each view, about 3, that a settled update took in this
 repository's specs. A control that never settles repeats this work
 thousands of times and goes far past both.
