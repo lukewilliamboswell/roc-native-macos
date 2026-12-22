@@ -47,6 +47,7 @@ enum ElementKindTests {
             Case("ElementKindTests." + fixture.name) { try exercise(fixture) }
         }
         cases.append(Case("ElementKindTests.stackKeepsReadingOrder") { try stackKeepsReadingOrder() })
+        cases.append(Case("ElementKindTests.fixedChildrenGoBackToTheStack") { try fixedChildrenGoBackToTheStack() })
         cases.append(Case("ElementKindTests.stackReorderKeepsTheFieldBeingEdited") { try stackReorderKeepsTheFieldBeingEdited() })
         cases.append(Case("ElementKindTests.registryCoversUiBuilders") {
             let host = HostSplitTests.makeHost()
@@ -143,6 +144,30 @@ enum ElementKindTests {
 
     private static let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
+
+    private static func fixedChildrenGoBackToTheStack() throws {
+        try AlertTests.withHost { host in
+            @MainActor func box(_ id: UInt32, in parent: UInt32) -> [UInt8] {
+                AlertTests.elem("ui-box", id, in: parent) + AlertTests.attr("width", "fixed:40", at: id)
+                    + AlertTests.attr("height", "fixed:20", at: id)
+            }
+            // Children of a fixed size are placed by frame.
+            host.apply([0] + AlertTests.elem("ui-vstack", 1, in: 0) + AlertTests.elem("ui-vstack", 2, in: 1)
+                       + box(3, in: 2) + box(4, in: 2))
+            let outer = try require(host.node(1).view as? NSStackView, "Missing outer stack.")
+            let inner = try require(host.node(2).view as? NSStackView, "Missing inner stack.")
+            try check(inner.arrangedSubviews.isEmpty && inner.subviews.count == 2, "The boxes were not placed by frame.")
+            // A child without a fixed size hands them back.
+            host.apply([0] + AlertTests.elem("ui-text", 5, in: 2) + AlertTests.text("Name", 6, in: 5))
+            let views = [3, 4, 5].map { host.node($0).view }
+            try check(inner.arrangedSubviews.elementsEqual(views, by: { $0 === $1 }), "The stack does not arrange its children.")
+            host.apply([0] + AlertTests.remove(5))
+            try check(inner.arrangedSubviews.isEmpty && inner.subviews.count == 2, "The boxes were not placed by frame again.")
+            // An empty stack has no size to be placed by, so its parent arranges it.
+            host.apply([0] + AlertTests.remove(3) + AlertTests.remove(4))
+            try check(inner.subviews.isEmpty && outer.arrangedSubviews == [inner], "The outer stack does not arrange the empty one.")
+        }
+    }
 
     /// VoiceOver reads subviews in order, so a view that arrives or moves
     /// later must take its place among them, in both kinds of stack.

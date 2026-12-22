@@ -344,6 +344,10 @@ bar of the shipped app: remove `(item "Reload" :key "cmd+r")` from a full
 menu bar expectation. An app's own Command-R now comes before Reload. To run
 `roc src/main.roc` yourself with Reload, set `ROC_DEV=1`.
 
+An app no longer stops when a stack whose children all had a fixed size gets
+a child without one, or when the last one leaves a stack inside another.
+Every earlier release has the fault.
+
 == For contributors
 
 The gate records every example, fixture and benchmark test spec and

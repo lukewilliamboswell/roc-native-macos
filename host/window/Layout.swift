@@ -318,9 +318,12 @@ extension Host {
                 stack.removeArrangedSubview(old)
                 old.removeFromSuperview()
             }
+            // A child that was placed by frame is in the stack but not
+            // arranged, and AppKit stops the app if it is taken out again.
+            let arranged = Set(stack.arrangedSubviews.map(ObjectIdentifier.init))
             for (i, v) in views.enumerated() {
                 if stack.arrangedSubviews.count > i, stack.arrangedSubviews[i] === v { continue }
-                if v.superview === stack { stack.removeArrangedSubview(v) }
+                if arranged.contains(ObjectIdentifier(v)) { stack.removeArrangedSubview(v) }
                 stack.insertArrangedSubview(v, at: i)
             }
             stack.orderSubviews(as: views)

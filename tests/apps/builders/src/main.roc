@@ -29,6 +29,7 @@ main = Engine.program_store(
 		"key-order" => key_order_gallery()
 		"required-labels" => required_labels()
 		"visible-labels" => visible_labels()
+		"fixed-children" => fixed_children()
 		"flow" => flow_gallery()
 		"announcements" => announcements()
 		"color-wells" => color_wells()
@@ -1126,6 +1127,22 @@ forms = || {
 				[Ui.form_row([Ui.text("Home", {}), Ui.text("Work", {}), Ui.text("Other", {})])],
 			),
 			Ui.form_grid({}, []),
+		],
+	)
+}
+
+## A child without a fixed size comes and goes beside children that have one,
+## and the only child leaves a stack that is inside another.
+fixed_children : () -> Elem(Engine.StoreRoot(_))
+fixed_children = || {
+	fixed = || Ui.box({ fill: Accent, width: Fixed(40), height: Fixed(20) }, Ui.empty())
+	Ui.vstack(
+		{},
+		[
+			Ui.checkbox("Note", { checked: cells.grid_optional.signal(), on_change: Engine.handle(|on| [cells.grid_optional.set(on)]) }),
+			Ui.vstack({}, [fixed(), fixed(), Engine.when(cells.grid_optional.signal(), || Ui.text("Beside the boxes", {}), || Ui.empty())]),
+			Ui.checkbox("Last box", { checked: cells.show_details.signal(), on_change: Engine.handle(|on| [cells.show_details.set(on)]) }),
+			Ui.vstack({}, [Ui.vstack({}, [Engine.when(cells.show_details.signal(), || fixed(), || Ui.empty())])]),
 		],
 	)
 }
