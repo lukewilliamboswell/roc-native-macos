@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-132 plans: 27 small, 68 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+133 plans: 27 small, 68 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -36,7 +36,7 @@ thread never waits.
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 7 | 2 | 4 | 1 |
-| 4. Apps and native UI | 16 | 5 | 6 | 5 |
+| 4. Apps and native UI | 17 | 5 | 6 | 6 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 44 | 6 | 23 | 15 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
@@ -78,6 +78,7 @@ Split the list's row model first, then give each element kind one file, so every
 | 248 | [Select a range of rows in one turn](collections/13-select-a-range-in-one-turn.md) | collections | M |  |
 | 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 1 |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
+| 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |
 | 244 | [Bench a paged list at a million records, a canvas and coalesced effects](collections/14-bench-a-million-records.md) | collections | S |  |
 | 272 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
 | 273 | [Find why a row's cells leave the table, and stop reloading the list to edit](collections/15-keep-a-rows-cells-attached.md) | collections | S |  |

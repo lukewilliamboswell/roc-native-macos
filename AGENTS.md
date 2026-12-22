@@ -88,6 +88,12 @@ a pull request.
   or encoding, belongs in a worker job or a host service. The page applies a
   result in proportion to what it shows. Examples follow this rule because
   they teach it. When the platform cannot yet support it, fix the platform.
+- **Test what you fly.** A spec drives the app that ships, unmodified, and the
+  app can't tell. Its Roc code sees input, time and the answers of services,
+  and nothing says that a spec is running. The harness acts only at those
+  edges, and the host runs the same code behind them. Don't add an API for
+  tests to the platform, or a branch for specs to the host: move the edge
+  instead. See [Test what you fly](docs/conventions.adoc#test-what-you-fly).
 - **There is one system for instrumentation and recordings: the observatory.**
   The host records into the SQLite capture, and the queries in
   `observatory/queries/` and the bounds in specs judge it. The check gate uses

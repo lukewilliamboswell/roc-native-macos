@@ -23,7 +23,43 @@ enum BootEnvironmentTests {
         return nil
     }
 
+    private static func sections(_ bytes: [UInt8]) -> [(tag: UInt8, body: [UInt8])] {
+        var frame = Reader(bytes)
+        var found: [(tag: UInt8, body: [UInt8])] = []
+        while !frame.done {
+            let tag = frame.u8()
+            found.append((tag, frame.raw(Int(frame.u32()))))
+        }
+        return found
+    }
+
     static let cases: [Case] = [
+        Case("BootEnvironmentTests.appCannotTellASpec") {
+            var declarations = Declarations()
+            declarations.localKeys = ["MACOS_BOOT_TEST_KEY"]
+            declarations.sessionKeys = ["MACOS_BOOT_TEST_KEY"]
+            declarations.envVars = ["MACOS_BOOT_TEST_FLAG"]
+            let previous = getenv("MACOS_BOOT_TEST_FLAG").flatMap { strdup($0) }
+            defer {
+                if let previous {
+                    setenv("MACOS_BOOT_TEST_FLAG", previous, 1)
+                    free(previous)
+                } else {
+                    unsetenv("MACOS_BOOT_TEST_FLAG")
+                }
+            }
+            try check(setenv("MACOS_BOOT_TEST_FLAG", "on", 1) == 0, "Could not set the test value.")
+            for mounting in [true, false] {
+                let launched = sections(bootBytes(declarations, now: 1_000, mounting: mounting))
+                let driven = sections(bootBytes(declarations, now: 1_000,
+                                                specEnvironment: [Array("MACOS_BOOT_TEST_FLAG".utf8): "on"], mounting: mounting))
+                try check(launched.map(\.tag) == driven.map(\.tag), "A spec gives an app other boot sections than a launch.")
+                // The seed differs at every mount.
+                for (live, spec) in zip(launched, driven) where live.tag != 8 {
+                    try check(live.body == spec.body, "Boot section \(live.tag) tells an app that a spec is running.")
+                }
+            }
+        },
         Case("BootEnvironmentTests.valuesAndLimits") {
             let empty = "MACOS_BOOT_TEST_EMPTY"
             let invalid = "MACOS_BOOT_TEST_INVALID"

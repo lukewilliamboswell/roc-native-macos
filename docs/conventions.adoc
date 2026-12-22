@@ -589,6 +589,52 @@ Before you add a check on performance or behaviour, find its place here:
 The scripts only record, run the queries and print the result. Do not keep
 measurements, baselines or exceptions in files of their own.
 
+[#test-what-you-fly]
+== Test what you fly
+
+A spec is worth running because it drives the app that ships. The app is not
+built or changed for it, and its Roc code cannot tell that a spec is running.
+The harness acts only at the edges, where something enters the app from
+outside. Behind an edge, a spec and a person run the same code.
+
+[cols="1,2,2",options="header"]
+|===
+| Edge | When a person uses the app | In a spec
+
+| Input | AppKit's events and the pointer | A step sends the control's action or a key
+| Time | The Mac's clock and time zone | A clock that steps move, in UTC
+| Frames | The display | The `frame` step
+| HTTP and timers | The network and the run loop | Held until a step answers
+| Boot facts | The process environment and system settings | The spec's setup, or fixed values
+| Storage | The app's preferences | Memory that starts empty
+| Screen | The Mac's screens and their scale | A screen of fixed size at scale 2
+|===
+
+An edge supplies a value or an event, and nothing after it asks where that
+came from. When a spec needs something new:
+
+. Find the place where it enters the host from AppKit, the system or the
+  network. Put the edge there, as close to the outside as it goes.
+. Let both sources produce the same Swift type and pass it to the same
+  function. Choose the source once, at launch.
+. Add the setup form or step to the grammar in `cli/Spec.roc`, and document
+  it in xref:specs.adoc[The spec reference].
+. Test the live source with a host test, since specs never run it.
+
+Do not add a function, a boot fact or an answer to the platform for tests.
+Do not branch on `specSteps` in host code: a branch there means that specs
+pass over code that users run. `BootEnvironmentTests.appCannotTellASpec`
+checks that an app gets the same boot facts from a launch and a spec, and
+`DeclarationsTests.reservedEnvironmentName` that no app can read a `ROC_`
+variable.
+
+This does not hold everywhere yet. The host still takes another path in a
+spec for popovers, sheets, alerts, menu shortcuts, window states, quitting,
+file panels and a few controls. An app could also guess from the clock, which
+starts in 1970, or from a missing variable such as `HOME`, and languages come
+from the Mac and not from the spec. `plans/foundation/19-test-what-you-fly.md`
+lists each place and removes it. Add no new one.
+
 [#stress-benches]
 == Stress benches
 
