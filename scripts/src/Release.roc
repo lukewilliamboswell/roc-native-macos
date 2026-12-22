@@ -270,6 +270,21 @@ Release := [].{
 	template_dirs : List(Str)
 	template_dirs = Release.templates.map(|template| template.example)
 
+	## The first line of a template's spec that expects the example's own
+	## name, in a window's title or a menu item such as `Hide counter`. A new
+	## app has the name its author chose, so the spec would fail there.
+	names_own_app : Str, Str -> Try(U64, [NoLine])
+	names_own_app = |example, spec| {
+		name = example.split_on("/").last() ?? example
+		found = spec.split_on("\n").map_with_index(|line, index| (line, index + 1)).find_first(
+			|(line, _)| !line.trim().starts_with(";") and (line.contains("\"${name}\"") or line.contains(" ${name}\"")),
+		)
+		match found {
+			Ok((_, number)) => Ok(number)
+			Err(_) => Err(NoLine)
+		}
+	}
+
 	## The cross jobs build a universal starter and a bundle for each app
 	## with assets. Fixture outputs include their `fixtures/` prefix.
 	cross_bundle_required : Str, Bool -> Bool
@@ -654,6 +669,16 @@ expect
 
 ## `init` writes the starter, `init --simple` the counter.
 expect Release.template_dirs == ["examples/starter", "examples/counter"]
+
+## A template's spec leaves the app's name open.
+expect
+	[
+		"(steps\n  (expect-accessibility (window \"counter\" _)))",
+		"(expect-menu-bar (item \"Hide counter\"))",
+		"(expect-accessibility (window _ (static-text :value \"Counter\")))",
+		"; a window titled \"counter\"\n(steps)",
+		"(expect-visible (text \"counters\"))",
+	].map(|spec| Release.names_own_app("examples/counter", spec)) == [Ok(2), Ok(1), Err(NoLine), Err(NoLine), Err(NoLine)]
 
 ## A checkout's Bundle.roc imports the working tree; a release's, its
 ## copies. Each template has its own list, and an image is imported as

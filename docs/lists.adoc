@@ -53,7 +53,7 @@ row state. Keep this order in the template even when the user moves a header.
 Drag a header to move the column and its cells. Drag the edge of a header
 to resize it. With the list focused, use Option and the Left or Right Arrow
 to highlight a column. Add Shift to move it or Command to resize it.
-Close and reopen Contacts to restore that order and those widths. AppKit
+Close and reopen Contacts to restore that order and those widths. The list
 saves them under the name passed to `Remember`.
 
 [specs="examples/contacts/tests/specs/sort.scm"]

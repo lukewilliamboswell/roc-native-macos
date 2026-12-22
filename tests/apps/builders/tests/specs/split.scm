@@ -5,7 +5,7 @@
     (expect-split (split 1) :collapsed expanded)
     (expect-visible (within (split 1) (text "Library")))
     (expect-accessible (split 1) :role split-group :label "Split view")
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -41,7 +41,7 @@
     (toggle (checkbox "Details"))
     (expect-absent (within (split 1) (text "Details")))
     (expect-split (split 1) :primary 180)
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -81,7 +81,7 @@
     (expect-split (split 2) :primary 80)
     (click (button "Hide preview"))
     (expect-split (split 2) :collapsed first)
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -129,4 +129,6 @@
     (expect-split (split 3) :collapsed expanded)
     (choose (segmented 1) "Controls")
     (choose (segmented 1) "Panes")
-    (expect-split (split 1) :primary 220)))
+    ; The first split is remembered, and the others open at their own sizes.
+    (expect-split (split 1) :primary 100)
+    (expect-split (split 2) :primary 90)))

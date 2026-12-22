@@ -7,7 +7,7 @@
     (expect-visible (text "0 of 0 match"))
     (expect-accessible (file-button "Choose Files…") :role button :label "Choose Files…")
     (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (button "Clear"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "checksum" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Checksum")
                               (button "Choose Files…")

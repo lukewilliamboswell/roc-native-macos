@@ -2,7 +2,7 @@
 (test "keyboard"
   (steps
     (expect-tab-order (combo-box "Repository") (secure-field "GitHub token") (button "Load"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "releases" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Releases")
                               (static-text :value "GitHub")
@@ -28,7 +28,7 @@
     (focus (button "v1"))
     (press " " :heard false)
     (expect-visible (text "Original notes."))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "releases" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Releases")
                               (static-text :value "GitHub")

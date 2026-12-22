@@ -8,7 +8,7 @@
     (press-column "full name")
     (expect-sort "full name" ascending)
     (expect-visible (text "Declined descending full name"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (scroll-area :enabled #f
                                 (table "Requests" :focused #t :rows 1

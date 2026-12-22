@@ -6,7 +6,7 @@
     (expect-accessible (list 1) :role table :label "Sectioned rows")
     (expect-accessible (within (list-row "Long section") (text "Long section")) :role static-text :value "Long section")
     (expect-tab-order (list "Sectioned rows"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (scroll-area :enabled #f
                                 (table "Sectioned rows" :focused #t :rows 401

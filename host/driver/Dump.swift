@@ -220,7 +220,8 @@ extension WindowHost {
             if let columnList {
                 let keys = columnList.displayedColumnKeys.map(Host.atom).joined(separator: " ")
                 let headings = columnList.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
-                head += " :columns (\(keys)) :headings (\(headings))"
+                let widths = columnList.table.tableColumns.map { String(Int($0.width.rounded())) }.joined(separator: " ")
+                head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
                 if let sort = columnList.displayedSort {
                     head += " :sort (\(Host.atom(sort.key)) \(sort.direction))"
                 }
@@ -228,7 +229,8 @@ extension WindowHost {
             if let outline = box as? OutlineBox, outline.hasColumns {
                 let keys = outline.displayedColumnKeys.map(Host.atom).joined(separator: " ")
                 let headings = outline.table.tableColumns.map { Host.quote($0.headerCell.title) }.joined(separator: " ")
-                head += " :columns (\(keys)) :headings (\(headings))"
+                let widths = outline.table.tableColumns.map { String(Int($0.width.rounded())) }.joined(separator: " ")
+                head += " :columns (\(keys)) :headings (\(headings)) :widths (\(widths))"
             }
             var items: [DumpItem] = []
             for i in shown.lowerBound..<min(shown.lowerBound + 3, box.rowCount) {

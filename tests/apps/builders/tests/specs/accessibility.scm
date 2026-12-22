@@ -8,7 +8,7 @@
     (toggle (checkbox "Working"))
     (expect-accessible (spinner "Working activity") :role busy-indicator :label "Working activity")
     (toggle (checkbox "Working"))
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -45,7 +45,7 @@
                               (check-box "Working" :value 0))))
     (choose "Text")
     (expect-accessible (text-area "Notes") :role text-area :label "Notes" :value "")
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -72,7 +72,7 @@
                               (static-text :value "City: ")
                               (static-text :value "Edits: 0 · Submissions: 0"))))
     (choose "Styles")
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -106,7 +106,7 @@
     (select (list-row "Count a press"))
     (expect-visible (text "2"))
     (expect-accessible (image "Repeated shortcut") :role image :label "Repeated shortcut")
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")
@@ -157,7 +157,7 @@
     (expect-accessible (button "Help") :role button :label "Help")
     (expect-accessible (disclosure "Details") :role disclosure-triangle :label "Details" :value "0")
     (expect-accessible (disclosure "Locked details") :role disclosure-triangle :label "Locked details" :value "0" :enabled false)
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")

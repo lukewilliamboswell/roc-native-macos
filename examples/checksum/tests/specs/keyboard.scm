@@ -10,7 +10,7 @@
     (expect-focused (text-field "Expected SHA-256"))
     (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
     (expect-tab-order (file-button "Choose Files…") (text-field "Expected SHA-256") (button "Clear") (button "Save Report…"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "checksum" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Checksum")
                               (button "Choose Files…")

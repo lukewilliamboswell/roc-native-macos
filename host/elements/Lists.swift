@@ -297,7 +297,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var rowAnchors: [ObjectIdentifier: NSView] = [:]
     private var declaredIndex: [NSUserInterfaceItemIdentifier: Int] = [:]
     private var configured = false
-    private var columnPreferenceKey: String?
+    /// Where the person's column layout is kept, if the list remembers it.
+    var savedColumnsKey: String?
     var hasColumns: Bool { !columns.isEmpty }
     private var quiet = false
     // The user holds the mouse on the rows. A turn can run meanwhile, and
@@ -638,7 +639,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             guard bytes.starts(with: prefix), bytes.count > prefix.count else {
                 fatal("\(name): remember needs a nonempty name")
             }
-            if hasColumns, host?.specSteps == nil {
+            if hasColumns {
                 restoreColumnLayout(named: String(decoding: bytes.dropFirst(prefix.count), as: UTF8.self))
             }
         }
@@ -652,10 +653,18 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     private func restoreColumnLayout(named name: String) {
-        let key = "roc-native-macos.list-columns.\(name)"
-        let saved = UserDefaults.standard.dictionary(forKey: key)
-        let knownWidths = saved?["widths"] as? [String: Double] ?? [:]
-        let knownOrder = saved?["order"] as? [String] ?? []
+        let key = LocalStorage.listColumnsPrefix + name
+        // A line for each column in the order shown: its identifier, which
+        // holds no tab or line break, and its width. Other text is ignored.
+        var knownWidths: [String: Double] = [:]
+        var knownOrder: [String] = []
+        for line in (LocalStorage.current.get(key) ?? "").split(separator: "\n") {
+            let fields = line.split(separator: "\t")
+            guard fields.count == 2, let width = Double(String(fields[1])), width.isFinite, width > 0 else { continue }
+            let item = String(fields[0])
+            knownOrder.append(item)
+            knownWidths[item] = width
+        }
         var seen = Set<String>()
         var order: [String] = []
         for item in knownOrder where declaredIndex[.init(item)] != nil {
@@ -665,28 +674,24 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             order.append(column.identifier.rawValue)
         }
         let widths = columns.map { column in
-            guard let saved = knownWidths[column.identifier.rawValue], saved.isFinite else { return column.width }
+            guard let saved = knownWidths[column.identifier.rawValue] else { return column.width }
             return min(column.maximum, max(column.minimum, CGFloat(saved)))
         }
 
-        table.autosaveName = name
-        table.autosaveTableColumns = true
-        // Native autosave can interleave newly declared keys with surviving
-        // ones. Apply the projected layout without reading its private archive.
+        // AppKit's own autosave can put a newly declared column between ones
+        // that were saved, and restores a sort that Roc decides.
         for (index, item) in order.enumerated() {
             let current = table.column(withIdentifier: .init(item))
             if current != index { table.moveColumn(current, toColumn: index) }
             if let declared = declaredIndex[.init(item)] { table.tableColumns[index].width = widths[declared] }
         }
-        columnPreferenceKey = key
+        savedColumnsKey = key
     }
 
     private func saveColumnLayout() {
-        guard let key = columnPreferenceKey, table.autosaveTableColumns else { return }
-        var widths: [String: Double] = [:]
-        for column in table.tableColumns { widths[column.identifier.rawValue] = Double(column.width) }
-        let order = table.tableColumns.map { $0.identifier.rawValue }
-        UserDefaults.standard.set(["order": order, "widths": widths], forKey: key)
+        guard let key = savedColumnsKey else { return }
+        let lines = table.tableColumns.map { "\($0.identifier.rawValue)\t\(Double($0.width))" }
+        LocalStorage.current.set(key, lines.joined(separator: "\n"))
     }
 
     func columnIndex(for key: String) -> Int {

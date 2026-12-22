@@ -21,7 +21,7 @@
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5
-                       (list :rows 1 :with-views 1 :selected 0 :height 120 :visible-from 0 :visible-to 0 :columns (role name) :headings ("Role" "Name")
+                       (list :rows 1 :with-views 1 :selected 0 :height 120 :visible-from 0 :visible-to 0 :columns (role name) :headings ("Role" "Name") :widths (140 140)
                          (row :selected #t
                            (editable-text "Writer" :locked #t)
                            (editable-text "Augusta" :editing #t)))
@@ -48,7 +48,7 @@
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5
-                       (list :rows 0 :with-views 0 :height 120 :columns (role name) :headings ("Role" "Name"))
+                       (list :rows 0 :with-views 0 :height 120 :columns (role name) :headings ("Role" "Name") :widths (140 140))
                        (editable-text "A standalone edit")
                        (text "Commits: 3")
                        (text "Row removed")

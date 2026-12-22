@@ -27,7 +27,7 @@
                            (text "2" :color secondary-label :design monospaced-digits))
                          (more))
                        (text "No row selected" :color secondary-label :design monospaced-digits :text-style caption1)))))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "rows" :enabled #f
                             (scroll-area :enabled #f
                               (text-field "Filter rows" :value "" :focused #t)
                               (check-box "Tick" :value 0)

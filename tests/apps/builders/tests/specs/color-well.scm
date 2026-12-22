@@ -28,7 +28,7 @@
     (press "Tab")
     (expect-focused (color-well "Expanded ink"))
     (press "Tab")
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (color-well "Standard ink" :value "rgb 0 0 1 1")
                               (color-well "Minimal ink" :value "rgb 0 0 1 1")

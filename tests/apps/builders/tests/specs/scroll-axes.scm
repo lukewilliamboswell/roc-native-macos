@@ -5,7 +5,7 @@
     (expect-accessible (scroll 2) :role scroll-area)
     (expect-accessible (scroll 3) :role scroll-area)
     (focus (scroll 2))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")

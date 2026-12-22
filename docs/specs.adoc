@@ -69,9 +69,11 @@ A clean window omits the attribute.
 Packaged text fonts add a `:font` attribute with AppKit's resolved font name.
 For example, `(text "0:00.00" :font-size 60 :font "IBMPlexMono-Medm")`.
 
-A named-column list also shows `:columns (name city email)` and
-`:headings ("Name" "City" "Email")` in displayed order. Its rows show their
-cell children in the same order. A headerless list omits both attributes.
+A named-column list or outline also shows `:columns (name city email)`,
+`:headings ("Name" "City" "Email")` and `:widths (155 95 175)`, in whole
+points, in displayed order. The column that holds an outline's disclosure
+arrows grows with its text, so use `:widths _` there. Its rows show their
+cell children in the same order. A headerless list omits all three attributes.
 A sorted list includes `:sort (city ascending)` or `:sort (city descending)`
 for the active key. A key with spaces appears in quotes. A list without
 an arrow omits `:sort`.
@@ -428,7 +430,7 @@ Check the question with the alert locator and each answer by its title.
 | `(scroll LOC ROW), (scroll ROW)` | scrolls the list, outline or tile grid LOC finds to that position, numbered from 0. The short form picks the first list, or the first outline or tile grid if there are no lists.
 | `(scroll-to LOC)` | brings LOC into view by scrolling its nearest enclosing `Ui.scroll` while preserving keyboard focus. The step fails if scrolling that area alone cannot expose LOC
 | `(focus LOC)` | makes the control the window's first responder and brings it into view
-| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers `ctrl, opt, shift, cmd` appear in any order. `alt` is an alias for `opt`. An unknown modifier fails when the spec is read. Use `:heard true` to check that an app menu item ran or a key handler prevented native delivery. Use `:heard false` when neither occurred
+| `(press "cmd+shift+n")` | delivers a key to the focused control and the applicable key handlers. Modifiers `ctrl, opt, shift, cmd` appear in any order. `alt` is an alias for `opt`. An unknown modifier fails when the spec is read. Use `:heard true` to check that an app menu item ran or a key handler prevented native delivery. Use `:heard false` when neither occurred. A key that nothing takes makes no sound. A key that would run a standard menu item outside the app, open the Character Viewer or open Look Up fails the step
 | `(files LOC "path" …), (files "path" …)` | gives files to the enabled file button LOC finds without opening a panel. The short form uses the sole file button, or the sole drop zone if there are no file buttons. Paths are relative to the app's directory.
 | `(drop LOC "path" …), (drop "path" …)` | drops files on the drop zone LOC finds. The short form needs exactly one drop zone.
 | `(hover LOC)` | moves the pointer to the middle of the nearest `Ui.hover` at or around what LOC finds

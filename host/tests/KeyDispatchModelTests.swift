@@ -414,6 +414,37 @@ enum KeyDispatchModelTests {
                 try check(run.actions.received == [0], "A press ran Quit or the shortcut behind it, or missed the app command.")
             }
         },
+        Case("KeyDispatchModelTests.pressNeverOpensSystemPanelTest") {
+            try withReplay { run in
+                for (chord, name) in [("ctrl+cmd+Space", "Character Viewer"), ("cmd+ctrl+d", "Look Up")] {
+                    guard case .failed(let reason) = run.host.press(chord), reason.contains(name) else {
+                        throw ItfProblem("A press of \(chord) did not say that it opens \(name).")
+                    }
+                }
+            }
+        },
+        Case("KeyDispatchModelTests.unclaimedCommandReachesTheViewTest") {
+            try withReplay { run in
+                final class Listener: NSView {
+                    var heard: [String] = []
+                    override var acceptsFirstResponder: Bool { true }
+                    override func keyDown(with event: NSEvent) { heard.append("down") }
+                    override func keyUp(with event: NSEvent) { heard.append("up") }
+                    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+                        heard.append("equivalent")
+                        return event.charactersIgnoringModifiers == "y"
+                    }
+                }
+                let view = Listener(frame: NSRect(x: 0, y: 0, width: 40, height: 30))
+                run.primary.contentView?.addSubview(view)
+                try check(run.primary.makeFirstResponder(view), "The test could not focus the view.")
+                for (chord, heard) in [("cmd+j", ["equivalent", "down"]), ("cmd+y", ["equivalent"]), ("j", ["down", "up"])] {
+                    view.heard = []
+                    guard case .delivered(false) = run.host.press(chord) else { throw ItfProblem("Could not press \(chord).") }
+                    try check(view.heard == heard, "Press \(chord) reached the view as \(view.heard), expected \(heard).")
+                }
+            }
+        },
         Case("KeyDispatchModelTests.firstEnabledItemRunsTest") {
             try withReplay { run in
                 let previous = NSApp.mainMenu

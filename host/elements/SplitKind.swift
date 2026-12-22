@@ -40,7 +40,7 @@ final class SplitKind: ElementHandler, ElementKind {
                 case .expanded: owner.loopDirty = true
                 }
             }
-            split.setAttribute(name, value, inSpec: host.specSteps != nil)
+            split.setAttribute(name, value)
         default: return false
         }
         return true

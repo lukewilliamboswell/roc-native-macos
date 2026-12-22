@@ -71,6 +71,18 @@ final class HostWindow: NSWindow {
         super.keyDown(with: event)
     }
 
+    /// The end of the responder chain, where AppKit makes the alert sound.
+    override func noResponder(for selector: Selector) {
+        if Settings.current.alerts { super.noResponder(for: selector) }
+    }
+
+    /// AppKit's window makes the same sound itself for a text command, such as
+    /// `noop:`, that neither it nor its delegate has.
+    override func doCommand(by selector: Selector) {
+        guard Settings.current.alerts || responds(to: selector) || delegate?.responds(to: selector) == true else { return }
+        super.doCommand(by: selector)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         if composingKey { return }
         if windowHost?.hearAfterResponder(dispatchingKey?.event ?? NSApp?.currentEvent) == true { return }

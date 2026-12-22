@@ -19,7 +19,7 @@
     (expect-tab-order (switch "Wi-Fi") (radio-group "Method") (radio-group "Delivery") (checkbox "All settings"))
     (expect-checked (checkbox "All settings") mixed)
     (expect-tree (checkbox "All settings") (checkbox "All settings" :checked mixed))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (static-text :value "Wi-Fi")
                               (button "Wi-Fi" :value 1 :focused #t)

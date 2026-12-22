@@ -10,7 +10,7 @@ extension Host {
                                     styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                     backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.title = specSteps == nil ? Menus.appName : "Roc"
+            window.title = Menus.appName
             window.delegate = windowDelegate
             return WindowHost(window, probes: probes)
         }

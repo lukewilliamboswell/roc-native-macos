@@ -62,6 +62,25 @@ enum SplitPanesModelTests {
             run.finish()
             try check(run.split.primaryPoints == 350, "Re-expanding the window should recover the last divider.")
         },
+        Case("SplitPanesModelTests.narrowWindowKeepsTheSavedDivider") {
+            let run = Run()
+            defer { run.clean() }
+            run.restoreSaved(350)
+            run.finish(extent: 400)
+            try check(run.split.primaryPoints == 220, "A window too narrow for the saved divider should show as much as fits.")
+            run.resize(600)
+            try check(run.split.primaryPoints == 350, "Widening the window should bring the saved divider back.")
+        },
+        Case("SplitPanesModelTests.damagedPositionIsIgnored") {
+            for text in ["", "wide", "350 points", "nan", "inf", "-350"] {
+                let run = Run()
+                defer { run.clean() }
+                run.restoreSaved(350)
+                run.replaceSaved(text)
+                run.finish()
+                try check(run.split.primaryPoints == 260, "\(Host.quote(text)) should leave the opening position, not \(run.split.primaryPoints).")
+            }
+        },
         Case("SplitPanesModelTests.restoresSavedDividerInResizedWindow") {
             for collapse: SplitCollapse in [.expanded, .first, .second] {
                 let run = Run()
@@ -82,12 +101,12 @@ enum SplitPanesModelTests {
             defer { host.stop() }
             host.drive(SpecSteps("roc-spec 1"))
             host.start()
-            host.apply(wire(children: 2, remember: "split-spec-must-ignore"))
+            host.apply(wire(children: 2))
             let split = try require(host.node(1).view as? SplitBox, "ui-split should create a native split view.")
             let window = host.primaryWindow
             window.window.contentView?.layoutSubtreeIfNeeded()
-            try check(!split.isVertical && split.dividerStyle == .thick && split.autosaveName == nil,
-                      "The stacked split should use a thick divider and ignore remember under a spec.")
+            try check(!split.isVertical && split.dividerStyle == .thick,
+                      "The stacked split should use a thick divider.")
             let step = SpecSteps.Line(k: 1, verb: "drag-divider", fields: ["1", "split#", "1", "-30"])
             guard case .next = host.perform(step) else { throw ItfProblem("The split spec drag failed.") }
             try check(split.primaryPoints == 80 && split.actual == .expanded, "The stacked split should clamp to its 80-point minimum.")
@@ -189,7 +208,6 @@ enum SplitPanesModelTests {
 
         func clean() {
             guard let name else { return }
-            split.autosaveName = nil
             for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasSuffix(name) {
                 UserDefaults.standard.removeObject(forKey: key)
             }
@@ -210,8 +228,12 @@ enum SplitPanesModelTests {
             saved.layoutSubtreeIfNeeded()
             saved.dragDivider(to: CGFloat(position))
             saved.setCollapsed(collapsed)
-            saved.autosaveName = nil
             split.setAttribute("remember", name)
+        }
+
+        func replaceSaved(_ text: String) {
+            guard let name else { return }
+            LocalStorage.current.set(LocalStorage.splitPrefix + name, text)
         }
 
         func finish(extent: Int = 600) {

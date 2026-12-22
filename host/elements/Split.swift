@@ -60,7 +60,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
     var primarySize: CGFloat { actual == .first ? 0 : size(of: primary) }
     var primaryPoints: Int { Int(primarySize.rounded()) }
 
-    func setAttribute(_ name: String, _ value: String?, inSpec: Bool = false) {
+    func setAttribute(_ name: String, _ value: String?) {
         switch name {
         case "axis":
             let word = value ?? "side-by-side"
@@ -86,7 +86,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
             minSecondary = value.map { Host.points($0, name) } ?? 180
             setMinimums()
         case "remember":
-            remember = inSpec ? nil : value
+            remember = value
         case "collapsed":
             let word = value ?? "expanded"
             guard let state = SplitCollapse(rawValue: word) else { fatal("ui-split: unknown collapse state \(word)") }
@@ -186,30 +186,34 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
     override func layout() {
         super.layout()
         guard !quiet, extent > 0, extent >= dividerThickness else { return }
-        // First establish the fallback with autosaving off. Assigning the
-        // autosave name then restores AppKit's saved frames, if it has any.
+        // The person's last position comes before the app's opening one, and
+        // stays theirs when this window is too narrow to show it.
         if lastExtent == nil {
             lastExtent = extent
             silently {
                 show(.expanded)
                 let openingMinimum = min(minPrimary, available)
                 let openingMaximum = max(openingMinimum, available - minSecondary)
-                setPosition(min(openingMaximum, max(openingMinimum, openingPrimary)), ofDividerAt: 0)
-                autosaveName = remember
-                lastExpanded = switch actual {
-                case .expanded, .first: size(of: primary)
-                case .second:
-                    // AppKit preserves the hidden pane's former origin.
-                    (isVertical ? secondary.frame.minX : secondary.frame.minY) - dividerThickness
-                }
-                // Saved frames may describe a window with a different size.
-                if remember != nil { adjustSubviews() }
+                let saved = savedPrimary
+                setPosition(min(openingMaximum, max(openingMinimum, saved ?? openingPrimary)), ofDividerAt: 0)
+                lastExpanded = saved ?? size(of: primary)
                 show(wants)
             }
         } else if lastExtent != extent {
             lastExtent = extent
             silently { show(wants) }
         }
+    }
+
+    private var savedPrimary: CGFloat? {
+        guard let remember, let text = LocalStorage.current.get(LocalStorage.splitPrefix + remember),
+              let points = Double(text), points.isFinite, points >= 0 else { return nil }
+        return CGFloat(points)
+    }
+
+    private func savePrimary() {
+        guard let remember, let lastExpanded else { return }
+        LocalStorage.current.set(LocalStorage.splitPrefix + remember, String(Double(lastExpanded)))
     }
 
     func setCollapsed(_ state: SplitCollapse) {
@@ -313,6 +317,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
                     setPosition(clamp(primarySize + step), ofDividerAt: 0)
                     lastExpanded = primarySize
                 }
+                savePrimary()
             default:
                 break
             }
@@ -359,6 +364,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
 
     func endDividerDrag() {
         tracking = false
+        savePrimary()
         let proposed = actual
         let owner = focusWindow
         let recovery = dragFocus

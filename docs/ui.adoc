@@ -1338,8 +1338,10 @@ Ui.box({ width: Fill, height: Fill }, Engine.when(visible, || Ui.text("Details",
 * `opening_primary` sets the first size of the primary pane. The secondary
   pane takes changes in window size first. Both minimums yield if the window
   has too little space for the two panes and the divider.
-* `Remember(name)` uses AppKit's saved position in preference to the
-  opening size. The name must be nonempty. Specs always ignore saved positions.
+* `Remember(name)` opens the divider where the person last left it, in
+  preference to the opening size. The name must be nonempty. If the window is
+  too narrow for that position, the divider returns to it once there is room.
+  A spec starts with nothing remembered and keeps what it moves across `(reload)`.
 * `SplitCollapse` is `Expanded`, `FirstCollapsed` (primary hidden) or
   `SecondCollapsed` (secondary hidden). A drag can request collapse only
   with `Handled(handler)`. Update `collapsed` to accept the request. Keeping
@@ -1504,7 +1506,8 @@ window of rows needs views.
 `remember: Remember("directory")` saves column widths and order under
 that name, which must be nonempty. A new launch keeps the saved order of
 surviving keys, appends new keys in declaration order, and applies the
-current width bounds. Spec runs use the declared order and widths.
+current width bounds. A spec starts with the declared order and widths, and
+keeps its changes across `(reload)`.
 
 `ListStyle` is `Automatic`, `Inset`, `FullWidth`, `Plain`, or `SourceList`.
 `Automatic` lets AppKit follow the list's placement, including a source

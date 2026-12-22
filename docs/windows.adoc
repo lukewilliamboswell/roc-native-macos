@@ -150,10 +150,11 @@ for the pane that can take the extra space.
 include::../tests/apps/builders/src/main.roc[tag=split-divider]
 ----
 
-The library opens at 220 points. Once a person drags the divider,
-AppKit remembers the position under `"library"`. Use a distinct name
+The library opens at 220 points. Once a person moves the divider, the
+app remembers its position under `"library"`. Use a distinct name
 for each divider. Omit `remember` to start at the opening size each
-time. Specs start there even when the app remembers a position.
+time. A spec starts with nothing remembered, and `(reload)` opens the
+divider where the spec left it.
 
 The checkbox changes the contents of the secondary box. The box stays
 in place even when `Ui.empty()` leaves it blank, so the split keeps

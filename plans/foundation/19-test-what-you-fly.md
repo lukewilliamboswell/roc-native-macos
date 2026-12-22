@@ -25,20 +25,18 @@ Worst first:
 | 5 | Window states (`WindowHost.simulatesPresentation`) | Sets the frame and state itself | `miniaturize`, `zoom`, `toggleFullScreen` and their callbacks |
 | 6 | Saving and choosing files (`FileService.swift`) | A save is dropped unless `ROC_SAVE_DIR` is set. A click on a file button fails the step | The write itself, by default, and the panel's place in the queue of sheets |
 | 7 | Token fields (`TokenField.reconcile`, `TokenFieldKind`) | Does not take focus back after a correction. Gives AppKit no completions | Editing after the app refuses a token, and the completion menu |
-| 8 | Saved layout (`Split.setAttribute`, `Lists.swift`) | `remember` is ignored, and saved columns are not restored | All of restoring. Storage is already empty in a spec, so the branch is not needed |
+| 8 | Remembered window frames (`WindowHost.init`, `frameStorage`) | Saved in local storage by the host | AppKit's autosave, which saves and restores the frame for a person. Both should use local storage, as splits and columns do |
 | 9 | Colour wells and combo boxes (`ColorWellKind`, `TextFieldKind`) | Mouse, space and `performClick` do nothing. Arrow keys fail the step | Keyboard use of both controls |
 | 10 | Surfaces (`DrawingSurface.updateTicking`, `SurfaceRenderer.choice`, `MetalRenderer.program`) | Draws hidden windows, with Core Graphics, or with Metal into an image in place of the layer. Waits for each frame, and compiles shaders at once | The Metal renderer unless a step asks for it. `nextDrawable`, the copy into a drawable, presenting and its lag, and skipped frames, which only host tests cover. A shader that arrives late |
 | 11 | Announcements (`Host.swift` 948) | Kept in a list | The post to AppKit |
 | 12 | Recorded input (`Host.swift` 378 and 390) | Not recorded | Nothing the app sees. The recorder should take a step as its input |
-| 13 | Window title (`DocumentWindows.swift` 11) | "Roc" in place of the app's name | The default title |
-| 14 | Keys chosen in System Settings (`Main.swift` 43) | Turned off, so that a spec has the same keys on every Mac | A key that a person gave to another menu item. The boot source supplies the chosen keys, none unless setup gives one with `(menu-key "Hide" "cmd+j")` |
+| 13 | Keys chosen in System Settings (`Main.swift` 43) | Turned off, so that a spec has the same keys on every Mac | A key that a person gave to another menu item. The boot source supplies the chosen keys, none unless setup gives one with `(menu-key "Hide" "cmd+j")` |
 
 These are edges already, and stay as sources of values: the clock and environment at mount, media queries, the time zone, storage in memory, the scripted pointer, the manual frame clock, the fixed screen and scale, held HTTP requests and timers, and the manual audio clock. The fatal alert is also one: a spec reports the message on standard error.
 
 A key press takes the same path for a menu item, and still differs in these ways:
 
 - `press` sends fixed ANSI key positions, so a shortcut on another keyboard layout is not tested.
-- A Command key that nobody claims stops after the document shortcuts. AppKit would offer it to the views of the window.
 - Paste is available when the person's clipboard has text, because the text view that answers reads it. Give the spec's window a pasteboard of its own.
 - With a sheet open, `press` looks for a target in the sheet and then in the app. AppKit also looks in the main window behind it.
 - A key in a popover goes to its owner's window, because the popover is not shown. A `Ui.shortcut` there is also judged by that window: whether Close Window has its key depends on the owner and not on the popover. Judge it by the popover's own window once that is shown.
@@ -89,7 +87,7 @@ The Quint models of sheets, popovers and lifecycle describe native callbacks. Ch
 
 ## Tests
 
-- Specs for a popover's dismissal, two sheets in a row, quitting with an edited window, a restored split and column layout, a refused token, and combo box arrow keys.
+- Specs for a popover's dismissal, two sheets in a row, quitting with an edited window, a refused token, and combo box arrow keys.
 - A host test for each live source.
 - `BootEnvironmentTests.appCannotTellASpec` covers languages, the clock and the usual variables.
 

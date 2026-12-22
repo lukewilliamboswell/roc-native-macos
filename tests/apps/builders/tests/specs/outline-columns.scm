@@ -11,7 +11,7 @@
     (expect-dump (window :width 360 :height 248
                    (vstack :views 1
                      (vstack :views 3
-                       (outline :rows 5 :with-views 5 :height 160 :visible-from 0 :visible-to 4 :columns (name kind) :headings ("Name" "Kind")
+                       (outline :rows 5 :with-views 5 :height 160 :visible-from 0 :visible-to 4 :columns (name kind) :headings ("Name" "Kind") :widths _
                          (outline-row :depth 0 :disclosure expanded
                            (text "Project")
                            (text "Folder"))

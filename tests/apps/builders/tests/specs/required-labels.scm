@@ -9,7 +9,7 @@
     (fill (text-field "Edit Second sample") "Updated sample")
     (expect-absent (text-field "Edit Second sample"))
     (expect-accessible (text-field "Edit Updated sample") :role text-field :label "Edit Updated sample" :value "Updated sample")
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (group "Account" :enabled #f
                                 (text-field "Display name" :value "Ada")

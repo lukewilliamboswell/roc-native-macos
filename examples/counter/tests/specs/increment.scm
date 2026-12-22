@@ -8,7 +8,7 @@
     (click (button "−"))
     (expect-visible (text "2"))
     (expect-absent (text "0"))
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window _ :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Counter")
                               (static-text :value "2")

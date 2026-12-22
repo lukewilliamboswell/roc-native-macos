@@ -3,7 +3,7 @@
   (steps
     (expect-tab-order (list 1) (list 2) (list 3) (list 4) (list 5))
     (expect-accessible (list 1) :role table)
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (scroll-area :enabled #f
                                 (table "Automatic columns" :focused #t :rows 1

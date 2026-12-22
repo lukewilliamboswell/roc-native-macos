@@ -12,7 +12,11 @@ import HostCore
 @MainActor
 final class LocalStorage {
     static let current = LocalStorage(storage: Settings.current.storage, fallback: Settings.current.storageFallback)
-    static let windowFramePrefix = "__roc_window_frame__:"
+    /// The host's own keys. Each names what a person arranged.
+    private static let hostPrefix = "__roc_"
+    static let windowFramePrefix = hostPrefix + "window_frame__:"
+    static let splitPrefix = hostPrefix + "split__:"
+    static let listColumnsPrefix = hostPrefix + "list_columns__:"
 
     private let storage: Settings.Storage
     private let defaults: UserDefaults?
@@ -31,13 +35,13 @@ final class LocalStorage {
 
     private func defaults(for key: String) -> UserDefaults? {
         if let defaults { return defaults }
-        if fallback == .standard && !key.hasPrefix(Self.windowFramePrefix) { return .standard }
+        if fallback == .standard && !key.hasPrefix(Self.hostPrefix) { return .standard }
         return nil
     }
 
     func get(_ key: String) -> String? {
-        if case .suite(let name) = storage, key.hasPrefix(Self.windowFramePrefix) {
-            // Frame restoration consults the spec suite's own domain.
+        if case .suite(let name) = storage, key.hasPrefix(Self.hostPrefix) {
+            // Restoring a layout consults the spec suite's own domain.
             return (defaults?.persistentDomain(forName: name)?[key] as? String) ?? memory[key]
         }
         return defaults(for: key).map { $0.string(forKey: key) } ?? memory[key]

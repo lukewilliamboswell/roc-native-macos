@@ -3,7 +3,7 @@
   (steps
     (expect-text (segmented) "Stopwatch")
     (expect-tab-order (segmented) (button "Reset") (button "Start"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "stopwatch" :enabled #f
                             (scroll-area :enabled #f
                               (radio-group "Clock mode"
                                 (radio-button "Stopwatch" :value 1)
@@ -46,7 +46,7 @@
     (expect-text (segmented) "Timer")
     (expect-tab-order (segmented) (button "1 min") (button "5 min") (button "10 min") (button "25 min")
       (text-field "Minutes") (stepper "Adjust minutes") (text-field "Seconds") (button "Reset") (button "Start"))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "stopwatch" :enabled #f
                             (scroll-area :enabled #f
                               (radio-group "Clock mode"
                                 (radio-button "Stopwatch" :value 0)

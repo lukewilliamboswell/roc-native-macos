@@ -8,7 +8,7 @@
     (select (list-row "Count a press"))
     (expect-visible (text "1"))
     (expect-absent (image "Command key"))
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "builders" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (static-text :value "Gallery")
                               (static-text :value "Controls, typography, colors, and shortcuts")

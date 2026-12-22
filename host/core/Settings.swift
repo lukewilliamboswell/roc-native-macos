@@ -80,6 +80,7 @@ package struct Settings: Sendable {
     package let audioDevice: String?
 
     package let screen: Screen
+    /// Whether the host may put up a dialog or make the alert sound.
     package let alerts: Bool
     package let scale: Scale
     package let pointer: Pointer

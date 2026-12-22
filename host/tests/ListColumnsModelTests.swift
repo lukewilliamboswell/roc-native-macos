@@ -433,30 +433,17 @@ enum ListColumnsModelTests {
                           "Clearing the sort left an accessible direction.")
             }
         },
-        Case("ListColumnsModelTests.engineSortOverridesAutosave") {
+        Case("ListColumnsModelTests.savedLayoutKeepsEngineSort") {
             try withRun { run in
                 let original = try mount(run.host, id: 100, schema: 0, name: run.name, sort: "ascending:c2")
                 original.table.moveColumn(2, toColumn: 0)
                 run.host.apply([0] + AlertTests.remove(100))
 
-                // Check that AppKit really has a stored sort, without inspecting its private archive.
-                let saved = NSTableView()
-                for column in original.table.tableColumns {
-                    let copy = NSTableColumn(identifier: column.identifier)
-                    copy.sortDescriptorPrototype = column.sortDescriptorPrototype
-                    saved.addTableColumn(copy)
-                }
-                saved.autosaveName = run.name
-                saved.autosaveTableColumns = true
-                try check(saved.sortDescriptors.first?.key == "c2" && saved.sortDescriptors.first?.ascending == true,
-                          "The fixture did not persist its native sort.")
-                saved.autosaveTableColumns = false
-
                 let next = try mount(run.host, id: 200, schema: 0, name: run.name, sort: "descending:c0")
                 try check(next.displayedColumnKeys == ["c2", "c0", "c1"] && next.table.sortDescriptors.count == 1 &&
                           next.displayedSort?.key == "c0" && next.displayedSort?.direction == "descending",
-                          "A restored descriptor overrode the new engine order or disturbed the column order.")
-                try check(AlertTests.events.isEmpty, "Restoring a saved descriptor echoed a sort event.")
+                          "A restored layout overrode the engine's sort or lost the column order.")
+                try check(AlertTests.events.isEmpty, "Restoring a saved layout echoed a sort event.")
             }
         },
         Case("ListColumnsModelTests.mouseAndKeyboardPressReorderedHeader") {
@@ -600,22 +587,35 @@ enum ListColumnsModelTests {
                           "A newly added key interrupted the surviving saved order.")
             }
         },
-        Case("ListColumnsModelTests.specIgnoresSavedLayout") {
+        Case("ListColumnsModelTests.layoutGoesToLocalStorage") {
             try withRun { run in
-                try run.perform("reorder", 2, 0)
-                try run.perform("resize", 0, 170)
-                try run.perform("save")
-                let prefs = UserDefaults.standard.dictionaryRepresentation().filter { $0.key.hasSuffix(run.name) } as NSDictionary
-                try check(prefs.count > 0, "The persistence fixture did not seed preferences.")
-                run.host.specSteps = SpecSteps("roc-spec 1\n")
-                try run.perform("restore")
-                try check(run.box.table.autosaveName == nil && !run.box.table.autosaveTableColumns,
-                          "A spec enabled column autosave.")
-                try check(run.box.displayedColumnKeys == ["c0", "c1", "c2"], "A spec loaded saved order.")
-                try run.perform("resize", 0, 85)
-                try run.perform("reorder", 0, 1)
-                let after = UserDefaults.standard.dictionaryRepresentation().filter { $0.key.hasSuffix(run.name) } as NSDictionary
-                try check(prefs == after, "A spec wrote column preferences.")
+                let key = LocalStorage.listColumnsPrefix + run.name
+                let box = try mount(run.host, id: 200, schema: 0, name: run.name)
+                box.table.moveColumn(2, toColumn: 0)
+                try check(LocalStorage.current.get(key)?.contains("c2") == true, "The list did not save its columns.")
+                // AppKit saves under names of its own, which a spec would share with the app.
+                let names = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasSuffix(run.name) }
+                try check(names == [key], "A list saved its columns under \(names).")
+            }
+        },
+        Case("ListColumnsModelTests.damagedLayoutIsIgnored") {
+            try withRun { run in
+                let key = LocalStorage.listColumnsPrefix + run.name
+                let damaged = ["c2", "c2\twide", "c2\tnan", "c2\tinf", "c2\t-90", "c2\t90\t90", "\t90", "gone\t90", "\n\n\t\n"]
+                var id: UInt32 = 200
+                for text in damaged {
+                    LocalStorage.current.set(key, text)
+                    let box = try mount(run.host, id: id, schema: 0, name: run.name)
+                    try check(box.displayedColumnKeys == ["c0", "c1", "c2"] && box.table.tableColumns.map(\.width) == [80, 85, 90],
+                              "\(Host.quote(text)) changed the declared columns.")
+                    run.host.apply([0] + AlertTests.remove(id))
+                    id += 10
+                }
+                // A line that can be read still counts beside one that cannot.
+                LocalStorage.current.set(key, "c2\t120\nc0\tnan")
+                let box = try mount(run.host, id: id, schema: 0, name: run.name)
+                try check(box.displayedColumnKeys == ["c2", "c0", "c1"] && box.table.tableColumns.map(\.width) == [120, 80, 85],
+                          "A damaged line cost the column that was saved beside it.")
             }
         },
         Case("ListColumnsModelTests.byteDistinctKeys") {
@@ -669,7 +669,7 @@ enum ListColumnsModelTests {
                           "Keyboard resizing should stop at the maximum without a Roc turn.")
             }
         },
-        Case("ListColumnsModelTests.combiningAutosaveName") {
+        Case("ListColumnsModelTests.combiningName") {
             try AlertTests.withHost { host in
                 let name = "\u{0301}roc-test-\(UUID())"
                 let box = try mount(host, id: 10, schema: 0, name: name)
@@ -678,7 +678,10 @@ enum ListColumnsModelTests {
                         UserDefaults.standard.removeObject(forKey: key)
                     }
                 }
-                try check(box.table.autosaveName == name, "The prefix consumed part of the autosave name.")
+                box.table.moveColumn(2, toColumn: 0)
+                host.apply([0] + AlertTests.remove(10))
+                try check(try mount(host, id: 20, schema: 0, name: name).displayedColumnKeys == ["c2", "c0", "c1"],
+                          "A name that begins with a combining mark lost its layout.")
             }
         },
         Case("ListColumnsModelTests.wrappedRowUsesAndReleasesItsNativeAnchor") { try wrappedRowAnchor() },
@@ -1237,7 +1240,7 @@ enum ListColumnsModelTests {
             id += 10
             schema = next
             box = try mount(host, id: id, schema: schema, name: name, editing: editing)
-            box.table.autosaveTableColumns = false
+            box.savedColumnsKey = nil
             restored = true
         }
 

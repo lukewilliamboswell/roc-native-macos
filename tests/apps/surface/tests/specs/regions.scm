@@ -16,7 +16,7 @@
                          (fill blue 212.0,20.0 288.0,20.0 288.0,100.0 212.0,100.0 close))
                        (text "Monday 40 · Tuesday 60 · Wednesday 80")
                        (checkbox "Next week" :checked #f)))))
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "surface" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (radio-group "Surface mode"
                                 (radio-button "Scope" :value 0)
@@ -33,7 +33,7 @@
                               (check-box "Next week" :value 0))))
     (toggle (checkbox "Next week"))
     (expect-accessible (surface "Library visits") :role group :label "Library visits" :help "150 visits in total")
-    (expect-accessibility (window "Roc" :enabled #f :focused #t
+    (expect-accessibility (window "surface" :enabled #f :focused #t
                             (scroll-area :enabled #f
                               (radio-group "Surface mode"
                                 (radio-button "Scope" :value 0)

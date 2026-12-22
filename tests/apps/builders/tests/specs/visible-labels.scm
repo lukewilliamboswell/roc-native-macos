@@ -30,7 +30,7 @@
                        (button "Rename")
                        (button "Blank")
                        (shortcut)))))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (text-field "Internal" :value "hidden" :focused #t)
                               (text-field "Name" :value "Ada" :help "Extra help")
@@ -52,7 +52,7 @@
     (expect-absent (text-field "Name"))
     (expect-visible (text "  Display name  "))
     (expect-accessible (text-field "  Display name  ") :label "  Display name  " :value "Ada" :help "Updated help")
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (text-field "Internal" :value "hidden")
                               (text-field "  Display name  " :value "Ada" :help "Updated help" :focused #t)
@@ -68,7 +68,7 @@
     (click (button "Blank"))
     (expect-absent (text "  Display name  "))
     (expect-absent (text-field "  Display name  "))
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (text-field "Internal" :value "hidden")
                               (text-field :value "Ada" :focused #t)

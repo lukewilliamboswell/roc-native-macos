@@ -298,7 +298,7 @@ standard error and opens normally.
 | `ROC_MAX_FILE_BYTES` | lowers the file ceiling, to check `TooLarge`
 | `ROC_WORKERS=<n>` | the worker pool's size from 1 to 31 (one per core but one, at most eight, otherwise)
 | `ROC_MAX_OUTPUT_BYTES` | lowers what one worker job may append to its builders (256 MiB), to check `TooLarge`
-| `ROC_STORAGE_SUITE=<name>` | a `UserDefaults` suite for local storage and remembered window frames. A driven run otherwise keeps both in memory
+| `ROC_STORAGE_SUITE=<name>` | a `UserDefaults` suite for local storage and for remembered window frames, split positions and column layouts. A driven run otherwise keeps them in memory
 | `ROC_SURFACE_RENDERER=<auto, metal or cg>` | which renderer draws display-paced surfaces: Metal where there is a GPU (`auto`, the default outside a spec), Metal falling back to Core Graphics (`metal`), or Core Graphics (`cg`, a spec's default)
 | `ROC_SURFACE_TIMING=1` | prints each Metal surface's GPU time a frame (mean and most) on standard error every two seconds, to measure a shader
 | `ROC_SURFACE_SHOTS=<dir>` | writes each Metal surface's frame as `<dir>/<label>-<n>.png` every two seconds of frame time, to look at a shader's picture

@@ -3,7 +3,7 @@
   (steps
     (expect-accessible (tiles "Trees") :label "Trees" :role list)
     (expect-accessible (tile "Oak") :role cell :label "Oak" :selected true)
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (scroll-area :enabled #f
                                 (list "Trees" :focused #t

@@ -8,7 +8,7 @@
     (expect-text (text-field "Phone") "1234 5")
     (expect-focused (text-field "Phone"))
     (expect-accessible (text-field "Phone") :label "Phone" :value "1234 5")
-    (expect-accessibility (window "Roc" :enabled #f
+    (expect-accessibility (window "builders" :enabled #f
                             (scroll-area :enabled #f
                               (text-field "Phone" :value "1234 5" :focused #t)
                               (text-field "Digits" :value "")

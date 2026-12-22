@@ -119,13 +119,13 @@ extension Host {
                 }
             }
 
-            // The menu pass already offered the chord to every item.
-            if modifiers.contains(.command) {
-                if down, sheet != nil, key.name == ".", modifiers == .command {
-                    _ = owner.window.performKeyEquivalent(with: event)
-                }
-                continue
+            if down, modifiers == [.command, .control], let opened = [" ": "the Character Viewer", "d": "Look Up"][key.name] {
+                return .failed("\(chord) opens \(opened) in macOS: choose another key for the app's command")
             }
+            // The menu pass already offered the chord to every item. AppKit
+            // asks the window's views next, and types a Command key that none
+            // of them claims. It sends no key up for one.
+            if modifiers.contains(.command), !down || owner.window.performKeyEquivalent(with: event) { continue }
             let responder = owner.focusResponder
             // An editable combo accepts typed input, but an arrow can enter
             // AppKit's tracking loop and wait for a physical selection.

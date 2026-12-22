@@ -66,7 +66,8 @@ import src/Repo
 ##   example and fixture app.
 ## - `tool`: `cli/Bundle.roc` and `cli/Queries.roc` match what
 ##   `scripts/src/Release.roc` generates (`tool --update` writes them), the shared modules under
-##   `scripts/src/` match the tool's, `roc test` on the tool, and the
+##   `scripts/src/` match the tool's, no spec that `init` gives to a new
+##   app expects the example's name, `roc test` on the tool, and the
 ##   tool's variant selection tests and Checksum bundle metadata.
 ## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
@@ -457,6 +458,16 @@ tool! = |update| {
 		note!("wrote cli/Bundle.roc")
 	} else if Path.read_utf8!(Path.utf8("cli/Bundle.roc"))? != generated {
 		$problems = $problems.append("cli/Bundle.roc is not what scripts/src/Release.roc generates for this checkout (a file of ${Str.join_with(Release.template_dirs, " or ")} may have been added, removed or changed): run `blueprint run check -- tool --update` and review the diff")
+	}
+	for example in Release.template_dirs {
+		for path in files.keep_if(|file| file.starts_with("${example}/") and file.ends_with(".scm")) {
+			match Release.names_own_app(example, Path.read_utf8!(Path.utf8(path))?) {
+				Ok(line) => {
+					$problems = $problems.append("${path}:${line.to_str()}: the spec expects the example's own name, but `init` gives this spec to an app with another name. Write `_` there.")
+				}
+				Err(NoLine) => {}
+			}
+		}
 	}
 	queries = Release.query_module(query_sources!()?)
 	if update {
