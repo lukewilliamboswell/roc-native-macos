@@ -38,7 +38,7 @@ into this repository.
   2023 Richard Feldman and subsequent Roc authors; UPL Version 1.0).
 - The Roc service modules adapt code from [roc-native-windows](https://github.com/lukewilliamboswell/roc-native-windows/tree/403e6c8eb42fe08943a87b1fcdaf35bbf24ce5e2/platform).
   Copyright © 2026 Luke Boswell. UPL Version 1.0.
-- [roc-parser 6.0.0-rc.5](https://github.com/lukewilliamboswell/roc-parser/releases/tag/6.0.0-rc.5),
+- [roc-parser 8.0.0](https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0),
   which the engine package imports. Copyright © 2023 Luke Boswell and
   subsequent authors; UPL Version 1.0.
 - [basic-cli 0.28.1](https://github.com/roc-lang/basic-cli/releases/tag/0.28.1),

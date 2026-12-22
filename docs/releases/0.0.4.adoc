@@ -352,6 +352,11 @@ An app no longer stops when a stack whose children all had a fixed size gets
 a child without one, or when the last one leaves a stack inside another.
 Every earlier release has the fault.
 
+Contacts and Checksum use roc-parser 8.0.0. If your app imports roc-parser,
+copy the new URL from the header of Contacts. If it sorts the attributes of
+namespaced XML, read
+https://github.com/lukewilliamboswell/roc-parser/releases/tag/8.0.0[the notes of roc-parser 8.0.0].
+
 == For contributors
 
 The gate records every example, fixture and benchmark test spec and

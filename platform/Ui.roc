@@ -238,9 +238,9 @@ Ui := [].{
 			[
 				Engine.attr_s("window-title", title.map(UiWords.encode_window_title)),
 				Engine.attr_s("subtitle", subtitle),
-				Engine.attr_s("scheme", appearance.map(|look| UiWords.encode_window_scheme(look.scheme))),
-				Engine.attr_s("background", appearance.map(|look| UiWords.encode_window_background(look.background))),
-				Engine.attr_s("title-bar", appearance.map(|look| UiWords.encode_window_title_bar(look.title_bar))),
+				Engine.attr_s("scheme", appearance.map(|chosen| UiWords.encode_window_scheme(chosen.scheme))),
+				Engine.attr_s("background", appearance.map(|chosen| UiWords.encode_window_background(chosen.background))),
+				Engine.attr_s("title-bar", appearance.map(|chosen| UiWords.encode_window_title_bar(chosen.title_bar))),
 				Engine.attr_s("min-size", min_size.map(UiWords.encode_window_bounds)),
 				Engine.attr_s("max-size", max_size.map(UiWords.encode_window_bounds)),
 				Engine.attr("startup-position", UiWords.encode_window_startup_pos(position)),

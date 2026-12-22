@@ -3,7 +3,7 @@
 ## for storage and worker jobs. The logic package holds the pure decisions.
 app [grants, main] {
 	logic: "../logic/main.roc",
-	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst",
+	parser: "https://github.com/lukewilliamboswell/roc-parser/releases/download/8.0.0/QPjv6NUUjYwRwr35Xfj1pjfTLRMre7ZnWq2zyQpxs7M.tar.zst",
 	pf: platform "../../../platform/main.roc",
 }
 
@@ -116,7 +116,7 @@ view = || {
 			Engine.when(cells.directory_open.signal(), directory_window, Ui.empty),
 			Engine.each(
 				cells.cards.signal().map(|cards| Engine.Rows.distinct(cards.keys(), Cards.name)),
-				|row| card_window(row.item(), drafts.select()),
+				|opened| card_window(opened.item(), drafts.select()),
 			),
 			Engine.on_post(cells.raise_card.signal(), |name| [Engine.command(Focus(name))], Engine.ignore({})),
 		].concat(effect_sites(cells.contacts.signal())),

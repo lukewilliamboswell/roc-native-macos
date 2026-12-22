@@ -1272,7 +1272,7 @@ expect {
 
 ## Apps can name an unrelated remote package under a platform package's alias.
 expect {
-	parser = "https://github.com/lukewilliamboswell/roc-parser/releases/download/6.0.0-rc.5/822J9njyNR1vgyX1KG4ck496dBx3AnLfvn2zHXn15Ksw.tar.zst"
+	parser = "https://github.com/lukewilliamboswell/roc-parser/releases/download/8.0.0/QPjv6NUUjYwRwr35Xfj1pjfTLRMre7ZnWq2zyQpxs7M.tar.zst"
 	same_length = example_package_url.replace_each("roc-time", "roc-tags")
 	[parser, same_length].all(
 		|url| Repo.package_pin_problems({

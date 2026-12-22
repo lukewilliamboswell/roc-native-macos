@@ -2,7 +2,7 @@
 ## a handle to a selection, not a path. File.sha256 asks the host to stream
 ## its contents and returns only the digest. The page reads text only for
 ## a bounded sum list. To add another algorithm, start at hash and Digest.
-## logic/main.roc pins roc-parser 6.0.0-rc.5 for the tested CSV encoding.
+## logic/main.roc pins roc-parser 8.0.0 for the tested CSV encoding.
 app [grants, main] {
 	logic: "../logic/main.roc",
 	pf: platform "../../../platform/main.roc",
