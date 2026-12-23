@@ -1,5 +1,5 @@
 app [target] {
-	engine: "../../../../wt-signals-cdc3504b/engine/main.roc",
+	engine: "../../../../wt-signals-8e159ebe/engine/main.roc",
 	pf: "../../../build/star/platform/test.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
@@ -382,7 +382,7 @@ worker_messages = |{ note, labels, wanted }| {
 		},
 	)
 	value = { note, files }
-	sent = FileWire.encode_with_handles("suite/message", value) ?? crash "A small worker message could not be encoded"
+	sent = FileWire.encode_with_handles("suite/message", value, AsGiven) ?? crash "A small worker message could not be encoded"
 	expected = files.map(FileInternal.file_range)
 	handles = sent.handles.map(|held| held.handle)
 	attachments = HandleWire.on_page(handles)
@@ -440,10 +440,10 @@ worker_handles = |drawn| {
 			OneMoving(Moving.({ handle: token(2, index) }))
 		},
 	)
-	sent = FileWire.encode_with_handles("suite/handles", value) ?? crash "A small worker message could not be encoded"
+	sent = FileWire.encode_with_handles("suite/handles", value, AsGiven) ?? crash "A small worker message could not be encoded"
 	back : Try(List(Carried), Wire.Error)
 	back = FileWire.decode_with_held(sent.bytes, HandleWire.on_page(sent.handles.map(|held| held.handle)))
-	moving_alone = FileWire.encode_with_handles("suite/handles", [Moving.({ handle: token(2, 0) })]) ?? crash "A small worker message could not be encoded"
+	moving_alone = FileWire.encode_with_handles("suite/handles", [Moving.({ handle: token(2, 0) })], AsGiven) ?? crash "A small worker message could not be encoded"
 	files_only : Try(List(FileInternal.File), Wire.Error)
 	files_only = FileWire.decode_with_held(moving_alone.bytes, HandleWire.on_page(moving_alone.handles.map(|held| held.handle)))
 	request = WorkerRuntime.request({ task: "suite/worker", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
@@ -460,7 +460,7 @@ notes = Worker.preparation({ name: "suite/notes", prepare!: |case| Ok(case) })
 read_note = notes.task({ name: "suite/notes/read", run!: |case, at| Ok(case.labels.get(at) ?? case.note) })
 
 ## The host hands a preparation the bytes that the page sent, whichever request had
-## them. So the answers are equal when the bytes are: those of `keep` and those of
+## them, in the order that a lookup needs. So the answers are equal when the bytes are: those of `keep` and those of
 ## a question over the value. The answer to `keep` is a handle, and a question over
 ## it is the same for every input.
 kept_input : MessageCase -> Bool
@@ -470,7 +470,7 @@ kept_input = |case| {
 		(_, commands, _) = (driver.init)([])
 		commands
 	}
-	encoded = WireCodec.encode(case)
+	{ bytes: encoded, .. } = FileWire.encode_with_handles("suite/notes", case, ForLookup) ?? crash "A small input could not be encoded"
 	framed = |bytes| ServiceWire.put_u32([], bytes.len().to_u32_wrap()).concat(bytes)
 	carries = |commands, part| {
 		starts : List(U64)

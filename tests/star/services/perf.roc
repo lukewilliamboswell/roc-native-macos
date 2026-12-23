@@ -1,5 +1,5 @@
 app [target] {
-	engine: "../../../../wt-signals-cdc3504b/engine/main.roc",
+	engine: "../../../../wt-signals-8e159ebe/engine/main.roc",
 	pf: "../../../build/star/platform/test.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
@@ -78,7 +78,7 @@ target = Star.suite([
 		name: "worker-request-handles",
 		cases: handle_counts,
 		setup: files,
-		run: |value| FileWire.encode_with_handles("bench/handles", value).map_ok(|sent| WorkerRuntime.request({ task: "bench/handles", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })),
+		run: |value| FileWire.encode_with_handles("bench/handles", value, AsGiven).map_ok(|sent| WorkerRuntime.request({ task: "bench/handles", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })),
 		max_growth: Linear,
 	}),
 	Bench.workload({
@@ -155,7 +155,7 @@ worker_message = |size| {
 }
 
 encode_message : List(MessageRow) -> List(U8)
-encode_message = |items| (FileWire.encode_with_handles("bench/message", items) ?? crash "A small record must encode").bytes
+encode_message = |items| (FileWire.encode_with_handles("bench/message", items, AsGiven) ?? crash "A small record must encode").bytes
 
 decode_message : List(U8) -> Try(List(MessageRow), Wire.Error)
 decode_message = |bytes| FileWire.decode_with_held(bytes, [])

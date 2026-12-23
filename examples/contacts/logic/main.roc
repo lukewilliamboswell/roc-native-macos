@@ -3,5 +3,5 @@
 package
 	[Book, Cards, Contact, Desk, Tags, VCard]
 	{
-		engine: "../../../../wt-signals-cdc3504b/engine/main.roc",
+		engine: "../../../../wt-signals-8e159ebe/engine/main.roc",
 	}

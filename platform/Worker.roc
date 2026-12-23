@@ -400,7 +400,7 @@ Worker := [].{
 		{
 			name,
 			build!: |bytes, handles| prepare!(held_input(name, bytes, handles)),
-			send: |init| sent(name, init),
+			send: |init| Wire.encode_with_handles(name, init, ForLookup),
 			fail: |error| encoded_answer(name, error, 1),
 		}
 	}
@@ -615,7 +615,7 @@ WorkerPreparation(init, state, error) :: {
 held_input : Str, List(U8), List(WorkerRuntime.Handle) -> input where [input.Wire.Sendable]
 held_input = |name, bytes, handles| match Wire.decode_with_held(bytes, handles) {
 	Ok(input) => input
-	Err(_) => crash "contract: worker task \"${name}\" was sent bytes that are not its input type"
+	Err(_) => crash "contract: worker task \"${name}\" was sent bytes that are not its input type, or its encoder wrote a key twice"
 }
 
 ## A job's answer as its entry returns it: the tokens of the files it
@@ -635,7 +635,7 @@ answer_of = |name, answer| match answer {
 
 ## One side of an answer, with its flag byte.
 encoded_answer : Str, value, U8 -> List(U8) where [value.Wire.Sendable]
-encoded_answer = |name, value, flag| match Wire.encode_with_handles(name, value) {
+encoded_answer = |name, value, flag| match Wire.encode_with_handles(name, value, AsGiven) {
 	Ok({ handles, .. }) if handles.len() > WorkerRuntime.answer_file_limit => WorkerRuntime.task_answer(name, [3], [])
 	Ok({ bytes, handles }) => WorkerRuntime.task_answer(name, bytes.append(flag), handles)
 	Err(TooDeep) => WorkerRuntime.task_answer(name, [2], [])
@@ -659,11 +659,11 @@ received = |name, bytes, handles| {
 	match bytes.last() {
 		Ok(0) => match Wire.decode_with_held(body, handles) {
 			Ok(value) => Value(value)
-			Err(_) => crash "contract: worker task \"${name}\" answered with bytes that are not its output type"
+			Err(_) => crash "contract: worker task \"${name}\" answered with bytes that are not its output type, or its encoder wrote a key twice"
 		}
 		Ok(1) => match Wire.decode_with_held(body, handles) {
 			Ok(error) => TaskError(error)
-			Err(_) => crash "contract: worker task \"${name}\" answered with bytes that are not its error type"
+			Err(_) => crash "contract: worker task \"${name}\" answered with bytes that are not its error type, or its encoder wrote a key twice"
 		}
 		Ok(2) if body.is_empty() => TooDeep
 		Ok(3) if body.is_empty() => TooManyFiles
@@ -693,7 +693,7 @@ streamed! = |name, started| match started {
 received_end : Str, List(U8), List(WorkerRuntime.Handle) -> StreamAnswer(error) where [error.Wire.Sendable]
 received_end = |name, bytes, handles| {
 	body = bytes.drop_last(1)
-	error = |{}| Wire.decode_with_held(body, handles) ?? crash "contract: streaming task \"${name}\" answered with bytes that are not its error type"
+	error = |{}| Wire.decode_with_held(body, handles) ?? crash "contract: streaming task \"${name}\" answered with bytes that are not its error type, or its encoder wrote a key twice"
 	match bytes.last() {
 		Ok(0) if body.is_empty() => Done
 		Ok(1) => Broke(error({}))
@@ -706,14 +706,14 @@ received_end = |name, bytes, handles| {
 }
 
 sent_update : Str, update -> Try(List(U8), [TooDeep, NanKeys]) where [update.Wire.Sendable]
-sent_update = |name, update| match Wire.encode_with_handles(name, update) {
+sent_update = |name, update| match Wire.encode_with_handles(name, update, AsGiven) {
 	Ok({ bytes, handles: [] }) => Ok(bytes)
 	Ok(_) => crash "contract: streaming task \"${name}\" sent an update that holds a file, and an update carries none"
 	Err(why) => Err(why)
 }
 
 received_update : Str, List(U8) -> update where [update.Wire.Sendable]
-received_update = |name, bytes| Wire.decode_with_held(bytes, []) ?? crash "contract: streaming task \"${name}\" sent bytes that are not its update type"
+received_update = |name, bytes| Wire.decode_with_held(bytes, []) ?? crash "contract: streaming task \"${name}\" sent bytes that are not its update type, or its encoder wrote a key twice"
 
 frame_of : WorkerRuntime.StreamOutcome, (List(U8) -> update), (List(U8), List(WorkerRuntime.Handle) -> StreamAnswer(error)) -> Try(Worker.Frame(update), Worker.StreamError(error))
 frame_of = |outcome, receive_update, receive| match outcome {
@@ -757,7 +757,7 @@ answer_from = |outcome, receive| match outcome {
 ## `TooDeep` when the input is nested past the payload bound, `NanKeys` when
 ## a dictionary in it holds two NaN keys.
 sent : Str, input -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys]) where [input.Wire.Sendable]
-sent = |name, input| Wire.encode_with_handles(name, input)
+sent = |name, input| Wire.encode_with_handles(name, input, AsGiven)
 
 ## A preparation's input as it is sent, within the limit for one.
 initial : (init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])), init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, WorkerRuntime.Refusal)
@@ -795,6 +795,17 @@ expect {
 	prepared = preparation.task({ name: "test/prepare/add", run!: |length, n| Ok(length + n) })
 	question = { init: Value("input"), input: 7.U64 }
 	{ task: task.ask(7).sent(), prepared: prepared.ask(question).sent() } == { task: task.request(7), prepared: prepared.request(question) }
+}
+
+## The host finds a state by the bytes of a `Value`, so equal inputs make equal
+## requests, however their dictionaries were built.
+expect {
+	counts : Worker.Preparation(Dict(Str, U8), U64, Worker.Never)
+	counts = Worker.preparation({ name: "test/counts", prepare!: |all| Ok(all.len()) })
+	add = counts.task({ name: "test/counts/add", run!: |length, n| Ok(length + n) })
+	one = Dict.from_list([("b", 2.U8), ("a", 1)])
+	other = Dict.from_list([("a", 1.U8), ("b", 2)])
+	add.request({ init: Value(one), input: 7 }) == add.request({ init: Value(other), input: 7 })
 }
 
 ## A question over a kept input has the task's own input alone, and neither form

@@ -23,10 +23,11 @@ FileWire := [].{
 
 	## Encode a value for a worker message: its bytes, and the handles it
 	## holds in the order the bytes refer to them, each with its kind's
-	## request record.
-	encode_with_handles : Str, a -> Try({ bytes : List(U8), handles : List(HandleWire.Held) }, [TooDeep, NanKeys])
+	## request record. `ForLookup` is for an input that the host looks up by
+	## its bytes, so that equal inputs have equal bytes.
+	encode_with_handles : Str, a, WireCodec.KeyOrder -> Try({ bytes : List(U8), handles : List(HandleWire.Held) }, [TooDeep, NanKeys])
 		where [a.Sendable]
-	encode_with_handles = |name, value| WireCodec.encode_with_handles(name, value).map_ok(|{ bytes, handles }| { bytes, handles: handles.map(HandleWire.held) })
+	encode_with_handles = |name, value, order| WireCodec.encode_with_handles(name, value, order).map_ok(|{ bytes, handles }| { bytes, handles: handles.map(HandleWire.held) })
 
 	## Decode a worker message's value with the handles the receiving
 	## instance holds for it (`HandleWire.in_job`, `HandleWire.on_page`).
@@ -37,7 +38,7 @@ FileWire := [].{
 
 ## A payload and the handles beside it, for a value within the bound.
 held : a -> { bytes : List(U8), handles : List(HandleWire.Held) } where [a.FileWire.Sendable]
-held = |value| match FileWire.encode_with_handles("wire unit", value) {
+held = |value| match FileWire.encode_with_handles("wire unit", value, AsGiven) {
 	Ok(encoded) => encoded
 	Err(TooDeep) => crash "internal: a platform test's value is nested past the bound"
 	Err(NanKeys) => crash "internal: a platform test's value holds two NaN keys in one dictionary"
@@ -138,8 +139,8 @@ expect {
 	paired_back : Try(Paired, WireCodec.Error)
 	paired_back = FileWire.decode_with_held(paired_at.bytes, returned(paired_at.handles))
 	actual =
-		\\filed: ${Str.inspect([filed_back == Ok(filed(126, file)), filed_at.handles.len() == 1, FileWire.encode_with_handles("wire unit", filed(127, file)) == Err(TooDeep)])}
-		\\paired: ${Str.inspect([paired_back == Ok(paired(127, file)), paired_at.handles.len() == 127, FileWire.encode_with_handles("wire unit", paired(128, file)) == Err(TooDeep)])}
+		\\filed: ${Str.inspect([filed_back == Ok(filed(126, file)), filed_at.handles.len() == 1, FileWire.encode_with_handles("wire unit", filed(127, file), AsGiven) == Err(TooDeep)])}
+		\\paired: ${Str.inspect([paired_back == Ok(paired(127, file)), paired_at.handles.len() == 127, FileWire.encode_with_handles("wire unit", paired(128, file), AsGiven) == Err(TooDeep)])}
 	expected =
 		\\filed: [True, True, True]
 		\\paired: [True, True, True]
