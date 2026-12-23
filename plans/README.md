@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-136 plans: 34 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+135 plans: 34 small, 65 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -18,7 +18,7 @@ interface work and services are written once, on the finished pattern:
 1. The way to SQLite, because Contacts works on its whole book on the UI
    thread until it is done: `network/05`, which moves Contacts.
 2. The rest of the pool, and streams and fairness: `workers/06`,
-   `14`, and asking a prepared state by handle, `workers/16`.
+   and `14`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
@@ -38,7 +38,6 @@ says how to add one. A plan that adds a service or a view adds these:
 | `op` | Where it is counted | Added by |
 |---|---|---|
 | `entry-scan`, `entry-stat` | `request_work` | "Add folder handles: choose a folder, list it and open its children" |
-| `request-bytes` | `request_work`: the bytes of the request as the page sent it | "Ask a prepared state by handle, without encoding its input again" |
 | the work of a program a job runs | `request_work` | "Run other programs from a worker task with `Cmd`" |
 | `menu-item-build`, `status-item-write` | `sync_work` | the menu and status item plans |
 | `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
@@ -60,7 +59,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 9 | 4 | 3 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
-| 6. Workers, network and media | 40 | 8 | 20 | 12 |
+| 6. Workers, network and media | 39 | 8 | 19 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -181,7 +180,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 187 | [Send a file as an HTTP request body](network/02-http-file-bodies.md) | network | S | 1 |
 | 188 | [Play short sounds over the playback session](media/03-one-shot-sounds.md) | media | S |  |
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
-| 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Keep the latest update of a stream, and say how a stream stands](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |

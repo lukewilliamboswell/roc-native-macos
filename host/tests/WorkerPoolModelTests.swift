@@ -10,7 +10,7 @@ enum WorkerPoolModelTests {
     typealias Command = WorkerSchedule.Command
 
     nonisolated private static func key(_ n: Int) -> PrepKey? {
-        n == 0 ? nil : PrepKey(name: "\(n)", initBytes: [], ranges: [UInt64(n), 0, 0])
+        n == 0 ? nil : PrepKey(name: "\(n)", input: .value([], ranges: [UInt64(n), 0, 0]))
     }
 
     /// A schedule and the commands of its last step, as the model names them.
@@ -30,8 +30,8 @@ enum WorkerPoolModelTests {
             out = []
         }
         mutating func pump() { out = schedule.pump() }
-        mutating func answer(_ id: UInt64, by worker: Int, held: Bool = false, lost: Bool = false) -> WorkerSchedule.Verdict {
-            let (verdict, commands) = schedule.answered(id, by: worker, held: held, lost: lost)
+        mutating func answer(_ id: UInt64, by worker: Int, held: Bool = false, lost: Bool = false, failed: Bool = false) -> WorkerSchedule.Verdict {
+            let (verdict, commands) = schedule.answered(id, by: worker, held: held, lost: lost, failed: failed)
             out = commands
             return verdict
         }
@@ -564,6 +564,32 @@ enum WorkerPoolModelTests {
             try check(run.schedule.release([1]).isEmpty, "A state went while a job waited for it.")
             try check(try run.end { $0.cancel(2) } == .waiting && run.out == [.forget(1)], "Nothing let the released state go.")
         },
+        // The error of a preparation is for the jobs that wait for it. A later job
+        // prepares for the same key beside them, however the first group ends.
+        Case("WorkerPoolModelTests.failedPreparationTest") {
+            for ending in ["answered", "cancelled", "timed out", "lost"] {
+                var run = Run()
+                run.submit(1, 1)
+                run.pump()
+                run.submit(2, 1)
+                _ = run.answer(1, by: 1, held: true, failed: true)
+                run.submit(3, 1)
+                run.pump()
+                try check(run.out == [.run(2, on: 1, .ask), .start(2), .run(3, on: 2, .prepare)], "\(ending): the later job got the old error, or the waiting one did not: \(run.out)")
+                switch ending {
+                case "answered": _ = run.answer(2, by: 1, held: true, failed: true)
+                case "cancelled": _ = try run.end { $0.cancel(2) }
+                case "timed out": _ = try run.end { $0.timedOut(2) }
+                default: _ = run.answer(2, by: 1, held: false, lost: true)
+                }
+                if ending == "answered" { try check(run.out == [.forget(1)], "The error stayed.") }
+                _ = run.answer(3, by: 2, held: true)
+                run.submit(4, 1)
+                run.pump()
+                try check(run.out == [.run(4, on: 2, .ask)], "\(ending): the state of the second preparation was lost: \(run.out)")
+                try check(run.schedule.counts.prepared == 2, "\(ending): \(run.schedule.counts.prepared) preparations.")
+            }
+        },
         Case("WorkerPoolModelTests.queuedJobStartsWhileOtherSleepsTest") {
             var run = Run(limit: 1)
             run.submit(1)
@@ -646,6 +672,26 @@ enum WorkerPoolModelTests {
             run.schedule.left()
             run.pump()
             try check(run.out == [.start(4), .run(4, on: 4, .work)], "A worker that ended kept its executor.")
+        },
+        // Four jobs wake together, and the pool lets three workers go.
+        Case("WorkerPoolModelTests.leavingWorkersHoldUpAJobTest") {
+            var run = Run(limit: 1, waitingCap: 9)
+            for id in 1...4 {
+                run.submit(UInt64(id))
+                run.pump()
+                run.park(UInt64(id), on: id)
+            }
+            for id in 1...4 { run.resume(UInt64(id), on: id) }
+            for id in 1...4 { _ = run.answer(UInt64(id), by: id) }
+            run.submit(5)
+            run.pump()
+            try check(run.out.isEmpty && run.schedule.running == 0 && run.schedule.isChangingWorkers,
+                      "Nothing says that a queued job waits for workers that leave: \(run.out)")
+            run.schedule.left()
+            run.pump()
+            try check(run.out == [.run(5, on: 4, .work)], "The job did not start: \(run.out)")
+            for _ in 1...2 { run.schedule.left() }
+            try check(!run.schedule.isChangingWorkers, "Workers that ended still counted.")
         },
         Case("WorkerPoolModelTests.snapshotOrder") {
             let counts = WorkerSchedule.Counts(started: 2, answered: 3, lost: 4, stopped: 5, timedOut: 6, dropped: 7, retired: 8)

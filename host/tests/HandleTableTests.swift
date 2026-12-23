@@ -75,7 +75,7 @@ enum HandleTableTests {
             replied.signal()
         }
         worker.send(.run(JobOrder(id: 1, task: "test", mode: .work, payload: [], handles: .none,
-                                  prepare: [], prepareHandles: .none, maxOutput: 0)))
+                                  prepare: .none, maxOutput: 0)))
         try check(replied.wait(timeout: .now() + 5) == .success, "The job did not answer.")
         worker.stop()
         return try require(outcome.withLock { $0 }, "The worker answered something else.")
@@ -440,7 +440,7 @@ enum HandleTableTests {
                 replied.signal()
             }
             worker.send(.run(JobOrder(id: 1, task: "file", mode: .work, payload: [], handles: order,
-                                      prepare: [], prepareHandles: .none, maxOutput: 0)))
+                                      prepare: .none, maxOutput: 0)))
             guard replied.wait(timeout: .now() + 5) == .success else { fatal("the worker test did not reply") }
             worker.stop()
             let answered = try require(result.withLock { $0.answer }.flatMap(page.receive), "The page did not get the answer.")

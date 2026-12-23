@@ -131,6 +131,7 @@ store = Engine.store(
 		file_status: Engine.cell("Drop a file to inspect it in a worker."),
 		report: Engine.cell(NoReport),
 		digest: Engine.cell(""),
+		lines: Engine.cell(NoLines),
 		query: Engine.cell(""),
 		found: Engine.cell(""),
 		saving: Engine.cell(NotYet),
@@ -161,6 +162,7 @@ cells : {
 	file_status : Engine.Cell(_, Str),
 	report : Engine.Cell(_, [NoReport, Done(Report)]),
 	digest : Engine.Cell(_, Str),
+	lines : Engine.Cell(_, [NoLines, Here(Worker.Kept(File))]),
 	query : Engine.Cell(_, Str),
 	found : Engine.Cell(_, Str),
 	saving : Engine.Cell(_, [NotYet, Save(File, U64)]),
@@ -342,12 +344,29 @@ lab = || {
 						},
 				),
 			),
+			# tag::lines-keep[]
+			Engine.watch_latest(
+				cells.file.signal(),
+				|f|
+					match f {
+						Picked(file) => [lines.keep(file)]
+						NoFile => []
+					},
+				Engine.react(
+					|_, res|
+						match res {
+							Ok(kept) => [cells.lines.set(Here(kept))]
+							Err(why) => [cells.found.set(Worker.explain_not_kept(why))]
+						},
+				),
+			),
+			# end::lines-keep[]
 			# tag::lines-question[]
 			Engine.watch_latest(
-				{ file: cells.file.signal(), query: cells.query.signal() }.Signal.map(|q| q),
+				{ kept: cells.lines.signal(), query: cells.query.signal() }.Signal.map(|q| q),
 				|q|
-					match q.file {
-						Picked(file) if !q.query.is_empty() => [find.ask({ init: file, input: q.query })]
+					match q.kept {
+						Here(kept) if !q.query.is_empty() => [find.ask({ init: Kept(kept), input: q.query })]
 						_ => []
 					},
 				Engine.react_by(cells.query.signal(), |text, _, res| [cells.found.set(found_text(text, res))]),
@@ -393,6 +412,9 @@ report_panel = || {
 					[
 						Ui.text_field(cells.query.signal(), { label: "Line filter", enabled: Engine.const(Bool.True), placeholder: "Find lines containing…", on_input: Engine.handle(|text| [cells.query.set(text)]), width: Fixed(220) }),
 						Ui.text(cells.found.signal(), { style: Callout }),
+						Ui.spacer(),
+						# The worker lets the lines go with the last copy of what was kept.
+						Ui.button("Close", { on_press: Engine.does([cells.file.set(NoFile), cells.report.set(NoReport), cells.lines.set(NoLines), cells.query.set(""), cells.found.set("")]) }),
 					],
 				),
 				# A serial makes each press distinct, even for the same report.
@@ -453,7 +475,7 @@ tallied = |res|
 picked : Engine.Received -> List(Engine.Write(_))
 picked = |{ files, .. }|
 	match files.first() {
-		Ok(file) => [cells.file.set(Picked(file)), cells.file_status.set("Inspecting ${file.name()}…"), cells.report.set(NoReport), cells.digest.set(""), cells.found.set("")]
+		Ok(file) => [cells.file.set(Picked(file)), cells.lines.set(NoLines), cells.file_status.set("Inspecting ${file.name()}…"), cells.report.set(NoReport), cells.digest.set(""), cells.found.set("")]
 		Err(_) => []
 	}
 
@@ -488,7 +510,7 @@ ended = |e|
 		Failed(error) => "failed (${Str.inspect(error)})"
 		Timeout => "timed out"
 		Refused => "refused: too many requests in flight"
-		NotSent(why) => "not sent (${Str.inspect(why)})"
+		NotSent(why) => "not sent: ${Worker.explain_not_sent(why)}"
 		TooDeep => "its answer was nested too deeply"
 		NanKeys => "its answer held a dictionary with two NaN keys"
 		TooManyFiles => "its answer held too many files"

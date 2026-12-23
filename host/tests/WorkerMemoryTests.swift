@@ -107,9 +107,9 @@ enum WorkerMemoryTests {
         var stub = EngineStubResults()
         stub.workCall = work
         stub.prepareCall = { bytes, _ in
-            let size = Int(bytes.bytes[0]) * mib
+            let size = Int(bytes.bytes[4]) * mib
             bytes.releaseBytes()
-            return rocAlloc(size, 16)
+            return PrepareForHost(held: rocAlloc(size, 16), failed: false)
         }
         stub.askCall = { state, bytes, handles in AskForHost(held: state, out: work(bytes, handles)) }
         roc_test_engine_set_results(stub)
@@ -157,7 +157,7 @@ private final class Worker {
         last += 1
         thread.send(.run(JobOrder(id: last, task: "memory", mode: preparing != nil ? .prepare : held ? .ask : .work,
                                   payload: [action.rawValue] + [UInt8](repeating: 0, count: input - 1), handles: .none,
-                                  prepare: preparing.map { [$0] } ?? [], prepareHandles: .none, maxOutput: 0, memoryLimit: limit)))
+                                  prepare: preparing.map { PreparationInput(name: "", bytes: [$0], handles: .none) } ?? .none, maxOutput: 0, memoryLimit: limit)))
         try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
         return switch outcome.value.withLock({ $0 }) {
         case .done: .done

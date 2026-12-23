@@ -36,6 +36,16 @@ fast waits. See xref:../services.adoc#streaming-tasks[Streaming tasks]. Specs bo
 `update-sent`, `update-given` and `update-wait`. Mandelbrot draws with it: a coarse
 picture comes at once and sharpens.
 
+Ask a prepared worker without sending its input again. `preparation.keep(init)` gives
+the host an input once, and a question then names it: `{ init: Kept(kept), input }`.
+A question that sends the input itself is now `{ init: Value(init), input }`. Either
+input encodes to at most 64 KiB beside its files, so name large data and load it in
+`prepare!`. A preparation that answers an error is not kept: the jobs that
+wait for it get the error, and a later one prepares again. See
+xref:../services.adoc#kept-inputs[Keep an input]. A recording has the bytes of each
+request as `request-bytes`, and specs can bound them, with `:prepared` in
+`expect-workers` and `:kept` in `expect-handles`.
+
 A crash in a preparation costs only the job that needed it. So do a cancel and
 a timeout while it runs. In 0.0.2 and 0.0.3 each of them ended the app.
 

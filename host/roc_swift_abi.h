@@ -77,6 +77,15 @@ typedef EventForHost HandlesForHost;
 
 typedef EventForHost InitForHost;
 
+typedef struct {
+    RocBox held;
+    bool failed;
+} PrepareForHost;
+_Static_assert(sizeof(PrepareForHost) == 16, "PrepareForHost size");
+_Static_assert(_Alignof(PrepareForHost) == 8, "PrepareForHost alignment");
+_Static_assert(offsetof(PrepareForHost, held) == 0, "PrepareForHost.held offset");
+_Static_assert(offsetof(PrepareForHost, failed) == 8, "PrepareForHost.failed offset");
+
 typedef EventForHost SettleForHost;
 
 // Runtime symbols the host defines; compiled Roc calls them directly.
@@ -98,7 +107,7 @@ RocList roc_engine_grants(void);
 HandlesForHost roc_engine_handles(RocBox, RocList, RocList, uint32_t, uint32_t, RocList, RocList);
 InitForHost roc_engine_init(RocList);
 RocList roc_engine_keys(void);
-RocBox roc_engine_prepare(RocList, RocList);
+PrepareForHost roc_engine_prepare(RocList, RocList);
 void roc_engine_register_grants(void);
 SettleForHost roc_engine_settle(RocBox, RocList, RocList);
 uint32_t roc_engine_version(void);
@@ -198,7 +207,7 @@ static __attribute__((noinline)) bool roc_guarded_roc_engine_keys(jmp_buf *_Nonn
     return true;
 }
 
-static __attribute__((noinline)) bool roc_guarded_roc_engine_prepare(jmp_buf *_Nonnull jump, RocBox *_Nonnull out, RocList arg0, RocList arg1) {
+static __attribute__((noinline)) bool roc_guarded_roc_engine_prepare(jmp_buf *_Nonnull jump, PrepareForHost *_Nonnull out, RocList arg0, RocList arg1) {
     if (_setjmp(*jump) != 0) return false;
     *out = roc_engine_prepare(arg0, arg1);
     return true;

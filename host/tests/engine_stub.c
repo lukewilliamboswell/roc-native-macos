@@ -162,7 +162,7 @@ void roc_engine_register_grants(void) {
     record(ROC_TEST_REGISTER_GRANTS);
 }
 
-RocBox roc_engine_prepare(RocList job, RocList handles) {
+PrepareForHost roc_engine_prepare(RocList job, RocList handles) {
     EngineStubResults current = record(ROC_TEST_PREPARE);
     return current.prepareCall ? current.prepareCall(job, handles) : current.prepare;
 }
@@ -243,13 +243,22 @@ RocList roc_test_endless_job(RocList job, RocList handles) {
     for (volatile uint64_t turns = 0;; ++turns) {}
 }
 
-RocBox roc_test_ending_preparation(RocList job, RocList handles) {
+// Drop each box of a job's handles, and the list.
+static void drop_handles(RocList handles) {
+    if (!handles.elements) return;
+    for (size_t index = 0; index < handles.length; ++index)
+        roc_dealloc(((unsigned char **)handles.elements)[index] - ROC_BOX_U64_HEADER_BYTES, ROC_BOX_U64_ALIGNMENT);
+    roc_dealloc((unsigned char *)handles.elements - ROC_BOX_U64_LIST_HEADER_BYTES, ROC_BOX_U64_ALIGNMENT);
+}
+
+PrepareForHost roc_test_ending_preparation(RocList job, RocList handles) {
     static const uint8_t message[] = "a preparation of a test";
     uint32_t end = take_index(job);
+    drop_handles(handles);
     RocBox state = roc_alloc(8, 8);
     if (end == ROC_TEST_CRASHES) roc_crashed(message, sizeof(message) - 1);
     if (end == ROC_TEST_ENDLESS) (void)roc_test_endless_job(job, handles);
-    return state;
+    return (PrepareForHost){ .held = state };
 }
 
 AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles) {
@@ -351,9 +360,14 @@ RocList roc_test_live_job(RocList job, RocList handles) {
 }
 
 // Called on the page, or as a preparation: neither may wait.
-RocBox roc_test_waiting_preparation(RocList job, RocList handles) {
+PrepareForHost roc_test_waiting_preparation(RocList job, RocList handles) {
     atomic_store(&preparation_status, wait_for(take_index(job)));
-    return roc_alloc(8, 8);
+    return (PrepareForHost){ .held = roc_alloc(8, 8) };
+}
+
+PrepareForHost roc_test_failing_preparation(RocList job, RocList handles) {
+    (void)take_index(job);
+    return (PrepareForHost){ .held = roc_alloc(8, 8), .failed = true };
 }
 
 void roc_test_bad_store(void) {

@@ -63,7 +63,7 @@ enum WorkServiceTests {
             defer { worker.stop() }
             @MainActor func run(_ id: UInt64, fault: Bool) throws -> JobOutcome {
                 worker.send(.run(JobOrder(id: id, task: "builder", mode: .work, payload: [fault ? 1 : 0], handles: .none,
-                                          prepare: [], prepareHandles: .none, maxOutput: 100)))
+                                          prepare: .none, maxOutput: 100)))
                 try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
                 return try require(outcome.withLock { $0 }, "The job has no outcome.")
             }

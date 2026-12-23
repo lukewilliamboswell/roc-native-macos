@@ -219,6 +219,10 @@ Contacts, To-Do and the starter use text areas and move to `Text`. The
 starter's preset editor parses its text on each key. That parse moves to a
 worker, which keeps the text by its edits and answers the errors to show. A
 new key makes the answer to an older one stale, and the page drops it.
+This is the first example that asks a worker again and again about one input,
+so it uses `Preparation.keep` and shows `Worker.explain_not_kept` when the text
+is not kept. The fixture-only entry for that name in `scripts/src/Repo.roc`
+then goes.
 `docs/background.adoc` shows this example.
 
 ## Open questions

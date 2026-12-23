@@ -43,7 +43,7 @@ nonisolated extension Roc {
     /// moves into Roc: do not use or release it after the call. The
     /// result is owned by the caller; an opaque box in it can only be
     /// released by passing it back to Roc.
-    package static func prepareForHost(_ arg0: RocList, _ arg1: RocList) -> RocBox? {
+    package static func prepareForHost(_ arg0: RocList, _ arg1: RocList) -> PrepareForHost {
         roc_engine_prepare(arg0, arg1)
     }
 
@@ -52,8 +52,8 @@ nonisolated extension Roc {
     /// inside the call comes back here with no result (nil, or false),
     /// abandoning everything the call held. The arguments move into
     /// Roc either way.
-    package static func prepareForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocList, _ arg1: RocList) -> RocBox?? {
-        var out: RocBox? = nil
+    package static func prepareForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocList, _ arg1: RocList) -> PrepareForHost? {
+        var out: PrepareForHost = PrepareForHost()
         return roc_guarded_roc_engine_prepare(jump, &out, arg0, arg1) ? .some(out) : .none
     }
 

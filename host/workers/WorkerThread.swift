@@ -41,9 +41,28 @@ import RocABI
 import RocHost
 import Synchronization
 
+/// What a worker prepares a state from. A kept input's bytes and files are
+/// shared with the page, so handing them over copies nothing.
+struct PreparationInput: Sendable {
+    let name: String
+    let bytes: [UInt8]
+    let handles: SentHandles
+
+    static let none = PreparationInput(name: "", bytes: [], handles: .none)
+
+    /// `prep:str init:rest`, as Roc takes it.
+    var payload: [UInt8] {
+        var payload: [UInt8] = []
+        Wire.putStr(&payload, name)
+        return payload + bytes
+    }
+
+    var payloadCount: Int { 4 + name.utf8.count + bytes.count }
+}
+
 /// One job, as the main thread hands it to a worker: plain Swift
-/// data. `payload` is `name:str input:rest`; for `prepare`, `prepare` is
-/// `prep:str init:rest` and `prepareHandles` the preparation's files.
+/// data. `payload` is `name:str input:rest`, and a worker reads `prepare` in the
+/// mode of that name.
 struct JobOrder: Sendable {
     /// The job in the schedule.
     let id: UInt64
@@ -51,8 +70,7 @@ struct JobOrder: Sendable {
     let mode: WorkerSchedule.Mode
     let payload: [UInt8]
     let handles: SentHandles
-    let prepare: [UInt8]
-    let prepareHandles: SentHandles
+    let prepare: PreparationInput
     let maxOutput: UInt64
     /// The most bytes that the job's instance may have live.
     var memoryLimit = unlimitedBytes
@@ -63,15 +81,23 @@ struct JobOrder: Sendable {
     var system: JobSystem.Ledger? = nil
 }
 
+/// What an instance holds between two jobs.
+enum Held: Sendable {
+    case nothing
+    case state
+    /// The error that a preparation answered in place of a state.
+    case failure
+}
+
 /// How a job ended, as the worker hands it back: plain Swift data.
 enum JobOutcome: Sendable {
     /// The answer's bytes (the task's `Wire` payload and its flag byte), the
-    /// handles it gives, and whether the instance holds a prepared state.
-    case done(output: [UInt8], handles: SentHandles, held: Bool)
+    /// handles it gives, and what the instance holds.
+    case done(output: [UInt8], handles: SentHandles, holds: Held)
     /// The instance unwound: a `WorkFault` code, or 0 when the job was
     /// stopped, and the diagnostic. The instance has been replaced, unless it
     /// still holds a prepared state because the job never started.
-    case lost(UInt8, String, held: Bool = false)
+    case lost(UInt8, String, holds: Held = .nothing)
 
     var observed: ObserveOutcome {
         switch self {
@@ -117,6 +143,9 @@ final class WorkerThread: @unchecked Sendable {
     private let context: UnsafeMutablePointer<WorkerContext>
     private(set) var table: HandleTable
     private var held: RocBox? = nil
+    /// Whether `held` has only the error of its preparation.
+    private var isFailure = false
+    private var holds: Held { held == nil ? .nothing : isFailure ? .failure : .state }
     let observation: Observe?
     private var reportedLiveBytes = 0
     private var timing: WorkerJobTiming?
@@ -374,18 +403,19 @@ final class WorkerThread: @unchecked Sendable {
         // A plain job can run beside a state that it doesn't use.
         context.beginJob(limit: order.memoryLimit, usesHeld: order.mode != .work)
         if order.mode == .prepare {
-            guard hasRoom(for: order.prepare, order.prepareHandles) else { return refused(order) }
+            guard hasRoom(for: order.prepare.payloadCount, order.prepare.handles) else { return refused(order) }
             let before = context.pointee.allocations
-            guard let handles = table.receive(order.prepareHandles) else { return resourceLost(order.prepareHandles.count) }
-            let payload = RocList.ownedBytes(order.prepare)
+            guard let handles = table.receive(order.prepare.handles) else { return resourceLost(order.prepare.handles.count) }
+            let payload = RocList.ownedBytes(order.prepare.payload)
             let list = RocList.ownedBoxesU64(handles)
             enter()
             let prepared = Roc.prepareForHostGuarded(context.pointee.jump, payload, list)
             leave()
             order.timing?.prepareCost.set(context.pointee.allocations, since: before)
             files.end()
-            guard let state = prepared else { return lost(order) }
-            held = state
+            guard let prepared else { return lost(order) }
+            held = prepared.held
+            isFailure = prepared.failed
             drain()
             order.work?.setPreparing(false)
             guard !context.pointee.passedLimit else { return memoryLost(order) }
@@ -394,7 +424,7 @@ final class WorkerThread: @unchecked Sendable {
             }
         }
         if order.mode != .work, held == nil { fatal("a job of a preparation's task reached a worker that holds no state") }
-        guard hasRoom(for: order.payload, order.handles) else { return refused(order) }
+        guard hasRoom(for: order.payload.count, order.handles) else { return refused(order) }
         let before = context.pointee.allocations
         guard let handles = table.receive(order.handles) else { return resourceLost(order.handles.count) }
         let payload = RocList.ownedBytes(order.payload)
@@ -442,7 +472,7 @@ final class WorkerThread: @unchecked Sendable {
         }
         let output = Array(bytes[(4 + 8 * n)...])
         drain()
-        return .done(output: output, handles: given, held: held != nil)
+        return .done(output: output, handles: given, holds: holds)
     }
 
     /// Let go of the prepared state (an eviction).
@@ -456,8 +486,8 @@ final class WorkerThread: @unchecked Sendable {
     }
 
     /// Whether the job's input fits in its limit, before the host copies it.
-    private func hasRoom(for payload: [UInt8], _ handles: SentHandles) -> Bool {
-        let bytes = payload.isEmpty ? 0 : MemoryLayout<Int>.size + payload.count
+    private func hasRoom(for payload: Int, _ handles: SentHandles) -> Bool {
+        let bytes = payload == 0 ? 0 : MemoryLayout<Int>.size + payload
         let boxes = handles.count == 0 ? 0 : Int(ROC_BOX_U64_LIST_HEADER_BYTES) + handles.count * MemoryLayout<UnsafeMutableRawPointer>.stride
         return context.hasRoom(for: bytes + boxes)
     }
@@ -487,7 +517,7 @@ final class WorkerThread: @unchecked Sendable {
 
     /// The job ends before it starts, so a state that others share stays.
     private func refused(_ order: JobOrder) -> JobOutcome {
-        .lost(WorkFault.outOfMemory.rawValue, passedMessage(order), held: held != nil)
+        .lost(WorkFault.outOfMemory.rawValue, passedMessage(order), holds: holds)
     }
 
     private func passedMessage(_ order: JobOrder) -> String {

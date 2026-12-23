@@ -862,6 +862,7 @@ sql_effects =
 	\\            WHEN 105 THEN 'session storage remove'
 	\\            WHEN 106 THEN 'window title'
 	\\            WHEN 184 THEN 'worker stream'
+	\\            WHEN 185 THEN 'keep a worker''s input'
 	\\            WHEN 340 THEN 'audio control'
 	\\            WHEN 341 THEN 'audio events'
 	\\            WHEN 342 THEN 'audio status'
@@ -995,7 +996,9 @@ sql_effects =
 	\\--    request that did none of a kind's work counts as zero. most_in_request is
 	\\--    the request of the largest, for `request` in request_work and effects.
 	\\--    part 'prepare' is what a job read to prepare a state, and 'after-end' is
-	\\--    what was still done for a request that had ended. When the app quit while
+	\\--    what was still done for a request that had ended. 'request-bytes' is what
+	\\--    the page encoded for the request on the main thread, and `advice` says
+	\\--    what to do when a worker's requests carry too much of the app's data. When the app quit while
 	\\--    such work went on, its 'after-end' part can be missing or incomplete.
 	\\WITH
 	\\wanted (family) AS (VALUES ('effects'), ('request_work')),
@@ -1061,6 +1064,7 @@ sql_effects =
 	\\            WHEN 105 THEN 'session storage remove'
 	\\            WHEN 106 THEN 'window title'
 	\\            WHEN 184 THEN 'worker stream'
+	\\            WHEN 185 THEN 'keep a worker''s input'
 	\\            WHEN 340 THEN 'audio control'
 	\\            WHEN 341 THEN 'audio events'
 	\\            WHEN 342 THEN 'audio status'
@@ -1073,7 +1077,9 @@ sql_effects =
 	\\        MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN count END) AS p50,
 	\\        MAX(count) AS max,
 	\\        SUM(count) AS total,
-	\\        MAX(CASE WHEN rn = n THEN request END) AS most_in_request
+	\\        MAX(CASE WHEN rn = n THEN request END) AS most_in_request,
+	\\        CASE WHEN op = 'request-bytes' AND kind IN (8, 184) AND MAX(count) > 65536
+	\\             THEN 'The main thread encodes this data. Name it, load it in the worker''s prepare! and ask over Preparation.keep.' END AS advice
 	\\    FROM ranked
 	\\    GROUP BY kind, part, op
 	\\)
@@ -3607,4 +3613,35 @@ sql_workers =
 	\\SELECT e.evidence_status, e.evidence_reason, r.*
 	\\FROM evidence AS e LEFT JOIN report AS r ON 1
 	\\ORDER BY r.total_ms DESC, r.job_id;
+	\\
+	\\-- 5. Each task's jobs, and how many of them prepared a state. `alloc_bytes` is
+	\\--    what the jobs' own calls allocated, and `prepare_alloc_bytes` what the
+	\\--    preparations did. A task that prepares for nearly every job gets no use of
+	\\--    what its workers keep: its input changes each time, or its jobs are stopped.
+	\\WITH
+	\\wanted (family) AS (SELECT 'worker_jobs'),
+	\\evidence AS (
+	\\    SELECT
+	\\        CASE
+	\\            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+	\\            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+	\\            ELSE 'complete'
+	\\        END AS evidence_status,
+	\\        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+	\\            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+	\\             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+	\\    FROM wanted AS w
+	\\    LEFT JOIN measurement_status AS m ON m.family = w.family
+	\\),
+	\\report AS (
+	\\    SELECT task, COUNT(*) AS jobs,
+	\\           SUM(prepare_alloc_calls > 0) AS prepared,
+	\\           SUM(alloc_calls) AS alloc_calls, SUM(alloc_bytes) AS alloc_bytes,
+	\\           SUM(prepare_alloc_calls) AS prepare_alloc_calls, SUM(prepare_alloc_bytes) AS prepare_alloc_bytes,
+	\\           ROUND(MAX(retained_bytes) / 1048576.0, 2) AS most_kept_mib
+	\\    FROM worker_jobs GROUP BY task
+	\\)
+	\\SELECT e.evidence_status, e.evidence_reason, r.*
+	\\FROM evidence AS e LEFT JOIN report AS r ON 1
+	\\ORDER BY r.prepared DESC, r.jobs DESC, r.task;
 	\\

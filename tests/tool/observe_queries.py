@@ -146,7 +146,7 @@ def check_resources(db):
             assert report["other_bytes_estimate"] == max(0, row["private_bytes"] - row["roc_live_bytes"] - row["recorder_bytes"]), report
     else:
         assert len(trend) == 1 and trend[0]["id"] is None, trend
-    _, _, queues, _ = reports(db, "workers")
+    _, _, queues, _, _ = reports(db, "workers")
     for sample in queues:
         assert sample["max_raster_backlog"] is None and sample["max_storage_queued"] is None, sample
         assert "raster and storage queues were not measured" in sample["evidence_reason"], sample
@@ -188,10 +188,11 @@ def check_allocations(capture):
         ])
         db.execute("UPDATE measurement_status SET status='complete',reason='' "
                    "WHERE family IN ('allocations','worker_jobs','alloc_totals','turns')")
-        jobs = reports(db, "workers")[3]
+        *_, jobs, tasks = reports(db, "workers")
         assert [(j["task"], j["alloc_calls"], j["alloc_bytes"], j["prepare_alloc_calls"], j["prepare_alloc_bytes"], j["cpu_ms"])
                 for j in jobs] == [("resize", 1, 98304, 0, 0, 3.0)], [dict(j) for j in jobs]
         assert [(j["peak_mib"], j["task_peak_mib"], j["limit_mib"], j["kept_mib"]) for j in jobs] == [(1.5, 1.5, 8, 0.5)], [dict(j) for j in jobs]
+        assert [(t["task"], t["jobs"], t["prepared"], t["alloc_bytes"]) for t in tasks] == [("resize", 1, 0, 98304)], tasks
         _, _, owners, _, calls, blocks = reports(db, "allocations")
         assert [(r["owner"], r["allocs"]) for r in owners] == [("job resize", 1)], owners
         worker = next(r for r in calls if r["thread"] == "roc-worker-1")

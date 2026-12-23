@@ -13,12 +13,14 @@ package enum HandleKind: UInt8, CaseIterable {
     #endif
     case database = 84
     case rows = 87
+    case kept = 88
 
     package var name: String {
         switch self {
         case .file: return "file"
         case .database: return "database"
         case .rows: return "rows"
+        case .kept: return "kept"
         #if HOST_TEST
         case .testOnly: return "test"
         #endif
@@ -33,6 +35,8 @@ package enum HandleKind: UInt8, CaseIterable {
         case .database: return capacity > workerHandleCapacity ? 16 : 4
         // The rows of a statement stay in the job that reads them.
         case .rows: return capacity > workerHandleCapacity ? 0 : 16
+        // The request says how many the page may keep. A job has none.
+        case .kept: return capacity > workerHandleCapacity ? capacity : 0
         #if HOST_TEST
         case .testOnly: return capacity > workerHandleCapacity ? 3 : 2
         #endif
@@ -45,7 +49,7 @@ package enum HandleKind: UInt8, CaseIterable {
     /// The most that all instances can hold together.
     package var perApp: Int {
         switch self {
-        case .file, .rows: return .max
+        case .file, .rows, .kept: return .max
         case .database: return 16
         #if HOST_TEST
         case .testOnly: return 3
@@ -68,7 +72,7 @@ package enum HandleKind: UInt8, CaseIterable {
 
     package var sending: Sending {
         switch self {
-        case .file: return .copies
+        case .file, .kept: return .copies
         case .database: return .moves
         case .rows: return .stays
         #if HOST_TEST
@@ -91,6 +95,7 @@ package enum HandleKind: UInt8, CaseIterable {
         case .file: return HandleCount.file
         case .database: return HandleCount.database
         case .rows: return HandleCount.rows
+        case .kept: return HandleCount.kept
         #if HOST_TEST
         case .testOnly: return HandleCount.testOnly
         #endif
@@ -106,7 +111,7 @@ package enum HandleKind: UInt8, CaseIterable {
 private final class HandleCount: Sendable {
     let open = Atomic<Int>(0), closing = Atomic<Int>(0), closed = Atomic<Int>(0)
 
-    static let file = HandleCount(), database = HandleCount(), rows = HandleCount()
+    static let file = HandleCount(), database = HandleCount(), rows = HandleCount(), kept = HandleCount()
     #if HOST_TEST
     static let testOnly = HandleCount()
     #endif
@@ -251,6 +256,12 @@ package final class SentHandles: @unchecked Sendable {
     }
 
     fileprivate var kinds: [HandleKind] { items.map(\.kind) }
+
+    /// The same handles for one more table. All of them must be of kinds that copy.
+    package func again() -> SentHandles {
+        guard items.count == count, !items.contains(where: { $0.kind.isExclusive }) else { fatal("a message that moves handles was sent twice") }
+        return SentHandles(items)
+    }
 
     /// Close what moves here and now, on a worker's coroutine.
     fileprivate func closeHere() {

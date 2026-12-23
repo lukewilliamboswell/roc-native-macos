@@ -27,7 +27,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), named_people.registration([page_of_people.registration()])])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -222,6 +222,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	)
 	Jobs => jobs(size)
 	Answers => answers(size)
+	Kept => kept_rows(size)
 	Streams(OneLong) => streams([{ stream: 0, updates: size }])
 	Streams(ManyShort) => streams((0.U64).until(size).map(|stream| { stream, updates: 100 }).collect())
 	Memory(limit) => memory(limit, size)
@@ -622,7 +623,7 @@ cell = |_, item| {
 ## table and allocates scratch lists from it.
 jobs : U64 -> Elem(Engine.StoreRoot(_))
 jobs = |size| {
-	questions = (0.U64).until(size).fold([], |all, n| all.append({ init: n % 8, input: 500.U64 }))
+	questions = (0.U64).until(size).fold([], |all, n| all.append({ init: Value(n % 8), input: 500.U64 }))
 	Worker.gather(
 		churn,
 		cells.page.open.signal().map(|open| if (open) questions else []),
@@ -652,6 +653,56 @@ answers = |size| Ui.vstack(
 		),
 	],
 )
+
+## "Keep" gives the host the number of rows and a text of 4 KiB, which a question must
+## not carry again, and the first question has a job make
+## that many. "Ask" wants the next page of 100, whose rows look alike for any
+## number of them. "Drop" lets the input and the rows go.
+kept_rows : U64 -> Elem(_)
+kept_rows = |size| Engine.state(
+	{ kept: Dropped, page: 0.U64, shown: "Nothing kept" },
+	|st| Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.button("Keep", { on_press: st.update(|now| { ..now, kept: Wanted }), size: Small }),
+			Ui.button("Ask", { on_press: st.update(|now| { ..now, page: now.page + 1 }), size: Small }),
+			Ui.button("Drop", { on_press: st.update(|_| { kept: Dropped, page: 0, shown: "Nothing kept" }), size: Small }),
+			Engine.watch_latest(
+				st.signal().map(|now| now.kept == Wanted),
+				|wanted| if (wanted) [named_people.keep({ count: size, note: Str.repeat("Which people? ", 300) })] else [],
+				st.on_result(
+					|now, _, answer| match answer {
+						Ok(kept) => { ..now, kept: Here(kept), shown: "Kept" }
+						Err(problem) => { ..now, shown: Str.inspect(problem) }
+					},
+				),
+			),
+			Engine.watch_latest(
+				st.signal().map(|{ kept, page, .. }| { kept, page }),
+				|{ kept, page }| match kept {
+					Here(input) if page > 0 => [page_of_people.ask({ init: Kept(input), input: page - 1 })]
+					_ => []
+				},
+				st.on_result(
+					|now, { page, .. }, answer| match answer {
+						Ok(found) => { ..now, shown: "Page ${page.to_str()} has ${found.len().to_str()} rows, the first ${found.first() ?? "missing"}" }
+						Err(problem) => { ..now, shown: Str.inspect(problem) }
+					},
+				),
+			),
+			Ui.text(st.signal().map(|{ shown, .. }| shown), {}),
+		],
+	),
+)
+
+named_people : Worker.Preparation({ count : U64, note : Str }, List(Str), Worker.Never)
+named_people = Worker.preparation({
+	name: "bench/app/people",
+	prepare!: |{ count, .. }| Ok((0.U64).until(count).fold(List.with_capacity(count), |all, n| all.append("Person ${(n % 1000).to_str()}"))),
+})
+
+page_of_people : Worker.PreparedTask({ count : U64, note : Str }, List(Str), U64, List(Str), Worker.Never)
+page_of_people = named_people.task({ name: "bench/app/people/page", run!: |all, page| Ok(all.sublist({ start: page * 100, len: 100 })) })
 
 echo : Worker.Task(U64, U64, Worker.Never)
 echo = Worker.task({ name: "bench/app/echo", run!: |n| Ok(n) })

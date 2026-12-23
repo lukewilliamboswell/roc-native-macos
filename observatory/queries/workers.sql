@@ -174,3 +174,34 @@ report AS (
 SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e LEFT JOIN report AS r ON 1
 ORDER BY r.total_ms DESC, r.job_id;
+
+-- 5. Each task's jobs, and how many of them prepared a state. `alloc_bytes` is
+--    what the jobs' own calls allocated, and `prepare_alloc_bytes` what the
+--    preparations did. A task that prepares for nearly every job gets no use of
+--    what its workers keep: its input changes each time, or its jobs are stopped.
+WITH
+wanted (family) AS (SELECT 'worker_jobs'),
+evidence AS (
+    SELECT
+        CASE
+            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+            ELSE 'complete'
+        END AS evidence_status,
+        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+    FROM wanted AS w
+    LEFT JOIN measurement_status AS m ON m.family = w.family
+),
+report AS (
+    SELECT task, COUNT(*) AS jobs,
+           SUM(prepare_alloc_calls > 0) AS prepared,
+           SUM(alloc_calls) AS alloc_calls, SUM(alloc_bytes) AS alloc_bytes,
+           SUM(prepare_alloc_calls) AS prepare_alloc_calls, SUM(prepare_alloc_bytes) AS prepare_alloc_bytes,
+           ROUND(MAX(retained_bytes) / 1048576.0, 2) AS most_kept_mib
+    FROM worker_jobs GROUP BY task
+)
+SELECT e.evidence_status, e.evidence_reason, r.*
+FROM evidence AS e LEFT JOIN report AS r ON 1
+ORDER BY r.prepared DESC, r.jobs DESC, r.task;

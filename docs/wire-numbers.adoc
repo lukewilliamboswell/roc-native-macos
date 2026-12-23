@@ -77,6 +77,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 106 | Retired. Former `Engine.title` command.
 | 107 | Retired. Former `File.save` command.
 | 184 | Active request. Streaming worker job.
+| 185 | Active request. Keep an input for a preparation.
 | 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
 | 208–230, 234–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 261–265 additional clipboard operations.
 | 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.quit_now`, respectively. They require no grant and carry no handles or body.
@@ -127,6 +128,7 @@ listed tags are reserved, and unlisted tags are free.
 | 81–83 | Allocated. Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
 | 192 | Active. Updates of a streaming worker job.
+| 193, 194 | Active. An input kept for a preparation, with its handle, and a refusal. Its byte is 0 when the page keeps as many inputs as it may and 1 when its handle table is full.
 | 240–244, 248–250 | Notifications and printing, respectively.
 | 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.
@@ -139,7 +141,7 @@ listed tags are reserved, and unlisted tags are free.
 
 A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
 xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
-for the slot and generation fields. Kind 0 is invalid, kinds 1 and 84
+for the slot and generation fields. Kind 0 is invalid, kinds 1, 84, 87 and 88
 are active, and kind 2 is for tests. The remaining listed kinds are reserved.
 Unlisted kinds are free.
 
@@ -158,6 +160,7 @@ Unlisted kinds are free.
 | 87 | The rows of an open SQLite statement, which stay in their job. A job can hold 16 and the app 16.
 | 85 | Serial port.
 | 86 | Raster image.
+| 88 | An encoded input kept for a preparation. Only the page holds one, and up to 256.
 |===
 
 [#worker-fault-classes]

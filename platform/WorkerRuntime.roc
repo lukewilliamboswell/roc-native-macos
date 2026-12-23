@@ -30,7 +30,39 @@ WorkerRuntime := [].{
 	## - `TooManyHandles`: it has more than 64, or more of a kind than a job can
 	##   hold.
 	## - `TooDeep` and `NanKeys`: its input cannot be encoded.
-	NotSent : [HandleUnavailable, ExclusiveInPreparation, TooManyHandles, TooDeep, NanKeys]
+	## - `TooLarge`: a preparation's input encodes to more than `limit` bytes.
+	##   Give it a file or the name of the data, and load the data in `prepare!`.
+	NotSent : [HandleUnavailable, ExclusiveInPreparation, TooManyHandles, TooDeep, NanKeys, TooLarge({ limit : U64 })]
+
+	## Why an input was not kept. `TooManyKept` means that the page already
+	## keeps `limit` of them, `NoRoom` that it holds as many files and other
+	## handles as it can, and `Refused` that too many requests are open.
+	KeepError : [TooManyKept({ limit : U64 }), NoRoom, Refused, NotSent(NotSent)]
+
+	## A sentence for the log or a message about an input that was not kept.
+	explain_not_kept : KeepError -> Str
+	explain_not_kept = |why| match why {
+		TooManyKept({ limit }) => "The page keeps ${limit.to_str()} inputs already; drop one that no question needs."
+		NoRoom => "The page holds as many files and other handles as it can; drop some that it no longer needs."
+		Refused => "Too many requests are open; keep the input when some have ended."
+		NotSent(reason) => explain_not_sent(reason)
+	}
+
+	## A sentence for the log or a message about a request that was not sent.
+	explain_not_sent : NotSent -> Str
+	explain_not_sent = |why| match why {
+		HandleUnavailable => "The request has a handle twice, or one that an earlier request took."
+		ExclusiveInPreparation => "A preparation keeps its state after the job, so it cannot take a handle that one holder uses at a time."
+		TooManyHandles => "The request has more handles than a job can hold."
+		TooDeep => "The input has more than 128 nested levels."
+		NanKeys => "A dictionary in the input has two NaN keys."
+		TooLarge({ limit }) => "The preparation's input encodes to more than ${limit.to_str()} bytes; give it a file or the name of the data, and load the data in prepare!."
+	}
+
+	## What one page may give preparations: the most bytes that an input encodes
+	## to beside its files, and the most inputs that the host keeps at once.
+	kept_limits : { bytes : U64, inputs : U64 }
+	kept_limits = { bytes: 65_536, inputs: 256 }
 
 	## A worker task as the catalogue holds it: a namespaced name
 	## (`"example.org/search/filter"`) and its effectful entry `run!`, from input
@@ -65,11 +97,12 @@ WorkerRuntime := [].{
 	## runs one of its tasks, `ask!(task, input_bytes, files)`, and answers as
 	## a task's entry does. `work_prepare!` turns it into the [Kept] value
 	## the worker's host holds.
-	Prepared :: { prep : Str, ask! : (Str, List(U8), List(Handle) => List(U8)) }
+	Prepared :: { prep : Str, failed : Bool, ask! : (Str, List(U8), List(Handle) => List(U8)) }
 
-	## For the worker adapter: the prepared state of the preparation `prep`.
-	kept : Str, (Str, List(U8), List(Handle) => List(U8)) -> Prepared
-	kept = |prep, ask!| { prep, ask! }
+	## For the worker adapter: the prepared state of the preparation `prep`, or
+	## its error, which each question that already waits for it is told.
+	kept : { prep : Str, failed : Bool }, (Str, List(U8), List(Handle) => List(U8)) -> Prepared
+	kept = |{ prep, failed }, ask!| { prep, failed, ask! }
 
 	## A preparation's state as a worker instance holds it between jobs:
 	## the preparation's name and `ask!`, which runs one of its tasks on the
@@ -78,7 +111,13 @@ WorkerRuntime := [].{
 	## function value appears in its type. The state never crosses a
 	## boundary; the worker's host keeps one `Box(Kept)` as the page's host keeps
 	## one opaque instance handle, and every answer matches preparing afresh.
-	Kept :: { prep : Str, ask! : (Str, List(U8), List(Box(U64)) => List(U8)) }
+	Kept :: { prep : Str, failed : Bool, ask! : (Str, List(U8), List(Box(U64)) => List(U8)) }.{
+
+		## Whether `prepare!` answered an error, so the host keeps this only for
+		## the questions that wait for it now.
+		failed : Kept -> Bool
+		failed = |held| held.failed
+	}
 
 	## For the platform's hosts: a worker instance's job entry. It runs the task
 	## named in `name:str input:rest` with the handles the instance's host minted
@@ -119,7 +158,7 @@ WorkerRuntime := [].{
 				prepare! = r.prepare!
 				prepared = prepare!(payload.drop_first(at), HandleWire.in_job(handles, effects))
 				ask! = prepared.ask!
-				{ prep: prepared.prep, ask!: |task, bytes, task_handles| ask!(task, bytes, HandleWire.in_job(task_handles, effects)) }
+				{ prep: prepared.prep, failed: prepared.failed, ask!: |task, bytes, task_handles| ask!(task, bytes, HandleWire.in_job(task_handles, effects)) }
 			}
 			Err(_) => crash "contract: worker task \"${prep}\" is not a preparation registered in this module"
 		}
@@ -242,9 +281,12 @@ WorkerRuntime := [].{
 		memory_mib : U32,
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
-		prepared : [Unprepared, Prepared({ name : Str, input_len : U64, input_handles : U64 })],
-		refusal : [None, TooDeep, NanKeys],
+		prepared : [Unprepared, Prepared({ name : Str, input_len : U64, input_handles : U64 }), FromKept({ name : Str, kept : EngineHost.HostHandle })],
+		refusal : Refusal,
 	}
+
+	## Why the worker layer sends nothing of a request.
+	Refusal : [None, TooDeep, NanKeys, TooLarge]
 
 	## Frame a worker request, carrying any codec or file-count refusal to admission.
 	request : RequestProps -> Engine.Request
@@ -271,6 +313,42 @@ WorkerRuntime := [].{
 	outcome = |raw| match EngineHost.service_outcome(raw) {
 		Ok(service) => outcome_of(service)
 		Err(_) => crash "contract: Worker.result was given a result that is not from a worker request"
+	}
+
+	# -- Kept inputs ----------------------------------------------------------
+
+	## The request kind that gives the host a preparation's input to keep, the tag
+	## of the answer with its handle, and the tag that says how many it keeps.
+	keep_kind : U16
+	keep_kind = 185
+
+	kept_answer : U16
+	kept_answer = 193
+
+	too_many_kept_answer : U16
+	too_many_kept_answer = 194
+
+	## The kind of the handle of a kept input.
+	kept_handle_kind : U8
+	kept_handle_kind = 88
+
+	## Frame a request to keep an encoded input and its files:
+	## `most:u32 input:u32+bytes n:u32 record*n`.
+	keep_request : { input : List(U8), handles : List(Held), refusal : Refusal } -> Engine.Request
+	keep_request = |{ input, handles, refusal }| {
+		local_refusal = local_refusal_of(refusal, handles)
+		is_sent = local_refusal == None
+		payload = put_records(put_u32(put_u32([], WorkerRuntime.kept_limits.inputs.to_u32_wrap()), input.len().to_u32_wrap()).concat(input), handles)
+		policy : EngineHost.ServicePolicy
+		policy = { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 }
+		EngineHost.service_request({ kind: WorkerRuntime.keep_kind, payload: if (is_sent) payload else [], handles: if (is_sent) handles.map(|h| h.handle) else [], policy, local_refusal })
+	}
+
+	## Strictly interpret the answer to a `keep_request`.
+	keep_outcome : Engine.Result -> Try(EngineHost.HostHandle, KeepError)
+	keep_outcome = |raw| match EngineHost.service_outcome(raw) {
+		Ok(service) => keep_outcome_of(service)
+		Err(_) => crash "contract: a preparation's keep was given a result that is not from its request"
 	}
 
 	# -- Streaming tasks ------------------------------------------------------
@@ -350,17 +428,64 @@ WorkerRuntime := [].{
 
 framed : WorkerRuntime.RequestProps, { kind : U16, before : List(U8), delivery : [OneShot, Subscription] } -> Engine.Request
 framed = |props, { kind, before, delivery }| {
-	local_refusal = match props.refusal {
-		None if props.handles.len() > WorkerRuntime.message_handle_limit => Refused([3])
-		None => None
-		TooDeep => Refused([1])
-		NanKeys => Refused([2])
+	kept = match props.prepared {
+		FromKept({ kept: handle, .. }) => [handle]
+		_ => []
 	}
+	local_refusal = local_refusal_of(props.refusal, props.handles)
 	is_sent = local_refusal == None
 	payload = before.concat(if (is_sent) request_payload(props) else ServiceWire.put_str([], props.task))
 	policy : EngineHost.ServicePolicy
 	policy = { dispose: if (props.on_dispose == Keep) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == OneShot) OneShot else Subscription, exclusive: 0 }
-	EngineHost.service_request({ kind, payload, handles: if (is_sent) props.handles.map(|h| h.handle) else [], policy, local_refusal })
+	EngineHost.service_request({ kind, payload, handles: if (is_sent) kept.concat(props.handles.map(|h| h.handle)) else [], policy, local_refusal })
+}
+
+local_refusal_of : WorkerRuntime.Refusal, List(WorkerRuntime.Held) -> [None, Refused(List(U8))]
+local_refusal_of = |refusal, handles| match refusal {
+	None if handles.len() > WorkerRuntime.message_handle_limit => Refused([3])
+	None => None
+	TooDeep => Refused([1])
+	NanKeys => Refused([2])
+	TooLarge => Refused([4])
+}
+
+local_refusal_named : List(U8) -> WorkerRuntime.NotSent
+local_refusal_named = |body| match body {
+	[1] => TooDeep
+	[2] => NanKeys
+	[3] => TooManyHandles
+	[4] => TooLarge({ limit: WorkerRuntime.kept_limits.bytes })
+	_ => crash "internal: a worker request was refused for an unknown reason"
+}
+
+keep_outcome_of : EngineHost.ServiceOutcome -> Try(EngineHost.HostHandle, WorkerRuntime.KeepError)
+keep_outcome_of = |service| match service {
+	Refused => Err(Refused)
+	LocalRefused(body) => Err(NotSent(local_refusal_named(body)))
+	Answered({ tag: 193, payload: [], handles: [handle] }) if HandleWire.kind(handle) == WorkerRuntime.kept_handle_kind => Ok(handle)
+	Answered({ tag: 194, payload: [0], handles: [] }) => Err(TooManyKept({ limit: WorkerRuntime.kept_limits.inputs }))
+	Answered({ tag: 194, payload: [1], handles: [] }) => Err(NoRoom)
+	Answered({ tag: 11, payload: [kind], handles: [] }) =>
+		match no_answer(kind) {
+			NotSent(why) => Err(NotSent(why))
+			Lost(_) => crash "contract: a preparation's keep was answered with a worker fault"
+		}
+	_ => crash "contract: a preparation's keep was given a result that is not from its request"
+}
+
+## A kept input's answer is its handle, and each reason not to keep it is an error.
+expect {
+	handle = EngineHost.handle_from_box(Box.box(0x1580001.U64))
+	file = EngineHost.handle_from_box(Box.box(0x1010001.U64))
+	answer = |tag, payload, handles| keep_outcome_of(Answered({ tag, payload, handles })).map_ok(|kept| kept.is_eq(handle))
+	[answer(193, [], [handle]), answer(194, [0], []), answer(194, [1], []), answer(11, [25], []), keep_outcome_of(LocalRefused([4])).map_ok(|_| False), keep_outcome_of(Refused).map_ok(|_| False)] == [
+		Ok(True),
+		Err(TooManyKept({ limit: 256 })),
+		Err(NoRoom),
+		Err(NotSent(ExclusiveInPreparation)),
+		Err(NotSent(TooLarge({ limit: 65_536 }))),
+		Err(Refused),
+	] and HandleWire.kind(file) != WorkerRuntime.kept_handle_kind
 }
 
 emit! : Str, List(U8) => {}
@@ -391,9 +516,7 @@ expect [[], [0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0, 2, 0, 0, 0, 7], [1, 0, 0, 0
 outcome_of : EngineHost.ServiceOutcome -> WorkerRuntime.Outcome
 outcome_of = |service| match service {
 	Refused => Refused
-	LocalRefused([1]) => NotSent(TooDeep)
-	LocalRefused([2]) => NotSent(NanKeys)
-	LocalRefused([3]) => NotSent(TooManyHandles)
+	LocalRefused(body) => NotSent(local_refusal_named(body))
 	Answered({ tag: 7, payload: [], handles: [] }) => Timeout
 	Answered({ tag: 12, payload: [], handles: [] }) => Refused
 	Answered({ tag: 11, payload: [kind], handles: [] }) => no_answer(kind)
@@ -411,16 +534,13 @@ not_prepared = |_, _| crash "internal: a task that is not a preparation was prep
 request_payload : WorkerRuntime.RequestProps -> List(U8)
 request_payload = |props| {
 	{ task, input, handles, timeout_ms, memory_mib, on_cancel, prepared, .. } = props
-	var $bytes = put_u32(put_u32(put_str([], task), input.len().to_u32_wrap()).concat(input), handles.len().to_u32_wrap())
-	for held in handles {
-		$bytes = $bytes.concat(held.record)
-	}
+	encoded = put_records(put_u32(put_str([], task), input.len().to_u32_wrap()).concat(input), handles)
 	cancel : U8
 	cancel = match on_cancel {
 		Stop => 1
 		Finish => 2
 	}
-	next = put_u32(put_u32($bytes, timeout_ms.min(600000)), memory_mib).append(cancel)
+	next = put_u32(put_u32(encoded, timeout_ms.min(600000)), memory_mib).append(cancel)
 	match prepared {
 		Unprepared => next.append(0)
 		Prepared({ name, input_len, input_handles }) => {
@@ -429,7 +549,18 @@ request_payload = |props| {
 			}
 			put_u32(put_u32(put_str(next.append(1), name), input_len.to_u32_wrap()), input_handles.to_u32_wrap())
 		}
+		FromKept({ name, .. }) => put_str(next.append(2), name)
 	}
+}
+
+## The number of handles that travel beside `bytes`, and each one's record.
+put_records : List(U8), List(WorkerRuntime.Held) -> List(U8)
+put_records = |bytes, handles| {
+	var $bytes = put_u32(bytes, handles.len().to_u32_wrap())
+	for held in handles {
+		$bytes = $bytes.concat(held.record)
+	}
+	$bytes
 }
 
 put_u32 : List(U8), U32 -> List(U8)

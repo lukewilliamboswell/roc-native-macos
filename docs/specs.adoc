@@ -500,7 +500,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
-| `(expect-handles :file N :database N :rows N)` | the page and its workers hold this many open files and builders, databases, or streams of a database's rows, together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-handles :file N :database N :rows N :kept N)` | the page and its workers hold this many open files and builders, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
 | `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
 | `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
 | `(expect-no-stored-file "key")` | nothing is stored under the key
@@ -515,7 +515,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 
 `expect-workers` names any of the pool's counts. For workers they are `:limit`,
 `:live` and `:started`. For jobs they are `:running, :waiting, :queued`, then
-`:answered, :lost, :stopped` and finally `:timed-out, :dropped`. The jobs that
+`:answered, :lost, :stopped` and finally `:timed-out, :dropped`. `:prepared`
+counts the preparations that began, those that failed or were stopped too. A job that finds its state in a worker adds none. The jobs that
 `:waiting` counts are running too. They wait in an effect such as `System.sleep!`.
 `:peak-mib-at-most N` bounds the memory of the job that used the most so far,
 in MiB rounded up, as `memory_limit` counts it. A job that passed its limit counts

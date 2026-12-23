@@ -86,6 +86,7 @@ report AS (
             WHEN 105 THEN 'session storage remove'
             WHEN 106 THEN 'window title'
             WHEN 184 THEN 'worker stream'
+            WHEN 185 THEN 'keep a worker''s input'
             WHEN 340 THEN 'audio control'
             WHEN 341 THEN 'audio events'
             WHEN 342 THEN 'audio status'
@@ -219,7 +220,9 @@ ORDER BY r.total_ms DESC;
 --    request that did none of a kind's work counts as zero. most_in_request is
 --    the request of the largest, for `request` in request_work and effects.
 --    part 'prepare' is what a job read to prepare a state, and 'after-end' is
---    what was still done for a request that had ended. When the app quit while
+--    what was still done for a request that had ended. 'request-bytes' is what
+--    the page encoded for the request on the main thread, and `advice` says
+--    what to do when a worker's requests carry too much of the app's data. When the app quit while
 --    such work went on, its 'after-end' part can be missing or incomplete.
 WITH
 wanted (family) AS (VALUES ('effects'), ('request_work')),
@@ -285,6 +288,7 @@ report AS (
             WHEN 105 THEN 'session storage remove'
             WHEN 106 THEN 'window title'
             WHEN 184 THEN 'worker stream'
+            WHEN 185 THEN 'keep a worker''s input'
             WHEN 340 THEN 'audio control'
             WHEN 341 THEN 'audio events'
             WHEN 342 THEN 'audio status'
@@ -297,7 +301,9 @@ report AS (
         MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN count END) AS p50,
         MAX(count) AS max,
         SUM(count) AS total,
-        MAX(CASE WHEN rn = n THEN request END) AS most_in_request
+        MAX(CASE WHEN rn = n THEN request END) AS most_in_request,
+        CASE WHEN op = 'request-bytes' AND kind IN (8, 184) AND MAX(count) > 65536
+             THEN 'The main thread encodes this data. Name it, load it in the worker''s prepare! and ask over Preparation.keep.' END AS advice
     FROM ranked
     GROUP BY kind, part, op
 )

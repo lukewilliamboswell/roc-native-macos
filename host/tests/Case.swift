@@ -221,15 +221,16 @@ enum MainLoop {
         _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.005))
     }
 
-    static func wait(until done: () -> Bool) throws {
-        let deadline = Date().addingTimeInterval(5)
-        while !done(), Date() < deadline {
+    static func wait(file: StaticString = #filePath, line: UInt = #line, until done: () -> Bool) throws {
+        let deadline = DispatchTime.now() + 5
+        // One look decides, because another thread can change what the next one finds.
+        while !done() {
+            try check(DispatchTime.now() < deadline, "The main run loop did not deliver what the test waits for.", file: file, line: line)
             // Run what is ready, and wait only when nothing is.
             _ = RunLoop.main.run(mode: .default, before: .distantPast)
-            if done() { break }
+            if done() { return }
             _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.001))
         }
-        try check(done(), "The main run loop did not deliver what the test waits for.")
     }
 }
 

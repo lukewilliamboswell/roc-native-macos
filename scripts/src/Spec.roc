@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, DatabaseStep, DatabasePrepare, DatabaseRow]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, DatabaseStep, DatabasePrepare, DatabaseRow]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -1197,11 +1197,11 @@ Spec := [].{
 
 	## The worker-pool fields `expect-workers` may name.
 	worker_fields : List(Str)
-	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped", "peak-mib-at-most"]
+	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped", "prepared", "peak-mib-at-most"]
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
-	handle_kinds = ["file", "database", "rows"]
+	handle_kinds = ["file", "database", "rows", "kept"]
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
@@ -1440,6 +1440,7 @@ known_counters = [
 	{ name: "queue-visit", counter: QueueVisit, varies: ByWork },
 	{ name: "readers-tested", counter: ReadersTested, varies: ByWork },
 	{ name: "picture-decode", counter: PictureDecode, varies: ByWork },
+	{ name: "request-bytes", counter: RequestBytes, varies: ByWork },
 	{ name: "database-step", counter: DatabaseStep, varies: ByWork },
 	{ name: "database-prepare", counter: DatabasePrepare, varies: ByWork },
 	{ name: "database-row", counter: DatabaseRow, varies: ByWork },
@@ -4431,7 +4432,7 @@ expect {
 	source = |step| "(test \"x\" (steps ${step}))"
 	message = |step| Spec.parse(source(step)).map_ok(|_| "").map_err(|problem| problem.message)
 	Spec.parse(source("(expect-handles :file 2)")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\thandles\n")
-		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :database, :rows")
+		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :database, :rows, :kept")
 		and message("(expect-workers :files 2)").is_err()
 		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")

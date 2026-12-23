@@ -12,7 +12,7 @@ final class WorkJob {
     let task: String
     let payload: [UInt8]
     let handles: SentHandles
-    let prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?
+    let prepared: (key: PrepKey, input: PreparationInput)?
     let memoryLimit: Int
     /// What the job of a stream sent and the page has yet to read.
     let stream: StreamQueue?
@@ -30,7 +30,7 @@ final class WorkJob {
     var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: zl_clock()) / 1_000_000 }
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
-    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?,
+    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, input: PreparationInput)?,
          memoryLimit: Int, stream: StreamQueue?, token: ObservedEffect?, work: RequestWork?) {
         self.request = request
         self.task = task
@@ -121,7 +121,7 @@ final class WorkPool {
     }
 
     var summary: String {
-        return "workers: limit \(schedule.limit), \(schedule.live) live, \(schedule.running) running, \(schedule.asleep) waiting, \(schedule.waiting) queued; \(counts.started) started, \(counts.answered) answered, \(counts.lost) lost, \(counts.stopped) stopped, \(counts.timedOut) timed out, \(counts.dropped) dropped"
+        return "workers: limit \(schedule.limit), \(schedule.live) live, \(schedule.running) running, \(schedule.asleep) waiting, \(schedule.waiting) queued; \(counts.started) started, \(counts.answered) answered, \(counts.lost) lost, \(counts.stopped) stopped, \(counts.timedOut) timed out, \(counts.dropped) dropped, \(counts.prepared) prepared; \(schedule.forgetting) workers that let go of a state, \(schedule.leaving) that leave"
     }
 }
 
@@ -195,7 +195,7 @@ extension WorkService {
     private func post(_ job: WorkJob, to worker: WorkerThread, _ mode: WorkerSchedule.Mode) {
         Observe.current?.writer.gauges.workers(1)
         let order = JobOrder(id: job.request.id, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
-                             prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
+                             prepare: job.prepared?.input ?? .none,
                              maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, stream: job.stream, timing: job.timing,
                              work: job.work, system: job.system)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
@@ -257,12 +257,12 @@ extension WorkService {
                 return context.trace("worker \(worker.seq): reply after it was stopped: dropped")
             }
             job.work?.count(.mainWake)
-            var held = false, lost = true
+            let holds: Held, lost: Bool
             switch outcome {
-            case .done(_, _, let holds): (held, lost) = (holds, false)
-            case .lost(_, _, let holds): held = holds
+            case .done(_, _, let held): (holds, lost) = (held, false)
+            case .lost(_, _, let held): (holds, lost) = (held, true)
             }
-            let (verdict, commands) = work.schedule.answered(id, by: worker.seq, held: held, lost: lost)
+            let (verdict, commands) = work.schedule.answered(id, by: worker.seq, held: holds != .nothing, lost: lost, failed: holds == .failure)
             guard verdict != .stale else { fatal("worker \(worker.seq) answered a job that it does not hold") }
             work.jobs.removeValue(forKey: id)
             defer { job.finishingClaim?.finish() }
@@ -471,7 +471,7 @@ extension WorkService {
     func isAtRest() -> Bool {
         // First, because a wait that ends is on the board before it counts as settled.
         let settled = zl_settled(work.lastChange) != 0
-        guard !work.pumpQueued, work.stoppedJobs.isEmpty, work.waits.noneElsewhere, !work.waits.isMessageOnItsWay,
+        guard !work.pumpQueued, !work.schedule.isChangingWorkers, work.waits.noneElsewhere, !work.waits.isMessageOnItsWay,
               context.requests.isQuiet else {
             work.lastChange = zl_mark()
             return false

@@ -6,7 +6,7 @@ import class RocHost.Host
 
 @MainActor
 final class WorkService: ServiceHandler {
-    let kinds: [UInt16] = [8, 184]
+    let kinds: [UInt16] = [8, 184, 185]
     let work = WorkPool()
     let context: ServiceContext
 
@@ -26,6 +26,7 @@ final class WorkService: ServiceHandler {
 
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard progressMS == 0 else { fatal("a worker request expects no progress") }
+        if kind == 185 { return keep(id: id, handles: handles, &r) }
         var stream: StreamQueue?
         if kind == 184 {
             let keep = r.u8()
@@ -37,34 +38,31 @@ final class WorkService: ServiceHandler {
 
     func allowsUpdates(_ kind: UInt16) -> Bool { kind == 184 }
 
-    // MARK: Worker services 8 and 184
+    // MARK: Worker services 8, 184 and 185
 
     /// A stream has a byte for its keep rule before this.
     /// Work takes `task:str input:u32+bytes n:u32 record*n
-    /// timeout_ms:u32 memory_mib:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
+    /// timeout_ms:u32 memory_mib:u32 cancel:u8 prepared:u8 rest`. The rest is nothing for 0, a job without
+    /// a preparation, and `prep:str input_len:u32 input_files:u32` for 1. For 2 it is
+    /// `prep:str`, and the request's first handle is the input that the host keeps.
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
-    func startWork(id: UInt64, handles: [UInt64], _ stream: StreamQueue? = nil, _ r: inout Reader) {
+    func startWork(id: UInt64, handles all: [UInt64], _ stream: StreamQueue? = nil, _ r: inout Reader) {
         guard let request = context.requests[id]?.request else { return }
         let task = r.str()
         let input = r.raw(Int(r.u32()))
-        let count = Int(r.u32())
-        guard count == handles.count else { fatal("worker request has a different number of records and handles") }
-        var ranges: [UInt64] = []
-        for token in handles where HandleKind.of(token) == .file {
-            let start = r.u64(), len = r.u64()
-            let entry = context.resolve(token)
-            guard start <= entry.size, len <= entry.size - start else { fatal("worker request has an out-of-bounds file range") }
-            ranges += [token, start, len]
-        }
+        let kept = all.first.flatMap { HandleKind.of($0) == .kept ? $0 : nil }
+        let handles = kept == nil ? all : Array(all.dropFirst()), count = handles.count
+        let ranges = fileRanges(of: handles, &r)
         let timeout = min(r.u32(), WorkPool.maxTimeoutMs), memory = Int(r.u32()), cancel = r.u8(), flag = r.u8()
         guard memory <= 1 << 20 else { fatal("contract: a memory limit of \(memory) MiB is above 1048576") }
         guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }
         var taskPrefix: [UInt8] = []
         Wire.putStr(&taskPrefix, task)
         let effect = context.observe(id), counts = context.requests[id]?.work
-        var prep: (key: PrepKey, prepare: [UInt8])?
+        guard (flag == 2) == (kept != nil) else { fatal("contract: work request flag \(flag) does not agree with its handles") }
+        var prep: (name: String, bytes: [UInt8], source: PrepKey.Input)?
         var initLen = 0, initFiles = 0
         switch flag {
         case 0: break
@@ -72,27 +70,76 @@ final class WorkService: ServiceHandler {
             let name = r.str()
             (initLen, initFiles) = (Int(r.u32()), Int(r.u32()))
             guard initLen <= input.count, initFiles <= count else { fatal("contract: malformed preparation operands for worker task \(task)") }
-            let initBytes = Array(input[..<initLen])
-            var prepPayload: [UInt8] = []
-            Wire.putStr(&prepPayload, name)
+            let bytes = Array(input[..<initLen])
             // A preparation takes files alone, so its ranges come first.
-            prep = (PrepKey(name: name, initBytes: initBytes, ranges: Array(ranges.prefix(3 * initFiles))), prepPayload + initBytes)
+            prep = (name, bytes, .value(bytes, ranges: Array(ranges.prefix(3 * initFiles))))
+        case 2:
+            prep = (r.str(), keptInput(kept!).bytes, .kept(kept!))
         default:
-            fatal("contract: work request flag \(flag) is not 0 or 1")
+            fatal("contract: work request flag \(flag) is not 0, 1 or 2")
         }
         let forState = Array(handles[..<initFiles]), forTask = Array(handles[initFiles...])
         if let (fault, why) = refusal(of: forTask, forState) { return refuse(request, task, fault, why) }
-        guard let taskHandles = pageHandles.send(forTask), let stateHandles = pageHandles.send(forState) else {
+        guard let taskHandles = pageHandles.send(forTask), let stateHandles = kept.map({ keptInput($0).files.again() }) ?? pageHandles.send(forState) else {
             fatal("a request names a handle with an operation in flight on the page")
         }
         let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
-                          prepared: prep.map { ($0.key, $0.prepare, stateHandles) },
+                          prepared: prep.map { (PrepKey(name: $0.name, input: $0.source), PreparationInput(name: $0.name, bytes: $0.bytes, handles: stateHandles)) },
                           memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, stream: stream, token: effect?.token, work: counts)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
         if let stream { follow(job, stream) }
         submit(job, finish: cancel == 2, timeoutMs: timeout)
+    }
+
+    /// The range of each file among a request's handles, which are as many as
+    /// the records it announces.
+    private func fileRanges(of handles: [UInt64], _ r: inout Reader) -> [UInt64] {
+        guard Int(r.u32()) == handles.count else { fatal("worker request has a different number of records and handles") }
+        var ranges: [UInt64] = []
+        for token in handles where HandleKind.of(token) == .file {
+            let start = r.u64(), len = r.u64()
+            let entry = context.resolve(token)
+            guard start <= entry.size, len <= entry.size - start else { fatal("worker request has an out-of-bounds file range") }
+            ranges += [token, start, len]
+        }
+        return ranges
+    }
+
+    private func keptInput(_ token: UInt64) -> KeptPreparationInput {
+        guard let input = pageHandles.batchResource(token) as? KeptPreparationInput else { fatal("a request names kept input token \(token), which the host does not hold") }
+        return input
+    }
+
+    /// Keep a preparation's input, `most:u32 input:u32+bytes n:u32 record*n`, and
+    /// answer its handle, or 194 when the page keeps `most` of them.
+    private func keep(id: UInt64, handles: [UInt64], _ r: inout Reader) {
+        guard let flight = context.requests[id] else { return }
+        let request = flight.request
+        let most = Int(r.u32()), bytes = r.raw(Int(r.u32()))
+        _ = fileRanges(of: handles, &r)
+        let refused = refusal(of: [], handles)
+        // The batch can drop the last box of a file that this names, so take it now.
+        let files = refused == nil ? pageHandles.send(handles) : nil
+        context.requests.holdPending(request)
+        context.postAnswer(for: flight.work) { [weak self] in
+            guard let self, context.requests.contains(request) else { return }
+            if let (fault, why) = refused {
+                context.say("roc worker fault [\(fault.name)] for a kept input: \(why)")
+                return context.answer(request, tag: 11, [fault.rawValue], last: true)
+            }
+            guard let files else { fatal("a request to keep an input names a file that the host does not hold") }
+            // An open group of answers keeps the handles that its handlers let go.
+            if pageHandles.liveCount(of: .kept) >= most { context.closeAnswers() }
+            guard context.requests.contains(request) else { return }
+            guard pageHandles.liveCount(of: .kept) < most else { return context.answer(request, tag: 194, [0], last: true) }
+            guard let box = pageHandles.mint(KeptPreparationInput(bytes: bytes, files: files), as: .kept) else {
+                return context.answer(request, tag: 194, [1], last: true)
+            }
+            context.trace("kept \(bytes.count) bytes and \(files.count) files for preparations")
+            context.answer(request, tag: 193, [], handles: [box], last: true)
+        }
     }
 
     /// Why no job can take these handles, before any of them moves.
@@ -172,7 +219,7 @@ final class WorkService: ServiceHandler {
             heedWaits()
             let schedule = work.schedule, counts = work.counts
             host.emit("@\(line.k) obs")
-            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("peak-mib", work.memory.peakMib)] {
+            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("prepared", counts.prepared), ("peak-mib", work.memory.peakMib)] {
                 host.emit("|\(name) \(count)")
             }
         default:

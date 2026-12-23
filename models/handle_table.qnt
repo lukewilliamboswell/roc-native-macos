@@ -14,11 +14,16 @@
 // takes it, and then closes what it carries.
 module handle_table_rules {
   const CAPACITY: int
-  val LIMITS = Map(1 -> CAPACITY, 2 -> 2)
-  // The app has no limit for files, so this one is above any table's.
-  val APP_LIMITS = Map(1 -> 1000000, 2 -> 3)
-  val MOVES = Set(2)
-  val LIMITED = Set(2)
+  // The most of each kind that one table holds.
+  const LIMITS: int -> int
+  // The most that all tables hold together, for each kind in MOVES. A kind that the
+  // app does not limit has a number above any table's.
+  const APP_LIMITS: int -> int
+  // The kinds that have one holder at a time. The others copy.
+  const MOVES: Set[int]
+  // Those in MOVES that never leave their table in a message.
+  const STAYS: Set[int]
+  val LIMITED = APP_LIMITS.keys()
   val VALUES = Set(1, 2, 3)
 
   type Slot = { generation: int, kind: int, value: int, resource: int, inFlight: int }
@@ -437,7 +442,7 @@ module handle_table_rules {
 
   // A capture has one table, so what the second instance holds is unknown.
   action capture_mintRefused(args) = all {
-    args[0].in(MOVES) and mintIndex(args[0]) != -1,
+    args[0].in(MOVES.exclude(STAYS)) and mintIndex(args[0]) != -1,
     unchanged,
     reply' = Refused,
   }
@@ -474,7 +479,11 @@ module handle_table_rules {
     }
   }
 
-  action capture_sendRefused(args) = all { not(canSend(tokensOf(args))), unchanged, reply' = Sent(false) }
+  action capture_sendRefused(args) = all {
+    not(canSend(tokensOf(args))) or tokensOf(args).select(token => token._3.in(STAYS)).length() > 0,
+    unchanged,
+    reply' = Sent(false),
+  }
 
   // The host records each handle of a message as it takes its place.
   action capture_receive(args) = {
@@ -758,7 +767,7 @@ module handle_table_rules {
 }
 
 module handle_table {
-  import handle_table_rules(CAPACITY = 3).*
+  import handle_table_rules(CAPACITY = 3, LIMITS = Map(1 -> 3, 2 -> 2), APP_LIMITS = Map(2 -> 3), MOVES = Set(2), STAYS = Set()).*
 
   run fullTableTest = init
     .then(mint(1, 1)).then(mint(1, 2)).then(mint(1, 3))

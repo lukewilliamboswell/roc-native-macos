@@ -251,12 +251,13 @@ extension Host {
         requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates, watches: watches) { ticket in
             Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket, allowsUpdates: allowsUpdates) }
         }
+        requests[id]?.work?.count(.requestBytes, by: r.remaining)
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
     }
 
     private func stopForGrant(_ kind: UInt16) -> Never {
-        if kind == 8 || kind == 184 { fatal("a worker task needs Grants.workers in the app's grants") }
+        if kind == 8 || kind == 184 || kind == 185 { fatal("a worker task needs Grants.workers in the app's grants") }
         if kind == 340 { fatal("Audio.send needs Grants.audio in the app's grants") }
         fatal("an audio subscription needs Grants.audio in the app's grants")
     }

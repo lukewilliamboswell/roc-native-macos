@@ -85,10 +85,10 @@ rows and a total, and nothing that the page does not show.
 sequenceDiagram
     participant Page
     participant Worker
-    Page->>Worker: File, and a search for "a"
+    Page->>Worker: The kept input, and a search for "a"
     Note over Worker: Load the file and keep it
     Worker-->>Page: Rows 1 to 40 of 12,000
-    Page->>Worker: Same file, and a search for "ab"
+    Page->>Worker: The kept input, and a search for "ab"
     Note over Worker: Search what it kept
     Worker-->>Page: Rows 1 to 40 of 300
 ----
@@ -101,17 +101,31 @@ search text and its answer is a number, however long the file is.
 include::../tests/apps/workers/src/main.roc[tag=lines]
 ----
 
-Each time the user types, a watcher asks about the same file.
+When the user picks a file, the page has the host keep it as the preparation's
+input.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines-keep]
+----
+
+Each time the user types, a watcher asks over the input that is kept.
 
 [source,roc]
 ----
 include::../tests/apps/workers/src/main.roc[tag=lines-question]
 ----
 
-* Give the preparation a `File` or a short key as its input. The page
-  encodes that input again for every question, to find the worker that
-  kept the data. A `File` crosses as a handle, whatever its size. A long
-  list would cost the main thread its full length each time.
+* Name the data and load it in `prepare!`. The input is a `File`, a path in a
+  database or a request to make, with the settings that go with it. It never
+  holds the data itself, because the main thread would have to encode all of it.
+  An input over 64 KiB is refused.
+* Keep the input with `keep` and hold what it answers in a cell. The worker lets the
+  data go when the app drops the last copy. A short key, such as a folder
+  and a sort order, can also go with each question as `Value(key)`.
+* A worker can lose what it kept, and then prepares it again from the input. When
+  the data can change, put its version in the input, so that an old question never
+  gets new data.
 * When the user edits the data, send the edits with the question and apply
   them in the worker before it answers. Save them into a new `File` from a
   job, and ask about that file from then on.

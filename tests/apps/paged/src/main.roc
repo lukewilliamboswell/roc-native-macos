@@ -242,7 +242,7 @@ counting = || Engine.watch_latest(
 pages : U64 -> Elem(Engine.StoreRoot(_))
 pages = |count| Engine.watch_latest(
 	{ question: cells.question.signal(), version: cells.version.signal(), window: cells.wanted.signal(), attempt: cells.attempt.signal() }.Engine.Signal,
-	|{ question, version, window, .. }| [find.ask({ init: { count, version }, input: { question, window } })],
+	|{ question, version, window, .. }| [find.ask({ init: Value({ count, version }), input: { question, window } })],
 	Engine.react(
 		|_, answer| match answer {
 			Ok(page) => [cells.page.set(page), cells.page_failed.set(Bool.False)]
@@ -339,7 +339,7 @@ places = |windows| windows.map(|{ start, count }| { first: start, count })
 range_keys : U64 -> Elem(Engine.StoreRoot(_))
 range_keys = |count| Engine.watch_latest(
 	{ waiting: cells.waiting.signal(), version: cells.version.signal(), attempt: cells.attempt.signal() }.Engine.Signal,
-	|{ waiting, version, .. }| if (waiting.is_empty()) [] else [keys_of.ask({ init: { count, version }, input: waiting })],
+	|{ waiting, version, .. }| if (waiting.is_empty()) [] else [keys_of.ask({ init: Value({ count, version }), input: waiting })],
 	Engine.react(
 		|_, answer| match answer {
 			Ok({ changes, refused }) => [

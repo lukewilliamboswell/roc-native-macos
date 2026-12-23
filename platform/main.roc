@@ -167,9 +167,12 @@ work_for_host! = |payload, handles| WorkerRuntime.work!(ProgramCore.workers(main
 ## A worker instance's preparation (design.md, "Prepared state"): run the preparation named in
 ## `prep:str init:rest` with the handles of its files and return the state
 ## the instance keeps, which the host owns until a job runs a task on it or
-## the instance forgets it.
-prepare_for_host! : List(U8), List(Box(U64)) => Box(WorkerRuntime.Kept)
-prepare_for_host! = |payload, handles| Box.box(WorkerRuntime.work_prepare!(ProgramCore.workers(main), Effects.job, payload, handles))
+## the instance forgets it, and whether it is only the preparation's error.
+prepare_for_host! : List(U8), List(Box(U64)) => { failed : Bool, held : Box(WorkerRuntime.Kept) }
+prepare_for_host! = |payload, handles| {
+	kept = WorkerRuntime.work_prepare!(ProgramCore.workers(main), Effects.job, payload, handles)
+	{ failed: kept.failed(), held: Box.box(kept) }
+}
 
 ## A job of a preparation's task
 ## on the held state; the state moves in and back out with the job's answer.

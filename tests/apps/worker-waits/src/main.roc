@@ -31,6 +31,7 @@ main =
 			fill_within.registration(),
 			filled.registration([read_filled.registration(), size_filled.registration()]),
 			ending.registration([use_ending.registration(), use_ending_soon.registration()]),
+			falling.registration([sort_falling.registration()]),
 		])
 
 Problem : [WrongContext, NotWritten]
@@ -158,6 +159,21 @@ use_ending = ending.task({ name: "roc-native-macos.fixture/worker-waits/ending/u
 
 use_ending_soon = ending.task({ name: "roc-native-macos.fixture/worker-waits/ending/use-soon", run!: |file, _| Ok(file.size()), timeout: Ms(100) })
 
+## The numbers from this one down to 1.
+falling : Worker.Preparation(U64, List(U64), Problem)
+falling = Worker.preparation({ name: "roc-native-macos.fixture/worker-waits/falling", prepare!: |most| Ok((0.U64).until(most).fold(List.with_capacity(most), |all, n| all.append(most - n))) })
+
+## The first number of the state, and the first after a sort. The sort may not
+## change the state that the worker keeps for the next job.
+sort_falling = falling.task({
+	name: "roc-native-macos.fixture/worker-waits/falling/sort",
+	run!: |numbers, _| {
+		first = numbers.first() ?? 0
+		sorted = numbers.sort_with(|a, b| if (a < b) Before else After)
+		Ok([first, sorted.first() ?? 0])
+	},
+})
+
 ## A list of this many MiB.
 bytes_of : U64 -> List(U8)
 bytes_of = |mib| List.repeat(1.U8, mib * 1_048_576)
@@ -250,11 +266,52 @@ view = ||
 			Ui.button("Endless preparation with a timeout", { on_press: ask_for(EndingSoon) }),
 			Ui.button("Prepare the same", { on_press: ask_for(Ending(Prepares)) }),
 			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
+			sorting(),
 			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
 			Ui.text(cells.told.signal(), {}),
 			Engine.watch_latest(cells.scene.signal(), plan, Engine.react(answered)),
 		],
 	)
+
+## Ask twice over one kept input, and once over an equal value, which a worker
+## prepares afresh. All three answers are the same.
+sorting : () -> Engine.Elem(Engine.StoreRoot(_))
+sorting = || Engine.state(
+	{ held: Nothing, asked: 0.U64, answers: [] },
+	|st| {
+		over = |init| sort_falling.ask({ init, input: {} })
+		Ui.vstack(
+			{},
+			[
+				Ui.button("Keep the numbers", { on_press: st.update(|now| { ..now, asked: 1 }) }),
+				Ui.button("Sort the numbers again", { on_press: st.update(|now| { ..now, asked: now.asked + 1 }) }),
+				Ui.button("Drop the numbers", { on_press: st.update(|now| { ..now, held: Nothing, asked: 0 }) }),
+				Ui.text(st.signal().map(|now| "Sorted: ${Str.inspect(now.answers)}"), {}),
+				Engine.watch_latest(
+					st.signal().map(|now| now.asked > 0),
+					|wanted| if (wanted) [falling.keep(3)] else [],
+					st.on_result(
+						|now, _, answer| {
+							..now,
+							held: match answer {
+								Ok(input) => Here(input)
+								Err(_) => Nothing
+							},
+						},
+					),
+				),
+				Engine.watch_latest(
+					st.signal().map(|now| { held: now.held, asked: now.asked }),
+					|{ held, asked }| match held {
+						Here(input) => [over(if (asked < 3) Kept(input) else Value(3))]
+						Nothing => []
+					},
+					st.on_result(|now, _, answer| { ..now, answers: now.answers.append(answer ?? []) }),
+				),
+			],
+		)
+	},
+)
 
 ask_for = |scene| Engine.handle(|_| [cells.scene.set(scene), cells.naps.set(0), cells.told.set("")])
 
@@ -280,16 +337,16 @@ plan = |scene| match scene {
 	# The nap ends while the other job reads, and its answer is what stops it.
 	Reading(file) => [read_on.ask(file).map_ok(|_| Napped), nap.ask(50).map_ok(|_| Counted)]
 	Holding => List.repeat(hold.ask(minute).map_ok(|_| Napped), 3).append(count.ask(1_000).map_ok(|_| Counted))
-	Keeping => [read_kept.ask({ init: 1, input: 0 }).map_ok(|_| Napped)]
-	LettingGo => [read_kept.ask({ init: 1, input: minute }).map_ok(|_| Napped), count.ask(1_000).map_ok(|_| Counted)]
+	Keeping => [read_kept.ask({ init: Value(1), input: 0 }).map_ok(|_| Napped)]
+	LettingGo => [read_kept.ask({ init: Value(1), input: minute }).map_ok(|_| Napped), count.ask(1_000).map_ok(|_| Counted)]
 	FillingAlone => [fill_alone.ask(7).map_ok(|_| Napped)]
 	Filling => [fill.ask(16).map_ok(|_| Counted), count.ask(1_000).map_ok(|_| Napped)]
 	FillingWithin => [fill_within.ask(16).map_ok(|_| Napped)]
-	PreparingBytes(asked) => [read_filled.ask(asked).map_ok(|_| Napped)]
-	SizingBytes => [size_filled.ask({ init: 5, input: 0 }).map_ok(|_| Napped)]
-	Ending(end) => [use_ending.ask({ init: end, input: 0.U64 }).map_ok(|_| Napped)]
-	EndingSoon => [use_ending_soon.ask({ init: NeverEnds, input: 0.U64 }).map_ok(|_| Napped)]
-	Preparing => [wake.ask({ init: 1, input: 2 }).map_ok(|_| Napped)]
+	PreparingBytes({ init, input }) => [read_filled.ask({ init: Value(init), input }).map_ok(|_| Napped)]
+	SizingBytes => [size_filled.ask({ init: Value(5), input: 0 }).map_ok(|_| Napped)]
+	Ending(end) => [use_ending.ask({ init: Value(end), input: 0.U64 }).map_ok(|_| Napped)]
+	EndingSoon => [use_ending_soon.ask({ init: Value(NeverEnds), input: 0.U64 }).map_ok(|_| Napped)]
+	Preparing => [wake.ask({ init: Value(1), input: 2 }).map_ok(|_| Napped)]
 }
 
 napping : U64 -> Engine.Ask(Answer, Worker.Error(Problem))

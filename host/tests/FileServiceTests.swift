@@ -358,7 +358,7 @@ enum FileServiceTests {
                 try query("""
                     SELECT group_concat(e.event || ' ' || w.part || ' ' || w.op || ' ' || w.count)
                     FROM request_work AS w JOIN effects AS e ON e.request = w.request AND e.outcome IS NOT NULL
-                    """, "completed request main-wake 1")
+                    """, "completed request main-wake 1,completed request request-bytes 24")
             }
         },
         // Another thread can still hold the work when the quit goes on.
@@ -399,7 +399,7 @@ enum FileServiceTests {
                               "\(reads) reads counted \(work.fileOpen) opens, \(work.fileRead) reads, \(work.fileReadBytes) bytes and \(work.mainWake) wakes.")
                 }
                 try query("SELECT group_concat(op || ' ' || n) FROM (SELECT op, SUM(count) AS n FROM request_work GROUP BY op ORDER BY op)",
-                          "file-read 3,file-read-bytes 12,main-wake 3")
+                          "file-read 3,file-read-bytes 12,main-wake 3,request-bytes 75")
             }
         },
         Case("FileServiceTests.inputGetsInBeforeManyAnswers") {

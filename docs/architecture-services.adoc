@@ -522,6 +522,8 @@ read from `zl_clock`. The timer of a wait is armed before the main thread hears 
 job waits, so it can move the clock at once. The jobs are at rest once each of these has looked again
 after the last thing that another job did, that the page let go or that closed. A job that
 waits for a stored file is not at rest, because the disk ends its wait and no clock does.
+Nor is a pool at rest while a worker lets go of a prepared state or leaves, because a queued job can
+wait for either.
 No lost wake-up:: Whoever ends a wait first publishes the reason, such as the
 stop flag, and then raises the job's `Signal`. The job clears the signal, looks
 for a reason, and waits if it finds none. Two orders are possible. If the raise
@@ -615,10 +617,21 @@ Placement:: As roc-signals' pool: a job of a preparation's task runs on an
 idle worker that holds its state (`ask`), or waits for a busy one that does;
 any other job takes an idle worker holding nothing, a new worker while the
 pool has room, or the holder idle the longest, whose state it
-replaces (`prepare`). A state is keyed by the preparation's name, its input
-bytes and the page tokens and ranges of its files; when the page releases
-one of those files every state keyed on it is let go (`forget`), after the
+replaces (`prepare`). A state is keyed by the preparation's name with either the token of a
+kept input, or the input's bytes and the page tokens and ranges of its files. When the
+page releases one of those handles every state keyed on it is let go (`forget`), after the
 last job that waits for it.
+Kept inputs:: `SERVICE_FX` 185 has the encoded input, its files and the most that a
+page may keep. `WorkService.keep` puts them in a `KeptPreparationInput`, a resource of the page's
+table (`HandleKind.kept`), and answers with its handle. A question that names the
+handle has no input of its own, so neither the page nor the search for a holder
+reads the input. A job that has to prepare gets the same unchanging bytes, and a
+worker makes its Roc list from them on its own thread. The page's handle owns the input,
+and a worker's state is only a saving, so losing a worker costs time and nothing else.
+Preparations that fail:: `roc_engine_prepare` says whether `prepare!` answered an
+error. The schedule then takes the key from the state, as if its file had been
+released. The jobs that wait for it are answered from it, and a job that comes later
+finds no state and prepares again.
 Stale answers:: The main thread decides whether an answer exists. A reply
 counts only from a worker still in the pool, for the job it was given.
 `CANCEL`, a timeout and teardown end the job first, or leave it finishing. The
@@ -1055,8 +1068,8 @@ a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
 * `perInstance` and `perApp` limit how many can be open. A refused mint is an
   answer for the app, such as "too many connections". For files it is a
   `resource_limit` fault.
-* `sending` says what a handle in a message gives the other side. A file
-  copies access. The rows of a statement stay in their job. Every other kind moves
+* `sending` says what a handle in a message gives the other side. A file and
+  a kept input copy access. The rows of a statement stay in their job. Every other kind moves
   (<<handle-moves,A handle that moves changes tables>>).
 * A stale token is a contract fault. Its slot is free only after Roc dropped the
   box, so the mistake is in the module that made the call.

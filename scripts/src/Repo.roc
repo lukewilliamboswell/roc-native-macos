@@ -728,6 +728,8 @@ Repo := [].{
 		{ name: "Ui.toolbar_space", fixture: "menus", reason: "The menus fixture checks that two adjacent fixed spaces keep distinct positions." },
 		{ name: "Ui.with_alt", fixture: "builders", reason: "The keyboard fixture sends an Option shortcut with a button focused." },
 		{ name: "Ui.with_shift", fixture: "builders", reason: "The keyboard fixture checks that a popup button can claim a shifted letter." },
+		{ name: "Worker.explain_not_kept", fixture: "workers", reason: "The file job shows why its text was not kept. No example asks a worker again about one large input yet." },
+		{ name: "Worker.explain_not_sent", fixture: "workers", reason: "The Lab shows why a job was not sent. No example gives a job an input that can be refused." },
 		{ name: "Worker.gather", fixture: "worker-resources", reason: "The resource fixture checks the order of results from multiple jobs." },
 		{ name: "Worker.preparation", fixture: "workers", reason: "The file job prepares the original lines once for repeated searches." },
 		{ name: "Worker.resource", fixture: "worker-resources", reason: "The resource fixture checks that changes to input start a new job." },

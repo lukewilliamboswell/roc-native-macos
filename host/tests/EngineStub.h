@@ -29,8 +29,8 @@ typedef struct {
     InitForHost init;
     RocList keys;
     RocList (*_Nullable grantsCall)(void);
-    RocBox prepare;
-    RocBox _Nullable (*_Nullable prepareCall)(RocList job, RocList handles);
+    PrepareForHost prepare;
+    PrepareForHost (*_Nullable prepareCall)(RocList job, RocList handles);
     uint32_t version;
     RocList work;
     RocList (*_Nullable workCall)(RocList job, RocList handles);
@@ -67,14 +67,16 @@ uint32_t roc_test_zig_jobs_finished(void);
 // allowed: 0, or 254 if its caller may not wait.
 enum { ROC_TEST_WAITS = 500 };
 RocList roc_test_waiting_job(RocList job, RocList handles);
-RocBox _Nullable roc_test_waiting_preparation(RocList job, RocList handles);
+PrepareForHost roc_test_waiting_preparation(RocList job, RocList handles);
+// A preparation that answers an error at once.
+PrepareForHost roc_test_failing_preparation(RocList job, RocList handles);
 uint8_t roc_test_preparation_status(void);
 // A job that never ends by itself, in the segment of Roc's own code.
 RocList roc_test_endless_job(RocList job, RocList handles);
 // A preparation that crashes, never ends or gives a state, as the last four
 // bytes of its input say, with memory for its state already taken.
 enum { ROC_TEST_CRASHES, ROC_TEST_ENDLESS, ROC_TEST_PREPARES };
-RocBox _Nullable roc_test_ending_preparation(RocList job, RocList handles);
+PrepareForHost roc_test_ending_preparation(RocList job, RocList handles);
 // A job that answers with no files and one zero, and keeps its state.
 AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles);
 // A job that sleeps as many times as its index says, for `ms` each time.

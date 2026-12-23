@@ -355,11 +355,11 @@ private let probes = Mutex<[MoveProbe]>([])
 private let endlessEntered = Atomic<Int>(0)
 
 /// A preparation whose state has a handle that moves.
-private func openingPreparation(_ job: RocList, _ handles: RocList) -> UnsafeMutableRawPointer? {
+private func openingPreparation(_ job: RocList, _ handles: RocList) -> PrepareForHost {
     job.releaseBytes()
     let probe = MoveProbe()
     probes.withLock { $0.append(probe) }
-    return WorkerContext.job("test").pointee.thread.table.mint(probe, as: .testOnly)
+    return PrepareForHost(held: WorkerContext.job("test").pointee.thread.table.mint(probe, as: .testOnly), failed: false)
 }
 
 private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {

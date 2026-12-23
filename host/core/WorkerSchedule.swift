@@ -55,6 +55,8 @@ package struct WorkerSchedule {
         package var started = 0, answered = 0, lost = 0, stopped = 0, timedOut = 0, dropped = 0
         /// Workers let go because the pool was above its limit.
         var retired = 0
+        /// Preparations that began.
+        package var prepared = 0
     }
 
     /// Where a job is with its waits in hosted functions.
@@ -137,13 +139,16 @@ package struct WorkerSchedule {
     private var idle: [WorkerID] = []
     /// Workers that wait and hold a state, in the order they became idle.
     private var firstHolder: WorkerID?, lastHolder: WorkerID?
-    private var forgetting = 0
+    package private(set) var forgetting = 0
     /// Running jobs that have never waited, and those that are parked.
     private var fresh = 0, parked = 0
     /// Jobs that resumed since a job last started.
     private var resumes = 0
     /// Stopped workers that can still hold an executor.
-    private(set) var leaving = 0
+    package private(set) var leaving = 0
+    /// Whether a worker lets go of a state or is on its way out. A queued job can
+    /// wait for either, so it may start soon although nothing runs.
+    package var isChangingWorkers: Bool { !closed && (forgetting > 0 || leaving > 0) }
     /// The most jobs that can wait without counting towards the limit.
     let waitingCap: Int
     /// The first job of each group whose holder is idle. An entry goes stale
@@ -240,8 +245,12 @@ package struct WorkerSchedule {
     }
 
     /// A worker's answer to `id`. `held` says whether it still holds a state.
-    package mutating func answered(_ id: JobID, by worker: WorkerID, held: Bool, lost: Bool) -> (Verdict, [Command]) {
-        guard !closed, workers[worker]?.job == id, let job = jobs.removeValue(forKey: id) else { return (.stale, []) }
+    /// `failed` says that it holds only the error of the preparation that this job
+    /// ran. The jobs that wait for it get that error, and a later one prepares again.
+    package mutating func answered(_ id: JobID, by worker: WorkerID, held: Bool, lost: Bool, failed: Bool = false) -> (Verdict, [Command]) {
+        guard !closed, workers[worker]?.job == id else { return (.stale, []) }
+        if failed { giveUp(workers[worker]!.group) }
+        let job = jobs.removeValue(forKey: id)!
         stopCounting(job)
         defer { note("answered", [Int64(id), Int64(worker), held ? 1 : 0, lost ? 1 : 0]) }
         trimDeadlines()
@@ -348,6 +357,15 @@ package struct WorkerSchedule {
         return commands
     }
 
+    /// The preparation of `group` failed. Its key is free for a later job, and
+    /// what its worker holds goes once the jobs that wait now are answered.
+    private mutating func giveUp(_ group: GroupID) {
+        guard let found = groups[group], let key = found.key, !found.revoked else { return }
+        freeKey(key, of: group)
+        groups[group]!.revoked = true
+        note("release", [Int64(group)])
+    }
+
     /// Stop every worker and drop every job.
     package mutating func teardown() -> [Command] {
         guard !closed else { return [] }
@@ -444,6 +462,7 @@ package struct WorkerSchedule {
         jobs[id]!.waited = jobs[id]!.pumps < pumps
         jobs[id]!.worker = worker
         workers[worker]!.job = id
+        if mode == .prepare { counts.prepared += 1 }
         fresh += 1
         resumes = 0
         commands.append(.run(id, on: worker, mode))
@@ -518,11 +537,16 @@ package struct WorkerSchedule {
         collect(id)
     }
 
+    /// A failed preparation gives its key up early, and another group can have it by now.
+    private mutating func freeKey(_ key: PrepKey, of id: GroupID) {
+        if groupIDs[key] == id { groupIDs.removeValue(forKey: key) }
+    }
+
     /// Drop a group that has no waiting job and no holder.
     private mutating func collect(_ id: GroupID) {
         guard let group = groups[id], let key = group.key, group.first == nil, group.holder == nil else { return }
         _ = groups.removeValue(forKey: id)
-        groupIDs.removeValue(forKey: key)
+        freeKey(key, of: id)
         for token in key.tokens {
             groupsOfToken[token]?.remove(id)
             if groupsOfToken[token]?.isEmpty == true { groupsOfToken.removeValue(forKey: token) }

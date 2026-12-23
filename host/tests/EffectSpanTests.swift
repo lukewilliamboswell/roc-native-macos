@@ -132,7 +132,7 @@ enum EffectSpanTests {
         let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
         let rows = try db.prepare("SELECT group_concat(part || ' ' || op || ' ' || count) FROM (SELECT * FROM request_work ORDER BY part, op)")
         let found = try rows.step() ? rows.text(0) ?? "" : ""
-        try check(found == "after-end file-open 1,after-end main-wake 1,request file-open 1,request file-read 1,request file-read-bytes 12,request main-wake 1",
+        try check(found == "after-end file-open 1,after-end main-wake 1,request file-open 1,request file-read 1,request file-read-bytes 12,request main-wake 1,request request-bytes 24",
                   "The capture has \(found).")
     }
 

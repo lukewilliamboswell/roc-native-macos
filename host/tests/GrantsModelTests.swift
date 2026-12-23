@@ -100,7 +100,7 @@ enum GrantsModelTests {
         Case("GrantsModelTests.authorityReference") {
             let free: Set<UInt16> = [2, 3, 4, 11, 13, 14, 16, 17, 22, 61, 62, 63, 65, 102, 103, 104, 105, 231, 232, 233]
             let audio: Set<UInt16> = [340, 341, 342, 343]
-            let workers: Set<UInt16> = [8, 184]
+            let workers: Set<UInt16> = [8, 184, 185]
             try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union(workers).union([1]), "The service authority table disagrees with the manual.")
             for kind in free {
                 try check(ServicePolicy.authorities[kind] == .free, "Free kind \(kind) unexpectedly needs authority.")

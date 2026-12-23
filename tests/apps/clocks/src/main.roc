@@ -233,7 +233,7 @@ view = ||
 					(Since, Marked(mark)) => [since.ask(mark)]
 					(Until, _) => [until.ask({})]
 					(Limits, _) => [limits.ask({})]
-					(Preparing, _) => [ask_prepared.ask({ init: {}, input: {} })]
+					(Preparing, _) => [ask_prepared.ask({ init: Value({}), input: {} })]
 					_ => []
 				},
 				Engine.react(

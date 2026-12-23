@@ -14,6 +14,7 @@ import pf.HandleWire
 import pf.ServiceWire
 import pf.Sqlite
 import pf.Wire
+import pf.Worker
 import pf.WorkerRuntime
 import star.Fuzz
 import star.Star
@@ -53,6 +54,13 @@ target = Star.suite([
 		test: |case| check(worker_messages(case), "A worker message lost data or reordered handles"),
 		show: Str.inspect,
 		examples: [Fuzz.example({ name: "three-ranges", revision: "1", make: || message_example })],
+	}),
+	Fuzz.target_with({
+		name: "kept-inputs",
+		generator: message_cases,
+		test: |case| check(kept_input(case), "A preparation gets another input from a kept one than from the value"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "text-and-labels", revision: "1", make: || message_example })],
 	}),
 	Fuzz.target_with({
 		name: "worker-handles",
@@ -446,6 +454,34 @@ worker_handles = |drawn| {
 		and is_refused(request) == (kinds.len() > WorkerRuntime.message_handle_limit)
 }
 
+notes : Worker.Preparation(MessageCase, MessageCase, Worker.Never)
+notes = Worker.preparation({ name: "suite/notes", prepare!: |case| Ok(case) })
+
+read_note = notes.task({ name: "suite/notes/read", run!: |case, at| Ok(case.labels.get(at) ?? case.note) })
+
+## The host hands a preparation the bytes that the page sent, whichever request had
+## them. So the answers are equal when the bytes are: those of `keep` and those of
+## a question over the value. The answer to `keep` is a handle, and a question over
+## it is the same for every input.
+kept_input : MessageCase -> Bool
+kept_input = |case| {
+	sent = |request| {
+		driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
+		(_, commands, _) = (driver.init)([])
+		commands
+	}
+	encoded = WireCodec.encode(case)
+	framed = |bytes| ServiceWire.put_u32([], bytes.len().to_u32_wrap()).concat(bytes)
+	carries = |commands, part| {
+		starts : List(U64)
+		starts = (0.U64).until(commands.len()).collect()
+		starts.any(|at| commands.sublist({ start: at, len: part.len() }) == part)
+	}
+	# The input of the question's own task follows the preparation's.
+	carries(sent(notes.keep_request(case)), framed(encoded))
+		and carries(sent(read_note.request({ init: Value(case), input: 0.U64 })), framed(encoded.concat(WireCodec.encode(0.U64))))
+}
+
 ## A request carries the limit after its timeout, as the host reads it.
 worker_memory_limit : U32 -> Bool
 worker_memory_limit = |mib| {
@@ -526,6 +562,7 @@ expect wire_strings({ prefix: [], text: "", after: [], offset: 0 })
 expect http_answers(http_example)
 expect worker_outcomes([0, 0, 255])
 expect worker_messages(message_example)
+expect kept_input(message_example)
 expect [0, 1, 1_048_576, 1_048_577, U32.highest].all(worker_memory_limit)
 expect worker_handles(List.repeat(0.U8, 33).append(65))
 expect sqlite_rows({ width: 0, cells: [], cut: 0 })

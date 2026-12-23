@@ -120,6 +120,8 @@ These source paths belong to the platform’s checkout tests.
 | `Ui.toolbar_space` | `tests/apps/menus` | The menus fixture checks that two adjacent fixed spaces keep distinct positions.
 | `Ui.with_alt` | `tests/apps/builders` | The keyboard fixture sends an Option shortcut with a button focused.
 | `Ui.with_shift` | `tests/apps/builders` | The keyboard fixture checks that a popup button can claim a shifted letter.
+| `Worker.explain_not_kept` | `tests/apps/workers` | The file job shows why its text was not kept. No example asks a worker again about one large input yet.
+| `Worker.explain_not_sent` | `tests/apps/workers` | The Lab shows why a job was not sent. No example gives a job an input that can be refused.
 | `Worker.gather` | `tests/apps/worker-resources` | The resource fixture checks the order of results from multiple jobs.
 | `Worker.preparation` | `tests/apps/workers` | The file job prepares the original lines once for repeated searches.
 | `Worker.resource` | `tests/apps/worker-resources` | The resource fixture checks that changes to input start a new job.

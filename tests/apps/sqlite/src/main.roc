@@ -535,7 +535,7 @@ plan = |scene| match scene {
 	Transacting => [transactions.ask({})]
 	Filling(mib) => [filled.ask(mib)]
 	Writing => [write_large.ask({})]
-	Preparing => [ask_prepared.ask({ init: {}, input: {} })]
+	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }
 
 answered : _, Try(List(Str), Worker.Error(Problem)) -> List(Engine.Write(_))

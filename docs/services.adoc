@@ -417,8 +417,9 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
 * `Worker.preparation` and its `task`s share an expensive first step: a
   worker that prepared an input may keep the state and answer later
   questions over the same input from it.
-  A preparation that crashes or is stopped leaves no state, and the next job
-  prepares again.
+  A preparation that crashes, is stopped or answers an error leaves no state, and
+  the next job prepares again. The jobs that wait for one that answers an error all
+  get it. See <<kept-inputs,Keep an input>>.
 
 What a job may do:: Compute, and call the job effects on the files its
 input holds: `file.read!(range), file.contents!()` and
@@ -491,6 +492,52 @@ call to the host.
 The size of the pool:: `ROC_WORKERS=N`
 sets the size, up to 31, and so does a spec's `(worker-pool N)` setup
 (xref:specs.adoc#steps[Steps]).
+
+[#kept-inputs]
+=== Keep an input
+
+`preparation.keep(init)` gives the host an input once and answers with a
+`Worker.Kept(init)`. Keep it in a cell and ask the preparation's tasks over it.
+
+[source,roc]
+----
+include::../tests/apps/workers/src/main.roc[tag=lines-keep]
+----
+
+A question to a prepared task is `{ init, input }`:
+
+[cols="1,3",options="header"]
+|===
+| `init` | What the page sends
+| `Kept(kept)` | A handle. The question costs the page the same whatever the input is.
+| `Value(init)` | The input itself, encoded with every question. Use it for a short key, such as a folder and a sort order.
+|===
+
+* An input encodes to at most 64 KiB beside its files, in both forms. A larger one
+  is `NotSent(TooLarge({ limit }))` and nothing is sent, but the main thread has encoded
+  all of it by then. Name the data, with a
+  `File`, a path in a database or a request to make, and let `prepare!` load it.
+* A page keeps up to 256 inputs. One more is `TooManyKept({ limit })`. `NoRoom` means that
+  the page holds as many files and other handles as it can. `Worker.explain_not_kept` has a
+  sentence for each error. The input
+  goes, with every state made from it, when the app drops the last copy of the `Kept`,
+  and when the page quits or reloads.
+* The input stays and the state may go. A worker that was stopped, timed out,
+  crashed or was needed for another state has lost it, and the next question prepares
+  it again from the same input. So `prepare!` must make the same state each time. For a
+  source that can change, put its version in the input, such as the number of the
+  last edit, and keep a new one after a change.
+* `prepare!` may answer an error. Each job that waits for that state gets
+  `Failed(error)`. The error isn't kept, so each question that is asked later prepares
+  again. When that is slow and will fail again, wait for the user or for a change
+  before you ask.
+* Two inputs kept from equal values have a state each. A copy of one `Kept` shares
+  its state. Two preparations with the same input type can use one `Kept`, and each
+  makes its own state.
+* When the source changes, clear the cell before you keep the new input. Until the answer
+  comes, a question over the old `Kept` is about the old data.
+* An input that holds a handle which moves, such as a `Sqlite.Db`, is
+  `NotSent(ExclusiveInPreparation)`.
 
 [#streaming-tasks]
 === Streaming tasks

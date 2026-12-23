@@ -36,6 +36,14 @@ Worker := [].{
 	## Why a request was not sent.
 	NotSent : WorkerRuntime.NotSent
 
+	## A sentence that says why a request was not sent, for a log or a message.
+	explain_not_sent : NotSent -> Str
+	explain_not_sent = WorkerRuntime.explain_not_sent
+
+	## A sentence that says why an input was not kept, for a log or a message.
+	explain_not_kept : KeepError -> Str
+	explain_not_kept = WorkerRuntime.explain_not_kept
+
 	# TODO(empty-union-codec)
 	## Use this error type when the task always returns `Ok`. For instance,
 	## `Worker.Task(Str, U64, Worker.Never)` needs no `Failed` branch.
@@ -359,20 +367,20 @@ Worker := [].{
 	## preparation. It shows in time and in the monitor, never in an answer:
 	## a job's answer is exactly what preparing afresh and running the task
 	## would give, and a task never changes the state. A preparation that
-	## fails (`prepare!` answers `Err(error)`) answers each of its tasks'
-	## jobs `Failed(error)`. The state never crosses to the page.
+	## fails (`prepare!` answers `Err(error)`) answers `Failed(error)` to each
+	## job that waits for it, and is not kept: a job asked for later prepares
+	## again. The state never crosses to the page.
 	Preparation(init, state, error) : WorkerPreparation(init, state, error)
 
 	## The preparation a props record describes:
 	## `Worker.preparation({ name: "example.org/notes/document", prepare!: |text| Ok(lines_of(text)) })`.
 	##
-	## Whether a worker holds the state for an input is decided by the
-	## input's exact bytes and the handles and ranges of its files: a job
-	## over an equal input in a worker that kept the state reuses it.
-	## Comparing those bytes costs the page time proportional to the input
-	## on each job, so a large input should be a `File` (or a slice of one),
-	## whose identity is its handle and range, not its bytes, and which
-	## `prepare!` reads with `contents!`.
+	## The input says where the data is, and `prepare!` loads it: a `File`, a
+	## path in a database or a request to make, with the settings that go with
+	## it. It encodes to at most 64 KiB beside its files. Give it to the host
+	## once with `keep` and ask over the [Kept] it answers. For data that can
+	## change, also put its version in the input, because a worker that lost the
+	## state prepares it again from there.
 	preparation : PreparationProps(init, state, error) -> Preparation(init, state, error)
 		where [init.Wire.Sendable, error.Wire.Sendable]
 	preparation = |props| {
@@ -396,9 +404,26 @@ Worker := [].{
 		memory_limit : MemoryLimit ?? Unlimited,
 	}
 
-	## What a preparation's task is asked: the preparation's `init` and the
-	## task's own `input`, for `request`, `resource` and `resource_when`.
-	Question(init, input) : { init : init, input : input }
+	## An input that the host keeps for a preparation, from the preparation's
+	## `keep`. A question over it sends the task's own input alone. The host lets
+	## the input go, with each state made from it, when the last copy is dropped.
+	Kept(init) :: { handle : EngineHost.HostHandle }.{
+
+		## Whether both are one kept input. Two inputs kept from equal values are not.
+		is_eq : Kept(init), Kept(init) -> Bool
+		is_eq = |a, b| a.handle.is_eq(b.handle)
+	}
+
+	## Why the host did not keep an input: `TooManyKept` when it keeps `limit`
+	## already, `Refused` when too many requests are open, and `NotSent` as for a
+	## job. The input is then not kept.
+	KeepError : WorkerRuntime.KeepError
+
+	## What a preparation's task is asked: what the preparation was given and
+	## the task's own `input`, for `request`, `resource` and `resource_when`.
+	## `Kept(kept)` names an input that the host keeps. `Value(init)` is a small
+	## input, such as a folder and a sort order, which each question encodes again.
+	Question(init, input) : { init : [Value(init), Kept(Kept(init))], input : input }
 
 	## A preparation's task's entry for its preparation's `registration`,
 	## from the task's `registration()`: the task's name and how it runs on
@@ -439,14 +464,23 @@ Worker := [].{
 		## encoded when the request is made. Use `ask` in a typed plan. If
 		## either is nested past the payload bound, nothing is sent and the
 		## result is `TooDeep`; if either holds two NaN keys in a dictionary,
-		## `NanKeys`.
+		## `NanKeys`. A `Value` past 64 KiB is `NotSent(TooLarge(_))`.
 		request : PreparedTask(init, state, input, output, error), Question(init, input) -> Engine.Request
-		request = |t, { init, input }| match ((t.send_init)(init), (t.send_input)(input)) {
-			(Ok(initialized), Ok(asked)) => {
-				of = Prepared({ name: t.prep, input_len: initialized.bytes.len(), input_handles: initialized.handles.len() })
-				WorkerRuntime.request({ task: t.name, input: initialized.bytes.concat(asked.bytes), handles: initialized.handles.concat(asked.handles), timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: of, refusal: None })
+		request = |t, { init, input }| {
+			framed = |bytes, handles, prepared, refusal| WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared, refusal })
+			refused = |refusal| framed([], [], Unprepared, refusal)
+			match (t.send_input)(input) {
+				Err(why) => refused(refusal_of(why))
+				Ok(asked) =>
+					match init {
+						Kept({ handle }) => framed(asked.bytes, asked.handles, FromKept({ name: t.prep, kept: handle }), None)
+						Value(value) =>
+							match initial(t.send_init, value) {
+								Ok({ bytes, handles }) => framed(bytes.concat(asked.bytes), handles.concat(asked.handles), Prepared({ name: t.prep, input_len: bytes.len(), input_handles: handles.len() }), None)
+								Err(refusal) => refused(refusal)
+							}
+					}
 			}
-			(Err(why), _) | (_, Err(why)) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Prepared({ name: t.prep, input_len: 0, input_handles: 0 }), refusal: refusal_of(why) })
 		}
 
 		## The answer to a `request`, as `Task.result`.
@@ -464,6 +498,37 @@ WorkerPreparation(init, state, error) :: {
 	send : (init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])),
 	fail : (error -> List(U8)),
 }.{
+
+	## Give the host an input to keep, and ask over the [Worker.Kept] that it
+	## answers:
+	##
+	## ```roc
+	## Engine.watch_latest(
+	## 	cells.file.signal(),
+	## 	|file| [lines.keep(file)],
+	## 	Engine.react(
+	## 		|_, answer| match answer {
+	## 			Ok(kept) => [cells.lines.set(Here(kept))]
+	## 			Err(why) => [cells.message.set(Worker.explain_not_kept(why))]
+	## 		},
+	## 	),
+	## )
+	## ```
+	##
+	## Clear the cell when the file changes. Until the answer comes, it would
+	## still name the old one.
+	##
+	## The input encodes to at most 64 KiB beside its files, once. A worker
+	## prepares the state at the first question, and again if it has lost it.
+	keep : Worker.Preparation(init, state, error), init -> Engine.Ask(Worker.Kept(init), Worker.KeepError)
+	keep = |p, init| EngineHost.make_ask(p.keep_request(init), |raw| WorkerRuntime.keep_outcome(raw).map_ok(|handle| { handle: handle }))
+
+	## The raw request of `keep`, for pure tests.
+	keep_request : Worker.Preparation(init, state, error), init -> Engine.Request
+	keep_request = |p, init| match initial(p.send, init) {
+		Ok({ bytes, handles }) => WorkerRuntime.keep_request({ input: bytes, handles, refusal: None })
+		Err(refusal) => WorkerRuntime.keep_request({ input: [], handles: [], refusal })
+	}
 
 	## Run a task against the prepared state. The task shares the
 	## preparation's error type. Its input and output must implement
@@ -508,7 +573,7 @@ WorkerPreparation(init, state, error) :: {
 			|bytes, handles| {
 				built = build!(bytes, handles)
 				WorkerRuntime.kept(
-					name,
+					{ prep: name, failed: built.is_err() },
 					|asked, tbytes, thandles| match entries.find_first(|e| e.name == asked) {
 						Ok(e) =>
 							match built {
@@ -679,8 +744,15 @@ answer_from = |outcome, receive| match outcome {
 sent : Str, input -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys]) where [input.Wire.Sendable]
 sent = |name, input| Wire.encode_with_handles(name, input)
 
+## A preparation's input as it is sent, within the limit for one.
+initial : (init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])), init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, WorkerRuntime.Refusal)
+initial = |send, init| {
+	encoded = send(init) ? refusal_of
+	if (encoded.bytes.len() > WorkerRuntime.kept_limits.bytes) Err(TooLarge) else Ok(encoded)
+}
+
 ## Why a request's input is not sent, as the request's `refusal`.
-refusal_of : [TooDeep, NanKeys] -> [None, TooDeep, NanKeys]
+refusal_of : [TooDeep, NanKeys] -> WorkerRuntime.Refusal
 refusal_of = |why| match why {
 	TooDeep => TooDeep
 	NanKeys => NanKeys
@@ -706,8 +778,26 @@ expect {
 	preparation : Worker.Preparation(Str, U64, Worker.Never)
 	preparation = Worker.preparation({ name: "test/prepare", prepare!: |text| Ok(text.count_utf8_bytes()) })
 	prepared = preparation.task({ name: "test/prepare/add", run!: |length, n| Ok(length + n) })
-	question = { init: "input", input: 7.U64 }
+	question = { init: Value("input"), input: 7.U64 }
 	{ task: task.ask(7).sent(), prepared: prepared.ask(question).sent() } == { task: task.request(7), prepared: prepared.request(question) }
+}
+
+## A question over a kept input has the task's own input alone, and neither form
+## sends an input past the limit.
+expect {
+	names : Worker.Preparation(Str, U64, Worker.Never)
+	names = Worker.preparation({ name: "test/names", prepare!: |text| Ok(text.count_utf8_bytes()) })
+	add = names.task({ name: "test/names/add", run!: |length, n| Ok(length + n) })
+	kept : Worker.Kept(Str)
+	kept = { handle: EngineHost.handle_from_box(Box.box(0x1580001.U64)) }
+	base = { task: "test/names/add", input: WireCodec.encode(7.U64), handles: [], timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: FromKept({ name: "test/names", kept: kept.handle }), refusal: None }
+	long = Str.repeat("a", WorkerRuntime.kept_limits.bytes)
+	refused = { ..base, input: [], prepared: Unprepared, refusal: TooLarge }
+	(add.request({ init: Kept(kept), input: 7 }) == WorkerRuntime.request(base))
+		and (add.request({ init: Value(long), input: 7 }) == WorkerRuntime.request(refused))
+		and (names.keep_request(long) == WorkerRuntime.keep_request({ input: [], handles: [], refusal: TooLarge }))
+		and (names.keep_request("a") == WorkerRuntime.keep_request({ input: WireCodec.encode("a"), handles: [], refusal: None }))
+		and kept == kept
 }
 
 Chain := [Link(Chain), End].{
