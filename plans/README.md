@@ -4,19 +4,30 @@ This directory holds the plan for the work that lands on the `integration` branc
 
 Each plan has a "Performance" section, and its acceptance depends on it. The section says what can grow, what to record with the observatory and what the change should cost. The method, and what counts as efficient enough, is [Show that it is efficient](../docs/conventions.adoc#show-that-it-is-efficient). A new plan has this section from the start.
 
+A new plan has to earn its place. It is one of these:
+
+1. a capability that is missing and that a user would notice
+2. a wrong result, a crash or lost data
+3. a freeze, or work that grows faster than the data
+
+Nothing else becomes a plan: no saving of a constant factor, no refactor for its own sake, and no recording or check for a failure that nobody has seen. Drop such an idea, or file it as a low-priority issue. The same bar holds for work in roc-signals.
+
+A plan is done when its capability works, its work grows in proportion and it meets its targets, not when everything beside it is spotless. Progress is counted in capabilities finished and plans deleted.
+
 A plan is deleted in the change that implements it, and its row leaves the table below. When the work is done this directory is gone.
 
 Where a plan names a chapter of the manual and [the manual's map](../docs/conventions.adoc#add-to-the-manual) puts that section elsewhere, the map is right: a plan was written against the tree of its day, and whoever implements it writes the section at its row in the map.
 
 ## The order
 
-136 plans: 33 small, 68 medium, 35 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+125 plans: 32 small, 59 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+
+The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
-1. The rest of the pool, with progress and fairness: `workers/06`
-   and `14`.
+1. The rest of the pool, with fairness: `workers/14`.
 2. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
@@ -24,9 +35,9 @@ interface work and services are written once, on the finished pattern:
 (`ui/text-edits`), which are the first to need it.
 
 New work on views and other features waits for the first two groups. Two fixes
-go before all of them. `media/16` breaks the rule that the main thread never
-waits. `collections/16` comes first of all, because a list can start a range at
-a row that the app no longer has selected.
+go before all of them, because they lose what a person did: `foundation/25`, where
+a request that finds no free slot is refused, and `collections/16`, where a list
+gives up a long range.
 
 A capture counts work under a name that says what one unit is, and never where
 the code is. The names are one enumeration, `WorkOp`, and
@@ -54,10 +65,10 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 11 | 4 | 6 | 1 |
-| 4. Apps and native UI | 21 | 7 | 8 | 6 |
-| 5. Files, desktop and security | 33 | 7 | 22 | 4 |
-| 6. Workers, network and media | 39 | 8 | 19 | 12 |
+| 3. Engine 0.10.0, grants, observatory | 7 | 4 | 2 | 1 |
+| 4. Apps and native UI | 18 | 6 | 7 | 5 |
+| 5. Files, desktop and security | 32 | 7 | 21 | 4 |
+| 6. Workers, network and media | 36 | 8 | 16 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -83,14 +94,10 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 2 |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
-| 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
-| 288 | [Make every branch in a row once](foundation/22-make-a-branch-in-a-row-once.md) | foundation | M |  |
 | 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 | 287 | [Draw the vector pictures of an app on the picture queue](foundation/21-draw-vector-pictures-on-the-queue.md) | foundation | S |  |
 | 286 | [Name a damaged picture when an app is built](tooling/19-check-packaged-pictures.md) | tooling | S |  |
 | 295 | [Let a post wait for a free request slot](foundation/25-let-a-post-wait-for-a-slot.md) | foundation | M |  |
-| 299 | [Walk a table, and nest a list in a row, without repeated work](foundation/26-walk-a-table-and-nest-a-list.md) | foundation | M |  |
-| 304 | [Judge the work a window does between updates](foundation/28-judge-work-between-updates.md) | foundation | M |  |
 
 ### 4. Apps and native UI
 
@@ -103,8 +110,6 @@ Split the list's row model first, then give each element kind one file, so every
 | 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
 | 285 | [Select everything without a list of its rows](collections/19-select-everything-without-a-list.md) | collections | L |  |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
-| 290 | [Mount 4,096 rows in proportion to their number](foundation/23-mount-4096-rows.md) | foundation | S |  |
-| 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |
 | 244 | [Bench a paged list at a million records, a canvas and coalesced effects](collections/14-bench-a-million-records.md) | collections | S |  |
 | 251 | [Order the windows of one turn as a group](foundation/18-order-windows-as-a-group.md) | foundation | S |  |
 | 272 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
@@ -116,7 +121,6 @@ Split the list's row model first, then give each element kind one file, so every
 | 133 | [Let an app answer Undo, Copy and other Edit commands outside text](menus/07-edit-commands.md) | menus | M | 1 |
 | 134 | [Add a sidebar and an inspector to the window](collections/12-sidebar-inspector.md) | collections | L | 2 |
 | 135 | [Add a search field to the toolbar](menus/06-toolbar-search.md) | menus | S | 2 |
-| 136 | [Move each element kind's dump and spec steps beside its view](host-refactor/14-kind-dump-and-spec.md) | host-refactor | M |  |
 | 137 | [Let an app's windows merge into tabs](windows/09-window-tabs.md) | windows | S |  |
 | 139 | [Add AppKit Gallery, a macOS design system showing every native control](examples/13-design-system.md) | examples | L |  |
 
@@ -153,7 +157,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 167 | [Record opened files in the system's recent documents](desktop/14-recent-documents.md) | desktop | M |  |
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
-| 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
 | 297 | [Take a drop of 4,096 files in less time](files/19-take-a-large-drop-in-time.md) | files | M |  |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
@@ -181,7 +184,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 292 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
-| 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Read lines and use TLS with `Tcp`](network/06-tcp.md) | network | L | 4 |
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S | 1 |
@@ -197,10 +199,8 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
 | 213 | [Upgrade a plain connection to TLS with `start_tls!`](network/08-tcp-starttls.md) | network | M |  |
 | 298 | [Read and write one TCP connection from two jobs](network/10-tcp-halves.md) | network | S |  |
-| 301 | [Pass a record between a page and a job with fewer allocations](workers/19-pass-records-with-fewer-allocations.md) | workers | M |  |
 | 303 | [End a quit only when the person has answered for every edit](workers/20-answer-for-every-edit-at-a-quit.md) | workers | M |  |
 | 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
-| 291 | [Change many views in one turn cheaply](foundation/24-change-many-views-cheaply.md) | foundation | M | 1 |
 | 138 | [Give Contacts its window: a sidebar, a toolbar, a sheet and a status bar](examples/12-contacts-window.md) | examples | M |  |
 | 238 | [Send only what changed when a person types](ui/text-edits.md) | ui | L | 1 |
 | 239 | [Send only the tag that changed](foundation/11-send-only-changed-tags.md) | foundation | S |  |

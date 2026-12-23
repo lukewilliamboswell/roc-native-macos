@@ -113,10 +113,8 @@ that will remove it.
   a link:../../docs/architecture-services.adoc#workers[worker].
 * `inserts` stops at 8,192 rows, because no app puts more into a table one at a
   time in one turn.
-* `grid` stops at 640 cells for now. A page may well show 1,600, but changing them
-  all in one turn is on the edge of a freeze, nearly all of it in the engine.
-  `plans/foundation/24-change-many-views-cheaply.md` takes it back to 100, 400 and
-  1,600.
+* `grid` stops at 640 cells. Changing them all in one turn costs the same for each
+  cell, so more cells would show nothing new.
 * `churn` stops at 192 rows for now, because a turn that makes the views of more
   is a long freeze, nearly all of it in AppKit's own controls
   (`plans/foundation/16-open-and-close-a-panel.md`). It starts at 24, because

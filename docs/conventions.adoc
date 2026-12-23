@@ -576,6 +576,11 @@ each complete. Do not land the part that hides the symptom and leave the rest
 for later. A limit written in the manual, a raised bound, a retry, a delay or
 a special case for one app is a sign that the cause is still there.
 
+This is about faults: wrong results, crashes, lost input, freezes and work that
+grows faster than it should. A cost that grows in proportion and meets its target
+is not a fault (xref:conventions.adoc#show-that-it-is-efficient[Show that it is
+efficient]).
+
 A check may find a defect that was already in the code. Mark it where the
 check judges it, and name the plan or issue that will fix it. The mark goes
 when the fix lands. A new change may not add one.
@@ -583,7 +588,14 @@ when the fix lands. A new change may not add one.
 === When the cause is upstream
 
 The one exception is a defect in a project we do not control, such as the Roc
-compiler, Zig or AppKit. Then:
+compiler, Zig or AppKit. Work around it only when code does not build, gives a
+wrong result, or does work that grows faster than the data. When it only adds a
+constant factor, such as a few more allocations for each row, record it once in
+`UPSTREAM_COMPILER_BUGS.md`, accept the cost and move on. Do not make the
+platform or the engine more complex to save it. That holds even more when the
+compiler has already fixed it in a later version.
+
+For a defect that needs a workaround:
 
 . Reduce it to a standalone reproducer, and look for an existing issue.
 . Add a section to `UPSTREAM_COMPILER_BUGS.md`. It holds everything about the
@@ -653,6 +665,10 @@ those inside it each time, so a few that build on each other cost more than
 reading the capture. A temporary table is outside the capture, which stays
 read-only. A savepoint around the query drops the tables at its end.
 `tests/tool/observe_queries.py` counts what the planner reads for each query.
+
+A new table, column, schema version or rule names the real failure that it would
+have caught: a bug that got past the tests, or an app that was slow. Without one,
+do not build it.
 
 The scripts only record, run the queries and print the result. Do not keep
 measurements, baselines or exceptions in files of their own.
@@ -731,8 +747,9 @@ This does not hold everywhere yet. The host still takes another path in a
 spec for popovers, sheets, alerts, window states, quitting,
 file panels and a few controls. An app could also guess from the clock, which
 starts in 1970, or from a missing variable such as `HOME`, and languages come
-from the Mac and not from the spec. `plans/foundation/19-test-what-you-fly.md`
-lists each place and removes it. Add no new one.
+from the Mac and not from the spec. Add no new one. Remove an old one when you
+change that part for a feature, or for a bug that specs missed because of it. Do
+not go through the host to remove them for their own sake.
 
 [#expensive-tests]
 == When to run an expensive test
@@ -776,6 +793,10 @@ in it is quick, and to really run each one, every time.
   go wrong.
 * **Wait for the event, not for a time.** A fixed wait is slow on every Mac and
   too short on a busy one.
+* **Test the rule, not the scheduler.** What must hold is that a job ends or
+  that answers keep their order, not when macOS runs a thread. When a test has to
+  be tuned again and again to how threads are scheduled, make its assertion
+  simpler or remove it.
 * **Put expensive work behind its flag.** Benches at their full sizes, long
   random searches and sanitizers go behind `check -- --bench`, which the full
   gate includes. When one of them finds a fault, a small test of that fault goes
@@ -812,7 +833,8 @@ harmless at the size its author tried. The benches under `bench/` exist to
 find those changes. Each one pushes one part of the platform well past
 everyday use, at three sizes or more, and checks how the work grows.
 
-A bench that is worth keeping follows these rules:
+Only work that can grow with a user's data needs one. A bench that is worth
+keeping follows these rules:
 
 * It stresses one thing, such as rows in a list, depth of nesting, text
   length, open windows, or jobs waiting for a worker. Its name says which.
@@ -862,9 +884,12 @@ change that fixes the cause also removes the limit. A change never adds a
 limit for growth that it brings itself.
 
 A check ends with its loose bounds: allocation bounds above what it counted, and
-limits on growth more than 0.2 above it, under which a count could rise unnoticed. Its last line
-gives their number. They don't fail the check, but none may be left when a
-change lands. The command under the list lowers them all, and never raises one.
+limits on growth more than 0.2 above it. Its last line gives their number. They
+don't fail the check, and a change may land with them. A bound is there to catch
+a regression, not to follow the exact count of a dev build. Never make a change
+only to tighten bounds that pass. Lower one when it is more than twice the count,
+or when a real regression got past it. The command under the list lowers them all,
+and never raises one.
 
 Add a scenario to `bench/app` rather than a new app, so that all of them
 share one build. Give a scenario an app of its own only when it would change the
@@ -873,13 +898,34 @@ Pure Roc code has its growth checked by a roc-star suite, in
 `tests/star/perf.roc`. Choose sizes small enough for a bench to run in every
 smoke check, because one that runs rarely finds a problem too late.
 
+[#match-checks-to-risk]
+== Match the checks to the risk
+
+Each kind of check is there for one kind of failure. Use it where that failure
+can happen, and nowhere else:
+
+[cols="1,2",options="header"]
+|===
+| Check | What it is for
+| Specs and examples | What a person sees and does, and accessibility
+| Benches | Work that can grow with a user's data
+| Quint models | State that several parties change at once or re-enter: queues, pools, and who owns what for how long. Not logic that runs in order
+| Unit tests | Edge cases of pure code, and the inside of the host
+|===
+
+Build a new check, or change the test harness, for a bug that got past the tests,
+for an app that was slow, or for something that slows down the work at hand. Do
+not build one for a gap in which nothing has broken.
+
 [#show-that-it-is-efficient]
 == Show that it is efficient
 
-A change is finished when its recordings show that it does little work that
-could be avoided. Passing its bounds is not enough, because a bound only says
-that the cost did not get worse. Whoever makes the change does this before
-the review:
+Performance work is needed for three things: work that grows faster than what
+changed or what is shown, a turn or frame that misses its target, and memory
+that grows without a bound. When a path has none of them, stop. A constant factor
+waits until a real app misses a target because of it.
+
+Whoever makes a change that runs in an app does this before the review:
 
 . Record it at work with the observatory: in an app's spec for ordinary use,
   and in a bench at three sizes for each part whose cost can grow.
@@ -887,25 +933,20 @@ the review:
   `roc run macos observe`. Start with `summary`, then read `turns`, `syncs`
   and `allocations`, and `workers` or `effects` where they apply.
 . List the largest costs of the turns and updates that the change adds or
-  touches. For each, ask what it is for. Work for something that did not
-  change, that nobody sees or that is thrown away in the same turn is waste.
-. Remove the waste at its source, record again, and repeat.
+  touches. For each, ask whether it grows with something that did not change or
+  that nobody sees.
+. Remove such work at its source, and record again.
 
 The change is efficient when all of these hold:
 
 * Its work grows no faster than xref:conventions.adoc#stress-benches[Stress
-  benches] allows, and its turns meet their targets.
-* Nothing in the captures is waste as described above.
-* Each large cost that remains has a reason: it is the work the person asked
-  for, or it belongs to AppKit or to an upstream defect that has an issue.
-* The best improvement left would save less than about a tenth of the turn's
-  time or allocations, or would make the code harder to follow than the
-  saving is worth. Name it, and say which.
+  benches] allows.
+* Its turns and frames meet their targets with room to spare.
+* It does no work for data that nobody sees or that did not change.
 
-The pull request says what was recorded, the largest costs that remain with
-their reasons, and the best improvement that was left out. The reviewer reads
-the same captures and looks for one that was missed. Counts that should stay
-low become bounds in the spec. Timings stay out of the repository.
+The pull request says what was recorded and that these hold. The reviewer reads
+the same captures. An idea that would only save a constant factor is not a reason
+to hold the change, and does not become a plan. Timings stay out of the repository.
 
 A change that runs no code in an app, such as one to the manual or to a
 script, says so in place of the recordings. If it runs in the check gate, it

@@ -78,9 +78,10 @@ a pull request.
   workaround or a patch over a symptom, and do not document a limit in place
   of removing it. When the cause is in the host, the platform, the tool or
   roc-signals, it is ours: fix it there first. The one exception is a defect
-  in a project we do not control, such as the Roc compiler. Report it there
-  as an issue with a standalone reproducer, and mark the workaround with a
-  `TODO` that links the issue and names the proper fix that replaces it. See
+  in a project we do not control, such as the Roc compiler. Record it in
+  `UPSTREAM_COMPILER_BUGS.md`. Work around it only when code does not build,
+  gives a wrong result or grows faster than the data, and mark the workaround
+  with a `TODO` that names the section. Accept a constant factor. See
   [Fix the cause at its source](docs/conventions.adoc#fix-the-cause).
 - **Never put important information in comments.** Implement it properly:
   what a tool reads or a check depends on is part of a grammar, a data file
@@ -136,8 +137,22 @@ a pull request.
   Work may grow in proportion to what changed or what is shown, and never
   faster than the data. A change that adds such a part adds its bench, and a
   change that makes a count grow faster is fixed at its source before
-  anything is built on it. Do not raise a bound to let it pass. See
+  anything is built on it. Do not raise a bound to let it pass, and do not make
+  a change only to tighten bounds that pass. See
   [Stress benches](docs/conventions.adoc#stress-benches).
+- **Guard the order of growth, not constant factors.** Performance work is
+  needed when work grows faster than what changed or what is shown, when a turn
+  or frame misses its target, or when memory has no bound. Otherwise stop, until
+  a real app misses a target. See
+  [Show that it is efficient](docs/conventions.adoc#show-that-it-is-efficient).
+- **Evidence before tooling.** Build a check, a capture table, a rule or a
+  refactor of the harness only for a bug that got past the tests, an app that was
+  slow, or something that slows down the work at hand. Name it.
+- **Match the checks to the risk.** Specs are for what a person sees, benches
+  for work that grows with data, Quint models for state that is shared or
+  re-entered, and unit tests for edge cases. Do not add one where its failure
+  can't happen. See
+  [Match the checks to the risk](docs/conventions.adoc#match-checks-to-risk).
 - **Generated files are regenerated, never hand-edited**, so they always
   match their generator, and the check fails when they do not:
   - the glue, `host/roc_swift_abi.h`, `host/RocGlueCore.swift`,
@@ -203,6 +218,14 @@ a pull request.
 - Planned work in `plans/`, one file a change, in the order
   `plans/README.md` gives. The change that implements a plan deletes its
   file and its row there, so the directory is empty when the work is done.
+  A new plan is only for a missing capability that a user would notice, for a
+  wrong result, a crash or lost data, or for a freeze or work that grows faster
+  than the data. Drop other ideas, or file a low-priority issue.
+- Finish the plans at the front of the order, end to end, before you open later
+  ones, and keep few branches open. Progress is capabilities finished and plans
+  deleted. A change is done when its capability works, its work grows in
+  proportion and it meets its targets. Remove a worktree when its work has landed
+  or is dropped. The same holds for work in roc-signals.
 
 ## Change discipline
 
