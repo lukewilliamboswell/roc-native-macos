@@ -100,15 +100,18 @@ enum GrantsModelTests {
         Case("GrantsModelTests.authorityReference") {
             let free: Set<UInt16> = [2, 3, 4, 11, 13, 14, 16, 17, 22, 61, 62, 63, 65, 102, 103, 104, 105, 231, 232, 233]
             let audio: Set<UInt16> = [340, 341, 342, 343]
-            try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union([1, 8]), "The service authority table disagrees with the manual.")
+            let workers: Set<UInt16> = [8, 184]
+            try check(Set(ServicePolicy.authorities.keys) == free.union(audio).union(workers).union([1]), "The service authority table disagrees with the manual.")
             for kind in free {
                 try check(ServicePolicy.authorities[kind] == .free, "Free kind \(kind) unexpectedly needs authority.")
+            }
+            for kind in workers {
+                try check(ServicePolicy.authorities[kind] == .grant(.workers, denied: .stop), "Worker kind \(kind) has the wrong authority.")
             }
             for kind in audio {
                 try check(ServicePolicy.authorities[kind] == .grant(.audio, denied: .stop), "Audio kind \(kind) has the wrong authority.")
                 try check(ServicePolicy.check(kind: kind, grants: .empty) == .stop, "Ungranted audio kind \(kind) did not stop.")
             }
-            try check(ServicePolicy.authorities[8] == .grant(.workers, denied: .stop), "Worker jobs have the wrong authority.")
             guard case .grant(.http, denied: .answer) = ServicePolicy.authorities[1] else {
                 return try check(false, "HTTP has the wrong authority.")
             }
