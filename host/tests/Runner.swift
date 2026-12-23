@@ -104,6 +104,7 @@ enum Runner {
     }
 
     private static func run(_ share: Share, of cases: [Case]) -> Bool {
+        startTextServices()
         let limit = CaseLimit()
         var passed = true
         for test in share.cases(of: select(cases, share.selection).filter { !isAlone($0) }) {
@@ -112,6 +113,18 @@ enum Runner {
             share.record(test.name, elapsed ?? 0)
         }
         return passed
+    }
+
+    /// AppKit loads what serves its text views when a process first lays one
+    /// out and types in it. The case that comes first would be charged for it.
+    private static func startTextServices() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+        window.contentView?.addSubview(editor)
+        editor.insertText("a", replacementRange: NSRange(location: 0, length: 0))
+        editor.layoutSubtreeIfNeeded()
+        window.close()
     }
 
     /// What a case can leave behind in the process, set back before the next one.
