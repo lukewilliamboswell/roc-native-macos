@@ -1,3 +1,5 @@
+; A key goes to the focused control first. A chord that it has no use for, as
+; Control-Space in a text field, runs the app's shortcut.
 (test "window shortcuts yield to the focused control"
   (setup (env "MACOS_GALLERY_PAGE" "key-order"))
   (steps
@@ -12,7 +14,7 @@
     (select-text (text-field "Draft") 2 2)
     (press "ctrl+k" :heard false)
     (expect-text (text-field "Draft") "ab")
-    (press "ctrl+space" :heard false)
+    (press "ctrl+space" :heard true)
     (press "cmd+l" :heard true)
     (press "Escape" :heard true)
     (compose (text-field "Draft") "語")
@@ -38,4 +40,4 @@
     (press "ArrowRight" :heard false)
     (press " " :heard false)
     (expect-text (segmented "Mode") "Second")
-    (expect-visible (text "Shortcuts: 4"))))
+    (expect-visible (text "Shortcuts: 5"))))

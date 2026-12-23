@@ -163,7 +163,9 @@ package final class Host: NSObject {
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
-    var lifecycleCanSettle: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying && deferredTokenDetaches.isEmpty }
+    /// No turn, batch or layout pass is running.
+    private var betweenTurns: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying }
+    var lifecycleCanSettle: Bool { betweenTurns && deferredTokenDetaches.isEmpty }
 
     convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil,
                      probes: Probes = .empty) {
@@ -286,7 +288,7 @@ package final class Host: NSObject {
     /// The answer of a service stays behind the press. It could move what the
     /// person has just aimed at.
     func settleInput() {
-        guard turnDepth == 0, syncDepth == 0, !turnQueue.applying else { return }
+        guard betweenTurns else { return }
         if !turnQueue.queued.isEmpty { drain() }
     }
 
@@ -302,9 +304,9 @@ package final class Host: NSObject {
 
     /// Something in the queue needs AppKit to return first. What else this
     /// callback sends only takes its place, and posted work runs it all. A
-    /// callback inside a turn or a step returns before that ends.
+    /// callback inside a turn, a batch or a step returns before that ends.
     private func waitForAppKit() {
-        if turnDepth == 0, syncDepth == 0, !turnQueue.performing { inCallback = true }
+        if betweenTurns, !turnQueue.performing { inCallback = true }
     }
 
     @objc private func popoverOwnerClosed(_ notification: Notification) {
