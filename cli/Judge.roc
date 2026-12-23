@@ -17,6 +17,20 @@ Judge := [].{
 	## `checks` are the rows of checks.sql, a rule and a sentence each.
 	Context : { spec : Str, recorded : Str, checks : List(Str), shared : Bool, finished : Bool }
 
+	## Commands for one sqlite3 process, with a line of its own after each
+	## answer, and the lines of each answer that the process printed.
+	asked_apart : List(Str) -> List(Str)
+	asked_apart = |commands| commands.map(|command| [command, ".print ${answer_end}"]).join()
+
+	answers : Str -> List(List(Str))
+	answers = |printed|
+		printed.split_on("${answer_end}\n").drop_last(1).map(
+			|answer| {
+				text = answer.drop_suffix("\n")
+				if (text.is_empty()) [] else text.split_on("\n")
+			},
+		)
+
 	judge : List(Str), Context -> Judgement
 	judge = |rows, { spec, recorded, checks, shared, finished }| {
 		var $found = []
@@ -90,6 +104,17 @@ Judge := [].{
 			.concat(problems.map(|problem| "${capture}\tproblem\t${problem}"))
 			.append("${capture}\tjudged\t${if (unsure) "unsure" else if (problems.is_empty()) "passed" else "failed"}")
 }
+
+## sqlite3 escapes this character when it is in a value. A version that does not
+## gives one answer more, which no reader takes for its own.
+answer_end = "\u(1e)"
+
+expect Judge.asked_apart(["a", "b"]) == ["a", ".print \u(1e)", "b", ".print \u(1e)"]
+expect Judge.answers("13\n\u(1e)\n\u(1e)\nx\ty\nz\n\u(1e)\n") == [["13"], [], ["x\ty", "z"]]
+
+## An answer that a failure cut short is left out.
+expect Judge.answers("13\n\u(1e)\nx") == [["13"]]
+expect Judge.answers("") == []
 
 expect {
 	freeze = |verdict| "complete\tok\t${verdict}\tfreeze\tevent 7\t9\t\twhole turn\t200.0 ms\t16 ms\t12.5\tlayout\t9.0\t4 allocations, first a, b"

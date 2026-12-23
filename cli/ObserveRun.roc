@@ -41,19 +41,31 @@ ObserveRun := [].{
 	judge! : { capture : Str, spec : Str, finished : Bool } => Try(Judge.Judgement, Observe.Error)
 	judge! = |{ capture, spec, finished }| {
 		write_queries!([check_file!(capture, CaptureNotFound(capture))?])?
-		verify_capture!(capture, One(Findings))?
 		loaded = SpecRun.load!(spec) ? |_| MissingSpec(capture)
 		parsed = loaded.parsed ? |problem| BadSpec(SpecFile.located(spec, problem))
-		digest = "SELECT measure FROM spec_rules WHERE rule='digest';"
-		read! = |last| {
-			args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs"].concat(Observe.targets_args).concat([Observe.file_arg(capture), last])
-			output = run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "findings")?
-			text = Str.from_utf8_lossy(output.stdout_bytes).drop_suffix("\n")
-			Ok(if (text.is_empty()) [] else text.split_on("\n"))
+		# One process reads all of it, because a run judges hundreds of recordings.
+		asked = [
+			"SELECT value FROM metadata WHERE key='schema_version';",
+			"SELECT measure FROM spec_rules WHERE rule='digest';",
+			".read ${Observe.queries_dir}/checks.sql",
+			".read ${Observe.queries_dir}/findings.sql",
+		]
+		args = ["-batch", "-bail", "-readonly", "-noheader", "-tabs"].concat(Observe.targets_args).append(Observe.file_arg(capture)).concat(Judge.asked_apart(asked))
+		answered = match run_sqlite!(Cmd.new("sqlite3").args(args.map(OsStr.from_str)), "findings") {
+			Ok(output) => Judge.answers(Str.from_utf8_lossy(output.stdout_bytes))
+			Err(problem) => {
+				# A recording of another version is the likely cause, and says so.
+				verify_capture!(capture, One(Findings))?
+				return Err(problem)
+			}
 		}
-		recorded = Str.join_with(read!(digest)?, " ")
-		checks = read!(".read ${Observe.queries_dir}/checks.sql")?
-		rows = read!(".read ${Observe.queries_dir}/findings.sql")?
+		(recorded, checks, rows) = match answered {
+			[[version], digest, failed, found] if version == Queries.capture_schema => (Str.join_with(digest, " "), failed, found)
+			_ => {
+				verify_capture!(capture, One(Findings))?
+				return Err(QueryFailed({ query: "findings", exit_code: 1, stderr: "sqlite3 answered ${answered.len().to_str()} of ${asked.len().to_str()} queries" }))
+			}
+		}
 		shared = !(Env.var_str!(OsStr.from_str("CI")) ?? "").is_empty()
 		Ok(Judge.judge(rows, { spec: SpecFile.digest(parsed), recorded, checks, shared, finished }))
 	}
