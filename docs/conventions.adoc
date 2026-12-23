@@ -151,9 +151,11 @@ both end by naming every stage and part that they did not run.
 
 `check -- STAGE --update` writes what the stage records, says what it wrote or
 that it was current, and is not a check. `manual` and `tool` only generate
-their files. `examples`, `fixtures` and `bench` run their specs to record them,
-and `matrix` builds each app once. Run the stage again without `--update` to
-check it.
+their files. `matrix` builds each app once. `examples`, `fixtures` and `bench`
+run their specs to record them: each first brings this Mac's host up to date
+and builds the apps it is about to record, in `dev`, where a smoke run keeps
+its programs, so no earlier build is needed. `EXAMPLES` and `FIXTURES` still
+select the apps. Run the stage again without `--update` to check it.
 
 Every check that a run names is run, every time. No result of a check is kept
 or reused, because a slow test that is skipped stays slow. Only builds are

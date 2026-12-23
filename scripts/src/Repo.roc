@@ -994,6 +994,11 @@ Repo := [].{
 	app_binary : Str -> Str
 	app_binary = |name| if (name == "assets") "assets-fixture" else name
 
+	## Whose programs a spec stage runs. A run that records builds its own,
+	## where a smoke run keeps them.
+	program_tier : Tier, Bool -> Tier
+	program_tier = |tier, update| if (update) Smoke else tier
+
 	## An app's own program: the shipped build beside its sources, or a smoke
 	## run's, kept apart so that neither tier can test the other's.
 	app_program : Tier, Str, Str -> { entry : Str, output : Str, flags : List(Str) }
@@ -1145,6 +1150,10 @@ expect Repo.selection([]) == Ok({ stages: Repo.stages, update: Bool.False, tier:
 expect Repo.selection(["--", "examples", "--update"]) == Ok({ stages: ["examples"], update: Bool.True, tier: Full })
 expect Repo.selection(["test", "build"]) == Ok({ stages: ["build", "test"], update: Bool.False, tier: Full })
 expect Repo.selection(["bogus"]) == Err(Unknown("bogus"))
+
+## `--update` records from the programs it built, not from a full build's.
+expect Repo.app_program(Repo.program_tier(Full, Bool.True), "examples/counter", "src/main.roc").output == "build/smoke/examples/counter/counter"
+expect Repo.app_program(Repo.program_tier(Full, Bool.False), "examples/counter", "src/main.roc").output == "examples/counter/counter"
 
 ## A smoke run takes stage names in any position and keeps the gate's order.
 expect Repo.selection(["--smoke"]) == Ok({ stages: Repo.smoke_stages, update: Bool.False, tier: Smoke })

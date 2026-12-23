@@ -49,8 +49,10 @@ import src/TestCost
 ##
 ## `--update` writes what a stage records, says so, and runs no more of the
 ## stage than writing takes, so it is not a check: `manual` and `tool` only
-## generate their files, the spec stages run their specs to record them, and
-## `matrix` builds each app once.
+## generate their files, `matrix` builds each app once, and `examples`,
+## `fixtures` and `bench` run their specs to record them. Those three bring
+## the host up to date first and record from programs they build where a
+## smoke run keeps its own, so they need no earlier build.
 ##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
 ##   (`roc-policy check` and `roc-policy check-pins` check the repository
@@ -697,22 +699,28 @@ build! = || run_with!(Cmd.new("roc-stable").args(["scripts/build.roc"]).env("ROC
 ## The platform and every app in the dev profile, without the bundles.
 dev_build! : () => Try(List(Str), _)
 dev_build! = || {
+	problems = smoke_build!(apps!()?.map(|(parent, found)| { dir: "${parent}/${found.name}", entry: found.entry }))?
+	clear_leftovers!()?
+	Ok(problems)
+}
+
+## This Mac's host, compiled incrementally, and these apps' smoke programs.
+smoke_build! : List({ dir : Str, entry : Str }) => Try(List(Str), _)
+smoke_build! = |wanted| {
 	unmade = run_with!(Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native"]).env("ROC", "roc"), "scripts/build.roc -- --platform --native")?
 	if !unmade.is_empty() {
 		return Ok(unmade)
 	}
 	var $programs = []
 	var $selections = []
-	for (parent, found) in apps!()? {
-		dir = "${parent}/${found.name}"
+	for { dir, entry } in wanted {
 		$selections = $selections.append(VariantFiles.select_in!(dir, BuildCmd, DefaultVariant)?)
-		$programs = $programs.append(Repo.app_program(Smoke, dir, found.entry))
+		$programs = $programs.append(Repo.app_program(Smoke, dir, entry))
 	}
 	problems = programs!($programs)?
 	for selection in $selections {
 		VariantFiles.verify!(selection)?
 	}
-	clear_leftovers!()?
 	Ok(problems)
 }
 
@@ -898,7 +906,11 @@ bench! : Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
 bench! = |tier, update, colour| {
 	dirs = tracked!(["bench"])?.keep_if(|path| path.ends_with("/src/main.roc")).map(|path| path.drop_suffix("/src/main.roc"))
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
-	unbuilt = programs!(dirs.map(|dir| Repo.app_program(tier, dir, "src/main.roc")))?
+	unbuilt = if update {
+		smoke_build!(dirs.map(|dir| { dir, entry: "src/main.roc" }))?
+	} else {
+		programs!(dirs.map(|dir| Repo.app_program(tier, dir, "src/main.roc")))?
+	}
 	if !unbuilt.is_empty() {
 		return Ok(CaptureRun.none(unbuilt))
 	}
@@ -909,7 +921,7 @@ bench! = |tier, update, colour| {
 	}
 	var $problems = []
 	metrics = measuring!()
-	runs = $specs.map(|{ dir, spec }| spec_case(dir, spec, tier, if (update) Update else Built, metrics))
+	runs = $specs.map(|{ dir, spec }| spec_case(dir, spec, Repo.program_tier(tier, update), if (update) Update else Built, metrics))
 	$problems = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
 	if tier == Full and !update {
 		$problems = $problems.concat(check_sentry!("bench/app", "app", "sentry/wasteful", Bool.True)?)
@@ -1038,11 +1050,19 @@ app_specs! = |kind, tier, update, colour| {
 	if names.is_empty() {
 		return Ok(CaptureRun.none(["No apps with src/main.roc were found under ${parent}."]))
 	}
+	selected = apps.keep_if(|found| only.is_empty() or only.contains(found.name))
+	# A run that records builds what it records from.
+	if update {
+		unbuilt = smoke_build!(selected.map(|found| { dir: "${parent}/${found.name}", entry: found.entry }))?
+		if !unbuilt.is_empty() {
+			return Ok(CaptureRun.none(unbuilt))
+		}
+	}
 	cwd = Env.cwd!()?.display()
 	var $cases = []
 	var $problems = []
 	var $ran = []
-	for example in names.keep_if(|name| only.is_empty() or only.contains(name)) {
+	for example in selected.map(|found| found.name) {
 		dir = "${parent}/${example}"
 		specs = SpecRun.tests!(dir, SpecFile.names(names_in!("${dir}/${Repo.specs}")).map(|file| "${Repo.specs}/${file}")).map(|name| { example, name, parent })
 		if specs.is_empty() {
@@ -1052,7 +1072,7 @@ app_specs! = |kind, tier, update, colour| {
 	}
 	note!("Running ${$cases.len().to_str()} specs${if (update) ", rewriting their dumps and allocation bounds" else ""}")
 	metrics = measuring!()
-	runs = $cases.map(|{ example, name, .. }| spec_case("${parent}/${example}", name, tier, if (update) Update else Built, metrics))
+	runs = $cases.map(|{ example, name, .. }| spec_case("${parent}/${example}", name, Repo.program_tier(tier, update), if (update) Update else Built, metrics))
 	$ran = runs.map(|{ dir, spec, .. }| SpecCase.metadata(cwd, dir, spec))
 	$problems = $problems.concat(SpecCase.run_all!(Jobs.machine!().light, runs, colour)?)
 	# Roc's run mode, which `roc build` never exercises: a run shim import
