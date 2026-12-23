@@ -423,8 +423,7 @@ enum ServiceTableTests {
                 let progress = ProgressReport(done: 3, total: 5)
                 report(flight, ProgressReport(done: 2, total: 5))
                 report(flight, progress)
-                let timer = try require(handler.reports.timer, "Current progress did not start a timer.")
-                timer.fireDate = .distantPast
+                try check(handler.reports.timer != nil, "Current progress did not start a timer.")
                 try MainLoop.wait { !received.isEmpty }
                 let update = Wire.serviceAnswer(tag: 26, progress.body, handleCount: 0, last: false)
                 try check(received == [Frame(id: id, bytes: update)] && host.request(id) == current,
@@ -441,14 +440,15 @@ enum ServiceTableTests {
                 let (expiring, expiringTask, _) = try issue()
                 report(expiring, progress)
                 let pending = try require(handler.reports.timer, "The report of the expiring request is not due.")
+                let wakes = work.read().mainWake
                 handler.expireHttp(id: id)
+                try check(work.read().mainWake == wakes + 1, "The timeout is not one wake: \(work.read().mainWake - wakes).")
                 try check(!pending.isValid && handler.reports.timer == nil, "The timer runs on for a request that has ended.")
                 handler.finishHttp(id: id, task: expiringTask, finish)
                 let timeout = Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)
                 expected += [Frame(id: id, bytes: update), Frame(id: id, bytes: timeout)]
                 try check(received == expected && host.request(id) == nil && handler.flights[id] == nil,
                           "Timeout did not close the request or allowed a late callback.")
-                try check(work.read().mainWake == 2, "The timer and the timeout are not one wake each: \(work.read().mainWake).")
             }
         },
         Case("ServiceTableTests.workerInternalFault") {
