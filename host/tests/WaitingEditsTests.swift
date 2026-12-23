@@ -55,7 +55,7 @@ enum WaitingEditsTests {
                 with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad], timestamp: 0,
                 windowNumber: host.primaryWindow.window.windowNumber, context: nil, characters: text,
                 charactersIgnoringModifiers: text, isARepeat: false, keyCode: up ? 126 : 125), "Missing key.")
-            if !host.keepKey(pressed: true, in: host.primaryWindow, give: { view.keyDown(with: event) }) { view.keyDown(with: event) }
+            if !host.keepKey(named: "keydown", in: host.primaryWindow, give: { view.keyDown(with: event) }) { view.keyDown(with: event) }
         }
     }
 
@@ -354,7 +354,7 @@ enum WaitingEditsTests {
                 let text = try require(host.node(1).view, "Missing text.")
                 let first = try require(host.keepPlace(of: text) {}, "The gesture did not wait.")
                 let seen = Seen()
-                try check(host.keepKey(pressed: true, in: host.primaryWindow) { seen.text = number(host, view) }, "The key did not wait.")
+                try check(host.keepKey(named: "keydown", in: host.primaryWindow) { seen.text = number(host, view) }, "The key did not wait.")
                 try arrow(up: false)(host, view)
                 let second = try require(host.keepPlace(of: text) {}, "The second gesture did not wait.")
                 up(host, view)

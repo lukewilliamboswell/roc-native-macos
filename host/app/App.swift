@@ -42,9 +42,7 @@ final class HostWindow: NSWindow {
         }
         if event.type == .keyDown, event.keyCode == 53, Menus.keyFlags(event.modifierFlags) == 0,
            performKeyEquivalent(with: event) { return }
-        let focus = event.isPress && (windowHost?.keptKeys ?? 0) > 0 ? windowHost.flatMap(KeptFocus.init) : nil
         super.sendEvent(event)
-        if let focus, let windowHost { windowHost.host?.keepFocus(from: focus, in: windowHost) }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -96,6 +94,25 @@ final class HostWindow: NSWindow {
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         Settings.current.screen == .virtual ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
+}
+
+/// A menu item for the first responder names no target, so AppKit looks for one
+/// when the person chooses it. The input before it comes first.
+@MainActor
+class HostApplication: NSApplication {
+    private var host: Host? { (delegate as? AppDelegate)?.host }
+
+    // A popover has a window of AppKit's own, so look at each press here.
+    override func sendEvent(_ event: NSEvent) {
+        let press = event.isPress ? host?.beginPress(event) : nil
+        super.sendEvent(event)
+        if let press { host?.endPress(press) }
+    }
+
+    override func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool {
+        if let item = sender as? NSMenuItem, let host, host.keepCommand(item, to: target) { return true }
+        return super.sendAction(action, to: target, from: sender)
     }
 }
 
@@ -152,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidBecomeMain(_ note: Notification) {
         guard let owner = owner(note) else { return }
+        if host?.raising != true { host?.personActs(in: owner) }
         host?.becameMain(owner)
     }
 

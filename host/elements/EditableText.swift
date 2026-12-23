@@ -11,7 +11,9 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     private var baseline: String?
     /// Whether the last edit was in a row of a list.
     private(set) var editedInRow = false
-    private var moving = false
+    private(set) var moving = false
+    /// The person has gone on, and the edit ends when what is before that has run.
+    var endsInOrder = false
 
     struct DraftSnapshot {
         let text: String
@@ -202,6 +204,13 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         draft.restore(in: editor)
     }
 
+    /// The draft stays with the label, but the focus did not come back.
+    func endUnlessShown() {
+        guard moving else { return }
+        moving = false
+        if editor == nil { end() }
+    }
+
     /// Whether the page removes the label with `node`.
     func leaves(with node: Node) -> Bool {
         var cursor = self.node
@@ -220,6 +229,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     /// Explicit exits capture the text before tearing down AppKit's shared
     /// editor. A subsequent delegate notification no longer owns a session.
     func end(cancelled: Bool = false, tab: Int? = nil) {
+        endsInOrder = false
         guard let baseline else { return }
         let activeEditor = editor
         let draft = activeEditor?.string ?? stringValue
@@ -243,6 +253,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
 
     private func restoreLabel() {
         baseline = nil
+        endsInOrder = false
         host?.openEditors.removeAll { $0 === self }
         list?.endedEdit(self)
         list = nil
@@ -290,10 +301,29 @@ extension Host {
         committingDrafts = true
         defer { committingDrafts = false }
         hearText()
-        for owner in windows { owner.commitComposedText(using: self) }
-        let open = openEditors
-        openEditors.removeAll()
-        for field in open { field.end() }
+        for owner in windows where endsEdits(in: owner) { owner.commitComposedText(using: self) }
+        // A label that moves has lent its focus to an older key.
+        for field in openEditors where !field.moving && !field.endsInOrder {
+            guard let owner = window(for: field.window) else {
+                field.end()
+                continue
+            }
+            guard endsEdits(in: owner) else { continue }
+            guard !turnQueue.givingKey, holdsKeys(of: owner) else {
+                field.end()
+                continue
+            }
+            // What the person typed in it waits, so the end of the edit does too.
+            field.endsInOrder = true
+            turnQueue.place(QueuedEvent(InputStep { [weak field] in field?.end() }, in: ObjectIdentifier(owner)))
+        }
+    }
+
+    /// Whether what runs now ends an edit in this window. A key that waited is older
+    /// than what the person has typed since in another one.
+    private func endsEdits(in owner: WindowHost) -> Bool {
+        guard turnQueue.givingKey, let key = keyGiven else { return true }
+        return owner === key.home || owner.lastInput <= key.number
     }
 
     /// A batch is about to take the control from an input method.

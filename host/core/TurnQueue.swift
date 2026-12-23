@@ -186,7 +186,7 @@ package final class TurnQueue {
     private var heldWindows: [ObjectIdentifier] = []
     /// What came after the key that runs now, with the gestures in it.
     private var behind = CountedQueue()
-    private var givingKey = false
+    package private(set) var givingKey = false
     /// Counts the steps and the keys, to tell what each of them did.
     private var origin = 0
     package private(set) var keyOrigin = 0

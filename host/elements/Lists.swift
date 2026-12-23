@@ -224,6 +224,7 @@ final class ListTable: NSTableView, RowTable {
     }
 
     override func mouseDown(with event: NSEvent) {
+        list?.tookPress()
         let hit = row(at: convert(event.locationInWindow, from: nil))
         var moved = false
         if let list {
@@ -1153,6 +1154,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             return false
         }
     }
+
+    fileprivate func tookPress() { host?.press?.reached(table) }
 
     /// Let AppKit follow a press until the mouse is up.
     ///

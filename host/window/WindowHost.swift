@@ -33,12 +33,15 @@ final class WindowHost {
     var loopDirty = true
     let keyFocus = KeyFocus()
     var responderShortcut: ResponderShortcut?
-    /// The keys that wait behind a gesture here.
-    var keptKeys = 0
-    /// Where the focus was before a later click moved it.
-    var focusBeforeKeys: KeptFocus?
-    /// The window that an earlier one of them opened.
-    weak var keysGoTo: NSWindow?
+    /// The keys and commands that wait behind a gesture here, in their order.
+    var pendingKeys: [PendingKey] = []
+    var keptKeys: Int { pendingKeys.count }
+    /// The presses that wait there, in the window itself and in its popovers.
+    var presses: [Press] = []
+    /// Where the focus was in each of these windows before the first of them.
+    var focusBeforePresses: [KeptFocus] = []
+    /// The number of the last thing that the person did here, counted in all windows.
+    var lastInput: UInt64 = 0
     var focusSheetCount = 0
     let alerts = AlertPresentations()
     let sheets = SheetPresentations()
@@ -50,7 +53,10 @@ final class WindowHost {
     var alertFocusHeld = false
     /// Nil in a spec, which answers sheets and alerts that don't open.
     var sheetPresenter: (any SheetPresenting)? = Settings.current.alerts ? NativeSheets() : nil
-    var attachedSheet: NSWindow? { sheetPresenter?.attached(to: window) ?? window.attachedSheet }
+    var attachedSheet: NSWindow? { sheet(over: window) }
+
+    /// Over the window itself, or over one that stands on it.
+    func sheet(over window: NSWindow) -> NSWindow? { sheetPresenter?.attached(to: window) ?? window.attachedSheet }
     var syncChanges = SyncChanges()
     var work = WorkCounters()
     /// What hears a key anywhere in this window (`DocumentKeys`).

@@ -83,7 +83,7 @@ extension Host {
         var heard: Bool? = false
         for down in [true, false] {
             // A key that waits for a row says when its turn comes why it can't be used.
-            if keepKey(pressed: down, in: window.drivenSheet?.content ?? window, give: { [weak self, weak window] in
+            if keepKey(named: down ? "keydown" : nil, in: window.drivenSheet?.content ?? window, give: { [weak self, weak window] in
                 guard let self, let window else { return }
                 if case .failed(let reason) = give(chosen, down: down, to: window) { specSteps?.nativeInteractionFailure = reason }
             }) {

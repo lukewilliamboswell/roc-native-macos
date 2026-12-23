@@ -171,7 +171,7 @@ extension Host {
                 owner.window.orderFrontRegardless()
                 if specSteps != nil && !owner.startsMinimized { becameMain(owner) }
             } else {
-                owner.window.makeKeyAndOrderFront(nil)
+                bringForward(owner)
                 owner.refit()
             }
             if owner.host === self { owner.shown() }
@@ -227,13 +227,22 @@ extension Host {
         close()
     }
 
+    /// The app does this, and not the person.
+    private func bringForward(_ owner: WindowHost) {
+        let before = raising
+        raising = true
+        owner.window.makeKeyAndOrderFront(nil)
+        raising = before
+        keysFollow(to: owner.window)
+    }
+
     func activateWindow(_ owner: WindowHost) {
         guard canTurn(), ownership.window(for: owner.identity) === owner else { return }
         if specSteps != nil {
             owner.window.orderFrontRegardless()
             becameMain(owner)
         } else {
-            owner.window.makeKeyAndOrderFront(nil)
+            bringForward(owner)
         }
     }
 

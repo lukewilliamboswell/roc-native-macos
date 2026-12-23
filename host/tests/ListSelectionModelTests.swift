@@ -64,6 +64,9 @@ enum ListSelectionModelTests {
         Case("ListSelectionModelTests.slowLoadKeepsItsClick") { try slowLoadKeepsItsClick() },
         Case("ListSelectionModelTests.otherRequestsHoldNothing") { try otherRequestsHoldNothing() },
         Case("ListSelectionModelTests.leavingKeysEndTheWait") { try leavingKeysEndTheWait() },
+        Case("ListSelectionModelTests.menuOfAnotherTextActsThere", process: .own) { try menuOfAnotherTextActsThere() },
+        Case("ListSelectionModelTests.menuCommandsFollowTheKeys", process: .own) { try menuCommandsFollowTheKeys() },
+        Case("ListSelectionModelTests.menuKeyFollowsAWaitingClick", process: .own) { try menuKeyFollowsAWaitingClick() },
         Case("ListSelectionModelTests.everyArrowCounts") { try everyArrowCounts() },
         Case("ListSelectionModelTests.arrowGoesOnAfterASort") { try arrowGoesOnAfterASort() },
         Case("ListSelectionModelTests.typingFollowsAWaitingClick") { try typingFollowsAWaitingClick() },
@@ -410,7 +413,7 @@ enum ListSelectionModelTests {
                 windowNumber: host.primaryWindow.window.windowNumber, context: nil, characters: "",
                 charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
             ), "Could not make a key event.")
-            if !host.keepKey(pressed: true, in: host.primaryWindow, give: { [box] in box.table.keyDown(with: event) }) {
+            if !host.keepKey(named: "keydown", in: host.primaryWindow, give: { [box] in box.table.keyDown(with: event) }) {
                 box.table.keyDown(with: event)
             }
         }
@@ -866,6 +869,167 @@ enum ListSelectionModelTests {
         }
     }
 
+    /// The person types, chooses commands of the Edit menu with the mouse and
+    /// types on, all behind a click that waits. AppKit's own menu runs them.
+    private static func menuCommandsFollowTheKeys() throws {
+        let app = try require(HostApplication.shared as? HostApplication, "Missing the app's own class.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        app.delegate = delegate
+        defer { app.delegate = nil }
+        Menus.buildStandardBar(delegate: delegate)
+        let edit = try require(app.mainMenu?.item(withTitle: "Edit")?.submenu, "Missing the Edit menu.")
+        for leaves in [false, true] {
+            try witness([(String, Int, Int)](), deferredWindow: false) { run in
+                let owner = run.host.primaryWindow
+                delegate.host = run.host
+                defer { delegate.host = nil }
+                run.host.apply([0] + AlertTests.elem("ui-text-field", field, in: 0) + AlertTests.attr("value", "a", at: field)
+                               + Run.listen("input", 8, at: field, kind: 1))
+                var heard: [String] = []
+                AlertTests.answer = { event in
+                    guard event.handler == 8 else { return [] }
+                    heard.append(String(decoding: event.payload, as: UTF8.self))
+                    return [0] + AlertTests.attr("value", heard.last!, at: field)
+                }
+                func choose(_ title: String) { edit.performActionForItem(at: edit.indexOfItem(withTitle: title)) }
+                try run.perform("userSelectPlaceholder", 2)
+                try check(owner.focus(run.host.node(field)), "Could not focus the field.")
+                let input = try require(run.host.node(field).view as? NSTextField, "Missing field.")
+                try require(input.currentEditor(), "The field has no editor.").selectedRange = NSRange(location: 1, length: 0)
+                try press("b", in: run.host)
+                choose("Select All")
+                try press("c", in: run.host)
+                choose("Select All")
+                choose("Delete")
+                try press("d", in: run.host)
+                try check(heard.isEmpty && input.stringValue == "a", "The field shows \(input.stringValue) before the click has its row.")
+                if leaves { run.host.apply([0] + AlertTests.remove(field)) }
+                try run.perform("engineInsertRow", 2)
+                try run.perform("finish", 0)
+                try MainLoop.wait { run.host.pending.posted == 0 }
+                try check(heard == (leaves ? [] : ["ab", "c", "", "d"]), "The app heard \(heard).")
+                // Each command counts when the field has gone. The keys go on to the window.
+                try check(owner.work.inputIgnored >= (leaves ? 3 : 0) && (leaves || owner.work.inputIgnored == 0),
+                          "\(owner.work.inputIgnored) inputs were ignored.")
+            }
+        }
+    }
+
+    /// A menu item takes the key of a shortcut once, when the click before the key
+    /// has its row, and says so.
+    private static func menuKeyFollowsAWaitingClick() throws {
+        let app = try require(HostApplication.shared as? HostApplication, "Missing the app's own class.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        app.delegate = delegate
+        defer { app.delegate = nil }
+        Menus.buildStandardBar(delegate: delegate)
+        try witness([(String, Int, Int)](), deferredWindow: false) { run in
+            delegate.host = run.host
+            defer { delegate.host = nil }
+            let menu: UInt32 = 300, item: UInt32 = 302, shortcut: UInt32 = 303
+            var batch = AlertTests.elem("ui-menu-bar", menu, in: 0) + AlertTests.elem("ui-menu", menu + 1, in: menu)
+            batch += AlertTests.attr("title", "Commands", at: menu + 1) + AlertTests.elem("ui-menu-item", item, in: menu + 1)
+            for (name, value) in [("title", "Export"), ("keymap-down", "pa----P1:e"), ("enabled", "false")] {
+                batch += AlertTests.attr(name, value, at: item)
+            }
+            batch += Run.listen("select", 44, at: item) + AlertTests.elem("ui-shortcut", shortcut, in: 0)
+            batch += AlertTests.attr("keymap-down", "pa----P1:e", at: shortcut)
+            batch += Run.listen("keydown", 45, at: shortcut, kind: 4, policies: 16)
+            run.host.apply([0] + batch)
+            run.host.apply([0] + AlertTests.attr("enabled", "true", at: item))
+            let warning = "The document shortcut \"cmd+e\" is shadowed by the menu item \"Export\""
+            var chosen = 0
+            AlertTests.answer = { event in
+                if event.handler == 44 { chosen += 1 }
+                return []
+            }
+            try run.perform("userSelectPlaceholder", 2)
+            try press("e", 14, .command, in: run.host)
+            try check(chosen == 0 && !run.host.announcedKeyProblems.contains(warning),
+                      "The menu item did not wait for the click.")
+            try run.perform("engineInsertRow", 2)
+            try run.perform("finish", 0)
+            try MainLoop.wait { run.host.pending.posted == 0 }
+            try check(chosen == 1, "The menu item ran \(chosen) times.")
+            try check(run.host.announcedKeyProblems.contains(warning), "No word of the shortcut under the item: \(run.host.announcedKeyProblems)")
+        }
+    }
+
+    @MainActor
+    private final class Service: NSObject {
+        var read: [String] = []
+        @objc func start(_ sender: Any?) {
+            guard let text = NSApp.keyWindow?.firstResponder as? NSText ?? editor else { return }
+            read.append((text.string as NSString).substring(with: text.selectedRange))
+        }
+        weak var editor: NSText?
+    }
+
+    /// The person types in one text, and then chooses Delete and a service in the
+    /// menu of another one.
+    private static func menuOfAnotherTextActsThere() throws {
+        let app = try require(HostApplication.shared as? HostApplication, "Missing the app's own class.")
+        let delegate = AppDelegate(spec: nil, reloadMode: nil)
+        app.delegate = delegate
+        defer { app.delegate = nil }
+        Menus.buildStandardBar(delegate: delegate)
+        // A service of the menu bar reads the selection too. AppKit adds those when the menu opens.
+        let service = NSMenuItem(title: "Read", action: #selector(Service.start(_:)), keyEquivalent: "")
+        service.target = delegate
+        try require(app.servicesMenu, "Missing the Services menu.").addItem(service)
+        let hide = try require(app.mainMenu?.items.first?.submenu?.items.first { $0.action == #selector(NSApplication.hide(_:)) }, "Missing Hide.")
+        try check(Menus.actsOnFocus(service) && !Menus.actsOnFocus(hide), "Not every command that reads the selection waits, or Hide does.")
+        for typed in [true, false] {
+            try witness([(String, Int, Int)](), deferredWindow: false) { run in
+                let owner = run.host.primaryWindow
+                delegate.host = run.host
+                defer { delegate.host = nil }
+                run.host.apply(commandBatch(AlertTests.elem("ui-text-field", field, in: 0), AlertTests.attr("value", "a", at: field),
+                                            AlertTests.elem("ui-text-area", field + 1, in: 0), AlertTests.attr("value", "one two", at: field + 1),
+                                            Run.listen("input", 8, at: field, kind: 1), Run.listen("input", 8, at: field + 1, kind: 1)))
+                AlertTests.answer = { event in
+                    guard event.handler == 8 else { return [] }
+                    return [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: event.node)
+                }
+                let input = try require(run.host.node(field).view as? NSTextField, "Missing field.")
+                let area = try require((run.host.node(field + 1).view as? NSScrollView)?.documentView as? NSTextView, "Missing area.")
+                try run.perform("userSelectPlaceholder", 2)
+                try check(owner.focus(run.host.node(field)), "Could not focus the field.")
+                try require(input.currentEditor(), "The field has no editor.").selectedRange = NSRange(location: 1, length: 0)
+                if typed { try press("b", in: run.host) }
+
+                let service = Service(), menu = NSMenu(), services = NSMenu()
+                service.editor = area
+                menu.autoenablesItems = false
+                services.autoenablesItems = false
+                menu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+                menu.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services
+                services.addItem(withTitle: "Read", action: #selector(Service.start(_:)), keyEquivalent: "").target = service
+                // AppKit does all of this while it sends the press: it moves the focus,
+                // selects a word and runs what the person chooses in the menu.
+                let press = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { _ in
+                    owner.window.makeFirstResponder(area)
+                    area.selectedRange = NSRange(location: 0, length: 4)
+                    services.performActionForItem(at: 0)
+                    menu.performActionForItem(at: 0)
+                    return nil
+                }
+                let click = try require(NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: NSPoint(x: 2, y: 2), modifierFlags: [], timestamp: 0,
+                    windowNumber: owner.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "Could not make a click.")
+                app.sendEvent(click)
+                press.map(NSEvent.removeMonitor)
+                try check(owner.keptKeys == (typed ? 3 : 2) && service.read.isEmpty, "\(owner.keptKeys) inputs wait.")
+                try run.perform("engineInsertRow", 2)
+                try run.perform("finish", 0)
+                try MainLoop.wait { run.host.pending.posted == 0 }
+                try check(input.stringValue == (typed ? "ab" : "a") && area.string == "two" && service.read == ["one "],
+                          "The texts are \(input.stringValue) and \(area.string), and the service read \(service.read).")
+                try check(owner.window.firstResponder === area && owner.work.inputIgnored == 0, "The focus did not stay with the later text.")
+            }
+        }
+    }
+
     /// Each press moves on from where the one before it arrived.
     private static func everyArrowCounts() throws {
         for (mode, keys) in [([], 4), ([("engineMany", 0)], 4)] {
@@ -895,10 +1059,10 @@ enum ListSelectionModelTests {
     }
 
     /// Press a key as AppKit reports it. One that waits is given to it later.
-    private static func press(_ text: String, _ code: UInt16 = .max, in host: Host) throws {
+    private static func press(_ text: String, _ code: UInt16 = .max, _ flags: NSEvent.ModifierFlags = [], in host: Host) throws {
         let window = host.primaryWindow.window
         let event = try require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code
         ), "Could not make a key event.")
         if !host.keepKey(event, in: host.primaryWindow), host.key(event) != nil { window.sendEvent(event) }
@@ -922,9 +1086,12 @@ enum ListSelectionModelTests {
             let input = try require(run.host.node(field).view as? NSTextField, "Missing field.")
             try require(input.currentEditor(), "The field has no editor.").selectedRange = NSRange(location: 1, length: 0)
             for letter in ["b", "c"] { try press(letter, in: run.host) }
-            let focus = try require(KeptFocus(in: owner), "Nothing has the focus.")
+            let click = try require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: owner.window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "Could not make a click.")
+            let pressed = try require(run.host.beginPress(click), "The click has no place in the order.")
             try check(owner.window.makeFirstResponder(run.box.table), "Could not focus the list.")
-            run.host.keepFocus(from: focus, in: owner)
+            run.host.endPress(pressed)
             try MainLoop.wait { run.host.pending.posted == 0 }
             try check(run.events.isEmpty && input.stringValue == "a", "The app heard \(run.events.map(\.node)) before the click.")
             try run.perform("engineInsertRow", 2)

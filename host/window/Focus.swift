@@ -23,11 +23,7 @@ extension WindowHost: FocusWindow {
         }
     }
 
-    var focusResponder: NSView? {
-        guard let view = window.firstResponder as? NSView else { return nil }
-        if let text = view as? NSTextView, text.isFieldEditor { return text.delegate as? NSView }
-        return view
-    }
+    var focusResponder: NSView? { window.focusResponder }
 
     /// The control associated with a Roc node can be inside a native scroll view.
     func focusView(_ node: Node) -> NSView? {
@@ -321,5 +317,14 @@ extension WindowHost: FocusWindow {
         precondition(focusSheetCount > 0)
         focusSheetCount -= 1
         if focusSheetCount == 0 { keyFocus.endSheet(in: self) }
+    }
+}
+
+extension NSWindow {
+    /// The view that has the keyboard. For a field, that is not its editor.
+    var focusResponder: NSView? {
+        guard let view = firstResponder as? NSView else { return nil }
+        if let text = view as? NSTextView, text.isFieldEditor { return text.delegate as? NSView }
+        return view
     }
 }

@@ -262,6 +262,7 @@ extension Host {
         // An open group of answers keeps the handles that its handlers let go, and
         // its commands can take the target away.
         closeAnswers()
+        personActs(in: window(of: target))
         guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner),
               let files = fileService else { return }
         let room = pageHandles.free(of: .file)

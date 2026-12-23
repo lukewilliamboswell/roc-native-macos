@@ -70,6 +70,15 @@ package final class Host: NSObject {
     var presentingWindows = false
     var awaitingPresentation: [WindowHost] = []
     weak var requestedFront: WindowHost?
+    /// The app brings a window to the front.
+    var raising = false
+    /// The window of the input that has its turn now.
+    private(set) weak var inputHeard: WindowHost?
+    /// The key that waited and has its turn now.
+    weak var keyGiven: PendingKey?
+    /// How many things the person has done in the windows of the app.
+    var lastInput: UInt64 = 0
+    private(set) lazy var editedPlaces = EditedPlaces(self)
     var launched = false
     var pendingTurnWork = WorkCounters()
     /// Collected from services since the main window's last idle row.
@@ -194,13 +203,15 @@ package final class Host: NSObject {
     private var drainsAfterPass = false
     /// The input that the step which runs now is about.
     var keptInput: KeptInput?
+    /// The press that AppKit follows now, if input waits before it.
+    var press: Press?
     /// The open requests that load rows, by the list that asked for them.
     var loads: [UInt32: Set<ServiceRequest>] = [:]
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
     /// No turn, batch or layout pass is running.
-    private var betweenTurns: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying }
+    var betweenTurns: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying }
     var lifecycleCanSettle: Bool { betweenTurns && deferredTokenDetaches.isEmpty }
 
     /// The group of service answers that is open. See `collect`.
@@ -326,20 +337,37 @@ package final class Host: NSObject {
         }
     }
 
+    #if HOST_TEST
+    /// Each key that comes down is given to a window once, or ignored with a reason.
+    private(set) var keysIgnored = 0
+    var keysGiven = 0
+    #endif
+
     /// A key or a mouse press before AppKit handles it.
     func receive(_ event: NSEvent) -> NSEvent? {
+        let isKey = event.type == .keyDown || event.type == .keyUp
+        if event.type != .keyUp { personActs(in: event.window.flatMap(owner(of:))) }
+        let pending = isKey && event.window === NSApp.keyWindow ? event.window.map(newKey) : nil
+        settleEarlierInput()
+        guard isKey else { return event }
+        if let pending, keepOrMove(event, pending) { return nil }
+        #if HOST_TEST
+        if event.type == .keyDown { keysGiven += 1 }
+        #endif
+        // A host-created Ui.alert has a native default-button fallback.
+        if windows.contains(where: { $0.alertKey(event) }) { return nil }
+        guard let origin = event.window, origin === NSApp.keyWindow else { return event }
+        return key(event)
+    }
+
+    /// AppKit has handled the input before this one, unless that is what runs
+    /// now. So what it began ends here, and what is ready has its turn.
+    func settleEarlierInput() {
         if !turnQueue.applying {
             turnQueue.endStep()
             turnQueue.endKey()
         }
         settleInput()
-        guard event.type == .keyDown || event.type == .keyUp else { return event }
-        if let origin = event.window, origin === NSApp.keyWindow, let owner = window(for: origin),
-           keepKey(event, in: owner) { return nil }
-        // A host-created Ui.alert has a native default-button fallback.
-        if windows.contains(where: { $0.alertKey(event) }) { return nil }
-        guard let origin = event.window, origin === NSApp.keyWindow else { return event }
-        return key(event)
     }
 
     /// Run what earlier input still waits for, so that the next one acts on
@@ -361,6 +389,7 @@ package final class Host: NSObject {
     func afterInput(at node: Node? = nil, _ body: @escaping @MainActor @Sendable () -> Void) {
         guard canTurn() else { return }
         let owner = node.flatMap(window(of:)) ?? activeWindow
+        personActs(in: node.flatMap(window(of:)))
         turnQueue.place(QueuedEvent(InputStep(body), in: owner.map(ObjectIdentifier.init)))
         waitForAppKit()
         drainAfterPass()
@@ -490,6 +519,7 @@ package final class Host: NSObject {
               textInput: TextInput? = nil, edit: ControlEdit? = nil, event kind: EventKind = .action, order: EventOrder = .immediate,
               passesGestures: Bool = false) {
         guard canTurn() else { return }
+        if kind == .action, windowEvent == nil { personActs(in: sheetID.flatMap(sheetWindow) ?? nodes[node].flatMap(window(of:))) }
         if kind == .action { endDrafts() }
         let order: EventOrder = committingDrafts ? .nextTurn : order
         var event = QueuedEvent(node: node, handler: handler, payload: payload, sheetID: sheetID,
@@ -633,6 +663,13 @@ package final class Host: NSObject {
         return runLoop.deferInput(current, window: window.observationID, at: session.now(), id: session.nextID)
     }
 
+    /// The window of the input that an event comes from. Nil for the answer of a service.
+    private func inputWindow(of event: QueuedEvent) -> WindowHost? {
+        guard event.service == nil else { return nil }
+        if let id = event.window { return windows.first { ObjectIdentifier($0) == id } }
+        return origin(of: event)
+    }
+
     private func origin(of event: QueuedEvent) -> WindowHost? {
         if let id = event.sheetID { return sheetWindow(id: id) }
         return nodes[event.node].flatMap(window(of:))
@@ -676,6 +713,7 @@ package final class Host: NSObject {
         case elementLeft = "its element left the page"
         case surfaceUnavailable = "its window, sheet or popover closed or changed"
         case notLoaded = "its row did not load"
+        case noTarget = "nothing that has the focus takes it any more"
         case questionChanged = "the alert asks something else now"
         case nothingLeft = "what it was for is gone"
         case cannotSelect = "the app does not let anyone select it any more"
@@ -685,6 +723,9 @@ package final class Host: NSObject {
     /// can tell. A value that changes continuously is no single action.
     func ignore(_ type: String, _ reason: IgnoredInput, in owner: WindowHost?) {
         guard !["hover", "window", "window-state", "shader"].contains(type) else { return }
+        #if HOST_TEST
+        if type == "keydown" { keysIgnored += 1 }
+        #endif
         if let owner = owner ?? activeWindow {
             owner.work.inputIgnored += 1
         } else {
@@ -735,6 +776,12 @@ package final class Host: NSObject {
         }
         while true {
             let next = canTurn() ? turnQueue.next : nil
+            let front = NSApp.keyWindow, outer = inputHeard
+            inputHeard = next.flatMap(inputWindow)
+            defer {
+                if let now = NSApp.keyWindow, now !== front { keysFollow(to: now) }
+                inputHeard = outer
+            }
             if let next, let delivery = next.service {
                 if let answers, answers.loads != isLoad(delivery.request) {
                     closeAnswers()

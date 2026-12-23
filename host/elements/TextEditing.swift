@@ -470,7 +470,7 @@ extension Host {
         }
     }
 
-    private func editedNode(of editor: NSTextView) -> Node? {
+    func editedNode(of editor: NSTextView) -> Node? {
         let source = (editor.isFieldEditor ? editor.delegate as? NSView : editor) ?? editor
         return byView[ObjectIdentifier(source)]
     }

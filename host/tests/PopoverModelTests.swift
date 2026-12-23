@@ -361,7 +361,7 @@ enum PopoverModelTests {
     private static var nativeShortcuts = 0
 
     private static func nativeSmoke() throws {
-        let app = try require(PopoverTestApplication.shared as? PopoverTestApplication, "Expected the popover test application.")
+        let app = try require(KeyWindowApplication.shared as? KeyWindowApplication, "Expected the popover test application.")
         let savedHeap = pageHeap, savedLive = pageLive
         defer {
             pageHeap = savedHeap
@@ -435,12 +435,17 @@ enum PopoverModelTests {
         try check(nativeDismissals == escaped + 3 && appKit.isShown, "A dismissal behind a gesture was lost.")
         let beforeDetach = nativeDismissals
 
+        let commands = Commands(app, delegate, of: host, in: native)
+        defer { commands.end() }
+        try commands.goOnToTheMainWindow()
+        let late = try commands.waiting()
         let anchor = try require(host.node(11).view, "Missing anchor view.")
         anchor.removeFromSuperview()
         try check(nativeDismissals == beforeDetach, "AppKit dispatched a dismissal as the anchor detached.")
         host.sync()
         try check(entry.nativeWindow == nil && entry.holder?.window == nil && entry.holder?.trackingAreas.isEmpty == true,
                   "Detachment left a native popover window or tracking area.")
+        try commands.countIgnored(late)
         host.markChildren(host.root)
         host.sync()
         try check(entry.nativeWindow != nil && nativeDismissals == beforeDetach, "A restored anchor did not reopen its popover silently.")
@@ -485,13 +490,90 @@ enum PopoverModelTests {
                   "Closing the owning window did not retire its popover silently.")
     }
 
+    private final class Taker: NSView {
+        var count = 0
+        override var acceptsFirstResponder: Bool { true }
+        @objc func takeCommand(_ sender: Any?) { count += 1 }
+    }
+
+    /// Commands without a target, chosen while a gesture waits for its row and
+    /// another window than the document's has the keyboard.
+    @MainActor
+    private final class Commands {
+        private let app: KeyWindowApplication, host: Host, popover: NSWindow
+        private let previous: (any NSApplicationDelegate)?
+        private let taker = Taker(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        private let menu = NSMenu()
+        private var request: UInt64 = 950
+
+        init(_ app: KeyWindowApplication, _ delegate: AppDelegate, of host: Host, in popover: NSWindow) {
+            (self.app, self.host, self.popover) = (app, host, popover)
+            previous = app.delegate
+            app.delegate = delegate
+            menu.autoenablesItems = false
+            menu.addItem(withTitle: "Take", action: #selector(Taker.takeCommand(_:)), keyEquivalent: "")
+            host.primaryWindow.window.contentView?.addSubview(taker)
+            host.primaryWindow.window.makeFirstResponder(taker)
+        }
+
+        func end() {
+            taker.removeFromSuperview()
+            app.testKeyWindow = nil
+            app.delegate = previous
+        }
+
+        func waiting(in window: NSWindow? = nil) throws -> InputStep {
+            request += 1
+            host.requests.begin(request, kind: 0, handler: nil, allowsUpdates: false)
+            host.loads[11] = Set(host.requests.open(since: 0))
+            let gesture = try require(host.keepPlace(of: try require(host.node(11).view, "Missing anchor view.")) {}, "The gesture has no place.")
+            app.testKeyWindow = window ?? popover
+            let before = taker.count
+            menu.performActionForItem(at: 0)
+            try check(taker.count == before && host.primaryWindow.keptKeys == 1, "The command did not wait.")
+            return gesture
+        }
+
+        private func finish(_ gesture: InputStep) throws {
+            host.release(gesture)
+            try MainLoop.wait { host.pending.posted == 0 && host.primaryWindow.keptKeys == 0 }
+        }
+
+        /// The popover and a panel of AppKit's leave it to the main window.
+        func goOnToTheMainWindow() throws {
+            let ignored = host.primaryWindow.work.inputIgnored
+            try finish(waiting())
+            try check(taker.count == 1, "The command that the popover did not take was lost.")
+            let panel = NSPanel(contentRect: NSRect(x: -2400, y: -1600, width: 100, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+            panel.isReleasedWhenClosed = false
+            panel.orderFront(nil)
+            defer { panel.close() }
+            try finish(waiting(in: panel))
+            try check(taker.count == 2, "The command chosen with a panel in front was lost.")
+            let own = Taker(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+            panel.contentView?.addSubview(own)
+            panel.makeFirstResponder(own)
+            try finish(waiting(in: panel))
+            try check(own.count == 1 && taker.count == 2, "The panel did not get its own command.")
+            try check(host.primaryWindow.work.inputIgnored == ignored, "A command was counted as ignored.")
+        }
+
+        /// The popover has closed since.
+        func countIgnored(_ gesture: InputStep) throws {
+            let ignored = host.primaryWindow.work.inputIgnored
+            try finish(gesture)
+            try check(taker.count == 2 && host.primaryWindow.work.inputIgnored == ignored + 1,
+                      "A command for a popover that closed acted on the main window \(taker.count - 2) times.")
+        }
+    }
+
     private final class MenuAction: NSObject {
         var count = 0
         @objc func run(_ sender: NSMenuItem) { count += 1 }
     }
 
     private static func checkNativeKeyboard(_ host: Host, _ window: NSWindow, _ popover: NSPopover,
-                                            _ app: PopoverTestApplication) throws {
+                                            _ app: KeyWindowApplication) throws {
         let first = try require(host.node(13).view as? NSTextField, "The first popover field is missing.")
         let second = try require(host.node(14).view as? NSTextField, "The second popover field is missing.")
         window.recalculateKeyViewLoop()
@@ -635,10 +717,4 @@ enum PopoverModelTests {
         Wire.putStr(&bytes, value)
         return bytes
     }
-}
-
-/// The local event monitor runs against real windows without activating the test app.
-private final class PopoverTestApplication: NSApplication {
-    weak var testKeyWindow: NSWindow?
-    override var keyWindow: NSWindow? { testKeyWindow ?? super.keyWindow }
 }

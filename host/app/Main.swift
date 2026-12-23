@@ -41,7 +41,7 @@ struct Main {
         let probes = Probes(observers)
         let spec = SpecSteps.launch(launch.arguments)
         Observe.current?.launch?.enter(.application)
-        let app = Observe.current != nil ? CaptureApplication.shared : NSApplication.shared
+        let app = Observe.current != nil ? CaptureApplication.shared : HostApplication.shared
         app.setActivationPolicy(.regular)
         // The keys that this Mac's owner chose in System Settings are not
         // the app's, so a spec has the same keys on every Mac.
@@ -59,7 +59,7 @@ struct Main {
 /// The recording needs to know when AppKit asks for an event, and which event
 /// it dispatches.
 @MainActor
-private final class CaptureApplication: NSApplication {
+private final class CaptureApplication: HostApplication {
     override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,
                             dequeue deqFlag: Bool) -> NSEvent? {
         guard let session = Observe.current, let loop = session.runLoop else {

@@ -147,6 +147,20 @@ enum Menus {
         item.action.map { standing[NSStringFromSelector($0)] != nil } ?? false
     }
 
+    /// Whether AppKit's command acts on what has the focus or is selected: one
+    /// of the Edit menu, of Services, or of a menu that AppKit opens for a text.
+    /// Such a menu has services too, in a menu of its own, and those name a target.
+    static func actsOnFocus(_ item: NSMenuItem, in press: Press? = nil) -> Bool {
+        guard !(item is AppMenuItem) else { return false }
+        var menu = item.menu
+        while let above = menu, let parent = above.supermenu, parent !== standard?.bar { menu = parent }
+        if let edit = standard?.slots["edit"]?.menu, menu === edit { return true }
+        if menu?.supermenu == nil, press?.opensTextMenu ?? (item.target == nil) { return true }
+        menu = item.menu
+        while let above = menu, above !== NSApp.servicesMenu { menu = above.supermenu }
+        return menu != nil
+    }
+
     enum Leaving {
         /// What waits in the window ends first.
         case closes
@@ -185,16 +199,21 @@ enum Menus {
     }
 
     /// AppKit's search for the target of a standard item, as if `window`
-    /// were the key window.
-    static func target(of item: NSMenuItem, in window: NSWindow?) -> NSObject? {
+    /// were the key window. A popover or a panel leaves the rest to `main`.
+    static func target(of item: NSMenuItem, in window: NSWindow?, main: NSWindow? = nil) -> NSObject? {
         guard let action = item.action else { return nil }
         if let target = item.target { return target as? NSObject }
-        var responder: NSResponder? = window?.firstResponder ?? window
-        while let next = responder {
-            if next.responds(to: action) { return next }
-            responder = next.nextResponder
+        for window in [window, main] {
+            var responder: NSResponder? = window?.firstResponder ?? window
+            while let next = responder {
+                if next.responds(to: action) { return next }
+                responder = next.nextResponder
+            }
+            for other in [window, window?.delegate as? NSObject] {
+                if let other, other.responds(to: action) { return other }
+            }
         }
-        let others: [Any?] = [window, window?.delegate, NSApp, NSApp?.delegate]
+        let others: [Any?] = [NSApp, NSApp?.delegate]
         return others.lazy.compactMap { $0 as? NSObject }.first { $0.responds(to: action) }
     }
 
@@ -203,8 +222,8 @@ enum Menus {
     /// size has no full screen. The app is in front when it gets a key, so an
     /// app with a Dock icon can always hide and quit. AppKit's answer would be
     /// about this moment, when the app may be hidden or behind another.
-    static func isAvailable(_ item: NSMenuItem, in window: NSWindow?) -> Bool {
-        guard let target = target(of: item, in: window) else { return false }
+    static func isAvailable(_ item: NSMenuItem, in window: NSWindow?, main: NSWindow? = nil) -> Bool {
+        guard let target = target(of: item, in: window, main: main) else { return false }
         if target === NSApp, isStanding(item), NSApp.activationPolicy() == .regular { return true }
         let object = target as AnyObject
         return object.validateMenuItem?(item) ?? object.validateUserInterfaceItem?(item) ?? true
@@ -378,6 +397,22 @@ struct AppKitMenuCommands: MenuCommands {
     func perform(_ item: NSMenuItem) -> Bool {
         guard let action = item.action else { return false }
         return NSApp.sendAction(action, to: item.target, from: item)
+    }
+}
+
+/// The same from another window. A key that waited can be for one that is not in
+/// front any more, and AppKit would look for its target in the one that is.
+struct WindowMenuCommands: MenuCommands {
+    let window: NSWindow
+    let main: NSWindow
+
+    func isAvailable(_ item: NSMenuItem) -> Bool {
+        item is AppMenuItem ? item.isEnabled : Menus.isAvailable(item, in: window, main: main)
+    }
+
+    func perform(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action, let target = Menus.target(of: item, in: window, main: main) else { return false }
+        return NSApp.sendAction(action, to: target, from: item)
     }
 }
 

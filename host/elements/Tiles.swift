@@ -91,6 +91,7 @@ private final class TileCollection: NSCollectionView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        tiles?.tookPress()
         tiles?.beginPress(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item, event)
         super.mouseDown(with: event)
         tiles?.deliverRequests()
@@ -500,6 +501,8 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
             propose(.deselect)
         }
     }
+
+    fileprivate func tookPress() { host?.press?.reached(collection) }
 
     fileprivate func beginPress(at index: Int?, _ event: NSEvent) {
         let row = index.flatMap(rowModel.node(at:))

@@ -857,14 +857,28 @@ flowchart LR
   services, the list's request for rows, and the input of other windows pass.
   They can open and end a shared turn, and the gesture keeps its place.
 +
-A click, a drop or a menu command keeps the target that it had, and counts as
+A click, a drop or a command of the app keeps the target that it had, and counts as
   `input-ignored` when that has gone. A key waits as it is, and has no target
   yet. When its turn comes, the host gives it to the window as if the
   person pressed it then, and sets aside what is behind it until all that
   the key started has run. So Tab moves the focus before the next letter
   goes to a field, and the text shows only then. When the person clicked
   elsewhere after the key, the key still goes where the focus was before.
-  Text that no key types, such as a paste from the menu or dictation, shows at once.
+  What comes after the click goes where the person clicked, even when the key
+  has moved the focus since. A key also goes to a sheet, an alert or a window that the
+  input just before it brought to the front, or to the window below one that has closed,
+  even when nothing had to wait. Once the person works in another window, a key that they
+  pressed before that belongs to the window that they saw. It acts there, also behind
+  a sheet, and never on what the person has clicked or is typing since. A command key finds
+  its menu item's target there too. When that window has closed, the key counts as
+  `input-ignored`. An open label keeps its edit while an older key of its window runs, so the
+  app hears the text once, when the person ends the edit. A menu command whose window has closed counts as
+  `input-ignored`, because the person chose it for what that window showed. The rule for all of these is that the app hears
+  what it would hear if every row had been loaded.
+  A menu command that acts on the focus or on what is selected, such as *Paste*, *Undo* or a service,
+  waits as a key does, and one for the app or the window runs at once.
+  *Paste* reads the clipboard in its turn, so it pastes what a *Copy* that waits before it copied.
+  Text that no key types, such as dictation, shows at once.
 +
 The wait lasts as long as a request that loads the row is open: one
   that began in the turn where the list asked, or in a turn in which such a

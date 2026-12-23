@@ -151,7 +151,7 @@ enum TokenFieldModelTests {
         /// Posted work stands for the request that loads the row.
         /// The person presses a key while the gesture waits.
         func keep(_ key: @escaping @MainActor () throws -> Void) throws {
-            try check(host.keepKey(pressed: true, in: host.window(of: node) ?? host.primaryWindow) { [weak self] in
+            try check(host.keepKey(named: "keydown", in: host.window(of: node) ?? host.primaryWindow) { [weak self] in
                 do { try key() } catch { self?.keyFailure = error }
             }, "The key did not wait.")
         }

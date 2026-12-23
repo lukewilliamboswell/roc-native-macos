@@ -13,6 +13,7 @@ extension Host {
     /// they are then.
     func keepPlace(of view: NSView, _ body: @escaping @MainActor @Sendable () -> Void) -> InputStep? {
         guard canTurn(), let owner = gestureWindow(of: view) else { return nil }
+        personActs(in: owner)
         let step = InputStep(waits: true, for: byView[ObjectIdentifier(view)].flatMap(route), asInput(of: view, body))
         turnQueue.place(QueuedEvent(step, in: ObjectIdentifier(owner)))
         return step
@@ -27,6 +28,7 @@ extension Host {
     /// selected, so it stays behind one that waits in the same window.
     func inOrder(of view: NSView, _ body: @escaping @MainActor @Sendable () -> Void) {
         guard canTurn() else { return }
+        personActs(in: gestureWindow(of: view))
         finishEdit()
         guard waits(in: view), let owner = gestureWindow(of: view) else { return body() }
         turnQueue.place(QueuedEvent(InputStep(asInput(of: view, body)), in: ObjectIdentifier(owner)))
@@ -92,77 +94,231 @@ extension Host {
 
     // MARK: Keys behind a gesture
 
+    func holdsKeys(of owner: WindowHost) -> Bool {
+        canTurn() && (owner.keptKeys > 0 || turnQueue.holds(ObjectIdentifier(owner)))
+    }
+
+    /// The one answer to which window gets a key or a command, now that all before
+    /// it has run. That can have opened a sheet, closed the window of the key or
+    /// brought another one to the front, and the key is for what is in front then.
+    /// But once the person works in another window, a key that they typed before that
+    /// belongs to the one that they saw, and changes nothing where they are now.
+    /// Nil when it has no window any more.
+    private func front(for key: PendingKey) -> NSWindow? {
+        func takes(_ window: NSWindow) -> Bool {
+            guard let owner = owner(of: window), owner !== key.home else { return true }
+            return owner.lastInput <= key.number
+        }
+        var front = [key.place, key.typed].first { !isLost($0) && $0.window.map(takes) == true }?.window
+        if front == nil {
+            // AppKit can still name the window that closes.
+            front = [NSApp.keyWindow, key.place.below, key.typed.below, activeWindow?.window].lazy.compactMap { $0 }.first {
+                $0 !== key.place.window && $0 !== key.typed.window && ($0.isVisible || self.window(for: $0) != nil) && takes($0)
+            }
+        }
+        while let window = front, let sheet = self.window(for: window)?.sheet(over: window), takes(sheet) { front = sheet }
+        return front
+    }
+
+    private func isLost(_ place: PendingKey.Place) -> Bool {
+        guard let window = place.window else { return true }
+        return place.isOurs ? self.window(for: window) == nil : !window.isVisible && owner(of: window) == nil
+    }
+
+    /// The person did something in this window: a key, a press, a command, a drop, or
+    /// what VoiceOver does for them. What the app or a waiting key does is not theirs.
+    func personActs(in owner: WindowHost?) {
+        guard let owner, betweenTurns, !turnQueue.performing, !turnQueue.givingKey, !committingDrafts else { return }
+        lastInput += 1
+        owner.lastInput = lastInput
+    }
+
+    /// An alert and a file panel are windows of AppKit's own, over one of the app.
+    func owner(of window: NSWindow) -> WindowHost? {
+        self.window(for: window) ?? window.sheetParent.flatMap { self.window(for: $0) } ?? windows.first { $0.attachedSheet === window }
+    }
+
+    /// The app's answer to the input that has its turn brings a window to the
+    /// front, where a later press can have brought it already. The keys behind that
+    /// input are for it, up to the next press, because that says itself where the
+    /// person went.
+    func keysFollow(to now: NSWindow) {
+        guard let owner = inputHeard else { return }
+        for key in owner.pendingKeys where key.press.map({ press in owner.presses.contains { $0 === press } }) != true {
+            key.move(to: place(now))
+        }
+    }
+
+    private func place(_ window: NSWindow) -> PendingKey.Place {
+        PendingKey.Place(window: window, isOurs: self.window(for: window) != nil, below: window.sheetParent ?? window.parent)
+    }
+
+    /// A key that comes now, for this window.
+    func newKey(for window: NSWindow) -> PendingKey { PendingKey(place(window), in: owner(of: window), number: lastInput) }
+
+    /// A text changes, and the places of the presses in it move along.
+    func placesFollow(_ change: TextChange, in storage: ObjectIdentifier) {
+        for owner in windows {
+            func follows(_ text: NSTextView?) -> Bool {
+                guard let text, let node = editedNode(of: text) else { return false }
+                return textEditing(node)?.applyingHostWrite != true
+            }
+            for press in owner.presses where follows(press.text(in: storage)) { press.follow(change) }
+        }
+    }
+
     /// A key that comes while a gesture in its window waits for a row is kept as
     /// it is. Only when its turn comes do the focus, the shortcuts and the text
     /// decide what it means, so `give` then does what AppKit does with a key.
-    /// The other keys of the window stay behind it.
-    func keepKey(pressed: Bool, in owner: WindowHost, give: @escaping @MainActor @Sendable () -> Void) -> Bool {
-        guard canTurn(), owner.keptKeys > 0 || turnQueue.holds(ObjectIdentifier(owner)) else { return false }
+    /// The other keys of the window stay behind it. `name` says what is lost when
+    /// no window is there any more, or nil for a key that comes up.
+    /// A key then goes to what is in front, unless it `staysHere`.
+    private func keep(_ name: String?, _ key: PendingKey, in owner: WindowHost, staysHere: Bool = false,
+                      give: @escaping @MainActor @Sendable (NSWindow) -> Void) -> Bool {
+        guard holdsKeys(of: owner) else { return false }
         let input = KeptInput(cause: deferInput(in: owner.window))
-        owner.keptKeys += 1
+        key.wait(in: owner)
+        owner.pendingKeys.append(key)
         turnQueue.place(QueuedEvent(InputStep(givesKey: true) { [weak self, weak owner] in
+            owner?.pendingKeys.removeAll { $0 === key }
             guard let self else { return }
-            guard let owner, owner.host === self else {
-                if pressed { ignore("keydown", .surfaceUnavailable, in: nil) }
+            press?.land()
+            if let owner, owner.host === self {
+                for press in owner.presses { press.holdEdit() }
+                for focus in owner.focusBeforePresses { focus.show() }
+                owner.focusBeforePresses = []
+            }
+            guard let front = front(for: key), !staysHere || !isLost(key.place) else {
+                if let name { ignore(name, .surfaceUnavailable, in: nil) }
                 return
             }
-            owner.keptKeys -= 1
-            owner.focusBeforeKeys?.show(in: owner.window)
-            owner.focusBeforeKeys = nil
+            // Another window can have input of its own that waits.
+            if let other = self.owner(of: front), other !== owner, holdsKeys(of: other) {
+                key.move(to: place(front))
+                if keep(name, key, in: other, staysHere: staysHere, give: give) { return }
+            }
             let previous = keptInput
             keptInput = input
-            give()
+            keyGiven = key
+            give(front)
             keptInput = previous
-            if owner.keptKeys == 0 { owner.keysGoTo = nil }
         }, in: ObjectIdentifier(owner)))
         post {}
         return true
     }
 
+    func keepKey(named name: String?, in owner: WindowHost, give: @escaping @MainActor @Sendable () -> Void) -> Bool {
+        keep(name, newKey(for: owner.window), in: owner) { _ in give() }
+    }
+
     /// A command that takes the person away from the window is there whatever has
     /// focus, and must work when a load never ends. Before the window closes, the
     /// wait ends and what was typed arrives. Hiding it changes nothing there.
-    func keepKey(_ event: NSEvent, in owner: WindowHost) -> Bool {
-        if owner.keptKeys > 0 || turnQueue.holds(ObjectIdentifier(owner)) {
+    func keepKey(_ event: NSEvent, _ key: PendingKey? = nil, in owner: WindowHost) -> Bool {
+        if holdsKeys(of: owner) {
             switch Menus.leaving(event, from: owner.window) {
             case .closes: endWaits(in: owner)
             case .hides: return false
             case nil: break
             }
         }
-        return keepKey(pressed: event.type == .keyDown, in: owner) { [weak self, weak owner] in
-            guard let self, let owner else { return }
-            give(event, of: owner)
+        return keep(event.type == .keyDown ? "keydown" : nil, key ?? newKey(for: event.window ?? owner.window), in: owner) { [weak self] front in
+            self?.give(event, to: front)
         }
     }
 
-    /// An earlier key can have opened a window, a sheet or a popover. What the
-    /// person typed after it is for that.
-    private func give(_ event: NSEvent, of owner: WindowHost) {
-        guard let origin = owner.keysGoTo ?? event.window, let event = event.sent(to: origin), window(for: origin) != nil else {
-            if event.type == .keyDown { ignore("keydown", .surfaceUnavailable, in: owner) }
+    /// AppKit chose the window of a key before the input in front of it ran. False
+    /// when that is still the one, and AppKit goes on with the key.
+    func keepOrMove(_ event: NSEvent, _ key: PendingKey) -> Bool {
+        if let now = NSApp.keyWindow, now !== key.place.window { key.move(to: place(now)) }
+        guard let front = front(for: key), let event = event.sent(to: front) else {
+            if event.type == .keyDown { ignore("keydown", .surfaceUnavailable, in: nil) }
+            return true
+        }
+        let moved = front !== key.typed.window
+        if let owner = moved ? owner(of: front) : window(for: front), holdsKeys(of: owner) {
+            if moved { key.move(to: place(front)) }
+            if keepKey(event, key, in: owner) { return true }
+        }
+        if moved { give(event, to: front) }
+        return moved
+    }
+
+    /// A command that acts on what has the focus or is selected waits as a key
+    /// does, because the keys before it can change both. The app's own commands
+    /// wait as events. Those for the app or the window act on neither, so they
+    /// don't wait.
+    func keepCommand(_ item: NSMenuItem, to target: Any?) -> Bool {
+        let key = NSApp.keyWindow
+        personActs(in: key.flatMap(owner(of:)))
+        // A panel of AppKit's, such as Colors, belongs to no window of the app.
+        guard !turnQueue.givingKey, let owner = key.flatMap({ window(for: $0) }) ?? activeWindow, holdsKeys(of: owner) else { return false }
+        // AppKit runs the menu of a text in the press that opens it, when that has moved the focus.
+        press?.land()
+        guard Menus.actsOnFocus(item, in: press) else { return false }
+        // The person chose it for what this window showed. Delete must not act on another one.
+        return keep("menu command", newKey(for: key ?? owner.window), in: owner, staysHere: true) { [weak self] window in
+            guard let self else { return }
+            let owner = self.owner(of: window) ?? activeWindow
+            var taker = target
+            if taker == nil, Menus.isAvailable(item, in: window, main: owner?.window) {
+                taker = Menus.target(of: item, in: window, main: owner?.window)
+            }
+            guard let taker, let action = item.action else { return ignore("menu command", .noTarget, in: owner) }
+            NSApp.sendAction(action, to: taker, from: item)
+        }
+    }
+
+    private func give(_ event: NSEvent, to window: NSWindow) {
+        guard let event = event.sent(to: window) else {
+            if event.type == .keyDown { ignore("keydown", .surfaceUnavailable, in: nil) }
             return
         }
-        let front = NSApp.keyWindow
-        if !windows.contains(where: { $0.alertKey(event) }), let event = key(event) {
-            // `NSApplication` asks the window like this. It has only the menu
-            // bar besides, which `key` has asked, and would drop the key if the
-            // app is no longer in front.
-            let command = event.modifierFlags.contains(.command)
-            if !command || (event.type == .keyDown && !origin.performKeyEquivalent(with: event)) { origin.sendEvent(event) }
-        }
-        if let now = NSApp.keyWindow, now !== front { owner.keysGoTo = now }
+        #if HOST_TEST
+        if event.type == .keyDown { keysGiven += 1 }
+        #endif
+        guard !windows.contains(where: { $0.alertKey(event) }), let event = key(event) else { return }
+        guard event.modifierFlags.contains(.command) else { return window.sendEvent(event) }
+        // `NSApplication` asks the window and then the menu bar like this, and would
+        // drop the key if the app is no longer in front. `key` has asked the menu
+        // bar for a window of the app.
+        guard event.type == .keyDown, !window.performKeyEquivalent(with: event),
+              self.window(for: window) != nil || NSApp.mainMenu?.performKeyEquivalent(with: event) != true else { return }
+        window.sendEvent(event)
     }
 
-    /// The person clicked where the later keys go. The keys that they pressed
-    /// before the click still go where the focus was.
-    func keepFocus(from before: KeptFocus, in owner: WindowHost) {
-        guard owner.keptKeys > 0, canTurn(), let after = KeptFocus(in: owner), !after.matches(before) else { return }
-        if owner.focusBeforeKeys == nil { owner.focusBeforeKeys = before }
+    /// AppKit moves the focus in the press itself, before the keys in front of it
+    /// have had their turn. They still go where the focus is without the press, and
+    /// all that comes after it finds the focus where the person put it. So the press
+    /// has a place in the order, in front of what it does. What is ready comes
+    /// before AppKit moves the focus, so it runs first. The caller ends the press
+    /// when AppKit has returned.
+    func beginPress(_ event: NSEvent) -> Press? {
+        guard let window = event.window, let owner = self.window(for: window) else { return nil }
+        settleEarlierInput()
+        guard holdsKeys(of: owner) else { return nil }
+        let press = Press(event, in: window, of: owner, during: self.press)
+        self.press = press
+        owner.presses.append(press)
         turnQueue.place(QueuedEvent(InputStep { [weak owner] in
+            press.land()
             guard let owner else { return }
-            after.show(in: owner.window, typedAt: after.view === before.view ? before.selection?.location : nil)
+            owner.presses.removeAll { $0 === press }
+            guard let place = press.place else { return }
+            // Nobody can press a window under a sheet. An input in front opened it.
+            let covered = place.window.flatMap(owner.sheet(over:)) != nil
+            let focus = covered ? owner.focusBeforePresses.first { $0.window === place.window } : place
+            owner.focusBeforePresses.removeAll { $0.window === place.window }
+            focus?.show()
+            place.endHeldEdit()
         }, in: ObjectIdentifier(owner)))
+        return press
+    }
+
+    func endPress(_ press: Press) {
+        press.land()
+        self.press = press.outer
+        post {}
     }
 
     private func gestureWindow(of view: NSView) -> WindowHost? { window(for: view.window) ?? activeWindow }
@@ -179,43 +335,214 @@ extension Host {
     }
 }
 
+/// A key or a command that has not had its turn.
+@MainActor
+final class PendingKey {
+    struct Place {
+        weak var window: NSWindow?
+        /// The app shows it. If not, it is a panel of AppKit's.
+        let isOurs: Bool
+        /// What a sheet or a popover stands on.
+        weak var below: NSWindow?
+    }
+
+    /// Where the person typed it, and the window whose order it keeps.
+    private(set) var typed: Place
+    private(set) weak var home: WindowHost?
+    /// Where the input before it has brought the person since.
+    private(set) var place: Place
+    /// How much the person had done when they typed it. See `WindowHost.lastInput`.
+    let number: UInt64
+    /// The last press before it that has not had its turn either.
+    fileprivate private(set) var press: Press?
+
+    init(_ place: Place, in home: WindowHost?, number: UInt64) {
+        (typed, self.place, self.home, self.number) = (place, place, home, number)
+    }
+
+    /// It has a place in the order of this window from now on.
+    fileprivate func wait(in owner: WindowHost) {
+        if owner !== home { (typed, home) = (place, owner) }
+        press = owner.presses.last
+    }
+
+    fileprivate func move(to place: Place) { self.place = place }
+}
+
 /// The key or the click that a step is about.
 struct KeptInput {
     let cause: ObserveRunLoop.DeferredInput?
 }
 
-/// The view that has the keyboard, and what is selected in its text.
+/// A press that has the input of its window in front of it.
+@MainActor
+final class Press {
+    private(set) weak var window: NSWindow?
+    private weak var owner: WindowHost?
+    let outer: Press?
+    private let event: NSEvent
+    private let before: KeptFocus
+    private var landed = false
+    private weak var receiver: NSView?
+    /// Where it put the focus. Nil when the person pressed something else, such as
+    /// a button. What comes later then goes where the input in front leaves it.
+    private(set) var place: KeptFocus?
+
+    fileprivate init(_ event: NSEvent, in window: NSWindow, of owner: WindowHost, during outer: Press?) {
+        (self.event, self.window, self.owner, self.outer) = (event, window, owner, outer)
+        before = KeptFocus(in: window)
+    }
+
+    /// Whether it opens the menu of the text where it landed.
+    var opensTextMenu: Bool {
+        (event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))) && place?.selection != nil
+    }
+
+    /// AppKit has moved the focus, if this press does. Look before anything else can.
+    func land() {
+        guard !landed else { return }
+        landed = true
+        guard let window, let owner else { return }
+        let after = KeptFocus(in: window)
+        guard !after.matches(before) || reaches(after) else { return }
+        place = after
+        // The places of the other presses in the text need it too, so it stays.
+        if after.selection != nil { (window.firstResponder as? NSTextView)?.textStorage?.delegate = owner.host?.editedPlaces }
+        if !owner.focusBeforePresses.contains(where: { $0.window === window }) { owner.focusBeforePresses.append(before) }
+    }
+
+    /// The `mouseDown` of a list runs, for a press on it or on a row that passed
+    /// it on. That is when AppKit gives a list the focus.
+    func reached(_ view: NSView) { receiver = view }
+
+    /// AppKit sets no focus when the view has it already, so nothing shows whether
+    /// the press was for the view. A text gets the focus from a press on it, but
+    /// not from the middle button. `WaitingInputTests.partsThatTakeTheFocus`
+    /// compares this with what AppKit does for each part of these views.
+    private func reaches(_ focus: KeptFocus) -> Bool {
+        guard let window, let view = focus.view else { return false }
+        if receiver === view { return true }
+        guard focus.selection != nil, event.type != .otherMouseDown else { return false }
+        let content = window.contentView, place = event.locationInWindow
+        let hit = content?.hitTest(content?.superview?.convert(place, from: nil) ?? place)
+        return hit === view || (hit != nil && hit === window.firstResponder)
+    }
+
+    /// The text that has the focus where it landed, if it is the one with this storage.
+    fileprivate func text(in storage: ObjectIdentifier) -> NSTextView? {
+        landed ? place?.text(with: storage) : nil
+    }
+
+    fileprivate func follow(_ change: TextChange) { place?.follow(change) }
+
+    fileprivate func holdEdit() { place?.holdEdit() }
+}
+
+/// The view that has the keyboard, or that none has, and what is selected in its text.
 @MainActor
 struct KeptFocus {
     private(set) weak var view: NSView?
-    let selection: NSRange?
-    private let length: Int
+    private(set) weak var window: NSWindow?
+    private(set) var selection: NSRange?
+    private let isNowhere: Bool
+    /// The person edits a label here, and it can be one of a list's.
+    private let editsLabel: Bool
+    private weak var list: ListBox?
+    private var draft: EditableLabel.DraftSnapshot?
 
-    init?(in owner: WindowHost) {
-        guard let view = owner.focusResponder else { return nil }
-        self.view = view
-        let text = Self.text(in: owner.window)
-        selection = text?.selectedRange()
-        length = text?.string.utf16.count ?? 0
+    init(in window: NSWindow) {
+        view = window.focusResponder
+        self.window = window
+        isNowhere = view == nil
+        let label = view as? EditableLabel
+        editsLabel = label?.editing == true
+        list = label?.list
+        selection = Self.text(in: window)?.selectedRange()
     }
 
     func matches(_ other: KeptFocus) -> Bool { view === other.view && selection == other.selection }
 
-    /// `typedAt` is where earlier keys typed meanwhile, which moved the rest.
-    func show(in window: NSWindow, typedAt place: Int? = nil) {
-        guard let view, view.window === window else { return }
-        if (Self.text(in: window)?.delegate as? NSView ?? window.firstResponder as? NSView) !== view {
-            window.makeFirstResponder(view)
+    /// The text that has the focus now, if it is this one and it has this storage.
+    func text(with storage: ObjectIdentifier) -> NSTextView? {
+        guard let window, let view, view === window.focusResponder, let text = Self.text(in: window),
+              text.textStorage.map(ObjectIdentifier.init) == storage else { return nil }
+        return text
+    }
+
+    mutating func follow(_ change: TextChange) {
+        guard let selection else { return }
+        let start = change.moves(selection.location)
+        let end = selection.length > 0 ? change.moves(selection.upperBound, asEnd: true) : start
+        self.selection = NSRange(location: start, length: max(start, end) - start)
+    }
+
+    func show() {
+        guard let window else { return }
+        if isNowhere {
+            if window.focusResponder != nil { window.makeFirstResponder(nil) }
+            return
         }
+        guard let view, view.window === window else { return }
+        if editsLabel, let label = view as? EditableLabel, label.editor == nil {
+            if let draft { label.afterMoving(draft) }
+            if label.editor == nil { label.begin(in: list) }
+        }
+        if window.focusResponder !== view { window.makeFirstResponder(view) }
         guard var selection, let text = Self.text(in: window) else { return }
-        let now = text.string.utf16.count
-        if let place, selection.location > place { selection.location = max(place, selection.location + now - length) }
-        selection.location = min(selection.location, now)
-        selection.length = min(selection.length, now - selection.location)
+        let length = text.string.utf16.count
+        selection.location = min(selection.location, length)
+        selection.length = min(selection.length, length - selection.location)
         text.setSelectedRange(selection)
     }
 
+    /// The focus goes back for an older key. AppKit takes the editor of a label away
+    /// then, but the person has not ended the edit, so the app hears nothing.
+    fileprivate mutating func holdEdit() {
+        guard editsLabel, let window, let label = view as? EditableLabel, label === window.focusResponder else { return }
+        draft = label.beforeMoving() ?? draft
+    }
+
+    /// The edit ends after all when the focus did not come back.
+    fileprivate func endHeldEdit() {
+        if draft != nil { (view as? EditableLabel)?.endUnlessShown() }
+    }
+
     private static func text(in window: NSWindow) -> NSTextView? { window.firstResponder as? NSTextView }
+}
+
+/// Hears each edit of a text where a press waits. The notification of an edit comes
+/// after AppKit has processed it, and its range can then cover the whole line.
+@MainActor
+final class EditedPlaces: NSObject, NSTextStorageDelegate {
+    private weak var host: Host?
+
+    init(_ host: Host) { self.host = host }
+
+    nonisolated func textStorage(_ storage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions,
+                                 range: NSRange, changeInLength delta: Int) {
+        guard Thread.isMainThread, mask.contains(.editedCharacters) else { return }
+        let id = ObjectIdentifier(storage)
+        MainActor.assumeIsolated { host?.placesFollow(TextChange(range, changeInLength: delta), in: id) }
+    }
+}
+
+/// What an edit replaced, in UTF-16 units, as the text storage reports it.
+struct TextChange {
+    private let start: Int
+    private let oldEnd: Int
+    private let newEnd: Int
+
+    init(_ range: NSRange, changeInLength delta: Int) {
+        (start, oldEnd, newEnd) = (range.location, range.upperBound - delta, range.upperBound)
+    }
+
+    /// A place before the change stays, one after it moves along, and one inside
+    /// goes to its end.
+    /// The end of a selection stays in front of what comes in at that place.
+    func moves(_ place: Int, asEnd: Bool = false) -> Int {
+        if place < start || (asEnd && place == start) { return place }
+        return place >= oldEnd ? place + newEnd - oldEnd : newEnd
+    }
 }
 
 extension NSEvent {

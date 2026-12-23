@@ -40,6 +40,7 @@ final class OutlineTable: NSOutlineView, RowTable {
     }
 
     override func mouseDown(with event: NSEvent) {
+        outline?.tookPress()
         let index = row(at: convert(event.locationInWindow, from: nil))
         if index < 0 || (index == selectedRow && event.modifierFlags.contains(.command)) {
             outline?.deselectAll()
@@ -316,6 +317,8 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         if let row = item as? Node { requestDisclosure(row, expand: expand, order: .nextTurn) }
         return false
     }
+
+    fileprivate func tookPress() { host?.press?.reached(table) }
 
     func requestDisclosure(_ row: Node, expand: Bool, order: Host.EventOrder = .immediate) {
         guard !quiet, let host, let owner, row.parent === owner,

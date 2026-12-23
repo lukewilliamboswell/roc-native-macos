@@ -40,7 +40,8 @@ extension Host {
         let flags = Menus.keyFlags(event.modifierFlags) | (down && event.isARepeat ? 16 : 0)
         let result = routeKey(event, name: name, code: Keymap.keyCode(event.keyCode), flags: flags,
                               in: owner, from: origin, modal: owner.sheetOwner != nil || popover != nil,
-                              menu: menu, using: AppKitMenuCommands())
+                              menu: menu, using: origin === NSApp?.keyWindow ? AppKitMenuCommands() as any MenuCommands
+                                  : WindowMenuCommands(window: origin, main: owner.window))
         guard result == .appKit else { return nil }
         // AppKit's normal dispatch can offer the same event to the menu bar
         // again. Keep the rest of its responder processing intact.
