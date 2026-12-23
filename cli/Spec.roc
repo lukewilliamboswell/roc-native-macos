@@ -377,6 +377,7 @@ Spec := [].{
 		ScreenSize(I64, I64),
 		Renderer(Str),
 		RequireMetal,
+		RequireSlices,
 		BenchSurfaces(I64),
 		ExpectProbe(Loc, I64, I64, List(Field)),
 		ExpectSurfaces(List(Field)),
@@ -618,6 +619,7 @@ Spec := [].{
 		for step in parsed.steps {
 			match step.op {
 				Renderer("metal") | RequireMetal => return Err(Unportable("the spec requires Metal"))
+				RequireSlices => return Err(Unportable("the spec requires jobs that give way after a slice"))
 				Renderer("auto") => return Err(Unportable("the spec chooses a renderer based on the Mac"))
 				FrameClock("display") => return Err(Unportable("the spec uses the display clock"))
 				RequireAvTiming => return Err(Unportable("the spec requires ROC_AV_TIMING=1"))
@@ -823,7 +825,7 @@ Spec := [].{
 
 	## What the host printed, read back: the observation of each step that
 	## made one, the step that failed and why, and whether it finished.
-	Run : { observed : List({ step : U64, lines : List(Str) }), failed : Try({ step : U64, message : Str, lines : List(Str) }, [None]), skipped : Try(U64, [None]), late : List(Str), done : Bool }
+	Run : { observed : List({ step : U64, lines : List(Str) }), failed : Try({ step : U64, message : Str, lines : List(Str) }, [None]), skipped : Try({ step : U64, why : Str }, [None]), late : List(Str), done : Bool }
 
 	## Read the host's standard output: `@k obs` or `@k fail MESSAGE`
 	## starts a record, each `|LINE` adds a line to it, `@k skip WHY` says the
@@ -857,10 +859,10 @@ Spec := [].{
 							}
 							Err(_) => {}
 						}
-					[k, "skip", ..] =>
+					[k, "skip", .. as rest] =>
 						match U64.from_str(k) {
 							Ok(step) => {
-								$skipped = Ok(step)
+								$skipped = Ok({ step, why: Str.join_with(rest, " ") })
 							}
 							Err(_) => {}
 						}
@@ -984,7 +986,7 @@ Spec := [].{
 			}
 			match run.skipped {
 				# The rest is not judged: this Mac cannot run it.
-				Ok(at) if at == step.number => return $result
+				Ok(at) if at.step == step.number => return $result
 				_ => {}
 			}
 			seen = $by_step.get(step.number) ?? Err(Missing)
@@ -1215,7 +1217,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "require-slices", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1411,7 +1413,7 @@ acts : Spec.Op -> Bool
 acts = |op|
 	match op {
 		Press(_) | Focus(_) => Bool.True
-		HoldAnswers | AwaitWork | AwaitAnswer(_) | AwaitComputing(_) | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		HoldAnswers | AwaitWork | AwaitAnswer(_) | AwaitComputing(_) | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireSlices | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
 
@@ -2330,7 +2332,9 @@ step_form = |form, number, source_bytes| {
 		("renderer", [Sym(r, _)]) if r == "metal" or r == "cg" or r == "auto" => Renderer(r)
 		("renderer", _) => return usage("(renderer metal), (renderer cg) or (renderer auto)")
 		("require-metal", []) => RequireMetal
-		("require-metal", _) => return usage("(require-metal), which ends the spec, passing, on a Mac without a Metal device")
+		("require-metal", _) => return usage("(require-metal), which ends the spec, as not run, on a Mac without a Metal device")
+		("require-slices", []) => RequireSlices
+		("require-slices", _) => return usage("(require-slices), which ends the spec, as not run, on a Mac where jobs do not give way after a slice")
 		("bench-surfaces", [Int(n, _)]) if n >= 1 => BenchSurfaces(n)
 		("bench-surfaces", _) => return usage("(bench-surfaces N), N frames a size with each renderer, reported and never judged")
 		("expect-probe", [l, Int(x, _), Int(y, _), .. as rest]) if x >= 0 and y >= 0 => {
@@ -2379,7 +2383,7 @@ step_form = |form, number, source_bytes| {
 		("expect-sources", [_, ..]) => ExpectSources(report_pairs(head, args)?)
 		("expect-sources", _) => return usage("(expect-sources :level \"0.67\" …)")
 		("require-av-timing", []) => RequireAvTiming
-		("require-av-timing", _) => return usage("(require-av-timing), which ends the spec, passing, unless ROC_AV_TIMING=1 asks for real-clock timing")
+		("require-av-timing", _) => return usage("(require-av-timing), which ends the spec, as not run, unless ROC_AV_TIMING=1 asks for real-clock timing")
 		("mark-av-timing", []) => MarkAvTiming
 		("mark-av-timing", _) => return usage("(mark-av-timing), which starts the timing report again from now")
 		("expect-av-offset", [_, ..]) => ExpectAvOffset(report_pairs(head, args)?)
@@ -3362,6 +3366,7 @@ lowered = |op|
 		ScreenSize(w, h) => ["screen-size", w.to_str(), h.to_str()]
 		Renderer(r) => ["renderer", r]
 		RequireMetal => ["require-metal"]
+		RequireSlices => ["require-slices"]
 		BenchSurfaces(n) => ["bench-surfaces", n.to_str()]
 		ExpectProbe(l, x, y, _) => ["probe"].concat(loc_fields(l)).concat([x.to_str(), y.to_str()])
 		ExpectSurfaces(_) => ["surfaces"]
@@ -4831,7 +4836,7 @@ expect Spec.parse("(test \"links\" (steps (expect-absent (link)) (click (link \"
 expect {
 	text = "(test \"t\" (steps (require-metal) (expect-visible (text \"x\"))))"
 	run = Spec.read_run("@1 skip no Metal device\n@done\n")
-	Spec.parse(text).map_ok(|p| (Spec.judge(p, run, Judged).problems.len(), Spec.lower(p))) == Ok((0, "roc-spec 1\n0\ttime\t0\n1\trequire-metal\n2\tfind\t1\ttext\tx\n"))
+	run.skipped == Ok({ step: 1, why: "no Metal device" }) and Spec.parse(text).map_ok(|p| (Spec.judge(p, run, Judged).problems.len(), Spec.lower(p))) == Ok((0, "roc-spec 1\n0\ttime\t0\n1\trequire-metal\n2\tfind\t1\ttext\tx\n"))
 }
 
 ## The timing expectations hold bounds, not values: the mean's size, the
@@ -4868,11 +4873,12 @@ expect Spec.parse("(test \"portable\" (steps (click (button \"+\")) (mark-metric
 	.map_ok(|parsed| Spec.portable(parsed).map_ok(Spec.lower)) == Ok(Ok("roc-spec 1\n0\ttime\t0\n1\tclick\t1\tbutton\t+\n4\tfind\t1\tbutton\t+\n"))
 
 ## A Metal choice, a Metal gate, and an audio timing gate can depend on the Mac.
-expect ["(renderer metal)", "(require-metal)", "(require-av-timing)"].map(
+expect ["(renderer metal)", "(require-metal)", "(require-slices)", "(require-av-timing)"].map(
 	|step| Spec.parse("(test \"portable\" (steps ${step}))").map_ok(Spec.portable),
 ) == [
 	Ok(Err(Unportable("the spec requires Metal"))),
 	Ok(Err(Unportable("the spec requires Metal"))),
+	Ok(Err(Unportable("the spec requires jobs that give way after a slice"))),
 	Ok(Err(Unportable("the spec requires ROC_AV_TIMING=1"))),
 ]
 

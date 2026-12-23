@@ -2001,6 +2001,7 @@ matrix! = |update, colour| {
 						Updated => {
 							$recorded = Bool.True
 						}
+						NotRun(why) => note!("  NOT RUN ${dir}/${spec}: ${why}")
 						_ => {}
 					}
 				}

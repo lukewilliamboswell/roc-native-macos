@@ -71,7 +71,7 @@ SpecCase := [].{
 		Ok({})
 	}
 
-	Verdict : Try([Passed, Recorded], Str)
+	Verdict : Try([Passed, Recorded, NotRun(Str)], Str)
 
 	## The bounds that a run of a spec file kept, whichever of its sizes it had.
 	Kept : { file : Str, held : List(Spec.Held) }
@@ -92,6 +92,7 @@ SpecCase := [].{
 	run_each! = |limit, runs, colour| {
 		began = Monotonic.now!()
 		var $problems = []
+		var $not_run = []
 		var $kept = []
 		var $ended = 0
 		var $waiting = runs
@@ -117,10 +118,14 @@ SpecCase := [].{
 					label = match verdict {
 						Ok(Passed) => "PASS"
 						Ok(Recorded) => "SAVE"
+						Ok(NotRun(_)) => "SKIP"
 						Err(_) => "FAIL"
 					}
 					Stdout.line!(Repo.progress({ index: $ended, total: runs.len(), name, outcome: Repo.paint(label, colour), ms }))?
 					match verdict {
+						Ok(NotRun(why)) => {
+							$not_run = $not_run.append("  ${name}: ${why}")
+						}
 						Ok(_) => {}
 						Err(problem) => {
 							$problems = $problems.append("${name}: ${problem}")
@@ -133,7 +138,11 @@ SpecCase := [].{
 				Sleep.millis!(5)?
 			}
 		}
-		Stdout.line!("Summary: ${(runs.len() - $problems.len()).to_str()} passed, ${$problems.len().to_str()} failed in ${Repo.millis(Monotonic.elapsed!(began).to_millis())}")?
+		missed = if ($not_run.is_empty()) "" else ", ${$not_run.len().to_str()} not run on this Mac"
+		Stdout.line!("Summary: ${(runs.len() - $problems.len() - $not_run.len()).to_str()} passed, ${$problems.len().to_str()} failed${missed} in ${Repo.millis(Monotonic.elapsed!(began).to_millis())}")?
+		for line in $not_run {
+			Stdout.line!(line)?
+		}
 		Ok({ problems: $problems, kept: $kept })
 	}
 
@@ -221,6 +230,7 @@ SpecCase := [].{
 			}
 			Passed => Ok(Passed)
 			Updated => Ok(Recorded)
+			NotRun(why) => Ok(NotRun(why))
 			Failed(problems) => Err(Str.join_with(problems, "\n  "))
 		}
 		Ok({ verdict, held })

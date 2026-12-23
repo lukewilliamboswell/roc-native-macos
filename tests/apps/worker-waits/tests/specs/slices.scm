@@ -5,6 +5,7 @@
   (setup (worker-pool 1))
   (expect-jobs :cancelled 2)
   (steps
+    (require-slices)
     (click (button "Count behind two endless jobs"))
     (await-work :computing 1)
     (expect-workers :running 1 :queued 2 :started 1 :answered 0 :preempted 0)

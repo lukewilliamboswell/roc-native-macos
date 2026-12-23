@@ -3,6 +3,7 @@
   (setup (worker-pool 1))
   (expect-jobs :cancelled 1)
   (steps
+    (require-slices)
     (click (button "Endless job"))
     (await-work :computing 1)
     (advance-time 10 :computing 1)

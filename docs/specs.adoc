@@ -775,7 +775,8 @@ cancelled, a spec shows step by step what happens. On a pool of one, with two su
 `:computing N` counts jobs that have started and neither wait nor have ended, on a thread or
 in line for one. Count only jobs that cannot end by themselves. When one of them
 answers during the step, it fails, because the number was then right only by luck. When one jump passes
-both a slice and a timeout, it is open whether the job gave way first, so use two.
+both a slice and a timeout, it is open whether the job gave way first, so use two. Begin such a spec with
+`(require-slices)`, because jobs do not give way on every Mac.
 
 `(live-effects)` and `(live-effects time)` give jobs the system's clocks, and
 `(live-effects)` and `(live-effects entropy)` the system's random bytes.
@@ -1219,11 +1220,12 @@ so its reports are the same on every run. The WAV files under
 | `(move-window X Y)` | drags the window's top-left corner to `X` points right and `Y` points down from the virtual screen's top left. Both coordinates are signed 32-bit integers. With `frame: Remember(name)`, moving or resizing the window saves its frame in the spec's local storage. Use `(reload)` to check the restored position and size
 | `(screen-size W H)` | puts the window on a screen with room for `W` by `H` points of content, in place of the spec's usual 1440 by 840 (xref:specs.adoc#dumps[Dumps]), and fits it again
 | `(renderer metal), (renderer cg), (renderer auto)` | draws display-paced surfaces with Metal (Core Graphics on a Mac without a device), with Core Graphics (a spec's default), or with Metal where there is a device, from here on
-| `(require-metal)` | ends the spec here, passing, on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can
+| `(require-metal)` | ends the spec here on a Mac without a Metal device (or with `ROC_SURFACE_RENDERER=cg`), so the steps after it, which need shaders to run, are judged only where they can. `test` lists such a spec as not run, and not as passed
+| `(require-slices)` | does the same where jobs do not xref:architecture-services.adoc#slices[give way after a slice], such as on an Intel Mac
 | `(bench-surfaces N)` | draws `N` trail frames offscreen at three sizes with each renderer, then each surface running shaders `N` times at 1600 × 1000, 2560 × 1664 and 2880 × 1800 pixels, and prints the time a frame (the shaders' GPU time alone) on standard error; it measures this Mac, so it is reported and never judged
 | `(render MS)` | with `(audio-clock manual)`, waits for a source that is `Loading`, as `(await-work)` does, and then renders `MS` of output, pausing whenever the measurements fall behind so that every chunk is measured (none dropped, so the same steps measure the same windows on every run), then publishes the status and the newest measurement
 | `(stall-analysis true), (stall-analysis false)` | stops and restarts the worker that measures audio chunks. On the manual clock, restarting drains the buffered chunks before the next step
-| `(require-av-timing)` | ends the spec here, passing, unless `ROC_AV_TIMING=1`: the steps after it play to the real output and draw at the display's pace (xref:test.adoc#av-sync[Measure audio/visual sync])
+| `(require-av-timing)` | ends the spec here, as not run, unless `ROC_AV_TIMING=1`: the steps after it play to the real output and draw at the display's pace (xref:test.adoc#av-sync[Measure audio/visual sync])
 | `(mark-av-timing)` | starts the audio/visual timing report again from now
 |===
 

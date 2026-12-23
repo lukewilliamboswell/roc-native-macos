@@ -8,6 +8,7 @@
 
 import HostCore
 import HostObserve
+import RocABI
 
 extension Host {
     /// Whether spec mode held the effect instead of letting its handler run it.
@@ -157,6 +158,9 @@ extension Host {
         guard let held else { return nil }
         let f = line.fields
         switch line.verb {
+        case "require-slices":
+            // The rest needs jobs that give way after their slice.
+            if zl_gives_way() == 0 { return .skipped("jobs do not give way on this Mac") }
         case "advance-time":
             guard (1...2).contains(f.count), let ms = Int64(f[0]), ms >= 0 else {
                 return .failed("advance-time needs a non-negative 64-bit integer", nil)

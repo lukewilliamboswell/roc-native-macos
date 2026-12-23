@@ -99,6 +99,7 @@ Cases := [].{
 		}
 		Stdout.line!("Running ${total.to_str()} specs${rewrite}...")?
 		var $failed = []
+		var $not_run = []
 		var $reported = 0.U64
 		var $sized = []
 		var $kept = []
@@ -140,6 +141,10 @@ Cases := [].{
 				}
 				Passed => Stdout.line!("PASS ${spec}")?
 				Updated => Stdout.line!("SAVE ${spec}")?
+				NotRun(why) => {
+					Stdout.line!("NOT RUN ${spec}: ${why}")?
+					$not_run = $not_run.append(spec)
+				}
 				Failed(problems) => {
 					Stdout.line!("FAIL ${spec}")?
 					for problem in problems.concat(judged.problems) {
@@ -161,7 +166,7 @@ Cases := [].{
 					}
 				}
 			}
-			if SpecFile.source_file(spec) != spec {
+			if SpecFile.source_file(spec) != spec and !$not_run.contains(spec) {
 				$sized = $sized.append({ spec, capture })
 			}
 			for shot in shots {
@@ -219,7 +224,7 @@ Cases := [].{
 		if !$failed.is_empty() {
 			return Err(CasesFailed({ failed: $failed, total }))
 		}
-		summary = if (update) "Ran ${total.to_str()} specs in update mode. Review the changes in ${Command.quote(specs)} before committing them." else "All ${total.to_str()} passed."
+		summary = if (update) "Ran ${total.to_str()} specs in update mode. Review the changes in ${Command.quote(specs)} before committing them." else if ($not_run.is_empty()) "All ${total.to_str()} passed." else "${(total - $not_run.len()).to_str()} of ${total.to_str()} passed. This Mac could not run ${Str.join_with($not_run, ", ")}."
 		skipped = if $reported > 0 {
 			subject = if ($reported == 1) "1 allocation bound was" else "${$reported.to_str()} allocation bounds were"
 			" ${subject} not judged in a ${profile_name} build. To judge them, use the default test mode with `--profile speed` and the same spec names and directory."
@@ -262,7 +267,7 @@ judged_run! = |run, path, observing| {
 	nothing = { findings: [], problems: [], unsure: Bool.False }
 	judged = match result.outcome {
 		_ if capture.is_empty() => nothing
-		Updated => nothing
+		Updated | NotRun(_) => nothing
 		Passed | Measured(_) => ObserveRun.judge!({ capture, spec: path.display(), finished: Bool.True }) ? |problem| ObserveFailed(problem)
 		Failed(_) => ObserveRun.judge!({ capture, spec: path.display(), finished: Bool.False }) ?? nothing
 	}

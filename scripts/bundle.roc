@@ -691,6 +691,7 @@ passes! : SpecRun.Run, Str => Try({}, Str)
 passes! = |run, what|
 	match SpecRun.run!(run) {
 		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
+		Ok({ outcome: NotRun(why), .. }) => Stdout.line!("NOT RUN ${run.spec}: ${why}").map_err(|_| "could not print a result")
 		Ok({ outcome: Failed(problems), .. }) => Err("${what} did not pass ${run.spec}:\n  ${Str.join_with(problems, "\n  ")}")
 		Err(error) => Err("${what} could not run ${run.spec}: ${Str.inspect(error)}")
 	}

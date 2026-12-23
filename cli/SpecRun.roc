@@ -15,10 +15,10 @@ import SpecFile
 SpecRun := [].{
 
 	## What a spec came to: it passed, `--update` rewrote its trees or
-	## lowered its allocation bounds (and everything else held), why it
-	## failed, one line per problem, or with `metrics` what it measured, one
+	## lowered its allocation bounds (and everything else held), why this Mac
+	## cannot run it from some step on, why it failed, one line per problem, or with `metrics` what it measured, one
 	## line per step that expects a metric and one for the whole run.
-	Outcome : [Passed, Updated, Failed(List(Str)), Measured(List(Str))]
+	Outcome : [Passed, Updated, NotRun(Str), Failed(List(Str)), Measured(List(Str))]
 
 	## How to run it: the program, the app's directory it runs from, the
 	## spec's path relative to that directory, whether to rewrite its dumps
@@ -212,7 +212,7 @@ SpecRun := [].{
 	settle! : Run, Path.Path, Str, Spec.Parsed, Str, Cmd.Child => Try(Result, _)
 	settle! = |{ spec, update: asked, bounds, metrics, .. }, path, source, parsed, out, child| {
 		# One size's trees and counts would not hold at the others.
-		update = asked and parsed.setup.sizes == Once
+		sized_once = asked and parsed.setup.sizes == Once
 		output = match child.wait!() {
 			Ok(done) => done
 			Err(CmdErr(error)) => return Ok(refused("${spec}: the app did not finish: ${Str.inspect(error)}"))
@@ -221,6 +221,7 @@ SpecRun := [].{
 		}
 		stderr = Str.from_utf8_lossy(output.stderr_bytes)
 		run = Spec.read_run(Str.from_utf8_lossy(output.stdout_bytes))
+		update = sized_once and run.skipped.is_err()
 		shots = parsed.steps.keep_oks(
 			|step| match step.op {
 				Screenshot(name) => {
@@ -231,7 +232,7 @@ SpecRun := [].{
 				_ => Err(NotTaken)
 			},
 		)
-		if metrics and output.status == Exited(0) and run.done {
+		if metrics and output.status == Exited(0) and run.done and run.skipped.is_err() {
 			return Ok({ outcome: Measured(Spec.measure(parsed, run).map(|{ pos, text }| SpecFile.located(spec, { pos, message: text }))), reported: [], held: [], shots, stderr })
 		}
 		(judged, wrote) = if update and output.status == Exited(0) and run.done {
@@ -258,7 +259,10 @@ SpecRun := [].{
 		}
 		all = problems.map(|problem| SpecFile.located(spec, problem)).concat(stopped)
 		outcome = if all.is_empty() {
-			if (wrote) Updated else Passed
+			match run.skipped {
+				Ok({ why, .. }) => NotRun(why)
+				Err(_) => if (wrote) Updated else Passed
+			}
 		} else {
 			Failed(all.concat(SpecFile.tail(stderr)))
 		}

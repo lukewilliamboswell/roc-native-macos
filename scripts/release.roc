@@ -610,6 +610,7 @@ run_case! = |app_dir, exe, name| {
 	spec = name
 	match SpecRun.run!({ program: exe, dir: app_dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [] }) {
 		Ok({ outcome: Passed, .. }) | Ok({ outcome: Updated, .. }) | Ok({ outcome: Measured(_), .. }) => Ok({})
+		Ok({ outcome: NotRun(why), .. }) => Stdout.line!("NOT RUN ${spec}: ${why}").map_err(|_| "could not print a result")
 		Ok({ outcome: Failed(problems), .. }) => Err(Str.join_with(problems, "\n  "))
 		Err(error) => Err("${exe} could not run ${spec}: ${Str.inspect(error)}")
 	}

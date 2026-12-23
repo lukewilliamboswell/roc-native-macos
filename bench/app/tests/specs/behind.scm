@@ -8,6 +8,7 @@
     (sizes "bench-size" 8 32 128))
   (expect-jobs :cancelled 6)
   (steps
+    (require-slices)
     (click (button "Open"))
     (expect-growth linear)
     (await-work :computing 2)

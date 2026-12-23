@@ -461,7 +461,7 @@ flash as it reaches the screen.
 The offset is seen less heard. The platform's `tests/apps/surface` fixture
 uses the same track in `tests/fixtures/sync-clicks.wav`. Its spec measures
 the offset on the real clock, so it
-runs only with `ROC_AV_TIMING=1`, and passes at `(require-av-timing)`
+runs only with `ROC_AV_TIMING=1`, and is not run beyond `(require-av-timing)`
 otherwise:
 
 [source,scheme]
