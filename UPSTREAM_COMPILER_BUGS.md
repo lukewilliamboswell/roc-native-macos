@@ -790,6 +790,31 @@ written in place. The engine keeps the whole store that way beside the state of
 the turn. Before, each answer copied the table of the requests in flight, 64,360
 bytes with 1,000 requests and 257,512 with 4,000.
 
+These are the bytes of one write to a list of numbers, with `--opt=dev` and with
+`--opt=speed --specialize=no` alike. With `--specialize=yes` each is 0.
+
+| The list is | 1,000 items | 4,000 items |
+|---|---|---|
+| beside a value of an open type, `{ value : a, list : List(U64) }`, for a number and for a text | 8,008 | 32,008 |
+| beside such a value and a second one in a box | 8,008 | 32,008 |
+| beside a value in a box alone, `{ value : Box(a), list : List(U64) }` | 0 | 0 |
+| an argument of its own, beside an argument of an open type | 0 | 0 |
+| in a record like the first one, which a returned function holds | 8,112 | 32,112 |
+| the same with the value in a box | 104 | 104 |
+
+So every value of an open type must be in a box, and one that is left out is
+enough for the copy. Two places in the engine had one:
+
+- **A view of a table** held the query and the view beside the columns of the
+  drawn rows. The first write of a column copied it, 40 bytes for each row.
+  Eight turns in one row took 104,176 bytes with 64 rows drawn and 386,800 with
+  256. With both in a box they take 25,200 with either.
+- **`remount_on`** held its key beside the block of its body. Eight turns in one
+  state took 95,216 bytes beside 63 other states and 390,128 beside 255. With
+  the key in a box they take 17,264 with either.
+
+The target `turn-cost` of roc-signals compares such turns at two sizes.
+
 A write through a cell of the store meets it too. These are the bytes of one
 turn with `--opt=dev` over a table of small rows, with one table in the store:
 
@@ -1729,6 +1754,111 @@ On 23 December 2026 we searched the engine, `platform/`, `cli/`, `examples/`,
 `tests/`, `bench/` and `scripts/` for a match on a tuple that unboxes a value
 inside. The only one is `same` in `engine/IdIndex.roc`, which does not use its
 parameters again. Once the pinned compiler has a fix, the tuple can come back.
+
+## A check with a cache crashes on a version of the engine
+
+- Name: `cached-engine-check`
+- Seen with: 0.1.0
+- Marked in: nothing
+- Upstream: none found.
+
+`roc check` crashes on one version of roc-signals' engine when it may use its
+cache, and passes with `--no-cache`. The ref
+`refs/roadmap/evidence/boxy-lowering-crash` of our roc-signals clone holds that
+version. In a checkout of it, with an empty cache:
+
+```sh
+XDG_CACHE_HOME=$(mktemp -d) roc check engine/Core.roc
+roc check --no-cache engine/Core.roc
+```
+
+The first command exits with `SIGSEGV` in `post-check boxy_lowering`, at the
+address `0xfffffffffffffffc`. It does so in every run, also with
+`engine/main.roc`. The second finds no errors, and so does `--no-cache` with
+`engine/main.roc`.
+
+The version adds one generic function, `state_done`, which gets the block of a
+site and a union of functions, and is called from eight places. Three functions
+that don't take the block, in its place, check with the cache too, and the engine
+has those. So nothing here is marked.
+
+We have no small program. The crash stays when the comments and all `expect`s
+go. Taking out what nothing in `Core.roc` uses leaves 19,976 lines that also
+crash, but `--no-cache` finds 43 errors in them, so they are no example of this
+bug. We stopped there because the engine no longer needs the function.
+
+`cached-undeclared-type` crashes in the same phase and also needs the cache, but
+there a type is missing. Whether both have one cause is not known. When the
+compiler moves, run the first command again, and delete this section if it
+passes.
+
+## A derived encoder faults when its state has a type that nothing names
+
+- Name: `open-type-in-hooks`
+- Seen with: 0.1.0
+- Marked in: nothing
+- Upstream: none found.
+
+A function gets an encoder with `encoder_for`, and its state has a type variable
+that occurs only in the state and in the result. When the caller drops that part
+of the result, nothing says what the type is. The check finds no error, and the
+program ends with a memory fault. roc-signals' codec did so in `roc test`, in a
+dev build and with `--opt=speed --specialize=no`.
+
+```roc
+Small := [].{
+	Out(scope) :: { count : U64, held : List(scope) }
+
+	Format :: {}.{
+		rename_field : Format, Str -> Str
+		rename_field = |_, name| name
+
+		encode_u64 : U64, Out(scope) -> Try(Out(scope), [])
+		encode_u64 = |_, Out.(out)| Ok(Out.({ ..out, count: out.count + 1 }))
+
+		encode_list : Out(scope), U64, (Out(scope), (Out(scope), (Out(scope) -> Try(Out(scope), err)) -> Try(Out(scope), err)) -> Try(Out(scope), err)) -> Try(Out(scope), err)
+		encode_list = |out, _, write| write(out, |inside, item| item(inside))
+
+		encode_record : Out(scope), U64, (Out(scope), (Out(scope), Str, (Out(scope) -> Try(Out(scope), err)) -> Try(Out(scope), err)) -> Try(Out(scope), err)) -> Try(Out(scope), err)
+		encode_record = |out, _, write| write(out, |inside, _, item| item(inside))
+	}
+
+	written : a -> { count : U64, held : List(scope) } where [a.encoder_for : Format -> (a, Out(scope) -> Try(Out(scope), []))]
+	written = |value| {
+		Shape : a
+		Ok(Out.(out)) = Shape.encoder_for(Format.{})(value, Out.({ count: 0, held: [] }))
+		out
+	}
+}
+
+Node := { label : U64, kids : List(Node) }.{
+	encoder_for : _
+}
+
+Value : { id : U64, tree : Node }
+
+open : Value -> U64
+open = |value| Small.written(value).count
+
+named : Value -> U64
+named = |value| {
+	out : { count : U64, held : List({}) }
+	out = Small.written(value)
+	out.count
+}
+
+expect open({ id: 1, tree: Node.{ label: 1, kids: [Node.{ label: 2, kids: [] }] } }) > 0
+```
+
+`roc test` faults on this file. With `named` in the last line in place of `open`
+it passes. So it does with `{ kids : List(Node) }` as the type `Node`, and with a
+`Value` of `tree` alone. A decoder has the same fault. A `where` rule for the
+type variable doesn't make the open call an error.
+
+That codec, for the payloads of workers, has such a state, with the type of the
+handles' scope in it. Its two functions therefore take a value of that type, so a
+call can't leave it open, and the comment there names this entry. When the
+compiler moves, run the example again, and drop the argument if it passes.
 
 ## A dev build loses what a passed local function holds
 
