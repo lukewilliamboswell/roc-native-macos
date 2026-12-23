@@ -169,8 +169,9 @@ among its parent's nodes from 1:
 tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: expected "Rest", saw "Reset"
 ----
 
-`roc run macos test --update` rewrites each `expect-dump` with what the app
-shows now, a node a line from where the tree starts. Write
+`roc run macos test --update` rewrites each `expect-dump` that no longer
+matches with what the app shows now, a node a line from where the tree
+starts. A tree that matches stays as you wrote it, with its `_`. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
 it. With `--profile speed`, `--update` can also lower allocation bounds.
 

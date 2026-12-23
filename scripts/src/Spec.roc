@@ -964,9 +964,9 @@ Spec := [].{
 		}
 	}
 
-	## The spec's source with each window, accessibility and menu tree replaced by
-	## the one the run showed, when it fits the spec, laid out a node a line from its
-	## column, and each allocation
+	## The spec's source with each window, accessibility and menu tree that the
+	## run does not match, and each `_`, replaced by the one it showed, when it
+	## fits the spec, laid out a node a line from its column, and each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
 	## and `expect-metric-delta-at-most` of `allocations`, `reallocations` or
 	## `allocated_bytes`) of the build's profile lowered when the run saw less. A
@@ -982,7 +982,7 @@ Spec := [].{
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
 			}
 			match (step.op, seen) {
-				(ExpectDump(tree), Ok(lines)) => {
+				(ExpectDump(tree), Ok(lines)) if tree.text == "_" or dump_matches(tree.text, lines).is_err() => {
 					dump = dump_literal(lines, tree.pos.column - 1).to_utf8()
 					# The test or demo, steps section and expect-dump enclose the replacement.
 					match read_form(dump, 3) {
@@ -1006,7 +1006,7 @@ Spec := [].{
 						_ => {}
 					}
 				}
-				(ExpectAccessibility({ pos, .. }), Ok(lines)) => {
+				(ExpectAccessibility({ pos, tree }), Ok(lines)) if !accessibility_current(tree, lines) => {
 					dump = dump_literal(lines, pos.column - 1).to_utf8()
 					match read_form_bounded(dump, 3, max_accessibility_depth + 3) {
 						Ok({ expr, start: from, end: to }) if accessibility_expected(expr).is_ok() =>
@@ -3739,6 +3739,14 @@ dump_matches = |want, lines|
 		(Err(problem), _) => Err("the expected tree is unreadable: ${problem.message}")
 	}
 
+## Whether an expected accessibility tree matches the one the run showed,
+## so that `--update` leaves it as written.
+accessibility_current = |tree, lines|
+	match (tree, observed_accessibility(lines)) {
+		(Expected(want), Ok(node)) => Spec.judge_accessibility(want, node).is_ok()
+		_ => Bool.False
+	}
+
 ## How far a size may move between systems, in points: the system's fonts
 ## decide it.
 tolerance_pt : I64
@@ -4244,6 +4252,14 @@ expect {
 	source = "(test \"x\"\n  (steps\n    (expect-dump _)))\n"
 	run = Spec.read_run("@1 obs\n|(window :width 1 :height 2\n|  (spacer))\n@done\n")
 	Spec.parse(source).map_ok(|p| Spec.update(source, p, run, Judged)) == Ok("(test \"x\"\n  (steps\n    (expect-dump (window :width 1 :height 2\n                   (spacer)))))\n")
+}
+
+## Updating leaves a tree that still matches as it was written, with what it
+## leaves out and its sizes within the tolerance.
+expect {
+	source = "(test \"x\" (steps (expect-dump (window :width _ :height 2 _))))"
+	run = Spec.read_run("@1 obs\n|(window :width 1 :height 4\n|  (spacer))\n@done\n")
+	Spec.parse(source).map_ok(|p| Spec.update(source, p, run, Judged)) == Ok(source)
 }
 
 ## A differing node is named by its path; `_` and sizes within the

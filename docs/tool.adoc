@@ -56,7 +56,7 @@ xref:develop.adoc#try-another-platform-or-compiler[Try another platform or compi
 Supply spec names without `.scm`. Test runs the named specs in the order
 given, running each once. With no names it selects every spec in the
 directory and skips demos. Choose at most one mode flag. `--update`
-rewrites selected view dumps and accessibility trees, and lowers allocation bounds with the `speed`
+rewrites the selected view dumps and accessibility trees that no longer match, and lowers allocation bounds with the `speed`
 profile. `--metrics` prints what the selected specs measured. A
 directory-wide `--check` includes demos. `--skip-expects` omits the expect
 stage in any mode. Use `--screenshot-on-failure` to save
