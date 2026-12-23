@@ -1232,7 +1232,6 @@ enum ListSelectionModelTests {
     private static func waitingClickEndsWithItsQuestion() throws {
         for change in [AlertTests.elem("ui-list-question", 90, in: 10), AlertTests.attr("filter", "a", at: 10)] {
             try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
-                run.host.apply([0] + AlertTests.attr("filter", "", at: 10))
                 try run.perform("userSelectPlaceholder", 500, 1_000)
                 try check(run.box.rowModel.pendingRow == 500, "The click did not wait for its row.")
                 run.host.apply([0] + change)
@@ -1359,7 +1358,6 @@ enum ListSelectionModelTests {
     private static func newFilterStartsAtTheTop() throws {
         try witness([("engineWindow", 0, 1_000), ("finish", 0, 1_000)]) { run in
             @MainActor func first() -> Int { run.box.table.rows(in: run.box.table.visibleRect).location }
-            run.host.apply([0] + AlertTests.attr("filter", "", at: 10))
             run.giveHeight()
             try run.perform("scroll", 900)
             // Rows change height when they load, so compare the row at the top.

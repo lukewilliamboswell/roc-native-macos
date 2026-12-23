@@ -314,7 +314,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var cells: [ObjectIdentifier: (row: Node, section: Bool, views: [NSTableCellView])] = [:]
     private var columns: [ListColumn] = []
     // What decides which rows are shown, and whether to start again at the top.
-    private var filter: String?
+    private var filter = ""
     private var returnsToTop = false
     /// How often AppKit asked for a row's view, for the test of long lists.
     private(set) var rowViewRequests = 0
@@ -1110,11 +1110,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// batch are in place before the list scrolls. Only the scroll position
     /// changes: the user can still be typing in a search field.
     func showFilter(_ text: String) {
-        if let filter, filter != text {
-            returnsToTop = true
-            rowModel.positionsChanged()
-        }
+        guard filter != text else { return }
         filter = text
+        // A list that is new with a filter shows no row yet.
+        returnsToTop = table.numberOfRows > 0
+        rowModel.positionsChanged()
     }
 
     private func movesEditor(_ field: EditableLabel, to index: Int, in change: RowBatchChange) -> Bool {
