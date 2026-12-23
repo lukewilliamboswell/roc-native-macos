@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-114 plans: 27 small, 57 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+113 plans: 27 small, 55 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -54,8 +54,8 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. The front of the lists | 1 | 0 | 1 | 0 |
-| 4. Apps and native UI | 16 | 4 | 7 | 5 |
+| 3. The front of the lists | 1 | 0 | 0 | 1 |
+| 4. Apps and native UI | 15 | 4 | 6 | 5 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
@@ -81,7 +81,7 @@ What is left of this milestone is a paged list that loses a click or selects the
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 275 | [Count every click in a paged list, and start a range at a selected row](collections/16-selection-ranges.md) | collections | M | 2 |
+| 275 | [Count every click in a paged list, and start a range at a selected row](collections/16-selection-ranges.md) | collections | L | 1 |
 
 ### 4. Apps and native UI
 
@@ -98,7 +98,6 @@ The native controls come first, and Contacts gets its window as soon as they all
 | 272 | [Let the choices, ranges and hints of a control change while it is shown](ui/live-choices-and-ranges.md) | ui | M |  |
 | 123 | [Drag rows to reorder a list and to move them between lists](collections/09-drag-rows.md) | collections | L | 1 |
 | 137 | [Let an app's windows merge into tabs](windows/09-window-tabs.md) | windows | S |  |
-| 278 | [Keep the page and the selection of a paged list in one platform helper](collections/18-ask-a-worker-for-a-page.md) | collections | M |  |
 | 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
 | 273 | [Find why a row's cells leave the table, and stop reloading the list to edit](collections/15-keep-a-rows-cells-attached.md) | collections | S |  |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
