@@ -158,9 +158,8 @@ final class WorkerThread: @unchecked Sendable {
 
     /// What each family of hosted effects keeps for a job.
     private(set) var files: JobFiles
-    /// The call that the running job waits in, if its service keeps one here. The
-    /// type is the service's own, so that this file does not name the service.
-    var call: AnyObject?
+    /// The call that the running job waits in, if its service keeps one here.
+    var call: WaitingCall?
 
     #if HOST_TEST
     /// Behave as if the system had no memory for a stack.

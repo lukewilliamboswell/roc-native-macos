@@ -301,6 +301,10 @@ when you expose a module or rename an entry.
 | A stream shows the table as it was when it began, whatever is written, rolled back or undone meanwhile. Nothing runs in a transaction that SQLite undid. A close ends every stream.
 | Replay against the system's SQLite, with four witnesses
 
+| `models/cmd_process.qnt` for `ProcessLife` in `host/core/ProcessLife.swift`, as `ChildProcess` and `ProcessWatch` in `host/workers` use it
+| No signal goes to a number that macOS has taken back. A program that was closed, or that a quit leaves behind, has ended with what it started. Its end is taken once, after the close, and is told the same each time.
+| Replay only
+
 | `models/tcp_connection.qnt` for `TcpState` in `host/core/TcpState.swift` and `TcpConnection` in `host/workers/TcpConnection.swift`
 | Every byte is read once and in order, also after a read that timed out. A line ends where the server ended it, no byte is searched twice, and a line read that waits holds at most one line. A receive needs a read, and at most one is held. A read or a write that could go on is told so. A connection ends once.
 | Actions of live connections, with a seeded walk and tests against a listener

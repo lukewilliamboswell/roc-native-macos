@@ -5,7 +5,7 @@ module grants {
   type Reply = Done | WrongContext | RunHandler | Hold | Deny | Stop
   type Table = { features: Set[int], variant: bool }
 
-  pure val featureIds = Set(1, 2, 3, 4, 5)
+  pure val featureIds = Set(1, 2, 3, 4, 5, 6)
   pure val empty = { features: Set(), variant: false }
 
   var state: {

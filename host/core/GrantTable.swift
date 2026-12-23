@@ -6,9 +6,10 @@ package enum Feature: Hashable, Sendable {
     case audio
     case sqlite
     case tcp
+    case cmd
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite, .tcp, .cmd]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -22,6 +23,7 @@ package enum Feature: Hashable, Sendable {
         case .audio: return "Grants.audio"
         case .sqlite: return "Grants.sqlite"
         case .tcp: return "Grants.tcp"
+        case .cmd: return "Grants.cmd"
         }
     }
 }
@@ -35,8 +37,9 @@ package struct GrantTable: Equatable, Sendable {
     private let features: [Feature]
     private let origins: [HttpOrigin]
     private let endpoints: [TcpEndpoint]
+    private let programs: [String]
 
-    package static let empty = GrantTable(features: [], origins: [], endpoints: [])
+    package static let empty = GrantTable(features: [], origins: [], endpoints: [], programs: [])
     private static let malformed = GrantProblem("the engine returned a malformed grant table")
 
     package func contains(_ feature: Feature) -> Bool { features.contains(feature) }
@@ -66,6 +69,10 @@ package struct GrantTable: Equatable, Sendable {
             }
         }
     }
+
+    /// Whether a job may start the program at this path. Another spelling of a path in
+    /// the list, such as one with `..`, is another path.
+    package func admits(program: String) -> Bool { programs.contains { $0.utf8.elementsEqual(program.utf8) } }
 
     package enum RedirectDecision: Equatable {
         case follow
@@ -97,6 +104,7 @@ package struct GrantTable: Equatable, Sendable {
         var features: [Feature] = []
         var origins: [HttpOrigin] = []
         var endpoints: [TcpEndpoint] = []
+        var programs: [String] = []
         var previous: UInt8 = 0
         for _ in 0..<count {
             let id = try input.byte()
@@ -107,10 +115,11 @@ package struct GrantTable: Equatable, Sendable {
             var body = GrantReader(bytes: try input.take(length))
             if feature == .http { origins = try body.httpOrigins() }
             if feature == .tcp { endpoints = try body.tcpEndpoints() }
+            if feature == .cmd { programs = try body.programs() }
             guard body.bytes.isEmpty else { throw malformed }
         }
         guard input.bytes.isEmpty else { throw malformed }
-        return GrantTable(features: features, origins: origins, endpoints: endpoints)
+        return GrantTable(features: features, origins: origins, endpoints: endpoints, programs: programs)
     }
 
     private struct GrantReader {
@@ -149,6 +158,16 @@ package struct GrantTable: Equatable, Sendable {
                 case 2 where port == 0 && host.isEmpty: return .any
                 default: throw malformed
                 }
+            }
+        }
+
+        mutating func programs() throws -> [String] {
+            let count = try length()
+            guard count <= 64 else { throw malformed }
+            return try (0..<count).map { _ in
+                let path = try take(try length())
+                guard path.first == UInt8(ascii: "/"), !path.contains(0) else { throw malformed }
+                return String(decoding: path, as: UTF8.self)
             }
         }
 

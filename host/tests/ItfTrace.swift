@@ -14,6 +14,7 @@ enum ReplayModels {
     }
 
     private static let models: [String: Model] = [
+        CmdProcessModelTests.model: .replay(CmdProcessModelTests.replay),
         HandleTableModelTests.model: .replay(HandleTableModelTests.replay),
         KeyFocusModelTests.model: .replay(KeyFocusModelTests.replay),
         MediaQueriesModelTests.model: .replay(MediaQueriesModelTests.replay),

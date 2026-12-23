@@ -10,6 +10,36 @@ private let wrongContext: UInt8 = 254
 /// What it answers when the handle went away in a message.
 private let closed: UInt8 = 48
 
+/// A call of a hosted function that waits more than once, from its start to its answer.
+/// The worker keeps it, and a job that is stopped leaves it there. Only the job's
+/// coroutine uses it.
+protocol WaitingCall: AnyObject {
+    /// The event to wait for, or nil once there is an answer.
+    func next(in context: UnsafeMutablePointer<WorkerContext>) -> OpaquePointer?
+    /// How long that wait can last from now.
+    var milliseconds: UInt64 { get }
+    func answer(in context: UnsafeMutablePointer<WorkerContext>) -> RocList
+}
+
+/// The worker runtime asks for this between the waits of a call (host/zig/src/call.zig).
+/// It returns before the coroutine lets its thread go.
+@_cdecl("zl_host_call_next")
+public func callNext(_ milliseconds: UnsafeMutablePointer<UInt64>?) -> OpaquePointer? {
+    guard let context = WorkerContext.task(), let call = context.pointee.thread.call else { return nil }
+    guard let event = call.next(in: context) else { return nil }
+    milliseconds?.pointee = call.milliseconds
+    return event
+}
+
+@_cdecl("zl_host_call_answer")
+public func callAnswer() -> RocList {
+    guard let context = WorkerContext.task(), let call = context.pointee.thread.call else {
+        return WorkerContext.answer([wrongContext])
+    }
+    context.pointee.thread.call = nil
+    return call.answer(in: context)
+}
+
 @_cdecl("zl_host_parked")
 public func workerParked(_ context: UnsafeMutableRawPointer?, _ kind: UInt8) {
     context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.parked(UInt32(kind))
@@ -89,4 +119,6 @@ private func checkWaitSignatures() {
     _ = zl_host_stream_offer(RocList(), nil)
     _ = zl_host_read_next()
     _ = zl_host_read_ended()
+    _ = zl_host_call_next(nil)
+    _ = zl_host_call_answer()
 }

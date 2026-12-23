@@ -1,0 +1,193 @@
+import Darwin
+import HostCore
+import RocABI
+import Synchronization
+
+/// What a job asked the host to start.
+struct ProgramCommand {
+    enum Errors: UInt8 { case pipe = 0, discard, merge }
+
+    var program: String
+    var arguments: [String] = []
+    var folder: String?
+    var environment: [(name: String, value: String)] = []
+    var errors = Errors.pipe
+}
+
+/// A program that the host started, with the host's ends of its pipes. Only the job's
+/// coroutine reads, writes and closes them. The watch and a quit use what the lock has.
+/// Nothing here waits: a pipe that has nothing says so, and `changed` tells of more.
+final class ChildProcess: ExclusiveResource, @unchecked Sendable {
+    /// Set when it has ended, and when a pipe that was asked about is ready.
+    let changed = ZlEvent()
+    private let life = Mutex(ProcessLife())
+    /// Set once, before the watch knows of it.
+    private(set) var number: pid_t = 0
+    private var input: Int32 = -1, output: Int32 = -1, errors: Int32 = -1
+
+    enum Stream { case output, errors }
+
+    /// How it ended, or nil while it runs.
+    var exit: ProcessExit? { life.withLock { $0.exit } }
+
+    // MARK: Starting
+
+    /// Start `command`, or answer the system's error. No shell has a part in it.
+    /// `hasInput`: the host writes its input, which is otherwise empty.
+    func start(_ command: ProgramCommand, hasInput: Bool) -> Int32 {
+        var theirs: [Int32] = []
+        defer { for end in theirs { Darwin.close(end) } }
+        /// The host's end of a pipe, and the program's, which closes here once it has started.
+        func pipe(hostReads: Bool) -> (host: Int32, child: Int32)? {
+            var ends: [Int32] = [-1, -1]
+            guard roc_program_pipe(&ends, hostReads ? 0 : 1) == 0 else { return nil }
+            theirs.append(ends[hostReads ? 1 : 0])
+            return (ends[hostReads ? 0 : 1], ends[hostReads ? 1 : 0])
+        }
+
+        var actions: posix_spawn_file_actions_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else { return ENOMEM }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        if hasInput {
+            guard let ends = pipe(hostReads: false) else { return __error().pointee }
+            input = ends.host
+            posix_spawn_file_actions_adddup2(&actions, ends.child, STDIN_FILENO)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+        }
+        guard let ends = pipe(hostReads: true) else { return __error().pointee }
+        output = ends.host
+        posix_spawn_file_actions_adddup2(&actions, ends.child, STDOUT_FILENO)
+        switch command.errors {
+        case .pipe:
+            guard let ends = pipe(hostReads: true) else { return __error().pointee }
+            errors = ends.host
+            posix_spawn_file_actions_adddup2(&actions, ends.child, STDERR_FILENO)
+        case .discard: posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
+        case .merge: posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO)
+        }
+        posix_spawn_file_actions_addchdir_np(&actions, command.folder ?? "/")
+
+        var attributes: posix_spawnattr_t?
+        guard posix_spawnattr_init(&attributes) == 0 else { return ENOMEM }
+        defer { posix_spawnattr_destroy(&attributes) }
+        // Every descriptor of the app closes but the three above, and every signal does
+        // what it does by default. The group is for ending what the program starts too.
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        posix_spawnattr_setpgroup(&attributes, 0)
+        var all = ~sigset_t(0), none = sigset_t(0)
+        posix_spawnattr_setsigdefault(&attributes, &all)
+        posix_spawnattr_setsigmask(&attributes, &none)
+
+        var argv = CStrings([command.program] + command.arguments), environ = CStrings(Self.environment(command.environment))
+        defer {
+            argv.free()
+            environ.free()
+        }
+        guard ProcessWatch.begin() else { return __error().pointee }
+        var started: pid_t = 0
+        let problem = posix_spawn(&started, command.program, &actions, &attributes, argv.pointers, environ.pointers)
+        guard problem == 0 else { return problem }
+        number = started
+        ProcessWatch.add(self)
+        return 0
+    }
+
+    /// What a program needs to find its user's files, and nothing else of the app's.
+    private static let inherited: [(name: String, value: String)] = ["HOME", "USER", "LOGNAME", "TMPDIR"].compactMap { name in
+        getenv(name).map { (name, String(cString: $0)) }
+    } + [("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")]
+
+    private static func environment(_ changes: [(name: String, value: String)]) -> [String] {
+        var all = inherited
+        for change in changes {
+            all.removeAll { $0.name == change.name }
+            all.append(change)
+        }
+        return all.map { "\($0.name)=\($0.value)" }
+    }
+
+    // MARK: Its life
+
+    private func act(_ change: (inout ProcessLife) -> ProcessLife.Step) {
+        let isGone = life.withLock { life in
+            let step = change(&life)
+            // An error says that all of the group have ended, or are another user's.
+            if step.signals { _ = killpg(number, SIGKILL) }
+            if step.reaps { while waitpid(number, nil, 0) < 0, __error().pointee == EINTR {} }
+            return step.reaps
+        }
+        if isGone { ProcessWatch.forget(number) }
+    }
+
+    /// The watch has it in its list now, and still holds the list.
+    func isWatched(isEnding: Bool) { act { $0.start(isEnding: isEnding) } }
+
+    func kill() { act { $0.kill() } }
+
+    /// Look whether it has ended, and leave it its number. False when macOS has said so
+    /// and does not have the end yet.
+    func look() -> Bool {
+        guard exit == nil else { return true }
+        var info = siginfo_t()
+        // Only this thread takes the end of a program that `close` left running, so the
+        // number is this program's.
+        guard waitid(P_PID, id_t(number), &info, WEXITED | WNOWAIT | WNOHANG) == 0 else {
+            if __error().pointee == EINTR { return false }
+            fatal("macOS lost the end of program \(number) (error \(__error().pointee))")
+        }
+        guard info.si_pid == number else { return false }
+        let code = UInt8(truncatingIfNeeded: info.si_status)
+        act { $0.found(info.si_code == CLD_EXITED ? .exited(code) : .signalled(code)) }
+        changed.set()
+        return true
+    }
+
+    func close() {
+        for end in [input, output, errors] where end >= 0 { Darwin.close(end) }
+        (input, output, errors) = (-1, -1, -1)
+        act { $0.close() }
+    }
+
+    // MARK: Its pipes
+
+    enum Read {
+        case bytes(Int)
+        case ended
+        /// `changed` is set when there is more.
+        case wait
+    }
+
+    /// Read into `buffer` what the program has written.
+    func read(_ stream: Stream, into buffer: UnsafeMutableRawBufferPointer) -> Read {
+        let end = stream == .output ? output : errors
+        guard end >= 0 else { return .ended }
+        while true {
+            let count = Darwin.read(end, buffer.baseAddress, buffer.count)
+            if count > 0 { return .bytes(count) }
+            if count < 0, __error().pointee == EINTR { continue }
+            guard count < 0, __error().pointee == EAGAIN else { return .ended }
+            ProcessWatch.ask(end, EVFILT_READ, of: number)
+            return .wait
+        }
+    }
+}
+
+/// Strings as C takes them, with a null pointer at the end.
+private struct CStrings {
+    private(set) var pointers: [UnsafeMutablePointer<CChar>?]
+
+    init(_ strings: [String]) {
+        pointers = strings.map { string in
+            let bytes = string.utf8CString
+            let copy = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count)
+            for (index, byte) in bytes.enumerated() { copy[index] = byte }
+            return copy
+        } + [nil]
+    }
+
+    mutating func free() {
+        for pointer in pointers { pointer?.deallocate() }
+        pointers = []
+    }
+}

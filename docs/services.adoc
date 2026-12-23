@@ -38,6 +38,9 @@ Without this grant every open answers `NotGranted`.
 | Permits <<tcp,TCP connections>> of worker jobs to the endpoints listed, so list
 `Grants.workers` too. An empty list admits none. Any other connect answers
 `NotGranted` before the host looks up a name.
+| `Grants.cmd({ programs: list })`
+| Permits <<cmd,the programs>> at these paths to worker jobs, so list `Grants.workers`
+too. Any other path answers `NotGranted` before the host looks at the disk.
 | `Grants.check(config)`
 | Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
 |===
@@ -73,6 +76,17 @@ IPv6 address make no difference. An IPv4 address inside an IPv6 address and a
 zone such as `%en0` are invalid. `localhost` admits only `localhost`, not `127.0.0.1` or
 `::1`. A port is from 1 through 65535.
 
+=== Programs
+
+List at most 64 programs, each with its whole path, such as `/usr/bin/codesign`. A path
+is compared letter by letter. So a link to the program, another case and a path with `..`
+are refused, even where macOS would find the same file.
+
+The grant is for what is at the path when the job runs it. Who may write there can put
+another program in its place, so list paths that only an administrator can change. And the
+host sees only the program that the job starts. `/bin/sh`, `/usr/bin/env`, `git` or `make`
+run others themselves, so to list one of them is to grant whatever it can run.
+
 === Redirects
 
 A redirect within the same origin is followed up to the redirect limit.
@@ -94,6 +108,8 @@ The following examples show the sentences the host prints.
 | `grants entry 1, Grants.http, cannot be sealed: it lists 65 origins and the limit is 64`
 | `NotAnOrigin`
 | `grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an exact origin; write a scheme, a host and an optional port, such as "https://api.github.com"`
+| `NotAProgram`
+| `grants entry 1, Grants.cmd, cannot be sealed: "codesign" is not the path of a program; write all of it from the first slash, such as "/usr/bin/codesign"`
 | `RepeatedOrigin`
 | `grants entry 1, Grants.http, cannot be sealed: "https://EXAMPLE.com." repeats an origin`
 |===
@@ -843,6 +859,72 @@ line behind it when you call it again.
 The first connection to a machine on the local network makes macOS ask the person
 for permission. They can take longer than 5 seconds, so give such an address a longer
 `connect_timeout`. A connection to this Mac asks nothing.
+
+[#cmd]
+== Programs
+
+`Cmd` runs another program of the Mac from a worker job. It needs `Grants.cmd` with the
+program's path, and `Grants.workers`. No shell reads the command: an argument arrives as
+it is, with its spaces, quotes and `$`.
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `Cmd.new(path)`
+| A command for the program at an absolute path. The functions below add to it, and
+nothing starts until `output!`.
+| `command.args(list)`
+| Adds arguments. Put `"--"` before one that a person or a server wrote, if the program
+knows it, or the program can take it for an option.
+| `command.arg_file(file)`
+| Adds the path of a file that a person picked or dropped. The program opens it by itself.
+| `command.cwd(folder)`
+| The folder it starts in, as an absolute path. It is `/` otherwise.
+| `command.env({ name, value })`
+| Sets a variable.
+| `command.stderr(to)`
+| Where its errors go: `Pipe` for a stream of their own, `Discard`, or `MergeStdout` into
+the output, in the order in which they were written.
+| `command.output!()`
+| Runs it to its end with an empty input, and answers `{ exit, stdout, stderr }`. It
+reads both streams at the same time and holds up to 16 MiB of each. Unless you call
+`stderr`, the errors are in `stderr`.
+|===
+
+`exit` is `Exited(status)` or `Signalled(signal)`. A program says with a status other than 0
+that something failed, and that is no error of `output!`.
+
+A program has `HOME`, `USER`, `LOGNAME` and `TMPDIR` of the app, the `PATH`
+`/usr/bin:/bin:/usr/sbin:/sbin` and what `env` sets. It has no other variable and no open
+file of the app. It runs as the person who uses the app and can do what they can.
+
+A job that waits for a program holds no worker. A program has no time limit of its own, so
+give the job a `timeout`. When the job ends in any way, or the app quits, the program is
+killed with what it started. One that puts itself into another group of processes gets
+away, and an app that is itself killed or crashes ends none. A page and a preparation get
+`WrongContext`.
+
+[cols="1,3",options="header"]
+|===
+| Error | Meaning
+
+| `NotGranted` | `Grants.cmd` does not list this path. A name such as `codesign` is in no
+list.
+| `NotFound` | There is nothing at the path, or a script names an interpreter that is not
+there.
+| `NotExecutable` | It is a folder, may not be run, or has no form that macOS runs.
+| `InvalidArgument({ index })` | This argument has a NUL byte. The first one has 0.
+| `FileArgument({ index })` | This file is a part of another, was made by a job or came
+with a response, or has gone or changed since it was picked.
+| `InvalidSetting` | `cwd` is no folder with an absolute path. Or a name in `env` is empty,
+has a `=` or starts with `DYLD_`, or there is a NUL byte.
+| `TooManyProcesses({ limit })` | A job can run 16 at once and the app 256. The files and
+other handles of a job take from its 256 too.
+| `TooLarge({ limit })` | It wrote more than 16 MiB to one stream, and was killed.
+| `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)`, such as 7 for
+arguments that are too long. `NoFixture` is a spec without `(live-effects cmd)`.
+|===
 
 [#sqlite]
 == SQLite

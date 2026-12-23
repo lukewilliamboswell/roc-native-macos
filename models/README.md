@@ -39,6 +39,9 @@ against `WorkerSchedule`. Its worker threads exist in the model only. Run
 `sqlite_db` replays streams of rows, writes and transactions against the system's
 SQLite. Run `blueprint run test-models -- sqlite_db`.
 
+`cmd_process` replays the start, the end and the close of a program against
+`ProcessLife`. Run `blueprint run test-models -- cmd_process`.
+
 `tcp_connection` replays reads, lines, writes, timeouts and ends against `TcpState`, and
 `tcp_policy` replays connects against the sealed grants. Run
 `blueprint run test-models -- tcp_connection tcp_policy`.

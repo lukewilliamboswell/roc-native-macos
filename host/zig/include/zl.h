@@ -136,22 +136,30 @@ zl_event *zl_host_read_next(void);
 // when a builder could not take the range: it unwinds the job's call.
 uint8_t zl_host_read_ended(void);
 
-// For a call of platform/TcpHost.roc by the running job. One of the first four
-// takes the arguments and begins the call. Then zl_host_tcp_next uses what has
-// come. It returns the event to wait for and for how many milliseconds, or NULL
-// when zl_host_tcp_answer has the answer.
+// For a hosted function of the running job that can wait more than once. One of the
+// functions below takes the arguments and begins the call. Then zl_host_call_next uses
+// what has come. It returns the event to wait for and for how many milliseconds, or
+// NULL when zl_host_call_answer has the answer.
+zl_event *zl_host_call_next(uint64_t *wait_ms);
+RocList zl_host_call_answer(void);
+
+// They begin a call of platform/TcpHost.roc.
 void zl_host_tcp_connect(RocList request);
 void zl_host_tcp_read(uint64_t token, uint64_t max);
 void zl_host_tcp_write(uint64_t token, RocList bytes);
 void zl_host_tcp_line(uint64_t token);
-zl_event *zl_host_tcp_next(uint64_t *wait_ms);
-RocList zl_host_tcp_answer(void);
+
+// They begin a call of platform/CmdHost.roc.
+void zl_host_cmd_output(RocList request);
 
 // The hosted functions of platform/TcpHost.roc that wait.
 RocList roc_wait_tcp_connect(RocList request);
 RocList roc_wait_tcp_read(uint64_t token, uint64_t max);
 RocList roc_wait_tcp_write(uint64_t token, RocList bytes);
 RocList roc_wait_tcp_line(uint64_t token);
+
+// The hosted functions of platform/CmdHost.roc that wait.
+RocList roc_wait_cmd_output(RocList request);
 
 // Where the first of these bytes is in a text, or `count` when it has none.
 uint64_t zl_find(const uint8_t *text, uint64_t count, uint8_t byte);

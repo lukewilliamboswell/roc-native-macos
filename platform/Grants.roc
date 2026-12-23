@@ -55,6 +55,16 @@ Grants := [].{
 	tcp : { endpoints : List([Exact(Str, U16), AnyHostOn(U16), AnyEndpoint]) } -> Grant
 	tcp = |{ endpoints }| GrantHost.tcp(endpoints)
 
+	## Let `Cmd` start these programs from a worker job. Write each path in full,
+	## such as `"/usr/bin/codesign"`. It is compared letter by letter, so another
+	## spelling of it, or a link to it, is refused. List at most 64, and
+	## `Grants.workers` too.
+	##
+	## A program runs as the person who uses the app and can start others itself. So
+	## a shell, `env` or `git` in this list lets the app run what they run.
+	cmd : { programs : List(Str) } -> Grant
+	cmd = |{ programs }| GrantHost.cmd(programs)
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

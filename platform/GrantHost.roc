@@ -5,7 +5,7 @@ import ServiceWire
 ## Private startup authority. The public module exposes the types without
 ## exposing their constructors, the canonical table or the hosted calls.
 GrantHost := [].{
-	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint))], register! : () => {} }
+	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite, Tcp(List(Endpoint)), Cmd(List(Str))], register! : () => {} }
 	Config :: { grants : List(Grant) }
 
 	Problem := [
@@ -16,6 +16,9 @@ GrantHost := [].{
 		TooManyEndpoints({ entry : U64, count : U64 }),
 		NotAnEndpoint({ entry : U64, host : Str, port : U16 }),
 		RepeatedEndpoint({ entry : U64, host : Str, port : U16 }),
+		TooManyPrograms({ entry : U64, count : U64 }),
+		NotAProgram({ entry : U64, path : Str }),
+		RepeatedProgram({ entry : U64, path : Str }),
 	].{
 		is_eq : _
 	}
@@ -58,6 +61,12 @@ GrantHost := [].{
 		register!: || registered(Hosted.register_tcp!()),
 	}
 
+	cmd : List(Str) -> Grant
+	cmd = |programs| {
+		data: Cmd(programs),
+		register!: || registered(Hosted.register_cmd!()),
+	}
+
 	## Called by the host after validating the table, once at startup.
 	register! : Config => {}
 	register! = |configured| {
@@ -80,6 +89,7 @@ GrantHost := [].{
 				Audio => (3, "Grants.audio")
 				Sqlite => (4, "Grants.sqlite")
 				Tcp(_) => (5, "Grants.tcp")
+				Cmd(_) => (6, "Grants.cmd")
 			}
 			if $sections.contains(feature) {
 				return Err(ListedTwice({ entry, grant: name }))
@@ -87,11 +97,12 @@ GrantHost := [].{
 			body = match grant.data {
 				Http(origins) => seal_origins(entry, origins)?
 				Tcp(endpoints) => seal_endpoints(entry, endpoints)?
+				Cmd(programs) => seal_programs(entry, programs)?
 				_ => []
 			}
 			$sections = $sections.insert(feature, body)
 		}
-		bytes = [1.U8, 2, 3, 4, 5].fold(
+		bytes = [1.U8, 2, 3, 4, 5, 6].fold(
 			ServiceWire.put_u32([], $sections.len().to_u32_wrap()),
 			|out, feature| match $sections.get(feature) {
 				Ok(body) => ServiceWire.put_u32(out.append(feature), body.len().to_u32_wrap()).concat(body)
@@ -137,6 +148,9 @@ GrantHost := [].{
 		TooManyEndpoints({ entry, count }) => "grants entry ${entry.to_str()}, Grants.tcp, cannot be sealed: it lists ${count.to_str()} endpoints and the limit is 64"
 		NotAnEndpoint({ entry, host, port }) => "grants entry ${entry.to_str()}, Grants.tcp, cannot be sealed: ${show_endpoint(host, port)} is not an endpoint; write a host without a scheme or a wildcard and a port above 0, such as Exact(\"imap.example.com\", 993)"
 		RepeatedEndpoint({ entry, host, port }) => "grants entry ${entry.to_str()}, Grants.tcp, cannot be sealed: ${show_endpoint(host, port)} repeats an endpoint"
+		TooManyPrograms({ entry, count }) => "grants entry ${entry.to_str()}, Grants.cmd, cannot be sealed: it lists ${count.to_str()} programs and the limit is 64"
+		NotAProgram({ entry, path }) => "grants entry ${entry.to_str()}, Grants.cmd, cannot be sealed: ${quote_origin(path)} is not the path of a program; write all of it from the first slash, such as \"/usr/bin/codesign\""
+		RepeatedProgram({ entry, path }) => "grants entry ${entry.to_str()}, Grants.cmd, cannot be sealed: ${quote_origin(path)} is listed twice"
 	}
 }
 
@@ -212,6 +226,25 @@ seal_endpoints = |entry, endpoints| {
 		$parsed = $parsed.append({ secure: form, host, port })
 	}
 	Ok($parsed.sort_with(compare_origin).fold(ServiceWire.put_u32([], endpoints.len().to_u32_wrap()), write_origin))
+}
+
+## Programs are paths, each a length and its bytes, as they are written.
+seal_programs : U64, List(Str) -> Try(List(U8), GrantHost.Problem)
+seal_programs = |entry, programs| {
+	if programs.len() > 64 {
+		return Err(TooManyPrograms({ entry, count: programs.len() }))
+	}
+	var $seen = Set.empty()
+	for path in programs {
+		if !path.starts_with("/") or path.to_utf8().contains(0) {
+			return Err(NotAProgram({ entry, path }))
+		}
+		if $seen.contains(path) {
+			return Err(RepeatedProgram({ entry, path }))
+		}
+		$seen = $seen.insert(path)
+	}
+	Ok(programs.fold(ServiceWire.put_u32([], programs.len().to_u32_wrap()), ServiceWire.put_str))
 }
 
 write_origin : List(U8), GrantHost.Origin -> List(U8)
@@ -339,3 +372,8 @@ expect GrantHost.seal(GrantHost.config([GrantHost.tcp([AnyHostOn(0)])])) == Err(
 expect GrantHost.seal(GrantHost.config([GrantHost.tcp([Exact("::1", 1), Exact("[0:0::1]", 1)])])) == Err(RepeatedEndpoint({ entry: 1, host: "[0:0::1]", port: 1 }))
 expect GrantHost.seal(GrantHost.config([GrantHost.tcp(List.repeat(AnyEndpoint, 65))])) == Err(TooManyEndpoints({ entry: 1, count: 65 }))
 expect GrantHost.explain(NotAnEndpoint({ entry: 1, host: "a b", port: 25 })) == "grants entry 1, Grants.tcp, cannot be sealed: \"a b\" on port 25 is not an endpoint; write a host without a scheme or a wildcard and a port above 0, such as Exact(\"imap.example.com\", 993)"
+
+expect GrantHost.seal(GrantHost.config([GrantHost.cmd(["/b", "/a"])])) == Ok([1, 0, 0, 0, 6, 16, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, '/', 'b', 2, 0, 0, 0, '/', 'a'])
+expect GrantHost.seal(GrantHost.config([GrantHost.cmd(["codesign"])])) == Err(NotAProgram({ entry: 1, path: "codesign" }))
+expect GrantHost.seal(GrantHost.config([GrantHost.cmd(["/a", "/a"])])) == Err(RepeatedProgram({ entry: 1, path: "/a" }))
+expect GrantHost.seal(GrantHost.config([GrantHost.cmd(List.repeat("/a", 65))])) == Err(TooManyPrograms({ entry: 1, count: 65 }))

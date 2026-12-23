@@ -51,6 +51,17 @@ static inline int roc_file_copy_attributes(int from, int to) {
     return fcopyfile(from, to, NULL, COPYFILE_XATTR);
 }
 
+// A pipe between the app and a program. No other program gets an end of it. The
+// host's end never waits, and a write to a program that is gone sends no signal.
+static inline int roc_program_pipe(int ends[2], int host) {
+    if (pipe(ends) != 0) return -1;
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+    fcntl(ends[host], F_SETFL, O_NONBLOCK);
+    if (host == 1) fcntl(ends[host], F_SETNOSIGPIPE, 1);
+    return 0;
+}
+
 // Open a folder of the user's to name files in, without a lock.
 static inline int roc_folder_open(const char *path) {
     return openat(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);

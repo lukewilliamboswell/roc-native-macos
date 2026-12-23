@@ -774,6 +774,7 @@ platform allocations.
 | Audio command and subscriptions | `Grants.audio`
 | SQLite, inside a job | `Grants.sqlite` and `Grants.workers`
 | TCP connection, inside a job | `Grants.tcp`, the endpoint and `Grants.workers`
+| Program, inside a job | `Grants.cmd`, its path and `Grants.workers`
 | File read, digest and URL | Free with a held file
 | Local and session storage, timers, media changes, environment snapshot,
 window title, stored files and saves | Free

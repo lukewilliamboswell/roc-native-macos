@@ -75,13 +75,14 @@ void zl_host_tcp_connect(RocList request) { check(request.length == 3, "the requ
 void zl_host_tcp_read(uint64_t token, uint64_t max) { check(token == 7 && max == 9, "a read names its connection and size"); }
 void zl_host_tcp_write(uint64_t token, RocList bytes) { check(token == 7 && bytes.length == 3, "a write brings its bytes"); }
 void zl_host_tcp_line(uint64_t token) { check(token == 7, "a line names its connection"); }
-zl_event *zl_host_tcp_next(uint64_t *wait_ms) {
+void zl_host_cmd_output(RocList request) { check(request.length == 3, "the command reaches its host"); }
+zl_event *zl_host_call_next(uint64_t *wait_ms) {
     if (zl_current() == NULL || tcp_steps == 3 || ++tcp_steps == 3) return NULL;
     if (tcp_steps == 2) zl_event_set(peer_event);
     *wait_ms = tcp_steps == 2 ? ZL_NO_DEADLINE : 20;
     return peer_event;
 }
-RocList zl_host_tcp_answer(void) { return (RocList){ .length = zl_current() == NULL ? 254 : 5 }; }
+RocList zl_host_call_answer(void) { return (RocList){ .length = zl_current() == NULL ? 254 : 5 }; }
 
 // The third offer of an update finds room, and the waits find a set event.
 static zl_event *room_event;
@@ -253,7 +254,7 @@ static uint8_t wait_on_a_held_clock(void *context) {
     const uint64_t start = milliseconds();
     check(roc_wait_tcp_connect(list).length == 5 && tcp_steps == 3, "a call goes on until it has its answer");
     check(milliseconds() - start >= 19 && atomic_load(&parked_for_peer), "a held clock changed the wait for a peer");
-    check(roc_wait_tcp_read(7, 9).length == 5 && roc_wait_tcp_write(7, list).length == 5, "a call answers");
+    check(roc_wait_tcp_read(7, 9).length == 5 && roc_wait_tcp_write(7, list).length == 5 && roc_wait_cmd_output(list).length == 5, "a call answers");
     zl_event_free(peer_event);
     return 0;
 }

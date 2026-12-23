@@ -8,7 +8,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [App, Audio, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
+	exposes [App, Audio, Cmd, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Tcp, Ui, Wire, Worker]
 	packages { engine: "../../wt-signals-f99073aa/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -28,6 +28,7 @@ platform ""
 	}
 	hosted {
 		"roc_grant_register_audio": Hosted.register_audio!,
+		"roc_grant_register_cmd": Hosted.register_cmd!,
 		"roc_grant_register_http": Hosted.register_http!,
 		"roc_grant_register_sqlite": Hosted.register_sqlite!,
 		"roc_grant_register_tcp": Hosted.register_tcp!,
@@ -55,6 +56,7 @@ platform ""
 		"roc_task_stored": Hosted.stored!,
 		"roc_tcp_boxed": TcpHost.boxed!,
 		"roc_tcp_close": TcpHost.close!,
+		"roc_wait_cmd_output": CmdHost.output!,
 		"roc_wait_look_again": WaitHost.look_again!,
 		"roc_wait_read": WaitHost.read!,
 		"roc_wait_sleep": WaitHost.sleep!,
@@ -89,6 +91,8 @@ import SqliteHost
 import StreamHost
 import System
 import SystemFacts
+import Cmd
+import CmdHost
 import Tcp
 import TcpHost
 import Ui

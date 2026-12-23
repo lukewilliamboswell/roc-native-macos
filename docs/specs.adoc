@@ -501,7 +501,7 @@ run. A spec ends after its last step, through the same teardown as quitting.
 | `(expect-tab-order LOC …)` | the window's complete key-view loop contains the given controls, in order. Supply at least one locator
 | `(expect-media-subscriptions "QUERY" N)` | exactly `N` subscriptions to that declared query are active
 | `(expect-workers …)` | the worker pool's counts it names, such as `:answered 8`, are these
-| `(expect-handles :file N :connection N :database N :rows N :kept N)` | the page and its workers hold this many open files and builders, TCP connections, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
+| `(expect-handles :file N :connection N :process N :database N :rows N :kept N)` | the page and its workers hold this many open files and builders, TCP connections, programs, databases, streams of a database's rows, or xref:services.adoc#kept-inputs[inputs kept for a preparation], together. Name at least one kind. A file counts until nothing in the app holds it any more, so a small drop shows that the app lets go of its files
 | `(expect-saved-text "name" "text")` | the file saved under that name holds this text, of at most 64 KiB
 | `(expect-stored-file "key" "path")` | the file stored under the key has the same bytes as the fixture
 | `(expect-no-stored-file "key")` | nothing is stored under the key
@@ -1030,11 +1030,12 @@ changing the compiler and record the bounds with the profile that ships.
 | `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
 | `(database "name" "FILE")` | copies a file, such as a damaged one, to the app's own database of that name, as `Sqlite.open_app_db!` opens it. A link is followed, so the app never writes to the fixture. A reload keeps the database that is there
 | `(database-pages "name" N)` | lets that database grow to `N` pages. A page has 4,096 bytes, unless the file from `(database …)` has another size, and a file never shrinks to `N`. A write that needs more fails as on a full disk, with SQLite's code 13. The step of the same name changes `N`, also for a database that is open
-| `(live-effects)` | runs HTTP requests, timers, intervals, TCP connections and the time of worker jobs for real, and gives jobs the system's random bytes
+| `(live-effects)` | runs HTTP requests, timers, intervals, TCP connections, programs and the time of worker jobs for real, and gives jobs the system's random bytes
 | `(live-effects http)` | runs HTTP requests for real and keeps timers and intervals virtual
 | `(live-effects time)` | runs timers, intervals and <<job-time,the time of worker jobs>> on the real clock and keeps HTTP requests held
 | `(live-effects entropy)` | gives jobs the system's random bytes (<<job-time,a job's clocks>>)
 | `(live-effects tcp)` | makes the connections of `Tcp` for real. Without it, one that the grants admit answers `Unavailable(NoFixture)`. Their timeouts are in real time, and `(advance-time …)` waits for the job
+| `(live-effects cmd)` | starts the programs of `Cmd` for real. Without it, one that the grants admit answers `Unavailable(NoFixture)`. The programs use the Mac's own time and files, so run only ones that every Mac has and that change nothing
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===
 

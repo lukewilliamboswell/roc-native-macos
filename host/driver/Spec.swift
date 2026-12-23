@@ -174,6 +174,7 @@ extension Host {
         if live != .all && live != .timeOnly { JobTimes.give(clock: steps.clock.now) }
         if live != .all && live != .entropyOnly { JobTimes.give(seed: 0x726f_632d_7370_6563) }
         if live != .all && live != .tcpOnly { JobNetwork.isAbsent.store(true, ordering: .relaxed) }
+        if live != .all && live != .cmdOnly { JobPrograms.isAbsent.store(true, ordering: .relaxed) }
     }
 
     /// Setup lines (`k` 0), before mount's first step.
@@ -261,7 +262,8 @@ extension Host {
                 case ["time"]: held?.live = .timeOnly
                 case ["entropy"]: held?.live = .entropyOnly
                 case ["tcp"]: held?.live = .tcpOnly
-                default: fatal("spec input: live expects http, time, entropy, tcp or no arguments")
+                case ["cmd"]: held?.live = .cmdOnly
+                default: fatal("spec input: live expects http, time, entropy, tcp, cmd or no arguments")
                 }
             default:
                 guard let result = serviceSpecStep(line) else { fatal("spec input: unknown setup \(line.verb)") }

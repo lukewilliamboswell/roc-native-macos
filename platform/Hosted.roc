@@ -83,6 +83,7 @@ Hosted := [].{
 	register_audio! : () => U8
 	register_sqlite! : () => U8
 	register_tcp! : () => U8
+	register_cmd! : () => U8
 	register_http! : () => U8
 	register_workers! : () => U8
 }

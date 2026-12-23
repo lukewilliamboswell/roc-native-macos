@@ -60,11 +60,11 @@ The app delegate owns `Grants` for the life of the process. Before
 constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
 The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
 Byte 0 introduces a `u32` count and ascending sections of `feature:u8
-length:u32 body`. Features 1 to 5 denote HTTP, workers, audio, SQLite
-and TCP. HTTP and TCP carry a body, a `u32` count followed by tuples of a byte, a
+length:u32 body`. Features 1 to 6 denote HTTP, workers, audio, SQLite,
+TCP and `Cmd`. HTTP and TCP carry a body, a `u32` count followed by tuples of a byte, a
 length-prefixed host and a `u16` port. The byte is a scheme flag for HTTP. For TCP it
 is 0 for `Exact`, 1 for `AnyHostOn` with an empty host, and 2 for `AnyEndpoint` with
-port 0 too. The decoder rejects unknown
+port 0 too. For `Cmd` the body is a count and the paths, each with its length. The decoder rejects unknown
 or repeated sections, malformed fields and trailing data.
 
 [mermaid]
@@ -876,15 +876,15 @@ sequenceDiagram
     participant Net as Network.framework
     Roc->>Zig: read!(token, max)
     Zig->>Swift: zl_host_tcp_read
-    Zig->>Swift: zl_host_tcp_next
+    Zig->>Swift: zl_host_call_next
     Swift->>Net: nw_connection_receive
     Swift-->>Zig: the event to wait for
     Note over Zig: The job gives up its place
     Net->>Swift: bytes, on the connection's queue
     Swift->>Zig: sets the event
-    Zig->>Swift: zl_host_tcp_next
+    Zig->>Swift: zl_host_call_next
     Swift-->>Zig: no event
-    Zig->>Swift: zl_host_tcp_answer
+    Zig->>Swift: zl_host_call_answer
     Swift-->>Roc: a list with the bytes
 ....
 
@@ -958,6 +958,34 @@ xref:captures.adoc#capture-transitions[transitions family], with counts and neve
 byte. It names what macOS reported and when, such as `received`, `fails` and `stalls`,
 which is an open connection that lost its way to the peer. The lines that a job read
 between two other steps have one step together.
+
+[#cmd]
+=== Programs
+
+`ChildProcess` is a program that a job started, `ProcessLife` in `host/core` what the host
+may do with its number, and `HostedCmd.swift` the hosted functions. A call waits as one
+of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
+`zl_host_call_next`.
+
+* *A path is compared before the disk is read.* The order is the context, the grant, the
+  settings, the arguments and then the handle's slot. `posix_spawn` gets the path as it
+  is granted, and looks in no `PATH`.
+* *The kernel's pipe is the only buffer.* A read takes what is there without a wait. When
+  there is nothing, `kqueue` tells the job of more. A program that nobody reads stops at
+  a full pipe. `output!` empties both pipes in turn, so neither can hold up the other.
+* *One thread watches every program.* `ProcessWatch` has one `kqueue` for the ends of all
+  programs and for the pipes that a job waits for. It starts with the first program.
+* *A number is used only while it is the program's.* macOS gives the number of a program to
+  another one once its end was taken. So `waitid` reads how it ended and leaves the
+  number, and the end is taken when the job lets go of the program. A signal, a look and
+  the taking hold one lock. `models/cmd_process.qnt` has the order.
+* *A program ends with what it started.* It leads a group of its own, and a close sends
+  `SIGKILL` to the group: when the job lets go, is stopped or crashes. A quit does it for
+  every program, also one that is just starting, and does not wait for the jobs. A program
+  that moved itself to another group gets away, and so do all when the app itself is killed.
+* *The program inherits little.* `POSIX_SPAWN_CLOEXEC_DEFAULT` closes every descriptor but
+  the standard three. Signals do what they do by default and none is blocked. The
+  environment is made anew.
 
 [#sqlite]
 === SQLite

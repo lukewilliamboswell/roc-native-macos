@@ -309,6 +309,17 @@ Bytes to send are copied by Swift's
 because Swift does not import the C function that creates one. `nm -u` on the
 compiled `TcpConnection.swift` lists these references.
 
+## Programs a job runs
+
+A job starts another program with `posix_spawn`, whose file actions and attributes
+are declared and defined in XNU's public
+[posix_spawn.c](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/spawn/posix_spawn.c).
+`waitid` reads how it ended and leaves its number in use, from
+[XNU's system calls](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master).
+`killpg` ends it with what it started, from
+[Libc](https://github.com/apple-oss-distributions/Libc/blob/main/compat-43/FreeBSD/killpg.c).
+`nm -u` on the compiled `ChildProcess.swift` lists these references.
+
 ## Stopping a job
 
 `host/zig/src/stop.zig` interrupts a stopped job with libsystem_pthread's

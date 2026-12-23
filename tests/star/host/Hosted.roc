@@ -48,6 +48,9 @@ Hosted := [].{
 
 	register_tcp! : () => U8
 	register_tcp! = || crash "roc-star: macOS effects unavailable"
+
+	register_cmd! : () => U8
+	register_cmd! = || crash "roc-star: macOS effects unavailable"
 	register_http! : () => U8
 	register_http! = || crash "roc-star: macOS effects unavailable"
 	register_workers! : () => U8

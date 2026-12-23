@@ -80,9 +80,8 @@ private enum TcpAnswer {
     }
 }
 
-/// A call of `TcpHost` that waits, from its start to its answer. The worker keeps
-/// it, and a job that is stopped leaves it there. Only the job's coroutine uses it.
-private final class TcpCall {
+/// A call of `TcpHost`, from its start to its answer.
+private final class TcpCall: WaitingCall {
     private enum Doing {
         case connect(TcpConnection, UnsafeMutableRawPointer)
         case read(TcpConnection, UInt64, most: Int)
@@ -301,8 +300,8 @@ private final class TcpCall {
     }
 }
 
-// The worker runtime asks for these between its waits (host/zig/src/tcp.zig).
-// Each returns before the coroutine lets its thread go.
+// The worker runtime begins a call with one of these (host/zig/src/tcp.zig). Each
+// returns before the coroutine lets its thread go.
 
 @_cdecl("zl_host_tcp_connect")
 public func tcpConnects(_ request: RocList) {
@@ -337,23 +336,6 @@ public func tcpReadsLine(_ token: UInt64) {
     _ = WorkerContext.job("Tcp.lines")
 }
 
-@_cdecl("zl_host_tcp_next")
-public func tcpNext(_ milliseconds: UnsafeMutablePointer<UInt64>?) -> OpaquePointer? {
-    guard let context = WorkerContext.task(), let call = context.pointee.thread.call as? TcpCall else { return nil }
-    guard let event = call.next(in: context) else { return nil }
-    milliseconds?.pointee = call.milliseconds
-    return event
-}
-
-@_cdecl("zl_host_tcp_answer")
-public func tcpAnswer() -> RocList {
-    guard let context = WorkerContext.task(), let call = context.pointee.thread.call as? TcpCall else {
-        return WorkerContext.answer(TcpAnswer.wrongContext)
-    }
-    context.pointee.thread.call = nil
-    return call.answer(in: context)
-}
-
 extension RocHosted {
     static func tcpHostBoxed(_ token: UInt64) -> UnsafeMutableRawPointer {
         let context = WorkerContext.job("Tcp.connect!")
@@ -379,6 +361,4 @@ private func checkTcpSignatures() {
     zl_host_tcp_read(0, 0)
     zl_host_tcp_write(0, RocList())
     zl_host_tcp_line(0)
-    _ = zl_host_tcp_next(nil)
-    _ = zl_host_tcp_answer()
 }

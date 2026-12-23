@@ -408,6 +408,10 @@
           "evidence": "kevent (BSD, man 2 kqueue; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/ev/backends/kqueue.zig:767)"
         },
         {
+          "name": "_killpg",
+          "evidence": "killpg (POSIX.1, man 2 killpg; apple-oss-distributions/Libc, compat-43/FreeBSD/killpg.c), in libSystem's libsystem_c, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
           "name": "_kqueue",
           "evidence": "kqueue (BSD, man 2 kqueue; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by zio (src/ev/backends/kqueue.zig:252)"
         },
@@ -506,6 +510,54 @@
         {
           "name": "_posix_memalign",
           "evidence": "posix_memalign (POSIX.1-2001), in libSystem's libsystem_malloc"
+        },
+        {
+          "name": "_posix_spawn",
+          "evidence": "posix_spawn (man 2 posix_spawn; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawn_file_actions_addchdir_np",
+          "evidence": "posix_spawn_file_actions_addchdir_np (man 3 posix_spawn_file_actions_addchdir_np; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawn_file_actions_adddup2",
+          "evidence": "posix_spawn_file_actions_adddup2 (man 3 posix_spawn_file_actions_adddup2; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawn_file_actions_addopen",
+          "evidence": "posix_spawn_file_actions_addopen (man 3 posix_spawn_file_actions_addopen; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawn_file_actions_destroy",
+          "evidence": "posix_spawn_file_actions_destroy (man 3 posix_spawn_file_actions_destroy; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawn_file_actions_init",
+          "evidence": "posix_spawn_file_actions_init (man 3 posix_spawn_file_actions_init; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawnattr_destroy",
+          "evidence": "posix_spawnattr_destroy (man 3 posix_spawnattr_destroy; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawnattr_init",
+          "evidence": "posix_spawnattr_init (man 3 posix_spawnattr_init; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawnattr_setflags",
+          "evidence": "posix_spawnattr_setflags (man 3 posix_spawnattr_setflags; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawnattr_setpgroup",
+          "evidence": "posix_spawnattr_setpgroup (man 3 posix_spawnattr_setpgroup; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawnattr_setsigdefault",
+          "evidence": "posix_spawnattr_setsigdefault (man 3 posix_spawnattr_setsigdefault; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+        },
+        {
+          "name": "_posix_spawnattr_setsigmask",
+          "evidence": "posix_spawnattr_setsigmask (man 3 posix_spawnattr_setsigmask; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
         },
         {
           "name": "_pow",
@@ -755,6 +807,10 @@
         {
           "name": "_utimensat",
           "evidence": "utimensat (POSIX.1-2008, man 2 utimensat; apple-oss-distributions/xnu, libsyscall/wrappers/utimensat.c), in libSystem's libsystem_kernel, called by zio (src/os/fs.zig:2953)"
+        },
+        {
+          "name": "_waitid",
+          "evidence": "waitid (POSIX.1; apple-oss-distributions/xnu, bsd/kern/syscalls.master), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
         },
         {
           "name": "_waitpid",
