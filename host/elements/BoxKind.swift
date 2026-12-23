@@ -91,8 +91,12 @@ class Surface: NSView {
         }
         let rect = bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-        fill.setFill()
-        path.fill()
+        // In a layer that holds only alpha, Core Graphics blends a fill that
+        // shows nothing into each pixel, and that is slow.
+        if fill.alphaComponent > 0 {
+            fill.setFill()
+            path.fill()
+        }
         switch border {
         case .none:
             break
