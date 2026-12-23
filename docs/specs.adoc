@@ -1124,8 +1124,8 @@ any app path. A window dump containing that directory
 uses `_` for width and height since the length of the path can affect its
 size.
 
-The app flushes the output and exits 0 after `@done`. When a step cannot
-run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
+The app writes the output of each step before the next one starts, and exits
+0 after `@done`. When a step cannot run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
 prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
 `roc run macos test` compares the observations with the spec's expectations.
 The app's own output, such as `dbg`, goes to standard error. When a signal

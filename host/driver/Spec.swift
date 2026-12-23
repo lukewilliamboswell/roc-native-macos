@@ -91,8 +91,8 @@ package struct Located {
 }
 
 extension Host {
-    /// Print a line of spec output on standard output (flushed when the
-    /// app exits, which every run does through `exit`).
+    /// Print a line of spec output on standard output. It is flushed before
+    /// the next step, so a signal loses only the step that it ended.
     package func emit(_ line: String) { print(specSteps?.normalize(line) ?? line) }
 
     var specWindow: WindowHost { activeWindow ?? primaryWindow }
@@ -236,6 +236,7 @@ extension Host {
         let currentHost = { [weak self, weak app] in app?.host ?? self }
         Task { @MainActor in
             while let host = await Host.settleSpec(currentHost, steps: steps) {
+                fflush(__stdoutp)
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
                 if let problem = host.keyProblems.first, let line = steps.lines[min(steps.next, steps.lines.count)...].first ?? steps.lines.last {
                     host.emit("@\(line.k) fail \(problem)")
