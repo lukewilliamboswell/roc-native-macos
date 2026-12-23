@@ -56,12 +56,11 @@ run! = |args| {
 	}
 	match mode {
 		BuiltTraceDir(_) => {
-			{ dir, runtime, .. } = Build.host_test_build(Plain)
-			runner = "${dir}/runner"
+			runner = runner_path(Plain)
 			if !(Path.is_file!(Path.utf8(runner)) ?? Bool.False) {
 				return Err("${runner} is not built. Leave out --built.")
 			}
-			return run_tests!(runner, runtime, mode)
+			return run_tests!(runner, Build.host_test_build(Plain).runtime, mode)
 		}
 		_ => {}
 	}
@@ -110,20 +109,72 @@ run! = |args| {
 		_ = ZigBuild.library!(target, sanitizer)?
 		$builds = $builds.append(test_build!(target, host_sources, test_sources, generated, sanitizer, jobs, { headers, facts })?)
 	}
-	Jobs.check(Jobs.run!(heavy, $builds)?)?
-	if mode == RunAll and sanitizers.contains(Plain) {
+	built = Jobs.run!(heavy, $builds)?
+	var $outcomes = []
+	if mode == RunAll and sanitizers.contains(Plain) and build_of(built, runner_path(Plain)) == Built {
 		# Run the C interface stress and panic tests once, in the plain pass.
-		ZigBuild.test!(target)?
-		check_imports!(target)?
-		check_concurrency!(target, diagnostics)?
+		$outcomes = $outcomes.concat([
+			{ name: "Zig tests", result: ran(ZigBuild.test!(target)) },
+			{ name: "imports", result: ran(check_imports!(target)) },
+			{ name: "refused code", result: ran(check_concurrency!(target, diagnostics)) },
+		])
 	}
 	# The cases time out and race on purpose, so each build's run is alone.
+	# A failure in one says nothing of the next, so each that was built runs.
 	for sanitizer in sanitizers {
-		{ dir, runtime, .. } = Build.host_test_build(sanitizer)
-		run_tests!("${dir}/runner", runtime, mode)?
+		runner = runner_path(sanitizer)
+		result = match build_of(built, runner) {
+			Built => ran(run_tests!(runner, Build.host_test_build(sanitizer).runtime, mode))
+			NotBuilt(why) => DidNotRun(why)
+		}
+		$outcomes = $outcomes.append({ name: runner, result })
 	}
-	Ok({})
+	report($outcomes)
 }
+
+runner_path : Build.Sanitizer -> Str
+runner_path = |sanitizer| "${Build.host_test_build(sanitizer).dir}/runner"
+
+## A build that is missing from the list never started, because one before it
+## failed.
+build_of : List(Jobs.Done), Str -> [Built, NotBuilt(Str)]
+build_of = |done, runner| match done.find_first(|job| job.name == runner) {
+	Ok({ problem: "", .. }) => Built
+	Ok({ problem, .. }) => NotBuilt(problem)
+	Err(_) => NotBuilt("Another build failed before this one began.")
+}
+
+Outcome : { name : Str, result : [Passed, Failed(Str), DidNotRun(Str)] }
+
+ran : Try({}, Str) -> [Passed, Failed(Str), DidNotRun(Str)]
+ran = |result| match result {
+	Ok({}) => Passed
+	Err(problem) => Failed(problem)
+}
+
+## When something failed, say how each part ended.
+report : List(Outcome) -> Try({}, Str)
+report = |outcomes| {
+	if outcomes.all(|{ result, .. }| result == Passed) {
+		return Ok({})
+	}
+	lines = outcomes.map(
+		|{ name, result }| match result {
+			Passed => "${name}: passed"
+			Failed(problem) => "${name}: failed. ${problem}"
+			DidNotRun(why) => "${name}: did not run. ${why}"
+		},
+	)
+	Err("not everything passed.\n${Str.join_with(lines, "\n")}")
+}
+
+expect report([{ name: "a", result: Passed }]) == Ok({})
+expect {
+	done = [{ name: "a", problem: "", ms: 1 }, { name: "b", problem: "It broke.", ms: 1 }]
+	built = ["a", "b", "c"].map(|name| build_of(done, name))
+	built == [Built, NotBuilt("It broke."), NotBuilt("Another build failed before this one began.")]
+}
+expect report([{ name: "a", result: Failed("One case.") }, { name: "b", result: Passed }, { name: "c", result: DidNotRun("No build.") }]) == Err("not everything passed.\na: failed. One case.\nb: passed\nc: did not run. No build.")
 
 ## Every interface is on disk by now, as in any build after the first. Check
 ## that a module still finds only the modules it sees, with the options of the
@@ -220,7 +271,7 @@ test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, i
 	modules = compiles.map(|{ args, .. }| { ..Jobs.step("swiftc", args), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(args)).command })
 	stub = Jobs.step("xcrun", clang_args)
 	link = Jobs.step("swiftc", Build.host_test_link_args(target, groups, sanitizer))
-	Ok({ name: "${dir}/runner", steps: [stub].concat(modules).append(link) })
+	Ok({ name: runner_path(sanitizer), steps: [stub].concat(modules).append(link) })
 }
 
 ## The driver compares times, so leave a file that already holds this text.
@@ -247,14 +298,19 @@ run_tests! = |output, runtime, mode| {
 	if mode == RunAll {
 		Stdout.line!("RUN ${output}") ? |_| "Could not print the runner path."
 	}
-	step!(selected, "Running ${output}")
-}
-
-step! : Cmd.Command, Str => Try({}, Str)
-step! = |command, description| {
-	result = command.inherit_stdio().run!() ? |err| "${description} failed with ${Str.inspect(err)}."
+	# What failed goes to standard error, which is kept to name it at the end.
+	result = selected.stdin(Null).stdout(Inherit).stderr(Capture).run!() ? |err| "It could not run: ${Str.inspect(err)}."
+	errors = Str.from_utf8_lossy(result.stderr_bytes)
+	if !errors.is_empty() {
+		Stderr.line!(errors.trim_end()) ? |_| "Could not print the errors of ${output}."
+	}
 	match result.status {
 		Exited(0) => Ok({})
-		_ => Err("${description} failed with ${Str.inspect(result.status)}.")
+		status => Err(Str.join_with(["It ended with ${Str.inspect(status)}."].concat(failures(errors)), "\n\t"))
 	}
 }
+
+failures : Str -> List(Str)
+failures = |errors| errors.split_on("\n").keep_if(|line| line.starts_with("FAIL "))
+
+expect failures("note\nFAIL a.swift:1: A.one: No.\n  more\nFAIL B.two: No.\n") == ["FAIL a.swift:1: A.one: No.", "FAIL B.two: No."]
