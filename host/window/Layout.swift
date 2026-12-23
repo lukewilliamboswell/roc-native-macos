@@ -5,7 +5,7 @@ import HostObserve
 /// A view whose origin is its top-left, so a scroll area's content starts at the top.
 @MainActor
 final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 }
 
 extension NSView {
@@ -43,104 +43,14 @@ private final class SubviewPlaces {
 /// sized for its opening preferences (`settled`), the window sizes it
 /// within its frame bounds.
 @MainActor
-class Box: NSScrollView {
-    var settled = false
-}
-
-@MainActor
-func insetPins(for child: NSView, in parent: NSView, _ insets: [Double]) -> [NSLayoutConstraint] {
-    [
-        child.topAnchor.constraint(equalTo: parent.topAnchor, constant: insets[0]),
-        child.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: insets[1]),
-        parent.trailingAnchor.constraint(equalTo: child.trailingAnchor, constant: insets[3]),
-        parent.bottomAnchor.constraint(equalTo: child.bottomAnchor, constant: insets[2]),
-    ]
+class Box: RoomScrollView {
+    var settled = false { didSet { if settled != oldValue { onRule?() } } }
+    var openingHeight = 0.0 { didSet { if openingHeight != oldValue { onRule?() } } }
+    /// Runs when the area's own layout rule changes.
+    var onRule: (() -> Void)?
 }
 
 extension Host {
-    // MARK: Constraints the host owns
-
-    /// A side's `Length`: its size constraints, and how it hugs. `fill` hugs
-    /// least, so the view takes its stack's spare room along the stack, and
-    /// is stretched to the stack across it (`arrange`).
-    func setLength(_ view: NSView, _ n: Node, _ axis: NSLayoutConstraint.Orientation, _ value: String?) {
-        let word = value ?? "auto"
-        let side = axis == .horizontal ? "width" : "height"
-        var exact: CGFloat?
-        var least: CGFloat?
-        var most: CGFloat?
-        var fills = false
-        let parts = word.split(separator: ":").map(String.init)
-        switch parts.first ?? "" {
-        case "auto" where parts.count == 1: break
-        case "fill" where parts.count == 1: fills = true
-        case "fill-at-least" where parts.count == 2: fills = true; least = Host.points(parts[1], side)
-        case "fixed" where parts.count == 2: exact = Host.points(parts[1], side)
-        case "at-least" where parts.count == 2: least = Host.points(parts[1], side)
-        case "at-most" where parts.count == 2: most = Host.points(parts[1], side)
-        case "between" where parts.count == 3:
-            least = Host.points(parts[1], side)
-            most = Host.points(parts[2], side)
-        default: fatal("\(side) \(word) is not in the grammar")
-        }
-        setSize(view, "\(side)-exact", exact)
-        setSize(view, "\(side)-least", least)
-        setSize(view, "\(side)-most", most)
-        (view as? Label)?.fix(axis, at: exact)
-        let natural = axis == .horizontal ? n.natural?.hugWidth : n.natural?.hugHeight
-        view.setContentHuggingPriority(fills ? .init(1) : natural ?? .init(250), for: axis)
-        if let parent = n.parent { markChildren(parent) }
-        // Whether a stack is framed depends on its own lengths.
-        if view is Stack { markChildren(n) }
-    }
-
-    /// Set (or, for nil, drop) one of a view's size constraints, by purpose:
-    /// `KEY-exact`, `KEY-least` and `KEY-most` bound a side; opening sizes
-    /// are preferences for a scroll area's starting dimensions.
-    func setSize(_ view: NSView, _ key: String, _ value: CGFloat?, priority: NSLayoutConstraint.Priority = .required) {
-        let id = ObjectIdentifier(view)
-        constraints[id]?[key]?.isActive = false
-        constraints[id]?[key] = nil
-        guard let value else { return }
-        let anchor = (key.hasPrefix("width") || key == "opening-width") ? view.widthAnchor : view.heightAnchor
-        let c: NSLayoutConstraint
-        if key.hasSuffix("-least") {
-            c = anchor.constraint(greaterThanOrEqualToConstant: value)
-        } else if key.hasSuffix("-most") {
-            c = anchor.constraint(lessThanOrEqualToConstant: value)
-        } else {
-            c = anchor.constraint(equalToConstant: value)
-        }
-        c.priority = priority
-        // A view its stack places by frame keeps the constraint for when
-        // it is arranged again (Frames.swift).
-        c.isActive = !framedViews.contains(id)
-        constraints[id, default: [:]][key] = c
-    }
-
-    /// Stretch `view` across `stack` (its width in a vertical stack, its
-    /// height in a horizontal one), inside the stack's padding, or stop.
-    func setFill(_ view: NSView, in stack: NSStackView, _ on: Bool) {
-        let id = ObjectIdentifier(view)
-        if let c = constraints[id]?["fill"], !on || c.secondItem !== stack {
-            c.isActive = false
-            constraints[id]?["fill"] = nil
-        }
-        guard on else { return }
-        let vertical = stack.orientation == .vertical
-        let inset = vertical ? -(stack.edgeInsets.left + stack.edgeInsets.right) : -(stack.edgeInsets.top + stack.edgeInsets.bottom)
-        if let c = constraints[id]?["fill"] {
-            c.constant = inset
-            c.isActive = true
-        } else {
-            let c = vertical
-                ? view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: inset)
-                : view.heightAnchor.constraint(equalTo: stack.heightAnchor, constant: inset)
-            c.isActive = true
-            constraints[id, default: [:]]["fill"] = c
-        }
-    }
-
     /// Note that `n`'s children or text changed, once per layout pass
     /// however many of them did (a list's million rows).
     func markChildren(_ n: Node, structure: Bool = false) {
@@ -216,9 +126,8 @@ extension Host {
         defer { interval?.end() }
         let singleArrangeStart = windows.count == 1 && !dirty.isEmpty ? tick?.session.now() : nil
         let measureOwnerRefresh = tick != nil && windows.count > 1
-        // Deepest first, so a stack is arranged after the stacks inside it
-        // have decided whether they are framed and how big they are; one
-        // that changes marks its parent, which a later round arranges.
+        // Deepest first, so that a new view is complete before its container
+        // asks for its size.
         while !dirty.isEmpty {
             var seen = Set<ObjectIdentifier>()
             var laidOut = Set<ObjectIdentifier>()
@@ -248,23 +157,28 @@ extension Host {
                 if let owner = cursor { markOwner(owner, mark) }
             }
             owners.sort { $0.depth > $1.depth }
-            for (_, owner) in owners {
-                guard let window = window(of: owner) else {
-                    // App-level declarations update without a layout owner.
-                    refresh(owner)
-                    continue
-                }
-                let layout = laidOut.contains(ObjectIdentifier(owner))
-                if layout { window.relayout = true }
-                let refreshStart = measureOwnerRefresh ? tick?.session.now() : nil
-                LayoutCounts.charging(window) {
-                    refresh(owner)
-                    if layout { remeasureFlows(above: owner) }
-                }
-                if let tick, let refreshStart {
-                    arrangeNs[ObjectIdentifier(window), default: 0] += tick.session.now() - refreshStart
+            func arrange(_ window: WindowHost, _ work: () -> Void) {
+                let start = measureOwnerRefresh ? tick?.session.now() : nil
+                LayoutCounts.charging(window, work)
+                if let tick, let start { arrangeNs[ObjectIdentifier(window), default: 0] += tick.session.now() - start }
+            }
+            holdingOutermostFirst(arrange) {
+                for (_, owner) in owners {
+                    guard let window = window(of: owner) else {
+                        // App-level declarations update without a layout owner.
+                        refresh(owner)
+                        continue
+                    }
+                    let layout = laidOut.contains(ObjectIdentifier(owner))
+                    if layout { window.relayout = true }
+                    arrange(window) { refresh(owner, layout: layout) }
                 }
             }
+        }
+        LayoutCounts.charging(primaryWindow) { layoutResized() }
+        defer {
+            opened.removeAll()
+            reportOverflow()
         }
         if let started {
             if let tick, let singleArrangeStart {
@@ -282,74 +196,6 @@ extension Host {
         if !turnQueue.retired, !lifecycle.leaving {
             for window in windows { window.syncSheets(using: self) }
             for window in windows { window.syncAlerts(using: self) }
-        }
-    }
-
-    /// Make `stack`'s arranged views exactly its node's children's views,
-    /// and stretch across the stack each child that fills that way: every
-    /// child when the stack's `align` is `fill`, else each whose `width` (in
-    /// a vertical stack) or `height` (in a horizontal one) is a fill.
-    func arrange(_ stack: NSStackView, _ owner: Node, fillAll: Bool = false, fillAcross: Bool = true) {
-        let window = controlWindow(of: owner)
-        window.work.arrange += 1
-        // Fixed-size children are placed by frame (Frames.swift).
-        if let stack = stack as? Stack {
-            if let plan = framePlan(stack, owner) { placeByFrame(stack, owner, plan); return }
-            unframe(stack, owner)
-        }
-        var fills: [ObjectIdentifier: Bool] = [:]
-        var spacers: [NSView] = []
-        let across = stack.orientation == .vertical ? "width" : "height"
-        let all = fillAll || owner.attrs["align"] == "fill"
-        let views: [NSView] = owner.children.compactMap { child in
-            switch child.kind {
-            case .element:
-                guard let shown = shownNode(child), let v = shown.view else { return nil }
-                fills[ObjectIdentifier(v)] = all || (shown.attrs[across] ?? "auto").hasPrefix("fill")
-                if shown.elementKind?.stackPlacement(shown) == .spacer { spacers.append(v) }
-                return v
-            case .comment: return nil
-            case .text:
-                if child.text.isEmpty { return nil }
-                if child.view == nil {
-                    let label = Label(labelWithString: "")
-                    label.maximumNumberOfLines = 1
-                    child.view = label
-                    window.work.viewCreate += 1
-                }
-                (child.view as? Label)?.show(child.text)
-                return child.view
-            }
-        }
-        if stack.arrangedSubviews != views {
-            let keep = Set(views.map(ObjectIdentifier.init))
-            for old in stack.arrangedSubviews where !keep.contains(ObjectIdentifier(old)) {
-                stack.removeArrangedSubview(old)
-                old.removeFromSuperview()
-            }
-            // A child that was placed by frame is in the stack but not
-            // arranged, and AppKit stops the app if it is taken out again.
-            let arranged = Set(stack.arrangedSubviews.map(ObjectIdentifier.init))
-            for (i, v) in views.enumerated() {
-                if stack.arrangedSubviews.count > i, stack.arrangedSubviews[i] === v { continue }
-                if arranged.contains(ObjectIdentifier(v)) { stack.removeArrangedSubview(v) }
-                stack.insertArrangedSubview(v, at: i)
-            }
-            stack.orderSubviews(as: views)
-        }
-        for v in views { setFill(v, in: stack, fillAcross && (fills[ObjectIdentifier(v)] ?? all)) }
-        // Spacers in one stack share its spare room equally, so two of them
-        // centre what is between them.
-        for (i, v) in spacers.enumerated() {
-            let id = ObjectIdentifier(v)
-            constraints[id]?["share"]?.isActive = false
-            constraints[id]?["share"] = nil
-            guard i > 0 else { continue }
-            let c = stack.orientation == .horizontal
-                ? v.widthAnchor.constraint(equalTo: spacers[0].widthAnchor)
-                : v.heightAnchor.constraint(equalTo: spacers[0].heightAnchor)
-            c.isActive = true
-            constraints[id, default: [:]]["share"] = c
         }
     }
 }
@@ -380,46 +226,5 @@ extension WindowHost {
                                         duration: end - started, views: heldViews, work: counts)
         }
         probes.report { $0.layoutEnded(measured: full, at: $1) }
-    }
-
-    /// Whether `n` holds a scroll area or list outside any other one. A
-    /// vertical stack that does, and whose distribution is `gravity`, fills
-    /// its height (`.fill`), so the scroll area, which hugs least, takes the
-    /// slack; so does a stack with a child that fills along it. Any other
-    /// keeps its children at their natural sizes (`.gravityAreas`).
-    func layoutPass(_ n: Node, _ host: Host, _ unsettled: inout [Box], insideScroll: Bool = false) -> Bool {
-        let layout = n.elementKind?.windowLayout(n, in: self) ?? .content
-        var inside = insideScroll
-        var any = false
-        switch layout {
-        case .branch(let child):
-            guard let child else { return false }
-            return layoutPass(child, host, &unsettled, insideScroll: insideScroll)
-        case .viewport(let box, let measuresChildren):
-            if !box.settled { unsettled.append(box) }
-            // Rows in a virtualized viewport realize on demand.
-            if !measuresChildren { return true }
-            inside = true
-            any = true
-        case .flexible:
-            any = true
-        case .content, .stack:
-            break
-        }
-        for child in n.children where child.layoutName != nil {
-            if layoutPass(child, host, &unsettled, insideScroll: inside) { any = true }
-        }
-        if !inside, case .stack(let stack) = layout, (n.attrs["distribution"] ?? "gravity") == "gravity" {
-            // A child that fills along the stack takes its spare room.
-            let along = stack.orientation == .vertical ? "height" : "width"
-            let grows = n.children.contains { child in
-                guard let shown = host.shownNode(child) else { return false }
-                return shown.elementKind?.stackPlacement(shown) == .spacer
-                    || (shown.attrs[along] ?? "auto").hasPrefix("fill")
-            }
-            let distribution: NSStackView.Distribution = grows || (any && stack.orientation == .vertical) ? .fill : .gravityAreas
-            if stack.distribution != distribution { stack.distribution = distribution }
-        }
-        return any
     }
 }

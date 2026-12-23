@@ -59,12 +59,15 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
     func make(_ n: Node) -> NSView? {
         let field = TokenField(frame: .zero)
         field.delegate = self
+        field.onResize = { [weak host, weak n] in
+            if let n { host?.sizeAsked(n) }
+        }
         return field
     }
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "color", "label", "selection": return true
+        case "label", "selection": return true
         default: return false
         }
     }

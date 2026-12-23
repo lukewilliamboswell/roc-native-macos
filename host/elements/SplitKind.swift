@@ -5,12 +5,6 @@ import HostCore
 final class SplitKind: ElementHandler, ElementKind {
     static let names = ["ui-split"]
 
-    func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
-
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        n.view == nil ? .content : .flexible
-    }
-
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let split = SplitBox()
@@ -22,8 +16,23 @@ final class SplitKind: ElementHandler, ElementKind {
             guard let host, let n else { return }
             host.dispatch("collapse", at: n, text: state.rawValue)
         }
+        split.onResize = { [weak host, weak n] in
+            guard let host, let item = n?.item else { return }
+            item.changedInside()
+            // Inside a pass of the page, the page places the panes next.
+            if !host.layingOut { item.placeAgain(Host.applyFrame) }
+        }
         host.markChildren(n)
         return split
+    }
+
+    func layout(_ n: Node, _ item: LayoutItem) {
+        guard let split = n.view as? SplitBox else { return }
+        item.growsDown = true
+        item.squeeze = .scroll
+        item.content = .container(LayoutSplit(vertical: !split.isVertical, minimums: split.minimums, divider: Double(split.dividerThickness)) { [weak split] in
+            split?.paneSizes ?? []
+        })
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
@@ -41,6 +50,8 @@ final class SplitKind: ElementHandler, ElementKind {
                 }
             }
             split.setAttribute(name, value)
+            if let item = n.item { layout(n, item) }
+            host.sizeChanged(n)
         default: return false
         }
         return true
@@ -53,6 +64,8 @@ final class SplitKind: ElementHandler, ElementKind {
         guard children.count == 2 else {
             fatal("ui-split: expected exactly 2 element children, got \(children.count)")
         }
-        split.hold(host.shownView(children[0]), host.shownView(children[1]))
+        let panes = children.map(host.layoutChild)
+        split.hold(panes[0]?.view, panes[1]?.view)
+        n.item?.hold(panes.map { $0?.item ?? LayoutItem(.leaf { _ in LayoutAnswer() }) })
     }
 }

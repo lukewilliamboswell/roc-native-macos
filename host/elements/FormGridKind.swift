@@ -4,11 +4,9 @@ import AppKit
 final class FormGridKind: ElementHandler, ElementKind {
     static let names = ["ui-form-grid"]
 
-    func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
-
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
-        let grid = GridBox(frame: .zero)
+        let grid = GridBox()
         host.markChildren(n)
         return grid
     }

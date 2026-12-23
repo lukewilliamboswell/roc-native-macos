@@ -94,12 +94,11 @@ enum ProbeTests {
             let recorder = Recorder()
             let host = makeHost(Probes([recorder]))
             defer { host.stop() }
-            // Root setup already marked the stack. Only the text node
-            // becomes newly dirty while applying these two commands.
-            try check(host.dirty.count == 1 && host.dirty.first === host.root, "The root stack was not already dirty.")
+            // The commands make the root stack and the text node dirty.
+            try check(host.dirty.isEmpty, "The empty page was already dirty.")
             host.start()
             try check(recorder.reports == [
-                .began(.mount), .returned(batch.count), .applied(commands: 2, nodes: 1), .layout(true), .ended,
+                .began(.mount), .returned(batch.count), .applied(commands: 2, nodes: 2), .layout(true), .ended,
             ], "The mount reported \(recorder.reports).")
             try check(recorder.clock == recorder.clock.sorted(), "The probe timestamps went backward.")
             recorder.reports.removeAll()

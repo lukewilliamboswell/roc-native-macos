@@ -17,6 +17,7 @@ final class LinkKind: ElementHandler, ElementKind {
 
     func make(_ n: Node) -> NSView? {
         let link = LinkButton(frame: .zero)
+        link.title = ""  // A new button's is "Button".
         link.target = self
         link.action = #selector(pressed(_:))
         link.isBordered = false

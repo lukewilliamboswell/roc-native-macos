@@ -35,13 +35,13 @@ import time.GregorianDate
 ##
 ## | Builder | Element | AppKit view |
 ## |---|---|---|
-## | `vstack`, `hstack`, `form` | `ui-vstack`, `ui-hstack`, `ui-form` | `NSStackView` |
-## | `form_grid`, `form_row` | `ui-form-grid`, `ui-form-row` | `NSGridView` with a grouping element for each row |
+## | `vstack`, `hstack`, `form` | `ui-vstack`, `ui-hstack`, `ui-form` | A flipped `NSView` that the host lays out |
+## | `form_grid`, `form_row` | `ui-form-grid`, `ui-form-row` | A flipped `NSView` with a grouping element for each row |
 ## | `box` | `ui-box` | a view drawing a fill, border and corners around one child |
 ## | `group_box` | `ui-group-box` | titled `NSBox` |
 ## | `wrap`, `grid` | `ui-wrap`, `ui-grid` | Flow layout with native child views |
 ## | `split` | `ui-split` | `NSSplitView` with two panes |
-## | `scroll` | `ui-scroll` | `NSScrollView` around an `NSStackView` |
+## | `scroll` | `ui-scroll` | `NSScrollView` around a stack |
 ## | `tiles`, `table_tiles`, `tile` | `ui-tiles`, `ui-tile` | `NSCollectionView` with fixed-size items |
 ## | `list`, `table_list`, `row` | `ui-list`, `ui-row` | view-based `NSTableView`; each `ui-row` is a table row |
 ## | `text`, `text_s` | `ui-text` | `NSTextField` label |
@@ -68,7 +68,7 @@ import time.GregorianDate
 ## | `date_picker`, `time_picker` | `ui-date-picker`, `ui-time-picker` | `NSDatePicker` |
 ## | `color_well` | `ui-color-well` | `NSColorWell` |
 ## | `dropdown` | `ui-dropdown` | `NSPopUpButton` |
-## | `radio_group` | `ui-radio-group` | Radio buttons in an `NSStackView` |
+## | `radio_group` | `ui-radio-group` | Radio buttons in one view |
 ## | `segmented`, `tabs` | `ui-segmented` | `NSSegmentedControl` (`tabs` adds an `Engine.switch`) |
 ## | `image`, `image_s` | `ui-image` | `NSImageView` of an SF Symbol |
 ## | `asset_image`, `asset_image_s` | `ui-asset-image` | a view drawing an image from the app's `assets/` |
@@ -296,8 +296,9 @@ Ui := [].{
 	## `Fill` stretches each to it.
 	VerticalAlign : [Top, Center, Bottom, FirstBaseline, Fill]
 
-	## How a stack shares out its length (NSStackView.Distribution).
-	## `Gravity`, AppKit's default, packs children at the start.
+	## How a stack shares out its length. `Gravity` packs children at the
+	## start, and a child with a `Fill` length takes the spare room. With
+	## `Fill`, all children share it equally when none of them has one.
 	Distribution : [Gravity, Fill, FillEqually, FillProportionally, EqualSpacing, EqualCentering]
 
 	## AppKit's text styles (NSFont.TextStyle), which follow the system font.

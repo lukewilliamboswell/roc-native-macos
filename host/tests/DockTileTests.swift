@@ -15,7 +15,7 @@ enum DockTileTests {
                 + AlertTests.attr("badge", "text:none", at: 2))
             try check(tile.badgeLabel == "none" && tile.contentView == nil && host.dockTile.timer == nil,
                       "An idle tile needs only its literal badge label.")
-            try check(host.node(2).view == nil && (host.node(1).view as? NSStackView)?.arrangedSubviews.isEmpty == true,
+            try check(host.node(2).view == nil && (host.node(1).view as? Stack)?.arrangedSubviews.isEmpty == true,
                       "The tile took a place in the window layout.")
 
             host.apply([0] + AlertTests.attr("progress", "indeterminate", at: 2))
@@ -98,7 +98,7 @@ enum DockTileTests {
             AlertTests.attr("spacing", "5", at: 1),
             fixedButton(2, in: 1), AlertTests.elem("ui-dock-tile", 3, in: 1), fixedButton(4, in: 1))
         let stack = host.node(1).view as? Stack
-        try check(stack?.framed == true && stack?.placed?.count == 2 && stack?.framedWidth == 85,
+        try check(stack?.arrangedSubviews.count == 2 && host.node(1).item?.measure().width == 85,
                   "The Dock declaration changed the fixed stack's placement or measured width.")
         apply(host, AlertTests.remove(3), AlertTests.elem("ui-wrap", 5, in: 0),
             fixedButton(6, in: 5), AlertTests.elem("ui-dock-tile", 7, in: 5), fixedButton(8, in: 5))
@@ -113,12 +113,11 @@ enum DockTileTests {
         apply(host, AlertTests.elem("ui-form-grid", 1, in: 0),
             AlertTests.elem("ui-dock-tile", 2, in: 1), AlertTests.elem("ui-form-row", 3, in: 1),
             fixedButton(4, in: 3), fixedButton(5, in: 3))
-        let grid = (host.node(1).view as? GridBox)?.nativeGrid
-        try check(grid?.numberOfRows == 1 && grid?.numberOfColumns == 2,
+        let grid = host.node(1).item
+        try check(grid?.grid?.rows == 1 && grid?.grid?.columns.count == 2,
                   "The Dock declaration occupied a form grid row.")
         apply(host, AlertTests.remove(2), AlertTests.elem("ui-dock-tile", 6, in: 3))
-        try check(grid?.cell(atColumnIndex: 0, rowIndex: 0).contentView === host.node(4).view
-                  && grid?.cell(atColumnIndex: 1, rowIndex: 0).contentView === host.node(5).view,
+        try check(grid?.cell(0, 0) === host.node(4).view && grid?.cell(1, 0) === host.node(5).view,
                   "The Dock declaration occupied a form grid column.")
         apply(host, AlertTests.remove(6), AlertTests.elem("ui-list", 7, in: 0),
             AlertTests.elem("ui-row", 8, in: 7), AlertTests.elem("ui-dock-tile", 9, in: 7),

@@ -9,32 +9,21 @@ enum ScrollAxis: String {
 /// `ui-scroll`: an eagerly realized stack in a native scroll view.
 @MainActor
 final class ScrollBox: Box {
-    let stack = NSStackView()
-    let document = FlippedView()
+    /// The content, which is also what scrolls.
+    let stack = Stack(.vertical)
+    var document: Stack { stack }
+    var openingWidth = 320.0 { didSet { if openingWidth != oldValue { onRule?() } } }
     private(set) var axis: ScrollAxis = .vertical
     weak var focusOwner: WindowHost?
     private(set) var keyboardFocusable = false
     private var wasOverflowing = false
-    private lazy var pinnedWidth = document.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
-    private lazy var pinnedHeight = document.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
 
     init() {
         super.init(frame: .zero)
         autohidesScrollers = true
         drawsBackground = false
         focusRingType = .exterior
-        document.translatesAutoresizingMaskIntoConstraints = false
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(stack)
-        documentView = document
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: document.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-            document.topAnchor.constraint(equalTo: contentView.topAnchor),
-            document.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-        ])
+        documentView = stack
         setAxis(.vertical)
     }
 
@@ -42,14 +31,10 @@ final class ScrollBox: Box {
 
     func setAxis(_ axis: ScrollAxis) {
         self.axis = axis
-        pinnedWidth.isActive = false
-        pinnedHeight.isActive = false
         stack.orientation = axis == .horizontal ? .horizontal : .vertical
-        stack.alignment = axis == .horizontal ? .centerY : .leading
         hasHorizontalScroller = axis != .vertical
         hasVerticalScroller = axis != .horizontal
-        pinnedWidth.isActive = axis == .vertical
-        pinnedHeight.isActive = axis == .horizontal
+        onRule?()
     }
 
     private var scrollsHorizontally: Bool {
@@ -174,59 +159,69 @@ final class ScrollBox: Box {
 final class ScrollKind: ElementHandler, ElementKind {
     static let names = ["ui-scroll"]
 
-    func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
+    /// The content's own item, below the item of the area.
+    private func content(_ n: Node) -> LayoutItem? { n.item?.children.first }
 
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        guard let box = n.view as? ScrollBox else { return .content }
-        if !box.settled { setOpeningWidth(box, n) }
-        return .viewport(box, measuresChildren: true)
+    func layout(_ n: Node, _ item: LayoutItem) {
+        guard let box = n.view as? ScrollBox else { return }
+        let content = LayoutItem(.stack(LayoutStack()))
+        content.view = box.stack
+        item.hold([content])
+        host?.layoutViewport(n, item) { [weak self, weak n, weak box] _ in
+            guard let host = self?.host, let n, let box else { return LayoutViewport() }
+            return LayoutViewport(
+                scrollsAcross: box.axis != .vertical, scrollsDown: box.axis != .horizontal,
+                openingWidth: min(box.openingWidth, Double(host.controlWindow(of: n).windowRoom().width)),
+                openingHeight: box.openingHeight, settled: box.settled,
+                clip: { [weak box] width, height in box.map { (Double($0.room.width), Double($0.room.height)) } ?? (width, height) },
+                settling: { [weak box] place in if let box { box.settle(place) } else { place() } })
+        }
+        box.onRoom = { [weak item] in
+            // The page places the content next if it is placing the area.
+            guard let item, !item.placing else { return }
+            item.changedInside()
+            item.placeAgain(Host.applyFrame)
+        }
+        arrangeContent(n)
     }
 
-    private func setOpeningWidth(_ box: ScrollBox, _ n: Node) {
-        guard let host else { return }
-        let width = Host.points(n.attrs["opening-width"] ?? "320", "opening-width")
-        let opening = width > 0 && box.axis != .vertical
-            ? min(width, host.controlWindow(of: n).windowRoom().width) : nil
-        host.setSize(box, "opening-width", opening, priority: .init(box.settled ? 49 : 300))
+    private func arrangeContent(_ n: Node) {
+        guard let host, let box = n.view as? ScrollBox, let content = content(n) else { return }
+        let align: String? = box.axis == .vertical ? "fill" : nil
+        content.content = .stack(host.stackRule(n, vertical: box.stack.orientation == .vertical, align: align))
+        host.sizeChanged(n)
+        host.resized.append(content)
     }
 
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let box = ScrollBox()
         box.focusOwner = host.controlWindow(of: n)
-        box.setContentHuggingPriority(.init(1), for: .vertical)
         return box
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
-        guard let host else { return false }
-        guard let box = n.view as? ScrollBox else { return false }
+        guard let host, let box = n.view as? ScrollBox else { return false }
         switch name {
-        case "spacing", "padding":
-            host.configure(box.stack, n)
+        case "spacing", "padding": break
         case "axis":
             let word = value ?? "vertical"
             guard let axis = ScrollAxis(rawValue: word) else { fatal("scroll axis \(word) is not vertical, horizontal or both") }
-            if axis != box.axis {
-                // A cross-axis fill is a constraint on the old orientation.
-                for view in box.stack.arrangedSubviews { host.setFill(view, in: box.stack, false) }
-                box.setAxis(axis)
-                host.configure(box.stack, n)
-                host.controlWindow(of: n).loopDirty = true
-                setOpeningWidth(box, n)
-            }
+            if axis == box.axis { return true }
+            box.setAxis(axis)
+            host.controlWindow(of: n).loopDirty = true
         case "opening-width":
-            setOpeningWidth(box, n)
+            box.openingWidth = Double(Host.points(value ?? "320", name))
         case "opening-height":
-            host.setSize(box, "opening-height", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
         default: return false
         }
+        arrangeContent(n)
         return true
     }
 
     func refresh(_ n: Node) {
-        guard let host else { return }
-        guard let box = n.view as? ScrollBox else { return }
-        host.arrange(box.stack, n, fillAll: box.axis == .vertical, fillAcross: box.axis != .both)
+        guard let host, let box = n.view as? ScrollBox, let content = content(n) else { return }
+        host.hold(n.children.compactMap(host.layoutChild), in: box.stack, of: content)
     }
 }

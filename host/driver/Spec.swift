@@ -405,6 +405,9 @@ extension Host {
             for owner in host.windows {
                 let window = owner.window
                 window.contentView?.layoutSubtreeIfNeeded()
+                // AppKit does this for the views that the layout made in its
+                // next display cycle, which can come after the step's counts.
+                window.updateConstraintsIfNeeded()
                 if window.isVisible, window.viewsNeedDisplay {
                     window.displayIfNeeded()
                     draws = true

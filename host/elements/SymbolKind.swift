@@ -30,6 +30,7 @@ final class SymbolKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         let image = NSImageView()
         image.symbolConfiguration = NSImage.SymbolConfiguration(textStyle: .body, scale: .medium)
+        image.contentTintColor = Host.color("label")
         image.describeSymbol("")
         return image
     }

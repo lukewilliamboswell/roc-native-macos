@@ -181,6 +181,9 @@ package final class WorkSentry {
         current = WorkSentry()
     }
 
+    /// A sentence for the author about something that no count shows.
+    package func tell(_ sentence: String) { ObserveReport.stderr("roc-native-macos: \(sentence)\n") }
+
     package func report(id: Int64?, changed: Int, removed: Int, mount: Bool, paths: [String], duration: Int64, views: Int64, work: WorkCounters) {
         if id == nil { sequence += 1 }
         let findings = WorkBudget.judge(work, changed: Int64(changed), removed: Int64(removed), views: views, mount: mount)

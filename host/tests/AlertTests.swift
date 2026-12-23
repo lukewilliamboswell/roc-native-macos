@@ -134,7 +134,7 @@ enum AlertTests {
                 host.apply([0] + outside + alert("Delete?", id: 10) + alert("Waiting", id: 20))
                 let owner = host.primaryWindow
                 try check(owner.window.sheets.isEmpty, "A driven alert opened a native sheet.")
-                try check((host.root.view as? NSStackView)?.arrangedSubviews.count == 1,
+                try check((host.root.view as? Stack)?.arrangedSubviews.count == 1,
                           "A viewless alert changed the layout.")
                 let expected = ["(alert \"Delete?\" :style warning", "(button \"Continue\" :role destructive)",
                                 "(button \"Go Back\" :role cancel)"]

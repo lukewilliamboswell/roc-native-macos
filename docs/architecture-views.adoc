@@ -80,9 +80,9 @@ and native wrappers.
 
 | `ui-wrap, ui-grid` | `Flow` places children by frame inside one `NSView`
 | `ui-form` | A vertical stack whose Return action submits the form
-| `ui-form-grid, ui-form-row` | `GridBox` gives `NSGridView` an Auto Layout container. The row is a viewless group of cells
+| `ui-form-grid, ui-form-row` | `GridBox` holds the cells. The row is a viewless group of cells
 | `ui-box` | `Surface` draws a rounded fill and border around one child
-| `ui-group-box` | `GroupBox` pins its child inside the titled box's content view
+| `ui-group-box` | `GroupBox` holds its child in the titled box's content view
 | `ui-split` | `SplitBox` expects exactly two children
 | `ui-text` | `Label` draws text with the native label's cell, a <<long-labels,long text in parts>>
 | `ui-editable-text` | `EditableLabel` displays `value`, accepts `editing` as `editable` or `locked` and sends `commit` with the changed UTF-8 text
@@ -93,13 +93,13 @@ and native wrappers.
 | `ui-button` | Shared by `button, submit_button`
 | `ui-windows` | Viewless root for document windows and app-level declarations
 | `ui-window` | Configures the sole window or owns one document stack under `ui-windows`
-| `ui-status-bar` | Bottom-edge `NSView` that holds a native separator and an inset `NSStackView` for one element
+| `ui-status-bar` | Bottom-edge `NSView` that holds a native separator and one inset element
 | `ui-sheet` | Attached `HostWindow` with a content stack outside the owner layout
 | `ui-alert, ui-alert-button` | `NSAlert` sheet and answer buttons outside the view layout
 | `ui-dock-tile` | `NSDockTile` with a badge and a bar outside the window layout
 | `ui-link` | `LinkButton` gives the borderless button a link accessibility role
 | `ui-disclosure` | A disclosure `NSButton` takes its accessibility name from `label`. Its stack holds title text and a conditional body
-| `ui-radio-group` | An `NSStackView` with native radio buttons and the radio group accessibility role. `direction` takes `vertical` or `horizontal`
+| `ui-radio-group` | One view with native radio buttons and the radio group accessibility role. `direction` takes `vertical` or `horizontal`
 | `ui-segmented` | Shared by `segmented, tabs`. The tab builder adds an `Engine.switch` of pages
 | `ui-asset-image` | The `Picture` subclass of `NSView` in `host/elements/Assets.swift` draws an `NSImage` read from app assets
 | `ui-date-picker, ui-time-picker` | `NSDatePicker` edits a date or a time of day
@@ -512,25 +512,25 @@ The spec driver reads the title for named locators and uses the same
 control for accessibility checks.
 
 `width, height` (every element)::
-`auto, fill, fill-at-least:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. AppKit: host-owned constraints (`==, >=, <=`, required); `fill` sets content hugging to 1 on that side, and across a stack pins the side to the stack's, inside its padding.
+`auto, fill, fill-at-least:N, fixed:N, at-least:N`, `at-most:N, between:MIN:MAX`. Bounds in the xref:architecture-views.adoc#layout-rules[layout rules]. `fill` takes spare room along a stack, and the stack's inner size across it.
 
 `squeeze` (every element)::
-`standard, yield, resist`. AppKit: horizontal compression resistance: the view's own, 250 or 999.
+`standard, yield, resist`. Who gets narrower first when a row has too little width.
 
 `spacing`::
-`N`. AppKit: `NSStackView.spacing`.
+`N`. The space between the children of a stack.
 
 `padding`::
-`TOP LEADING BOTTOM TRAILING`. AppKit: `NSStackView.edgeInsets`; a surface's child insets.
+`TOP LEADING BOTTOM TRAILING`. The space around a container's children.
 
 `align` (vertical stack, form)::
-`leading, center, trailing, fill`. AppKit: `NSStackView.alignment` `.leading, .centerX, .trailing`; `fill` pins every child's width.
+`leading, center, trailing, fill`. `fill` gives every child the inner width.
 
 `align` (horizontal stack, row)::
-`top, center, bottom, first-baseline, fill`. AppKit: `.top, .centerY, .bottom, .firstBaseline`; `fill` pins every child's height.
+`top, center, bottom, first-baseline, fill`. `fill` gives every child the inner height.
 
 `distribution`::
-`gravity, fill, fill-equally, fill-proportionally`, `equal-spacing, equal-centering`. AppKit: `NSStackView.distribution`; `gravity` is `.gravityAreas` unless the stack must fill (below).
+`gravity, fill, fill-equally, fill-proportionally`, `equal-spacing, equal-centering`. How the spare room along the stack is shared.
 
 `text-style`::
 `large-title, title1` … `title3, headline, subheadline, body, callout`, `footnote, caption1, caption2`. AppKit: `NSFont.preferredFont(forTextStyle:)`; on a symbol, `NSImage.SymbolConfiguration(textStyle:scale:)`.
@@ -689,23 +689,24 @@ border in `draw(_:)` with `NSColor`s, where AppKit has set the view's
 appearance, so a semantic or adaptive colour follows light and dark mode
 without the host doing anything. A layer's `CGColor` would not.
 
-Stack distribution:: A stack whose `distribution` is `gravity` uses `.fill`
-when it has a child that fills along it (a spacer, or a `fill` width in a
-horizontal stack and height in a vertical one), or, if vertical, holds a
-scroll area or list; otherwise `.gravityAreas`. The child that fills hugs
-least, so it takes the slack. Spacers in one stack are constrained equal, so
-two of them centre what lies between.
+Stack distribution:: A stack whose `distribution` is `gravity` packs its
+children at the start. A child that fills along it takes the spare room: a
+spacer, a `fill` width in a horizontal stack or height in a vertical one, or,
+in a vertical one, a view that holds a scroll area or list. Spacers in one
+stack share the room equally, so two of them centre what lies between.
 
-Window sizing:: The window fits its content, measured after two layout
-passes (the first gives wrapping labels their widths). Once it holds a scroll
-area or list it grows only when its content needs more room. It never grows
-past the room its screen has (`WindowHost.windowRoom`: the screen's visible frame
-less the title bar), and fits again when it changes screen or the screens
-change. The root stack sits in a document view inside the window's page, an
-`NSScrollView` whose document fills it at a priority (749) below a view's
-resistance to compression: what cannot shrink makes the document taller
-than the window, and the page scrolls it. The window's minimum is its
-content's, within that room. A spec's window is on a virtual screen
+Window sizing:: The window fits its content. An app without `Ui.window` gets
+a window that follows its content's width, but never below the width it
+opened with or that the person gave it. Once the page holds a scroll area or
+list, and something in it can use spare height, the window keeps its height
+and grows only when its content needs more room. A page in which nothing can
+use spare height gets none. When every height in it is exact or a control's
+own, the person can't make the window taller either. The window never grows
+past the room its screen has (`WindowHost.windowRoom`: the screen's visible
+frame less the title bar), and fits again when it changes screen or the
+screens change. The window's minimum is its content's, within that room.
+What cannot shrink makes the page's document taller than the window, and the
+page scrolls it (`PageView`). A spec's window is on a virtual screen
 (`SpecScreen`, 1440 × 840 points of content unless `(screen-size W H)` says
 otherwise), and `HostWindow` keeps AppKit from constraining it to the run's
 real display, so its size is the same on every Mac.
@@ -749,13 +750,11 @@ The extra height is the content view's height less
 `window.contentLayoutRect.height`, clamped at zero. Sizing adds this
 inset to the requested page height and deducts it when computing the
 available room. With `over-content` the page starts at the top of the
-full-size content view and the inset is zero. Switching modes replaces
-the page's top constraint and leaves its bottom connection intact.
+full-size content view and the inset is zero.
 
 The optional status bar attaches to the bottom, leading and trailing
 edges of the window's content view as a sibling of the page scroll view.
-The page's bottom anchor connects to the top of the bar while it is
-mounted and to the content view's bottom edge when it is removed.
+The bar takes its own height, and the page takes the rest.
 The natural window height adds the page document's and bar's fitting
 heights. The natural width takes the larger fitting width. The screen
 room calculation is the same, so the bar reduces the height available
@@ -775,26 +774,99 @@ screen room, AppKit's nonblocking `beginSheet` attaches or queues the
 window. Retirement drops a sheet's identity before calling `endSheet`
 and closes queued sheets before closing the owner.
 
-Stacks are `NSStackView`s and Auto Layout sizes the window, with one
-exception: a stack whose children all have a size known without solving
-anything places them by frame (`host/window/Frames.swift`). A stack is framed
-when its `distribution` is `gravity`, its `align` is not `fill` (nor
-`first-baseline`), its own `width, height` and `squeeze` are the usual
-ones, the window lays out left to right, and every child (at least one) is
-a visible element with a `fixed` width and height or itself a framed
-stack. Scroll areas, lists, splits, form grids and spacers take part in
-Auto Layout. A framed stack places its children where NSStackView would (spacing and padding along the stack; across it a
-leading or top alignment keeps that edge's padding, a centred or trailing
-one keeps none; slack after the last child) and reports the total as its
-content size, with NSStackView's own hugging. A child with nothing to
-solve (an empty box, an inner framed stack) leaves Auto Layout entirely,
-since AppKit gives every view that translates its autoresizing mask four
-constraints; any other keeps its frame through those. Only the outermost
-framed stack takes part in Auto Layout. `sync` arranges the deepest stacks
-first and again until none changes, so a stack sees its children's sizes.
-A grid of 10,000 fixed-size boxes lays out in 0.09 s instead of 3.2 s
-(measured when framed stacks were introduced). A box draws its fill and solid border as its layer's
-properties (`updateLayer`), so it has no backing store.
+[#layout-rules]
+=== Layout rules
+
+The host works out every frame of a page itself. `LayoutRules.swift` and
+`LayoutContainers.swift` hold the rules without AppKit, and
+`LayoutBridge.swift` connects them to the views. Each node with a view has a
+`LayoutItem`. A leaf asks AppKit for one control's size, by its alignment
+rectangle and rounded up to a whole pixel. A container works out its size
+from its children's answers. The host creates no constraints between the
+views of a page. Those are AppKit's inside its own controls, and one height
+for each list cell.
+
+A view answers how large it is, at a given width or at none, and keeps both
+answers. A pass walks up for natural sizes, down for widths, and up again for
+heights at those widths, so it asks no view more than twice, and once more for each scroll bar
+that takes room around it. Only wrapping
+text, a flow, an image and what holds one of them depend on the width.
+
+* Along a stack, the size is the children, the spacing and the padding.
+  Across it, the size is the largest child and the padding.
+* With room to spare along a stack, `fill` children and spacers share it
+  equally, up to their maximum. Scroll areas, lists and splits also grow
+  downwards, and so does a container around one. With none of these, the
+  room stays at the end unless the distribution shares it.
+* A control that has no width of its own, such as a text field, a slider or a
+  divider, takes the room as with `fill`, unless the author gives it a width
+  or a minimum.
+* With too little width, scroll areas get narrower first, then `yield`,
+  `standard` and `resist`. Within a class each child gives in proportion to
+  its natural width, down to its minimum. A `fixed` child keeps its width,
+  and the heights of text and controls do not shrink.
+* A window makes room for each child's natural width, except that it asks for
+  the minimum alone of one that yields or of text that wraps. A sheet or a
+  popover opens at its natural width, up to the room there is.
+* Text that wraps, with a `fill` width, asks for its text on one line or 8
+  times its font size, whichever is less, and takes the room that the others
+  leave. A minimum that the author gives replaces this one.
+* Children align on their first baselines by the largest part above and the
+  largest part below. A child without text uses its bottom edge.
+* A length that the author gives can be less than the content needs: a
+  `Fixed` or a maximum height, or the size of a tile. The view then crops
+  what does not fit, so that it never covers a neighbour. `dev` says so once
+  for each place, and the capture records the sentence as a `notice`.
+* Right to left mirrors the result, in each native view that has a width of
+  its own: a split's pane, the inside of a group box, and the room beside a
+  scroll bar. Each edge is rounded to a pixel, not each
+  size, so rounding leaves no gaps.
+
+A write that can change a view's size, or AppKit's own request while the user
+types, drops that view's answers. `Host.sizeChanged` is the one place that
+hears of it. At the end of the batch the host asks the view again. If the
+answer is the same, nothing else moves. If not, the question goes one
+container up, once for all the changes below it. Placing then visits only
+the views whose frame can have changed, and a subtree that moves by whole
+pixels keeps its frames. So a changed label costs the same however many
+views are mounted, except that a container adds up its children's kept
+answers.
+
+A page stops at a region, which gets its size from outside: a window, a
+sheet, a popover, a list cell, a tile or a status bar. The page of a window,
+a sheet or a popover is at least as large as its content needs, and scrolls
+where the window has less room. A list cell tells AppKit the height of its
+content through one constraint, and a change inside it stays inside unless
+that height changes.
+
+A window chooses its width first, and then the height that its content needs
+at that width. While the user resizes a window, the least height follows the
+width in the same way.
+
+A scroll bar can take room from what it scrolls, and comes and goes with the
+content. `RoomScrollView` places the content again until the room stays, and
+also when AppKit changes the bars by itself. A window's page and a scroll area
+share it.
+
+AppKit's answer for a control depends on the scale and the
+direction it is asked in. A region remembers these. It asks its controls again
+only when it joins a window that differs, or when its window changes.
+
+A scroll area asks its window for its opening size once. After the window has
+made room, the area keeps no minimum of its own along an axis that scrolls.
+
+Three costs are AppKit's. A text field adds an inner view in its first layout,
+and AppKit then orders every view drawn after it. A new text field therefore
+gets its size and first layout before it joins its container. A view in a
+window that has constraints also has an entry in the window's solver. The
+views of a page have none of their own. When a view gets a parent, AppKit
+goes through everything inside it, and for each of those views up through
+its parents. The host therefore fills the containers of a turn from the
+outermost in.
+
+A stack finds the child under the pointer by a search along its length. A box
+draws its fill and solid border as its layer's properties (`updateLayer`), so
+it has no backing store.
 
 A batch that only repaints (`fill, border, radius, color`, a
 surface's `scene, space, background, pacing, trail, reset` and
@@ -803,22 +875,16 @@ xref:captures.adoc#capture-sync-work[native work] shows `attr-apply`
 for paint-only updates. A window measurement adds `layout-pass` and
 `fitting-size`, plus `window-resize` if the content size changes.
 `refresh` and `arrange` count dirty owners and stack arrangements.
-Hit testing a framed stack searches its children by position.
 
-`Flow` (`host/elements/Flow.swift`) places children directly by frame.
-It uses known fixed dimensions without asking for a fitting size, and
-fixed empty surfaces bypass autoresizing constraints.
-Otherwise it measures a child's fitting size, at the assigned width for
-grid cells and clamped wrap children. The first layout pass gives the
-flow its width. The flow computes its rows and invalidates its intrinsic
-height when that height changes, and the second pass gives the new
-height to Auto Layout. Hit testing binary-searches the row starts and
-then the child starts within the row, taking O(log N) time for N children.
+`Flow` (`host/elements/Flow.swift`) places its children in lines. Its height
+follows from its width. A child wider than its cell is clipped. Hit testing
+binary-searches the row starts and then the child starts within the row,
+taking O(log N) time for N children.
 
-Auto Layout sizes a split within its parent. AppKit lays out the two
-pane wrappers, and each child pins to all four edges of its wrapper.
-The minimum along the split axis has priority 490 so panes can shrink
-below the combined minimums in a narrow window. The primary pane has
+AppKit sizes the two panes of a split and moves its divider. The layout
+rules place each child in the size that its pane has. A split asks its window
+for the minimums of both panes, and the panes can shrink below them in a
+narrow window. The primary pane has
 holding priority 251 and the secondary 250. The primary keeps its
 divider position as the secondary absorbs space when the window resizes.
 The first layout with space for the divider applies the opening position

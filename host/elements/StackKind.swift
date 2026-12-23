@@ -13,8 +13,9 @@ final class StackKind: ElementHandler, ElementKind {
         }
     }
 
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        .stack(of: n)
+    func layout(_ n: Node, _ item: LayoutItem) {
+        guard let host, let stack = n.view as? Stack else { return }
+        item.content = .stack(host.stackRule(n, vertical: stack.orientation == .vertical))
     }
 
     func make(_ n: Node) -> NSView? {
@@ -23,12 +24,7 @@ final class StackKind: ElementHandler, ElementKind {
         if name == "ui-row", host.columnList(of: n) != nil { return nil }
         if name == "ui-outline-row", n.parent?.view is OutlineBox,
            (n.parent?.attrs["columns"] ?? "one") != "one" { return nil }
-        let stack = Stack()
-        let horizontal = name == "ui-hstack" || name == "ui-row" || name == "ui-outline-row"
-        stack.orientation = horizontal ? .horizontal : .vertical
-        stack.alignment = horizontal ? .centerY : .leading
-        stack.spacing = 8
-        return stack
+        return Stack(["ui-hstack", "ui-row", "ui-outline-row"].contains(name) ? .horizontal : .vertical)
     }
 
     /// A held template can start with a tooltip or another viewless wrapper.
@@ -61,7 +57,7 @@ final class StackKind: ElementHandler, ElementKind {
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
-        guard let stack = n.view as? NSStackView else { return false }
+        guard let stack = n.view as? Stack else { return false }
         switch name {
         case "spacing", "padding", "align", "distribution":
             host.configure(stack, n)
@@ -76,47 +72,13 @@ final class StackKind: ElementHandler, ElementKind {
             list.refreshCell(row)
         } else if n.name == "ui-outline-row", let box = n.parent?.view as? OutlineBox, box.hasColumns {
             box.refreshCell(n)
-        } else if let stack = n.view as? NSStackView {
+        } else if let stack = n.view as? Stack {
             host.arrange(stack, n)
         }
     }
 }
 
 extension Host {
-    /// A stack's `spacing`, `padding`, `align` and `distribution` attributes.
-    func configure(_ stack: NSStackView, _ n: Node) {
-        stack.spacing = Host.points(n.attrs["spacing"] ?? "8", "spacing")
-        stack.edgeInsets = Host.insets(n.attrs["padding"] ?? "0 0 0 0")
-        let align = n.attrs["align"]
-        if stack.orientation == .vertical {
-            switch align ?? "leading" {
-            case "leading", "fill": stack.alignment = .leading
-            case "center": stack.alignment = .centerX
-            case "trailing": stack.alignment = .trailing
-            case let other: fatal("vertical stack align \(other) is not leading, center, trailing or fill")
-            }
-        } else {
-            switch align ?? "center" {
-            case "top", "fill": stack.alignment = .top
-            case "center": stack.alignment = .centerY
-            case "bottom": stack.alignment = .bottom
-            case "first-baseline": stack.alignment = .firstBaseline
-            case let other: fatal("horizontal stack align \(other) is not top, center, bottom, first-baseline or fill")
-            }
-        }
-        // `gravity` may become `.fill` in `layoutPass` (a stack holding a scroll area).
-        switch n.attrs["distribution"] ?? "gravity" {
-        case "gravity": break
-        case "fill": stack.distribution = .fill
-        case "fill-equally": stack.distribution = .fillEqually
-        case "fill-proportionally": stack.distribution = .fillProportionally
-        case "equal-spacing": stack.distribution = .equalSpacing
-        case "equal-centering": stack.distribution = .equalCentering
-        case let other: fatal("distribution \(other) is not in the grammar")
-        }
-        markChildren(n)
-    }
-
     /// Mark a list when a held row or a viewless wrapper's row state changes.
     /// A highlight moves nothing, but a header or a deeper row can.
     func markListSelection(above row: Node, layout: Bool = true) {

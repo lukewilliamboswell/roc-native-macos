@@ -26,15 +26,19 @@ final class FileElementsKind: ElementHandler, ElementKind {
         guard let host else { return false }
         if let button = n.view as? NSButton { return host.applyButton(button, n, name, value) }
         guard let surface = n.view as? DropZoneView else { return false }
+        if name == "padding" { host.setPadding(n) }
         return host.applyBox(surface, name, value)
+    }
+
+    func layout(_ n: Node, _ item: LayoutItem) {
+        if n.view is DropZoneView { item.content = .container(LayoutFrameContainer(insets: LayoutInsets(n.attrs["padding"], usual: Host.boxPadding))) }
     }
 
     func refresh(_ n: Node) {
         guard let host else { return }
         if let button = n.view as? NSButton { host.refreshButton(button, n) }
         if let box = n.view as? DropZoneView {
-            box.hold(n.children.first { $0.layoutName != nil }.flatMap(host.shownView))
-            if host.framedViews.contains(ObjectIdentifier(box)), let parent = n.parent { host.markChildren(parent) }
+            host.holdOne(n, in: box.hold)
         }
     }
 

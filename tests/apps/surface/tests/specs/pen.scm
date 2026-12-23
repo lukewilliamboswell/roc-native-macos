@@ -7,7 +7,7 @@
     (choose "Bands")
     (window-size 600 300)
     (frame 100)
-    (expect-dump (window :width 600 :height 300
+    (expect-dump (window :width 600 :height 234
                    (vstack :views 1
                      (vstack :views 2
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Bands")
@@ -33,7 +33,7 @@
     (expect-probe (surface "Visualizer") 50 153 :r 0 :g 0 :b 0 :a 0)
     (step-source "synthetic.level" 4)
     (frame 100)
-    (expect-dump (window :width 600 :height 300
+    (expect-dump (window :width 600 :height 234
                    (vstack :views 1
                      (vstack :views 2
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Bands")

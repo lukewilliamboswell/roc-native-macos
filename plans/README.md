@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-135 plans: 31 small, 66 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+135 plans: 32 small, 66 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -58,7 +58,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 9 | 4 | 2 | 3 |
-| 4. Apps and native UI | 21 | 6 | 8 | 7 |
+| 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
 | 6. Workers, network and media | 39 | 6 | 21 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
@@ -103,8 +103,8 @@ Split the list's row model first, then give each element kind one file, so every
 | 289 | [Draw the rows in sight first, and the rest in a later turn](collections/20-draw-the-rows-in-sight-first.md) | collections | M |  |
 | 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
 | 285 | [Select everything without a list of its rows](collections/19-select-everything-without-a-list.md) | collections | L |  |
-| 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 2 |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
+| 290 | [Mount 4,096 rows in proportion to their number](foundation/23-mount-4096-rows.md) | foundation | S |  |
 | 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |
 | 244 | [Bench a paged list at a million records, a canvas and coalesced effects](collections/14-bench-a-million-records.md) | collections | S |  |
 | 251 | [Order the windows of one turn as a group](foundation/18-order-windows-as-a-group.md) | foundation | S |  |

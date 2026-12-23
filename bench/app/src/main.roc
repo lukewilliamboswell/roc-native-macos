@@ -154,6 +154,13 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Breadth => Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])
 	Depth => nest(size)
 	Readers => readers(size)
+	Resize => Ui.vstack(
+		{ spacing: 2, width: Fill },
+		[
+			Ui.text("One text wraps in the width that the window has, and gets another height when its lines break in another place.", { overflow: Wrap, width: Fill }),
+			rows(|key, item| Ui.text(item_label(key, item), { width: Fill })),
+		],
+	)
 	Inserts => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -476,7 +483,7 @@ tile_rows = || {
 ## text, and Change all also writes the text of every level.
 nest : U64 -> Elem(Engine.StoreRoot(_))
 nest = |depth| {
-	innermost = Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {})
+	innermost = Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), { overflow: Wrap, width: Fill })
 	(0.U64).until(depth).fold(
 		innermost,
 		|inside, level| Ui.vstack({ spacing: 0 }, [inside, Ui.text(cells.page.round.signal().map(|round| if (round == 0) "." else "${level.to_str()}.${round.to_str()}"), {})]),

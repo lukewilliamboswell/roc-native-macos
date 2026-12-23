@@ -7,6 +7,7 @@ final class EditableTextKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
         let field = EditableLabel(labelWithString: "")
+        host.setOverflow(field, "truncate-tail")
         field.connect(host: host, node: n)
         return field
     }
@@ -24,7 +25,9 @@ final class EditableTextKind: ElementHandler, ElementKind {
         switch name {
         case "value": field.write(value ?? "")
         case "editing": field.setEditingMode(value ?? "editable")
-        case "size": host.applyControlSize(field, value)
+        case "size":
+            field.font = Host.textFont(n.attrs)
+            host.applyControlSize(field, value, font: false)
         case "enabled": host.applyControlEnabled(field, n, value)
         default: return host.applyTextLook(field, n, name, value)
         }

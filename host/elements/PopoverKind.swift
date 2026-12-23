@@ -5,15 +5,11 @@ import HostCore
 final class PopoverKind: ElementHandler, ElementKind {
     static let names = ["ui-popover"]
 
-    func isPaintOnly(_ attr: String) -> Bool { attr == "label" }
+    func isPaintOnly(_ attr: String) -> Bool { attr == "label" || attr == "presentation" }
 
     var refreshesWithoutViewOnRealize: Bool { true }
 
     func refreshOwner(_ n: Node) -> RefreshOwner { .selfAndAncestor }
-
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        .branch(n.popoverAnchor)
-    }
 
     func recycle(_ n: Node, in window: WindowHost) {
         window.forgetPopover(n)

@@ -212,6 +212,7 @@ enum PopoverModelTests {
         let owner: WindowHost
         let node = Node(.element("ui-popover"))
         let content = NSTextField(labelWithString: "Details")
+        let item = LayoutItem(.leaf { _ in LayoutAnswer(width: 60, height: 16) })
         let anchor = NSView(frame: NSRect(x: 40, y: 40, width: 50, height: 30))
         let presenter = Presenter()
         lazy var controller = PopoverHost(node, presenter: presenter) { [weak self] _, _ in
@@ -264,7 +265,7 @@ enum PopoverModelTests {
                 contentMounted = action == "mountContent"
                 settled = false
             case "batchEnds":
-                controller.sync(anchor: anchorMounted ? anchor : nil, content: contentMounted ? content : nil,
+                controller.sync(anchor: anchorMounted ? anchor : nil, content: contentMounted ? (content, item) : nil,
                                 owner: owner, driven: driven, measure: true)
                 settled = true
             case "popoverShouldClose":
@@ -289,7 +290,7 @@ enum PopoverModelTests {
                 "anchorMounted": .bool(anchorMounted),
                 "anchorInWindow": .bool(anchor.window != nil),
                 "contentMounted": .bool(contentMounted),
-                "contentParent": .text(content.superview == nil ? "none" : content.superview === controller.holder ? "holder" : "window"),
+                "contentParent": .text(content.superview == nil ? "none" : content.isDescendant(of: controller.holder ?? NSView()) ? "holder" : "window"),
                 "alive": .bool(controller.alive),
                 "dismissDispatched": .bool(dispatched),
                 "dismissalCount": .int(dismissals),
@@ -349,7 +350,7 @@ enum PopoverModelTests {
                 if run.settled {
                     let ready = run.node.popoverPresented && run.contentMounted && run.anchor.window != nil && !driven
                     try check(run.presenter.showing == ready, "AppKit presentation diverged after a batch.")
-                    try check(run.content.superview === run.controller.holder, "Content escaped its holder.")
+                    try check(run.controller.holder.map(run.content.isDescendant(of:)) ?? (run.content.superview == nil), "Content escaped its holder.")
                 }
             }
         }

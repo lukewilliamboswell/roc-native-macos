@@ -376,8 +376,8 @@ enum AnnouncementsModelTests {
         let overlay = try require(host.node(20).view as? Overlay, "Missing overlay.")
         try check(overlay.back == nil && overlay.front === host.node(22).view,
                   "The foreground moved into the overlay's empty background slot.")
-        let grid = try require(host.node(30).view as? GridBox, "Missing form grid.").nativeGrid
-        try check(grid.cell(atColumnIndex: 1, rowIndex: 0).contentView === host.node(33).view,
+        let grid = try require(host.node(30).item, "Missing form grid.")
+        try check(grid.cell(1, 0) === host.node(33).view,
                   "The field shifted into the form row's empty first cell.")
     }
 

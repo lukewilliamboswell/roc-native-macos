@@ -208,19 +208,20 @@ enum LabelTests {
                 FlowTests.apply(host, FlowTests.text(text, at: 2))
                 window.window.contentView?.layoutSubtreeIfNeeded()
                 let laidOut = window.work.textLayout - before, length = Int64(text.utf16.count)
-                try check(laidOut > length / 2 && laidOut <= length, "\(kind) laid out \(laidOut) characters of \(length).")
+                // Once for the width of its longest line, and once in the width it gets.
+                try check(laidOut > length / 2 && laidOut <= 2 * length, "\(kind) laid out \(laidOut) characters of \(length).")
                 let label = try require(host.node(2).view as? Label, "The label did not mount.")
                 let cell = try require(label.cell?.copy() as? NSCell, "The cell does not copy.")
                 cell.controlView = label
                 let needs = cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.bounds.width, height: 10_000_000)).height
-                try check(label.bounds.width == 300 && label.frame.height == needs, "\(kind) gives the label \(label.frame.size), and its text needs \(needs).")
+                try check(label.alignmentRect(forFrame: label.frame).width == 300 && label.frame.height == needs, "\(kind) gives the label \(label.frame.size), and its text needs \(needs).")
             }
         },
         Case("LabelTests.blankLinesAreNotLaidOutTogether") {
             // AppKit lays out the rest of a text again for each paragraph.
             let source = ("title" + String(repeating: "\n", count: 600) + "end") as NSString
             let starts = try require(LabelText.paragraphs(of: source), "600 lines are a short text.")
-            let look = LabelText.Look(font: .systemFont(ofSize: 13), lineBreakMode: .byTruncatingTail, wraps: false, width: LabelText.unbounded)
+            let look = LabelText.Look(font: .systemFont(ofSize: 13), lineBreakMode: .byTruncatingTail, alignment: .natural, wraps: false, width: LabelText.unbounded)
             let cell = NSTextFieldCell(textCell: "")
             cell.font = look.font
             let text = LabelText(source, starts: starts, look: look, cell: cell)
@@ -280,19 +281,27 @@ enum LabelTests {
             try check(few == many && few < 100, "Three lines laid out \(few) characters of 170 lines, and \(many) of 1,360.")
 
             // A fixed size is the answer, and room for two lines is what it draws.
-            let node = Node(.element("ui-text")), fixed = label(1360, "wrap")
-            host.setLength(fixed, node, .horizontal, "fixed:170")
-            host.setLength(fixed, node, .vertical, "fixed:40")
-            let unmeasured = measured(fixed, in: window)
-            try check(unmeasured == 0 && fixed.intrinsicContentSize.height == 40, "A label of a fixed size laid out \(unmeasured) characters.")
-            host.setLength(fixed, node, .horizontal, "fill")
+            let fixed = label(1360, "wrap")
+            @MainActor func answered(_ width: Double?) -> (LayoutAnswer, units: Int64) {
+                counted = window.work.textLayout
+                return (fixed.layoutAnswer(width: width), window.work.textLayout - counted)
+            }
+            fixed.lengths = (LayoutBound(exact: 170), LayoutBound(exact: 40))
+            let settled = answered(170)
+            try check(settled.units < 100 && settled.0.height == 40, "A label of a fixed size laid out \(settled.units) characters.")
+            fixed.lengths = (LayoutBound(fills: true), LayoutBound(exact: 40))
             fixed.stringValue += "\nmore"
-            let filling = measured(fixed, in: window)
-            try check(filling == 0 && fixed.intrinsicContentSize == NSSize(width: NSView.noIntrinsicMetric, height: 40),
-                      "A wrapping label of a fixed height laid out \(filling) characters.")
-            host.setLength(fixed, node, .vertical, nil)
-            let free = measured(fixed, in: window)
-            try check(free > 15_000 && fixed.intrinsicContentSize.height > 15_000, "A label without a fixed height laid out only \(free) characters.")
+            let filling = answered(nil), filled = answered(170)
+            try check(filling.units + filled.units < 32_000 && filled.0.height == 40,
+                      "A wrapping label of a fixed height laid out \(filling.units) characters and then \(filled.units).")
+            fixed.lengths.height = LayoutBound()
+            let free = answered(170)
+            try check(free.units > 15_000 && free.0.height > 15_000, "A label without a fixed height laid out only \(free.units) characters.")
+
+            // Another text in a font that was asked before makes no label.
+            let requests = window.work.sizeRequest
+            LayoutCounts.charging(window) { fixed.stringValue += "\nand more"; _ = (fixed.layoutAnswer(width: 170), fixed.firstBaselineOffsetFromTop) }
+            try check(window.work.sizeRequest - requests < 12, "Measuring a changed text asked for \(window.work.sizeRequest - requests) sizes.")
 
             let shown = label(1000, "truncate-tail")
             _ = measured(shown, in: window)

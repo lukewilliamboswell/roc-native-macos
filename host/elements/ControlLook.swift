@@ -78,9 +78,28 @@ extension Host {
     }
 
     func applyControlSize(_ control: NSControl, _ value: String?, font: Bool = true) {
-        let size = Host.controlSize(value ?? "regular")
+        let size = Host.controlSize(value ?? "regular"), changed = control.controlSize != size
         control.controlSize = size
         if font { control.font = .systemFont(ofSize: NSFont.systemFontSize(for: size)) }
+        if changed, !(control is NSButton) { Self.takeControlSize(control) }
+    }
+
+    /// Never shown. AppKit lays out a view only in a window.
+    private static let stage = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [], backing: .buffered, defer: true)
+
+    /// A switch, a slider, a search field and others answer with their old
+    /// size until their own next layout. Buttons do not.
+    private static func takeControlSize(_ control: NSControl) {
+        if control.window != nil { return control.layoutSubtreeIfNeeded() }
+        // Only the control goes there and back to its place. With its parents
+        // it would take their other controls along, once for each control.
+        let parent = control.superview, place = parent?.subviews.firstIndex(of: control) ?? 0
+        stage.contentView?.addSubview(control)
+        control.layoutSubtreeIfNeeded()
+        control.removeFromSuperview()
+        guard let parent else { return }
+        if place == 0 { parent.addSubview(control, positioned: .below, relativeTo: nil) }
+        else { parent.addSubview(control, positioned: .above, relativeTo: parent.subviews[place - 1]) }
     }
 
     func applyControlEnabled(_ control: NSControl, _ n: Node, _ value: String?) {

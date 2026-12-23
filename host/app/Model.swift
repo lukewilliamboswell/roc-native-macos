@@ -7,14 +7,6 @@ import HostCore
 
 /// One node the engine created (or one cloned from a row template, which
 /// has no engine id of its own).
-/// A view's own content hugging and compression resistance, before any
-/// `width`, `height` or `squeeze` attribute changed them.
-struct Natural {
-    let hugWidth: NSLayoutConstraint.Priority
-    let hugHeight: NSLayoutConstraint.Priority
-    let resist: NSLayoutConstraint.Priority
-}
-
 /// What the next layout pass owes a node.
 enum RefreshMark: UInt8 {
     case none
@@ -40,8 +32,8 @@ final class Node {
     var announcementID: UInt32?
     var text = ""
     var attrs: [String: String] = [:]
-    /// How its view hugged and resisted when it was made (ElementRegistry.swift).
-    var natural: Natural?
+    /// How the layout rules measure and place its view (LayoutBridge.swift).
+    var item: LayoutItem?
     /// The parent, held strongly (a weak reference costs every node a side
     /// table and slow reference counting, a third of a million-row mount);
     /// `Host.forget` and `detach` let go of it.

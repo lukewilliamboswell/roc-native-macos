@@ -6,7 +6,7 @@
     (window-size 600 300)
     (frame 100)
     (expect-surfaces :shown 1 :ticking 1 :time "100.0")
-    (expect-dump (window :width 600 :height 300
+    (expect-dump (window :width 600 :height 234
                    (vstack :views 1
                      (vstack :views 2
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Scope")
@@ -28,7 +28,7 @@
     (step-source "synthetic.level")
     (step-source "synthetic.level")
     (frame 100)
-    (expect-dump (window :width 600 :height 300
+    (expect-dump (window :width 600 :height 234
                    (vstack :views 1
                      (vstack :views 2
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Scope")
@@ -48,7 +48,7 @@
     (expect-probe (surface "Visualizer") 107 80 :r 100 :g 67 :b 0 :a 100)
     (window-size 800 300)
     (frame 100)
-    (expect-dump (window :width 800 :height 300
+    (expect-dump (window :width 800 :height 234
                    (vstack :views 1
                      (vstack :views 2
                        (segmented :items ("Scope" "Echo" "Bands" "Shaders" "Gallery" "Chart") :selected "Scope")

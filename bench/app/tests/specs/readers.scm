@@ -5,8 +5,6 @@
   (setup
     (local-storage "bench-scenario" "readers")
     (sizes "bench-size" 64 256 1024))
-  (limits
-    (growth 2 :view-measure 1.1 :fix "plans/foundation/14-lay-out-only-what-changed.md"))
   (steps
     (expect-growth linear)
     (expect-visible (text "Round 0"))

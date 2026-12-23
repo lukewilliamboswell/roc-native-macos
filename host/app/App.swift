@@ -429,9 +429,6 @@ extension Host {
         } else {
             for window in windows { window.detach() }
         }
-        NSLayoutConstraint.deactivate(constraints.values.flatMap { $0.values })
-        constraints.removeAll()
-        framedViews.removeAll()
         // Nodes hold their parents strongly. Break the cycles before release.
         root.walk { $0.parent = nil }
     }

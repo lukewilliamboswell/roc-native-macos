@@ -20,13 +20,8 @@ final class WindowHost {
     private(set) weak var host: Host?
     private(set) weak var root: Node?
     private var content: ContentView?
-    private var pageTop: NSLayoutConstraint?
     private var effectView: NSVisualEffectView?
     private var appearanceSize: NSSize?
-    private var attachmentConstraints: [NSLayoutConstraint] = []
-    private var bottomConstraints: [NSLayoutConstraint] = []
-    private var fittingEdges: [NSLayoutConstraint] = []
-    private var presentationEdges: [NSLayoutConstraint] = []
     private(set) weak var statusBar: Node?
     var hovered: [Node] = []
     /// Whether the last sync found a scroll area or list (the window then
@@ -67,6 +62,9 @@ final class WindowHost {
     private weak var frameDeclaration: Node?
     private var frameNeedsRestore = false
     private var settingFrame = false
+    /// The width that the window opened with, or that the person gave it. A
+    /// window without a declaration follows its content, but not below this.
+    private var chosenWidth: CGFloat
     private(set) var restoredFromSavedFrame = false
     private var restoredFit: NSSize?
     private var windowAttributes: [String: String]?
@@ -118,8 +116,8 @@ final class WindowHost {
     /// The window's page: a scroll view over the document that holds the
     /// root stack, which scrolls only when the window is smaller than its
     /// content needs (a screen too small for it).
-    private(set) var page = NSScrollView()
-    private(set) var document = FlippedView()
+    private(set) var page = PageView()
+    var document: RegionView { page.document }
 
     init(_ window: NSWindow, probes: Probes = .empty, frameStorage: LocalStorage? = nil) {
         self.frameStorage = frameStorage ?? (Settings.current.storage == .standard ? nil : LocalStorage.current)
@@ -128,73 +126,23 @@ final class WindowHost {
         Self.nextID += 1
         self.window = window
         self.probes = probes
+        chosenWidth = window.contentLayoutRect.width
         window.isRestorable = false
         window.autorecalculatesKeyViewLoop = true
     }
 
     /// A reload uses the same window, with the new host's root and views.
-    func attach(_ host: Host, root: Node, stack: NSStackView) {
+    func attach(_ host: Host, root: Node, stack: Stack) {
         precondition(self.host == nil)
         self.host = host
         (window as? HostWindow)?.windowHost = self
         self.root = root
-        stack.translatesAutoresizingMaskIntoConstraints = false
         let content = ContentView()
         content.windowHost = self
-        // The root stack fills the page's document, which fills the window
-        // and grows past it only when the content needs more than the
-        // window has: on a screen too small for the content, the page
-        // scrolls rather than cut it off (`sync`).
-        page.hasVerticalScroller = true
-        page.hasHorizontalScroller = true
-        page.autohidesScrollers = true
-        page.drawsBackground = false
-        page.translatesAutoresizingMaskIntoConstraints = false
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(stack)
-        page.documentView = document
+        content.onLayout = { [weak self] in self?.placePage() }
+        page.document.hold(stack, root.item)
+        page.document.onChange = { [weak self] in self?.relayout = true }
         content.addSubview(page)
-        let clip = page.contentView
-        let fillWidth = document.widthAnchor.constraint(equalTo: clip.widthAnchor)
-        let fillHeight = document.heightAnchor.constraint(equalTo: clip.heightAnchor)
-        // Below the priority that holds a window's size (500, what
-        // AppKit calls windowSizeStayPut), so filling never resizes the
-        // window, and so below a view's resistance to compression (750):
-        // what cannot shrink makes the document taller than the window,
-        // and the page scrolls it.
-        fillWidth.priority = .init(490)
-        fillHeight.priority = .init(490)
-        attachmentConstraints = [
-            page.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            page.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            document.topAnchor.constraint(equalTo: clip.topAnchor),
-            document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
-            document.widthAnchor.constraint(greaterThanOrEqualTo: clip.widthAnchor),
-            document.heightAnchor.constraint(greaterThanOrEqualTo: clip.heightAnchor),
-            fillWidth, fillHeight,
-            stack.topAnchor.constraint(equalTo: document.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-        ]
-        fittingEdges = [
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-        ]
-        let trailing = stack.trailingAnchor.constraint(equalTo: document.trailingAnchor)
-        let bottom = stack.bottomAnchor.constraint(equalTo: document.bottomAnchor)
-        // Fixed-size app content can leave blank space in a presented window.
-        // Give the window's own size priority over stretching the stack.
-        trailing.priority = .init(499)
-        bottom.priority = .init(499)
-        presentationEdges = [trailing, bottom,
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: document.trailingAnchor),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor),
-        ]
-        if sheetOwner == nil {
-            attachmentConstraints.append(document.widthAnchor.constraint(greaterThanOrEqualToConstant: 320))
-        }
-        bottomConstraints = [page.bottomAnchor.constraint(equalTo: content.bottomAnchor)]
-        let edges = presentation.canFit ? fittingEdges : presentationEdges
-        NSLayoutConstraint.activate(attachmentConstraints + bottomConstraints + edges)
         window.contentView = content
         self.content = content
         updatePageTop()
@@ -290,7 +238,6 @@ final class WindowHost {
         if next.material != previous.material { updateMaterial(next.material) }
         if next.titleBar != previous.titleBar {
             if presentation.canFit, appearanceSize == nil { appearanceSize = previousSize }
-            pageTop?.isActive = false
             updateNativeTitleBar()
             updatePageTop()
             _ = updateRootPadding()
@@ -313,14 +260,9 @@ final class WindowHost {
         effectView.material = material.native
         effectView.blendingMode = .behindWindow
         effectView.state = .followsWindowActiveState
-        effectView.translatesAutoresizingMaskIntoConstraints = false
+        effectView.frame = content.bounds
+        effectView.autoresizingMask = [.width, .height]
         content.addSubview(effectView, positioned: .below, relativeTo: page)
-        NSLayoutConstraint.activate([
-            effectView.topAnchor.constraint(equalTo: content.topAnchor),
-            effectView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            effectView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            effectView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-        ])
         self.effectView = effectView
     }
 
@@ -340,46 +282,48 @@ final class WindowHost {
 
     private func updatePageTop() {
         guard let content else { return }
-        pageTop?.isActive = false
         // With OverContent, the page and its scroll clip both reach the top.
         let overlaps = appearance.titleBar == .overContent
         page.automaticallyAdjustsContentInsets = !overlaps
         if overlaps { page.contentInsets = NSEdgeInsets() }
-        let guide = appearance.titleBar == .transparent ? window.contentLayoutGuide as? NSLayoutGuide : nil
-        let top = page.topAnchor.constraint(equalTo: guide?.topAnchor ?? content.topAnchor)
-        top.isActive = true
-        pageTop = top
+        content.needsLayout = true
+    }
+
+    /// The bar takes its own height at the bottom, and the page the rest,
+    /// below a transparent title bar.
+    private func placePage() {
+        guard let content else { return }
+        let room = content.bounds
+        var bottom = 0.0
+        if let bar = statusBar?.view as? StatusBarView, let item = statusBar?.item {
+            bottom = item.measure(Double(room.width)).height
+            bar.frame = NSRect(x: 0, y: 0, width: room.width, height: bottom)
+            bar.place(item)
+        }
+        let top = appearance.titleBar == .transparent ? max(0, room.maxY - window.contentLayoutRect.maxY) : 0
+        page.frame = NSRect(x: 0, y: bottom, width: room.width, height: max(0, room.height - top - bottom))
+        page.place()
     }
 
     /// Update the bar's layout. Host.forget removes the old native view
     /// and keeps its token field editor attached through an AppKit callback.
     func setStatusBar(_ node: Node?) {
         guard statusBar !== node, let content else { return }
-        NSLayoutConstraint.deactivate(bottomConstraints)
         statusBar = node
-        if let bar = node?.view {
-            content.addSubview(bar)
-            bottomConstraints = [
-                page.bottomAnchor.constraint(equalTo: bar.topAnchor),
-                bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-                bar.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            ]
-        } else {
-            bottomConstraints = [page.bottomAnchor.constraint(equalTo: content.bottomAnchor)]
-        }
-        NSLayoutConstraint.activate(bottomConstraints)
+        if let bar = node?.view { content.addSubview(bar) }
+        node?.item?.region = node?.view
+        content.needsLayout = true
         relayout = true
     }
 
     func resizeForSpec(_ requested: NSSize) {
         guard presentation.canFit else { return }
         let room = windowRoom()
-        let size = frameLimits?.clamp(requested)
+        let size = resizeLimits(requested)?.clamp(requested)
             ?? NSSize(width: min(requested.width, room.width), height: min(requested.height, room.height))
         if declaration?.resizable != false { setWindowSize(nativeSize(size)) }
         window.contentView?.layoutSubtreeIfNeeded()
-        recordMovedOrResizedFrame()
+        windowWasResized()
     }
 
     func moveForSpec(_ offset: NSPoint) {
@@ -435,16 +379,45 @@ final class WindowHost {
     }
 
     func userResizeFrame(_ size: NSSize) -> NSSize {
-        guard presentation.canFit, let frameLimits else { return size }
-        let frame = NSRect(origin: .zero, size: size)
-        let content = frameLimits.clamp(usableSize(window.contentRect(forFrameRect: frame).size))
+        guard presentation.canFit else { return size }
+        let asked = usableSize(window.contentRect(forFrameRect: NSRect(origin: .zero, size: size)).size)
+        guard let limits = resizeLimits(asked) else { return size }
+        let content = limits.clamp(asked)
         return window.frameRect(forContentRect: NSRect(origin: .zero, size: nativeSize(content))).size
+    }
+
+    /// What the window may be at the width that someone asks for. Text wraps
+    /// to that width, so the least height goes with it.
+    private func resizeLimits(_ asked: NSSize) -> WindowFrame? {
+        guard let frameLimits else { return nil }
+        let limits = makeLimits(fittingSize(at: frameLimits.clamp(asked).width))
+        self.frameLimits = limits
+        updateNativeLimits(limits)
+        return limits
+    }
+
+    private func makeLimits(_ fit: NSSize, room: NSSize? = nil) -> WindowFrame {
+        var maximum = declaration?.maximum ?? WindowFrame.unbounded
+        // The person can't make a window taller than a page in which every
+        // height is fixed.
+        if declaration == nil, root?.item?.tall.fixed == true { maximum.height = fit.height }
+        return WindowFrame(fit: fit, minimum: declaration?.minimum ?? .zero, maximum: maximum, room: room ?? windowRoom())
+    }
+
+    /// Choose the window's size. The width comes first, because the height
+    /// that the content needs goes with it.
+    private func chooseSize(_ choose: (NSSize) -> (limits: WindowFrame, size: NSSize)) -> (limits: WindowFrame, size: NSSize) {
+        let width = choose(NSSize(width: fittingWidth, height: 0)).size.width
+        return choose(fittingSize(at: presentation.canFit ? width : usableContentSize.width))
     }
 
     private func setWindowSize(_ size: NSSize) {
         if size != content?.frame.size {
             work.windowResize += 1
+            let wasSettingFrame = settingFrame
+            settingFrame = true
             window.setContentSize(size)
+            settingFrame = wasSettingFrame
         }
     }
 
@@ -481,7 +454,7 @@ final class WindowHost {
         return (requested, visible[index])
     }
 
-    private func measureWindow(_ declaration: WindowDeclaration, fit: NSSize, current: NSSize, flexible: Bool) {
+    private func measureWindow(_ declaration: WindowDeclaration, current: NSSize, flexible: Bool) {
         let originalFrame = window.frame
         settingFrame = true
         defer {
@@ -506,15 +479,17 @@ final class WindowHost {
             }
         } else {
             restoredScreen = nil
-            if presentation.canFit, restoredFit != fit { restoredFit = nil }
+            if presentation.canFit, restoredFit != nil, restoredFit != fittingSize(at: usableContentSize.width) { restoredFit = nil }
         }
         let room = (restoredScreen ?? screen?.1).map { usableSize(window.contentRect(forFrameRect: $0).size) } ?? windowRoom()
-        let limits = WindowFrame(fit: fit, minimum: declaration.minimum, maximum: declaration.maximum, room: room)
+        let saved = savedFrame.map { usableSize(window.contentRect(forFrameRect: $0).size) }
+        let (limits, target) = chooseSize { fit in
+            let limits = makeLimits(fit, room: room)
+            return (limits, saved.map(limits.clamp) ?? reloaded.map(limits.clamp)
+                ?? limits.sync(fit: fit, current: current, opening: opening ? declaration.size : nil,
+                               keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil)))
+        }
         frameLimits = limits
-        let target = savedFrame.map { limits.clamp(usableSize(window.contentRect(forFrameRect: $0).size)) }
-            ?? reloaded.map(limits.clamp)
-            ?? limits.sync(fit: fit, current: current, opening: opening ? declaration.size : nil,
-                           keepCurrent: !opening && (startupUsesExplicitSize || flexible || restoredFit != nil))
         updateNativeLimits(limits)
         if presentation.canFit { setWindowSize(nativeSize(target)) }
         if let savedFrame {
@@ -522,9 +497,8 @@ final class WindowHost {
             window.setFrameTopLeftPoint(restoredScreen.map {
                 WindowFrame.clampTopLeft(position, frame: window.frame.size, visible: $0)
             } ?? position)
-            // Wrapping content may have a different fit at the restored width.
             content?.layoutSubtreeIfNeeded()
-            restoredFit = fittingContentSize()
+            restoredFit = fittingSize(at: usableContentSize.width)
         } else if opening {
             switch declaration.position {
             case .system:
@@ -589,16 +563,9 @@ final class WindowHost {
         presentation.resetReport()
         retirePopovers()
         content?.windowHost = nil
-        pageTop?.isActive = false
-        pageTop = nil
         effectView?.removeFromSuperview()
         effectView = nil
         appearanceSize = nil
-        NSLayoutConstraint.deactivate(attachmentConstraints + bottomConstraints + fittingEdges + presentationEdges)
-        attachmentConstraints.removeAll()
-        bottomConstraints.removeAll()
-        fittingEdges.removeAll()
-        presentationEdges.removeAll()
         statusBar?.view?.removeFromSuperview()
         statusBar = nil
         responderShortcut = nil
@@ -617,8 +584,7 @@ final class WindowHost {
         syncChanges = SyncChanges()
         host = nil
         root = nil
-        page = NSScrollView()
-        document = FlippedView()
+        page = PageView()
     }
 
     func forgetHover(_ node: Node) {
@@ -812,11 +778,11 @@ final class WindowHost {
         presentation.minimized = requested == .minimized
         presentation.zoomed = zoomed
         presentation.finishFullScreen(requested == .fullScreen)
-        updatePresentationEdges()
         if presentation.canFit, let frame = specNormalFrame {
             specNormalFrame = nil
             setWindowSize(nativeSize(frame.usable))
             window.setFrameTopLeftPoint(frame.topLeft)
+            recordMovedOrResizedFrame()
         }
         sizePresentedSpecWindow()
         updateSurfaceTicking()
@@ -837,7 +803,7 @@ final class WindowHost {
     func standardFrame(_ defaultFrame: NSRect) -> NSRect {
         guard !presentation.zoomed, declaration != nil, !startupUsesExplicitSize, !restoredFromSavedFrame, !flexible,
               let frameLimits else { return defaultFrame }
-        let fit = frameLimits.clamp(fittingContentSize())
+        let fit = frameLimits.clamp(fittingSize(at: frameLimits.clamp(NSSize(width: fittingWidth, height: 0)).width))
         let size = window.frameRect(forContentRect: NSRect(origin: .zero, size: nativeSize(fit))).size
         return NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height)
     }
@@ -856,6 +822,13 @@ final class WindowHost {
         let couldFit = presentation.canFit
         presentation.resize(inLiveResize: inLiveResize)
         if inLiveResize { presentationChanged(couldFit: couldFit, afterNativeResize: true) }
+        windowWasResized()
+    }
+
+    /// Someone other than the host gave the window a size.
+    private func windowWasResized() {
+        guard !settingFrame, presentation.canFit else { return }
+        chosenWidth = usableContentSize.width
         recordMovedOrResizedFrame()
     }
 
@@ -870,7 +843,6 @@ final class WindowHost {
     func fullScreenWillChange() {
         guard !simulatesPresentation else { return }
         presentation.fullScreenTransitionInFlight = true
-        updatePresentationEdges()
     }
 
     func fullScreenDidChange(_ entered: Bool) {
@@ -878,7 +850,6 @@ final class WindowHost {
         let couldFit = presentation.canFit
         presentation.finishFullScreen(entered)
         if !entered, appearance.titleBar != .standard || window.styleMask.contains(.fullSizeContentView) {
-            pageTop?.isActive = false
             updateNativeTitleBar()
             updatePageTop()
         }
@@ -886,7 +857,6 @@ final class WindowHost {
     }
 
     private func presentationChanged(couldFit: Bool, afterNativeResize: Bool = false) {
-        updatePresentationEdges()
         let needsLayout = updateRootPadding() || (!couldFit && presentation.canFit)
         let applying = host?.turnQueue.applying == true
         if needsLayout {
@@ -907,13 +877,6 @@ final class WindowHost {
         host.setAttr(root, "padding", rootPadding)
         host.markChildren(root)
         return true
-    }
-
-    private func updatePresentationEdges() {
-        let fitting = presentation.canFit
-        guard let isFitting = fittingEdges.first?.isActive, isFitting != fitting else { return }
-        NSLayoutConstraint.deactivate(fitting ? presentationEdges : fittingEdges)
-        NSLayoutConstraint.activate(fitting ? fittingEdges : presentationEdges)
     }
 
     private func reportWindowState(afterNativeResize: Bool = false) {
@@ -961,73 +924,68 @@ final class WindowHost {
     func measure() {
         guard let root, let host else { return }
         relayout = false
-        var unsettled: [Box] = []
-        let flexibleNow = layoutPass(root, host, &unsettled)
-        if let statusBar { _ = layoutPass(statusBar, host, &unsettled) }
-        if let content {
+        let tall = root.item?.tall
+        let flexibleNow = tall?.area == true
+        // A page in which nothing can use spare height gets none.
+        let keeps = flexibleNow && flexible && tall?.stretches == true
+        if content != nil {
             work.layoutPass += 1
-            // Twice: the first pass gives flows and wrapping labels their
-            // widths, and with them their heights (`Flow`, `Label`).
-            content.layoutSubtreeIfNeeded()
-            content.layoutSubtreeIfNeeded()
-            // The bar shares the document's width and takes its own height.
-            // The page scrolls its document where it cannot fit.
-            let fit = fittingContentSize()
             let current = appearanceSize ?? usableContentSize
             appearanceSize = nil
             if let declaration {
-                measureWindow(declaration, fit: fit, current: current, flexible: flexibleNow && flexible)
+                measureWindow(declaration, current: current, flexible: keeps)
             } else {
-                let room = windowRoom()
-                let height = sheetOwner == nil && flexibleNow && flexible ? max(fit.height, current.height) : fit.height
-                let width = sheetOwner == nil ? max(fit.width, window.contentLayoutRect.width) : fit.width
-                let minimum = NSSize(width: min(fit.width, room.width), height: min(fit.height, room.height))
-                let size: NSSize
-                let restored = reloadSize
+                let restored = startupApplied ? reloadSize : nil
                 reloadSize = nil
-                if startupApplied, let restored {
-                    size = WindowFrame(fit: minimum, minimum: .zero, maximum: WindowFrame.unbounded, room: room).clamp(restored)
-                } else {
-                    size = NSSize(width: min(width, room.width), height: min(height, room.height))
+                let (limits, size) = chooseSize { fit in
+                    let limits = makeLimits(fit)
+                    let width = sheetOwner == nil ? max(fit.width, chosenWidth) : max(fit.width, sheetWidth)
+                    let height = sheetOwner == nil && keeps ? max(fit.height, current.height) : fit.height
+                    return (limits, limits.clamp(restored ?? NSSize(width: width, height: height)))
                 }
-                window.contentMinSize = minimum
+                frameLimits = limits
+                updateNativeLimits(limits)
                 if presentation.canFit { setWindowSize(size) }
             }
         }
         // The window now has room for each new scroll area's opening sizes.
-        var settledOpeningWidth = false
-        for box in unsettled {
+        var settled = false
+        for box in host.opened where host.byView[ObjectIdentifier(box)]?.item?.root === root.item {
             box.settled = true
-            let preferences = host.constraints[ObjectIdentifier(box)]
-            preferences?["opening-height"]?.priority = .init(49)
-            if let opening = preferences?["opening-width"] {
-                opening.priority = .init(49)
-                settledOpeningWidth = true
-            }
+            settled = true
         }
-        if settledOpeningWidth {
-            // The opening preference sizes the window but must not set the
-            // minimum width AppKit enforces during a user resize.
-            let width = fittingContentSize().width
-            if let declaration, let frameLimits {
-                let fit = NSSize(width: width, height: frameLimits.minimum.height)
-                let limits = WindowFrame(fit: fit, minimum: declaration.minimum, maximum: declaration.maximum, room: windowRoom())
-                self.frameLimits = limits
-                updateNativeLimits(limits)
-            } else {
-                window.contentMinSize = NSSize(width: min(width, windowRoom().width), height: window.contentMinSize.height)
-            }
-        }
+        host.layoutResized()
+        relayout = false
+        // An opening size sizes the window, and the person may then make it
+        // smaller than that.
+        if settled { _ = resizeLimits(usableContentSize) }
         flexible = flexibleNow
+        placePage()
+        // Lists show their rows, and controls place their inner views.
+        content?.layoutSubtreeIfNeeded()
     }
 
-    private func fittingContentSize() -> NSSize {
+    /// A sheet has no width of its own to wrap text in.
+    private var sheetWidth: CGFloat { min(page.naturalWidth, windowRoom().width) }
+
+    /// The least width that the content asks for.
+    private var fittingWidth: CGFloat {
+        max(sheetOwner == nil ? 320 : 0, page.fit().width, CGFloat(statusBar?.item?.measure().firmWide ?? 0))
+    }
+
+    /// That width, and the height that the content needs in a window `width`
+    /// wide. The bar takes its own height.
+    private func fittingSize(at width: CGFloat) -> NSSize {
         work.fittingSize += 1
-        let fit = document.measuredFit(for: self)
-        guard let bar = statusBar?.view else { return fit }
-        work.fittingSize += 1
-        let barFit = bar.measuredFit(for: self)
-        return NSSize(width: max(fit.width, barFit.width), height: fit.height + barFit.height)
+        let bar = statusBar?.item?.measure(Double(width)).firmTall ?? 0
+        return NSSize(width: fittingWidth, height: page.fit(width: Double(width)).height + CGFloat(bar))
+    }
+
+    /// AppKit asks for these controls again outside a turn.
+    func layoutAsked(_ item: LayoutItem) {
+        host?.resized.append(item)
+        relayout = true
+        host?.layoutLater()
     }
 
     func popover(_ node: Node) -> PopoverHost? { popovers.first { $0.node === node } }
@@ -1073,12 +1031,8 @@ final class WindowHost {
             guard node.popoverPresented else { forgetPopover(node); continue }
             let content = node.popoverContent
             popover.sync(anchor: node.popoverAnchor.flatMap { host.presentationView($0, visibleRow: true) },
-                         content: content.flatMap(host.shownView),
-                         owner: self, driven: host.specSteps != nil, measure: measure) {
-                guard let content else { return }
-                var unsettled: [Box] = []
-                _ = layoutPass(content, host, &unsettled)
-            }
+                         content: content.flatMap(host.layoutChild),
+                         owner: self, driven: host.specSteps != nil, measure: measure)
         }
     }
 }

@@ -556,7 +556,7 @@ package final class DrawingSurface: NSView {
 
     required init?(coder: NSCoder) { fatal("DrawingSurface is not archived") }
 
-    package override var isFlipped: Bool { true }
+    package nonisolated override var isFlipped: Bool { true }
 
     /// The attributes a surface reads. `DrawingSurfaceKind` classifies their layout cost.
     package static let attributes = ["scene", "space", "background", "pacing", "trail", "reset", "label", "details", "regions", "shader-warp", "shader-composite", "shader-params"]

@@ -237,7 +237,7 @@ enum TokenFieldModelTests {
                 let before = window.work
                 host.apply([0] + AlertTests.attr("weight", "bold", at: 12))
                 let work = WorkCounters.delta(from: before, to: window.work)
-                try check(work.constraintPass > 0, "The \(name) row recorded no constraint pass.")
+                try check(work.viewMeasure > 0, "The \(name) row measured no view.")
                 try check(work.constraintPass <= 32 && work.sizeRequest <= 32,
                           "The \(name) row took \(work.constraintPass) constraint passes and \(work.sizeRequest) size requests.")
             }
@@ -249,16 +249,16 @@ enum TokenFieldModelTests {
             f.typingReply = { text in AlertTests.attr("completions", text + "imbing", at: 1) }
             _ = try f.focus()
             f.host.syncWindows()
-            var passes: Int64 = 0
+            var requests: Int64 = 0
             for text in ["c", "l", ","] {
                 let window = f.host.primaryWindow, before = window.work
                 try f.type(text)
                 let work = WorkCounters.delta(from: before, to: window.work)
                 let found = WorkBudget.judge(work, changed: 1, views: window.work.liveViews, mount: false)
                 try check(found.isEmpty, "Typing \(text) in a popover gave \(found).")
-                passes += work.constraintPass
+                requests += work.sizeRequest
             }
-            try check(passes > 0, "The popover's constraint passes were not counted.")
+            try check(requests > 0, "The popover's size requests were not counted.")
         },
         Case("TokenFieldModelTests.changesAskForASize") {
             LayoutCounts.install()

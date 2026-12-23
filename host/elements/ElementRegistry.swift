@@ -9,33 +9,6 @@ enum RefreshOwner {
     case selfOnly
 }
 
-/// How an element contributes to its containing window's measurement.
-enum WindowLayout {
-    case content
-    case stack(NSStackView)
-    case branch(Node?)
-    case viewport(Box, measuresChildren: Bool)
-    case flexible
-
-    @MainActor
-    static func stack(of node: Node) -> Self {
-        guard let stack = node.view as? NSStackView else { return .content }
-        return .stack(stack)
-    }
-
-    @MainActor
-    static func viewport(of node: Node) -> Self {
-        guard let box = node.view as? Box else { return .content }
-        return .viewport(box, measuresChildren: false)
-    }
-}
-
-enum StackPlacement {
-    case standard
-    case spacer
-    case constraints
-}
-
 /// One object per kind and host. Nodes cache the object, including nodes
 /// whose native views are deferred until a row becomes visible.
 @MainActor
@@ -53,8 +26,9 @@ protocol ElementKind: AnyObject {
     func attach(_ n: Node)
     func shownNode(_ n: Node) -> Node?
     func refreshOwner(_ n: Node) -> RefreshOwner
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout
-    func stackPlacement(_ n: Node) -> StackPlacement
+    /// Give a new view's item its rule, or what a leaf needs beyond AppKit's
+    /// own answer.
+    func layout(_ n: Node, _ item: LayoutItem)
 
     /// Native lifecycle for descendants of a deferred row.
     var defersNativeChildren: Bool { get }
@@ -78,8 +52,7 @@ extension ElementKind {
     func refresh(_ n: Node) {}
     func shownNode(_ n: Node) -> Node? { n }
     func refreshOwner(_ n: Node) -> RefreshOwner { .ancestor }
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout { .content }
-    func stackPlacement(_ n: Node) -> StackPlacement { .standard }
+    func layout(_ n: Node, _ item: LayoutItem) {}
     var defersNativeChildren: Bool { false }
     var ownsSeparateWindow: Bool { false }
     var refreshesWithoutViewOnRealize: Bool { false }
@@ -182,13 +155,10 @@ extension Host {
 
     private func makeView(_ n: Node, _ kind: any ElementKind) {
         guard let view = kind.make(n) else { return }
-        // Remember the native priorities before width, height and squeeze
-        // change them so auto and standard can restore them.
-        n.natural = Natural(
-            hugWidth: view.contentHuggingPriority(for: .horizontal),
-            hugHeight: view.contentHuggingPriority(for: .vertical),
-            resist: view.contentCompressionResistancePriority(for: .horizontal))
         n.view = view
+        let item = makeItem(for: n, view)
+        n.item = item
+        kind.layout(n, item)
         window(of: n)?.work.viewCreate += 1
         byView[ObjectIdentifier(view)] = n
         kind.attach(n)
@@ -205,8 +175,7 @@ extension Host {
         let kind = elementKind(for: n)
         if kind?.write(n, name, value, record: record) == true { return }
         if kind?.isPaintOnly(name) != true {
-            window(of: n)?.relayout = true
-            remeasureFlows(above: n)
+            sizeChanged(n)
         }
         applyAttr(n, name, value)
     }
@@ -216,25 +185,25 @@ extension Host {
     }
 
     private func applyToView(_ n: Node, _ name: String, _ value: String?) {
-        if let view = n.view {
+        if n.view != nil {
             window(of: n)?.work.attrApply += 1
             switch name {
-            case "width":
-                setLength(view, n, .horizontal, value)
-                return
-            case "height":
-                setLength(view, n, .vertical, value)
+            case "width", "height":
+                guard let item = n.item else { return }
+                if name == "width" { item.width = LayoutBound(value, name) } else { item.height = LayoutBound(value, name) }
+                (n.view as? Label)?.lengths = (item.width, item.height)
+                if name == "height", let picture = n.view as? Picture { picture.height = item.height.exact }
+                placeChanged(item)
                 return
             case "squeeze":
-                let priority: NSLayoutConstraint.Priority
+                guard let item = n.item else { return }
                 switch value ?? "standard" {
-                case "standard": priority = n.natural?.resist ?? .init(750)
-                case "yield": priority = .init(250)
-                case "resist": priority = .init(999)
+                case "standard": item.squeeze = item.growsDown ? .scroll : .standard
+                case "yield": item.squeeze = .yield
+                case "resist": item.squeeze = .resist
                 case let other: fatal("squeeze \(other) is not standard, yield or resist")
                 }
-                view.setContentCompressionResistancePriority(priority, for: .horizontal)
-                if view is Stack { markChildren(n) }
+                placeChanged(item)
                 return
             default: break
             }
@@ -244,8 +213,10 @@ extension Host {
         _ = elementKind(for: n)?.set(n, name, value)
     }
 
-    func refresh(_ owner: Node) {
+    /// `layout` is false for new state that moves and resizes nothing.
+    func refresh(_ owner: Node, layout: Bool = true) {
         window(of: owner)?.work.refresh += 1
         elementKind(for: owner)?.refresh(owner)
+        if layout { sizeChanged(owner) }
     }
 }

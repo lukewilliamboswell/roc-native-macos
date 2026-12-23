@@ -77,7 +77,7 @@ final class PopoverHost {
     private weak var shownWindow: NSWindow?
     private(set) var holder: ContentView?
     private var child: NSView?
-    private var pins: [NSLayoutConstraint] = []
+    private var page: PageView?
     let node: Node
     private let presenter: any PopoverPresenting
     private let dispatch: (PopoverHost, UInt64) -> Bool
@@ -122,8 +122,8 @@ final class PopoverHost {
         if dismissalID == id { dismissalID = nil }
     }
 
-    func sync(anchor: NSView?, content: NSView?, owner: WindowHost, driven: Bool,
-              measure: Bool, prepare: () -> Void = {}) {
+    func sync(anchor: NSView?, content: (view: NSView, item: LayoutItem)?, owner: WindowHost, driven: Bool,
+              measure: Bool) {
         self.driven = driven
         guard alive, node.popoverPresented, let content else {
             dismissalID = nil
@@ -135,32 +135,30 @@ final class PopoverHost {
         let canShow = !driven && targetWindow != nil && anchor?.bounds.isEmpty == false
         if shownAnchor !== anchor || shownWindow !== targetWindow || !canShow { close() }
         let holder = holder ?? PopoverContentView(tracksPointer: false)
-        let changed = child !== content
+        let changed = child !== content.view
         if changed {
             unhold()
             self.holder = holder
-            child = content
-            content.translatesAutoresizingMaskIntoConstraints = false
-            holder.addSubview(content)
-            pins = [
-                content.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
-                content.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
-                content.topAnchor.constraint(equalTo: holder.topAnchor),
-                content.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
-            ]
-            NSLayoutConstraint.activate(pins)
+            child = content.view
+            let page = PageView()
+            page.document.hold(content.view, content.item)
+            page.document.onChange = { [weak owner] in owner?.relayout = true }
+            page.autoresizingMask = [.width, .height]
+            page.frame = holder.bounds
+            holder.addSubview(page)
+            self.page = page
         }
         holder.setAccessibilityElement(true)
         holder.setAccessibilityRole(.popover)
         holder.setAccessibilityLabel(node.popoverLabel)
-        if measure || changed {
-            prepare()
-            content.layoutSubtreeIfNeeded()
-            let fit = content.measuredFit(for: owner)
+        if measure || changed, let page {
+            owner.work.fittingSize += 1
             let room = owner.windowRoom()
-            let size = NSSize(width: min(max(1, fit.width), room.width), height: min(max(1, fit.height), room.height))
+            // Text wraps to the room, so the width comes first.
+            let width = min(max(1, page.fit().width, page.naturalWidth), room.width)
+            let size = NSSize(width: width, height: min(max(1, page.fit(width: Double(width)).height), room.height))
             holder.setFrameSize(size)
-            holder.layoutSubtreeIfNeeded()
+            page.place()
             if showing { presenter.resize(size) }
         }
         guard canShow, let anchor, !showing else { return }
@@ -198,8 +196,9 @@ final class PopoverHost {
     }
 
     private func unhold() {
-        NSLayoutConstraint.deactivate(pins)
-        pins.removeAll()
+        page?.removeFromSuperview()
+        page?.document.hold(nil, nil)
+        page = nil
         child?.removeFromSuperview()
         child = nil
         holder = nil

@@ -5,8 +5,11 @@ import HostCore
 final class OutlineTable: NSOutlineView {
     weak var outline: OutlineBox?
 
+    /// AppKit asks for no layout when a reload leaves the table's size as it
+    /// was, and would make the rows only when it draws.
     override func reloadData() {
         super.reloadData()
+        needsLayout = true
         outline?.rowViews.empty()
     }
 
@@ -36,7 +39,7 @@ final class OutlineTable: NSOutlineView {
 
 /// AppKit can detach a cell before reflecting a scroll in the clip view.
 @MainActor
-private final class OutlineCell: NSTableCellView {
+private final class OutlineCell: RegionCell {
     weak var outline: OutlineBox?
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -145,7 +148,6 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
         hasVerticalScroller = true
         autohidesScrollers = true
         borderType = .bezelBorder
-        setContentHuggingPriority(.init(1), for: .vertical)
     }
 
     required init?(coder: NSCoder) { fatal("OutlineBox is not archived") }
@@ -338,26 +340,28 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     func refreshCell(_ row: Node) {
         guard let host, let held = cells[ObjectIdentifier(row)] else { return }
-        let contents: [NSView?]
+        let contents: [(view: NSView, item: LayoutItem)?]
         if hasColumns {
             let children = row.children.filter { $0.layoutName != nil }
             guard children.count == columns.count else {
                 let id = owner?.id ?? 0
                 fatal("ui-outline \(id): expected \(columns.count) element children in its row, got \(children.count)")
             }
-            contents = children.map(host.shownView)
+            contents = children.map(host.layoutChild)
         } else {
-            contents = [row.view]
+            contents = [row.view.flatMap { view in row.item.map { (view, $0) } }]
         }
-        for (cell, content) in zip(held, contents) where cell.subviews.first !== content {
+        for (cell, content) in zip(held, contents) where cell.subviews.first !== content?.view {
             for view in cell.subviews {
                 host.controlWindow(of: row).focusWillChange(in: view)
-                view.removeFromSuperview()
             }
+            (cell as? RegionCell)?.release()
         }
         for (index, cell) in held.enumerated() {
-            if let view = contents[index], view.superview !== cell {
-                ListColumn.place(view, in: cell, alignment: hasColumns ? columns[index].alignment : .natural)
+            if let content = contents[index], content.view.superview !== cell, let cell = cell as? RegionCell {
+                let column = hasColumns ? table.tableColumn(withIdentifier: columns[index].identifier) : nil
+                cell.hold(content.view, content.item, alignment: hasColumns ? columns[index].alignment : .natural,
+                          width: column?.width ?? table.bounds.width)
             }
         }
     }

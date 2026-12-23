@@ -377,7 +377,7 @@ package final class RequestWork: Sendable {
 package enum WorkBudget {
     static let judged: [WorkOp] = [
         .viewCreate, .viewRemove, .attrApply, .refresh, .arrange,
-        .fittingSize, .windowResize, .listReload, .listRowReload, .rowMaterialize, .menuItemInsert,
+        .fittingSize, .viewMeasure, .windowResize, .listReload, .listRowReload, .rowMaterialize, .menuItemInsert,
     ]
     /// AppKit's own work. The manual gives its allowance and the reasons
     /// (docs/checking.adoc, "Watch a running app's budget").
@@ -409,8 +409,8 @@ package enum WorkBudget {
         }
         let held = sum(views, work.viewRemove)
         for op in layout {
-            let base = op == .sizeRequest ? limit : 256
-            let allowance = sum(base, held > .max / 4 ? .max : 4 * held)
+            let (base, each): (Int64, Int64) = op == .sizeRequest ? (limit, 4) : (256, 1)
+            let allowance = sum(base, held > .max / each ? .max : each * held)
             if work[op] > allowance {
                 findings.append(Finding(op: op, value: work[op], allowance: allowance))
             }

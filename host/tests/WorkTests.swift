@@ -91,7 +91,7 @@ enum WorkTests {
             try check(steps.unmeasuredWork().fileRead == 32, "The end of the spec lacks the last read.")
         },
         Case("WorkTests.judgesEveryCounter") {
-            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
+            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
                                        .fileOpen, .fileRead, .fileReadBytes, .updateSent, .updateGiven, .updateWait, .mainWake, .wakeWithoutTurn, .windowClose, .queueVisit, .readersTested, .pictureDecode,
                                        .databaseStep, .databasePrepare, .databaseRow]
             var seed: UInt64 = 0x51ac
@@ -119,21 +119,21 @@ enum WorkTests {
             for op in WorkOp.allCases { all[op] = Int64.max }
             try check(WorkBudget.judge(all, changed: .max, views: .max, mount: false).isEmpty, "The allowance overflowed.")
             all.viewRemove = 1000
-            try check(WorkBudget.judge(all, changed: 0, views: 0, mount: false).count == 13,
+            try check(WorkBudget.judge(all, changed: 0, views: 0, mount: false).count == 14,
                       "A relayout without changed nodes did not check every budget.")
             // Both of AppKit's counters follow the window. Only size
             // requests also follow the number of changes.
             var passes = WorkCounters()
-            passes.constraintPass = 457
+            passes.constraintPass = 307
             passes.sizeRequest = 1801
             let found = WorkBudget.judge(passes, changed: 100, views: 50, mount: false)
-            try check(found == [.init(op: .constraintPass, value: 457, allowance: 456),
+            try check(found == [.init(op: .constraintPass, value: 307, allowance: 306),
                                 .init(op: .sizeRequest, value: 1801, allowance: 1800)], "Incorrect layout findings: \(found).")
             // A removed node counts as a changed one.
             let removed = WorkBudget.judge(passes, changed: 60, removed: 40, views: 50, mount: false)
             try check(removed == found, "Removed nodes were not counted: \(removed).")
             // A value equal to its allowance is not over it.
-            passes.constraintPass = 456
+            passes.constraintPass = 306
             passes.sizeRequest = 1800
             let equal = WorkBudget.judge(passes, changed: 100, views: 50, mount: false)
             try check(equal.isEmpty, "Work equal to its allowance was reported: \(equal).")
@@ -158,10 +158,10 @@ enum WorkTests {
             let large = judge(changed: 1, removed: 460, views: 1, viewsRemoved: 250, passes: 358, sizes: 1663)
             try check(large.isEmpty, "Closing a large page was reported: \(large).")
             let wasteful = judge(changed: 1, removed: 460, views: 1, viewsRemoved: 250, passes: 2104, sizes: 14_712)
-            try check(wasteful == [.init(op: .constraintPass, value: 2104, allowance: 1260),
+            try check(wasteful == [.init(op: .constraintPass, value: 2104, allowance: 507),
                                    .init(op: .sizeRequest, value: 14_712, allowance: 8380)], "A wasteful removal gave \(wasteful).")
             let stalled = judge(changed: 1, views: 25, passes: 2104, sizes: 14_712)
-            try check(stalled == [.init(op: .constraintPass, value: 2104, allowance: 356),
+            try check(stalled == [.init(op: .constraintPass, value: 2104, allowance: 281),
                                   .init(op: .sizeRequest, value: 14_712, allowance: 356)], "A stalled update gave \(stalled).")
         },
         // Checksum's list drew twelve rows in one update. The larger count is
@@ -192,7 +192,9 @@ enum WorkTests {
                                                     views: removes ? 1 : size, mount: mount)
                         }
                         let label = "\(op.name) for \(size) nodes \(removes ? "removed" : "added")"
-                        try check(judge(2 * size).isEmpty, "A healthy update was reported: \(label).")
+                        // The host gives the views of a page no constraints.
+                        let usual = op == .constraintPass ? size : 2 * size
+                        try check(judge(usual).isEmpty, "A healthy update was reported: \(label).")
                         try check(judge(size * size).contains { $0.op == op }, "A quadratic update was not reported: \(label).")
                         try check(judge(size * size, mount: true).isEmpty, "A mount was reported: \(label).")
                     }

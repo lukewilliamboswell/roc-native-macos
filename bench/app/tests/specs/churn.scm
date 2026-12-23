@@ -4,11 +4,9 @@
     (local-storage "bench-scenario" "churn")
     (sizes "bench-size" 24 72 192))
   (limits
-    (event 2 :whole-turn 50 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 4 :whole-turn 50 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (event 5 :whole-turn 14 :fix "plans/foundation/14-lay-out-only-what-changed.md")
-    (growth 6 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
-    (growth 6 :view-measure 1.1 :fix "plans/foundation/14-lay-out-only-what-changed.md"))
+    (event 2 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md")
+    (event 4 :whole-turn 25 :fix "plans/foundation/16-open-and-close-a-panel.md")
+    (growth 6 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
     (expect-visible (text "Item 11"))

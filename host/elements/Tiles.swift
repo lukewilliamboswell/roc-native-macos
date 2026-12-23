@@ -3,7 +3,8 @@ import HostCore
 import HostObserve
 
 @MainActor
-private final class TileView: NSView {
+private final class TileView: RegionView {
+    override var isFixed: Bool { true }
     weak var tile: Node?
     weak var tiles: TilesBox?
     var selected = false {
@@ -74,7 +75,7 @@ private final class TileClip: NSClipView {
 @MainActor
 private final class TileCollection: NSCollectionView {
     weak var tiles: TilesBox?
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
     override func accessibilityChildren() -> [Any]? {
         // AppKit's own list children omit the views supplied by tile items.
@@ -379,7 +380,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         if let other = hosts[id] { detach(other) }
         releasing.removeValue(forKey: id)
         if host.shownView(row) == nil { host.realize(row) }
-        guard let tile = host.shownNode(row), tile.name == "ui-tile", let view = tile.view else {
+        guard let tile = host.shownNode(row), tile.name == "ui-tile", let view = tile.view, let content = tile.item else {
             fatal("ui-tiles: expected a ui-tile item")
         }
         item.row = row
@@ -388,14 +389,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
             cell.tiles = self
         }
         hosts[id] = item
-        view.translatesAutoresizingMaskIntoConstraints = false
-        item.view.addSubview(view)
-        NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: item.view.leadingAnchor),
-            view.trailingAnchor.constraint(equalTo: item.view.trailingAnchor),
-            view.topAnchor.constraint(equalTo: item.view.topAnchor),
-            view.bottomAnchor.constraint(equalTo: item.view.bottomAnchor),
-        ])
+        (item.view as? TileView)?.hold(view, content)
         refreshFocusLoop()
     }
 

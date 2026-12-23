@@ -30,17 +30,13 @@ final class WindowKind: ElementHandler, ElementKind {
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
-        guard let stack = n.view as? NSStackView, ["padding", "align", "spacing"].contains(name) else { return false }
+        guard let stack = n.view as? Stack, ["padding", "align", "spacing"].contains(name) else { return false }
         host?.configure(stack, n)
         return true
     }
 
     func refresh(_ n: Node) {
-        if let stack = n.view as? NSStackView { host?.arrange(stack, n) }
-    }
-
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        n.view is NSStackView ? .stack(of: n) : .content
+        if let stack = n.view as? Stack { host?.arrange(stack, n) }
     }
 
     func shownNode(_ n: Node) -> Node? {

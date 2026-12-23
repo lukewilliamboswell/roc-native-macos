@@ -18,7 +18,7 @@ enum ChoiceControlsTests {
                 host.setAttr(node, "size", "small")
                 host.setAttr(node, "value", "1")
                 host.setAttr(node, "choices", "Same\nSame\nLast")
-                try check(group.orientation == .horizontal && group.buttons.map(\.controlSize) == [.small, .small, .small],
+                try check(!group.vertical && group.buttons.map(\.controlSize) == [.small, .small, .small],
                           "Radio buttons should inherit layout and size even when choices arrive last.")
                 try check(group.buttons.map(\.state) == [.off, .on, .off], "The second duplicate should be selected.")
                 let accessibility = try AccessibilityProbe.element(group).get()
@@ -36,7 +36,7 @@ enum ChoiceControlsTests {
                 host.setAttr(node, "value", "99")
                 try check(group.selectedButton == nil, "An out-of-range index should clear the selection.")
                 host.setAttr(node, "choices", nil)
-                try check(group.buttons.isEmpty && group.arrangedSubviews.isEmpty, "Removing choices should remove every native button.")
+                try check(group.buttons.isEmpty && group.subviews.isEmpty, "Removing choices should remove every native button.")
             }
         },
         Case("ChoiceControlsTests.checkboxRestoresMixedAndRequestsBoolean") {

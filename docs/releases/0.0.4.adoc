@@ -661,3 +661,22 @@ has just dropped or picked. After two seconds it says so, and offers to quit
 anyway. If a file could not be saved, it says why and asks whether to quit
 without it. Before, a
 disk that stopped responding kept the app open without a word.
+
+The host now works out the layout of a page itself, so changing one view
+costs the same however many views are beside it. Pages can look different
+where the old result was an accident of AppKit:
+
+* Padding across a stack always holds, and centring is between the paddings.
+* Several children with a `Fill` length share the spare room equally, and
+  children that lack room shrink in proportion.
+* A control that cannot grow no longer squeezes its neighbour.
+* A window is wide enough for its controls. Tab names could be cut off before.
+* A form grid without a `Fill` column no longer spreads its columns over a
+  wider stack. Give a column `Fill` where it should take the spare width.
+* A window whose every height is fixed can't be made taller than its content.
+* A window is as tall as its text needs at the window's new width, also while
+  the user makes it narrower.
+* Content that needs more than its `Fixed` or largest height is cropped, and
+  `dev` names the element. It could cover the next view before.
+* A popover taller than the screen scrolls.
+* Stacks of fixed-size children work from right to left.

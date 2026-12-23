@@ -908,7 +908,7 @@ enum WindowFrameModelTests {
                 let resizes = owner.work.windowResize
                 host.apply([0] + attr("height", "fixed:500", 2))
                 try check(owner.state == .zoomed && reportWords == ["zoomed"], "Apply and report Zoomed once.")
-                try check((host.root.view as? NSStackView)?.edgeInsets.top == 20, "Zoom should retain the window margin.")
+                try check(host.root.item?.stack?.top == 20, "Zoom should retain the window margin.")
                 try check(owner.dumpWindow().first?.contains(" :height 440 :state zoomed") == true,
                           "Dump the virtual zoomed state and frame.")
                 try check(window.contentView?.frame.size == SpecScreen.room && owner.work.windowResize == resizes,
@@ -928,7 +928,7 @@ enum WindowFrameModelTests {
                 owner.shown()
                 let original = window.contentView?.frame.size
                 let resizes = owner.work.windowResize
-                let stack = try require(host.root.view as? NSStackView, "Missing the window's layout stack.")
+                let page = try require(host.root.item, "Missing the window's layout stack.")
                 let note = Notification(name: NSWindow.didResizeNotification, object: window)
                 app.windowWillEnterFullScreen(note)
                 host.apply([0] + attr("height", "fixed:380", 2))
@@ -938,13 +938,13 @@ enum WindowFrameModelTests {
                 window.setContentSize(fullScreen)
                 app.windowDidEnterFullScreen(note)
                 app.windowDidEnterFullScreen(note)
-                try check(stack.edgeInsets.top == 0 && stack.edgeInsets.left == 0, "Remove the window margin in full screen.")
+                try check(page.stack?.top == 0 && page.stack?.leading == 0, "Remove the window margin in full screen.")
                 app.windowWillExitFullScreen(note)
                 host.apply([0] + attr("height", "fixed:420", 2))
                 try check(window.contentView?.frame.size == fullScreen && owner.work.windowResize == resizes,
                           "Fitting must wait through full-screen exit. Saw \(String(describing: window.contentView?.frame.size)).")
                 app.windowDidExitFullScreen(note)
-                try check(stack.edgeInsets.top == 20 && stack.edgeInsets.left == 20, "Restore the window margin after full screen.")
+                try check(page.stack?.top == 20 && page.stack?.leading == 20, "Restore the window margin after full screen.")
                 try check(window.contentView?.frame.height == (original?.height ?? 0) + 180,
                           "A normal window must refit after the transition.")
                 try check(reportWords == ["normal", "full-screen", "normal"], "Report each completed full-screen transition once.")
@@ -1004,7 +1004,7 @@ enum WindowFrameModelTests {
                 try check(app.windowShouldZoom(window, toFrame: window.frame), "A zoomed window must let the user restore it after the layout changes.")
                 try MainLoop.wait { reportWords == ["normal", "zoomed", "normal"] }
                 try check(owner.state == .normal && reportWords == ["normal", "zoomed", "normal"], "Report both sides of the zoom transition.")
-                try check(window.contentView?.frame.height == owner.document.fittingSize.height,
+                try check(window.contentView?.frame.height == owner.page.fit().height,
                           "After restore the now rigid page should fit its new content.")
             }
         },
@@ -1039,7 +1039,7 @@ enum WindowFrameModelTests {
                 batch += attr("width", "fill", 3) + attr("height", "fill", 3)
                 host.apply(batch)
                 host.primaryWindow.shown()
-                let stack = try require(host.node(2).view as? NSStackView, "Missing the app's padded stack.")
+                let stack = try require(host.node(2).view as? Stack, "Missing the app's padded stack.")
                 let surface = try require(host.node(3).view as? DrawingSurface, "Missing the app's drawing surface.")
                 for (state, margin) in [("full-screen", 0.0), ("zoomed", 40.0), ("normal", 40.0)] {
                     let step = SpecSteps.Line(k: 1, verb: "set-window-state", fields: [state])
@@ -1047,7 +1047,7 @@ enum WindowFrameModelTests {
                     window.contentView?.layoutSubtreeIfNeeded()
                     let width = window.contentView?.frame.width ?? 0
                     try check(stack.frame.width == width - margin, "The synthetic margin must follow presentation in \(state).")
-                    try check(stack.edgeInsets.left == 9 && surface.frame.width == stack.frame.width - 20,
+                    try check(host.node(2).item?.stack?.leading == 9 && surface.frame.width == stack.frame.width - 20,
                               "The app's own padding must still inset the surface in \(state).")
                 }
             }
@@ -1312,19 +1312,17 @@ enum WindowFrameModelTests {
             content.layoutSubtreeIfNeeded()
             try check(bar.superview === content && owner.page.superview === content,
                       "The page and bar must be siblings.")
-            let separator = try require(bar.subviews.flatMap(\.subviews).compactMap { $0 as? NSBox }.first,
-                                        "Missing separator.")
-            let band = try require(separator.superview, "Missing separator's layout band.")
-            try check(separator.boxType == .separator && band.frame.height == 1
-                      && band.clipsToBounds && separator.frame.midY == band.bounds.midY,
-                      "Center the native separator in a one-point band. Saw \(band.frame), \(separator.frame).")
+            let separator = try require(bar.subviews.compactMap { $0 as? NSBox }.first, "Missing separator.")
+            let line = separator.alignmentRect(forFrame: separator.frame)
+            try check(separator.boxType == .separator && line == NSRect(x: 0, y: 0, width: bar.bounds.width, height: 1),
+                      "The native separator must draw its line in the bar's first point. Saw \(line).")
             let labelFrame = bar.convert(label.alignmentRect(forFrame: label.frame), from: label.superview)
             try check(labelFrame.minX == 8 && bar.bounds.maxX - labelFrame.maxX == 8
-                      && labelFrame.minY == 4 && band.frame.minY - labelFrame.maxY == 4,
+                      && labelFrame.minY == 5 && bar.bounds.maxY - labelFrame.maxY == 4,
                       "Inset the label inside the native bar.")
             try check(window.contentMinSize.width == 426,
                       "Include the bar's natural minimum width. Saw \(window.contentMinSize).")
-            try check(window.contentMinSize.height == owner.document.fittingSize.height + 33,
+            try check(window.contentMinSize.height == owner.page.fit().height + 33,
                       "Add the bar's height to the document's fit. Saw \(window.contentMinSize).")
 
             host.apply([0] + attr("max-size", "unconstrained,300", 1))
@@ -1352,8 +1350,8 @@ enum WindowFrameModelTests {
             let fittingBefore = owner.work.fittingSize
             host.apply([0] + text("Synced", 6))
             content.layoutSubtreeIfNeeded()
-            try check(owner.work.fittingSize - fittingBefore == 2,
-                      "Report both the document and the bar fitting work on a text update.")
+            try check(owner.work.fittingSize - fittingBefore == 1,
+                      "A text update must measure the document and the bar together, once.")
             try check(bar.frame == pinned && clip.bounds.origin == scrolled,
                       "Updating the label must leave the bar and the scroll position in place.")
             let located = host.locate("status-bar", "", in: host.node(1))
@@ -1363,7 +1361,7 @@ enum WindowFrameModelTests {
                       "The page's scope excludes the status bar.")
             host.apply([0] + attr("max-size", "360,300", 1))
             content.layoutSubtreeIfNeeded()
-            try check(content.frame.width == 360 && bar.frame.width == 360 && band.frame.width == 360,
+            try check(content.frame.width == 360 && bar.frame.width == 360 && separator.alignmentRect(forFrame: separator.frame).width == 360,
                       "The bar and separator must remain within the window even if a child needs more width.")
         },
         Case("WindowFrameModelTests.replacesAndRemovesNativeStatusBar") {

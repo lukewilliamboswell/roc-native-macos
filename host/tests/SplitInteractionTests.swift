@@ -150,8 +150,7 @@ enum SplitInteractionTests {
                 let window = host.primaryWindow.window
                 let first = try require(host.node(2).view as? NSTextField, "Expected the primary field.")
                 let wrapper = try require(first.superview, "Expected its pane wrapper.")
-                let pins = wrapper.constraints.filter { $0.firstItem === first || $0.secondItem === first }
-                try check(pins.count == 4 && pins.allSatisfy(\.isActive), "Expected four live pins before editing.")
+                try check(first.frame.width == wrapper.bounds.width, "Expected the field to fill its pane before editing.")
                 try check(window.makeFirstResponder(first), "The primary text field must take focus.")
                 let editor = try require(first.currentEditor() as? NSTextView, "Expected a live field editor.")
                 editor.string = "in-progress text"
@@ -161,10 +160,10 @@ enum SplitInteractionTests {
                 Wire.putU32(&remove, 3)
                 host.apply([0] + remove + element("ui-text-field", id: 4, parent: 1) + attr("value", "New", at: 4))
                 let replacement = try require(host.node(4).view, "Expected the replacement field.")
-                try check(first.superview === wrapper && pins.allSatisfy(\.isActive) && window.firstResponder === editor &&
+                try check(first.superview === wrapper && window.firstResponder === editor &&
                           first.currentEditor() === editor && editor.string == "in-progress text" &&
                           editor.selectedRange() == NSRange(location: 3, length: 4),
-                          "Replacing the sibling must preserve the original pins, field editor, text and selection.")
+                          "Replacing the sibling must preserve the field's place, field editor, text and selection.")
                 try check(replacement.superview === split.arrangedSubviews[1], "The replacement must occupy the secondary pane.")
 
                 split.dragDivider(to: 215)
@@ -174,10 +173,10 @@ enum SplitInteractionTests {
                 Wire.putU32(&swap, 2)
                 host.apply(swap)
                 try check(replacement.superview === split.arrangedSubviews[0] && first.superview === split.arrangedSubviews[1] &&
-                          first.superview === wrapper && pins.allSatisfy(\.isActive) &&
+                          first.superview === wrapper &&
                           first.currentEditor() === editor && editor.string == "in-progress text" &&
                           editor.selectedRange() == NSRange(location: 3, length: 4),
-                          "Moving an editing pane must preserve its wrapper, pins, field editor, draft and selection.")
+                          "Moving an editing pane must preserve its wrapper, field editor, draft and selection.")
                 try check(split.primaryPoints == before && split.actual == .expanded,
                           "Moving an editing pane must preserve the divider position.")
                 try check(window.makeFirstResponder(nil), "Expected to leave the editing pane.")

@@ -9,13 +9,13 @@ enum SplitCollapse: String {
 /// node tree or remounting either pane.
 @MainActor
 final class SplitBox: NSSplitView, NSSplitViewDelegate {
-    private var primary = NSView()
-    private var secondary = NSView()
+    private var primary: NSView = FlippedView()
+    private var secondary: NSView = FlippedView()
     private var primaryView: NSView?
     private var secondaryView: NSView?
-    private var primaryPins: [NSLayoutConstraint] = []
-    private var secondaryPins: [NSLayoutConstraint] = []
-    private var minimums: [NSLayoutConstraint] = []
+    private(set) var minimums = [140.0, 180.0]
+    /// Runs when a pane has a new size, so that its page is placed again.
+    var onResize: (() -> Void)?
     private var quiet = false
     private var tracking = false
     private var dragFocus: KeyFocus.Recovery?
@@ -40,6 +40,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         configurePanes()
         delegate = self
         focusRingType = .exterior
+        for pane in [primary, secondary] { pane.clipsToBounds = true }
         setAccessibilityLabel("Split view")
         setAccessibilityEnabled(true)
     }
@@ -58,6 +59,9 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         return .expanded
     }
     var primarySize: CGFloat { actual == .first ? 0 : size(of: primary) }
+    var paneSizes: [(width: Double, height: Double)] {
+        [primary, secondary].map { $0.isHidden ? (0, 0) : (Double($0.frame.width), Double($0.frame.height)) }
+    }
     var primaryPoints: Int { Int(primarySize.rounded()) }
 
     func setAttribute(_ name: String, _ value: String?) {
@@ -104,13 +108,8 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
     }
 
     private func setMinimums() {
-        NSLayoutConstraint.deactivate(minimums)
-        let first = isVertical ? primary.widthAnchor : primary.heightAnchor
-        let second = isVertical ? secondary.widthAnchor : secondary.heightAnchor
-        minimums = [first.constraint(greaterThanOrEqualToConstant: minPrimary),
-                    second.constraint(greaterThanOrEqualToConstant: minSecondary)]
-        for constraint in minimums { constraint.priority = .init(490) }
-        NSLayoutConstraint.activate(minimums)
+        minimums = [Double(minPrimary), Double(minSecondary)]
+        onResize?()
     }
 
     func hold(_ first: NSView?, _ second: NSView?) {
@@ -122,7 +121,6 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
                 insertArrangedSubview(secondary, at: 0)
                 swap(&primary, &secondary)
                 swap(&primaryView, &secondaryView)
-                swap(&primaryPins, &secondaryPins)
                 configurePanes()
                 if lastExtent != nil {
                     adjustSubviews()
@@ -133,38 +131,19 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
         let replacePrimary = primaryView !== first
         let replaceSecondary = secondaryView !== second
         if replacePrimary {
-            NSLayoutConstraint.deactivate(primaryPins)
             primaryView?.removeFromSuperview()
         }
         if replaceSecondary {
-            NSLayoutConstraint.deactivate(secondaryPins)
             secondaryView?.removeFromSuperview()
         }
         if replacePrimary {
             primaryView = first
-            primaryPins = attach(first, in: primary)
+            if let first { primary.addSubview(first) }
         }
         if replaceSecondary {
             secondaryView = second
-            secondaryPins = attach(second, in: secondary)
+            if let second { secondary.addSubview(second) }
         }
-    }
-
-    private func attach(_ child: NSView?, in pane: NSView) -> [NSLayoutConstraint] {
-        guard let child else { return [] }
-        child.translatesAutoresizingMaskIntoConstraints = false
-        pane.addSubview(child)
-        let trailing = pane.trailingAnchor.constraint(equalTo: child.trailingAnchor)
-        let bottom = pane.bottomAnchor.constraint(equalTo: child.bottomAnchor)
-        // A pane can be narrower than an explicit child size. Keep the
-        // leading and top edges pinned and let that child clip at the pane.
-        trailing.priority = .init(999)
-        bottom.priority = .init(999)
-        let pins = [child.topAnchor.constraint(equalTo: pane.topAnchor),
-                    child.leadingAnchor.constraint(equalTo: pane.leadingAnchor), trailing, bottom]
-        NSLayoutConstraint.activate(pins)
-        pane.clipsToBounds = true
-        return pins
     }
 
     private var limits: ClosedRange<CGFloat> {
@@ -249,6 +228,7 @@ final class SplitBox: NSSplitView, NSSplitViewDelegate {
 
     func splitViewDidResizeSubviews(_ notification: Notification) {
         if window?.firstResponder === self { noteFocusRingMaskChanged() }
+        onResize?()
         if !quiet, tracking, actual == .expanded { lastExpanded = primarySize }
     }
 

@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class FlowKind: ElementHandler, ElementKind {
@@ -6,6 +7,10 @@ final class FlowKind: ElementHandler, ElementKind {
 
     func make(_ n: Node) -> NSView? {
         n.name == "ui-wrap" ? Flow(.wrap(.leading)) : Flow(.autoFill(220))
+    }
+
+    func layout(_ n: Node, _ item: LayoutItem) {
+        if let flow = n.view as? Flow { host?.configure(flow, n) }
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {

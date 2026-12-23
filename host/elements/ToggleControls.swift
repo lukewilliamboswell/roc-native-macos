@@ -17,7 +17,9 @@ final class RadioButton: InputButton {
 }
 
 @MainActor
-final class RadioGroup: NSStackView {
+final class RadioGroup: NSView, LayoutMeasuring {
+    var vertical = true { didSet { needsLayout = true } }
+    private static let spacing = 8.0
     private(set) var buttons: [RadioButton] = []
     private weak var focusing: RadioButton?
 
@@ -31,9 +33,6 @@ final class RadioGroup: NSStackView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        orientation = .vertical
-        alignment = .leading
-        distribution = .fill
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
     }
@@ -41,15 +40,38 @@ final class RadioGroup: NSStackView {
     required init?(coder: NSCoder) { fatalError("RadioGroup is created by the host.") }
 
     func setChoices(_ labels: [String], target: AnyObject, action: Selector) {
-        for button in buttons {
-            removeArrangedSubview(button)
-            button.removeFromSuperview()
-        }
+        for button in buttons { button.removeFromSuperview() }
         buttons = labels.map { label in
             let button = RadioButton(radioButtonWithTitle: label, target: target, action: action)
             button.group = self
-            addArrangedSubview(button)
+            addSubview(button)
             return button
+        }
+        needsLayout = true
+    }
+
+    nonisolated override var isFlipped: Bool { true }
+
+    private var sizes: [NSSize] { buttons.map(\.intrinsicContentSize) }
+
+    func layoutAnswer(width: Double?) -> LayoutAnswer {
+        let sizes = sizes, gaps = Self.spacing * Double(max(0, sizes.count - 1))
+        let across = sizes.map { Double($0.width) }, down = sizes.map { Double($0.height) }
+        var answer = LayoutAnswer(width: (vertical ? across.max() ?? 0 : across.reduce(gaps, +)).rounded(.up),
+                                  height: (vertical ? down.reduce(gaps, +) : down.max() ?? 0).rounded(.up))
+        answer.leastWidth = answer.width
+        if let first = buttons.first { answer.baseline = Double(first.firstBaselineOffsetFromTop) }
+        return answer
+    }
+
+    override func layout() {
+        super.layout()
+        var along = 0.0
+        for (button, size) in zip(buttons, sizes) {
+            let start = vertical ? 0 : userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - along - Double(size.width) : along
+            let x = vertical && userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width - size.width) : start
+            button.frame = button.frame(forAlignmentRect: NSRect(x: x, y: vertical ? along : 0, width: Double(size.width), height: Double(size.height)))
+            along += Double(vertical ? size.height : size.width) + Self.spacing
         }
     }
 

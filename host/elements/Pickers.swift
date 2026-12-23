@@ -145,6 +145,9 @@ final class CivilPicker: NSDatePicker {
         picker.timeZone = TimeZone(secondsFromGMT: 0)
         picker.datePickerStyle = .textFieldAndStepper
         picker.datePickerElements = showsDate ? .yearMonthDay : .hourMinute
+        // What `applyControlSize` gives. A new picker has another font object
+        // of the same name and size, in which a date is wider.
+        picker.font = .systemFont(ofSize: NSFont.systemFontSize)
         picker.applyValue([:])
         return picker
     }

@@ -1,12 +1,11 @@
 import AppKit
 import HostCore
 
-/// `ui-text`: a label. A wrapping one (`overflow` `wrap`) has no width of
-/// its own; it wraps to the width its frame is given (`width` `fill` or a
-/// bound), and its height follows from that width. The host draws the text
-/// itself, so that a long one is laid out in parts (`LabelText`).
+/// `ui-text`: a label. A wrapping one (`overflow` `wrap`) takes its height
+/// from the width it is given. The host draws the text itself, so that a
+/// long one is laid out in parts (`LabelText`).
 @MainActor
-class Label: NSTextField {
+class Label: NSTextField, LayoutMeasuring {
     var wraps: Bool { maximumNumberOfLines != 1 }
 
     /// The text that AppKit is asked about in parts, or nil if it is short.
@@ -18,16 +17,50 @@ class Label: NSTextField {
     private var text: NSString?
     private var paragraphs: [Int]?
 
-    /// The width and height that the app fixed. A long text is measured only
-    /// for what they leave open.
-    private var fixedWidth: CGFloat?
-    private var fixedHeight: CGFloat?
+    /// The lengths that the app gave. What they settle is not measured.
+    var lengths = (width: LayoutBound(), height: LayoutBound())
+    /// The widest line, up to a limit, in the look it was last measured in.
+    private var widest: (look: LabelText.Look, limit: CGFloat, width: CGFloat)?
 
-    func fix(_ axis: NSLayoutConstraint.Orientation, at length: CGFloat?) {
-        let before = (fixedWidth, fixedHeight)
-        if axis == .horizontal { fixedWidth = length } else { fixedHeight = length }
-        // A short text's size is the same as before.
-        if paragraphs != nil, before != (fixedWidth, fixedHeight) { invalidateIntrinsicContentSize() }
+    func layoutAnswer(width: Double?) -> LayoutAnswer {
+        guard wraps else {
+            if let width = lengths.width.exact, let height = lengths.height.exact { return LayoutAnswer(width: width, height: height) }
+            let size = intrinsicContentSize
+            return LayoutAnswer(width: Double(size.width.rounded(.up)), height: Double(size.height.rounded(.up)))
+        }
+        // A label that fills takes the room that others leave, so its own
+        // width is only what it keeps for itself.
+        let own = lengths.width.fills || width != nil ? Self.leastEms * (font?.pointSize ?? NSFont.systemFontSize) : .infinity
+        var answer = LayoutAnswer(width: lengths.width.exact ?? Double(textWidth(upTo: own).rounded(.up)))
+        answer.leastWidth = min(answer.width, Double((Self.leastEms * (font?.pointSize ?? NSFont.systemFontSize)).rounded(.up)))
+        // Text that wraps never makes a window wider.
+        answer.firmWidth = answer.leastWidth
+        if let width { answer.width = width }
+        if let height = lengths.height.exact {
+            answer.height = height
+        } else if let width {
+            // The label is drawn in its frame, so it is measured in that width.
+            prepareWrapping(width: frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: 0)).width)
+            answer.height = Double(intrinsicContentSize.height.rounded(.up))
+        } else {
+            answer.height = Double(oneLine.height.rounded(.up))
+        }
+        return answer
+    }
+
+    /// A wrapping label keeps room for this many times its font's size.
+    private static let leastEms: CGFloat = 8
+
+    /// The width of the text without wrapping, or `limit` if it is wider.
+    private func textWidth(upTo limit: CGFloat) -> CGFloat {
+        guard let cell = cell as? NSTextFieldCell else { return 0 }
+        _ = isLong
+        let look = look(of: cell, width: LabelText.unbounded)
+        if let widest, widest.look == look, widest.limit == limit || widest.width < min(limit, widest.limit) { return widest.width }
+        let inside = LabelText.width(of: stringValue as NSString, upTo: limit + besideText, cell: copy(of: cell)) - besideText
+        let width = min(limit, max(0, (inside * 2).rounded(.up) / 2))
+        widest = (look, limit, width)
+        return width
     }
 
     /// Whether the text is laid out in parts. This lays out nothing.
@@ -41,6 +74,7 @@ class Label: NSTextField {
             paragraphs = LabelText.paragraphs(of: new)
             long = nil
             counted = nil
+            widest = nil
         }
         return paragraphs != nil
     }
@@ -54,14 +88,17 @@ class Label: NSTextField {
         return new
     }
 
-    /// Set the text, unless the label has it. AppKit lays out a text that is
-    /// set again, even an equal one.
-    func show(_ text: String) {
-        if !(stringValue as NSString).isEqual(to: text) { stringValue = text }
+    /// Set the text, unless the label has it, and tell whether it was new.
+    /// AppKit lays out a text that is set again, even an equal one.
+    @discardableResult
+    func show(_ text: String) -> Bool {
+        if (stringValue as NSString).isEqual(to: text) { return false }
+        stringValue = text
+        return true
     }
 
     private func look(of cell: NSTextFieldCell, width: CGFloat) -> LabelText.Look {
-        LabelText.Look(font: font, lineBreakMode: lineBreakMode, wraps: cell.wraps, width: cell.wraps ? width : LabelText.unbounded)
+        LabelText.Look(font: font, lineBreakMode: lineBreakMode, alignment: alignment, wraps: cell.wraps, width: cell.wraps ? width : LabelText.unbounded)
     }
 
     private func copy(of cell: NSTextFieldCell) -> NSTextFieldCell {
@@ -83,10 +120,6 @@ class Label: NSTextField {
         let width = preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth + besideText : LabelText.unbounded
         var size: NSSize
         if isLong {
-            // Only a line that does not wrap makes a label wider.
-            if let fixedHeight, wraps || fixedWidth != nil {
-                return NSSize(width: wraps ? NSView.noIntrinsicMetric : fixedWidth ?? 0, height: fixedHeight)
-            }
             guard let text = longText(width: width) else { return super.intrinsicContentSize }
             size = NSSize(width: 0, height: text.height(lines: lineLimit))
             if !wraps { size.width = max(0, ((text.width - besideText) * 2).rounded(.up) / 2) }
@@ -107,20 +140,37 @@ class Label: NSTextField {
         text.draw(in: bounds, lines: lineLimit, area: dirtyRect, cell: copy(of: cell), view: self)
     }
 
-    /// A label of one line with the same font, for the baselines. Both are
-    /// the same at any length, but AppKit lays out the whole text to tell.
-    private var oneLine: NSTextField {
-        let label = NSTextField(labelWithString: "x")
-        label.font = font
-        return label
+    /// The size and baselines of one line. They are the same at any length,
+    /// but AppKit lays out the whole text to tell, and making a label to ask
+    /// costs more than the rest of a measurement. So each font is asked once.
+    struct Line {
+        let height, first, last: CGFloat
+
+        @MainActor private static var known: [ObjectIdentifier: (font: NSFont, line: Line)] = [:]
+
+        @MainActor static func of(_ font: NSFont) -> Line {
+            if let known = known[ObjectIdentifier(font)] { return known.line }
+            let label = NSTextField(labelWithString: "x")
+            label.font = font
+            let line = Line(height: label.intrinsicContentSize.height, first: label.firstBaselineOffsetFromTop, last: label.lastBaselineOffsetFromBottom)
+            // An app that animates a font's size makes many of them.
+            if known.count >= 256 { known.removeAll() }
+            known[ObjectIdentifier(font)] = (font, line)
+            return line
+        }
     }
 
+    private var oneLine: Line { .of(font ?? .systemFont(ofSize: NSFont.systemFontSize)) }
+
+    /// The height of a line, below which AppKit draws outside the frame.
+    var lineHeight: Double { Double(oneLine.height.rounded(.up)) }
+
     override var firstBaselineOffsetFromTop: CGFloat {
-        !isLong ? super.firstBaselineOffsetFromTop : oneLine.firstBaselineOffsetFromTop
+        !isLong ? super.firstBaselineOffsetFromTop : oneLine.first
     }
 
     override var lastBaselineOffsetFromBottom: CGFloat {
-        !isLong ? super.lastBaselineOffsetFromBottom : oneLine.lastBaselineOffsetFromBottom
+        !isLong ? super.lastBaselineOffsetFromBottom : oneLine.last
     }
 
     override func layout() {
@@ -144,8 +194,12 @@ final class TextKind: ElementHandler, ElementKind {
     static let names = ["ui-text"]
 
     func make(_ n: Node) -> NSView? {
-        return Label(labelWithString: "")
+        let label = Label(labelWithString: "")
+        host?.setOverflow(label, "truncate-tail")
+        return label
     }
+
+    func layout(_ n: Node, _ item: LayoutItem) { item.growsTaller = true }
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
@@ -173,11 +227,12 @@ extension Host {
     func applyTextLook(_ label: NSTextField, _ n: Node, _ name: String, _ value: String?) -> Bool {
         switch name {
         case "text-style", "font-size", "weight", "design":
-            label.font = Host.font(n.attrs)
+            label.font = Host.textFont(n.attrs)
         case "color":
             label.textColor = Host.color(value ?? "label")
         case "overflow":
             setOverflow(label, value ?? "truncate-tail")
+            n.item?.wraps = label.maximumNumberOfLines != 1
         case "text-align":
             label.alignment = Host.textAlignment(value ?? "natural")
         default: return false

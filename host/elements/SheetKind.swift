@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class SheetKind: ElementHandler, ElementKind {
@@ -8,8 +9,8 @@ final class SheetKind: ElementHandler, ElementKind {
 
     var ownsSeparateWindow: Bool { true }
 
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        n.sheetWindow === window ? .stack(of: n) : .branch(nil)
+    func layout(_ n: Node, _ item: LayoutItem) {
+        if let host { item.content = .stack(host.stackRule(n, vertical: true)) }
     }
 
     func mount(_ n: Node) {
@@ -18,11 +19,7 @@ final class SheetKind: ElementHandler, ElementKind {
     }
 
     func make(_ n: Node) -> NSView? {
-        let stack = Stack()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        return stack
+        Stack(.vertical)
     }
 
     func shownNode(_ n: Node) -> Node? {
@@ -31,7 +28,7 @@ final class SheetKind: ElementHandler, ElementKind {
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let host else { return false }
-        guard let stack = n.view as? NSStackView else { return false }
+        guard let stack = n.view as? Stack else { return false }
         switch name {
         case "spacing", "padding", "align", "distribution":
             host.configure(stack, n)
@@ -42,6 +39,6 @@ final class SheetKind: ElementHandler, ElementKind {
 
     func refresh(_ n: Node) {
         guard let host else { return }
-        if let stack = n.view as? NSStackView { host.arrange(stack, n) }
+        if let stack = n.view as? Stack { host.arrange(stack, n) }
     }
 }

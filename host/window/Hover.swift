@@ -20,6 +20,13 @@ import HostCore
 @MainActor
 class ContentView: NSView {
     weak var windowHost: WindowHost?
+    /// Places the views inside, after AppKit gives this one its size.
+    var onLayout: (() -> Void)?
+
+    override func layout() {
+        super.layout()
+        onLayout?()
+    }
 
     private var pointerTracking: NSTrackingArea?
 

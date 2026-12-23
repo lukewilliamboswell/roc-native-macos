@@ -5,15 +5,12 @@ import HostCore
 @MainActor
 final class GroupBox: NSBox {
     private var child: NSView?
-    private var pins: [NSLayoutConstraint] = []
-    var insets: [Double] = [12, 12, 12, 12] {
-        didSet { place() }
-    }
 
     init() {
         super.init(frame: .zero)
         boxType = .primary
         contentViewMargins = .zero
+        contentView = FlippedView()
         setHeading("")
     }
 
@@ -29,18 +26,19 @@ final class GroupBox: NSBox {
         if child === view { return }
         child?.removeFromSuperview()
         child = view
-        if let view, let contentView {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            contentView.addSubview(view)
-        }
-        place()
+        if let view { contentView?.addSubview(view) }
     }
 
-    private func place() {
-        NSLayoutConstraint.deactivate(pins)
-        guard let child, let contentView else { pins = []; return }
-        pins = insetPins(for: child, in: contentView, insets)
-        NSLayoutConstraint.activate(pins)
+    /// What the border and title take around the content.
+    var chrome: LayoutInsets {
+        let content = NSRect(x: 0, y: 0, width: 200, height: 200), probe = frame
+        let was = autoresizesSubviews
+        autoresizesSubviews = false
+        defer { frame = probe; autoresizesSubviews = was }
+        setFrameFromContentFrame(content)
+        let outer = alignmentRect(forFrame: frame)
+        return LayoutInsets(top: Double(outer.maxY - content.maxY), leading: Double(content.minX - outer.minX),
+                            bottom: Double(content.minY - outer.minY), trailing: Double(outer.maxX - content.maxX))
     }
 }
 
@@ -57,18 +55,24 @@ final class GroupBoxKind: ElementHandler, ElementKind {
         switch name {
         case "title":
             box.setHeading(value ?? "")
+            applyRule(n)
         case "padding":
-            let e = Host.insets(value ?? "0 0 0 0")
-            box.insets = [e.top, e.left, e.bottom, e.right]
+            applyRule(n)
         default: return false
         }
         return true
     }
 
     func refresh(_ n: Node) {
-        guard let host else { return }
-        guard let box = n.view as? GroupBox else { return }
-        box.hold(n.children.first { $0.layoutName != nil }.flatMap(host.shownView))
-        if host.framedViews.contains(ObjectIdentifier(box)), let parent = n.parent { host.markChildren(parent) }
+        guard let host, let box = n.view as? GroupBox else { return }
+        host.holdOne(n, in: box.hold)
+    }
+
+    func layout(_ n: Node, _ item: LayoutItem) { applyRule(n) }
+
+    private func applyRule(_ n: Node) {
+        guard let box = n.view as? GroupBox, let item = n.item else { return }
+        item.content = .container(LayoutTitledContainer(chrome: box.chrome, padding: LayoutInsets(n.attrs["padding"], usual: "12 12 12 12")))
+        host?.sizeChanged(n)
     }
 }

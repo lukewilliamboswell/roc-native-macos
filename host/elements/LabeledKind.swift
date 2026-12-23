@@ -5,23 +5,29 @@ import HostCore
 final class LabeledKind: ElementHandler, ElementKind {
     static let names = ["ui-labeled"]
 
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        .stack(of: n)
-    }
+    func make(_ n: Node) -> NSView? { Stack(.horizontal) }
 
-    func make(_ n: Node) -> NSView? {
-        return Stack()
+    func layout(_ n: Node, _ item: LayoutItem) { applyRule(n) }
+
+    private func applyRule(_ n: Node) {
+        guard let host, let stack = n.view as? Stack else { return }
+        switch n.attrs["placement"] ?? "leading" {
+        case "above":
+            stack.orientation = .vertical
+            n.item?.content = .stack(host.stackRule(n, vertical: true, spacing: "4"))
+        case "leading":
+            stack.orientation = .horizontal
+            n.item?.content = .stack(host.stackRule(n, vertical: false, align: "first-baseline"))
+        default:
+            fatal("ui-labeled: placement must be above or leading")
+        }
+        host.sizeChanged(n)
     }
 
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
-        guard let host else { return false }
-        guard let stack = n.view as? Stack else { return false }
         switch name {
-        case "placement":
-            host.configureLabelPlacement(stack, value)
-            host.markChildren(n)
-        case "spacing", "padding", "align", "distribution":
-            host.configure(stack, n)
+        case "placement", "spacing", "padding", "align", "distribution":
+            applyRule(n)
         default: return false
         }
         return true

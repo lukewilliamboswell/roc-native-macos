@@ -13,4 +13,6 @@
     (expect-work (text-layout = 0))
     (click (button "Change all"))
     (expect-growth linear)
-    (expect-work (text-layout >= 2000))))
+    ; The height of a line is known for each font, so only the label itself
+    ; asks to be measured again.
+    (expect-work (text-layout >= 2000) (size-request <= 12))))

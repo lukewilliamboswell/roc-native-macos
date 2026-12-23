@@ -36,9 +36,8 @@ it with Core Text at process scope on `@MainActor`. The host keeps one
 registration per resolved path and caches the selected descriptor per
 path, family and face across reloads. AppKit constructs the font from
 that descriptor at the text's point size.
-`Picture`:: Its intrinsic size is the image's size in points, hugged and
-resisted at 750; a width-to-height constraint at the image's ratio, priority
-760, makes a frame bound on one side follow the aspect ratio. It draws in
+`Picture`:: Its natural size is the image's size in points. With one side
+bound, the other follows the image's aspect ratio. It draws in
 `draw(_:)`, so `fill` can crop, which `NSImageView`'s scalings cannot. A
 dump prints the name, the first representation's pixel size (a PDF's is its
 size in points) and the frame. As for a symbol, a nonempty `label` names

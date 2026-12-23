@@ -28,9 +28,11 @@ extension Host {
     }
 
     private func attach(_ owner: WindowHost, root content: Node) {
-        let stack = NSStackView()
-        stack.orientation = .vertical
+        let stack = Stack(.vertical)
         content.view = stack
+        let item = makeItem(for: content, stack)
+        item.content = .stack(LayoutStack())
+        content.item = item
         if content !== root { content.documentWindow = owner }
         ownership.add(owner)
         closingWindow = nil

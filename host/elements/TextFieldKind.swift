@@ -40,7 +40,7 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "color", "label", "selection": return true
+        case "label", "selection": return true
         default: return false
         }
     }
@@ -130,12 +130,12 @@ extension Host {
         case "enabled": applyControlEnabled(field, n, value)
         case "bezel":
             field.isBezeled = true
-            switch value ?? "square" {
+            switch value ?? (field is NSSearchField ? "rounded" : "square") {
             case "square": field.bezelStyle = .squareBezel
             case "rounded": field.bezelStyle = .roundedBezel
             case let other: fatal("text field bezel \(other) is not square or rounded")
             }
-        default: return applyTextLook(field, n, name, value)
+        default: return false
         }
         return true
     }

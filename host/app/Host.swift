@@ -157,11 +157,20 @@ package final class Host: NSObject {
     private let captureProbe: CaptureProbe?
     /// Live document key declarations, in the order they were mounted.
     var documentKeys: [Node] = []
-    /// Layout constraints the host made for a view, by view and purpose.
-    var constraints: [ObjectIdentifier: [String: NSLayoutConstraint]] = [:]
-    /// Views a framed stack places by frame (Frames.swift): their size
-    /// constraints are kept but inactive.
-    var framedViews = Set<ObjectIdentifier>()
+    /// Items to measure again (LayoutBridge.swift).
+    var resized: [LayoutItem] = []
+    /// While the containers of a turn are refreshed, the views that each will
+    /// hold, or nil (LayoutBridge.swift).
+    var holds: [(view: NSView, children: [NSView])]?
+    var layingOut = false
+    /// Whether a row is getting its views. A row has its own region, and its
+    /// cell measures it.
+    var realizing = false
+    var sizePosted = false
+    /// The paths whose cut content the author has been told of.
+    var toldOverflow: Set<String> = []
+    /// Scroll areas and lists that their window has not made room for yet.
+    var opened: [Box] = []
     var inputMonitor: Any?
     /// The labels whose text is being edited.
     var openEditors: [EditableLabel] = []
@@ -1526,6 +1535,11 @@ package final class Host: NSObject {
     /// Give a list row that has none its views, with every attribute and
     /// text the engine has set on it so far.
     func realize(_ row: Node) {
+        let outer = (realizing, holds)
+        realizing = true
+        // The outermost view of a row is refreshed first.
+        holds = nil
+        defer { (realizing, holds) = outer }
         materialize(row)
         func walk(_ n: Node, _ visit: (Node) -> Void) {
             visit(n)
@@ -1611,6 +1625,7 @@ package final class Host: NSObject {
             for child in node.children { release(child) }
             forgetView(node, in: window)
             node.view = nil
+            node.item = nil
         }
         window.leaveHover(row)
         release(row)
@@ -1622,8 +1637,6 @@ package final class Host: NSObject {
             if view.window === window.window { window.focusWillChange(in: view) }
             window.work.viewRemove += 1
             byView.removeValue(forKey: ObjectIdentifier(view))
-            constraints.removeValue(forKey: ObjectIdentifier(view))
-            framedViews.remove(ObjectIdentifier(view))
             if !deferTokenDetach(in: view, { view.removeFromSuperview() }) { view.removeFromSuperview() }
         }
     }

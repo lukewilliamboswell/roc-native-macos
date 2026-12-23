@@ -7,25 +7,27 @@ import HostCore
 @MainActor
 class Surface: NSView {
     var fill: NSColor = .clear { didSet { needsDisplay = true } }
-    var border: Stroke = .none {
-        didSet {
-            // Drawn from here on: the layer stops drawing its own fill.
-            if case .dashed = border, let layer {
-                layer.backgroundColor = nil
-                layer.borderWidth = 0
-                layer.cornerRadius = 0
-            }
-            needsDisplay = true
+    var border: Stroke = .none { didSet { lookChanged() } }
+    /// The border when the app gives none.
+    var usualBorder: Stroke { .none }
+    /// What is drawn, which a drop zone changes while a file is over it.
+    var shownFill: NSColor { fill }
+    var shownBorder: Stroke { border }
+
+    func lookChanged() {
+        // Drawn from here on: the layer stops drawing its own fill.
+        if case .dashed = shownBorder, let layer {
+            layer.backgroundColor = nil
+            layer.borderWidth = 0
+            layer.cornerRadius = 0
         }
+        needsDisplay = true
     }
-    var radius: Double = 8 { didSet { needsDisplay = true } }
+
+    /// The radius of a box or a drop zone that the app gives none.
+    static let usualRadius: Double = 8
+    var radius = Surface.usualRadius { didSet { needsDisplay = true } }
     private(set) var child: NSView?
-    private var pins: [NSLayoutConstraint] = []
-    /// Top, leading, bottom, trailing. No admissible evidence identifies
-    /// the macOS 15 library exporting the CGFloat descriptor that NSEdgeInsets needs.
-    var insets: [Double] = [12, 12, 12, 12] {
-        didSet { place() }
-    }
 
     init() {
         super.init(frame: .zero)
@@ -40,25 +42,17 @@ class Surface: NSView {
         if child === view { return }
         child?.removeFromSuperview()
         child = view
-        guard let view else { pins = []; return }
-        view.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(view)
-        place()
+        if let view { addSubview(view) }
     }
 
-    private func place() {
-        NSLayoutConstraint.deactivate(pins)
-        guard let view = child else { pins = []; return }
-        pins = insetPins(for: view, in: self, insets)
-        NSLayoutConstraint.activate(pins)
-    }
+    nonisolated override var isFlipped: Bool { true }
 
     /// A fill and a solid border are the layer's own properties: no
     /// backing store to draw into, which at 100,000 boxes was 1.5 GB of
     /// Core Animation memory and most of the first frame's time. A dashed
     /// border is drawn (`draw(_:)`).
     override var wantsUpdateLayer: Bool {
-        if case .dashed = border { return false }
+        if case .dashed = shownBorder { return false }
         return true
     }
 
@@ -66,14 +60,14 @@ class Surface: NSView {
         guard let layer else { return }
         var lineWidth: Double = 0
         var stroke = NSColor.clear
-        if case let .solid(color, width) = border {
+        if case let .solid(color, width) = shownBorder {
             lineWidth = width
             stroke = color
         }
         // As `draw(_:)` strokes a path inset by half the line: the outer
         // corner radius is the radius plus half the line.
         layer.cornerRadius = radius + lineWidth / 2
-        layer.backgroundColor = fill.cgColor
+        layer.backgroundColor = shownFill.cgColor
         layer.borderWidth = lineWidth
         layer.borderColor = stroke.cgColor
     }
@@ -85,7 +79,7 @@ class Surface: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         var lineWidth: Double = 0
-        switch border {
+        switch shownBorder {
         case .none: break
         case let .solid(_, width), let .dashed(_, width): lineWidth = width
         }
@@ -93,11 +87,11 @@ class Surface: NSView {
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         // In a layer that holds only alpha, Core Graphics blends a fill that
         // shows nothing into each pixel, and that is slow.
-        if fill.alphaComponent > 0 {
-            fill.setFill()
+        if shownFill.alphaComponent > 0 {
+            shownFill.setFill()
             path.fill()
         }
-        switch border {
+        switch shownBorder {
         case .none:
             break
         case let .solid(color, width):
@@ -131,29 +125,47 @@ final class BoxKind: ElementHandler, ElementKind {
     func set(_ n: Node, _ name: String, _ value: String?) -> Bool {
         guard let surface = n.view as? Surface else { return false }
         guard let host else { return false }
+        if name == "padding" { host.setPadding(n) }
         return host.applyBox(surface, name, value)
     }
+
+    func layout(_ n: Node, _ item: LayoutItem) { item.content = .container(LayoutFrameContainer(insets: LayoutInsets(n.attrs["padding"], usual: Host.boxPadding))) }
 
     func refresh(_ n: Node) {
         guard let host else { return }
         guard let box = n.view as? Surface else { return }
-        box.hold(n.children.first { $0.layoutName != nil }.flatMap(host.shownView))
-        if host.framedViews.contains(ObjectIdentifier(box)), let parent = n.parent { host.markChildren(parent) }
+        host.holdOne(n, in: box.hold)
     }
 }
 
 extension Host {
+    /// The one child of a box, a group box or a drop zone.
+    func holdOne(_ n: Node, in hold: (NSView?) -> Void) {
+        guard let item = n.item else { return }
+        let child = n.children.first { $0.layoutName != nil }.flatMap(layoutChild)
+        hold(child?.view)
+        item.hold(child.map { [$0.item] } ?? [])
+    }
+
+    /// The padding of a box or a drop zone that the app gives none.
+    static let boxPadding = "12 12 12 12"
+
+    func setPadding(_ n: Node) {
+        guard let item = n.item else { return }
+        item.content = .container(LayoutFrameContainer(insets: LayoutInsets(n.attrs["padding"], usual: Self.boxPadding)))
+        sizeChanged(n)
+    }
+
     func applyBox(_ surface: Surface, _ name: String, _ value: String?) -> Bool {
         switch name {
         case "fill":
             surface.fill = Host.color(value ?? "clear")
         case "border":
-            surface.border = Host.stroke(value ?? "none")
+            surface.border = value.map { Host.stroke($0) } ?? surface.usualBorder
         case "radius":
-            surface.radius = Host.points(value ?? "0", name)
+            surface.radius = value.map { Double(Host.points($0, name)) } ?? Surface.usualRadius
         case "padding":
-            let e = Host.insets(value ?? "0 0 0 0")
-            surface.insets = [e.top, e.left, e.bottom, e.right]
+            break  // The layout rule has it (`setPadding`).
         default: return false
         }
         return true

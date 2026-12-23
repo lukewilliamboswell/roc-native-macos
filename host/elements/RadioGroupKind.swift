@@ -29,11 +29,9 @@ final class RadioGroupKind: ElementHandler, ElementKind {
         case "direction":
             switch value ?? "vertical" {
             case "vertical":
-                group.orientation = .vertical
-                group.alignment = .leading
+                group.vertical = true
             case "horizontal":
-                group.orientation = .horizontal
-                group.alignment = .firstBaseline
+                group.vertical = false
             case let other: fatal("radio group direction \(other) is not vertical or horizontal")
             }
         case "size":
@@ -42,6 +40,7 @@ final class RadioGroupKind: ElementHandler, ElementKind {
                 button.controlSize = size
                 button.font = .systemFont(ofSize: NSFont.systemFontSize(for: size))
             }
+            group.needsLayout = true
         case "enabled":
             let enabled = host.controlEnabled(value)
             if enabled { host.controlWindow(of: n).loopDirty = true }

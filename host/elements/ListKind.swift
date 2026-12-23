@@ -7,12 +7,6 @@ final class ListKind: ElementHandler, ElementKind {
     // paged list answers another question or has a new version, which `RowModel.inserted` sees.
     static let names = ["ui-list", "ui-list-question"]
 
-    func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
-
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        .viewport(of: n)
-    }
-
     func make(_ n: Node) -> NSView? {
         guard let host, n.name == "ui-list" else { return nil }
         guard let box = host.makeListView() as? ListBox else { return nil }
@@ -20,6 +14,8 @@ final class ListKind: ElementHandler, ElementKind {
         if !n.children.isEmpty { box.rowModel.cleared() }
         return box
     }
+
+    func layout(_ n: Node, _ item: LayoutItem) { host?.layoutViewport(n, item) }
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
@@ -35,7 +31,7 @@ final class ListKind: ElementHandler, ElementKind {
         case "columns", "column-order", "remember", "style", "stripes", "section-headers":
             host.markChildren(n)
         case "opening-height":
-            host.setSize(box, "opening-height", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
         case "window-start":
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""

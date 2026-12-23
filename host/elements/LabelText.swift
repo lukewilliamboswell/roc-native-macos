@@ -12,6 +12,8 @@ final class LabelText {
     struct Look: Equatable {
         let font: NSFont?
         let lineBreakMode: NSLineBreakMode
+        /// AppKit makes centered text wider than text at an edge.
+        let alignment: NSTextAlignment
         let wraps: Bool
         /// Of the whole cell. A text that does not wrap has the same height at any width.
         let width: CGFloat
@@ -160,6 +162,27 @@ final class LabelText {
         var contents = 0
         source.getParagraphStart(nil, end: nil, contentsEnd: &contents, for: NSRange(location: starts[to - 1], length: 0))
         return source.substring(with: NSRange(location: starts[from], length: contents - starts[from]))
+    }
+
+    /// The widest paragraph on one line, with the space that a cell keeps
+    /// beside it, or at least `limit` once one is that wide. A long line is
+    /// measured only as far as it takes to know.
+    static func width(of text: NSString, upTo limit: CGFloat, cell: NSTextFieldCell) -> CGFloat {
+        var widest: CGFloat = 0, next = 0
+        while next < text.length, widest < limit {
+            var end = 0, contents = 0
+            text.getParagraphStart(nil, end: &end, contentsEnd: &contents, for: NSRange(location: next, length: 0))
+            var units = limit == .infinity ? contents - next : min(32, contents - next)
+            while units > 0 {
+                let range = text.rangeOfComposedCharacterSequences(for: NSRange(location: next, length: units))
+                if let label = cell.controlView { LayoutCounts.count(.textLayout, label, by: range.length) }
+                widest = max(widest, size(text.substring(with: range), in: cell, width: unbounded).width)
+                if range.length >= contents - next || widest >= limit { break }
+                units = min(2 * range.length, contents - next)
+            }
+            next = end
+        }
+        return widest
     }
 
     private static func size(_ text: String, in cell: NSTextFieldCell, width: CGFloat) -> NSSize {

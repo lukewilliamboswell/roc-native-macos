@@ -3,7 +3,7 @@ title: Open and close a panel of 200 views within its target
 area: foundation
 kind: fix
 size: L
-depends_on: [Lay out only what one change moves, "Give each new view a fixed, small cost"]
+depends_on: ["Give each new view a fixed, small cost"]
 needs_roc_signals_release: no
 touches: [host/app/, host/elements/, host/window/, host/tests/, bench/app/, examples/starter/tests/specs/, docs/architecture-views.adoc]
 ---
@@ -35,12 +35,13 @@ Nothing is done twice as far as the counts show. The cost is in what each new vi
 
 The cost of a view is the same in panels of 82, 144, 268 and 516 views. The host takes the panel's root out of the window first, which is about two thirds of the removal. It then takes each view out of its parent, outside the window, which is the other third.
 
+The host has since begun to work out the layout of each page itself, without constraints. That took most of the layout share and the largest part of closing. In a profile of `churn`, whose rows each hold a checkbox, what is left of opening is AppKit's work for each new control: a checkbox measures its own image and title several times, for its size, its baselines and its layout.
+
 ## What other plans change
 
-- "Lay out only what one change moves" lets the host measure and place every container itself, new views too. The layout share should fall there. A container that the host places needs no constraints, so closing should lose most of its largest part too.
 - "Give each new view a fixed, small cost" lowers the engine's share. It also stops sending defaults, so fewer attributes are applied.
 
-Record the same specs again after both, and plan the rest from what is left.
+Record the same specs again after it, and plan the rest from what is left.
 
 ## What to find out
 
@@ -54,15 +55,14 @@ Opening:
 
 Closing:
 
-1. How many constraints does a panel still have once the host places its containers?
-2. Must a view below the root leave its parent at all, once the root is out of the window and its nodes are dropped?
+1. Must a view below the root leave its parent at all, once the root is out of the window and its nodes are dropped?
 
 If the capture cannot answer one of them, add the count to the capture, where an app author can use it too.
 
 ## Tests
 
 - A bench scenario in `bench/app` opens and closes a panel at 64, 256 and 1,024 views of mixed kinds, and declares linear growth for both steps. Extend `churn` or `sheet` if one of them already shows both.
-- The four starter specs lose their limits.
+- The four starter specs and `churn` lose their limits that name this plan, and `churn` runs at 48, 192 and 768 rows.
 - Host tests show that closing a panel still releases its views, handlers, tracking areas and focus.
 
 ## Performance

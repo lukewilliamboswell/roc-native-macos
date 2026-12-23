@@ -11,7 +11,9 @@ final class StatusTextKind: ElementHandler, ElementKind {
     }
 
     func make(_ n: Node) -> NSView? {
-        return Label(labelWithString: "")
+        let label = Label(labelWithString: "")
+        host?.setOverflow(label, "truncate-tail")
+        return label
     }
 
     func isPaintOnly(_ attr: String) -> Bool {

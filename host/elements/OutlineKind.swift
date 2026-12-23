@@ -1,14 +1,9 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class OutlineKind: ElementHandler, ElementKind {
     static let names = ["ui-outline"]
-
-    func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
-
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        .viewport(of: n)
-    }
 
     func make(_ n: Node) -> NSView? {
         guard let host else { return nil }
@@ -18,6 +13,8 @@ final class OutlineKind: ElementHandler, ElementKind {
         host.markChildren(n)
         return box
     }
+
+    func layout(_ n: Node, _ item: LayoutItem) { host?.layoutViewport(n, item) }
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
@@ -33,7 +30,7 @@ final class OutlineKind: ElementHandler, ElementKind {
         case "columns", "style":
             host.markChildren(n)
         case "opening-height":
-            host.setSize(box, "opening-height", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
         case "label":
             let label = value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             box.table.setAccessibilityLabel(label)

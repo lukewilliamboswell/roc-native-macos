@@ -1,4 +1,5 @@
 import AppKit
+@testable import HostCore
 @testable import HostTestSupport
 @testable import RocHost
 
@@ -96,11 +97,12 @@ enum AccessibilityProbeTests {
             for (index, kind) in kinds.enumerated() {
                 let wrapper = UInt32(index * 4 + 1)
                 let stack = try require(host.node(wrapper).view as? Stack, "Expected a label stack.")
+                let rule = try require(host.node(wrapper).item?.stack, "Expected the label stack's rule.")
                 if index == 0 {
-                    try check(stack.orientation == .horizontal && stack.alignment == .firstBaseline && stack.spacing == 8,
+                    try check(rule.vertical == false && rule.align == .baseline && rule.spacing == 8,
                               "Leading needs a horizontal first-baseline stack with 8 points between views.")
                 } else {
-                    try check(stack.orientation == .vertical && stack.alignment == .leading && stack.spacing == 4,
+                    try check(rule.vertical && rule.align == .start && rule.spacing == 4,
                               "Above needs a vertical leading-aligned stack with 4 points between views.")
                 }
                 let label = try require(host.node(wrapper + 1).view as? NSTextField, "Expected a visible text label.")

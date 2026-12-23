@@ -53,15 +53,6 @@ enum WindowAppearanceTests {
                 try check(bar.frame.minY == content.bounds.minY && bar.frame.width == content.bounds.width
                           && bar.frame.height == barHeight && owner.page.frame.minY == bar.frame.maxY,
                           "Switching to \(word) must leave the status bar pinned below the page. Bar \(bar.frame), expected height \(barHeight), page \(owner.page.frame), content \(content.bounds).")
-                var tops: [NSLayoutConstraint] = []
-                var ancestor: NSView? = content
-                while let view = ancestor {
-                    tops += view.constraints.filter {
-                        $0.isActive && $0.firstItem === owner.page && $0.firstAttribute == .top
-                    }
-                    ancestor = view.superview
-                }
-                try check(tops.count == 1, "Exactly one page-top constraint should be installed for \(word).")
             }
             host.apply([0] + attr("title-bar", "transparent"))
             owner.resizeForSpec(NSSize(width: 800, height: 800))

@@ -1,11 +1,12 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class LayoutSpacerKind: ElementHandler, ElementKind {
     static let names = ["ui-divider", "ui-spacer"]
 
-    func stackPlacement(_ n: Node) -> StackPlacement {
-        n.name == "ui-spacer" ? .spacer : .standard
+    func layout(_ n: Node, _ item: LayoutItem) {
+        if n.name == "ui-spacer" { item.spacer = true } else { item.growsTaller = false }
     }
 
     func make(_ n: Node) -> NSView? {
@@ -14,9 +15,6 @@ final class LayoutSpacerKind: ElementHandler, ElementKind {
             box.boxType = .separator
             return box
         }
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        spacer.setContentHuggingPriority(.init(1), for: .vertical)
-        return spacer
+        return NSView()
     }
 }

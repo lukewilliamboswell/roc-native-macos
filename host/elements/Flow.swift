@@ -126,129 +126,12 @@ struct FlowLayout {
     }
 }
 
-/// Both flows retain their child views as the window resizes. Only the
-/// outer view advertises an intrinsic height to its parent.
+/// `ui-wrap` and `ui-grid`: children in lines. The layout rules place them.
 @MainActor
 final class Flow: NSView {
-    /// A container can require more space than its cell, for example a box
-    /// whose child has a fixed width. Keep its required constraints intact
-    /// and clip at the cell's edges.
-    @MainActor
-    final class Clip: NSView {
-        init(_ view: NSView) {
-            super.init(frame: .zero)
-            clipsToBounds = true
-            view.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(view)
-            let trailing = trailingAnchor.constraint(equalTo: view.trailingAnchor)
-            let bottom = bottomAnchor.constraint(equalTo: view.bottomAnchor)
-            trailing.priority = .init(999)
-            bottom.priority = .init(999)
-            NSLayoutConstraint.activate([
-                view.leadingAnchor.constraint(equalTo: leadingAnchor),
-                view.topAnchor.constraint(equalTo: topAnchor), trailing, bottom,
-            ])
-        }
-
-        required init?(coder: NSCoder) { fatal("A flow cell is not archived") }
-    }
-
-    /// An intrinsic control can keep solving its own layout. Hold its two
-    /// dimensions at the values the flow places, without translating its
-    /// autoresizing mask into position and size constraints.
-    @MainActor
-    private final class FixedSize {
-        let width: NSLayoutConstraint
-        let height: NSLayoutConstraint
-
-        init(_ view: NSView) {
-            width = view.widthAnchor.constraint(equalToConstant: 0)
-            height = view.heightAnchor.constraint(equalToConstant: 0)
-        }
-
-        func place(_ frame: NSRect, of view: NSView) {
-            let alignment = view.alignmentRect(forFrame: frame)
-            width.constant = alignment.width
-            height.constant = alignment.height
-            if !width.isActive { NSLayoutConstraint.activate([width, height]) }
-        }
-
-        func release() {
-            NSLayoutConstraint.deactivate([width, height])
-        }
-    }
-
-    struct Child {
-        let view: NSView
-        let width: Double?
-        let height: Double?
-        let sizes: [String: NSLayoutConstraint]
-        var fillsWidth = false
-        var clip: Clip?
-
-        var placedView: NSView { clip ?? view }
-        var fixed: Bool { width != nil && height != nil }
-
-        @MainActor
-        func measure(at proposedWidth: Double?, in availableWidth: Double) -> NSSize {
-            if let width, let height { return NSSize(width: width, height: height) }
-            let assignedWidth: Double?
-            if proposedWidth == nil, width == nil, fillsWidth || view is Flow || (view as? Label)?.wraps == true {
-                // Wrapping labels and nested flows have no intrinsic width.
-                // Give them the line's width (subject to their upper bound)
-                // before asking for their height.
-                let limit = sizes["width-most"].map { Double($0.constant) } ?? availableWidth
-                assignedWidth = min(availableWidth, limit)
-            } else {
-                assignedWidth = proposedWidth
-            }
-            if let nested = view as? Flow, let width = assignedWidth ?? width {
-                return NSSize(width: width, height: height ?? nested.measure(at: width).height)
-            }
-            // Ask Auto Layout for the child's minimum fitting size. Grid
-            // columns, and a clamped wrap child, supply the width for this
-            // measurement in place of any natural width bounds.
-            var constraints: [NSLayoutConstraint] = []
-            for (name, constraint) in sizes where name != "fill" {
-                if assignedWidth == nil || !name.hasPrefix("width-") { constraints.append(constraint) }
-            }
-            // The cell owns the child's declared size. A container's
-            // internal constraints may require more space than that size.
-            let preferredSizes = clip == nil ? [] : constraints.filter { $0.priority == .required }
-            for constraint in preferredSizes { constraint.priority = .init(999) }
-            if let assignedWidth {
-                // The flow places a frame, and a constraint sizes the part of it that aligns.
-                let frame = NSRect(x: 0, y: 0, width: assignedWidth, height: 0)
-                let preferred = view.widthAnchor.constraint(equalToConstant: view.alignmentRect(forFrame: frame).width)
-                if clip != nil { preferred.priority = .init(999) }
-                constraints.append(preferred)
-            }
-            NSLayoutConstraint.activate(constraints)
-            defer {
-                NSLayoutConstraint.deactivate(constraints)
-                for constraint in preferredSizes { constraint.priority = .required }
-            }
-            if let width = assignedWidth ?? width {
-                placedView.frame.size.width = width
-                (view as? Label)?.prepareWrapping(width: width)
-                // A nested label or flow needs its share of this width before
-                // it can report the height of the child's contents.
-                placedView.layoutSubtreeIfNeeded()
-            }
-            let size = view.measuredFit(for: (view.window?.contentView as? ContentView)?.windowHost)
-            let widest = sizes["width-most"]?.constant ?? size.width
-            let tallest = sizes["height-most"]?.constant ?? size.height
-            return NSSize(width: assignedWidth ?? width ?? min(size.width, widest),
-                          height: height ?? min(size.height, tallest))
-        }
-    }
-
-    var metrics: FlowLayout.Metrics { didSet { remeasure() } }
-    private(set) var placement = FlowLayout()
-    private var children: [Child] = []
-    private var fixedSizes: [ObjectIdentifier: FixedSize] = [:]
-    private var measuredWidth: Double?
-    private var fromRight: Bool { userInterfaceLayoutDirection == .rightToLeft }
+    var metrics: FlowLayout.Metrics
+    /// Where the children are, for dumps and hit testing.
+    fileprivate(set) var placement = FlowLayout()
 
     init(_ mode: FlowLayout.Mode) {
         metrics = FlowLayout.Metrics(mode: mode)
@@ -258,122 +141,62 @@ final class Flow: NSView {
 
     required init?(coder: NSCoder) { fatal("Flow is not archived") }
 
-    override var isFlipped: Bool { true }
+    nonisolated override var isFlipped: Bool { true }
 
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: placement.height)
-    }
-
-    func remeasure() {
-        measuredWidth = nil
-        needsLayout = true
-    }
-
-    func frame(of view: NSView) -> NSRect? {
-        if view.superview === self { return view.frame }
-        if let clip = view.superview as? Clip, clip.superview === self { return clip.frame }
-        return nil
-    }
-
-    func hold(_ next: [Child]) {
-        var next = next
-        var sizes: [ObjectIdentifier: FixedSize] = [:]
-        for i in next.indices {
-            let view = next[i].view
-            if let clip = view.superview as? Clip, clip.superview === self {
-                next[i].clip = clip
-            } else if needsClip(view) {
-                next[i].clip = Clip(view)
-            }
-            let placed = next[i].placedView
-            placed.translatesAutoresizingMaskIntoConstraints = !next[i].fixed
-            if next[i].fixed, needsFixedSize(next[i]) {
-                let id = ObjectIdentifier(placed)
-                sizes[id] = fixedSizes.removeValue(forKey: id) ?? FixedSize(placed)
-            }
-        }
-        for size in fixedSizes.values { size.release() }
-        fixedSizes = sizes
-        let views = next.map { $0.placedView }
-        if children.isEmpty {
-            for view in views { addSubview(view) }
-        } else if views != children.map({ $0.placedView }) {
-            let keep = Set(views.map(ObjectIdentifier.init))
-            for child in children {
-                let placed = child.placedView
-                if placed.superview === self && !keep.contains(ObjectIdentifier(placed)) { placed.removeFromSuperview() }
-            }
-            // Keep views that are still here attached, including any
-            // active field editor, while ordering children for accessibility.
-            let current = subviews
-            var old = 0
-            var previous: NSView?
-            for view in views {
-                if old < current.count, current[old] === view {
-                    old += 1
-                } else {
-                    addSubview(view, positioned: previous == nil ? .below : .above, relativeTo: previous ?? subviews.first)
-                }
-                previous = view
-            }
-        }
-        children = next
-        remeasure()
-    }
-
-    private func needsClip(_ view: NSView) -> Bool {
-        switch view {
-        // AppKit can add private subviews to controls after their first
-        // layout. The flow still places the control directly.
-        case is NSControl, is Flow: return false
-        case let stack as Stack: return !stack.framed
-        // An overlay can gain constrained children after it is placed.
-        case is Overlay: return true
-        case let surface as Surface: return surface.child != nil
-        default: return !view.subviews.isEmpty
-        }
-    }
-
-    private func needsFixedSize(_ child: Child) -> Bool {
-        if child.clip != nil { return true }
-        if child.view is Surface || (child.view as? Stack)?.framed == true { return false }
-        let natural = child.view.intrinsicContentSize
-        return natural.width != NSView.noIntrinsicMetric || natural.height != NSView.noIntrinsicMetric
-    }
-
-    private func measure(at width: Double) -> FlowLayout {
-        metrics.place(width: width, count: children.count) { index, assignedWidth, availableWidth in
-            children[index].measure(at: assignedWidth, in: availableWidth)
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        let width = Double(bounds.width)
-        let right = fromRight
-        if measuredWidth != width {
-            let next = measure(at: width)
-            let changedHeight = placement.height != next.height
-            placement = next
-            measuredWidth = width
-            if changedHeight { invalidateIntrinsicContentSize() }
-        }
-        for (i, child) in children.enumerated() {
-            var frame = placement.frames[i]
-            if right { frame.origin.x = bounds.width - frame.origin.x - frame.width }
-            let view = child.placedView
-            if !fixedSizes.isEmpty { fixedSizes[ObjectIdentifier(view)]?.place(frame, of: view) }
-            view.frame = frame
-        }
-    }
+    func frame(of view: NSView) -> NSRect? { view.superview === self && !view.isHidden ? view.alignmentRect(forFrame: view.frame) : nil }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHidden else { return nil }
         let local = convert(point, from: superview)
         guard local.x >= 0, local.x < bounds.width, local.y >= 0, local.y < bounds.height else { return nil }
-        if let index = placement.child(at: local, fromRight: fromRight, width: bounds.width),
-           children.indices.contains(index), let hit = children[index].placedView.hitTest(local) { return hit }
+        if let index = placement.child(at: local, fromRight: userInterfaceLayoutDirection == .rightToLeft, width: bounds.width),
+           subviews.indices.contains(index), let hit = subviews[index].hitTest(local) { return hit }
         return self
+    }
+}
+
+/// The lines of a flow. Its height always follows from its width.
+struct LayoutFlow: LayoutContainer {
+    var metrics: FlowLayout.Metrics
+    var placed: (FlowLayout) -> Void = { _ in }
+    var wraps: Bool { true }
+
+    private func lay(_ children: [LayoutItem], _ width: Double) -> FlowLayout {
+        metrics.place(width: width, count: children.count) { index, column, room in
+            let item = children[index]
+            let own = item.measure()
+            let wide: Double
+            if let column {
+                wide = column
+            } else if item.width.exact == nil, item.fillsWidth || item.dependsOnWidth {
+                wide = min(room, item.width.ceiling)
+            } else {
+                wide = own.width
+            }
+            return NSSize(width: wide, height: item.measure(wide).height)
+        }
+    }
+
+    func measure(_ children: [LayoutItem], width: Double?) -> LayoutAnswer {
+        let views = children.filter { !$0.hidden }, sides = metrics.padding.leading + metrics.padding.trailing
+        guard let width else {
+            // A flow has no width of its own: it wraps to the room it gets.
+            return LayoutAnswer(width: sides, height: metrics.padding.top + metrics.padding.bottom, leastWidth: sides)
+        }
+        let height = lay(views, width).height
+        return LayoutAnswer(width: width, height: height, leastWidth: sides, leastHeight: height)
+    }
+
+    func place(_ children: [LayoutItem], width: Double, height: Double) -> [LayoutFrame?] {
+        let layout = lay(children.filter { !$0.hidden }, width)
+        placed(layout)
+        var index = 0
+        return children.map { child in
+            guard !child.hidden else { return nil }
+            defer { index += 1 }
+            let frame = layout.frames[index]
+            return LayoutFrame(x: Double(frame.minX), y: Double(frame.minY), width: Double(frame.width), height: Double(frame.height))
+        }
     }
 }
 
@@ -405,31 +228,15 @@ extension Host {
             spacingX: Double(Host.points(n.attrs["spacing-x"] ?? "8", "spacing-x")),
             spacingY: Double(Host.points(n.attrs["spacing-y"] ?? "8", "spacing-y")),
             padding: .init(top: padding.top, leading: padding.left, bottom: padding.bottom, trailing: padding.right))
+        n.item?.content = .container(LayoutFlow(metrics: flow.metrics) { [weak flow] in flow?.placement = $0 })
+        sizeChanged(n)
     }
 
     func arrange(_ flow: Flow, _ owner: Node) {
-        controlWindow(of: owner).work.arrange += 1
-        var children: [Flow.Child] = []
-        for child in owner.children {
-            guard let shown = shownNode(child), let view = shown.view, !view.isHidden else { continue }
-            let id = ObjectIdentifier(view)
-            if framedViews.insert(id).inserted {
-                for (_, constraint) in constraints[id] ?? [:] { constraint.isActive = false }
-                view.autoresizingMask = []
-            }
-            let width = Host.fixed(shown.attrs["width"])
-            let height = Host.fixed(shown.attrs["height"])
-            children.append(Flow.Child(view: view, width: width, height: height, sizes: constraints[id] ?? [:],
-                                       fillsWidth: shown.attrs["width"]?.hasPrefix("fill") == true))
-        }
-        flow.hold(children)
-    }
-
-    func remeasureFlows(above node: Node) {
-        var parent = node.parent
-        while let n = parent {
-            (n.view as? Flow)?.remeasure()
-            parent = n.parent
-        }
+        guard let item = owner.item else { return }
+        let children = owner.children.compactMap(layoutChild)
+        // A cell can be narrower than what is in it.
+        for child in children where !(child.view is NSControl) { child.view.clipsToBounds = true }
+        hold(children, in: flow, of: item)
     }
 }

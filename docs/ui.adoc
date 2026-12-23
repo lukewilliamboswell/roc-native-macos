@@ -70,17 +70,17 @@ Follow a builder's name to its exact Roc type in the API reference.
 
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.window[`window`] | `WindowProps(ctx), Elem(ctx) -> Elem(ctx)` | configures one native `NSWindow`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.windows[`windows`] | `List(Elem(ctx)) -> Elem(ctx)` | opens independent native windows over one store
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack[`vstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack_s[`vstack_s`] | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | horizontal `NSStackView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack[`vstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.vstack_s[`vstack_s`] | `VStackProps, List(Elem(ctx)) -> Elem(ctx)` | a vertical stack
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack[`hstack`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.hstack_s[`hstack_s`] | `HStackProps, List(Elem(ctx)) -> Elem(ctx)` | a horizontal stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.wrap[`wrap`] | `WrapProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views onto new lines
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.grid[`grid`] | `GridProps, List(Elem(ctx)) -> Elem(ctx)` | flows native views into equal-width columns
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical `NSStackView`; Return in a text field, or its `submit_button`, runs `on_submit`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_grid[`form_grid`] | `FormGridProps, List(Elem(ctx)) -> Elem(ctx)` | `NSGridView` for aligning a form's labels and controls
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form[`form`] | `FormProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | vertical stack; Return in a text field, or its `submit_button`, runs `on_submit`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_grid[`form_grid`] | `FormGridProps, List(Elem(ctx)) -> Elem(ctx)` | a grid for aligning a form's labels and controls
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.form_row[`form_row`] | `List(Elem(ctx)) -> Elem(ctx)` | a row of cells inside a `form_grid`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box[`box`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.box_s[`box_s`] | `BoxProps, Elem(ctx) -> Elem(ctx)` | a surface: a rounded fill and border around one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around an `NSStackView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around a stack
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.paged_list[`paged_list`] | `ListProps(ctx), PageSource(ctx, q, item), (RowRef(ctx, item) -> Elem(Row(ctx, item))) -> Elem(ctx)` | a `list` of the rows of a collection the page doesn't hold, such as a worker's database
@@ -769,11 +769,11 @@ The shared types, all inside `Ui` (`Ui.Length`, `Ui.Color`, …):
 | Type | Values
 
 | `Length` | `Auto` (natural size), `Fill` (the room its stack offers on that side), `FillAtLeast(n)` (fill, never under `n`), `Fixed(n), AtLeast(n), AtMost(n), Between({ min, max })`
-| `Squeeze` | `Standard, Yield` (truncates or shrinks before its neighbours), `Resist` (after them)
+| `Squeeze` | `Standard, Yield` (truncates or shrinks before its neighbours, and never makes the window wider), `Resist` (after them)
 | `Insets` | `Zero, All(n), Axes({ horizontal, vertical }), Each({ top, leading, bottom, trailing })` (each defaults to 0: `Each({ top: 8 })`)
 | `HorizontalAlign` | `Leading, Center, Trailing, Fill` (stretch each child to the stack's width)
 | `VerticalAlign` | `Top, Center, Bottom, FirstBaseline, Fill`
-| `Distribution` | `Gravity` (AppKit's default), `Fill, FillEqually, FillProportionally, EqualSpacing, EqualCentering`
+| `Distribution` | `Gravity` (packs children at the start; a child with a `Fill` length takes the spare room), `Fill` (all children share the spare room equally if none has a `Fill` length; a `Fixed` child, or one at its maximum, takes no share, and room that nobody can take stays at the end), `FillEqually, FillProportionally, EqualSpacing, EqualCentering`
 | `TextStyle` | `LargeTitle, Title1, Title2, Title3, Headline, Subheadline, Body, Callout, Footnote, Caption1, Caption2`: AppKit's text styles
 | `FontSize` | `Standard` (the style's size) or `Fixed(n)` points, for a display such as a stopwatch
 | `Weight` | `Standard` (the style's own), `Light, Regular, Medium, Semibold, Bold, Heavy`
@@ -1140,6 +1140,15 @@ area or list appears, the window opens tall enough for its
 needs more room. The user can resize the window; the scroll area takes the
 slack, within its `height`.
 
+A `Fixed` or largest height that is less than the content needs crops it, and
+`dev` prints a sentence that names the element. A text with such a height of its
+own ends in an ellipsis after the last line that fits. A text inside a box or
+stack with such a height is cropped with the rest of its content.
+
+Extra height goes to a scroll area, a list or a view with a `Fill` height. A
+drawing surface whose height is `AtLeast(n)` keeps `n`, so give the views
+around it `Fill` for one that grows with its window.
+
 The window never grows past its screen: it keeps within the screen's
 visible frame (less the menu bar and the Dock), and fits it again when it
 moves to another screen or the screens change. Content that needs more
@@ -1295,6 +1304,9 @@ for a controlled popover that protects a draft.
 control column. For each column, `ColumnPlacement` is `Leading`,
 `Center, Trailing` or `Fill`. `GridBaseline` is `FirstBaseline`,
 `LastBaseline` or `Unaligned`. Spacing is in points.
+A `Fill` column takes the spare width. Without one, each column is as
+wide as its widest cell, and a grid that is wider than its columns leaves the
+rest empty after the last one.
 
 A short row spans its last cell across the remaining columns. Put a
 divider in a one-cell row to span the grid. A grid with no rows takes
@@ -1849,8 +1861,8 @@ When the grid narrows it keeps at least one tile per line.
 | `line_spacing` | `8` | Gap between lines in points
 | `padding` | `Zero` | Insets around the whole grid
 | `opening_height` | `320` | Preferred opening height in points
-| `height` | `AtLeast(120)` | Height constraint
-| `width` | `FillAtLeast(240)` | Width constraint
+| `height` | `AtLeast(120)` | Bounds of the height
+| `width` | `FillAtLeast(240)` | Bounds of the width
 | `on_deselect` | `Ignored` | `Handled(handler)` asks the app to clear the selection
 |===
 

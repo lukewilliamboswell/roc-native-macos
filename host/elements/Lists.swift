@@ -95,36 +95,6 @@ struct ListColumn {
         return column
     }
 
-    @MainActor
-    static func place(_ view: NSView, in cell: NSTableCellView, alignment: NSTextAlignment) {
-        view.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(view)
-        let leading = view.leadingAnchor
-        let trailing = view.trailingAnchor
-        let left = cell.leadingAnchor
-        let right = cell.trailingAnchor
-        let horizontal: [NSLayoutConstraint]
-        switch alignment {
-        case .left:
-            horizontal = [leading.constraint(equalTo: left, constant: 4),
-                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
-        case .center:
-            horizontal = [view.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
-                          leading.constraint(greaterThanOrEqualTo: left, constant: 4),
-                          trailing.constraint(lessThanOrEqualTo: right, constant: -4)]
-        case .right:
-            horizontal = [leading.constraint(greaterThanOrEqualTo: left, constant: 4),
-                          trailing.constraint(equalTo: right, constant: -4)]
-        default:
-            horizontal = [leading.constraint(equalTo: left, constant: 4),
-                          trailing.constraint(equalTo: right, constant: -4)]
-        }
-        NSLayoutConstraint.activate(horizontal + [
-            view.topAnchor.constraint(equalTo: cell.topAnchor, constant: 4),
-            view.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
-        ])
-    }
-
     private static func points(_ word: String) -> CGFloat? {
         guard word.utf8.allSatisfy({ (48...57).contains($0) }), let number = UInt32(word) else { return nil }
         return CGFloat(number)
@@ -193,7 +163,7 @@ extension NSTableView {
 
 /// AppKit can recycle a row during a live scroll before its notification.
 @MainActor
-private final class FocusListCell: NSTableCellView {
+private final class FocusListCell: RegionCell {
     weak var list: ListBox?
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -231,8 +201,11 @@ struct ListPlace {
 final class ListTable: NSTableView {
     fileprivate weak var list: ListBox?
 
+    /// AppKit asks for no layout when a reload leaves the table's size as it
+    /// was, and would make the rows only when it draws.
     override func reloadData() {
         super.reloadData()
+        needsLayout = true
         list?.rowViews.empty()
     }
 
@@ -1343,7 +1316,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     func refreshCell(_ row: Node) {
         guard let host, let held = cells[ObjectIdentifier(row)],
               held.section == isSectionHeader(row) else { return }
-        let contents: [NSView?]
+        let contents: [(view: NSView, item: LayoutItem)?]
         if hasColumns {
             if let node = host.shownNode(row) {
                 let children = node.name == "ui-row" ? node.children.filter { $0.layoutName != nil } : []
@@ -1355,35 +1328,36 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                     }
                     fatal("ui-list \(list): expected \(expected) element children in its row, got \(children.count)")
                 }
-                contents = children.map(host.shownView)
+                contents = children.map(host.layoutChild)
             } else {
                 contents = Array(repeating: nil, count: held.views.count)
             }
             refreshRowTooltips(row)
         } else {
-            contents = [host.shownView(row)]
+            contents = [host.layoutChild(row)]
         }
         // Remove all changed children first. A moved child may be leaving
         // one cell and joining another in the same engine batch.
-        for (cell, content) in zip(held.views, contents) where cell.subviews.first !== content {
+        for (cell, content) in zip(held.views, contents) where cell.subviews.first !== content?.view {
             for old in cell.subviews {
                 ownerWindow?.focusWillChange(in: old)
-                old.removeFromSuperview()
             }
+            (cell as? RegionCell)?.release()
             cell.textField = nil
         }
         for (index, cell) in held.views.enumerated() {
-            if let view = contents[index], view.superview !== cell {
-                ListColumn.place(view, in: cell, alignment: hasColumns && !held.section ? columns[index].alignment : .natural)
-                cell.textField = view as? EditableLabel
+            if let content = contents[index], content.view.superview !== cell, let cell = cell as? RegionCell {
+                let own = hasColumns && !held.section
+                let column = own ? table.tableColumn(withIdentifier: columns[index].identifier) : nil
+                cell.hold(content.view, content.item, alignment: own ? columns[index].alignment : .natural,
+                          width: column?.width ?? table.bounds.width)
+                cell.textField = content.view as? EditableLabel
             }
         }
         if rowModel.windowed, estimate == 0, contents.contains(where: { $0 != nil }) {
             var height = 16.0
             for cell in held.views where !cell.subviews.isEmpty {
-                let window = host.controlWindow(of: row)
-                window.work.fittingSize += 1
-                height = max(height, Double(cell.measuredFit(for: window).height))
+                height = max(height, (cell as? RegionCell)?.contentHeight ?? 0)
             }
             estimate = height
             table.rowHeight = CGFloat(height)
@@ -2113,7 +2087,6 @@ extension Host {
 
     func makeListView() -> NSView {
         let box = ListBox(host: self)
-        box.setContentHuggingPriority(.init(1), for: .vertical)
         return box
     }
 }

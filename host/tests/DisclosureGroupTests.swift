@@ -89,16 +89,18 @@ enum DisclosureGroupTests {
             host.setAttr(node, "padding", "3 7 5 11")
             node.append(child)
             host.refresh(node)
-            let pins = container.constraints.filter { $0.firstItem === label || $0.secondItem === label }
-            let edges = Dictionary(uniqueKeysWithValues: pins.map { ($0.firstAttribute, $0.constant) })
-            try check(label.superview === container && box.contentViewMargins == .zero &&
-                      edges == [.top: 3, .leading: 7, .bottom: 5, .trailing: 11] &&
-                      pins.allSatisfy { $0.isActive }, "All four asymmetric insets should be active inside the native content view.")
+            let item = try require(node.item, "Expected the box's layout item.")
+            box.setFrameSize(NSSize(width: 200, height: 100))
+            item.place(LayoutFrame(width: 200, height: 100), scale: 1, mirrored: false, visit: { if $0 !== item { Host.applyFrame($0) } })
+            let frame = label.alignmentRect(forFrame: label.frame), room = container.bounds
+            try check(label.superview === container && box.contentViewMargins == .zero && frame.minX == 7 && frame.minY == 3
+                      && room.maxX - frame.maxX == 11 && room.maxY - frame.maxY == 5,
+                      "All four asymmetric insets should hold inside the native content view. \(frame) in \(room)")
             node.removeAllChildren()
             node.append(empty)
             host.refresh(node)
-            try check(label.superview == nil && pins.allSatisfy { !$0.isActive },
-                      "Replacing the child with an empty branch should remove its view and constraints.")
+            try check(label.superview == nil && item.children.isEmpty,
+                      "Replacing the child with an empty branch should remove its view and its place.")
         },
     ]
 }

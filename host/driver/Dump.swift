@@ -177,8 +177,8 @@ extension WindowHost {
             let selected = group.selectedButton.map { " :selected \(Host.quote($0.title))" } ?? ""
             let enabled = n.attrs["enabled"] == "false" ? " :enabled #f" : ""
             return ("\(name) \(label) :items (\(items))\(selected)\(enabled)", [])
-        case let s as NSStackView where n.name != nil:
-            return ("\(name) :views \((s as? Stack)?.shownCount ?? s.arrangedSubviews.count)\(rowSelection)", named)
+        case let s as Stack where n.name != nil:
+            return ("\(name) :views \(s.arrangedSubviews.count)\(rowSelection)", named)
         case let flow as Flow:
             let geometry = n.name == "ui-wrap" ? ":lines \(flow.placement.lines.count)" : ":columns \(flow.placement.columns)"
             let items: [DumpItem] = children.map { child in

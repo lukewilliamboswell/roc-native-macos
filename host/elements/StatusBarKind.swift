@@ -1,61 +1,53 @@
 import AppKit
 import HostCore
 
-/// A window's bottom bar, with its own inset stack and native separator.
+/// A window's bottom bar: one child in insets under a native separator.
 @MainActor
-final class StatusBarView: NSView {
-    private let stack = NSStackView()
+final class StatusBarView: NSView, LayoutRegion {
+    static let insets = LayoutInsets(top: 5, leading: 8, bottom: 4, trailing: 8)
+    private let separator = NSBox()
+    private var child: NSView?
+    private weak var item: LayoutItem?
+    var measuredIn: LayoutEnvironment?
 
     init() {
         super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
         clipsToBounds = true
-        // AppKit gives a separator a five-point frame around its line.
-        // Center it in a one-point band so the frame takes no extra room.
-        let separatorBand = NSView()
-        separatorBand.clipsToBounds = true
-        let separator = NSBox()
         separator.boxType = .separator
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.distribution = .fill
-        // Keep the bar at its natural height when the page has room to grow.
-        stack.setHuggingPriority(.defaultHigh, for: .vertical)
-        stack.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
-        separatorBand.translatesAutoresizingMaskIntoConstraints = false
-        separator.translatesAutoresizingMaskIntoConstraints = false
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        separatorBand.addSubview(separator)
-        addSubview(separatorBand)
-        addSubview(stack)
-        // The display or an explicit window limit can be narrower than a
-        // fixed-width child. Keep the bar at the window's actual edges.
-        let trailing = stack.trailingAnchor.constraint(equalTo: trailingAnchor)
-        trailing.priority = .init(499)
-        NSLayoutConstraint.activate([
-            separatorBand.topAnchor.constraint(equalTo: topAnchor),
-            separatorBand.leadingAnchor.constraint(equalTo: leadingAnchor),
-            separatorBand.trailingAnchor.constraint(equalTo: trailingAnchor),
-            separatorBand.heightAnchor.constraint(equalToConstant: 1),
-            separator.centerYAnchor.constraint(equalTo: separatorBand.centerYAnchor),
-            separator.leadingAnchor.constraint(equalTo: separatorBand.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: separatorBand.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: separatorBand.bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            trailing,
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
+        addSubview(separator)
     }
 
     required init?(coder: NSCoder) { fatal("StatusBarView is not archived") }
 
-    func hold(_ child: NSView) {
-        guard stack.arrangedSubviews.first !== child else { return }
-        for previous in stack.arrangedSubviews {
-            stack.removeArrangedSubview(previous)
-            previous.removeFromSuperview()
-        }
-        stack.addArrangedSubview(child)
+    nonisolated override var isFlipped: Bool { true }
+
+    /// `item` is the bar's own, around the child.
+    func hold(_ child: NSView, _ item: LayoutItem?) {
+        guard self.child !== child else { return }
+        self.child = child
+        self.item = item
+        measuredIn = LayoutEnvironment(self)
+        holdSubviews([separator, child])
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        checkEnvironment(item)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        checkEnvironment(item)
+    }
+
+    func layoutChanged(_ root: LayoutItem) { windowHost?.relayout = true }
+
+    private var windowHost: WindowHost? { (window?.contentView as? ContentView)?.windowHost }
+
+    func place(_ item: LayoutItem) {
+        // The line is in the middle of the separator's own five points.
+        separator.frame = separator.frame(forAlignmentRect: NSRect(x: 0, y: 0, width: bounds.width, height: 1))
+        item.place(in: bounds.size, of: self)
     }
 }
 
@@ -76,16 +68,19 @@ final class StatusBarKind: ElementHandler, ElementKind {
         return StatusBarView()
     }
 
+    func layout(_ n: Node, _ item: LayoutItem) { item.content = .container(LayoutFrameContainer(insets: StatusBarView.insets)) }
+
     func refresh(_ n: Node) {
         guard let host else { return }
         guard let bar = n.view as? StatusBarView, n.parent != nil else { return }
-        let children = n.children.compactMap(host.shownView)
+        let children = n.children.compactMap(host.layoutChild)
         guard children.count == 1 else {
             fatal("Ui.window status_bar requires exactly one view-bearing child, got \(children.count)")
         }
         let window = host.controlWindow(of: n)
         window.work.arrange += 1
-        bar.hold(children[0])
+        bar.hold(children[0].view, n.item)
+        n.item?.hold([children[0].item])
         window.setStatusBar(n)
     }
 

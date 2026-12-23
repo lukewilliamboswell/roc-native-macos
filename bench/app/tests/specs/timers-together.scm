@@ -2,7 +2,7 @@
 (test "timers-together"
   (setup
     (local-storage "bench-scenario" "timers")
-    (sizes "bench-size" 16 32 64))
+    (sizes "bench-size" 64 128 256))
   (limits
     (growth 2 :allocated-bytes 1.5 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps

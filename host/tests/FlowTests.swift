@@ -81,7 +81,6 @@ enum FlowTests {
             let flow = try require(host.node(1).view as? Flow, "The \(kind) did not mount.")
             let box = try require(host.node(2).view as? Surface, "The box did not mount.")
             let button = try require(host.node(3).view as? NSButton, "The button did not mount.")
-            let cell = try require(box.superview, "The box is detached.")
             for width in [100, 300, 100] {
                 apply(host, attr("width", "fixed:\(width)", at: 1))
                 host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
@@ -89,9 +88,9 @@ enum FlowTests {
                 let cellWidth = kind == "ui-grid" ? width : min(width, 224)
                 try check(frame.width == CGFloat(cellWidth) && flow.placement.lines.count == 1,
                           "The box was given the wrong space in the \(kind).")
-                try check(button.frame.minX == 12 && button.frame.width == 200 && box.frame.width == 224,
+                try check(button.frame.minX == 12 && button.frame.width == 200 && box.frame.width == CGFloat(cellWidth),
                           "The \(kind) broke the box's required width or insets. \(box.frame) \(button.frame)")
-                try check(box.superview === cell && cell.clipsToBounds && cell.frame.width == CGFloat(cellWidth),
+                try check(box.superview === flow && box.clipsToBounds,
                           "The \(kind) did not keep the box attached and clipped at its cell.")
                 try check(host.primaryWindow.dumpWindow().contains { $0.contains("(box :frame (0 0 \(cellWidth) ") },
                           "The dump did not report the width allocated to the box.")
@@ -107,13 +106,12 @@ enum FlowTests {
         let flow = try require(host.node(1).view as? Flow, "The wrap did not mount.")
         let button = try require(host.node(2).view as? NSButton, "The button did not mount.")
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        try check(!button.translatesAutoresizingMaskIntoConstraints, "The fixed button still generates autoresizing constraints.")
-        try check(button.frame.size == NSSize(width: 90, height: 42), "Auto Layout changed the fixed button's frame.")
+        try check(button.frame.size == NSSize(width: 90, height: 42), "The fixed button has the wrong frame.")
         try check(flow.hitTest(flow.convert(NSPoint(x: 45, y: 21), to: flow.superview)) === button,
                   "The fixed button did not receive hit testing.")
         apply(host, attr("width", "auto", at: 2))
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
-        try check(button.translatesAutoresizingMaskIntoConstraints && button.intrinsicContentSize.width > 0,
+        try check(button.frame.width == button.intrinsicContentSize.width.rounded(.up),
                   "Changing to natural sizing did not restore the button's intrinsic width.")
     }
 
@@ -124,16 +122,15 @@ enum FlowTests {
               attr("columns", "fixed:1", at: 1), element("ui-overlay", 2, in: 1))
         let flow = try require(host.node(1).view as? Flow, "The grid did not mount.")
         let overlay = try require(host.node(2).view as? Overlay, "The overlay did not mount.")
-        let cell = overlay.superview
 
         apply(host, element("ui-box", 3, in: 2), attr("width", "fixed:200", at: 3), attr("height", "fixed:32", at: 3))
         host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
         let background = try require(host.node(3).view as? Surface, "The overlay background did not mount.")
-        try check(host.node(1).view === flow && overlay.superview === cell,
+        try check(host.node(1).view === flow && overlay.superview === flow,
                   "Adding a background replaced or moved the existing views.")
-        try check(cell?.clipsToBounds == true && flow.placement.frames.first?.size == NSSize(width: 100, height: 32),
+        try check(overlay.clipsToBounds && flow.placement.frames.first?.size == NSSize(width: 100, height: 32),
                   "The overlay's cell did not keep the grid width and pick up the new background height.")
-        try check(background.frame.size == NSSize(width: 200, height: 32) && overlay.frame.size == background.frame.size,
+        try check(background.frame.size == NSSize(width: 200, height: 32) && overlay.frame.size == NSSize(width: 100, height: 32),
                   "The grid broke the late-mounted background's required size. \(overlay.frame) \(background.frame)")
     }
 
@@ -155,9 +152,7 @@ enum FlowTests {
             for (index, kind) in kinds.enumerated() {
                 let control = try require(host.node(UInt32(index + 2)).view as? NSControl, "The \(kind) did not mount.")
                 let frame = NSRect(x: 0, y: index * 50, width: Int(width), height: 42)
-                try check(control.superview === flow && !control.translatesAutoresizingMaskIntoConstraints,
-                          "The fixed \(kind) was not placed directly without autoresizing constraints.")
-                try check(control.frame == frame,
+                try check(control.superview === flow && control.alignmentRect(forFrame: control.frame) == frame,
                           "AppKit changed the fixed \(kind)'s frame from \(frame) to \(control.frame).")
             }
         }
@@ -249,97 +244,77 @@ enum FlowTests {
         }
     }
 
+    /// A flow in a page of its own, with its height at each width.
+    private static func page(_ host: Host, _ kind: String, _ attrs: [(String, String)], _ children: [[UInt8]]) throws
+        -> (page: RegionView, flow: Flow, height: (Double) -> Double) {
+        apply(host, element(kind, 1), attrs.flatMap { attr($0.0, $0.1, at: 1) }, children.flatMap { $0 })
+        let flow = try require(host.node(1).view as? Flow, "The \(kind) did not mount.")
+        let item = try require(host.node(1).item, "The \(kind) has no layout item.")
+        flow.removeFromSuperview()
+        host.root.item?.hold([])
+        let page = RegionView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
+        page.hold(flow, item)
+        return (page, flow, { width in
+            page.setFrameSize(NSSize(width: width, height: 400))
+            page.place()
+            return item.measure(width).height
+        })
+    }
+
+    private static let words = String(repeating: "Native wrapping label ", count: 8)
+
     private static func widthChangesMeasureNativeChildren() throws {
-        let flow = Flow(.autoFill(120))
-        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
-        flow.frame.size.height = 400
-        parent.addSubview(flow)
-        let label = Label(labelWithString: String(repeating: "native label ", count: 14))
-        label.maximumNumberOfLines = 0
-        label.cell?.wraps = true
-        label.lineBreakMode = .byWordWrapping
-        let box = NSView()
-        flow.hold([
-            Flow.Child(view: label, width: nil, height: nil, sizes: [:]),
-            Flow.Child(view: box, width: 80, height: 24, sizes: [:]),
-        ])
-        flow.frame.size.width = 440
-        flow.layoutSubtreeIfNeeded()
-        let wide = flow.intrinsicContentSize.height
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let (page, flow, height) = try page(host, "ui-grid", [("columns", "auto-fill:120")], [
+            element("ui-text", 2, in: 1), attr("overflow", "wrap", at: 2), text(words, at: 2),
+            element("ui-box", 3, in: 1), attr("height", "fixed:24", at: 3)])
+        let label = try require(host.node(2).view, "Missing label."), box = try require(host.node(3).view, "Missing box.")
+        let wide = height(440)
         try check(flow.placement.columns == 3 && label.frame.width > 120, "A wide flow did not fit three columns.")
         try check(label.frame.height > 30 && flow.placement.lines.count == 1, "The native label did not wrap in its column.")
-        flow.frame.size.width = 100
-        flow.layoutSubtreeIfNeeded()
+        let narrow = height(100)
         try check(flow.placement.columns == 1 && flow.placement.lines.count == 2, "The flow did not reflow on resize.")
-        try check(flow.intrinsicContentSize.height > wide && label.frame.width == 100,
+        try check(narrow > wide && label.alignmentRect(forFrame: label.frame).width == 100,
                   "The narrower native label did not update the flow height.")
         try check(flow.hitTest(NSPoint(x: 50, y: box.frame.midY)) === box, "The hit test missed the second flow row.")
         try check(flow.hitTest(NSPoint(x: 50, y: box.frame.minY - 1)) === flow, "The row spacing hit a child.")
+        withExtendedLifetime(page) {}
     }
 
     private static func wrapMeasuresWidthDependentChildren() throws {
-        let outer = Flow(.wrap(.leading))
-        let label = Label(labelWithString: String(repeating: "Native wrapping label ", count: 8))
-        label.maximumNumberOfLines = 0
-        label.cell?.wraps = true
-        label.lineBreakMode = .byWordWrapping
-        let nested = Flow(.autoFill(110))
-        let button = NSButton(title: "First card", target: nil, action: nil)
-        let next = NSButton(title: "Second card", target: nil, action: nil)
-        nested.hold([
-            Flow.Child(view: button, width: nil, height: nil, sizes: [:]),
-            Flow.Child(view: next, width: nil, height: nil, sizes: [:]),
-        ])
-        outer.hold([
-            Flow.Child(view: label, width: nil, height: nil, sizes: [:], fillsWidth: true),
-            Flow.Child(view: nested, width: nil, height: nil, sizes: [:]),
-        ])
-        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
-        parent.addSubview(outer)
-        outer.frame.size.height = 400
-
-        var wideHeight: CGFloat = 0
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let (page, _, height) = try page(host, "ui-wrap", [], [
+            element("ui-text", 2, in: 1), attr("overflow", "wrap", at: 2), attr("width", "fill", at: 2), text(words, at: 2),
+            element("ui-grid", 3, in: 1), attr("columns", "auto-fill:110", at: 3),
+            element("ui-button", 4, in: 3), text("First card", at: 4), element("ui-button", 5, in: 3), text("Second card", at: 5)])
+        let label = try require(host.node(2).view, "Missing label.")
+        let nested = try require(host.node(3).view as? Flow, "Missing nested grid.")
+        var heights: [Double] = []
         for width in [440.0, 160.0, 440.0] {
-            outer.frame.size.width = width
-            parent.layoutSubtreeIfNeeded()
+            heights.append(height(width))
             try check(label.frame.width > 0 && label.frame.height > 20, "A wrapping label collapsed to \(label.frame) at \(width).")
-            try check(nested.frame.width > 0 && nested.frame.height > 0,
-                      "An automatic nested grid collapsed to \(nested.frame) at \(width).")
-            try check(nested.placement.columns == (width == 440 ? 3 : 1),
-                      "A nested grid did not reflow at \(width).")
-            try check(nested.frame.height == nested.intrinsicContentSize.height, "The outer wrap used a stale nested height.")
-            let height = outer.intrinsicContentSize.height
-            if wideHeight == 0 {
-                wideHeight = height
-            } else {
-                try check(width == 440 ? height == wideHeight : height > wideHeight, "Wrapping height drifted after resizing.")
-            }
+            try check(nested.placement.columns == (width == 440 ? 3 : 1), "A nested grid did not reflow at \(width).")
+            try check(nested.frame.height == host.node(3).item?.measure(Double(nested.frame.width)).height, "The outer wrap used a stale nested height.")
         }
+        try check(heights[1] > heights[0] && heights[2] == heights[0], "Wrapping height drifted after resizing. \(heights)")
+        withExtendedLifetime(page) {}
     }
 
     private static func measuresWrappingLabelInsideCell() throws {
-        let grid = Flow(.fixedColumns(1))
-        let box = Surface()
-        let label = Label(labelWithString: String(repeating: "Native wrapping label ", count: 8))
-        label.maximumNumberOfLines = 0
-        label.cell?.wraps = true
-        label.lineBreakMode = .byWordWrapping
-        box.hold(label)
-        grid.hold([Flow.Child(view: box, width: nil, height: nil, sizes: [:])])
-        let parent = FlippedView(frame: NSRect(x: 0, y: 0, width: 440, height: 400))
-        parent.addSubview(grid)
-        grid.frame.size.height = 400
-
+        let host = HostSplitTests.makeHost()
+        defer { host.stop() }
+        let (page, _, height) = try page(host, "ui-grid", [("columns", "fixed:1")], [
+            element("ui-box", 2, in: 1), element("ui-text", 3, in: 2), attr("overflow", "wrap", at: 3), text(words, at: 3)])
+        let label = try require(host.node(3).view, "Missing label.")
         var heights: [Double] = []
         for width in [440.0, 160.0, 440.0] {
-            grid.frame.size.width = width
-            parent.layoutSubtreeIfNeeded()
-            parent.layoutSubtreeIfNeeded()
-            try check(label.alignmentRect(forFrame: label.frame).width == width - 24,
-                      "The label did not receive the cell's inner width.")
-            heights.append(grid.intrinsicContentSize.height)
+            heights.append(height(width))
+            try check(label.alignmentRect(forFrame: label.frame).width == width - 24, "The label did not receive the cell's inner width.")
         }
         try check(heights[0] > 24 && heights[1] > heights[0] && heights[2] == heights[0],
                   "The grid measured stale wrapping heights. \(heights)")
+        withExtendedLifetime(page) {}
     }
 }

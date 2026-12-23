@@ -198,12 +198,11 @@ enum PackagedFonts {
 
 /// `ui-asset-image`: an image from the app's assets, drawn in its frame.
 /// Its natural size is the image's size in points. With only one side
-/// bound it keeps the image's aspect ratio (a constraint at 760, above the
-/// 750 the view hugs and resists with); `scaling` decides how it fits a
+/// bound it keeps the image's aspect ratio; `scaling` decides how it fits a
 /// frame of another shape. `label` names it to VoiceOver; without one it is
 /// decorative and VoiceOver skips it.
 @MainActor
-final class Picture: NSView {
+final class Picture: NSView, LayoutMeasuring {
     private let pictures: AssetPictures
     private(set) var name = ""
     private var source: AssetPictures.Source?
@@ -213,16 +212,11 @@ final class Picture: NSView {
     /// The asset that `shown` is of.
     private var shownName = ""
     private var wanted: AssetPictures.Key?
-    private var aspect: NSLayoutConstraint?
     var scaling = "fit" { didSet { needsDisplay = true } }
 
     init(from pictures: AssetPictures = .shared) {
         self.pictures = pictures
         super.init(frame: .zero)
-        setContentHuggingPriority(.init(750), for: .horizontal)
-        setContentHuggingPriority(.init(750), for: .vertical)
-        setContentCompressionResistancePriority(.init(750), for: .horizontal)
-        setContentCompressionResistancePriority(.init(750), for: .vertical)
         setAccessibilityElement(false)
         setAccessibilityRole(.image)
     }
@@ -235,12 +229,6 @@ final class Picture: NSView {
         let source = pictures.source(name)
         self.name = name
         self.source = source
-        aspect?.isActive = false
-        let ratio = source.size.width / source.size.height
-        aspect = widthAnchor.constraint(equalTo: heightAnchor, multiplier: ratio)
-        aspect?.priority = .init(760)
-        aspect?.isActive = true
-        invalidateIntrinsicContentSize()
         needsDisplay = true
     }
 
@@ -248,10 +236,6 @@ final class Picture: NSView {
     func label(_ text: String) {
         setAccessibilityLabel(text.isEmpty ? nil : text)
         setAccessibilityElement(!text.isEmpty)
-    }
-
-    override var intrinsicContentSize: NSSize {
-        source?.size ?? NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
     }
 
     override func viewDidMoveToWindow() {
@@ -263,6 +247,17 @@ final class Picture: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         needsDisplay = true
+    }
+
+    /// The author's height, if the width has no bound of its own.
+    var height: Double?
+
+    func layoutAnswer(width: Double?) -> LayoutAnswer {
+        guard let size = source?.size, size.width > 0, size.height > 0 else { return LayoutAnswer() }
+        let ratio = Double(size.height / size.width)
+        if let width { return LayoutAnswer(width: width, height: width * ratio) }
+        if let height { return LayoutAnswer(width: height / ratio, height: height) }
+        return LayoutAnswer(width: Double(size.width), height: Double(size.height))
     }
 
     override func draw(_ dirtyRect: NSRect) {

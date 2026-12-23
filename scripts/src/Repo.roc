@@ -705,7 +705,6 @@ Repo := [].{
 		{ name: "Ui.encode_window_title_bar", fixture: "windows", reason: "The windows fixture checks the word for content that extends behind the title bar." },
 		{ name: "Ui.grid", fixture: "builders", reason: "The gallery checks column counts, card positions and keyboard order as the window narrows." },
 		{ name: "Ui.hover", fixture: "builders", reason: "The swatches isolate pointer entry and exit from app actions." },
-		{ name: "Ui.hstack_s", fixture: "builders", reason: "The shortcut counter varies horizontal spacing as its count changes." },
 		{ name: "Ui.image_s", fixture: "builders", reason: "The shortcut counter varies its symbol color as its count changes." },
 		{ name: "Ui.label_attr_word", fixture: "builders", reason: "The account fixture checks that a blank label clears the native name and a nonblank label keeps its spaces." },
 		{ name: "Ui.link", fixture: "builders", reason: "The locators fixture activates a link and checks a disabled link." },

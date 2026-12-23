@@ -44,10 +44,16 @@ enum ElementKindTests {
     static let cases: [Case] = {
         let fixtures = containers + textAndImages + buttons + fields + choices + presentations + commands
         var cases = fixtures.map { fixture in
-            Case("ElementKindTests." + fixture.name, process: assets(for: fixture)) { try exercise(fixture) }
+            Case("ElementKindTests." + fixture.name, process: assets(for: fixture.name)) { try exercise(fixture) }
+        }
+        for fixture in fixtures {
+            cases.append(Case("ElementKindTests.removedAttributes." + fixture.name, process: assets(for: fixture.name)) { try removedAttributesGoBack(fixture) })
+        }
+        for kind in SizedKind.allCases {
+            cases.append(Case("ElementKindTests.reportsItsSize." + kind.rawValue, process: assets(for: kind.rawValue)) { try reportsItsSize(kind) })
         }
         cases.append(Case("ElementKindTests.stackKeepsReadingOrder") { try stackKeepsReadingOrder() })
-        cases.append(Case("ElementKindTests.fixedChildrenGoBackToTheStack") { try fixedChildrenGoBackToTheStack() })
+        cases.append(Case("ElementKindTests.fixedAndMeasuredChildrenShareAStack") { try fixedAndMeasuredChildrenShareAStack() })
         cases.append(Case("ElementKindTests.stackReorderKeepsTheFieldBeingEdited") { try stackReorderKeepsTheFieldBeingEdited() })
         cases.append(Case("ElementKindTests.registryCoversUiBuilders") {
             let host = HostSplitTests.makeHost()
@@ -58,6 +64,8 @@ enum ElementKindTests {
             }
             let names = Set(fixtures.map(\.name))
             let registered = Set(host.elements.kinds.keys)
+            try check(Set(SizedKind.allCases.map(\.rawValue)) == registered,
+                      "Say in SizedKind what changes the size of \(registered.symmetricDifference(SizedKind.allCases.map(\.rawValue)).sorted()).")
             try check(names.count == fixtures.count, "Two fixtures exercise the same name.")
             try check(registered == names,
                       "Missing fixtures: \(registered.subtracting(names).sorted()). Unknown fixtures: \(names.subtracting(registered).sorted()).")
@@ -127,32 +135,30 @@ enum ElementKindTests {
     private static let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
-    private static func fixedChildrenGoBackToTheStack() throws {
+    private static func fixedAndMeasuredChildrenShareAStack() throws {
         try AlertTests.withHost { host in
             @MainActor func box(_ id: UInt32, in parent: UInt32) -> [UInt8] {
                 AlertTests.elem("ui-box", id, in: parent) + AlertTests.attr("width", "fixed:40", at: id)
                     + AlertTests.attr("height", "fixed:20", at: id)
             }
-            // Children of a fixed size are placed by frame.
             host.apply(commandBatch(AlertTests.elem("ui-vstack", 1, in: 0), AlertTests.elem("ui-vstack", 2, in: 1),
                                     box(3, in: 2), box(4, in: 2)))
-            let outer = try require(host.node(1).view as? NSStackView, "Missing outer stack.")
-            let inner = try require(host.node(2).view as? NSStackView, "Missing inner stack.")
-            try check(inner.arrangedSubviews.isEmpty && inner.subviews.count == 2, "The boxes were not placed by frame.")
-            // A child without a fixed size hands them back.
+            let inner = try require(host.node(2).view, "Missing inner stack.")
+            @MainActor func holds(_ ids: [UInt32]) -> Bool { inner.subviews.elementsEqual(ids.map { host.node($0).view }, by: { $0 === $1 }) }
+            let height = inner.frame.height
+            try check(holds([3, 4]) && height >= 40, "Two boxes of 20 points are in a stack \(height) high.")
+            // A child without a fixed size joins them and leaves again.
             host.apply([0] + AlertTests.elem("ui-text", 5, in: 2) + AlertTests.text("Name", 6, in: 5))
-            let views = [3, 4, 5].map { host.node($0).view }
-            try check(inner.arrangedSubviews.elementsEqual(views, by: { $0 === $1 }), "The stack does not arrange its children.")
+            try check(holds([3, 4, 5]) && inner.frame.height > height, "The stack does not make room for its text.")
             host.apply([0] + AlertTests.remove(5))
-            try check(inner.arrangedSubviews.isEmpty && inner.subviews.count == 2, "The boxes were not placed by frame again.")
-            // An empty stack has no size to be placed by, so its parent arranges it.
+            try check(holds([3, 4]) && inner.frame.height == height, "The stack keeps room for a text that left.")
             host.apply([0] + AlertTests.remove(3) + AlertTests.remove(4))
-            try check(inner.subviews.isEmpty && outer.arrangedSubviews == [inner], "The outer stack does not arrange the empty one.")
+            try check(inner.subviews.isEmpty && inner.frame.height == 0, "The empty stack is \(inner.frame.height) high.")
         }
     }
 
     /// VoiceOver reads subviews in order, so a view that arrives or moves
-    /// later must take its place among them, in both kinds of stack.
+    /// later must take its place among them.
     private static func stackKeepsReadingOrder() throws {
         for fixed in [false, true] {
             let host = HostSplitTests.makeHost()
@@ -169,7 +175,6 @@ enum ElementKindTests {
             let nodes = [add(), add(), add()]
             host.refresh(stack)
             let view = try require(stack.view as? Stack, "Expected a stack.")
-            try check(view.framed == fixed, "The stack placed its children the other way.")
             for order in [[0, 1, 2], [0, 2], [0, 1, 2], [2, 0, 1]] {
                 for node in nodes { node.detach() }
                 for index in order { stack.append(nodes[index]) }
@@ -229,14 +234,185 @@ enum ElementKindTests {
     }
 
     /// A process looks its assets up in one directory, which it reads at startup.
-    private static func assets(for fixture: Fixture) -> OwnProcess? {
+    private static func assets(for name: String) -> OwnProcess? {
         let path: String
-        switch fixture.name {
-        case "ui-asset-image": path = "examples/counter/assets"
+        switch name {
+        case "ui-asset-image": path = "tests/apps/assets/assets"
         case "ui-text", "ui-status-text": path = "tests/apps/windows/assets"
         default: return nil
         }
         return OwnProcess(environment: ["ROC_ASSETS": checkout.appendingPathComponent(path).path])
+    }
+
+    /// The size that the layout keeps for a view is the one it has now.
+    private static func checkMeasured(_ host: Host, _ node: Node, _ when: String) throws {
+        guard let item = node.item else { return }
+        host.layoutResized()
+        let kept = item.measure(), wide = item.measure(500)
+        // AppKit can change its answer in the view's own layout.
+        node.view?.layoutSubtreeIfNeeded()
+        item.forgetAll()
+        try check(item.measure() == kept && item.measure(500) == wide,
+                  "\(node.name ?? "") kept the size \(kept) \(when), and it is \(item.measure()).")
+    }
+
+    /// Every element kind. The registry's test fails without a new one, and
+    /// the switch below does not compile without what changes its size.
+    private enum SizedKind: String, CaseIterable {
+        case hstack = "ui-hstack", vstack = "ui-vstack", form = "ui-form", row = "ui-row", outlineRow = "ui-outline-row", tile = "ui-tile"
+        case labeled = "ui-labeled", wrap = "ui-wrap", grid = "ui-grid", formGrid = "ui-form-grid", formRow = "ui-form-row"
+        case box = "ui-box", groupBox = "ui-group-box", overlay = "ui-overlay", split = "ui-split", scroll = "ui-scroll"
+        case list = "ui-list", listQuestion = "ui-list-question", outline = "ui-outline", tiles = "ui-tiles"
+        case divider = "ui-divider", spacer = "ui-spacer", text = "ui-text", statusText = "ui-status-text", editableText = "ui-editable-text"
+        case image = "ui-image", assetImage = "ui-asset-image", surface = "ui-surface", button = "ui-button", checkbox = "ui-checkbox"
+        case link = "ui-link", fileButton = "ui-file-button", dropZone = "ui-drop-zone", toggle = "ui-switch", disclosure = "ui-disclosure"
+        case textField = "ui-text-field", secureField = "ui-secure-field", searchField = "ui-search-field", comboBox = "ui-combo-box"
+        case textArea = "ui-text-area", tokenField = "ui-token-field", dropdown = "ui-dropdown", segmented = "ui-segmented"
+        case radioGroup = "ui-radio-group", slider = "ui-slider", stepper = "ui-stepper", level = "ui-level"
+        case datePicker = "ui-date-picker", timePicker = "ui-time-picker", colorWell = "ui-color-well", progress = "ui-progress", spinner = "ui-spinner"
+        case windows = "ui-windows", window = "ui-window", statusBar = "ui-status-bar", sheet = "ui-sheet", alert = "ui-alert", alertButton = "ui-alert-button"
+        case announce = "ui-announce", dockTile = "ui-dock-tile", hover = "ui-hover", tooltip = "ui-tooltip", popoverAnchor = "ui-popover-anchor"
+        case popover = "ui-popover", shortcut = "ui-shortcut", menuBar = "ui-menu-bar", menu = "ui-menu", menuItem = "ui-menu-item"
+        case menuSeparator = "ui-menu-separator", toolbar = "ui-toolbar", toolbarItem = "ui-toolbar-item", toolbarMenu = "ui-toolbar-menu"
+        case toolbarSpace = "ui-toolbar-space", toolbarFlexibleSpace = "ui-toolbar-flexible-space"
+    }
+
+    private enum SizeChange {
+        /// Another value of an attribute.
+        case attribute(String, String, String)
+        /// Longer text in a child.
+        case child
+        /// Its own longer text.
+        case text
+        /// The view takes any size, so only a length of the author gives one.
+        case length
+        /// The element has no view in the page's layout.
+        case none
+    }
+
+    private static func sizeChange(of kind: SizedKind) -> SizeChange {
+        switch kind {
+        case .hstack, .vstack, .form, .row, .outlineRow, .tile, .labeled, .box, .groupBox, .overlay, .dropZone, .formGrid, .statusBar, .sheet: .child
+        case .wrap, .grid: .attribute("padding", "0 0 0 0", "0 30 0 30")
+        case .split: .attribute("min-primary", "100", "400")
+        case .scroll, .list, .outline, .tiles: .attribute("opening-height", "80", "120")
+        case .text, .link: .text
+        case .statusText: .attribute("text", "Saved", "Saved a moment ago")
+        case .editableText: .attribute("value", "Name", "A much longer name")
+        case .image: .attribute("scale", "small", "large")
+        case .assetImage: .attribute("asset", "icon.png", "mark.pdf")
+        case .button, .checkbox, .fileButton: .attribute("title", "Go", "Go to the next page")
+        case .dropdown, .segmented, .radioGroup: .attribute("choices", "One\nTwo", "One of these\nAnd two of the others")
+        case .toggle, .slider, .stepper, .textField, .secureField, .searchField, .comboBox, .tokenField, .colorWell, .datePicker, .timePicker, .spinner:
+            .attribute("size", "mini", "regular")
+        case .progress, .disclosure: .attribute("size", "mini", "regular")
+        case .divider, .spacer, .surface, .textArea, .level: .length
+        case .formRow, .listQuestion, .windows, .window, .alert, .alertButton, .announce, .dockTile, .hover, .tooltip, .popoverAnchor, .popover,
+             .shortcut, .menuBar, .menu, .menuItem, .menuSeparator, .toolbar, .toolbarItem, .toolbarMenu, .toolbarSpace, .toolbarFlexibleSpace: .none
+        }
+    }
+
+    private static func reportsItsSize(_ kind: SizedKind) throws {
+        let host = HostSplitTests.makeHost(deferredWindow: kind != .toolbar), name = kind.rawValue
+        defer { host.stop() }
+        let node = insert(host, name, in: parent(of: name, in: host)), change = sizeChange(of: kind)
+        if case .none = change {
+            return try check(node.item == nil || node.item?.hidden == true, "\(name) takes part in the layout: say what changes its size.")
+        }
+        let item = try require(node.item, "\(name) has no layout item.")
+        var texts: [Node] = []
+        switch kind {
+        case .tiles: host.setAttr(node, "tile-size", "40 20")
+        case .image: host.setAttr(node, "symbol", "star")
+        case .slider, .stepper: host.setAttr(node, "max", "9")
+        case .split: for pane in ["One", "Two"] { _ = text(host, pane, in: node) }
+        default: break
+        }
+        switch change {
+        case let .attribute(word, value, _): host.setAttr(node, word, value)
+        case .length: host.setAttr(node, "height", "fixed:20")
+        case .text:
+            node.append(Node(.text))
+            node.children[0].text = "Go"
+        case .child:
+            let holder = kind == .formGrid ? insert(host, "ui-form-row", in: node) : node
+            let views = kind == .labeled || kind == .overlay ? 2 : 1
+            texts = (0..<views).map { _ in text(host, "Go", in: holder) }
+        case .none: break
+        }
+        host.refresh(node)
+        host.syncWindows()
+        try checkMeasured(host, node, "at first")
+        let before = item.measure()
+        switch change {
+        case let .attribute(word, _, value): host.setAttr(node, word, value)
+        case .length: host.setAttr(node, "height", "fixed:40")
+        case .text, .child:
+            let owner = texts.first ?? node
+            owner.children[0].text = "Go to the next page"
+            host.markText(owner)
+        case .none: break
+        }
+        host.syncWindows()
+        try check(item.measure() != before, "\(name) still has the size \(before) after a change that gives it another.")
+        try checkMeasured(host, node, "after its change")
+    }
+
+    /// Without one of its attributes, a view looks and measures as if it never
+    /// had it. The others stay, because some show only together: a radius needs
+    /// a fill.
+    private static func removedAttributesGoBack(_ fixture: Fixture) throws {
+        // Ui.roc always sends these, and without one there is nothing to show.
+        let always: Set<String> = switch fixture.name {
+        case "ui-asset-image": ["asset"]
+        case "ui-color-well": ["value"]
+        case "ui-list", "ui-tiles": ["window-start", "view-rows"]
+        default: []
+        }
+        let words = fixture.layout + fixture.paint
+        guard !words.isEmpty else { return }
+        @MainActor func made(without absent: String?, _ judge: (Host, Node, NSView) throws -> Void) throws {
+            let host = HostSplitTests.makeHost()
+            defer { host.stop() }
+            let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))
+            for (name, value) in words where name != absent { host.setAttr(node, name, value) }
+            if let view = node.view { try judge(host, node, view) }
+        }
+        @MainActor func place(_ host: Host, _ node: Node, _ view: NSView) {
+            host.layoutResized()
+            // A trail shows what was drawn before, until a reset.
+            if node.attrs["trail"] != nil { for word in ["2", "3"] { host.setAttr(node, "reset", word) } }
+            // A control draws itself at another place in a frame of another size.
+            let own = view is NSControl ? node.item?.measure(160) : nil
+            view.frame = NSRect(x: 0, y: 0, width: 160, height: own?.height ?? 60)
+            if let own, !own.takesWidth { view.frame.size.width = own.firmWidth ?? own.width }
+            view.layoutSubtreeIfNeeded()
+        }
+        @MainActor func look(_ host: Host, _ node: Node, _ view: NSView) -> (answers: [LayoutAnswer?], picture: Data?, words: [String]) {
+            place(host, node, view)
+            let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            if let picture { view.cacheDisplay(in: view.bounds, to: picture) }
+            // A layer draws a box's radius, which the picture does not show,
+            // and a slider's thumb is still on its way in the first picture.
+            let slider = (view as? NSSlider).map { "\($0.minValue) \($0.doubleValue) \($0.maxValue) \($0.controlSize.rawValue) \($0.isEnabled)" }
+            return ([node.item?.measure(), node.item?.measure(300)], view.alphaValue > 0 && slider == nil ? picture?.tiffRepresentation : nil,
+                    [view.accessibilityLabel() ?? "", (view as? Surface).map { "\($0.radius)" } ?? "", slider ?? ""])
+        }
+        for (name, _) in words where !always.contains(name) {
+            // Each view is new and not drawn before, because AppKit moves some
+            // controls from what they drew to their new state in steps.
+            try made(without: nil) { host, node, view in
+                place(host, node, view)
+                host.setAttr(node, name, nil)
+                let removed = look(host, node, view)
+                try made(without: name) { other, fresh, freshView in
+                    let never = look(other, fresh, freshView)
+                    try check(removed.answers == never.answers, "\(fixture.name) measures \(removed.answers) once \(name) is removed, and \(never.answers) if it never had it.")
+                    try check(removed.words == never.words, "\(fixture.name) says \(removed.words) once \(name) is removed, and \(never.words) if it never had it.")
+                    try check(removed.picture == never.picture, "\(fixture.name) looks different once \(name) is removed than if it never had it.")
+                }
+            }
+        }
     }
 
     private static func exercise(_ fixture: Fixture) throws {
@@ -258,6 +434,7 @@ enum ElementKindTests {
                 host.setAttr(node, name, value)
                 try check(owner.relayout == relayout, "\(fixture.name).\(name) requested the wrong layout work.")
                 try check(kind.isPaintOnly(name) == !relayout, "\(fixture.name).\(name) has the wrong paint classification.")
+                try checkMeasured(host, node, "after \(name) became \(value)")
                 // Reapplication is also how an existing node gets a newly realized view.
                 try check(kind.set(node, name, value), "\(fixture.name) did not handle \(name).")
             }
@@ -287,22 +464,18 @@ enum ElementKindTests {
         let host = HostSplitTests.makeHost()
         defer { host.stop() }
         let node = insert(host, "ui-button")
-        let view = try require(node.view, "Missing button.")
+        let item = try require(node.item, "Missing the button's layout item.")
         host.primaryWindow.relayout = false
         host.setAttr(node, "width", "fixed:123")
         try check(host.primaryWindow.relayout, "A fixed width must request layout.")
         host.setAttr(node, "height", "fixed:37")
         host.setAttr(node, "squeeze", "resist")
-        let id = ObjectIdentifier(view)
-        try check(host.constraints[id]?["width-exact"]?.constant == 123
-                  && host.constraints[id]?["height-exact"]?.constant == 37
-                  && view.contentCompressionResistancePriority(for: .horizontal).rawValue == 999,
+        try check(item.width == LayoutBound(exact: 123) && item.height == LayoutBound(exact: 37) && item.squeeze == .resist,
                   "Shared frame attributes did not reach the view.")
         host.setAttr(node, "width", nil)
         host.setAttr(node, "height", nil)
         host.setAttr(node, "squeeze", nil)
-        try check(host.constraints[id]?["width-exact"] == nil && host.constraints[id]?["height-exact"] == nil
-                  && view.contentCompressionResistancePriority(for: .horizontal) == node.natural?.resist,
+        try check(item.width == LayoutBound() && item.height == LayoutBound() && item.squeeze == .standard,
                   "Removing frame props did not restore the view's defaults.")
     }
 
@@ -313,8 +486,9 @@ enum ElementKindTests {
         Fixture(name, Stack.self, layout: stackLayout, model: model) { host, node, view in
             let child = text(host, "Stack child", in: node)
             host.refresh(node)
-            return view.orientation == orientation && view.spacing == 19 && view.edgeInsets.left == 2
-                && view.distribution == .fillEqually && view.arrangedSubviews.first === child.view
+            let rule = node.item?.stack
+            return view.orientation == orientation && rule?.spacing == 19 && rule?.leading == 2
+                && rule?.distribution == .equal && view.arrangedSubviews.first === child.view
         }
     }
 
@@ -346,8 +520,9 @@ enum ElementKindTests {
             _ = text(host, "Name", in: row)
             _ = text(host, "Ada", in: row)
             host.refresh(node)
-            return view.numberOfRows == 1 && view.nativeGrid.numberOfColumns == 2
-                && view.nativeGrid.rowSpacing == 17 && view.nativeGrid.columnSpacing == 18
+            let rule = node.item?.grid
+            return view.numberOfRows == 1 && rule?.columns == [.start, .end]
+                && rule?.down == 17 && rule?.across == 18
         },
         Fixture("form-row") { host, node in
             _ = text(host, "Cell", in: node)
@@ -359,10 +534,10 @@ enum ElementKindTests {
                 paint: [("fill", "blue"), ("border", "line:2:red"), ("radius", "17")]) { host, node, view in
             let child = text(host, "Boxed", in: node)
             host.refresh(node)
-            return view.fill == .systemBlue && view.radius == 17 && view.insets == [1, 2, 3, 4] && view.child === child.view
+            return view.fill == .systemBlue && view.radius == 17 && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4) && view.child === child.view
         },
-        Fixture("group-box", GroupBox.self, layout: [("title", "Group"), ("padding", "1 2 3 4")]) { _, _, view in
-            view.title == "Group" && view.insets == [1, 2, 3, 4]
+        Fixture("group-box", GroupBox.self, layout: [("title", "Group"), ("padding", "1 2 3 4")]) { _, node, view in
+            view.title == "Group" && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4)
         },
         Fixture("overlay", Overlay.self, layout: [("horizontal", "trailing"), ("vertical", "bottom"), ("padding", "1 2 3 4")]) { host, node, view in
             let back = text(host, "Back", in: node)
@@ -377,8 +552,8 @@ enum ElementKindTests {
                 && view.minSecondary == 70 && view.wants == .second
         },
         Fixture("scroll", ScrollBox.self, layout: [("axis", "both"), ("spacing", "17"), ("padding", "1 2 3 4"),
-                                                  ("opening-width", "130"), ("opening-height", "90")]) { _, _, view in
-            view.axis == .both && view.hasHorizontalScroller && view.hasVerticalScroller && view.stack.spacing == 17
+                                                  ("opening-width", "130"), ("opening-height", "90")]) { _, node, view in
+            view.axis == .both && view.hasHorizontalScroller && view.hasVerticalScroller && node.item?.children.first?.stack?.spacing == 17
         },
         Fixture("list", ListBox.self,
                 layout: [("columns", "one"), ("column-order", "fixed"), ("remember", "forget"), ("style", "plain"),
@@ -403,8 +578,8 @@ enum ElementKindTests {
                 && view.collection.accessibilityLabel() == "Tiles"
         },
         Fixture("divider", NSBox.self) { _, _, view in view.boxType == .separator },
-        Fixture("spacer", NSView.self) { _, _, view in
-            view.contentHuggingPriority(for: .horizontal).rawValue == 1 && view.contentHuggingPriority(for: .vertical).rawValue == 1
+        Fixture("spacer", NSView.self) { _, node, _ in
+            node.item?.spacer == true
         },
     ]
 
@@ -477,7 +652,9 @@ enum ElementKindTests {
                 paint: [("fill", "teal"), ("radius", "15"), ("border", "dashed:2:teal")]) { host, node, view in
             let child = text(host, "Drop files here", in: node)
             host.refresh(node)
-            return view.host === host && view.child === child.view && view.radius == 15 && view.insets == [1, 2, 3, 4]
+            view.draggingExited(nil)
+            guard case .dashed(.systemTeal, 2) = view.shownBorder, view.shownFill == .systemTeal else { return false }
+            return view.host === host && view.child === child.view && view.radius == 15 && node.item?.padding == LayoutInsets(top: 1, leading: 2, bottom: 3, trailing: 4)
         },
         Fixture("switch", NSSwitch.self, layout: [("checked", "true")] + controlLayout, paint: controlLabel) { _, _, view in
             view.state == .on && view.accessibilityLabel() == "Control label" && !view.isEnabled
@@ -487,16 +664,16 @@ enum ElementKindTests {
         },
     ]
 
-    private static let fieldLayout: Words = textLayout + [("value", "New value"), ("placeholder", "Placeholder"), ("bezel", "rounded")]
+    private static let fieldLayout: Words = [("value", "New value"), ("placeholder", "Placeholder"), ("bezel", "rounded")]
         + controlLayout
-    private static let fieldPaint: Words = controlLabel + [("color", "red"), ("selection", "0,2")]
+    private static let fieldPaint: Words = controlLabel + [("selection", "0,2")]
 
     private static func field<V: NSTextField>(_ name: String, _ type: V.Type, extra: Words = [],
                                                verify: @escaping (V) -> Bool = { _ in true }) -> Fixture {
         Fixture(name, type, layout: fieldLayout + extra, paint: fieldPaint) { host, node, view in
             host.reconcileText()
             return view.stringValue == "New value" && view.placeholderString == "Placeholder"
-                && view.bezelStyle == .roundedBezel && view.textColor == .systemRed
+                && view.bezelStyle == .roundedBezel
                 && view.accessibilityLabel() == "Control label" && !view.isEnabled && verify(view)
         }
     }
@@ -542,7 +719,7 @@ enum ElementKindTests {
             view.segmentCount == 2 && view.label(forSegment: 1) == "Second" && view.selectedSegment == 1 && !view.isEnabled
         },
         Fixture("radio-group", RadioGroup.self, layout: choiceLayout + [("direction", "horizontal")], paint: controlLabel) { _, _, view in
-            view.orientation == .horizontal && view.buttons.map(\.title) == ["First", "Second"]
+            !view.vertical && view.buttons.map(\.title) == ["First", "Second"]
                 && view.selectedButton === view.buttons.last && view.buttons.allSatisfy { !$0.isEnabled }
         },
         Fixture("slider", InputSlider.self, layout: numberLayout + [("value", "12")], paint: controlLabel) { _, _, view in
@@ -608,7 +785,7 @@ enum ElementKindTests {
             let child = text(host, "Sheet body", in: node)
             host.refresh(node)
             return host.primaryWindow.sheets.ordered.first?.node === node && node.sheetWindow?.root === node
-                && host.shownView(node) == nil && view.arrangedSubviews.first === child.view && view.spacing == 19
+                && host.shownView(node) == nil && view.arrangedSubviews.first === child.view && node.item?.stack?.spacing == 19
         },
         Fixture("alert", model: [("style", "critical"), ("detail", "This action removes the file.")]) { host, node in
             let child = Node(.text)
@@ -658,7 +835,7 @@ enum ElementKindTests {
             let popover = try require(node.parent, "Missing popover.")
             return host.shownNode(node) === child && host.shownNode(popover) === child
         },
-        Fixture("popover", layout: [("presentation", "presented")], model: [("label", "Details"), ("edge", "trailing")]) { host, node in
+        Fixture("popover", paint: [("presentation", "presented")], model: [("label", "Details"), ("edge", "trailing")]) { host, node in
             let anchor = insert(host, "ui-popover-anchor", in: node)
             let child = text(host, "Anchor", in: anchor)
             _ = text(host, "Popover content", in: node)

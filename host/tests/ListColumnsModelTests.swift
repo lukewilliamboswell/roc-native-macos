@@ -778,6 +778,7 @@ enum ListColumnsModelTests {
             }
         },
         Case("ListColumnsModelTests.wrappedRowUsesAndReleasesItsNativeAnchor") { try wrappedRowAnchor() },
+        Case("ListColumnsModelTests.rowIsAsTallAsItsTallestCell") { try rowIsAsTallAsItsTallestCell() },
         Case("ListColumnsModelTests.nativeAppearance") {
             try AlertTests.withHost { host in
                 let styles: [(String, NSTableView.Style)] = [
@@ -875,6 +876,31 @@ enum ListColumnsModelTests {
             }
         },
     ]
+
+    /// The taller cell can be in any column.
+    private static func rowIsAsTallAsItsTallestCell() throws {
+        for tall in [16, 17] as [UInt32] {
+            try AlertTests.withHost { host in
+                var batch: [UInt8] = [0]
+                batch += AlertTests.elem("ui-list", 10, in: 0)
+                batch += AlertTests.attr("columns", "many\nname\t110\t40\t180\tleading\tresizable\tunsortable\tName\n"
+                                         + "city\t110\t40\t180\tleading\tresizable\tunsortable\tCity", at: 10)
+                batch += AlertTests.attr("height", "fixed:200", at: 10)
+                batch += AlertTests.elem("ui-row", 15, in: 10)
+                for cell in [16, 17] as [UInt32] {
+                    batch += AlertTests.elem("ui-box", cell, in: 15) + AlertTests.attr("width", "fixed:20", at: cell)
+                        + AlertTests.attr("height", cell == tall ? "fixed:40" : "fixed:10", at: cell)
+                }
+                host.apply(batch)
+                let box = try require(host.node(10).view as? ListBox, "Missing table.")
+                box.table.layoutSubtreeIfNeeded()
+                _ = try require(box.table.rowView(atRow: 0, makeIfNecessary: true), "Missing native row.")
+                box.table.layoutSubtreeIfNeeded()
+                let row = box.table.rect(ofRow: 0).height, cell = host.node(tall).view?.frame.height ?? 0
+                try check(row >= 48 && cell == 40, "The row is \(row) points high, and its tallest cell \(cell).")
+            }
+        }
+    }
 
     private static func wrappedRowAnchor() throws {
         try AlertTests.withHost { host in

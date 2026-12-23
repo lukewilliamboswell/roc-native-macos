@@ -12,7 +12,7 @@
     (expect-tab-order (segmented) (text-field "Name") (text-field "Company") (text-field "Phone number") (button "Toggle company"))
     (expect-accessible (text-field "Company") :role text-field :value "")
     (expect-accessible (button "Toggle company") :role button :label "Toggle company")
-    (expect-dump (window :width 560 :height 297
+    (expect-dump (window :width 609 :height 297
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2
@@ -55,7 +55,7 @@
     (expect-focused (text-field "Phone number"))
     (expect-absent (text-field "Company"))
     (expect-tab-order (segmented) (text-field "Name") (text-field "Phone number") (button "Toggle company"))
-    (expect-dump (window :width 560 :height 259
+    (expect-dump (window :width 609 :height 259
                    (vstack :views 1
                      (vstack :views 4
                        (hstack :views 2

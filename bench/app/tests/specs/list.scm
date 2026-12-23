@@ -32,6 +32,12 @@
     (scroll (list 1) 0)
     (expect-growth constant)
     (expect-visible (text "Item 0 is 1"))
+    ; The rows that scrolled in got their views after the window was measured.
+    ; They have cells of their own, so the next turn measures only the text
+    ; that names the selected row.
+    (select (list-row 1))
+    (expect-growth constant)
+    (expect-work (view-measure <= 1))
     (mark-metrics)
     (click (button "Change tenth"))
     (expect-growth linear)

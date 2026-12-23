@@ -5,12 +5,6 @@ import HostCore
 final class TilesKind: ElementHandler, ElementKind {
     static let names = ["ui-tiles"]
 
-    func stackPlacement(_ n: Node) -> StackPlacement { .constraints }
-
-    func windowLayout(_ n: Node, in window: WindowHost) -> WindowLayout {
-        .viewport(of: n)
-    }
-
     var defersNativeChildren: Bool { true }
 
     func make(_ n: Node) -> NSView? {
@@ -21,6 +15,8 @@ final class TilesKind: ElementHandler, ElementKind {
         host.markChildren(n)
         return box
     }
+
+    func layout(_ n: Node, _ item: LayoutItem) { host?.layoutViewport(n, item) }
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
@@ -34,7 +30,7 @@ final class TilesKind: ElementHandler, ElementKind {
         guard let box = n.view as? TilesBox else { return false }
         switch name {
         case "opening-height":
-            host.setSize(box, "opening-height", value.map { Host.points($0, name) }, priority: .init(box.settled ? 49 : 300))
+            box.openingHeight = value.map { Double(Host.points($0, name)) } ?? 0
         case "window-start":
             // A windowed list (`Ui.table_list`) and where its window starts.
             let text = value ?? ""

@@ -105,7 +105,7 @@ extension WindowHost: FocusWindow {
     }
 
     private func focusChildren(of view: NSView) -> [NSView] {
-        if let stack = view as? Stack { return stack.placed ?? stack.arrangedSubviews }
+        if let stack = view as? Stack { return stack.arrangedSubviews }
         if let split = view as? SplitBox { return split.arrangedSubviews }
         return view.subviews
     }

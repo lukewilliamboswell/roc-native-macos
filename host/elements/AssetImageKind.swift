@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 @MainActor
 final class AssetImageKind: ElementHandler, ElementKind {
@@ -7,6 +8,8 @@ final class AssetImageKind: ElementHandler, ElementKind {
     func make(_ n: Node) -> NSView? {
         return Picture()  // Assets.swift
     }
+
+    func layout(_ n: Node, _ item: LayoutItem) { item.wraps = true }
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {

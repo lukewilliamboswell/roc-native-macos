@@ -2,6 +2,14 @@ import AppKit
 
 @MainActor
 final class InputSlider: NSSlider {
+    /// AppKit counts a slider's last baseline from the wrong edge, so it is
+    /// right only in a frame of the slider's own height, and its first one also
+    /// depends on the window. Both follow from the last in its own height.
+    override var lastBaselineOffsetFromBottom: CGFloat {
+        super.lastBaselineOffsetFromBottom - alignmentRect(forFrame: frame).height + intrinsicContentSize.height
+    }
+    override var firstBaselineOffsetFromTop: CGFloat { intrinsicContentSize.height - lastBaselineOffsetFromBottom }
+
     private var press: NSEvent?
 
     override func keyDown(with event: NSEvent) {

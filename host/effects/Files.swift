@@ -353,18 +353,15 @@ extension Host {
 @MainActor
 final class DropZoneView: Surface {
     weak var host: Host?
-    private var targeted = false {
-        didSet {
-            border = targeted ? .solid(.controlAccentColor, 2) : .dashed(.separatorColor, 1.5)
-            fill = targeted ? NSColor.controlAccentColor.withAlphaComponent(0.08) : .clear
-        }
-    }
+    private var targeted = false { didSet { lookChanged() } }
+    override var usualBorder: Stroke { .dashed(.separatorColor, 1.5) }
+    override var shownFill: NSColor { targeted ? NSColor.controlAccentColor.withAlphaComponent(0.08) : fill }
+    override var shownBorder: Stroke { targeted ? .solid(.controlAccentColor, 2) : border }
 
     override init() {
         super.init()
         registerForDraggedTypes([.fileURL])
-        border = .dashed(.separatorColor, 1.5)
-        fill = .clear
+        border = usualBorder
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

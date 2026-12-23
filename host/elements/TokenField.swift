@@ -42,6 +42,8 @@ final class TokenField: NSTokenField {
     }
 
     private var measured: Measured?
+    /// Runs when AppKit asks for a new size, such as while the user types.
+    var onResize: (() -> Void)?
 
     override func invalidateIntrinsicContentSize() {
         // AppKit validates the active editor whenever it measures the field:
@@ -60,6 +62,7 @@ final class TokenField: NSTokenField {
             measured = nil
         }
         super.invalidateIntrinsicContentSize()
+        onResize?()
     }
 
     static func clean(_ text: String) -> String {

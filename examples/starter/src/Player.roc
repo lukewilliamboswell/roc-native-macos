@@ -56,7 +56,7 @@ Player := [].{
 		Ui.vstack_s(
 			controls.map(
 				|show| if (show)
-					Ui.VStackProps.{ spacing: 12, align: Fill, width: AtLeast(720), padding: Axes({ horizontal: 4, vertical: 4 }) }
+					Ui.VStackProps.{ spacing: 12, align: Fill, width: AtLeast(720), height: Fill, padding: Axes({ horizontal: 4, vertical: 4 }) }
 				else Ui.VStackProps.{ spacing: 0, align: Fill, width: Fill, height: Fill },
 			),
 			[
@@ -105,7 +105,13 @@ Player := [].{
 
 	## Keep the visual mounted while the system settings or open panel change.
 	visualizer : () -> Elem(Engine.StoreRoot(_))
-	visualizer = || Ui.hstack({ spacing: 12, align: Top }, [Player.picture(Bool.False), Player.presets()])
+	visualizer = || Ui.hstack_s(
+		# With no panel below it, the visual takes the rest of the window.
+		Store.cells.window.panel.signal().map(
+			|name| Ui.HStackProps.{ spacing: 12, align: Top, height: if (name == "Hide Panels") Fill else Auto },
+		),
+		[Player.picture(Bool.False), Player.presets()],
+	)
 
 	## Playback, shortcuts and the listener's choices stay active in both layouts.
 	picture : Bool -> Elem(Engine.StoreRoot(_))
@@ -118,7 +124,7 @@ Player := [].{
 			{
 				on_drop: Engine.handle_by(Store.queue_and_player(), |now, received| Store.received(now, received.files, received.refused)),
 				padding: if (full) Zero else All(2),
-				height: if (full) Fill else Auto,
+				height: Fill,
 			},
 			Visual.view(
 				Engine.derive(
@@ -132,7 +138,7 @@ Player := [].{
 					),
 				),
 				Words.overlay(),
-				if (full) Fill else AtLeast(Visual.height),
+				FillAtLeast(Visual.height),
 			),
 		)
 	}

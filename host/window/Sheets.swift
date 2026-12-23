@@ -110,7 +110,7 @@ extension Host {
 
     private func attach(_ content: WindowHost, root node: Node) {
         makeView(node)
-        guard let stack = node.view as? NSStackView else { fatal("Ui.sheet requires a content stack") }
+        guard let stack = node.view as? Stack else { fatal("Ui.sheet requires a content stack") }
         content.attach(self, root: node, stack: stack)
     }
 

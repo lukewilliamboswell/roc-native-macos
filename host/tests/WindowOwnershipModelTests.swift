@@ -681,7 +681,7 @@ enum WindowOwnershipModelTests {
                 let enter = QueuedEvent(node: 10, handler: 21, payload: [], sheetID: entry.id)
                 host.send([leave, enter], as: .hover)
                 try check(host.primaryWindow.sheets.ordered.isEmpty, "The first event did not close the sheet.")
-                let stack = try require(host.root.view as? NSStackView, "Missing owner stack.")
+                let stack = try require(host.root.view as? Stack, "Missing owner stack.")
                 try check(stack.arrangedSubviews.contains { $0 === host.node(2).view },
                           "Dropping the final event skipped the owner layout.")
                 var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)

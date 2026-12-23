@@ -535,9 +535,7 @@ enum HelpControlsTests {
         }
         let wrapped = try require(host.node(3).view, "Expected the wrapped spacer.")
         let plain = try require(host.node(6).view, "Expected the plain spacer.")
-        let share = try require(host.constraints[ObjectIdentifier(plain)]?["share"], "Expected the spacer equality constraint.")
-        try check(share.isActive && share.firstItem === plain && share.secondItem === wrapped &&
-                  share.firstAttribute == .width && share.secondAttribute == .width,
+        try check(plain.frame.width > 0 && abs(plain.frame.width - wrapped.frame.width) <= 1,
                   "The plain and wrapped spacers must share space equally.")
     }
 
