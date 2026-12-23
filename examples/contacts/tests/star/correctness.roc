@@ -373,7 +373,7 @@ desk_machine = {
 		Model.always("no deletion means rows that are gone", |{ missed, .. }| !missed),
 		Model.always("a quit ends only with every edit in the book", |{ life, people, want, .. }| life != Ended or same(people, want)),
 		Model.always("a quit ends only when the person knows of a lost deletion", |{ life, desk, .. }| life != Ended or !desk.is_unsure()),
-		Model.step_always("the person is asked only about edits that failed", |{ before, after, .. }| !(before.life == Quits and after.life == Runs) or after.desk.trouble() != Fine),
+		Model.step_always("the person is asked only about edits that failed and deletions that were lost", |{ before, after, .. }| !(before.life == Quits and after.life == Runs) or after.desk.trouble() != Fine or after.desk.is_unsure()),
 		Model.step_sometimes("an edit that a dead job wrote is sent again", |{ before, event, after }| event == Dies(Bool.True) and before.desk.waiting() > 0 and after.desk.waiting() > 0),
 		Model.step_sometimes(
 			"a person selects somebody after Delete, before the job",
@@ -595,7 +595,7 @@ ran = |world, how| match world.desk.job() {
 			early = world.early.map_with_index(|person, index| { ..person, id: first + index })
 			{ ..world, want: world.want.concat(early), early: [], meant: world.meant.map(|id| first + id) }
 		}
-		meant = if (how == Breaks) [] else if (reads and !request.shown.is_ready and numbered.meant.is_empty()) looked.tables.chosen else numbered.meant
+		meant = if (how == Breaks) [] else if (reads and request.selects_first and numbered.meant.is_empty()) looked.tables.chosen else numbered.meant
 		told = if (after.forgot and reads) looked.tables.chosen else meant
 		with_cards = opened(numbered, world.desk.opened(answer))
 		{
@@ -664,7 +664,7 @@ write = |tables, people, writes| writes.fold(
 	{ tables, people },
 	|now, edit| match edit {
 		Put(row) => { ..now, people: put_in(now.people, row) }
-		Drop(id) => { tables: { ..now.tables, chosen: now.tables.chosen.drop_if(|other| other == id) }, people: now.people.drop_if(|person| person.id == id) }
+		Drop(id) => { ..now, people: now.people.drop_if(|person| person.id == id) }
 		DropLeft({ press, .. }) => {
 			gone = now.tables.leaving.keep_if(|left| left.press == press).map(|{ person, .. }| person)
 			{ tables: { ..now.tables, leaving: now.tables.leaving.drop_if(|left| left.press == press) }, people: now.people.drop_if(|{ id, .. }| gone.contains(id)) }
@@ -680,7 +680,7 @@ look = |tables, people, request| {
 	version = if (is_other) before.version + 1 else before.version
 	rows = if (is_other) found(people, question) else rows_of(tables, version) ?? crash "The rows of the page are gone."
 	versions = if (is_other) tables.versions.keep_if(|kept| kept.version == before.version).append({ version, people: rows }) else tables.versions
-	chosen = if (!before.is_ready and request.gestures.is_empty()) tables.chosen.concat(rows.take_first(1)) else tables.chosen
+	chosen = if (request.selects_first) tables.chosen.concat(rows.take_first(1)) else tables.chosen
 	there = rows.map(|id| people.find_first(|person| person.id == id)).keep_oks(|person| person)
 	lines = there.map(|{ id, name, company }| Person({ id, name, company, city: "", email: "", chosen: chosen.contains(id), going: tables.leaving.any(|{ person, .. }| person == id) }))
 	card = match there.keep_if(|{ id, .. }| chosen.contains(id)) {
@@ -690,7 +690,7 @@ look = |tables, people, request| {
 	}
 	{
 		tables: { ..tables, versions, chosen },
-		shown: { ..before, is_ready: Bool.True, question, version, rows: rows.len(), people: rows.len(), total: people.len(), start: 0, lines, chosen: chosen.len(), card },
+		shown: { ..before, is_ready: Bool.True, question, version, rows: rows.len(), people: rows.len(), total: people.len(), start: 0, lines, chosen: chosen.keep_if(|id| people.any(|person| person.id == id)).len(), card },
 	}
 }
 
@@ -757,6 +757,10 @@ desk_walk = Model.walk_target({
 		Model.walk_example(desk_machine, { name: "two edits of one person while the disk is full", revision: "1", trace: [Job(Answers), OpenCard, SaveCard, Job(FillsUp), OpenCard, SaveCard, Job(FillsUp), Again, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a card is opened from its row behind an edit", revision: "1", trace: [Job(Answers), OpenCard, Search("a"), SaveCard, OpenRow(1), Job(Answers), Job(Answers), SaveCard, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a job dies after a deletion", revision: "1", trace: [Job(Answers), DeleteChosen, Job(Answers), New, Dies(Bool.True), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a new contact is the only one selected when the first rows are read late", revision: "1", trace: [Job(ReadsNothing), New, Job(ReadsNothing), Again, Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a deleted person does not come back when the connection is lost", revision: "1", trace: [Job(Answers), Delete(1), Job(ReadsNothing), Again, Dies(Bool.False), Again, Job(Stalls)] }),
+		Model.walk_example(desk_machine, { name: "a save after a deletion selects the person who is back", revision: "1", trace: [Job(Answers), OpenCard, Search("a"), Delete(1), SaveCard, Job(Answers), Job(Answers)] }),
+		Model.walk_example(desk_machine, { name: "a selection in the rows before is not shown as none", revision: "1", trace: [Job(Answers), Search("a"), SelectAll, Job(Answers), Job(ReadsNothing)] }),
 		Model.walk_example(desk_machine, { name: "a deletion fails half-way", revision: "1", trace: [Job(Answers), SelectAll, DeleteChosen, Job(Answers), Job(Halts), Again, Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a quit with edits behind a search", revision: "1", trace: [Job(Answers), Search("a"), New, Delete(1), Quit, Job(Answers), Job(Answers)] }),
 		Model.walk_example(desk_machine, { name: "a quit with a full disk", revision: "1", trace: [Job(Answers), New, Quit, Job(FillsUp), Again, Quit, Job(Answers)] }),

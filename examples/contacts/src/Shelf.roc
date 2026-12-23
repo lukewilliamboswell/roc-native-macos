@@ -319,7 +319,9 @@ write_all! = |db, writes| {
 written : Desk.Write -> List(Book.Statement)
 written = |write| match write {
 	Put(row) => [{ sql: Book.put, params: Book.to_cells(row) }]
-	Drop(id) => ["DELETE FROM people WHERE id = ?1", "DELETE FROM chosen WHERE person = ?1"].map(|sql| { sql, params: [Int(id.to_i64_wrap())] })
+	# They can stay in `chosen`, which counts only who is in the book. A later edit
+	# that brings them back selects them, and its gesture was made before this.
+	Drop(id) => [{ sql: "DELETE FROM people WHERE id = ?1", params: [Int(id.to_i64_wrap())] }]
 	DropLeft({ press, .. }) => Book.drop_left(press)
 }
 
@@ -327,12 +329,12 @@ number! : Sqlite.Db, Book.Statement => Try(List(Sqlite.Cell), Sqlite.QueryError)
 number! = |db, { sql, params }| db.query!({ sql, params, max_rows: 1 }).map_ok(|found| found.rows.to_list().first() ?? [])
 
 look! : Sqlite.Db, Desk.Request(Sqlite.Db) => Try(Desk.Shown, Sqlite.QueryError)
-look! = |db, { asked: { question, window, typing }, shown: before, renew, gestures, writes, .. }| {
+look! = |db, { asked: { question, window, typing }, shown: before, renew, selects_first, gestures, writes, .. }| {
 	is_other = renew or question != before.question or !writes.is_empty()
 	base = if (is_other) fill!(db, question, before)? else before
 	# The first person is selected when the app opens the book, and never when it
 	# opens it again: the page would show somebody that no one selected.
-	if !before.is_ready and gestures.is_empty() {
+	if selects_first {
 		run!(db, Book.choose_places(base.version, { start: 0, count: if (base.rows == 0 or question.grouped) 2 else 1 }))?
 	}
 	(chosen, card) = if (is_other or !gestures.is_empty()) count!(db, question)? else (before.chosen, before.card)

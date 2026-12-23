@@ -20,6 +20,10 @@ Desk(db) := {
 	presses : U64,
 	importing : Bool,
 	is_stale : Bool,
+
+	## Whether nobody made a gesture since the app opened this book. Until its rows
+	## are read the first person is to be selected, and a gesture ends that for good.
+	is_untouched : Bool,
 	trouble : Trouble,
 
 	## Whether nobody knows if the people of a lost `DropLeft` were deleted.
@@ -41,8 +45,8 @@ Desk(db) := {
 
 	## A request holds all the gestures that wait, and the edits that `batch`
 	## gives. `renew` asks for `shown` again although the question
-	## is the same.
-	Request(open) : { book : [Closed, Open(open)], asked : Asked, shown : Shown, renew : Bool, gestures : List(Gesture), writes : List(Write) }
+	## is the same. `selects_first` asks to select the first person.
+	Request(open) : { book : [Closed, Open(open)], asked : Asked, shown : Shown, renew : Bool, selects_first : Bool, gestures : List(Gesture), writes : List(Write) }
 
 	## What the last answer said. The next request sends it along without its
 	## `lines`, so that a job counts again only what can have changed.
@@ -123,6 +127,7 @@ Desk(db) := {
 			presses: 0,
 			importing: Bool.False,
 			is_stale: Bool.True,
+			is_untouched: Bool.True,
 			trouble: Fine,
 			is_unsure: Bool.False,
 			exports: [],
@@ -242,7 +247,7 @@ Desk(db) := {
 	}
 
 	gesture : Desk(db), Gesture -> Desk(db)
-	gesture = |desk, made| { ..desk, gestures: desk.gestures.append(made) }.go()
+	gesture = |desk, made| { ..desk, is_untouched: Bool.False, gestures: desk.gestures.append(made) }.go()
 
 	## Whether the ids of the book are known, which the first answer says.
 	is_numbered : Desk(db) -> Bool
@@ -257,7 +262,7 @@ Desk(db) := {
 			New => (desk.next, desk.next + 1)
 			Known(known) => (known, desk.next)
 		}
-		{ ..desk, next, writes: desk.writes.append(Put(row(id))), gestures: desk.gestures.append(One({ id, change: Replaced })) }.go()
+		{ ..desk, next, is_untouched: Bool.False, writes: desk.writes.append(Put(row(id))), gestures: desk.gestures.append(One({ id, change: Replaced })) }.go()
 	}
 
 	drop : Desk(db), U64 -> Desk(db)
@@ -276,6 +281,7 @@ Desk(db) := {
 		{
 			..desk,
 			presses: press,
+			is_untouched: Bool.False,
 			gestures: desk.gestures.append(Leave({ version: desk.shown.version, press, cards })),
 			writes: desk.writes.append(DropLeft({ press, seen })),
 		}.go()
@@ -302,10 +308,12 @@ Desk(db) := {
 	## Begin with another book, and leave the damaged one where it is. The edits
 	## that wait go into the new one.
 	start_over : Desk(db) -> Desk(db)
-	start_over = |desk| { ..desk, place: Closed, trouble: Fine, is_unsure: Bool.False, is_stale: Bool.True, shown: Desk.nothing }.go()
+	start_over = |desk| { ..desk, place: Closed, trouble: Fine, is_unsure: Bool.False, is_stale: Bool.True, is_untouched: desk.gestures.is_empty(), shown: Desk.nothing }.go()
 
 	## Take an answer, and send what came up meanwhile. A failure waits for the
-	## person: the same request would only fail again.
+	## person: the same request would only fail again. When its gestures were about
+	## rows before those on the page, the page can't tell who is selected now, so it
+	## shows no rows until they are read.
 	answer : Desk(db), Answer(db) -> Desk(db)
 	answer = |desk, { db, free, made, ran, kept, shown: read }| match desk.job {
 		NoJob => desk
@@ -331,7 +339,11 @@ Desk(db) := {
 					}
 					if (settled.is_due(kept.is_ok())) settled.go() else settled.export_next()
 				}
-				(_, _, Err(Why(why))) => { ..back, shown: desk.as_seen(), is_stale: Bool.True, trouble: NotRead(why) }
+				(_, _, Err(Why(why))) => {
+					version = desk.shown.version
+					is_unclear = desk.gestures.take_first(made.count).any(|each| is_of_other(each, version))
+					{ ..back, shown: if (is_unclear) { ..Desk.nothing, version } else desk.as_seen(), is_stale: Bool.True, trouble: NotRead(why) }
+				}
 			}
 		}
 	}
@@ -364,9 +376,10 @@ Desk(db) := {
 	}
 
 	## The job ended without giving the database back, so the next one opens it
-	## again. The edits are here, but the selection was on that connection. So
-	## nobody is selected until the person selects again, a delete of the selected
-	## people is not sent again, and the person is told.
+	## again. The edits are here, but the selection was on that connection, and
+	## the job can have deleted people. So the page shows no rows until they are
+	## read again, a delete of the selected people is not sent again, and the
+	## person is told.
 	lost : Desk(db), Problem -> Desk(db)
 	lost = |desk, why| {
 		writes = desk.writes.drop_if(is_drop_left)
@@ -381,17 +394,8 @@ Desk(db) := {
 					_ => Bool.False
 				},
 			),
-			shown: {
-				..desk.shown,
-				chosen: 0,
-				card: Nobody,
-				lines: desk.shown.lines.map(
-					|line| match line {
-						Person(person) => Person({ ..person, chosen: Bool.False, going: Bool.False })
-						Letter(_) => line
-					},
-				),
-			},
+			shown: Desk.nothing,
+			is_untouched: desk.is_untouched and !desk.shown.is_ready,
 			is_stale: Bool.True,
 			is_unsure: desk.is_unsure or writes.len() < desk.writes.len(),
 			trouble: match why {
@@ -455,6 +459,7 @@ Desk(db) := {
 			asked: desk.wanted,
 			shown: { ..desk.shown, lines: [], suggested: [] },
 			renew: desk.is_stale,
+			selects_first: desk.is_untouched and !desk.shown.is_ready,
 			gestures: if (desk.is_numbered) desk.gestures else [],
 			writes: desk.batch(),
 		}
@@ -507,6 +512,13 @@ within = |windows, place| windows.any(|{ start, count }| place >= start and plac
 is_drop_left : Desk.Write -> Bool
 is_drop_left = |write| match write {
 	DropLeft(_) => Bool.True
+	_ => Bool.False
+}
+
+## Whether a gesture means places in rows that are not those of `shown`.
+is_of_other : Desk.Gesture, U64 -> Bool
+is_of_other = |made, shown| match made {
+	Places({ version, .. }) | Leave({ version, .. }) => version != shown
 	_ => Bool.False
 }
 

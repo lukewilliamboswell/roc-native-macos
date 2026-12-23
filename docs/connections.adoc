@@ -60,8 +60,9 @@ include::../examples/contacts/src/Shelf.roc[tag=shelf-ask]
 . When a request ends without an answer, open the database again. The one that it
   took is closed. The job can have written its edits before that, so make each edit
   one that can run twice, and send the edits again. What only that connection
-  knew is gone. Clear the selection on the page too, or Delete would take people
-  whom nobody selected.
+  knew is gone. Clear the rows and the selection on the page until the rows are read
+  again. Delete could otherwise take people whom nobody selected, and people whom
+  the lost job deleted would seem to be back.
 . To read while a long write runs, keep two: one for the writes and one for the
   questions. A temporary table is only on the connection that made it, so ask
   about it there.

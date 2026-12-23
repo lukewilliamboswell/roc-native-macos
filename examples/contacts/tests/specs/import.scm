@@ -7,7 +7,7 @@
     (drop "tests/fixtures/directory.vcf")
     (await-work)
     ; The bar comes, has one report and goes.
-    (expect-allocated-bytes-at-most :dev 861151)
+    (expect-allocated-bytes-at-most :dev 864684)
     (expect-workers :answered 4 :lost 0)
     (expect-work (roc-turn <= 12) (view-create <= 140) (row-materialize <= 45))
     (expect-visible (text "Imported 10000 contacts."))
