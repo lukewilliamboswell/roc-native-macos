@@ -40,8 +40,6 @@ final class DisclosureKind: ElementHandler, ElementKind {
 
     @objc func toggled(_ sender: NSButton) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }
-        let next = sender.state == .on
-        host.setChecked(sender, n.attrs["checked"], mixed: false)
-        host.dispatch("change", at: n, flag: next)
+        host.flip(n)
     }
 }

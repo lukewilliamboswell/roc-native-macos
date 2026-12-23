@@ -10,12 +10,46 @@ extension Node: EditedControl {
 extension Host {
     /// What the control shows: the app's value with the edits that wait.
     func shown(_ n: Node, _ attr: String) -> String? {
-        guard let edits = n.edits, edits.attr == attr else { return n.attrs[attr] }
-        return edits.shown
+        guard let edits = n.edits, !edits.isEmpty, edits.attr == attr else { return n.attrs[attr] }
+        return hidesEdits && !(n.view is TokenField) ? edits.shown(withoutBehind: turnQueue.keyOrigin) : edits.shown
     }
 
     /// Whether the person did something to the control that waits for its turn.
     func waits(_ n: Node) -> Bool { n.edits?.isEmpty == false }
+
+    /// The person did this to the control. Its action has already changed what
+    /// AppKit shows, and only the app or the waiting edit decides about that.
+    func edit(_ n: Node, _ attr: String, payload: @escaping @MainActor (String) -> String = { $0 },
+              _ change: @escaping @MainActor (String?) -> String?) {
+        dispatch("change", at: n, edit: turnQueue.edit(n, attr, payload: payload, change))
+        show(n, attr)
+    }
+
+    private func show(_ n: Node, _ attr: String) {
+        guard n.view != nil else { return }
+        LayoutCounts.charging(window(of: n)) { _ = elementKind(for: n)?.set(n, attr, shown(n, attr)) }
+    }
+
+    /// A key that waited works from the values without the input that came after
+    /// it. A token field stays as it is, with its draft and its selection: its
+    /// edits name tokens, so a later one doesn't change what an earlier one means.
+    func hideEdits() {
+        guard !hidesEdits else { return }
+        hidesEdits = true
+        showEdited()
+    }
+
+    func showEditsAgain() {
+        guard hidesEdits, !isDraining else { return }
+        hidesEdits = false
+        showEdited()
+    }
+
+    private func showEdited() {
+        for case let node as Node in turnQueue.edited.values where !(node.view is TokenField) {
+            if let attr = node.edits?.attr { show(node, attr) }
+        }
+    }
 
     /// The turn of an edit begins with the value that comes of it. A listener
     /// with the `edited` policy belongs to `Engine.attr_edited`: the engine
@@ -52,7 +86,7 @@ extension Host {
         for node in controls {
             guard let edits = node.edits else { continue }
             edits.isTouched = false
-            if let attr = edits.attr { edits.rebase(node.attrs[attr]) }
+            if waits(node), let attr = edits.attr { edits.rebase(node.attrs[attr]) }
             if !waits(node) {
                 show(node)
             } else if !edits.isLate {
@@ -75,7 +109,11 @@ extension Host {
         let hadTurn = edits.hadTurn
         edits.isLate = false
         edits.hadTurn = false
-        if let field = node.view as? TokenField { field.settle(node: node, host: self, edited: hadTurn) }
+        if let field = node.view as? TokenField {
+            field.settle(node: node, host: self, edited: hadTurn)
+        } else if let attr = edits.attr {
+            show(node, attr)
+        }
         if edits.isEmpty, !edits.isTouched, node.edits === edits { node.edits = nil }
     }
 }

@@ -186,7 +186,11 @@ extension Host {
 
     private func applyToView(_ n: Node, _ name: String, _ value: String?) {
         // An edit that waits is made to the app's value once the batch is applied.
-        if n.edits?.attr == name { return settling(n) }
+        if let edits = n.edits, !edits.isEmpty {
+            edits.reconsider()
+            settling(n)
+            if edits.attr == name { return }
+        }
         if n.view != nil {
             window(of: n)?.work.attrApply += 1
             switch name {

@@ -61,20 +61,24 @@ final class InputStepper: NSStepper {
     private(set) var number = WholeControlValue()
     private(set) var step: Int64 = 1
     private(set) var wraps = false
+    /// Whether steps wait. The app can refuse them, so a number at its limit
+    /// says nothing yet about the next step.
+    private var waits = false
     private var press: NSEvent?
 
     override var acceptsFirstResponder: Bool { isEnabled }
 
-    func apply(_ number: WholeControlValue, step: Int64, wraps: Bool) {
+    func apply(_ number: WholeControlValue, step: Int64, wraps: Bool, waits: Bool) {
         let previous = self.number.value
         self.number = number
         self.step = max(1, step)
         self.wraps = wraps
+        self.waits = waits
         // The native cell tracks directions on either side of zero.
         // A stopped arrow has nowhere to move, even in AppKit.
         doubleValue = 0
-        minValue = number.moved(up: false, step: step, wraps: wraps) == number.value ? 0 : -1
-        maxValue = number.moved(up: true, step: step, wraps: wraps) == number.value ? 0 : 1
+        minValue = !waits && number.moved(up: false, step: step, wraps: wraps) == number.value ? 0 : -1
+        maxValue = !waits && number.moved(up: true, step: step, wraps: wraps) == number.value ? 0 : 1
         increment = 1
         valueWraps = false
         if previous != number.value, window != nil { NSAccessibility.post(element: self, notification: .valueChanged) }
@@ -106,7 +110,7 @@ final class InputStepper: NSStepper {
     override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
 
     private func sendStep(up: Bool) -> Bool {
-        guard isEnabled, number.moved(up: up, step: step, wraps: wraps) != number.value else { return false }
+        guard isEnabled, waits || number.moved(up: up, step: step, wraps: wraps) != number.value else { return false }
         doubleValue = up ? 1 : -1
         return sendAction(action, to: target)
     }
@@ -214,18 +218,23 @@ final class InputLevelIndicator: NSLevelIndicator {
     override func accessibilityPerformDecrement() -> Bool { sendStep(up: false) }
 
     private func sendStep(up: Bool) -> Bool {
-        (target as? LevelKind)?.host?.setLevel(self, to: number.moved(up: up)) ?? false
+        (target as? LevelKind)?.host?.setLevel(self) { $0.moved(up: up) } ?? false
     }
 }
 
 extension Host {
-    func wholeValue(_ node: Node) -> WholeControlValue {
+    /// The control's limits, with what it shows.
+    func wholeValue(_ node: Node) -> WholeControlValue { wholeValue(node, shown(node, "value")) }
+
+    private func wholeValue(_ node: Node, _ value: String?) -> WholeControlValue {
         WholeControlValue(min: numberAttr(node, "min") ?? 0, max: numberAttr(node, "max") ?? 100,
-                          value: numberAttr(node, "value") ?? 0)
+                          value: number(node, "value", value) ?? 0)
     }
 
-    private func numberAttr(_ node: Node, _ attr: String) -> Int64? {
-        guard let word = node.attrs[attr] else { return nil }
+    private func numberAttr(_ node: Node, _ attr: String) -> Int64? { number(node, attr, node.attrs[attr]) }
+
+    private func number(_ node: Node, _ attr: String, _ word: String?) -> Int64? {
+        guard let word else { return nil }
         if (attr == "warning" || attr == "critical") && word == "none" { return nil }
         guard let value = Int64(word) else {
             fatal("\(node.name ?? "control") \(attr) \(Host.quote(word)) must be a whole number")
@@ -233,14 +242,34 @@ extension Host {
         return value
     }
 
-    func applyStepper(_ stepper: InputStepper, _ node: Node) {
-        let wraps: Bool
+    private func stepSize(_ node: Node) -> (step: Int64, wraps: Bool) {
+        let step = numberAttr(node, "step") ?? 1
         switch node.attrs["ends"] ?? "stops" {
-        case "stops": wraps = false
-        case "wraps": wraps = true
+        case "stops": return (step, false)
+        case "wraps": return (step, true)
         case let word: fatal("stepper ends \(Host.quote(word)) must be stops or wraps")
         }
-        stepper.apply(wholeValue(node), step: numberAttr(node, "step") ?? 1, wraps: wraps)
+    }
+
+    func applyStepper(_ stepper: InputStepper, _ node: Node) {
+        let (step, wraps) = stepSize(node)
+        stepper.apply(wholeValue(node), step: step, wraps: wraps, waits: waits(node))
+    }
+
+    /// The person took a step. A limit can stop that at its turn, and the stepper
+    /// can be out of sight then, without a view.
+    func step(_ node: Node, up: Bool) {
+        setWhole(node) { [unowned self, unowned node] number in
+            let (step, wraps) = stepSize(node)
+            return number.moved(up: up, step: step, wraps: wraps)
+        }
+    }
+
+    private func setWhole(_ node: Node, _ move: @escaping @MainActor (WholeControlValue) -> Int64) {
+        edit(node, "value") { [unowned self, unowned node] value in
+            let number = wholeValue(node, value), next = move(number)
+            return next == number.value ? nil : String(next)
+        }
     }
 
     func applyLevel(_ indicator: InputLevelIndicator, _ node: Node, attribute: String) {
@@ -264,11 +293,10 @@ extension Host {
     }
 
     @discardableResult
-    func setLevel(_ sender: InputLevelIndicator, to value: Int64) -> Bool {
+    func setLevel(_ sender: InputLevelIndicator, _ move: @escaping @MainActor (WholeControlValue) -> Int64) -> Bool {
         sender.restoreValue()
         guard sender.isEnabled && sender.isEditable, let node = byView[ObjectIdentifier(sender)] else { return false }
-        let chosen = sender.number.clamped(value)
-        if chosen != sender.number.value { dispatch("change", at: node, text: String(chosen)) }
+        if waits(node) || move(sender.number) != sender.number.value { setWhole(node, move) }
         return true
     }
 }

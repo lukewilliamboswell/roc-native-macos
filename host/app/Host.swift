@@ -137,6 +137,8 @@ package final class Host: NSObject {
     var touchedControls: [Node] = []
     var lateControls: [Node] = []
     var isDraining = false
+    /// Whether controls show themselves as they were for a key that waited.
+    var hidesEdits = false
     /// Text controls whose text changed and whose edit the app has not got yet.
     var unheardText: [Node] = []
     var hearsTextLater = false
@@ -722,6 +724,7 @@ package final class Host: NSObject {
         defer {
             endTicking()
             isDraining = wasDraining
+            showEditsAgain()
             showLateControls()
             endLostWaits()
             settleWindowLifecycle()
@@ -746,8 +749,9 @@ package final class Host: NSObject {
             } else if next != nil, let event = turnQueue.drain() {
                 if let step = event.step, step.givesKey {
                     endTicking()
-                    showLateControls()
                     turnQueue.beginKey()
+                    hideEdits()
+                    showLateControls()
                     step.body()
                     // AppKit has returned, as before the next key that a person presses.
                     settleInput()

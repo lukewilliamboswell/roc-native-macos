@@ -51,11 +51,18 @@ package final class WaitingEdits {
     package init() {}
 
     package var isEmpty: Bool { head == entries.count }
-    package var attr: String? { isEmpty ? nil : entries[head]!.attr }
+    /// What the last edit was of, also after its turn.
+    package private(set) var attr: String?
 
     /// What the control shows while edits wait: the app's value with all of
     /// them made to it. Each edit is made once, until the app has another value.
     package var shown: String? { value(after: entries.count - head) }
+
+    /// The value for the key that has its turn: with what this key did, and
+    /// without what waits behind it.
+    package func shown(withoutBehind origin: Int) -> String? {
+        value(after: entries[head...].prefix { $0!.origin >= origin }.count)
+    }
 
     private func value(after count: Int) -> String? {
         var value = known == 0 ? base : entries[head + known - 1]!.expected
@@ -71,6 +78,7 @@ package final class WaitingEdits {
     /// Behind the edits at the front that `isEarlier` holds for, or behind all.
     func insert(_ edit: ControlEdit, behind isEarlier: ((ControlEdit) -> Bool)?) {
         if isEmpty { base = edit.control.value(of: edit.attr) }
+        attr = edit.attr
         guard let isEarlier else { return entries.append(edit) }
         var place = head
         while place < entries.count, isEarlier(entries[place]!) { place += 1 }
@@ -107,6 +115,10 @@ package final class WaitingEdits {
         base = value
         known = 0
     }
+
+    /// What the edits come to can depend on more than the value, such as on a
+    /// limit that the app has changed.
+    package func reconsider() { known = 0 }
 
     // MARK: Showing them
 

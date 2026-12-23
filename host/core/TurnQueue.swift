@@ -189,7 +189,9 @@ package final class TurnQueue {
     private var givingKey = false
     /// Counts the steps and the keys, to tell what each of them did.
     private var origin = 0
-    private var keyOrigin = 0
+    package private(set) var keyOrigin = 0
+    /// The controls with edits that wait.
+    package private(set) var edited: [ObjectIdentifier: any EditedControl] = [:]
     private var gesturesBehind: [(step: InputStep, window: ObjectIdentifier?)] = []
     /// A gesture was released, so what is held can run.
     private var returnsHeld = false
@@ -325,6 +327,7 @@ package final class TurnQueue {
     /// The control has its edits in the order of the queue. What a step or a key
     /// does comes before what stands behind it.
     private func insert(_ edit: ControlEdit, placed: Bool) {
+        edited[ObjectIdentifier(edit.control)] = edit.control
         let first = placed ? origin : keyOrigin
         let edits = edit.control.edits ?? WaitingEdits()
         edit.control.edits = edits
@@ -361,7 +364,10 @@ package final class TurnQueue {
             let left = counts[id]! - 1
             counts[id] = left == 0 ? nil : left
         }
-        if let edit = event.edit { edit.control.edits?.remove(edit, hasTurn: hasTurn) }
+        if let edit = event.edit {
+            edit.control.edits?.remove(edit, hasTurn: hasTurn)
+            if edit.control.edits?.isEmpty != false { edited[ObjectIdentifier(edit.control)] = nil }
+        }
         if let control = event.textInput?.node { one(fewer: &waitingText, ObjectIdentifier(control)) }
         one(fewer: &waitingEvents, event.node)
         if let id = event.service?.request.id { one(fewer: &waitingAnswers, id) }
@@ -443,5 +449,7 @@ package final class TurnQueue {
         waitingAnswers.removeAll()
         waitingEvents.removeAll()
         waitingText.removeAll()
+        for control in edited.values { control.edits = nil }
+        edited.removeAll()
     }
 }

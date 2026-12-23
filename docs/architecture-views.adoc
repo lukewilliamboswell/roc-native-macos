@@ -415,6 +415,17 @@ expected, and only when AppKit goes on or no more edits wait. So many edits of o
 cost a few steps each, also when the app refuses them all. What a waiting key does comes
 before the edits that stand behind that key.
 
+A checkbox, a switch and a disclosure triangle turn over. A stepper takes a step,
+and a level takes a step or a value (`Host.edit`). While steps wait, the arrows
+of a stepper don't stop at a limit, because the app can still refuse a step. A
+step that a limit stops at its turn counts as `input-ignored`.
+
+A key that waited works from the control that has the focus. So before the first
+of such keys, every control without text shows its value without the edits
+behind that key (`Host.hideEdits`). It shows them all again before AppKit goes
+on. A token field stays as it is, with its draft and its selection, because its
+edits name tokens.
+
 [#long-labels]
 === Long labels
 

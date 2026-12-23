@@ -108,6 +108,12 @@ extension Host {
         }
     }
 
+    /// The person clicked a control that is on or off. It turns to the other
+    /// state from the one that it has when the click has its turn.
+    func flip(_ n: Node) {
+        edit(n, "checked") { $0 == "true" ? "false" : "true" }
+    }
+
     func checkValue(_ word: String?, mixed: Bool = false) -> NSControl.StateValue {
         switch word ?? "false" {
         case "true": return .on

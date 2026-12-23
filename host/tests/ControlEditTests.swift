@@ -32,7 +32,7 @@ enum ControlEditTests {
             counter.edits?.rebase("7")
             try check(counter.edits?.shown == "7b", "A refused edit left \(counter.edits?.shown ?? "nothing").")
             _ = queue.drain()
-            try check(counter.edits?.isEmpty == true && counter.edits?.attr == nil, "An edit stayed after its turn.")
+            try check(counter.edits?.isEmpty == true && queue.edited.isEmpty, "An edit stayed after its turn.")
         },
         Case("ControlEditTests.aKeysEditComesBeforeThoseBehindIt") {
             let queue = TurnQueue(), counter = Counter()

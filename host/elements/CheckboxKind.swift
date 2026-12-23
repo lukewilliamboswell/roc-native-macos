@@ -26,8 +26,6 @@ final class CheckboxKind: ElementHandler, ElementKind {
 
     @objc func toggled(_ sender: NSButton) {
         guard let host, let n = host.byView[ObjectIdentifier(sender)] else { return }
-        let checked = n.attrs["checked"]
-        host.setChecked(sender, checked, mixed: true)
-        host.dispatch("change", at: n, flag: checked != "true")
+        host.flip(n)
     }
 }

@@ -51,7 +51,6 @@ final class StepperKind: ElementHandler, ElementKind {
         sender.doubleValue = 0
         guard sender.isEnabled, direction.isFinite, direction != 0,
               let node = host.byView[ObjectIdentifier(sender)] else { return }
-        let next = sender.number.moved(up: direction > 0, step: sender.step, wraps: sender.wraps)
-        if next != sender.number.value { host.dispatch("change", at: node, text: String(next)) }
+        host.step(node, up: direction > 0)
     }
 }

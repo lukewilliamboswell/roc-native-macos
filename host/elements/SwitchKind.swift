@@ -52,8 +52,6 @@ final class SwitchKind: ElementHandler, ElementKind {
     @objc func switched(_ sender: NSSwitch) {
         guard let host else { return }
         guard let n = host.byView[ObjectIdentifier(sender)], sender.isEnabled else { return }
-        let next = sender.state == .on
-        sender.state = host.checkValue(n.attrs["checked"])
-        host.dispatch("change", at: n, flag: next)
+        host.flip(n)
     }
 }

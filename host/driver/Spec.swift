@@ -1002,7 +1002,7 @@ extension Host {
                 else { _ = stepper.accessibilityPerformDecrement() }
             case let level as InputLevelIndicator:
                 guard level.isEditable else { return .failed("\(description) is read-only", nil) }
-                if let value { setLevel(level, to: value) }
+                if let value { setLevel(level) { $0.clamped(value) } }
                 else if up { _ = level.accessibilityPerformIncrement() }
                 else { _ = level.accessibilityPerformDecrement() }
             case let slider as NSSlider:

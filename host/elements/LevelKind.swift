@@ -49,6 +49,6 @@ final class LevelKind: ElementHandler, ElementKind {
     @objc func levelChanged(_ sender: InputLevelIndicator) {
         guard let host else { return }
         let chosen = sender.chosenValue()
-        _ = host.setLevel(sender, to: chosen)
+        _ = host.setLevel(sender) { $0.clamped(chosen) }
     }
 }

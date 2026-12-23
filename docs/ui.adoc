@@ -1008,6 +1008,12 @@ Ignoring an edit restores the old text. An input method keeps its marked
 text until the user commits or cancels it. A click or another action commits
 it first. The app sees only committed text. Replacing the editor's text clears its Undo history.
 
+A person can act faster than the app answers. Every click and every step still
+has its own turn, in order, and starts from the value that the app has then. So
+a click on a checkbox that the app has turned on in the meantime turns it off,
+and two clicks turn it on and off again. Until then the control shows what they
+come to.
+
 A `Ui.caret_field` shows `Ui.TextState`, a record with `text : Str` and
 `selection : Ui.TextRange`. The range contains `start` and `end`,
 both `U64` counts of Unicode scalars from the start of the text. The end
