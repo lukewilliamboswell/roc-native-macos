@@ -436,7 +436,7 @@ Spec := [].{
 
 	## The counts that growth.sql judges.
 	growth_measures : List(Str)
-	growth_measures = work_counters_by_name.map(|(name, _)| name).concat(["allocations", "allocated-bytes", "payload-bytes"])
+	growth_measures = work_counters_by_name.map(|(name, _)| name).concat(["allocations", "allocated-bytes", "payload-bytes", "job-allocations", "job-allocated-bytes"])
 
 	job_outcomes : List(Str)
 	job_outcomes = ["lost-crash", "lost-memory", "failed", "timeout", "cancelled"]
@@ -1116,7 +1116,7 @@ Spec := [].{
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
-	handle_kinds = ["file"]
+	handle_kinds = ["file", "database"]
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
@@ -4025,7 +4025,7 @@ expect {
 	source = |step| "(test \"x\" (steps ${step}))"
 	message = |step| Spec.parse(source(step)).map_ok(|_| "").map_err(|problem| problem.message)
 	Spec.parse(source("(expect-handles :file 2)")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\thandles\n")
-		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file")
+		and message("(expect-handles :tcp 2)") == Err("unknown kind of handle :tcp; they are :file, :database")
 		and message("(expect-workers :files 2)").is_err()
 		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")

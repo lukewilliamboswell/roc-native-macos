@@ -851,6 +851,14 @@
       "evidence": "Apple's Mac Technology Overview, Core Services Layer, names /usr/lib/libsqlite3.dylib as the system SQLite library (https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/OSX_Technology_Overview/CoreServicesLayer/CoreServicesLayer.html).",
       "symbols": [
         {
+          "name": "_sqlite3_bind_blob64",
+          "evidence": "sqlite3_bind_blob64, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
+          "name": "_sqlite3_bind_double",
+          "evidence": "sqlite3_bind_double, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
           "name": "_sqlite3_bind_int64",
           "evidence": "sqlite3_bind_int64, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
         },
@@ -859,16 +867,48 @@
           "evidence": "sqlite3_bind_null, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
         },
         {
+          "name": "_sqlite3_bind_parameter_count",
+          "evidence": "sqlite3_bind_parameter_count, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_parameter_count.html)"
+        },
+        {
           "name": "_sqlite3_bind_text",
           "evidence": "sqlite3_bind_text, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
+          "name": "_sqlite3_bind_text64",
+          "evidence": "sqlite3_bind_text64, SQLite's public C interface (https://www.sqlite.org/c3ref/bind_blob.html)"
+        },
+        {
+          "name": "_sqlite3_changes",
+          "evidence": "sqlite3_changes, SQLite's public C interface (https://www.sqlite.org/c3ref/changes.html)"
         },
         {
           "name": "_sqlite3_close_v2",
           "evidence": "sqlite3_close_v2, SQLite's public C interface (https://www.sqlite.org/c3ref/close.html)"
         },
         {
+          "name": "_sqlite3_column_blob",
+          "evidence": "sqlite3_column_blob, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
+          "name": "_sqlite3_column_bytes",
+          "evidence": "sqlite3_column_bytes, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
+          "name": "_sqlite3_column_count",
+          "evidence": "sqlite3_column_count, SQLite's public C interface (https://www.sqlite.org/c3ref/column_count.html)"
+        },
+        {
+          "name": "_sqlite3_column_double",
+          "evidence": "sqlite3_column_double, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
           "name": "_sqlite3_column_int64",
           "evidence": "sqlite3_column_int64, SQLite's public C interface (https://www.sqlite.org/c3ref/column_blob.html)"
+        },
+        {
+          "name": "_sqlite3_column_name",
+          "evidence": "sqlite3_column_name, SQLite's public C interface (https://www.sqlite.org/c3ref/column_name.html)"
         },
         {
           "name": "_sqlite3_column_text",
@@ -895,8 +935,20 @@
           "evidence": "sqlite3_finalize, SQLite's public C interface (https://www.sqlite.org/c3ref/finalize.html)"
         },
         {
+          "name": "_sqlite3_last_insert_rowid",
+          "evidence": "sqlite3_last_insert_rowid, SQLite's public C interface (https://www.sqlite.org/c3ref/last_insert_rowid.html)"
+        },
+        {
           "name": "_sqlite3_libversion",
           "evidence": "sqlite3_libversion, SQLite's public C interface (https://www.sqlite.org/c3ref/libversion.html)"
+        },
+        {
+          "name": "_sqlite3_libversion_number",
+          "evidence": "sqlite3_libversion_number, SQLite's public C interface (https://www.sqlite.org/c3ref/libversion.html)"
+        },
+        {
+          "name": "_sqlite3_limit",
+          "evidence": "sqlite3_limit, SQLite's public C interface (https://www.sqlite.org/c3ref/limit.html)"
         },
         {
           "name": "_sqlite3_open_v2",
@@ -907,16 +959,36 @@
           "evidence": "sqlite3_prepare_v2, SQLite's public C interface (https://www.sqlite.org/c3ref/prepare.html)"
         },
         {
+          "name": "_sqlite3_progress_handler",
+          "evidence": "sqlite3_progress_handler, SQLite's public C interface (https://www.sqlite.org/c3ref/progress_handler.html)"
+        },
+        {
           "name": "_sqlite3_reset",
           "evidence": "sqlite3_reset, SQLite's public C interface (https://www.sqlite.org/c3ref/reset.html)"
+        },
+        {
+          "name": "_sqlite3_set_authorizer",
+          "evidence": "sqlite3_set_authorizer, SQLite's public C interface (https://www.sqlite.org/c3ref/set_authorizer.html)"
         },
         {
           "name": "_sqlite3_step",
           "evidence": "sqlite3_step, SQLite's public C interface (https://www.sqlite.org/c3ref/step.html)"
         },
         {
+          "name": "_sqlite3_stmt_readonly",
+          "evidence": "sqlite3_stmt_readonly, SQLite's public C interface (https://www.sqlite.org/c3ref/stmt_readonly.html)"
+        },
+        {
+          "name": "_sqlite3_stmt_status",
+          "evidence": "sqlite3_stmt_status, SQLite's public C interface (https://www.sqlite.org/c3ref/stmt_status.html)"
+        },
+        {
           "name": "_sqlite3_threadsafe",
           "evidence": "sqlite3_threadsafe, SQLite's public C interface (https://www.sqlite.org/c3ref/threadsafe.html)"
+        },
+        {
+          "name": "_sqlite3_total_changes",
+          "evidence": "sqlite3_total_changes, SQLite's public C interface (https://www.sqlite.org/c3ref/total_changes.html)"
         }
       ]
     },

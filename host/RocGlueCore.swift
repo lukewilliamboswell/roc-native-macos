@@ -12,10 +12,10 @@ extension RocList {
     /// The allocation comes from `roc_alloc`: one refcount word (1, unique)
     /// then the bytes; the capacity is stored shifted left one bit, because
     /// the low bit of `capacity_or_alloc_ptr` marks a seamless slice.
-    package static func ownedBytes(_ bytes: [UInt8]) -> RocList {
+    package static func ownedBytes(_ bytes: [UInt8], allocate: (Int, Int) -> UnsafeMutableRawPointer = { roc_alloc($0, $1) }) -> RocList {
         if bytes.isEmpty { return .empty }
         let header = MemoryLayout<Int>.size
-        let base = roc_alloc(header + bytes.count, header)
+        let base = allocate(header + bytes.count, header)
         base.storeBytes(of: 1, as: Int.self)
         let data = base + header
         bytes.withUnsafeBytes { data.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }

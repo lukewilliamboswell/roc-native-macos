@@ -669,6 +669,7 @@ platform allocations.
 | HTTP | `Grants.http` and the requested origin
 | Worker job | `Grants.workers`
 | Audio command and subscriptions | `Grants.audio`
+| SQLite, inside a job | `Grants.sqlite` and `Grants.workers`
 | File read, digest and URL | Free with a held file
 | Local and session storage, timers, media changes, environment snapshot,
 window title and file save | Free

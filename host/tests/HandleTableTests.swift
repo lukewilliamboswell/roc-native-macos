@@ -492,6 +492,42 @@ enum HandleTableTests {
             HandleClosing.drain()
             try check(HandleKind.testOnly.open == before, "A closed resource kept its place.")
         },
+        Case("HandleTableTests.aWaitForRequestsWaitsForACloseToo") {
+            let page = HandleTable(closesElsewhere: true), pending = Pending(), slow = SlowProbe()
+            var settled = false, cancelled = false
+            // The page's last request ends while its handle still closes.
+            pending.begin(.requests)
+            Task { await pending.settled(.requests); settled = true }
+            let stopped = Task { await pending.settled(.requests); cancelled = true }
+            try MainLoop.wait { pending.waiterCount == 2 }
+            let box = try require(page.mint(slow, as: .testOnly), "Could not mint a handle.")
+            _ = page.route(RocBoxU64.allocation(of: box))
+            _ = page.drainReleased()
+            try check(slow.began.wait(timeout: .now() + 5) == .success, "The close did not begin.")
+            pending.end(.requests)
+            // A close that hangs holds up no wait that is cancelled.
+            stopped.cancel()
+            try MainLoop.wait { cancelled }
+            try check(!settled && pending.waiterCount == 1 && HandleKind.testOnly.closing == 1, "The wait ended before the close.")
+            slow.mayEnd.signal()
+            try MainLoop.wait { settled }
+            try check(HandleKind.testOnly.closing == 0, "The wait ended before the close.")
+        },
+        Case("HandleTableTests.aJobClosesAHandleThatRocStillHas") {
+            let table = HandleTable(), probe = ReleaseProbe(), before = HandleKind.testOnly.open
+            let box = try require(table.mint(probe, as: .testOnly), "Could not mint a handle."), token = RocBoxU64.value(of: box)
+            try check(table.box(token, as: .testOnly) == box && table.box(token, as: .file) == nil, "The table gave another box.")
+            table.close(token)
+            table.close(token)
+            try check(probe.calls == 1 && HandleKind.testOnly.open == before, "The handle did not close once.")
+            try check(table.pin(token, as: .testOnly) == nil && table.box(token, as: .testOnly) == nil, "A closed handle was found.")
+            try check(table.route(RocBoxU64.allocation(of: box)) && table.drainReleased() == [token] && probe.calls == 1, "Roc's box did not end quietly.")
+        },
+        Case("HandleTableTests.closesCannotTakeEveryThread") {
+            // The system has 64 threads for work that blocks.
+            let most = HandleKind.allCases.filter { $0.sending == .moves }.map(\.perApp).reduce(0, +)
+            try check(most <= 32, "\(most) closes can run at once.")
+        },
         Case("HandleTableTests.aStaleTokenIsAContractFault") {
             installWorkerHooks()
             defer { workerRuntimeHooks = nil }

@@ -40,6 +40,11 @@ Grants := [].{
 	audio : Grant
 	audio = GrantHost.audio
 
+	## Open SQLite databases in a worker job: the app's own, or a file that a
+	## person picked. List `Grants.workers` too.
+	sqlite : Grant
+	sqlite = GrantHost.sqlite
+
 	## Why a configuration cannot be sealed. `entry` counts from 1.
 	Problem : GrantHost.Problem
 

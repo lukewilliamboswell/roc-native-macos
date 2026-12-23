@@ -11,10 +11,12 @@ package enum HandleKind: UInt8, CaseIterable {
     #if HOST_TEST
     case testOnly = 2
     #endif
+    case database = 84
 
     package var name: String {
         switch self {
         case .file: return "file"
+        case .database: return "database"
         #if HOST_TEST
         case .testOnly: return "test"
         #endif
@@ -26,6 +28,7 @@ package enum HandleKind: UInt8, CaseIterable {
     func perInstance(in capacity: Int) -> Int {
         switch self {
         case .file: return capacity
+        case .database: return capacity > workerHandleCapacity ? 16 : 4
         #if HOST_TEST
         case .testOnly: return capacity > workerHandleCapacity ? 3 : 2
         #endif
@@ -36,9 +39,10 @@ package enum HandleKind: UInt8, CaseIterable {
     package var perJob: Int { perInstance(in: workerHandleCapacity) }
 
     /// The most that all instances can hold together.
-    var perApp: Int {
+    package var perApp: Int {
         switch self {
         case .file: return .max
+        case .database: return 16
         #if HOST_TEST
         case .testOnly: return 3
         #endif
@@ -56,11 +60,15 @@ package enum HandleKind: UInt8, CaseIterable {
     package var sending: Sending {
         switch self {
         case .file: return .copies
+        case .database: return .moves
         #if HOST_TEST
         case .testOnly: return .moves
         #endif
         }
     }
+
+    /// How many resources of this kind close now. They still count as open.
+    package var closing: Int { count.closing.load(ordering: .sequentiallyConsistent) }
 
     /// The open handles of this kind in every instance.
     package var open: Int { count.open.load(ordering: .relaxed) }
@@ -68,6 +76,7 @@ package enum HandleKind: UInt8, CaseIterable {
     fileprivate var count: HandleCount {
         switch self {
         case .file: return HandleCount.file
+        case .database: return HandleCount.database
         #if HOST_TEST
         case .testOnly: return HandleCount.testOnly
         #endif
@@ -81,9 +90,9 @@ package enum HandleKind: UInt8, CaseIterable {
 
 /// Instances on different threads mint and release handles of a kind.
 private final class HandleCount: Sendable {
-    let open = Atomic<Int>(0)
+    let open = Atomic<Int>(0), closing = Atomic<Int>(0)
 
-    static let file = HandleCount()
+    static let file = HandleCount(), database = HandleCount()
     #if HOST_TEST
     static let testOnly = HandleCount()
     #endif
@@ -119,8 +128,16 @@ package protocol ExclusiveResource: HostResource {
 extension HandleKind {
     /// Close what was the last holder's, and only then let the app open another.
     fileprivate func close(_ resource: HostResource) {
+        count.closing.add(1, ordering: .relaxed)
+        finishClosing(resource)
+    }
+
+    fileprivate func finishClosing(_ resource: HostResource) {
         exclusive(resource).close()
         count.give()
+        // Two kinds can end together, and the later one must see that it is the last.
+        count.closing.subtract(1, ordering: .sequentiallyConsistent)
+        HandleClosing.ended()
     }
 
     fileprivate func exclusive(_ resource: HostResource) -> ExclusiveResource {
@@ -140,7 +157,30 @@ package enum HandleClosing {
 
     fileprivate static func close(_ resource: HostResource, _ kind: HandleKind) {
         let closing = Closing(kind: kind, resource: resource)
-        queue.async { closing.kind.close(closing.resource) }
+        // Counted before the caller goes on, so no wait can miss it.
+        kind.count.closing.add(1, ordering: .relaxed)
+        queue.async { closing.kind.finishClosing(closing.resource) }
+    }
+
+    /// Whether anything closes now. `await-work` waits for it.
+    package static var isIdle: Bool { HandleKind.allCases.allSatisfy { $0.closing == 0 } }
+
+    @MainActor private static var waiting: [@MainActor () -> Void] = []
+
+    /// Call this once, when nothing closes any more.
+    @MainActor static func whenIdle(_ body: @escaping @MainActor () -> Void) {
+        guard !isIdle else { return body() }
+        waiting.append(body)
+    }
+
+    fileprivate static func ended() {
+        guard isIdle else { return }
+        MainActorHop.post {
+            guard isIdle else { return }
+            let ready = waiting
+            waiting = []
+            for body in ready { body() }
+        }
     }
 
     #if HOST_TEST
@@ -167,6 +207,11 @@ package final class SentHandles: @unchecked Sendable {
     }
 
     fileprivate var kinds: [HandleKind] { items.map(\.kind) }
+
+    /// Close what moves here and now, on a worker's coroutine.
+    fileprivate func closeHere() {
+        for item in take() where item.kind.sending == .moves { item.kind.close(item.resource) }
+    }
 
     fileprivate func take() -> [Item] {
         guard items.count == count else { fatal("a message's handles were received twice") }
@@ -403,6 +448,22 @@ package final class HandleTable {
                 return box
             }
         }
+    }
+
+    /// The box of a handle that the host minted for a frame that is still in
+    /// Roc. Nil means that no handle of this kind has the token.
+    package func box(_ token: UInt64, as kind: HandleKind) -> UnsafeMutableRawPointer? {
+        guard let index = slot(token, as: kind), entries[index].resource != nil, !entries[index].retired else { return nil }
+        return table + index * RocBoxU64.stride + RocBoxU64.headerBytes
+    }
+
+    /// The job closes this handle, whose box Roc still has. The box then finds
+    /// nothing, as after a message that took the resource away.
+    package func close(_ token: UInt64) {
+        guard let kind = HandleKind.of(token), let index = slot(token, as: kind), entries[index].resource != nil else { return }
+        guard kind.sending == .moves else { fatal("a handle of kind \(kind.name) is shared, so no job closes it") }
+        guard let closing = send([token]) else { fatal("cannot close a handle during an operation") }
+        closing.closeHere()
     }
 
     /// Whether `ptr` lies among this table's slots.

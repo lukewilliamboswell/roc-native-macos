@@ -265,3 +265,5 @@ term	api	menu_action	Ui/#Ui.menu_action	Ui.menu_action
 term	api	menu_toggle	Ui/#Ui.menu_toggle	Ui.menu_toggle
 term	api	menu_separator	Ui/#Ui.menu_separator	Ui.menu_separator
 term	api	Command	Ui/#Ui.Command	Ui.Command
+term	api	database	Sqlite/#Sqlite.open_app_db!	Sqlite.open_app_db!
+term	api	sql query	Sqlite/#Sqlite.Db.query!	Sqlite.Db.query!

@@ -50,6 +50,11 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered
 | `handles` | files that jobs make, the page holds and other jobs return
+| `database-table` | rows of a SQLite table, of which a job asks for three pages
+| `database-answer` | rows of five columns that a job answers and the page gets
+| `database-rows, database-columns, database-bytes` | rows, columns and bytes in a cell of one result
+| `database-statements` | statements that one job runs
+| `databases` | databases that one job has open, up to its limit
 | `files` | files that a person gave and the page holds
 | `timers` | running intervals
 | `inserts` | rows put into a table one at a time
@@ -109,6 +114,10 @@ that will remove it.
   because two lists double their capacity while the windows close, and between
   16 and 64 both steps fall in one interval and read as growth, although each
   doubling from 32 to 512 windows adds the same 944 bytes for each added window.
+
+* `database-table` stops at 64,000 rows, because the request holds the size, and a
+  number above 65,535 takes more bytes. A page of 100 rows then costs the same at
+  every size.
 
 * `files` stops at 4,000 files, because a page can hold 4,096.
   `files-limit.scm` goes past that.

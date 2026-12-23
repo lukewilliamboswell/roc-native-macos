@@ -12,6 +12,7 @@ import pf.FileInternal
 import pf.FileWire
 import pf.HandleWire
 import pf.ServiceWire
+import pf.Sqlite
 import pf.Wire
 import pf.WorkerRuntime
 import star.Fuzz
@@ -70,7 +71,97 @@ target = Star.suite([
 		show: Str.inspect,
 		examples: [Fuzz.example({ name: "prepared-task-past-limit", revision: "1", make: || catalogue_example })],
 	}),
+	Fuzz.target_with({
+		name: "sqlite-rows",
+		generator: result_cases,
+		test: |case| check(sqlite_rows(case), "A SQLite result lost a cell, or a damaged one was read past its end"),
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "each-class-twice", revision: "1", make: || { width: 6, cells: [0.U8, 1, 2, 3, 4, 4].map(|class| { class, number: 0x7ff8000000000001, text: "Événement", bytes: [0, 255] }), cut: 9 } }),
+			Fuzz.example({ name: "no-rows", revision: "1", make: || { width: 1, cells: [], cut: 0 } }),
+		],
+	}),
+	Fuzz.target_with!({
+		name: "sqlite-row-cost",
+		generator: Fuzz.u64_in(1, 32),
+		test!: |width| check(row_cost!(width), "Reading a SQLite result allocated for its cells"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "eight-columns", revision: "1", make: || 8.U64 })],
+	}),
+	Fuzz.target_with({
+		name: "sqlite-names",
+		generator: Fuzz.str,
+		test: |text| check(sqlite_name(text), "A database name was accepted or refused wrongly"),
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "longest", revision: "1", make: || Str.repeat("a", 64) }),
+			Fuzz.example({ name: "leaves-the-folder", revision: "1", make: || "../x" }),
+		],
+	}),
 ])
+
+ResultCase : { width : U8, cells : List({ class : U8, number : U64, text : Str, bytes : List(U8) }), cut : U64 }
+
+result_cases : Fuzz.Generator(ResultCase)
+result_cases = {
+	width: Fuzz.u8_in(1, 8),
+	cells: Fuzz.list({ class: Fuzz.u8_in(0, 4), number: Fuzz.u64, text: Fuzz.str, bytes: Fuzz.bytes }.Fuzz, 64),
+	cut: Fuzz.u64,
+}.Fuzz
+
+## Compare bytes, so that a NaN must keep its bits too.
+sqlite_rows : ResultCase -> Bool
+sqlite_rows = |{ width, cells, cut }| {
+	columns = (0.U64).until(width.to_u64()).map(|n| "c${n.to_str()}").collect()
+	values = cells.map(
+		|{ class, number, text, bytes }| match class {
+			0 => Null
+			1 => Int(number.to_i64_wrap())
+			2 => Real(F64.from_bits(number))
+			3 => Text(text)
+			_ => Blob(bytes)
+		},
+	)
+	height = values.len() // width.to_u64()
+	kept = values.take_first(height * width.to_u64())
+	head = columns.fold([0.U8] |> ServiceWire.put_u32(width.to_u32()) |> ServiceWire.put_u32(height.to_u32_wrap()), ServiceWire.put_str)
+	bytes = kept.fold(head, Sqlite.put_cell)
+	whole = match Sqlite.decode_rows(bytes) {
+		Ok(result) =>
+			result.columns == columns
+				and result.completeness == Complete
+				and result.rows.len() == height
+				and result.rows.to_list().all(|row| row.len() == width.to_u64())
+				and result.rows.to_list().fold(head, |written, row| row.fold(written, Sqlite.put_cell)) == bytes
+		Err(_) => False
+	}
+	whole
+		and Sqlite.decode_rows(bytes.take_first(cut % bytes.len())) == Err(Malformed)
+		and Sqlite.decode_rows(bytes.append(0)) == Err(Malformed)
+}
+
+## A row costs one allocation, its list, whatever its number of columns.
+row_cost! : U64 => Bool
+row_cost! = |width| {
+	rows = 100.U64
+	head = List.repeat("c", width).fold([0.U8] |> ServiceWire.put_u32(width.to_u32_wrap()) |> ServiceWire.put_u32(rows.to_u32_wrap()), ServiceWire.put_str)
+	bytes = List.repeat(Int(7), rows * width).fold(head, Sqlite.put_cell)
+	measured = Star.start_measure!("sqlite-rows")
+	decoded = Sqlite.decode_rows(bytes)
+	stats = measured.finish!()
+	decoded.map_ok(|result| result.rows.len()) == Ok(rows) and stats.allocs <= rows + 16
+}
+
+sqlite_name : Str -> Bool
+sqlite_name = |text| {
+	bytes = text.to_utf8()
+	safe = "abcdefghijklmnopqrstuvwxyz0123456789-_".to_utf8()
+	allowed = bytes.len() >= 1 and bytes.len() <= 64 and bytes.all(|byte| safe.contains(byte))
+	match Sqlite.DbName.from_str(text) {
+		Ok(name) => allowed and name.to_str() == text
+		Err(InvalidName) => !allowed
+	}
+}
 
 check : Bool, Str -> Fuzz.Outcome
 check = |ok, failure| if (ok) Fuzz.keep else crash failure

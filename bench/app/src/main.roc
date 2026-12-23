@@ -4,6 +4,7 @@ import Bench exposing [Config]
 import pf.Engine exposing [Elem, File, Signal, State]
 import pf.Files
 import pf.Grants
+import pf.Sqlite
 import pf.Ui
 import pf.Worker
 
@@ -25,9 +26,9 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), make_files.registration(), return_files.registration()])
+).with_workers([cache.registration([churn.registration()]), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
 
-grants = Grants.use([Grants.workers])
+grants = Grants.use([Grants.workers, Grants.sqlite])
 
 store = Engine.store(
 	Stress,
@@ -38,6 +39,7 @@ store = Engine.store(
 		held: Engine.cell([]),
 		pile: Engine.cell(no_files),
 		reading: Engine.cell(NoFile),
+		asked_database: Engine.cell(NoStep),
 		asked: Engine.cell({ round: 0.U64, files: [] }),
 		shown: Engine.cell(Bool.True),
 		open: Engine.cell(Bool.False),
@@ -63,6 +65,7 @@ cells : {
 	held : Engine.Cell(_, List(File)),
 	pile : Engine.Cell(_, Pile),
 	reading : Engine.Cell(_, [NoFile, ReadIt(File)]),
+	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
 	asked : Engine.Cell(_, { round : U64, files : List(File) }),
 	shown : Engine.Cell(_, Bool),
 	open : Engine.Cell(_, Bool),
@@ -165,6 +168,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	WrappedText => wrapped_text(size)
 	Combo => combo()
 	Handles => handles(size)
+	Database(grows) => database(grows, size)
 	Tags => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -647,6 +651,138 @@ make_files = Worker.task({
 
 return_files : Worker.Task(List(File), List(File), [Unwritable])
 return_files = Worker.task({ name: "bench/app/return-files", run!: |files| Ok(files) })
+
+# --------------------------------------------------------------- databases
+
+## "Fill" makes the database, and "Ask" asks it, each in a job that opens it
+## for itself. The page gets only a count, so what a step costs is the job's.
+database : Bench.Grows, U64 -> Elem(Engine.StoreRoot(_))
+database = |grows, size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		command("Fill", [cells.asked_database.set(Filling)]),
+		command("Ask", [cells.asked_database.set(Asking)]),
+		Engine.watch_latest(
+			cells.asked_database.signal(),
+			|step| match step {
+				NoStep => []
+				Filling => [fill.ask(if (grows == InTable) size else 1_000)]
+				Asking => if (grows == InAnswer) [] else [ask_database.ask({ grows, size })]
+			},
+			Engine.react(
+				|_, answer| [
+					cells.text.set(
+						match answer {
+							Ok(count) => "Answered ${count.to_str()}"
+							Err(problem) => Str.inspect(problem)
+						},
+					),
+				],
+			),
+		),
+		Engine.watch_latest(
+			cells.asked_database.signal(),
+			|step| if (step == Asking and grows == InAnswer) [answer_rows.ask(size)] else [],
+			Engine.react(
+				|_, answer| [
+					cells.text.set(
+						match answer {
+							Ok(shown) => "Answered ${shown.len().to_str()} rows"
+							Err(problem) => Str.inspect(problem)
+						},
+					),
+				],
+			),
+		),
+		Ui.text(cells.text.signal(), {}),
+	],
+)
+
+DatabaseProblem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]
+
+fill : Worker.Task(U64, U64, DatabaseProblem)
+fill = Worker.task({
+	name: "bench/app/fill",
+	run!: |count| {
+		db = Sqlite.open_app_db!({ name: "bench" }) ? |problem| Open(problem)
+		_ = db.execute!({ sql: "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL)" }) ? |problem| Query(problem)
+		made = db.execute!({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) INSERT INTO people SELECT i, 'Person ' || i FROM n", params: [Int(count.to_i64_wrap())] }) ? |problem| Query(problem)
+		Ok(made.rows_affected)
+	},
+})
+
+## The rows that a window shows go to the page.
+answer_rows : Worker.Task(U64, Sqlite.Rows, DatabaseProblem)
+answer_rows = Worker.task({
+	name: "bench/app/answer-rows",
+	run!: |count| {
+		db = Sqlite.open_app_db!({ name: "bench" }) ? |problem| Open(problem)
+		found = db.query!({ sql: "SELECT id, name, id / 3.0, name, id FROM people LIMIT ?1", params: [Int(count.to_i64_wrap())] }) ? |problem| Query(problem)
+		Ok(found.rows)
+	},
+})
+
+## The answer is how many rows, cells, bytes, statements or databases it had.
+ask_database : Worker.Task({ grows : Bench.Grows, size : U64 }, U64, DatabaseProblem)
+ask_database = Worker.task({
+	name: "bench/app/ask-database",
+	run!: |{ grows, size }| match grows {
+		InJob => {
+			var $open = []
+			for _ in (0.U64).until(size) {
+				db = Sqlite.open_memory!() ? |problem| Open(problem)
+				_ = db.query!({ sql: "SELECT 1" }) ? |problem| Query(problem)
+				$open = $open.append(db)
+			}
+			Ok($open.len())
+		}
+		_ => {
+			db = Sqlite.open_app_db!({ name: "bench" }) ? |problem| Open(problem)
+			ask_open!(db, grows, size).map_err(|problem| Query(problem))
+		}
+	},
+})
+
+ask_open! : Sqlite.Db, Bench.Grows, U64 => Try(U64, Sqlite.QueryError)
+ask_open! = |db, grows, size| match grows {
+	# Three pages of a hundred: the first, the middle one and the last.
+	InTable => {
+		var $rows = 0.U64
+		for after in [0, size // 2, size - 100] {
+			page = db.query!({ sql: "SELECT id, name FROM people WHERE id > ?1 ORDER BY id LIMIT 100", params: [Int(after.to_i64_wrap())] })?
+			$rows = $rows + page.rows.len()
+		}
+		Ok($rows)
+	}
+	InResult => Ok(db.query!({ sql: "SELECT a.id, a.name FROM people AS a, people AS b LIMIT ?1", params: [Int(size.to_i64_wrap())], max_rows: 100_000 })?.rows.len())
+	InRow => {
+		columns = Str.join_with((1.U64).until(size + 1).fold([], |names, n| names.append("id AS c${n.to_str()}")), ", ")
+		found = db.query!({ sql: "SELECT ${columns} FROM people LIMIT 100" })?
+		Ok(found.rows.to_list().fold(0, |sum, row| sum + row.len()))
+	}
+	InCell => {
+		found = db.query!({ sql: "SELECT ?1, zeroblob(?2)", params: [Text(Str.repeat("a", size)), Int(size.to_i64_wrap())] })?
+		Ok(
+			found.rows.to_list().fold(
+				0,
+				|sum, row| row.fold(
+					sum,
+					|bytes, value| match value {
+						Text(text) => bytes + text.count_utf8_bytes()
+						Blob(blob) => bytes + blob.len()
+						_ => bytes
+					},
+				),
+			),
+		)
+	}
+	InSession | InAnswer | InJob => {
+		for n in (0.U64).until(size) {
+			_ = db.query!({ sql: "SELECT name FROM people WHERE id = ?1", params: [Int(n.to_i64_wrap())] })?
+		}
+		Ok(size)
+	}
+}
 
 # ------------------------------------------------------------------- files
 

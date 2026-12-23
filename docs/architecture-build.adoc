@@ -340,8 +340,8 @@ umbrella's install name, which re-exports vecLib's `libvDSP` where they are
 defined.
 
 For a library under `usr/lib` the linker takes a stub when a linked
-object asks for the library by name. In `host/observe/SqliteLibrary.swift`,
-`import SQLite3` gives the object a `-lsqlite3` linker option. The
+object asks for the library by name. In `host/observe/SqliteLibrary.swift` and
+`host/workers/SqliteDatabase.swift`, `import SQLite3` gives the object a `-lsqlite3` linker option. The
 catalog's stub resolves those calls to `/usr/lib/libsqlite3.dylib`.
 macOS supplies the library, so its version and build options are the
 system's. The host checks for mutex support before opening a connection

@@ -144,6 +144,8 @@ resource, such as a database.
   `ExclusiveResource`. Its `close()` runs once, when its holder lets go of it or
   the job is stopped. It can run on another thread than the one that opened it
   (xref:architecture-services.adoc#where-close-runs[where a resource closes]).
+  Each one that closes can hold a thread of the system's, so the limits for the
+  app of all kinds that move stay at 32 or less together.
   If the kind copies, make it a `HostResource`. It has no `close()`, because its
   holders share the object. End what it opened in its `deinit`. That
   can run on the main thread, so it must not wait.

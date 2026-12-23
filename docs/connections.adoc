@@ -6,6 +6,38 @@ A response can arrive after the user has moved on. Keep the request,
 its response and any work that reads the response together so a new
 choice can replace them.
 
+[specs="tests/apps/sqlite/tests/specs/visit.scm, tests/apps/sqlite/tests/specs/file.scm"]
+[#keep-data-in-sqlite]
+== Keep an app's data in SQLite
+
+Use a database when there is more data than a page should hold, or when an app
+searches and sorts it. A worker job opens it, so the window never waits for the
+disk.
+
+. Add `Grants.sqlite` and `Grants.workers` to the app's grants, and import
+  `pf.Sqlite`.
+. Open the database in a job and create its tables. `user_version` is 0 in a new
+  database. Set it to the version of your tables, so that a later version of the
+  app knows what it finds. Bind every value as a parameter.
++
+[source,roc]
+----
+include::../tests/apps/sqlite/src/main.roc[tag=visit]
+----
+. Answer with the rows that the page shows, and no others. `Sqlite.Rows` is the
+  cheapest answer, because the rows cross to the page in one piece. Ask for the next ones
+  by the key of the last row, `WHERE id > ?1 ORDER BY id LIMIT 100`, which costs
+  the same anywhere in the table when the key has an index.
+. Write many rows with one statement when you can. Each `execute!` commits by
+  itself and waits for the disk.
+. Tell the person what failed. For a full disk, a damaged file or a database that
+  stays busy, say what the app could not do and keep what they typed.
+
+To read a database that a person has, take the file from a file button or a drop,
+send it to a job and open it with `Sqlite.open_readonly_file!`.
+
+Run `roc run macos test visit file` in `tests/apps/sqlite` to see both.
+
 [specs="examples/releases/tests/specs/loaded.scm, examples/releases/tests/specs/superseded.scm, examples/releases/tests/specs/rate-limited.scm"]
 [#fetch-web-api]
 == Fetch from a web API

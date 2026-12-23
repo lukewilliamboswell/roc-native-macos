@@ -1,0 +1,183 @@
+import Foundation
+import HostCore
+import RocABI
+import RocHost
+import Synchronization
+
+@_cdecl("roc_grant_register_sqlite")
+nonisolated func rocGrantRegisterSqlite() -> UInt8 {
+    Grants.register(.sqlite, teardownOrder: 5) { _ in SqliteService() }
+}
+
+/// The page asks for no database, so this has no request. It says that the app
+/// has the grant, and removes the databases of a run that keeps none.
+@MainActor
+final class SqliteService: ServiceHandler {
+    let kinds: [UInt16] = []
+
+    /// Set on the main thread before a worker can start.
+    nonisolated static let isGranted = Atomic<Bool>(false)
+
+    init() { Self.isGranted.store(true, ordering: .relaxed) }
+
+    func teardown() {
+        if Settings.current.storage == .ephemeral { try? FileManager.default.removeItem(atPath: AppDatabases.directory(for: .ephemeral)) }
+    }
+}
+
+/// Where the app's own databases are.
+enum AppDatabases {
+    static func directory(for storage: Settings.Storage) -> String {
+        let app: String
+        switch storage {
+        case .standard: app = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
+        case .suite(let name): app = name
+        case .ephemeral: return TemporaryPath.of("databases")
+        }
+        let support = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true)[0]
+        return support + "/" + app.replacingOccurrences(of: "/", with: "-") + "/databases"
+    }
+
+    /// The path of a database. `Sqlite.DbName` checked the name, so another one
+    /// is a mistake of the platform's.
+    static func path(_ name: String) -> String {
+        let letters = name.utf8.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"): true
+            default: false
+            }
+        }
+        guard letters, (1...64).contains(name.utf8.count) else { fatal("a SQLite request names a database that no DbName allows") }
+        return directory(for: Settings.current.storage) + "/" + name + ".db"
+    }
+}
+
+/// The hosted functions for databases. Each answers bytes that
+/// `platform/Sqlite.roc` reads, and leaves no Swift object behind when a stop
+/// unwinds the job: SQLite's own frames end first, because the statement sees
+/// the stop flag and fails.
+extension RocHosted {
+    static func sqliteHostOpen(_ request: RocList) -> RocList {
+        guard let context = WorkerContext.task() else {
+            request.releaseBytes()
+            return .ownedBytes([SqliteAnswer.wrongContext])
+        }
+        _ = WorkerContext.job("Sqlite.open")
+        let answer = JobDatabases(table: context.pointee.thread.table).open(UnsafeRawBufferPointer(start: request.elements, count: request.length))
+        request.releaseBytes()
+        return context.list(answer)
+    }
+
+    static func sqliteHostBoxed(_ token: UInt64) -> UnsafeMutableRawPointer {
+        let context = WorkerContext.job("Sqlite.open")
+        if let box = context.pointee.thread.table.box(token, as: .database) { return box }
+        context.fault(.contract, "contract: a database that Sqlite opened has no box")
+    }
+
+    static func sqliteHostRun(_ token: UInt64, _ request: RocList) -> RocList {
+        guard let context = WorkerContext.task() else {
+            request.releaseBytes()
+            return .ownedBytes([SqliteAnswer.wrongContext])
+        }
+        let answer = context.runDatabase(token, UnsafeRawBufferPointer(start: request.elements, count: request.length))
+        request.releaseBytes()
+        return context.list(answer)
+    }
+}
+
+enum SqliteAnswer {
+    static let closed: UInt8 = 48, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
+}
+
+extension UnsafeMutablePointer where Pointee == WorkerContext {
+    /// Run one request on an open database. Request 5 closes it.
+    fileprivate func runDatabase(_ token: UInt64, _ request: UnsafeRawBufferPointer) -> [UInt8] {
+        let (_, resource) = WorkerContext.job("Sqlite", uses: token, as: .database)
+        guard let database = resource as? SqliteDatabase else { return [SqliteAnswer.closed] }
+        let table = pointee.thread.table
+        if request.first == 5 {
+            table.unpin(token, as: .database)
+            table.close(token)
+            return [0]
+        }
+        defer { table.unpin(token, as: .database) }
+        return database.run(request)
+    }
+}
+
+extension FileEntry {
+    /// A database in write-ahead mode without its log beside it, such as a copy
+    /// or an attachment. SQLite cannot open it to read without making files
+    /// there. No program has it open now, because one would have made the log.
+    /// This reads the header through the entry's own descriptor: closing another
+    /// one would end the locks that this process has on the file.
+    func isStillDatabase(at path: String) -> Bool {
+        var header = [UInt8](repeating: 0, count: 20), log = stat()
+        let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0) }
+        return count == 20 && header.withUnsafeBytes(SqliteDatabase.isWriteAhead) && stat(path + "-wal", &log) != 0 && __error().pointee == ENOENT
+    }
+}
+
+/// The databases that one worker instance opens.
+struct JobDatabases {
+    let table: HandleTable
+
+    func open(_ request: UnsafeRawBufferPointer) -> [UInt8] {
+        guard SqliteService.isGranted.load(ordering: .relaxed) else { return [SqliteAnswer.notGranted] }
+        guard table.free(of: .database) > 0 else { return tooMany() }
+        var input = SqliteInput(bytes: request)
+        let database: SqliteDatabase
+        do throws(SqliteDatabase.Failure) {
+            switch input.u8() {
+            case 0: database = try connect(":memory:", readOnly: false)
+            case 1:
+                let path = AppDatabases.path(String(decoding: input.text(), as: UTF8.self))
+                do { try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true) } catch {
+                    // SQLite then says why it cannot open the file.
+                }
+                database = try connect(path, readOnly: false)
+            case 2:
+                guard let file = table.batchFile(input.u64()), input.u64() == 0, input.u64() == file.size,
+                      !file.isTemporary, let path = file.currentPath() else {
+                    return [SqliteAnswer.invalidFile]
+                }
+                let isStill = file.isStillDatabase(at: path)
+                database = try connect(path, readOnly: true, still: isStill ? file : nil)
+                guard file.isFile(at: path) else {
+                    database.close()
+                    return [SqliteAnswer.invalidFile]
+                }
+                // A program can have opened it since, and made its log.
+                guard !isStill || file.isUnchanged && file.isStillDatabase(at: path) else {
+                    database.close()
+                    return SqliteDatabase.answer(.fileChanged)
+                }
+            case let other: fatal("unknown SQLite open \(other)")
+            }
+        } catch { return SqliteDatabase.answer(error) }
+        // Another job can have taken the app's last place meanwhile.
+        guard let box = table.mint(database, as: .database) else {
+            database.close()
+            return tooMany()
+        }
+        var answer: [UInt8] = [0]
+        Wire.putU64(&answer, RocBoxU64.value(of: box))
+        return answer
+    }
+
+    private func connect(_ path: String, readOnly: Bool, still: FileEntry? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
+        try SqliteDatabase(path: path, readOnly: readOnly, still: still) { _ in
+            WorkerContext.current?.pointee.stop.pointee.load(ordering: .relaxed) ?? 0 == 0 ? 0 : 1
+        }
+    }
+
+    private func tooMany() -> [UInt8] {
+        let kind = HandleKind.database
+        if kind.open >= kind.perApp, kind.closing > 0 {
+            fputs("roc-native-macos: Sqlite cannot open another database: \(kind.closing) of the \(kind.perApp) that count as open are still closing\n", __stderrp)
+        }
+        var answer = [SqliteAnswer.tooMany]
+        Wire.putU64(&answer, UInt64(kind.open >= kind.perApp ? kind.perApp : kind.perJob))
+        return answer
+    }
+}

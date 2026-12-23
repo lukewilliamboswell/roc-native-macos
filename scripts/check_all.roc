@@ -852,7 +852,7 @@ check_counter_symbols! = || {
 	}
 	symbols = Str.from_utf8_lossy(output.stdout_bytes)
 	var $problems = []
-	for name in ["HttpTransport", "HttpService", "HttpHandler", "AudioService", "Workers", "WorkPool", "WorkHandler", "RocHosted", "_zl_", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", "roc_grant_register_"] {
+	for name in ["HttpTransport", "HttpService", "HttpHandler", "AudioService", "Workers", "WorkPool", "WorkHandler", "SqliteDatabase", "RocHosted", "_zl_", "roc_engine_ask", "roc_engine_forget", "roc_engine_prepare", "roc_engine_work", "roc_grant_register_"] {
 		if symbols.contains(name) {
 			$problems = $problems.append("Counter links ${name} despite declaring Grants.none")
 		}

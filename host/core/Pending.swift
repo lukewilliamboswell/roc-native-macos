@@ -13,7 +13,8 @@ package struct WorkSet: Sendable {
 }
 
 /// Work owned by one page. A suspended waiter is claimed once, on the main
-/// actor, by completion, cancellation or retirement.
+/// actor, by completion, cancellation or retirement. A wait for requests also
+/// waits until nothing closes (`HandleClosing`), which no page owns.
 @MainActor
 package final class Pending {
 
@@ -28,6 +29,7 @@ package final class Pending {
     private var waiters: [UInt64: Waiter] = [:]
     private var nextID: UInt64 = 0
     private var retired = false
+    private var isWatchingClosing = false
 
     var waiterCount: Int { waiters.count }
 
@@ -45,13 +47,28 @@ package final class Pending {
             guard requests > 0 else { fatal("a request ended without a matching start") }
             requests -= 1
         }
+        resumeSettled()
+    }
+
+    private func resumeSettled() {
         for (id, waiter) in waiters where isSettled(waiter.kinds) {
             cancelWaiter(id)
+        }
+        watchClosing()
+    }
+
+    /// A close that ends is no work of this page's, so look again then.
+    private func watchClosing() {
+        guard !isWatchingClosing, !waiters.isEmpty, !HandleClosing.isIdle else { return }
+        isWatchingClosing = true
+        HandleClosing.whenIdle { [weak self] in
+            self?.isWatchingClosing = false
+            self?.resumeSettled()
         }
     }
 
     private func isSettled(_ kinds: WorkSet) -> Bool {
-        (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0)
+        (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0 && HandleClosing.isIdle)
     }
 
     package func settled(_ kinds: WorkSet) async {
@@ -66,6 +83,7 @@ package final class Pending {
                         continuation.resume()
                     } else {
                         waiters[id] = Waiter(kinds: kinds, continuation: continuation)
+                        watchClosing()
                     }
                 }
             } onCancel: {

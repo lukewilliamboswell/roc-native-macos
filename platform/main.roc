@@ -8,7 +8,7 @@ platform ""
 		[Store : st] for grants : Grants.Config,
 		main : Engine.Program(Store)
 	}
-	exposes [App, Audio, Engine, Files, Grants, Layout, System, SystemFacts, Ui, Wire, Worker]
+	exposes [App, Audio, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Ui, Wire, Worker]
 	packages { engine: "../../wt-signals-view-keys/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
@@ -27,7 +27,11 @@ platform ""
 	hosted {
 		"roc_grant_register_audio": Hosted.register_audio!,
 		"roc_grant_register_http": Hosted.register_http!,
+		"roc_grant_register_sqlite": Hosted.register_sqlite!,
 		"roc_grant_register_workers": Hosted.register_workers!,
+		"roc_sqlite_boxed": SqliteHost.boxed!,
+		"roc_sqlite_open": SqliteHost.open!,
+		"roc_sqlite_run": SqliteHost.run!,
 		"roc_task_append": Hosted.append!,
 		"roc_task_append_file": Hosted.append_file!,
 		"roc_task_finish": Hosted.finish!,
@@ -55,6 +59,8 @@ import Grants
 import Hosted
 import Layout
 import ProgramCore
+import Sqlite
+import SqliteHost
 import System
 import SystemFacts
 import Ui

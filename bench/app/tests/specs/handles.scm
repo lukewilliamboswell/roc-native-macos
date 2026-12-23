@@ -7,8 +7,9 @@
     (worker-pool 1)
     (sizes "bench-size" 1 8 64))
   (limits
-    (growth 2 :allocated-bytes 1.4 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
-    (growth 3 :allocated-bytes 1.4 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+    (growth 1 :job-allocated-bytes 1.6 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
+    (growth 2 :allocated-bytes 1.4 :job-allocated-bytes 1.4 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
+    (growth 3 :allocated-bytes 1.4 :job-allocated-bytes 1.4 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-visible (text "No files"))
     (click (button "Send"))

@@ -31,6 +31,9 @@ the app at startup. The host also checks each job.
 | `Grants.audio`
 | Permits audio commands and subscriptions. Using either without this
 grant stops the app with a message naming the grant.
+| `Grants.sqlite`
+| Permits <<sqlite,SQLite databases>> in worker jobs, so list `Grants.workers` too.
+Without this grant every open answers `NotGranted`.
 | `Grants.check(config)`
 | Pure validation returning `Ok({})` or `Err(problem)`. It runs no service.
 |===
@@ -415,6 +418,121 @@ own error carries it:
   the job has none for those in the request.
 * The answer has it twice (`Lost(Contract)`), or has more than 64 handles
   (`TooManyFiles`).
+
+[#sqlite]
+== SQLite
+
+`Sqlite` keeps an app's data in a database of its own, or reads a database file
+that a person picked. It runs in a worker job, and needs `Grants.sqlite` and
+`Grants.workers`. xref:connections.adoc#keep-data-in-sqlite[Keep an app's data in
+SQLite] has the steps.
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `Sqlite.open_app_db!({ name })`
+| Opens the app's database of this name and creates it when it is not there. A
+name is 1 to 64 lowercase ASCII letters, digits, `-` and `_`. Write it as text,
+and the compiler checks it. `Sqlite.DbName.from_str` checks one at run time.
+| `Sqlite.open_readonly_file!(file)`
+| Opens a whole file that a person picked or dropped, to read it. A range of a
+file, and a file that a job or a response made, answer `InvalidFile`. See
+<<sqlite-picked,A database from elsewhere>>.
+| `Sqlite.open_memory!()`
+| Makes a private database that goes when it is closed.
+| `db.query!({ sql, params, max_rows })`
+| Runs one statement that only reads, and answers `{ columns, rows, completeness }`.
+`rows.to_list()` has the rows. It gives 500 rows unless `max_rows` says otherwise, and at most 100,000 rows or
+16 MiB. `completeness` is `Truncated` when there are more.
+| `db.execute!({ sql, params })`
+| Runs one statement without result columns, and answers `{ rows_affected,
+last_insert_rowid }`.
+| `db.close!()`
+| Closes the database now. It also closes when its last copy is dropped and when
+the job ends.
+|===
+
+A cell is `Null`, `Int(I64)`, `Real(F64)`, `Text(Str)` or `Blob(List(U8))`, and
+comes back as it was stored. A text or a blob of a result can share the memory of
+the whole result, up to 16 MiB. To keep a few cells for long, ask for only those.
+`params` are bound to `?1`, `?2` and on. Never write
+a value into `sql`: text that a person typed could then change the statement.
+
+A job can have 4 databases open and the app 16. The next open answers
+`TooManyDatabases({ limit })`. A database that still closes counts. No
+database opens on the page or in a preparation: the answer there is
+`WrongContext`.
+
+=== What each error means
+
+[cols="1,3",options="header"]
+|===
+| Error | Meaning
+
+| `Closed` | The database was closed before.
+| `NotPrepared({ sqlite, error })` | This Mac's SQLite could not compile the
+statement: a misspelling, a table that is not there, or SQL that its version
+lacks. `sqlite` is that version.
+| `Refused(reason)` | The host does not run such a statement. It is not one
+statement, it writes in `query!`, it returns rows in `execute!`, the number of
+`params` is wrong, a row is over 16 MiB, or a text is not UTF-8. `Forbidden` is
+`ATTACH`, a transaction statement, code from SQL (`load_extension`,
+`fts3_tokenizer`) or a `PRAGMA` that is not on the list below.
+| `StillBusy({ waited_ms })` | Another connection was writing for 10 seconds. The
+job waited without holding a worker, and the statement did nothing. `waited_ms` is
+the time that passed.
+| `FileChanged` | Another program changed the picked file while it was being read,
+so the host gives no rows of it. Every later statement on this database answers the
+same. The person picks the file again.
+| `Sql({ code, message })` | SQLite failed to run the statement. It then changed
+nothing, but `INSERT OR FAIL` keeps the rows before the one that failed. `code` is SQLite's
+https://www.sqlite.org/rescode.html[extended result code], such as 2067 for a
+value that must be unique, 13 for a full disk and 26 for a file that is no
+database.
+|===
+
+An app can read and set `PRAGMA user_version`, its own number for the version of
+its tables. It can read `foreign_keys`, `synchronous`, `fullfsync`,
+`schema_version`, `page_count`, `page_size` and `data_version`, and ask for `table_info`, `table_xinfo`, `index_list`, `index_info`,
+`index_xinfo` and `foreign_key_list`. `VACUUM` works. `VACUUM INTO` is
+`Forbidden`, because it writes another file.
+
+[#sqlite-picked]
+=== A database from elsewhere
+
+`Sqlite.open_readonly_file!` never changes the file that a person picked. What
+happens beside it depends on its journal mode, which the file itself says:
+
+* A file in write-ahead mode has its newest commits in a second file, whose name
+  ends in `-wal`. A copy or an attachment often comes without it. Then the host
+  reads the file as it is and makes nothing beside it. Commits that were only in
+  the missing file are not there. If another program then changes the file, each
+  statement answers `FileChanged`.
+* If the `-wal` file is there, SQLite reads both. It then needs a `-shm` file
+  too, and makes one in the same folder if there is none. In a folder where the app may not write,
+  the open answers `Sql` with code 14.
+* A file in another mode needs nothing beside it. While its owner writes, a query
+  waits and can answer `StillBusy`.
+
+=== What the host sets
+
+* The SQLite is the one that macOS has. Every supported Mac has window
+  functions, upsert, `STRICT` tables, the JSON functions and
+  operators, FTS5, R-trees and the maths functions. No call runs a statement with
+  `RETURNING`. `last_insert_rowid` has the key of a new row.
+* Foreign keys are enforced.
+* The app's own database uses write-ahead logging, so readers and a writer do not
+  wait for each other. One connection writes at a time. On a disk that cannot keep
+  such a log, a line on the console says so.
+* A commit survives a crash and a loss of power: it waits until the disk has the
+  data. So each `execute!` that writes takes some milliseconds.
+* The files are in `~/Library/Application Support/<bundle identifier>/databases`.
+  In a spec they are in a temporary folder, which starts empty and goes at the
+  end. `ROC_STORAGE_SUITE` names another folder.
+
+A stop, a cancel and a timeout end a statement that runs, also one that gives no
+row. What it changed is undone.
 
 [#boot-facts]
 == The environment at launch

@@ -102,6 +102,9 @@ RocList roc_engine_work(RocList, RocList);
 
 // Hosted symbols: the host defines them (RocGlueHosted.swift exports each one
 // and forwards it through the worker hooks); compiled Roc calls them.
+void *_Nonnull roc_sqlite_boxed(uint64_t arg0); // SqliteHost.boxed! : U64 => Box(U64)
+RocList roc_sqlite_open(RocList arg0); // SqliteHost.open! : List(U8) => List(U8)
+RocList roc_sqlite_run(uint64_t arg0, RocList arg1); // SqliteHost.run! : U64, List(U8) => List(U8)
 uint8_t roc_task_append(uint64_t arg0, RocList arg1); // Hosted.append! : U64, List(U8) => U8
 uint8_t roc_task_append_file(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3); // Hosted.append_file! : U64, U64, U64, U64 => U8
 uint8_t roc_task_finish(uint64_t arg0, uint64_t arg1); // Hosted.finish! : U64, U64 => U8
@@ -116,6 +119,7 @@ uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
 // Each optional service defines its own registration symbol.
 uint8_t roc_grant_register_audio(void); // Hosted.register_audio! : {} => U8
 uint8_t roc_grant_register_http(void); // Hosted.register_http! : {} => U8
+uint8_t roc_grant_register_sqlite(void); // Hosted.register_sqlite! : {} => U8
 uint8_t roc_grant_register_workers(void); // Hosted.register_workers! : {} => U8
 
 // Guarded calls. `roc_guarded_<symbol>` takes a jump point and calls the

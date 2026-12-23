@@ -111,6 +111,13 @@ struct WorkerContext {
         return (context, context.pin(token, as: kind))
     }
 
+    /// The running task's context, for a function that can take its time. Nil on
+    /// the page and in a preparation, where the function answers `WrongContext`.
+    static func task() -> UnsafeMutablePointer<WorkerContext>? {
+        guard let context = current, context.pointee.inCall, context.pointee.mayWait else { return nil }
+        return context
+    }
+
     private static func running(_ effect: String) -> UnsafeMutablePointer<WorkerContext> {
         guard let context = current, context.pointee.inCall else {
             fatal("contract: \(effect) is a worker effect and ran outside a job; only a worker task's job (Worker.task) may call it")
@@ -136,16 +143,23 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
     }
 
     /// `roc_alloc` in a worker: from the instance's heap.
-    func allocate(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
+    func allocate(_ size: Int, _ alignment: Int, mayStop: Bool = true) -> UnsafeMutableRawPointer {
         let counting = Settings.countAllocations
-        let block = linkBlock(size, alignment, counting: counting)
+        let block = linkBlock(size, alignment, counting: counting, mayStop: mayStop)
         if counting { pointee.allocations.allocate(size) }
         noteAllocation(.alloc, block, bytes: size)
         return block
     }
 
-    private func linkBlock(_ size: Int, _ alignment: Int, counting: Bool) -> UnsafeMutableRawPointer {
-        checkStop()
+    /// Give Roc a hosted function's answer. No stop unwinds here, because that
+    /// would leave the Swift array behind. Roc's next allocation or hosted call
+    /// sees the stop.
+    func list(_ bytes: [UInt8]) -> RocList {
+        .ownedBytes(bytes) { size, alignment in allocate(size, alignment, mayStop: false) }
+    }
+
+    private func linkBlock(_ size: Int, _ alignment: Int, counting: Bool, mayStop: Bool = true) -> UnsafeMutableRawPointer {
+        if mayStop { checkStop() }
         let header = alignment > linkBytes ? alignment : linkBytes
         var raw: UnsafeMutableRawPointer? = nil
         if posix_memalign(&raw, max(alignment, 16), header + max(size, 1)) != 0 || raw == nil {

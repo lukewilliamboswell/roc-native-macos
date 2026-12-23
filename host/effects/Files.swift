@@ -53,8 +53,11 @@ package final class FileEntry: HostResource, Sendable {
         }
     }
 
+    /// A job or a response made this file, and it goes with its last holder.
+    package var isTemporary: Bool { backing != nil }
+
     /// Whether `path` names this file, under any of its names or by a link.
-    func isFile(at path: String) -> Bool {
+    package func isFile(at path: String) -> Bool {
         var info = stat()
         return stat(path, &info) == 0 && info.st_dev == stamp.device && info.st_ino == stamp.inode
     }
@@ -137,13 +140,13 @@ package final class FileEntry: HostResource, Sendable {
     }
 
     /// Whether the file is still the version that was opened.
-    var isUnchanged: Bool {
+    package var isUnchanged: Bool {
         var info = stat()
         return fstat(descriptor, &info) == 0 && Stamp(info) == stamp
     }
 
     /// Read into `buffer` at `offset`, as `pread` does.
-    func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t) -> Int {
+    package func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t) -> Int {
         pread(descriptor, buffer.baseAddress, buffer.count, offset)
     }
 

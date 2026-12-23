@@ -4,7 +4,7 @@ import ServiceWire
 ## Private startup authority. The public module exposes the types without
 ## exposing their constructors, the canonical table or the hosted calls.
 GrantHost := [].{
-	Grant :: { data : [Http(List(Str)), Workers, Audio], register! : () => {} }
+	Grant :: { data : [Http(List(Str)), Workers, Audio, Sqlite], register! : () => {} }
 	Config :: { grants : List(Grant) }
 
 	Problem := [
@@ -39,6 +39,12 @@ GrantHost := [].{
 		register!: || registered(Hosted.register_audio!()),
 	}
 
+	sqlite : Grant
+	sqlite = {
+		data: Sqlite,
+		register!: || registered(Hosted.register_sqlite!()),
+	}
+
 	## Called by the host after validating the table, once at startup.
 	register! : Config => {}
 	register! = |configured| {
@@ -59,6 +65,7 @@ GrantHost := [].{
 				Http(_) => (1.U8, "Grants.http")
 				Workers => (2, "Grants.workers")
 				Audio => (3, "Grants.audio")
+				Sqlite => (4, "Grants.sqlite")
 			}
 			if $sections.contains(feature) {
 				return Err(ListedTwice({ entry, grant: name }))
@@ -69,7 +76,7 @@ GrantHost := [].{
 			}
 			$sections = $sections.insert(feature, body)
 		}
-		bytes = [1.U8, 2, 3].fold(
+		bytes = [1.U8, 2, 3, 4].fold(
 			ServiceWire.put_u32([], $sections.len().to_u32_wrap()),
 			|out, feature| match $sections.get(feature) {
 				Ok(body) => ServiceWire.put_u32(out.append(feature), body.len().to_u32_wrap()).concat(body)

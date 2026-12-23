@@ -4,9 +4,10 @@ package enum Feature: Hashable, Sendable {
     case http
     case workers
     case audio
+    case sqlite
 
     /// The wire IDs start at 1 and follow this order.
-    static let allCases: [Feature] = [.http, .workers, .audio]
+    static let allCases: [Feature] = [.http, .workers, .audio, .sqlite]
 
     init?(wireID: UInt8) {
         guard wireID >= 1, wireID <= Self.allCases.count else { return nil }
@@ -18,6 +19,7 @@ package enum Feature: Hashable, Sendable {
         case .http: return "Grants.http"
         case .workers: return "Grants.workers"
         case .audio: return "Grants.audio"
+        case .sqlite: return "Grants.sqlite"
         }
     }
 }

@@ -17,3 +17,17 @@ credentials separately, as described in
 xref:ship.adoc#automate[Let GitHub release it].
 
 See xref:develop.adoc#choose-a-build-variant[Choose a build variant].
+
+[#sql-from-outside]
+== What SQL can do
+
+SQL is code, and a database file from someone else can hold some, in its views
+and triggers. The host limits what any statement can reach. It cannot open or write another
+file (`ATTACH`, `VACUUM INTO`), load code (`load_extension`, and `fts3_tokenizer`, which takes the
+address of code from SQL), or change the settings that protect the database.
+Functions that could do harm do not run from a schema (`trusted_schema=OFF`). A
+file that a person picked opens read-only.
+
+The host cannot tell a value from SQL once both are in one text. So bind every
+value with `params`. An app's own database is not encrypted, and other programs of
+the same person can read it. Do not keep passwords in it.

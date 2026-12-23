@@ -1497,6 +1497,8 @@ sql_growth =
 	\\-- Only counts are judged, never times. Allocations are those of the turns
 	\\-- in the step, so compare captures of one build profile. payload-bytes is
 	\\-- what those turns were given: typed text, a reply or a selection.
+	\\-- job-allocations and job-allocated-bytes are those of the worker jobs that
+	\\-- ended in the step, with the preparations that ran for them.
 	\\WITH
 	\\limits (step, name, most) AS (
 	\\    SELECT CAST(substr(place, 8) AS INTEGER), measure, most
@@ -1528,7 +1530,7 @@ sql_growth =
 	\\statuses (run, family, status, omitted) AS (
 	\\    SELECT r.column1, f.column1, m.status, m.omitted_events
 	\\    FROM (VALUES ('small'), ('medium'), ('large')) AS r
-	\\    CROSS JOIN (VALUES ('turns'), ('spec_steps'), ('spec_step_work'), ('spec_rules')) AS f
+	\\    CROSS JOIN (VALUES ('turns'), ('worker_jobs'), ('spec_steps'), ('spec_step_work'), ('spec_rules')) AS f
 	\\    LEFT JOIN (
 	\\        SELECT 'small' AS run, family, status, omitted_events FROM main.measurement_status
 	\\        UNION ALL SELECT 'medium', family, status, omitted_events FROM medium.measurement_status
@@ -1553,16 +1555,20 @@ sql_growth =
 	\\           AND COALESCE((SELECT z.small > 0 AND z.small < z.medium AND z.medium < z.large FROM sizes AS z), 0)
 	\\    FROM steps AS s GROUP BY s.step
 	\\),
-	\\-- Each turn with when the last action before it began, in one pass over both.
+	\\-- Each turn, and each job as it ended, with when the last action before it
+	\\-- began, in one pass over all.
 	\\-- Two steps may follow one action, the second after (await-work). The cast lets
 	\\-- SQLite look the action up by that time.
-	\\owned (part, began, is_turn, at_ns, allocs, bytes, payload) AS (
-	\\    SELECT part, CAST(max(CASE WHEN is_turn THEN NULL ELSE at_ns END) OVER (PARTITION BY part ORDER BY at_ns, is_turn ROWS UNBOUNDED PRECEDING) AS INTEGER), is_turn, at_ns, allocs, bytes, payload
+	\\owned (part, began, is_turn, at_ns, allocs, bytes, payload, job_allocs, job_bytes) AS (
+	\\    SELECT part, CAST(max(CASE WHEN is_turn THEN NULL ELSE at_ns END) OVER (PARTITION BY part ORDER BY at_ns, is_turn ROWS UNBOUNDED PRECEDING) AS INTEGER), is_turn, at_ns, allocs, bytes, payload, job_allocs, job_bytes
 	\\    FROM (
-	\\        SELECT part, 0 AS is_turn, start_ns AS at_ns, 0 AS allocs, 0 AS bytes, 0 AS payload FROM steps
-	\\        UNION ALL SELECT 1, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes FROM main.turns
-	\\        UNION ALL SELECT 2, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes FROM medium.turns
-	\\        UNION ALL SELECT 3, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes FROM large.turns
+	\\        SELECT part, 0 AS is_turn, start_ns AS at_ns, 0 AS allocs, 0 AS bytes, 0 AS payload, 0 AS job_allocs, 0 AS job_bytes FROM steps
+	\\        UNION ALL SELECT 1, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes, 0, 0 FROM main.turns
+	\\        UNION ALL SELECT 2, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes, 0, 0 FROM medium.turns
+	\\        UNION ALL SELECT 3, 1, start_ns, alloc_calls, alloc_bytes, payload_bytes, 0, 0 FROM large.turns
+	\\        UNION ALL SELECT 1, 1, ended_ns, 0, 0, 0, alloc_calls + prepare_alloc_calls, alloc_bytes + prepare_alloc_bytes FROM main.worker_jobs
+	\\        UNION ALL SELECT 2, 1, ended_ns, 0, 0, 0, alloc_calls + prepare_alloc_calls, alloc_bytes + prepare_alloc_bytes FROM medium.worker_jobs
+	\\        UNION ALL SELECT 3, 1, ended_ns, 0, 0, 0, alloc_calls + prepare_alloc_calls, alloc_bytes + prepare_alloc_bytes FROM large.worker_jobs
 	\\    )
 	\\),
 	\\counts (part, step, name, count) AS MATERIALIZED (
@@ -1575,9 +1581,9 @@ sql_growth =
 	\\    SELECT s.part, s.step, w.op, w.count
 	\\    FROM steps AS s JOIN large.spec_step_work AS w ON w.step_id = s.id WHERE s.part = 3
 	\\    UNION ALL
-	\\    SELECT s.part, s.step, c.name, sum(CASE c.name WHEN 'allocations' THEN o.allocs WHEN 'payload-bytes' THEN o.payload ELSE o.bytes END)
+	\\    SELECT s.part, s.step, c.name, sum(CASE c.name WHEN 'allocations' THEN o.allocs WHEN 'payload-bytes' THEN o.payload WHEN 'job-allocations' THEN o.job_allocs WHEN 'job-allocated-bytes' THEN o.job_bytes ELSE o.bytes END)
 	\\    FROM owned AS o JOIN steps AS s ON s.part = o.part AND s.start_ns = o.began AND o.at_ns <= s.end_ns
-	\\    CROSS JOIN (SELECT 'allocations' AS name UNION ALL SELECT 'allocated-bytes' UNION ALL SELECT 'payload-bytes') AS c
+	\\    CROSS JOIN (SELECT 'allocations' AS name UNION ALL SELECT 'allocated-bytes' UNION ALL SELECT 'payload-bytes' UNION ALL SELECT 'job-allocations' UNION ALL SELECT 'job-allocated-bytes') AS c
 	\\    WHERE o.is_turn
 	\\    GROUP BY s.part, s.step, c.name
 	\\),

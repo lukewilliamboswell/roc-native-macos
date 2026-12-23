@@ -32,8 +32,8 @@ grants entry 1, Grants.http, cannot be sealed: "https://example.com/" is not an 
   displays the refusal through `Err(Network(message))`. The host opens
   no connection. Run `roc run macos test denied after-denial` in the
   fixture to check this behavior and the next permitted request.
-. If your app declares background tasks or plays sound, add
-  `Grants.workers` or `Grants.audio` to the same `Grants.use` list.
+. If your app declares background tasks, plays sound or opens a database, add
+  `Grants.workers`, `Grants.audio` or `Grants.sqlite` to the same `Grants.use` list.
   Restart the app after changing the list.
 
 See xref:services.adoc#grants[Grants] for the rules and

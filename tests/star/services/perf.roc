@@ -10,6 +10,7 @@ import pf.Engine
 import pf.FileInternal
 import pf.FileWire
 import pf.ServiceWire
+import pf.Sqlite
 import pf.Wire
 import pf.WorkerRuntime
 import star.Bench
@@ -77,6 +78,27 @@ target = Star.suite([
 		max_growth: Linear,
 	}),
 	Bench.workload({
+		name: "sqlite-rows",
+		cases: row_counts,
+		setup: |count| sqlite_result(6, count),
+		run: Sqlite.decode_rows,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "sqlite-columns",
+		cases: field_counts,
+		setup: |count| sqlite_result(count, 16),
+		run: Sqlite.decode_rows,
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "sqlite-parameters",
+		cases: row_counts,
+		setup: |count| List.repeat(Int(7), count),
+		run: |cells| cells.fold([], Sqlite.put_cell),
+		max_growth: Linear,
+	}),
+	Bench.workload({
 		name: "rows-distinct",
 		cases: row_counts,
 		setup: |count| rows(count, count // 2),
@@ -129,6 +151,13 @@ decode_message = |bytes| FileWire.decode_with_held(bytes, [])
 
 files : U64 -> List(FileInternal.File)
 files = |count| (0.U64).until(count).map(|index| FileInternal.blob_snapshot(EngineHost.handle_from_box(Box.box(0x1010001 + index)), { name: "a.txt", mime: "text/plain", size: 9 })).collect()
+
+sqlite_result : U64, U64 -> List(U8)
+sqlite_result = |width, height| {
+	head = [0.U8] |> ServiceWire.put_u32(width.to_u32_wrap()) |> ServiceWire.put_u32(height.to_u32_wrap())
+	named = (0.U64).until(width).fold(head, |bytes, n| ServiceWire.put_str(bytes, "c${n.to_str()}"))
+	(0.U64).until(width * height).fold(named, |bytes, n| Sqlite.put_cell(bytes, if (n % 2 == 0) Int(n.to_i64_wrap()) else Text("A person's name")))
+}
 
 rows : U64, U64 -> List({ key : Str, index : U64 })
 rows = |count, unique| (0.U64).until(count).map(|index| { key: (index % unique).to_str(), index }).collect()

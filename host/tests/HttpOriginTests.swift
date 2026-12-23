@@ -43,12 +43,13 @@ enum HttpOriginTests {
     static let cases: [Case] = [
         Case("HttpOriginTests.canonicalWireTable") {
             let bytes: [UInt8] = [
-                0, 3, 0, 0, 0,
+                0, 4, 0, 0, 0,
                 1, 38, 0, 0, 0, 2, 0, 0, 0,
                 0, 9, 0, 0, 0, 49, 50, 55, 46, 48, 46, 48, 46, 49, 9, 0,
                 1, 11, 0, 0, 0, 101, 120, 97, 109, 112, 108, 101, 46, 99, 111, 109, 187, 1,
                 2, 0, 0, 0, 0,
                 3, 0, 0, 0, 0,
+                4, 0, 0, 0, 0,
             ]
             let table = try GrantTable.decode(bytes)
             try check(Feature.allCases.allSatisfy(table.contains), "Lost a feature while decoding.")
@@ -76,7 +77,7 @@ enum HttpOriginTests {
             try rejects([1, 255])
             try rejects([1, 97, 10])
             try rejects([1] + Array("grants entry 1 is invalid".utf8), message: "grants entry 1 is invalid")
-            try rejects([0, 1, 0, 0, 0, 4, 0, 0, 0, 0])
+            try rejects([0, 1, 0, 0, 0, UInt8(Feature.allCases.count + 1), 0, 0, 0, 0])
             try rejects([0, 1, 0, 0, 0, 2, 1, 0, 0, 0, 0])
             try rejects([0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 0, 0, 0])
             try rejects([0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0])

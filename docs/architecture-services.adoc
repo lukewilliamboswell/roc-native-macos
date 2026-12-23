@@ -61,7 +61,7 @@ The app delegate owns `Grants` for the life of the process. Before
 constructing a `Host` or evaluating `main` it calls `roc_engine_grants`.
 The pure Roc validator produces byte 1 and a UTF-8 diagnostic on failure.
 Byte 0 introduces a `u32` count and ascending sections of `feature:u8
-length:u32 body`. Features 1, 2 and 3 denote HTTP, workers and audio.
+length:u32 body`. Features 1 to 4 denote HTTP, workers, audio and SQLite.
 Only HTTP carries a body, a `u32` count followed by tuples of a scheme
 flag, a length-prefixed host and a `u16` port. The decoder rejects unknown
 or repeated sections, malformed fields and trailing data.
@@ -631,6 +631,40 @@ frames stay below Roc's for the whole job, and the job can wake on another
 thread. A family starts no thread of its own.
 See xref:extending.adoc#add-a-hosted-family[Add a family of hosted effects].
 
+[#sqlite]
+=== SQLite
+
+`SqliteDatabase` is one connection, and `HostedSqlite.swift` has the three hosted
+functions. A request and an answer are bytes. The host writes a result cell by
+cell in the layout that `platform/Sqlite.roc` reads with plain functions, so rows
+do not go through the codec of worker messages.
+
+* *No statement outlives a call.* So a stop, a move and a close find a connection
+  at rest.
+* *A stop reaches a running statement.* SQLite calls a progress handler every
+  1,000 steps of its machine, and the handler reads the stop flag of the job on
+  this thread. It has no pointer to a job, because the connection can go to
+  another one. The statement then fails, its frames end, and the job unwinds in
+  Roc's code. The answer's list is made without a stop in between, because that
+  would leave Swift's array behind.
+* *Nobody sleeps in SQLite.* Its own busy timeout would hold the thread. The host
+  answers at once that the database is busy, and when, and `Sqlite.roc` waits with
+  `WaitHost.sleep!`, which holds no worker, and asks again. SQLite also reads the
+  tables' definitions as it compiles a statement, so that can find it busy too.
+* *A picked file that is at rest stays alone.* A database in write-ahead mode
+  without its log opens with `immutable=1`, so SQLite makes no `-shm` beside a
+  person's file. The host reads the header through the descriptor that it has,
+  because closing another one would end every lock of this process on the file.
+  SQLite takes no lock on such a file, so after each statement the host compares
+  the file's size and time of last change with those it had when it was picked, and
+  drops the answer if they differ. A new name or a Finder tag changes neither.
+* *A commit reaches the disk.* The system's build does not sync a commit in
+  write-ahead mode by default. The host sets `synchronous=FULL`, and
+  `fullfsync=ON` so that a sync passes the drive's own cache, at a checkpoint too.
+* *An authorizer decides what a statement may do* as SQLite compiles it:
+  xref:security.adoc#sql-from-outside[What SQL can do]. The statements that FTS5
+  and the R-tree run for themselves pass it as well.
+
 [#containment]
 === Containment
 
@@ -827,6 +861,13 @@ can take its time, as a database does when it writes its log back. The handle is
 gone before `close()` starts, so an app can open the same database again while
 the old connection still closes. `close()` cannot let its coroutine wait, and it
 must not use the table.
+
+`(await-work)` in a spec waits until nothing closes, so `(expect-handles …)` after
+it counts what is really open.
+
+A close on the queue takes a thread of the system's shared pool, which has 64 of
+them for such work. So the limits for the app of all kinds that move must stay
+at 32 or less together (`HandleTableTests.closesCannotTakeEveryThread`).
 
 A resource counts for the app's limit until its `close()` has ended. So slow
 closes cannot pile up beyond the limit, and an app that opens faster than it

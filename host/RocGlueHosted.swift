@@ -6,6 +6,21 @@ import RocABI
 /// meets in its `RocHosted` type; the exports below are the symbols
 /// compiled Roc calls, and each forwards to it.
 package protocol RocHostedFunctions {
+    /// `SqliteHost.boxed! : U64 => Box(U64)` (`roc_sqlite_boxed`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func sqliteHostBoxed(_ arg0: UInt64) -> UnsafeMutableRawPointer
+
+    /// `SqliteHost.open! : List(U8) => List(U8)` (`roc_sqlite_open`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func sqliteHostOpen(_ arg0: RocList) -> RocList
+
+    /// `SqliteHost.run! : U64, List(U8) => List(U8)` (`roc_sqlite_run`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func sqliteHostRun(_ arg0: UInt64, _ arg1: RocList) -> RocList
+
     /// `Hosted.append! : U64, List(U8) => U8` (`roc_task_append`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -41,6 +56,24 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedSize(_ arg0: UInt64) -> UInt64
 
+}
+
+@_cdecl("roc_sqlite_boxed")
+public func roc_sqlite_boxed_export(_ arg0: UInt64) -> UnsafeMutableRawPointer {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_sqlite_boxed` needs Grants.workers in the app's grants") }
+    return hosted.sqliteHostBoxed(arg0)
+}
+
+@_cdecl("roc_sqlite_open")
+public func roc_sqlite_open_export(_ arg0: RocList) -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_sqlite_open` needs Grants.workers in the app's grants") }
+    return hosted.sqliteHostOpen(arg0)
+}
+
+@_cdecl("roc_sqlite_run")
+public func roc_sqlite_run_export(_ arg0: UInt64, _ arg1: RocList) -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_sqlite_run` needs Grants.workers in the app's grants") }
+    return hosted.sqliteHostRun(arg0, arg1)
 }
 
 @_cdecl("roc_task_append")

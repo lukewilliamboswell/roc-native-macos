@@ -25,18 +25,19 @@ listed prefixes are reserved. Unlisted prefixes are free.
 |===
 | Prefix | Owner or purpose
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
-| `roc_grant_register_*` | Startup registration for `http, workers` and `audio`.
+| `roc_grant_register_*` | Startup registration for `http, workers, audio` and `sqlite`.
 | `roc_task_*` | Task file effects `append, append_file, finish, mint`, `open, read` and `size`.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away.
 | `roc_job_*, roc_stream_*` | Job inputs and streaming.
-| `roc_cmd_*, roc_pty_*, roc_tcp_*, roc_sqlite_*` | Programs, interactive consoles, TCP and SQLite.
+| `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 253 `NotGranted` and 254 `WrongContext`.
+| `roc_cmd_*, roc_pty_*, roc_tcp_*` | Programs, interactive consoles and TCP.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
 | `roc_system_*, roc_surface_*` | System services and drawing surfaces.
 |===
 
 The grant table has a separate `U8` feature number space. In
 `host/core/GrantTable.swift` and `platform/GrantHost.roc`, 1 is HTTP, 2 is
-workers and 3 is audio. Other feature numbers are free. The registration
+workers, 3 is audio and 4 is SQLite. Other feature numbers are free. The registration
 status byte is 0 for success and 254 for `WrongContext`. That byte uses
 a separate encoding from the service answer tags.
 
@@ -133,8 +134,8 @@ listed tags are reserved, and unlisted tags are free.
 
 A handle kind is the `U8` in bits 16–23 of a `HandleTable` token. See
 xref:architecture-services.adoc#handle-kind-numbers[Handle token layout]
-for the slot and generation fields. Kind 0 is invalid, kind 1 is active,
-and kind 2 is for tests. The remaining listed kinds are reserved.
+for the slot and generation fields. Kind 0 is invalid, kinds 1 and 84
+are active, and kind 2 is for tests. The remaining listed kinds are reserved.
 Unlisted kinds are free.
 
 [cols="1,4",options="header"]
@@ -148,7 +149,7 @@ Unlisted kinds are free.
 | 81 | Audio decoder.
 | 82 | HID device.
 | 83 | `Cmd` or `Pty` process.
-| 84 | SQLite database.
+| 84 | SQLite database, which moves. A job can hold 4, the page 16 and the app 16.
 | 85 | Serial port.
 | 86 | Raster image.
 |===

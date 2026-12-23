@@ -65,7 +65,7 @@ enum GrantIntegrationTests {
             let app = Grants()
             app.seal(HttpOriginTests.response([.workers, .audio])) {
                 Thread.detachNewThread {
-                    let replies = [rocGrantRegisterHttp(), rocGrantRegisterAudio(), rocGrantRegisterWorkers()]
+                    let replies = [rocGrantRegisterHttp(), rocGrantRegisterAudio(), rocGrantRegisterWorkers(), rocGrantRegisterSqlite()]
                     result.withLock { $0 = replies }
                     done.signal()
                 }
@@ -74,7 +74,7 @@ enum GrantIntegrationTests {
                 _ = rocGrantRegisterAudio()
             }
             defer { workerRuntimeHooks = nil }
-            try check(result.withLock { $0 } == [254, 254, 254], "An off-main callback escaped WrongContext.")
+            try check(result.withLock { $0 } == [254, 254, 254, 254], "An off-main callback escaped WrongContext.")
             try check(workerRuntimeHooks != nil, "No hooks after worker registration.")
             let host = ServiceTableTests.makeHost(app.services)
             defer { host.retire() }

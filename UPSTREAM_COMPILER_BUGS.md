@@ -627,7 +627,7 @@ the program above.
   `tests/apps/files/src/main.roc`, `tests/apps/grants/stops/audio.roc`,
   `tests/apps/http/src/main.roc`, `tests/apps/menus/src/main.roc`,
   `tests/apps/packages/src/main.roc`, `tests/apps/paged/src/main.roc`,
-  `tests/apps/surface/src/main.roc`, `tests/apps/windows/src/main.roc`,
+  `tests/apps/sqlite/src/main.roc`, `tests/apps/surface/src/main.roc`, `tests/apps/windows/src/main.roc`,
   `tests/apps/worker-waits/src/main.roc`, `tests/apps/workers/src/main.roc`
 - Upstream: no issue found.
   [roc#13549](https://github.com/roc-lang/roc/pull/13549), merged on 2026-11-26
@@ -684,7 +684,7 @@ examples say why. Remove that too.
 
 - Name: `generic-record-write`
 - Seen with: 0.1.0
-- Marked in: `examples/checksum/src/main.roc`
+- Marked in: `examples/checksum/src/main.roc`, `platform/Sqlite.roc`
 - Upstream: none found.
 
 With `--specialize=no`, a value held in a field of a generic record or tuple is
@@ -840,8 +840,27 @@ It crashes on purpose, and `report/report.json` has the counts. With
 each row takes 8. With `--specialize=yes` both take 1. Reading takes 3 and 2 at
 both sizes.
 
-So each layer of generic code around a codec costs again for each value, and
-`--specialize=yes` removes most of that. Until the fix, keep such layers thin.
+The engine's `WireCodec` uses roc-cbor with sorted keys and strict checks, which
+cost more than its defaults. These are the allocations for each added row with
+`--opt=dev`. The tuple is the row above, and the record is
+`{ a : Str, b : Str, c : U64, d : U64, e : Bool }`.
+
+| Row | Codec | Write, `no` | Read, `no` | Write, `yes` | Read, `yes` |
+|---|---|---|---|---|---|
+| Tuple | `WireCodec` | 44 | 16 | 0 | 5 |
+| Tuple | roc-cbor, same options | 20 | 5 | 0 | 5 |
+| Tuple | roc-cbor, defaults | 8 | none | 0 | none |
+| Record | `WireCodec` | 132 | 21 | 22 | 15 |
+| Record | roc-cbor, same options | 108 | 16 | 22 | 15 |
+| Record | roc-cbor, defaults | 8 | 1 | 0 | 0 |
+
+So a layer of generic code around a codec costs again for each value, and
+`--specialize=yes` removes that part. What a record still costs then is the
+sorting of its keys and the checks. Until the fix, keep such layers thin, and
+send many small values as one piece of bytes. `Sqlite.Rows` does:
+a job that answers 100 rows of five columns as plain rows makes 11,994 allocations
+of 6.3 MB, and the page 5,746 of 1.0 MB. The bytes in the job grow faster than the
+rows. `bench/app/tests/specs/database-answer.scm` holds what the rows cost now.
 
 The box in the engine is the only workaround. With the next compiler, run
 `blueprint run check -- bench`, which reports each limit that no step needs any
@@ -1145,7 +1164,8 @@ see whether a new compiler has the fix, run the three programs above.
 
 - Name: `range-loop`
 - Seen with: 0.1.0
-- Marked in: `examples/mandelbrot/logic/Bands.roc`, `platform/Audio.roc`
+- Marked in: `examples/mandelbrot/logic/Bands.roc`, `platform/Audio.roc`,
+  `platform/Sqlite.roc` x2
 - Upstream: [roc#12886](https://github.com/roc-lang/roc/issues/12886), closed
   on 2026-12-10, after 0.1.0.
 

@@ -10,6 +10,21 @@ touches: [platform/Sqlite.roc, platform/SqliteHost.roc, platform/Grants.roc, pla
 
 A worker job can open a SQLite database, run parameterised statements and transactions against it, and answer with typed cells. Previously a job had seven effects, all on files (`platform/Hosted.roc`, bound at `platform/main.roc`), a job's handle table held files and builders only, and the host linked no database library until `observatory/01` adds `libsqlite3`. An app that wants to keep its data in a database, or read a `.db` file a person picked, needs `Sqlite`.
 
+## What is done and what is left
+
+The opens, `query!`, `execute!`, `close!`, the grant, handle kind 84 and the bench
+scenarios are done. The manual describes them, in
+[SQLite](../../docs/services.adoc#sqlite). A result's rows are `Sqlite.Rows`, which
+cross to the page as one piece of bytes, because plain rows cost about 6 times as
+many allocations on the page and 13 times as many in the job.
+
+Left, in two changes:
+
+1. `transaction!`, `execute_each!`, `rows` and `models/sqlite_db.qnt`.
+2. The spec forms `database` and `database-pages`, the `database-` counts, and two
+   records in the capture: how long each close took, and how often and how long a job
+   waited for a busy database.
+
 ## Proposed API
 
 The module keeps the name and the shape of `roc-native-windows/platform/Sqlite.roc`.
@@ -22,9 +37,9 @@ Sqlite := [].{
 	## One cell per column, in the statement's column order.
 	Row : List(Cell)
 
-	## `Truncated`: at least one more row exists. Ask for the rows after
-	## the last one's key (see "Read a long result in pages").
-	QueryResult : { columns : List(Str), rows : List(Row), completeness : [Complete, Truncated] }
+	## `Truncated`: at least one more row exists. Use `rows` to read all of a
+	## long result.
+	QueryResult : { columns : List(Str), rows : Rows, completeness : [Complete, Truncated] }
 
 	## One read-only statement. Parameters bind to ?1, ?2 and on; never
 	## interpolate values into `sql`. The host copies at most `max_rows`,
@@ -47,8 +62,8 @@ Sqlite := [].{
 	## differs from one Mac to the next.
 	Version : { major : U16, minor : U16, patch : U16 }
 
-	## A validated app database name: 1 to 64 ASCII letters, digits, `-`
-	## and `_`. Validated at the door so paths stay inside the app's
+	## A validated app database name: 1 to 64 lowercase ASCII letters,
+	## digits, `-` and `_`. Validated at the door so paths stay inside the app's
 	## databases directory.
 	DbName :: Str.{
 		from_str : Str -> Try(DbName, [InvalidName])
@@ -77,7 +92,7 @@ Sqlite := [].{
 		RowTooLarge({ limit : U64 }),
 	]
 
-	OpenError : [NotGranted, WrongContext, InvalidName, InvalidFile, TooManyDatabases({ limit : U64 }), Sql(SqlError)]
+	OpenError : [NotGranted, WrongContext, InvalidFile, TooManyDatabases({ limit : U64 }), Sql(SqlError)]
 
 	QueryError : [
 		Closed,
@@ -95,8 +110,7 @@ Sqlite := [].{
 	open_memory! : () => Try(Db, OpenError)
 
 	## The app's own database of this name, created if it is not there.
-	## A name is 1 to 64 ASCII letters, digits, `-` and `_`.
-	open_app_db! : { name : Str } => Try(Db, OpenError)
+	open_app_db! : { name : DbName } => Try(Db, OpenError)
 
 	## A whole file from a file button or a drop, read-only. A slice, or
 	## a file a job built, is `InvalidFile`.
@@ -107,6 +121,9 @@ Sqlite := [].{
 	Db :: { handle : EngineHost.HostHandle }.{
 		query! : Db, QueryProps => Try(QueryResult, QueryError)
 		execute! : Db, ExecuteProps => Try(Changes, QueryError)
+
+		## Every row of a read-only statement, a piece at a time.
+		rows : Db, RowsProps -> Stream(Try(Row, QueryError))
 
 		## Run one statement for many rows, inside a transaction of its own
 		## unless one is open. The rows are taken a piece at a time.
@@ -150,22 +167,23 @@ Four things differ from Windows:
 
 A `Db` here lives in one job. "Keep a SQLite database open between jobs" lets an answer carry it.
 
-**Read a long result in pages.** There is no way to skip rows, because SQLite would step over every earlier row for each page, and scrolling a whole result would cost its square. An app has two ways, and each costs one page whatever the size of the table or the place in it.
-
-- *The next page*, for an export or a list that only grows: ask for the rows after the last key, in an order that an index has. The key ends with the primary key, so no two rows are equal.
+**Read a long result as a stream.** `db.rows({ sql, params })` gives every row, whatever the number. The host keeps the statement open and copies a piece of at most 256 rows or 256 KiB at a time, and the next piece only when its first row is needed. So memory follows a piece and not the result. A failure is the last item.
 
 ```roc
-## Every person in name order, 500 at a time.
+## Every person in name order.
 people : Sqlite.Db -> Stream(Try(Sqlite.Row, Sqlite.QueryError))
-people = |db| Sqlite.pages(|after| match after {
-	FromStart => db.query!({ sql: "SELECT name, id, city FROM people ORDER BY name, id" })
-	After(last) => db.query!({ sql: "SELECT name, id, city FROM people WHERE (name, id) > (?1, ?2) ORDER BY name, id", params: last.take_first(2) })
-})
+people = |db| db.rows({ sql: "SELECT name, id, city FROM people ORDER BY name, id" })
 ```
 
-- *Any page*, for a list whose scroll bar can go anywhere: number the rows of the question once, in a table `shown (place INTEGER PRIMARY KEY, id INTEGER)`, with `INSERT INTO shown (id) SELECT id FROM people WHERE … ORDER BY …`. A page is then `… JOIN people USING (id) WHERE place BETWEEN ?1 AND ?2`. That is one pass for each new question and none for each page. The table is a temporary one when the app keeps its `Db` between jobs, which "Keep a SQLite database open between jobs" adds.
+The open statement is a handle of its own (kind 87, not sent in a message, at most 16 for a job). It ends when the stream is read to its end, when Roc drops the stream, at the database's close, and when the job's call returns. So a stream that the job keeps in a value that lives longer gives `Closed` from then on. Each piece has a number, so an old state of the stream that is asked again gives the same answer or a contract fault, and never skips rows.
 
-`Sqlite.pages : ([FromStart, After(Row)] => Try(QueryResult, QueryError)) -> Stream(Try(Row, QueryError))` is a `Stream.custom` in Roc over `query!`. It gives the rows of a page, asks for the next one with the last row when the page was `Truncated`, and ends after a failure. No statement stays open between its items, so a job can stop reading at any time.
+- *What a write shows.* A stream gives the rows as they were when its first piece was read. SQLite leaves open what a statement sees of a write on its own connection, so the host notes which tables each open statement reads (the authorizer names them) and which tables a write changes, triggers and foreign keys included. A write to another table goes ahead, so an import can read one table and write another. Before a write to a table that a stream reads, the host reads the rest of that stream into a temporary file, a piece at a time, and the stream continues from there. The write is never refused, and memory stays at one piece.
+- *A long read holds the log.* While a statement is open, the write-ahead log cannot be reset, so other jobs' writes make it grow. The bench holds a stream open beside a writer and shows the size of the log. The manual says to read a stream to its end without waits in between, and to write what is slow to a file first.
+- *A stop reaches a long step.* The progress handler runs every 1,000 operations, also while a step has no row to give. So a stop ends a query that computes for minutes.
+
+Each has a test: a write to the table that is read and to another one, a log that a held stream makes grow and that is reset after it, a stream dropped halfway, one kept for a later job, and a stop inside a step without rows.
+
+**Any page of a list.** For a list whose scroll bar can go anywhere, number the rows of the question once, in a table `shown (place INTEGER PRIMARY KEY, id INTEGER)`, with `INSERT INTO shown (id) SELECT id FROM people WHERE … ORDER BY …`. A page is then `… JOIN people USING (id) WHERE place BETWEEN ?1 AND ?2`. That is one pass for each new question and none for each page. There is no way to skip rows, because SQLite would step over every earlier row for each page.
 
 **What crosses to the page.** `query!` answers in the job. The job keeps, folds or writes what it read, and its own answer has the rows the window shows. The page decodes that answer on the main thread, so the manual and the examples answer with one page of a list, and give a whole result as a `File`.
 
@@ -173,21 +191,21 @@ people = |db| Sqlite.pages(|after| match after {
 
 The library is the system's SQLite, `/usr/lib/libsqlite3.dylib`, as the Windows host links `winsqlite3.dll`. The platform bundles nothing for it. Its version and build options are the system's and vary with the user's macOS, and macOS 15 is the oldest this host runs on.
 
-"Link the system's SQLite and add its functions to the linker catalog" (`observatory/01`) created the `libsqlite3` entry in `host/interfaces.json` with `/usr/lib/libsqlite3.dylib`, Apple's Mac Technology Overview evidence, and 17 recorder functions. This module calls 34 functions from `host/effects/Sqlite.swift`—sharing 15 symbols with `observatory/01` (`sqlite3_open_v2`, `sqlite3_close_v2`, `sqlite3_prepare_v2`, `sqlite3_step`, `sqlite3_finalize`, `sqlite3_bind_null`, `sqlite3_bind_int64`, `sqlite3_column_type`, `sqlite3_column_int64`, `sqlite3_column_text`, `sqlite3_errmsg`, `sqlite3_extended_errcode`, `sqlite3_exec`, `sqlite3_threadsafe`, `sqlite3_reset`) and adding 19 new symbols (`sqlite3_bind_double`, `sqlite3_bind_text64`, `sqlite3_bind_blob64`, `sqlite3_bind_parameter_count`, `sqlite3_column_count`, `sqlite3_column_name`, `sqlite3_column_double`, `sqlite3_column_blob`, `sqlite3_column_bytes`, `sqlite3_stmt_readonly`, `sqlite3_changes`, `sqlite3_last_insert_rowid`, `sqlite3_get_autocommit`, `sqlite3_busy_timeout`, `sqlite3_limit`, `sqlite3_set_authorizer`, `sqlite3_progress_handler`, `sqlite3_libversion_number`, `sqlite3_stmt_status`), bringing the `libsqlite3` catalog total to 36 symbols. Each symbol's evidence is its page in sqlite.org's C interface reference (zero Apple SDK `.tbd` or header material). None is variadic. Swift cannot call `sqlite3_config` or `sqlite3_db_config`, so every setting this module needs is made with one of the calls above or with a PRAGMA.
+"Link the system's SQLite and add its functions to the linker catalog" (`observatory/01`) created the `libsqlite3` entry in `host/interfaces.json` with `/usr/lib/libsqlite3.dylib`, Apple's Mac Technology Overview evidence, and 17 recorder functions. This module calls 32 functions from `host/workers/SqliteDatabase.swift`—sharing 14 symbols with `observatory/01` (`sqlite3_open_v2`, `sqlite3_close_v2`, `sqlite3_prepare_v2`, `sqlite3_step`, `sqlite3_finalize`, `sqlite3_bind_null`, `sqlite3_bind_int64`, `sqlite3_column_type`, `sqlite3_column_int64`, `sqlite3_column_text`, `sqlite3_errmsg`, `sqlite3_extended_errcode`, `sqlite3_exec`, `sqlite3_threadsafe`) and adding 18 new symbols (`sqlite3_bind_double`, `sqlite3_bind_text64`, `sqlite3_bind_blob64`, `sqlite3_bind_parameter_count`, `sqlite3_column_count`, `sqlite3_column_name`, `sqlite3_column_double`, `sqlite3_column_blob`, `sqlite3_column_bytes`, `sqlite3_stmt_readonly`, `sqlite3_changes`, `sqlite3_total_changes`, `sqlite3_last_insert_rowid`, `sqlite3_limit`, `sqlite3_set_authorizer`, `sqlite3_progress_handler`, `sqlite3_libversion_number`, `sqlite3_stmt_status`), bringing the `libsqlite3` catalog total to 35 symbols. `transaction!` adds a 36th, `sqlite3_get_autocommit`. The wait for a busy database is the platform's own, so nothing calls `sqlite3_busy_timeout`. Each symbol's evidence is its page in sqlite.org's C interface reference (zero Apple SDK `.tbd` or header material). None is variadic. Swift cannot call `sqlite3_config` or `sqlite3_db_config`, so every setting this module needs is made with one of the calls above or with a PRAGMA.
 
 The host cannot choose the build, so each thing the module needs is had at run time, and checked where a build could lack it:
 
 | Need | How it is had from the system's build | If the build lacks it |
 |---|---|---|
-| The authorizer and the progress handler | `sqlite3_set_authorizer` and `sqlite3_progress_handler`, called on every open | A build without them exports neither function, so the app does not start; the floor test below is what catches it first |
+| The authorizer and the progress handler | `sqlite3_set_authorizer` and `sqlite3_progress_handler`, called on every open | A build can export both and never call the host, or export neither, so that the app does not start. The floor test below is what catches it first |
 | A connection that different threads may use at different times | `SQLITE_OPEN_FULLMUTEX` in `sqlite3_open_v2`, which SQLite honours unless it was built with no mutexes | The first open calls `sqlite3_threadsafe()` and stops with a fatal error that says so if it answers 0 |
-| Write-ahead logging for a writable database on disk | `PRAGMA journal_mode=WAL`, and the host reads the mode the pragma answers | The database stays on a rollback journal, which is correct and slower for a reader beside a writer |
+| Write-ahead logging for a writable database on disk | `PRAGMA journal_mode=WAL`, and the host reads the mode the pragma answers | The database stays on a rollback journal, which is correct and slower for a reader beside a writer, and the host says so on the console |
 | No extension loading | The authorizer refuses the `load_extension` function, and the host never calls `sqlite3_enable_load_extension`, so the C entry point stays off, which is SQLite's default | Nothing: a build with no extension loading at all refuses it earlier |
 | The run-time limits | `sqlite3_limit` lowers a value to 16 MiB, a statement to 1 MiB and parameters to 32,766 | SQLite silently keeps a limit at its own maximum when that is lower, so the host reads each limit back and reports the one in force in `RowTooLarge` |
 
 What this Mac's build has is evidence for one macOS only. On macOS 26.3.1, `/usr/bin/sqlite3` reports version 3.51.0, and its `PRAGMA compile_options` lists `THREADSAFE=2`, `OMIT_LOAD_EXTENSION`, `USE_URI`, `DQS=3`, `ENABLE_FTS5`, `ENABLE_MATH_FUNCTIONS`, `MAX_LENGTH=2147483645`, `MAX_SQL_LENGTH=1000000000` and `MAX_VARIABLE_NUMBER=500000`, and no option that omits the authorizer, the progress handler or write-ahead logging. So every row of the table is met there, and the three maximums are above the limits the host sets. No public page was found that states the same for macOS 15.
 
-So the gate tests the floor. `host/tests/SqliteFloorTests.swift` runs in the gate, whose runner is `macos-15`, against the library the host links. It prints the version and the compile options to the gate's log, makes every check in the table, and prepares one statement for each feature the manual promises (see "Documentation"). A promise that fails there is taken out of the manual and is not worked around in the host.
+So the gate tests the floor. `host/tests/SqliteFloorTests.swift` runs in the gate, whose runner is `macos-15`, against the library the host links. It prints the version and the compile options to the gate's log, runs each feature that the manual promises through `SqliteDatabase`, FTS5 with an insert and a search among them, and checks that SQLite asks the authorizer and the progress handler. A promise that fails there is taken out of the manual and is not worked around in the host.
 
 Two of the system's options need a sentence each:
 
@@ -212,7 +230,7 @@ Threads. No `Sqlite` call waits, so the hosted functions stay Swift. They run in
 
 Stopping. A statement holds its executor for as long as it runs. SQLite's code is host code, so the end of a slice does not take the executor from it, and a stop reaches it only where the host looks. A stop or a timeout sets the job's stop flag and cancels its coroutine; the cancel ends a wait, and no `Sqlite` call waits. "Stop a worker job that never allocates or calls the host" interrupts Roc code and leaves a hosted call to finish, so a long scan inside `sqlite3_step` would run on. A progress handler installed with `sqlite3_progress_handler(db, 1000, callback, nil)` (passing `nil` as `userData`, never a pointer to the opening job's context) runs every 1,000 virtual-machine steps on the executor running the job, reads `zl_current()` directly inside the C callback (~1.5 ns) to check the currently running job's atomic stop flag, and returns non-zero once it is set. Passing `nil` and querying `zl_current()` prevents a use-after-free when a `Db` handle is moved to another job (`network/05`) and the opening job has already ended. `sqlite3_step` then returns `SQLITE_INTERRUPT` into the hosted function, which finalizes the statement, lets its Swift values go and unwinds through `checkStop` (`host/workers/Workers.swift`). SQLite never has a `longjmp` pass through its frames, which is the rule hosted functions keep. Windows also calls `sqlite3_interrupt` from the stopping thread. This host does not: SQLite requires that an interrupt never race the connection's close, and with the handler alone that cannot happen.
 
-Ownership. A database is a resource of kind 84 (`docs/wire-numbers.adoc`), under "Give a job's handles kinds, caps and a close when the job ends". It closes when Roc drops its last box, at `close!`, when the job's call returns, and when the job is stopped or faults. That issue requires `close()` not to wait, and the last close of a write-ahead-log database may checkpoint, so `close()` hands the connection to a serial queue, `roc-native-macos.sqlite-close`, which calls `sqlite3_close_v2`. A transaction left open is rolled back by that close.
+Ownership. A database is a resource of kind 84 (`docs/wire-numbers.adoc`), under "Give a job's handles kinds, caps and a close when the job ends". It closes when Roc drops its last box, at `close!`, when the job's call returns, and when the job is stopped or faults. The last close of a write-ahead-log database writes its log back, which can take long. A job closes on its own coroutine and the closing queue of `HandleTable` closes the rest, so no close runs on the main thread, and a database counts for the limit until its close has ended. A transaction left open is rolled back by that close. Each close is a span of the capture, `handle-close database`, so an answer that waited for one shows it.
 
 Paths, open flags, parameters, and encoding. Only the host turns a capability into a file name:
 
@@ -228,7 +246,11 @@ Counting. When a statement is finalized the host adds `sqlite3_stmt_status` for 
 
 SQLite opens its `-journal`, `-wal` and `-shm` files by path beside the database, which is why only app databases are writable.
 
-Every connection sets: `foreign_keys=ON`, `trusted_schema=OFF`, `temp_store=MEMORY`; `journal_mode=WAL` when writable on disk; `sqlite3_busy_timeout(db, 250)` (250 ms); and `sqlite3_limit` lowered to 16 MiB for a value, 1 MiB for a statement and 32,766 parameters, each read back. Statements run strictly via `sqlite3_prepare_v2` (rejecting trailing non-whitespace/non-comment statements with `NotOneStatement`) and bound `params` only (`?1`, `?2`, ...): never interpolate Roc values into SQL. Binding rules: `sqlite3_bind_text64` uses `SQLITE_TRANSIENT` (`unsafeBitCast(-1, to: sqlite3_destructor_type.self)`) and `SQLITE_UTF8`; `sqlite3_bind_blob64` uses `SQLITE_TRANSIENT` and for 0-byte blobs passes the address of a real static 1-byte sentinel (neither `nil`, which binds SQL `NULL`, nor `UnsafeRawPointer(bitPattern: 1)`, which fails ASan pointer checks) so empty blobs stay `Blob([])` cleanly under ASan; `sqlite3_bind_double` follows SQLite semantics by binding `NaN` as `NULL` and preserving finite/`Inf`/`-Inf` values. Decoding rules: `sqlite3_column_type` separates `NULL` from `0` and `""`; `TEXT` and column names decode with strict UTF-8 (`Str.from_utf8`) so invalid UTF-8 in an opened `.db` returns `Refused(BadUtf8)` rather than silent replacement; `transaction!` checks `sqlite3_get_autocommit`: calling `transaction!` while already inside a transaction returns `Db(Refused(Forbidden))`. The busy timeout is SQLite's own sleep, and blocks its executor for up to 250 ms. An authorizer denies ATTACH and DETACH, transaction and savepoint statements outside `transaction!`, `load_extension`, and any PRAGMA outside the allow-list (`roc-native-windows/host/src/observe/sqlite/worker.rs:30-74`).
+Every connection sets: `foreign_keys=ON`, `trusted_schema=OFF`, `temp_store=MEMORY`; `journal_mode=WAL`, `synchronous=FULL` and `fullfsync=ON` when writable on disk; and `sqlite3_limit` lowered to 16 MiB for a value, 1 MiB for a statement and 32,766 parameters, each read back. Statements run strictly via `sqlite3_prepare_v2` (rejecting trailing non-whitespace/non-comment statements with `NotOneStatement`) and bound `params` only (`?1`, `?2`, ...): never interpolate Roc values into SQL. Binding rules: `sqlite3_bind_text64` uses `SQLITE_TRANSIENT` (`unsafeBitCast(-1, to: sqlite3_destructor_type.self)`) and `SQLITE_UTF8`; `sqlite3_bind_blob64` uses `SQLITE_TRANSIENT` and for 0-byte blobs passes the address of a real static 1-byte sentinel (neither `nil`, which binds SQL `NULL`, nor `UnsafeRawPointer(bitPattern: 1)`, which fails ASan pointer checks) so empty blobs stay `Blob([])` cleanly under ASan; `sqlite3_bind_double` follows SQLite semantics by binding `NaN` as `NULL` and preserving finite/`Inf`/`-Inf` values. Decoding rules: `sqlite3_column_type` separates `NULL` from `0` and `""`; `TEXT` and column names decode with strict UTF-8 (`Str.from_utf8`) so invalid UTF-8 in an opened `.db` returns `Refused(BadUtf8)` rather than silent replacement; `transaction!` checks `sqlite3_get_autocommit`: calling `transaction!` while already inside a transaction returns `Db(Refused(Forbidden))`. No busy timeout is set, because SQLite's own sleep would hold the executor. A call that finds the database busy did nothing, so `Sqlite.roc` waits with `WaitHost.sleep!`, which holds no worker, and asks again for up to 10 seconds. Two databases of one job on one file can wait for each other, which is why there is an end.
+
+A commit survives a power cut. The system's build has `DEFAULT_WAL_SYNCHRONOUS=1`, with which a commit in write-ahead mode is not synced at all, so the host sets `synchronous=FULL`. `fullfsync=ON` makes every sync reach the disk and not only its cache, those of a checkpoint too. Each commit then costs milliseconds, so the manual tells an author to write many rows in one transaction.
+
+An authorizer denies ATTACH and DETACH, transaction and savepoint statements outside `transaction!`, `load_extension`, `fts3_tokenizer` (the system's build has it, and it takes the address of code from SQL), and any PRAGMA outside the allow-list (`roc-native-windows/host/src/observe/sqlite/worker.rs:30-74`).
 
 Bounds:
 
@@ -246,7 +268,7 @@ The grant comes first, by the recipe in "Add Grants and refuse services an app d
 
 ## Modelling
 
-Quint. `models/sqlite_db.qnt` is new and models `host/effects/Sqlite.swift`: two databases, two jobs, a cap of two. State: for each database a phase (`Closed`, `Open`, `Running`, `Closing`), whether a transaction is open and the job that holds it; for each job whether it is in a call, its stop flag and whether it has unwound. Actions, named as the host's: `open`, `prepare`, `step`, `progressTick`, `finalize`, `begin`, `commit`, `rollback`, `closeBang`, `dropBox`, `callReturns`, `stopRequest` (the main thread, as `models/worker_pool.qnt` names it), `unwind` and `closerRuns` (the close queue). Its `step` calls each action directly inside `any { … }` with matching `nondet` parameter names. It checks:
+Quint. `models/sqlite_db.qnt` is new and models `host/workers/SqliteDatabase.swift`: two databases, two jobs, a cap of two. State: for each database a phase (`Closed`, `Open`, `Running`, `Closing`), whether a transaction is open and the job that holds it; for each job whether it is in a call, its stop flag and whether it has unwound. Actions, named as the host's: `open`, `prepare`, `step`, `progressTick`, `finalize`, `begin`, `commit`, `rollback`, `closeBang`, `dropBox`, `callReturns`, `stopRequest` (the main thread, as `models/worker_pool.qnt` names it), `unwind` and `closerRuns` (the close queue). Its `step` calls each action directly inside `any { … }` with matching `nondet` parameter names. It checks:
 
 - `invOnlyHolderTouches`: every SQLite call on a database is made by the job that holds it, on whichever executor runs that job, or by the close queue after the holder let go, never both. This is what makes `sqlite3_interrupt` unnecessary;
 - `invFinalizedBeforeUnwind`: a job that unwinds has no statement live;
@@ -259,13 +281,13 @@ Witness runs to keep: `stopBeforeFirstStepTest`, `stopInsideTransactionRollsBack
 
 Validated from captures. A database is used by jobs on the executors, stopped from the main thread and closed on its own queue, so real runs are checked too, through "Validate logs of real host runs against the Quint models". Under `ROC_HOST_OBSERVE=lossless`, the executor running the job records `open`, `prepare`, `step`, `finalize`, `begin`, `commit`, `rollback`, `closeBang`, `dropBox`, `callReturns` and `unwind`. `step` is recorded once for a statement's run, with its outcome (ended, truncated or interrupted) as an integer, and `progressTick` only when it finds the stop flag set. The main thread records `stopRequest`. The close queue records `closerRuns`. Two crossings are split. A stop is `stopRequest` on the main thread, when the flag is set, and `progressTick` on the executor, when the statement sees it. A close is the letting go on the holder's thread (`closeBang`, `dropBox`, `callReturns` or `unwind`) and `closerRuns` on the queue. A record names the job and never the thread, since a job can change executors between two calls. No executor is made to wait for the recorder; its records are taken as the pool's are. The model takes the two caps and the number of jobs as constants and defines `restore` and `matches` (with `Observe.snapshot`). Captures come from the fixture `tests/apps/sqlite`, whose specs open the app's own database, page through it, save in a transaction, stop a slow query and reach the caps.
 
-roc-star. `tests/star/sqlite/correctness.roc` is new. Its generators make any `Cell` (every `I64`, every `F64` bit pattern including `NaN`/`Inf`/`-0.0`, text with NULs and invalid UTF-8 bytes, empty and long blobs), any parameter list and any result of up to 64 columns. It holds five properties: `Sqlite.pages` over a reference table gives each row once and in order, whatever the size of a page; a cell written by `Sqlite.roc`'s encoder and read by a reference decoder in the suite is the same cell, compared by bits for `Real`; a result written by a reference encoder decodes to the same columns, rows and completeness (and invalid UTF-8 answers `Refused(BadUtf8)`); `DbName.from_str` and `DbName.from_quote` accept a name iff a reference written as a byte loop does (and `DbName.to_inspect` / `Db.to_inspect` format readable summaries without exposing raw handle tokens); every status byte decodes to one tag and an unknown one crashes naming the function. `tests/star/sqlite/perf.roc` is a `Star.suite` of `Bench.workload`s: decoding a result of n rows of six cells, decoding one row holding an n-byte blob, and encoding n parameters, each `max_growth: Linear` over 64 to 65,536.
+roc-star. `tests/star/sqlite/correctness.roc` is new. Its generators make any `Cell` (every `I64`, every `F64` bit pattern including `NaN`/`Inf`/`-0.0`, text with NULs and invalid UTF-8 bytes, empty and long blobs), any parameter list and any result of up to 64 columns. It holds five properties: `rows` over a reference table gives each row once and in order, whatever the size of a page; a cell written by `Sqlite.roc`'s encoder and read by a reference decoder in the suite is the same cell, compared by bits for `Real`; a result written by a reference encoder decodes to the same columns, rows and completeness (and invalid UTF-8 answers `Refused(BadUtf8)`); `DbName.from_str` and `DbName.from_quote` accept a name iff a reference written as a byte loop does (and `DbName.to_inspect` / `Db.to_inspect` format readable summaries without exposing raw handle tokens); every status byte decodes to one tag and an unknown one crashes naming the function. `tests/star/sqlite/perf.roc` is a `Star.suite` of `Bench.workload`s: decoding a result of n rows of six cells, decoding one row holding an n-byte blob, and encoding n parameters, each `max_growth: Linear` over 64 to 65,536.
 
 ## Tests
 
 A database is local, so specs run the system's SQLite and simulate nothing, and the gate needs no network and no service. The library is the runner's: macOS 15's in the gate, and a newer one on a contributor's newer Mac. So no spec, fixture or example may use SQL the floor lacks.
 
-- Specs, the fixture `tests/apps/sqlite` and `tests/fixtures/requests.db` use only tables, indexes, `LIKE`, `ORDER BY`, `LIMIT`, transactions, `PRAGMA user_version` and a recursive common table expression. None uses full-text search, JSON, the math functions, window functions, `RETURNING`, `STRICT` tables or anything SQLite added after 3.8.3, and no spec asserts a version number or the text of a SQLite message that has changed between releases.
+- Specs, the fixture `tests/apps/sqlite` and `tests/fixtures/requests.db` use only tables, indexes, `LIKE`, `ORDER BY`, `LIMIT`, transactions, `PRAGMA user_version` and a recursive common table expression. None uses full-text search, JSON, the math functions, window functions, `STRICT` tables or anything SQLite added after 3.8.3, and no spec asserts a version number or the text of a SQLite message that has changed between releases.
 - `host/tests/SqliteFloorTests.swift` is the floor test described under "Host work". It is where the promised features are exercised, in a host test and in no app.
 - `expect`s with `##` doc comments beside `Sqlite.roc`: the cell encoding both ways, every answer code, invalid UTF-8 refusal, the version's three parts from SQLite's one number, `DbName.from_str`, `DbName.from_quote`, `DbName.to_inspect`, and `Db.to_inspect`.
 - A spec can give the app a database that fails, by a setup form that names one of its databases. `(database "book" "tests/fixtures/damaged.db")` puts a copy of that file where the app's own database goes, so a damaged one answers `Sql` with SQLite's own code (`SQLITE_CORRUPT` or `SQLITE_NOTADB`). `(database-pages "book" 8)` sets `max_page_count` when the app opens it, so a write that needs more answers `SQLITE_FULL`, as on a full disk, and rolls back. Both are SQLite's real failures and simulate nothing. A step of the same name changes the limit while the app runs, so a spec can fill the disk and free it.
@@ -275,11 +297,11 @@ A database is local, so specs run the system's SQLite and simulate nothing, and 
 
 ## Documentation
 
-- `docs/services.adoc` gains "SQLite" under/after "Workers" (reference): `DbName` (`from_str`, `from_quote`, `to_inspect`), `Db` (`to_inspect`), `QueryResult` (structural record iterated via `found.rows.iter()`), the three opens and which is writable, `query!`, `execute!` and `execute_each!` with their bounds and defaults, `Truncated`, `Sqlite.pages`, `transaction!`, `close!`, and every refusal and error tag. "Workers", "What a job may do", lists the module.
+- `docs/services.adoc` gains "SQLite" under/after "Workers" (reference): `DbName` (`from_str`, `from_quote`, `to_inspect`), `Db` (`to_inspect`), `QueryResult` (structural record iterated via `found.rows.iter()`), the three opens and which is writable, `query!`, `execute!` and `execute_each!` with their bounds and defaults, `Truncated`, `rows`, `transaction!`, `close!`, and every refusal and error tag. "Workers", "What a job may do", lists the module.
 - The same reference section has "The SQL an app may rely on". It opens by saying the SQLite is macOS's own, so its version and features are those of the user's Mac, and that the host runs on macOS 15 and later. Then three lists:
-  - Promised on every supported Mac, and held by the floor test in the gate: the core language, window functions, UPSERT, `RETURNING`, `STRICT` tables, and the JSON functions with `->` and `->>`. Each is in SQLite by release 3.38.0, and a community table of the SQLite each macOS ships gives 3.39.5 for macOS 13.2, two major releases under the floor.
-  - Promised only if the floor test holds them on the `macos-15` runner, because each is a build option and not a version: full-text search with FTS5, and the math functions. Both are on in macOS 26.3.1. If either fails on the runner it moves to the third list before this issue lands.
-  - Not promised: JSONB, which arrived in 3.45.0, and anything newer; R-Tree, the session extension and every other optional module; loading an extension, which is refused on every Mac.
+  - Promised on every supported Mac, and held by the floor test in the gate: the core language, window functions, UPSERT, `STRICT` tables, and the JSON functions with `->` and `->>`. Each is in SQLite by release 3.38.0, and a community table of the SQLite each macOS ships gives 3.39.5 for macOS 13.2, two major releases under the floor.
+  - Promised only if the floor test holds them on the `macos-15` runner, because each is a build option and not a version: full-text search with FTS5, R-trees and the math functions. All are on in macOS 26.3.1. If one fails on the runner it moves to the third list before this issue lands.
+  - Not promised: JSONB, which arrived in 3.45.0, and anything newer; the session extension and every other optional module; loading an extension, which is refused on every Mac.
   The section then says how double-quoted text is read, in one line, and tells the author to write names bare and bind values.
 - `docs/specs.adoc`, "Setup" and "Steps" (reference): `database` and `database-pages`.
 - `docs/connections.adoc` gains "Keep an app's data in SQLite" (how-to): create the schema on first open, bind parameters, write many rows with `execute_each!`, read a long result in pages by key or by place, and answer the page with the rows it shows. Its code is included from `tests/apps/sqlite/src/` with `[specs=…]` and links to the reference.
@@ -302,11 +324,11 @@ Contacts moves its book into SQLite with "Keep a SQLite database open between jo
 ## Decisions
 
 - Leave out `skip_rows`, which Windows has. Its cost grows with the place in the result, and nothing in the call shows it. A page by key or by place costs the page.
-- Keep no statement open between two hosted calls. A live cursor would read a whole result without a key, but it would hold a read transaction open for as long as the job waits, and a stop, a move and a close would each have to end it.
+- Keep a statement open for a stream (`rows`), and end it with the job's call. Pages by key need an index, a key without equal rows and a second form of each query.
 - Pass `nil` as `userData` to `sqlite3_progress_handler` and read `zl_current()` directly inside the C progress callback (~1.5 ns) to check the currently running job's stop flag, preventing a use-after-free when a `Db` handle is moved to another job (`network/05`) and the opening job ends.
 - For 0-byte blobs in `sqlite3_bind_blob64`, pass a real static 1-byte sentinel address (neither `nil`, which binds SQL `NULL`, nor `UnsafeRawPointer(bitPattern: 1)`, which fails ASan pointer checks).
 - Leave double-quoted string behavior at the system default (`DQS=3`) because Swift cannot call the variadic `sqlite3_db_config` without introducing a C shim file, and `roc-native-windows` also leaves system `DQS` as-is. Document the rule to write column names bare and bind every value; if a C helper file later enters the host, disable `SQLITE_DBCONFIG_DQS_DML` and `SQLITE_DBCONFIG_DQS_DDL` there.
-- Run statements synchronously on the worker executor via `sqlite3_progress_handler` (checking the stop flag every 1,000 VM steps with `busy_timeout = 250 ms`), rather than dispatching statements onto a separate host queue and parking at `zl_event_wait`. Parking under `SQLITE_OPEN_FULLMUTEX` would hold SQLite's frames and internal connection mutex across thread migration; if captures show statements that starve later, moving statements off-coroutine is a clean follow-up.
+- Run statements synchronously on the worker executor via `sqlite3_progress_handler` (checking the stop flag every 1,000 VM steps), rather than dispatching statements onto a separate host queue and parking at `zl_event_wait`. Parking under `SQLITE_OPEN_FULLMUTEX` would hold SQLite's frames and internal connection mutex across thread migration; if captures show statements that starve later, moving statements off-coroutine is a clean follow-up.
 - When `open_app_db!` runs outside an `.app` bundle with no bundle identifier, store databases under `~/Library/Application Support/<executable name>/databases/`.
 
 ## Performance
@@ -321,9 +343,10 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 ## Acceptance Criteria
 
-- [ ] `platform/Sqlite.roc` and `platform/SqliteHost.roc` expose `Db` (including `to_inspect`), `DbName` (including `from_quote` delegating to `from_str`, and `to_inspect`), `Cell`, `QueryResult` (kept as a structural record for Windows parity), `QueryProps`, `ExecuteProps`, `ExecuteEachProps`, `Refusal`, `OpenError`, `QueryError`, `open_memory!`, `open_app_db!`, `open_readonly_file!`, `query!`, `execute!`, `execute_each!`, `pages`, `transaction!`, and `close!`, with `Grants.sqlite` added to `platform/Grants.roc` and `platform/GrantHost.roc`.
-- [ ] `host/interfaces.json` lists the 34 `Sqlite` symbols under `libsqlite3` (15 shared with `observatory/01` and 19 new, 36 in all) with `sqlite.org/c3ref/` evidence and zero Apple SDK material; `blueprint run build -- host --reproduce` passes for `arm64mac` and `x64mac`.
-- [ ] `host/effects/Sqlite.swift` enforces `Grants.sqlite` (`NotGranted` `253`), `WrongContext` (`254`), `HandleKind` `84` caps (4 per job, 16 per app), `SQLITE_OPEN_FULLMUTEX`, `WAL`, `foreign_keys=ON`, `trusted_schema=OFF`, `busy_timeout(250)`, `sqlite3_limit` bounds, authorizer allow-list, bound parameters only (`SQLITE_TRANSIENT`), 0-byte blobs via a real static 1-byte sentinel (distinct from `NULL` and ASan-clean), strict UTF-8 decoding (`BadUtf8`), the three `database-` counts, 16 MiB / 100k row caps, `sqlite3_progress_handler` registered with `nil` `userData` reading `zl_current()` directly, and non-blocking `sqlite-close` queue cleanup.
+- [ ] `platform/Sqlite.roc` and `platform/SqliteHost.roc` expose `Db` (including `to_inspect`), `DbName` (including `from_quote` delegating to `from_str`, and `to_inspect`), `Cell`, `QueryResult` (kept as a structural record for Windows parity), `QueryProps`, `ExecuteProps`, `ExecuteEachProps`, `Refusal`, `OpenError`, `QueryError`, `open_memory!`, `open_app_db!`, `open_readonly_file!`, `query!`, `execute!`, `execute_each!`, `rows`, `transaction!`, and `close!`, with `Grants.sqlite` added to `platform/Grants.roc` and `platform/GrantHost.roc`.
+- [ ] `host/interfaces.json` lists the `Sqlite` symbols under `libsqlite3` with `sqlite.org/c3ref/` evidence and zero Apple SDK material; `blueprint run build -- host --reproduce` passes for `arm64mac` and `x64mac`.
+- [ ] `host/workers/SqliteDatabase.swift` enforces `Grants.sqlite` (`NotGranted` `253`), `WrongContext` (`254`), `HandleKind` `84` caps (4 per job, 16 per app), `SQLITE_OPEN_FULLMUTEX`, `WAL`, `foreign_keys=ON`, `trusted_schema=OFF`, no busy timeout (the job waits and asks again for up to 10 seconds), `sqlite3_limit` bounds, authorizer allow-list, bound parameters only (`SQLITE_TRANSIENT`), 0-byte blobs via a real static 1-byte sentinel (distinct from `NULL` and ASan-clean), strict UTF-8 decoding (`BadUtf8`), the three `database-` counts, 16 MiB / 100k row caps, `sqlite3_progress_handler` registered with `nil` `userData` reading `zl_current()` directly, and closes on the closing queue that every kind shares, which `await-work` waits for.
+- [ ] A spec of `tests/apps/sqlite` waits for a held lock until the end of the 10 seconds and shows `StillBusy`. It moves the clock of the jobs' waits, so it takes no real time.
 - [ ] `models/sqlite_db.qnt` passes `quint test` and `quint run --mbt` (all 6 invariants and 5 witnesses); `host/tests/SqliteDbModelTests.swift`, `host/tests/SqliteFloorTests.swift` (on `macos-15`), and `host/tests/SqliteTests.swift` pass under plain/ASan/TSan; capture validation passes on `tests/apps/sqlite`. The bench holds `database-step` for a page equal at its three sizes.
 - [ ] `tests/star/sqlite/{correctness,perf}.roc` (`max_growth: Linear`), `tests/apps/sqlite` specs, and `docs/` (`services`, `connections`, `grants`, `tool`, `architecture-services`, `architecture-build`, `security`, `wire-numbers`, `conventions`, `checking`, `models/README.md`, `docs/search-config.tsv`) pass `blueprint run check` and `blueprint run docs`.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

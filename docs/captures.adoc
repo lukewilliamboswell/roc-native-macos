@@ -170,8 +170,9 @@ include time producers spent waiting for the writer.
 
 `growth` compares the captures of one spec at the three sizes its setup
 gives (xref:specs.adoc#growth[Growth]). For each `expect-growth` step it
-takes every native counter, and the payload bytes, allocations and allocated bytes of the
-turns that began within the step. It prints a row for each count that changed
+takes every native counter, the payload bytes, allocations and allocated bytes of the
+turns that began within the step, and the allocations and allocated bytes of the
+worker jobs that ended within it (`job-allocations` and `job-allocated-bytes`). It prints a row for each count that changed
 between the sizes, with the count at each size.
 
 `growth` is the power of the size that the count follows. It is 0 for a count

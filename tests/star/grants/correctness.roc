@@ -88,7 +88,7 @@ table_properties : TableCase -> Bool
 table_properties = |{ features, origins, mask }| {
 	raw = origins.map(|value| "https://node${value.to_str()}.example")
 	written = if (mask % 5 == 0) raw.append("https://example.com/") else raw
-	kinds = features.map(|value| (value % 3) + 1)
+	kinds = features.map(|value| (value % 4) + 1)
 	config = Grants.use(kinds.map(|feature| grant(feature, written)))
 	reordered = Grants.use(reversed(kinds).map(|feature| grant(feature, reversed(written))))
 	sealed = GrantHost.seal(config)
@@ -118,7 +118,8 @@ grant : U8, List(Str) -> Grants.Grant
 grant = |feature, origins| match feature {
 	1 => Grants.http({ origins: origins })
 	2 => Grants.workers
-	_ => Grants.audio
+	3 => Grants.audio
+	_ => Grants.sqlite
 }
 
 reversed : List(a) -> List(a)
@@ -151,7 +152,7 @@ decode_table = |bytes| {
 			1 => {
 				$origins = decode_origins(bytes.sublist({ start: $offset, len: size }))?
 			}
-			2 | 3 if size == 0 => {}
+			2 | 3 | 4 if size == 0 => {}
 			_ => return Err(InvalidTable)
 		}
 		$offset = $offset + size

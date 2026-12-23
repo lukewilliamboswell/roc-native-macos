@@ -85,7 +85,7 @@ Specs run the system's SQLite, as before.
 ## Documentation
 
 - `docs/services.adoc`, "SQLite" (reference): a `Db` can be answered and sent, sending moves it, what `Closed` means after a move or a stop, and that a transaction cannot cross a job.
-- `docs/connections.adoc`, "Keep an app's data in SQLite" (how-to), gains a step: open once, keep the `Db` in a cell, send it with each job and take it back from the answer, and reopen on `Closed`.
+- `docs/connections.adoc`, "Keep an app's data in SQLite" (how-to), gains a step: open once, keep the `Db` in a cell, send it with each job and take it back from the answer, and reopen on `Closed`. It also says how an app keeps two or three: one for writing and the others for reading, each in a cell of its own, so that a read goes on while a write runs. A job can hold 4 and the app 16. A temporary table is only on the connection that made it, so the questions that use it go to that one.
 - `docs/specs.adoc`, "Expectations" (reference): `expect-databases`.
 - `docs/architecture-services.adoc`, "SQLite" (explanation): the idle rule, why `sqlite3_progress_handler` with `nil` `userData` and `zl_current()` stays safe across moves after the opening job ends, and who closes a database in each case; the state diagram gains the holder.
 - Release notes: "A `Sqlite.Db` can travel in a job's request and answer, so an app keeps one connection across jobs."
@@ -112,6 +112,9 @@ The README's "What the app may do" names the database. A stopped slow query and 
 
 - Require `Db` to be idle (autocommit on, no statement in flight) across job boundaries, rejecting a `Db` sent mid-transaction with `Lost(Contract)` rather than carrying open transaction state between jobs. This keeps `transaction!` strictly scoped to a single job execution.
 - Keep a single `sqlite3_progress_handler` registration with `nil` `userData` (reading `zl_current()` directly for the active job's stop flag) rather than re-registering per move, eliminating any dangling pointer to the opening job after it ends.
+
+- The app keeps its connections itself, and the platform has no pool. A temporary table is only on the connection that made it, so a pool that gave a job any free connection would lose `shown`. And SQLite has one writer, so more connections do not write faster. A possible next step, and no part of this plan, is a small pool of read-only connections on the same handles. Its condition is a capture of Contacts or of a bench that shows reads which wait for each other on one connection.
+- The host cannot know that wait. A `Db` that another job holds is not on the page, so the app does not ask the next job until the answer brings the `Db` back. The app's own state is the only place that says so. Contacts shows a waiting question in its state, and its spec asserts how many questions one answer releases. What the host can record is the wait for a busy file, which "Query SQLite databases from a worker job with `Sqlite`" does.
 
 ## Performance
 

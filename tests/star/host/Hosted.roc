@@ -24,6 +24,9 @@ Hosted := [].{
 	## Register each optional service during the main-thread startup pass.
 	register_audio! : () => U8
 	register_audio! = || crash "roc-star: macOS effects unavailable"
+
+	register_sqlite! : () => U8
+	register_sqlite! = || crash "roc-star: macOS effects unavailable"
 	register_http! : () => U8
 	register_http! = || crash "roc-star: macOS effects unavailable"
 	register_workers! : () => U8
