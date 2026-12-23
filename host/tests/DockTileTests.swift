@@ -24,9 +24,8 @@ enum DockTileTests {
             try check(firstTimer.timeInterval == 0.1 && content?.indicator.isIndeterminate == true,
                       "Indeterminate progress needs a native bar with a 10 Hz redraw.")
             let firstFire = firstTimer.fireDate
-            RunLoop.main.run(until: firstFire.addingTimeInterval(0.05))
-            try check(firstTimer.fireDate > firstFire && tile.contentView === content,
-                      "The installed timer did not fire with the indeterminate tile mounted.")
+            try MainLoop.wait { firstTimer.fireDate > firstFire }
+            try check(tile.contentView === content, "A redraw replaced the indeterminate tile.")
             host.apply([0] + AlertTests.attr("badge", "text:2", at: 2))
             try check(host.dockTile.timer === firstTimer && tile.contentView === content && tile.badgeLabel == "2",
                       "A badge update restarted the progress bar.")
