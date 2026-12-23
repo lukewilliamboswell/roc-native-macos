@@ -373,7 +373,7 @@ of the process and their wakeups to `samples`, and a job's waits to
 
 A cancelled or timed-out worker job now stops within about 20 ms, even in a
 loop that never allocates or calls the host. The host handles `SIGUSR1` for
-this. `(await-work)` also waits for stopped jobs to end. In capture schema 8
+this. `(await-work)` also waits for stopped jobs to end and for handles to close. In capture schema 8
 `worker_jobs` records how long each took, and in `stop_tries` how often the stop
 tried to interrupt it.
 

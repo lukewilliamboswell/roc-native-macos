@@ -637,7 +637,7 @@ answer automatically.
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds
 | `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`. Before the first action or `await-work` it belongs in the setup
 | `(database-pages "name" N)` | lets the app's database of that name grow to `N` pages from its next statement, so a spec can fill the disk and make room again
-| `(await-work)` | releases held worker answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks
+| `(await-work)` | releases held worker answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks, and for handles that close. When that takes longer, the message names what is left
 |===
 
 A delay runs from the time the app issued the effect. Answers use the

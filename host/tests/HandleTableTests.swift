@@ -529,6 +529,35 @@ enum HandleTableTests {
             try MainLoop.wait { settled }
             try check(HandleKind.testOnly.closing == 0, "The wait ended before the close.")
         },
+        Case("HandleTableTests.awaitWorkWaitsForACloseAlone") {
+            let host = HostSplitTests.makeHost(), page = HandleTable(closesElsewhere: true), slow = SlowProbe()
+            defer { host.stop() }
+            // A check that fails leaves no close behind for the next case.
+            defer { slow.mayEnd.signal() }
+            var ended: [Host.WorkEnd] = [], endsAtOnce: Bool?
+            /// Let the driver wait until it is suspended or has ended.
+            @MainActor func awaitWork() throws {
+                (ended, endsAtOnce) = ([], nil)
+                Task { @MainActor in ended.append(await host.awaitWorkOrTimeout()) }
+                Task { @MainActor in endsAtOnce = !ended.isEmpty }
+                try MainLoop.wait { endsAtOnce != nil && (host.pending.waiterCount == 1 || !ended.isEmpty) }
+            }
+            // The turn before let a handle go and asked for nothing.
+            let box = try require(page.mint(slow, as: .testOnly), "Could not mint a handle.")
+            _ = page.route(RocBoxU64.allocation(of: box))
+            _ = page.drainReleased()
+            try check(slow.began.wait(timeout: .now() + 5) == .success, "The close did not begin.")
+            try check(host.pending.requests == 0 && host.pending.posted == 0, "Something else is pending.")
+            try awaitWork()
+            try check(ended.isEmpty && HandleKind.testOnly.closing == 1, "The wait ended before the close: \(ended).")
+            try check(host.pending.left == "handles that close: 1 \(HandleKind.testOnly.name)", "The driver would say that this is left: \(host.pending.left).")
+            slow.mayEnd.signal()
+            try MainLoop.wait { !ended.isEmpty }
+            try check(ended == [.settled] && HandleKind.testOnly.closing == 0, "The wait did not end with the close: \(ended).")
+
+            try awaitWork()
+            try check(ended == [.settled] && endsAtOnce == true, "With nothing pending, the driver waited.")
+        },
         Case("HandleTableTests.aJobClosesAHandleThatRocStillHas") {
             let table = HandleTable(), probe = ReleaseProbe(), before = HandleKind.testOnly.open
             let box = try require(table.mint(probe, as: .testOnly), "Could not mint a handle."), token = RocBoxU64.value(of: box)

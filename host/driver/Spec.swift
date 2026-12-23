@@ -313,7 +313,7 @@ extension Host {
                     let ended = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
                     if ended != .settled, host.canTurn() {
-                        let why = ended == .waitsForClock ? Host.onlyClockIsLeftText : "worker jobs or file operations were still in flight after 30 s"
+                        let why = ended == .waitsForClock ? Host.onlyClockIsLeftText : "after 30 s this was still under way: \(host.pending.left)"
                         host.emit("@\(line.k) fail \(why): \(host.serviceTable[8]?.updatedJobSummary() ?? "no worker pool")")
                         host.failureScreenshot()
                         host.endSpec(1)
@@ -419,7 +419,7 @@ extension Host {
                 CATransaction.flush()
                 Observe.current?.endLaunch()
             }
-            if host.pending.posted == 0, FrameClock.shared.isSettled, AssetPictures.shared.isSettled, host.canTurn() { return host }
+            if host.pending.isSettled(.posted), FrameClock.shared.isSettled, AssetPictures.shared.isSettled, host.canTurn() { return host }
         }
         return nil
     }
@@ -429,7 +429,7 @@ extension Host {
     enum WorkEnd { case settled, waitsForClock, timedOut }
 
     func awaitWorkOrTimeout(_ duration: Duration = .seconds(30)) async -> WorkEnd {
-        if pending.requests == 0, pending.posted == 0 { return .settled }
+        if pending.isSettled(.all) { return .settled }
         let clock = ContinuousClock()
         let deadline = clock.now + duration
         return await withTaskGroup(of: WorkEnd.self) { group in

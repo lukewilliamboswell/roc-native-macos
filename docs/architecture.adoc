@@ -903,11 +903,12 @@ The wait lasts as long as a request that loads the row is open: one
   can cancel a later effect. New timers wait for the next advance.
 . *The spec driver waits between turns.* Before a step it waits for posted
   work, forces layout and checks again in case layout posted more work or
-  a reload replaced the page. `(await-work)` also waits for requests, with
-  a 30-second deadline on `ContinuousClock`. Each suspended waiter has a
-  unique id. Completion, cancellation and retirement remove the waiter
-  before resuming it, so only one can win. On waking, the task checks the
-  counts again. This also covers work posted after that removal.
+  a reload replaced the page. `(await-work)` also waits for requests and for
+  handles that close, with a 30-second deadline on `ContinuousClock`.
+  `Pending.isSettled` alone decides whether anything is left. Each suspended
+  waiter has a unique id. Completion, cancellation and retirement remove the
+  waiter before resuming it, so only one can win. On waking, the task asks
+  again. This also covers work posted after that removal.
 . *Ordered callbacks share a queue.* Separate tasks can inherit different
   priorities. Their creation order does not guarantee delivery order.
   `MainActorFIFO` appends startup opportunities, service answers, timers that are due,

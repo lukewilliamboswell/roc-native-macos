@@ -50,16 +50,16 @@ package final class Pending {
         resumeSettled()
     }
 
+    /// Resume each waiter that has nothing left to wait for, and see to it that
+    /// something looks again for the others. A close ends on another thread, at
+    /// any moment. So one look decides both: when a waiter stays because of a
+    /// close, this asks to hear of its end, also if it has ended by then.
     private func resumeSettled() {
-        for (id, waiter) in waiters where isSettled(waiter.kinds) {
+        let closes = !HandleClosing.isIdle
+        for (id, waiter) in waiters where isSettled(waiter.kinds, closes: closes) {
             cancelWaiter(id)
         }
-        watchClosing()
-    }
-
-    /// A close that ends is no work of this page's, so look again then.
-    private func watchClosing() {
-        guard !isWatchingClosing, !waiters.isEmpty, !HandleClosing.isIdle else { return }
+        guard closes, !waiters.isEmpty, !isWatchingClosing else { return }
         isWatchingClosing = true
         HandleClosing.whenIdle { [weak self] in
             self?.isWatchingClosing = false
@@ -67,8 +67,22 @@ package final class Pending {
         }
     }
 
-    private func isSettled(_ kinds: WorkSet) -> Bool {
-        (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0 && HandleClosing.isIdle)
+    /// What `settled(.all)` still waits for, for the message when it takes too long.
+    package var left: String {
+        let closing = HandleKind.allCases.filter { $0.closing > 0 }.map { "\($0.closing) \($0.name)" }
+        var parts: [String] = []
+        if requests > 0 { parts.append("worker jobs, file operations or audio loads: \(requests)") }
+        if posted > 0 { parts.append("callbacks: \(posted)") }
+        if !closing.isEmpty { parts.append("handles that close: \(closing.joined(separator: ", "))") }
+        return parts.isEmpty ? "nothing any more" : parts.joined(separator: "; ")
+    }
+
+    /// Whether `settled` has nothing to wait for. Ask this and not the counts,
+    /// which miss what closes.
+    package func isSettled(_ kinds: WorkSet) -> Bool { isSettled(kinds, closes: !HandleClosing.isIdle) }
+
+    private func isSettled(_ kinds: WorkSet, closes: Bool) -> Bool {
+        (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0 && !closes)
     }
 
     package func settled(_ kinds: WorkSet) async {
@@ -83,7 +97,7 @@ package final class Pending {
                         continuation.resume()
                     } else {
                         waiters[id] = Waiter(kinds: kinds, continuation: continuation)
-                        watchClosing()
+                        resumeSettled()
                     }
                 }
             } onCancel: {
