@@ -221,9 +221,9 @@ enum MainThreadWatchTests {
             try MainLoop.wait { (0..<30).allSatisfy { _ in ObserveSampler.threadState(blocked) == .waiting } }
         },
         Case("MainThreadWatchTests.aQueuedThreadReadsAsWorking") {
-            // Work of the lowest priority runs on some of the cores at most.
-            // With one thread more than those, one is always in the queue.
-            let counters = (0...backgroundCores()).map { _ in Counter() }
+            // With one thread more than the cores, one is always in the queue.
+            // All have the usual priority, so each gets its first turn soon.
+            let counters = (0...ProcessInfo.processInfo.activeProcessorCount).map { _ in Counter() }
             defer { for counter in counters { counter.stop() } }
             var states: [MainThreadWatch.State] = []
             try MainLoop.wait {
@@ -236,41 +236,25 @@ enum MainThreadWatchTests {
         },
     ]
 
-    /// The cores that take work of the lowest priority: the efficiency cores,
-    /// or all of them on a Mac that has no such kind.
-    private static func backgroundCores() -> Int {
-        var count: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        guard sysctlbyname("hw.perflevel1.logicalcpu", &count, &size, nil, 0) == 0, count > 0 else {
-            return ProcessInfo.processInfo.activeProcessorCount
-        }
-        return Int(count)
-    }
-
     /// A thread that only counts, so it stands still only when no core runs it.
     private final class Counter: Sendable {
         private let count = Atomic<Int>(0)
-        private let lowered = Atomic<Bool>(false)
         private let stopped = Atomic<Bool>(false)
         private let port = Atomic<mach_port_t>(0)
 
         init() {
             let thread = Thread { [self] in
                 port.store(pthread_mach_thread_np(pthread_self()), ordering: .relaxed)
-                // Lowered only now, so a busy Mac doesn't keep it from beginning.
-                pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0)
-                lowered.store(true, ordering: .releasing)
-                while !stopped.load(ordering: .relaxed) { count.add(1, ordering: .relaxed) }
+                while !stopped.load(ordering: .relaxed) { count.add(1, ordering: .releasing) }
             }
             thread.start()
         }
 
         /// The state that macOS gives while the count stands still on both
-        /// sides of the question, or nil when the thread ran or does not have
-        /// its low priority yet. Its port is there once it has.
+        /// sides of the question, or nil when the thread ran or has not begun.
         func stateInQueue() -> MainThreadWatch.State? {
-            guard lowered.load(ordering: .acquiring) else { return nil }
-            let before = count.load(ordering: .relaxed)
+            let before = count.load(ordering: .acquiring)
+            guard before > 0 else { return nil }
             let start = HostClock.now()
             let state = ObserveSampler.threadState(port.load(ordering: .relaxed))
             while HostClock.elapsed(from: start, to: HostClock.now()) < 100_000 {}
