@@ -103,6 +103,9 @@ struct ChildRun: Sendable {
         let directory: String?
     }
 
+    /// The children that run now. Each has a time limit of its own.
+    static let running = Atomic<Int>(0)
+
     /// Tells a child that the runner started it for this case.
     static let ownOption = "--own"
 
@@ -147,6 +150,8 @@ struct ChildRun: Sendable {
         child.standardError = pipe
         let fd = pipe.fileHandleForReading.fileDescriptor
         guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw posixError() }
+        running.add(1, ordering: .relaxed)
+        defer { running.subtract(1, ordering: .relaxed) }
         try child.run()
         defer {
             if child.isRunning { kill(child.processIdentifier, SIGKILL) }

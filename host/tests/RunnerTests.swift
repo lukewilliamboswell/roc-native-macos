@@ -36,12 +36,23 @@ enum RunnerTests {
             usleep(2_000)
             try check(zl_clock() > before, "The clock is still held in the next case.")
         },
+        Case("RunnerTests.onlyIdleTimeIsWaiting", process: .own) {
+            let limit = CaseLimit()
+            limit.start("The wait")
+            defer { limit.stop() }
+            for _ in 0..<200 where limit.waited == 0 { usleep(20_000) }
+            try check(limit.waited > 0, "Nobody saw the case wait.")
+            limit.start("The work")
+            let started = HostClock.now()
+            while HostClock.elapsed(from: started, to: HostClock.now()) < 200_000_000 {}
+            try check(limit.waited == 0, "Work counted as waiting for \(limit.waited) ns.")
+        },
         Case("RunnerTests.slowCasesFail") {
-            try check(CaseCost.problem(processor: 1, elapsed: 5) == nil, "A case at its limits failed.")
-            let busy = CaseCost.problem(processor: 1.25, elapsed: 1.3)
+            try check(CaseCost.problem(processor: 1, waited: 4) == nil, "A case at its limits failed.")
+            let busy = CaseCost.problem(processor: 1.25, waited: 0)
             try check(busy?.hasPrefix("used 1.2 s of processor time, and the limit is 1 s.") == true, "\(busy ?? "Passed.")")
-            let waiting = CaseCost.problem(processor: 0.01, elapsed: 5.5)
-            try check(waiting?.hasPrefix("used 5.5 s of elapsed time, and the limit is 5 s.") == true, "\(waiting ?? "Passed.")")
+            let waiting = CaseCost.problem(processor: 0.01, waited: 5.5)
+            try check(waiting?.hasPrefix("waited 5.5 s with nothing to run, and the limit is 4 s.") == true, "\(waiting ?? "Passed.")")
         },
     ]
 

@@ -1,32 +1,37 @@
-## The most that one test may use in every run but `check -- --bench`.
-## Processor time is the same on a busy Mac, so its limit is close. The wide
-## limit on elapsed time catches a test that waits. The Swift runner has its
-## own limits for a host case (`host/tests/CaseCost.swift`).
+## The most that one test may use in every run but `check -- --bench`. Both
+## are much the same on a busy Mac: processor time, and the time in which a
+## test waits and has nothing to run. The Swift runner has its own limits for a
+## host case (`host/tests/CaseCost.swift`).
 TestCost := [].{
-	Limits : { cpu_ms : U64, elapsed_ms : U64 }
+	Limits : { cpu_ms : U64, waited_ms : U64 }
 
 	spec : Limits
-	spec = { cpu_ms: 2000, elapsed_ms: 5000 }
+	spec = { cpu_ms: 2000, waited_ms: 3000 }
 
-	## One `roc test`. The first after a platform change compiles the platform
-	## and runs its `expect`s too, which takes about 8 s.
-	suite : Limits
-	suite = { cpu_ms: 15000, elapsed_ms: 60000 }
+	## One `roc test`, which only computes and has nothing to wait for. The
+	## first after a platform change compiles the platform and runs its
+	## `expect`s too.
+	suite_cpu_ms : U64
+	suite_cpu_ms = 15000
+
+	## When one `roc test` is stopped, so that one that never ends is named. It
+	## judges nothing else, so it is as long as for a spec.
+	suite_ends_after_s : U64
+	suite_ends_after_s = 120
 
 	## The problem of a test that used more than its limits, or none.
 	problem : Limits, Limits -> Try({}, Str)
 	problem = |limits, used| {
-		(kind, spent, limit) = if (used.cpu_ms > limits.cpu_ms) ("processor time", used.cpu_ms, limits.cpu_ms) else ("elapsed time", used.elapsed_ms, limits.elapsed_ms)
-		if spent > limit {
-			Err("used ${tenths(spent)} s of ${kind}, and the limit is ${(limit // 1000).to_str()} s. Make the test faster, or put it behind `check -- --bench`.")
-		} else {
-			Ok({})
-		}
+		TestCost.cpu_problem(limits.cpu_ms, used.cpu_ms)?
+		over("waited ${tenths(used.waited_ms)} s with nothing to run", used.waited_ms, limits.waited_ms)
 	}
 
-	## Read what `time -p` prints after a program's own output.
-	timed : Str -> Try(Limits, [NoTimes])
-	timed = |text| {
+	cpu_problem : U64, U64 -> Try({}, Str)
+	cpu_problem = |limit, used| over("used ${tenths(used)} s of processor time", used, limit)
+
+	## Read the processor time from what `time -p` prints after a program's own output.
+	timed_cpu_ms : Str -> Try(U64, [NoTimes])
+	timed_cpu_ms = |text| {
 		read = |name| {
 			line = text.split_on("\n").keep_if(|item| item.starts_with("${name} ")).last() ?? ""
 			match line.drop_prefix("${name} ").trim().split_on(".") {
@@ -37,15 +42,23 @@ TestCost := [].{
 				_ => Err(NoTimes)
 			}
 		}
-		Ok({ cpu_ms: read("user")? + read("sys")?, elapsed_ms: read("real")? })
+		Ok(read("user")? + read("sys")?)
 	}
 }
+
+over : Str, U64, U64 -> Try({}, Str)
+over = |did, spent, limit|
+	if spent > limit {
+		Err("${did}, and the limit is ${(limit // 1000).to_str()} s. Make the test faster, or put it behind `check -- --bench`.")
+	} else {
+		Ok({})
+	}
 
 tenths : U64 -> Str
 tenths = |ms| "${(ms // 1000).to_str()}.${(ms % 1000 // 100).to_str()}"
 
-expect TestCost.problem(TestCost.spec, { cpu_ms: 2000, elapsed_ms: 5000 }) == Ok({})
-expect TestCost.problem(TestCost.spec, { cpu_ms: 2340, elapsed_ms: 9000 }) == Err("used 2.3 s of processor time, and the limit is 2 s. Make the test faster, or put it behind `check -- --bench`.")
-expect TestCost.problem(TestCost.spec, { cpu_ms: 40, elapsed_ms: 5100 }) == Err("used 5.1 s of elapsed time, and the limit is 5 s. Make the test faster, or put it behind `check -- --bench`.")
-expect TestCost.timed("All (2) tests passed.\nreal 7.97\nuser 7.29\nsys 0.05\n") == Ok({ cpu_ms: 7340, elapsed_ms: 7970 })
-expect TestCost.timed("real 1.00\n") == Err(NoTimes)
+expect TestCost.problem(TestCost.spec, { cpu_ms: 2000, waited_ms: 3000 }) == Ok({})
+expect TestCost.problem(TestCost.spec, { cpu_ms: 2340, waited_ms: 9000 }) == Err("used 2.3 s of processor time, and the limit is 2 s. Make the test faster, or put it behind `check -- --bench`.")
+expect TestCost.problem(TestCost.spec, { cpu_ms: 40, waited_ms: 3100 }) == Err("waited 3.1 s with nothing to run, and the limit is 3 s. Make the test faster, or put it behind `check -- --bench`.")
+expect TestCost.timed_cpu_ms("All (2) tests passed.\nreal 7.97\nuser 7.29\nsys 0.05\n") == Ok(7340)
+expect TestCost.timed_cpu_ms("real 1.00\n") == Err(NoTimes)

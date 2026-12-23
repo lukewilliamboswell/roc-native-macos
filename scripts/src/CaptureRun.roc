@@ -91,7 +91,18 @@ CaptureRun := [].{
 	## why a recording cannot be read.
 	costs! : List(SpecCase.Recording), [Unlimited, Limited(TestCost.Limits)] => { problems : List(Str), writer_ns : U64 }
 	costs! = |runs, limits| {
-		sql = "SELECT writer_active_ns, (SELECT CAST(value AS INTEGER) FROM metadata WHERE key='process_cpu_ns')/1000000, (SELECT MAX(exited_ns)/1000000 FROM threads WHERE role='ui') FROM recorder_health;"
+		# A test waits while the main thread has no tick and no job runs Roc
+		# code. A job that is ready for its next stretch and has no core counts
+		# until it gets one. A job that blocks its thread in a call seems to run.
+		sql =
+			\\WITH busy(start_ns, end_ns) AS (
+			\\    SELECT start_ns, end_ns FROM ticks UNION ALL SELECT start_ns, end_ns FROM spans WHERE span='roc-work'
+			\\), gaps AS (
+			\\    SELECT start_ns - MAX(end_ns) OVER (ORDER BY start_ns ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS ns FROM busy
+			\\)
+			\\SELECT writer_active_ns, (SELECT CAST(value AS INTEGER) FROM metadata WHERE key='process_cpu_ns')/1000000,
+			\\    COALESCE((SELECT SUM(ns) FROM gaps WHERE ns > 0), 0)/1000000
+			\\FROM recorder_health;
 		var $problems = []
 		var $writer = 0.U64
 		for run in runs {
@@ -112,13 +123,13 @@ CaptureRun := [].{
 	cost : Str, [Unlimited, Limited(TestCost.Limits)] -> Try(U64, Str)
 	cost = |row, limits|
 		match row.split_on("\t").map(U64.from_str) {
-			[Ok(writer_ns), Ok(cpu_ms), Ok(elapsed_ms)] => match limits {
+			[Ok(writer_ns), Ok(cpu_ms), Ok(waited_ms)] => match limits {
 				Unlimited => Ok(
 					{
 						writer_ns
 					},
 				)
-				Limited(most) => TestCost.problem(most, { cpu_ms, elapsed_ms }).map_ok(|_| writer_ns)
+				Limited(most) => TestCost.problem(most, { cpu_ms, waited_ms }).map_ok(|_| writer_ns)
 			}
 			_ => Err("does not say in its recording how long it took.")
 		}
@@ -163,4 +174,4 @@ database : Str -> Str
 database = |name| name.drop_suffix("-shm").drop_suffix("-wal")
 
 expect CaptureRun.cost("5\t40\t60", Limited(TestCost.spec)) == Ok(5) and CaptureRun.cost("5\t9000\t9000", Unlimited) == Ok(5)
-expect ["5\t2100\t60", "5\t40\t5100", "5\t\t60", ""].all(|row| CaptureRun.cost(row, Limited(TestCost.spec)).is_err())
+expect ["5\t2100\t60", "5\t40\t3100", "5\t\t60", ""].all(|row| CaptureRun.cost(row, Limited(TestCost.spec)).is_err())

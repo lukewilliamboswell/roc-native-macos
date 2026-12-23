@@ -1,4 +1,5 @@
 import cli.Cmd
+import cli.Duration
 import cli.Monotonic
 import cli.OsStr
 import cli.Sleep
@@ -10,9 +11,9 @@ import TestCost
 Jobs := [].{
 
 	## A command given a `timeout` is killed at its deadline and fails its job.
-	## With `limits`, the command runs under `time -p` and fails when it used
+	## With `cpu_limit`, the command runs under `time -p` and fails when it used
 	## more.
-	Step : { shown : Str, command : Cmd.Command, limits : [Unlimited, Limited(TestCost.Limits)] }
+	Step : { shown : Str, command : Cmd.Command, cpu_limit : [Unlimited, Milliseconds(U64)] }
 
 	## A job's steps run in order, and the first failure ends the job.
 	Job : { name : Str, steps : List(Step) }
@@ -81,15 +82,18 @@ Jobs := [].{
 	step = |program, args| {
 		shown: Str.join_with([program].concat(args), " "),
 		command: Cmd.new(OsStr.from_str(program)).args(args.map(OsStr.from_str)),
-		limits: Unlimited,
+		cpu_limit: Unlimited,
 	}
 
 	## Run one file's `expect`s within the limits of a suite.
 	roc_test : Str -> Step
 	roc_test = |path| {
-		..Jobs.step("/usr/bin/time", ["-p", "roc", "test", path]),
-		shown: "roc test ${path}",
-		limits: Limited(TestCost.suite),
+		timed = Jobs.step("/usr/bin/time", ["-p", "roc", "test", path])
+		{
+			shown: "roc test ${path}",
+			command: timed.command.timeout(Duration.seconds(TestCost.suite_ends_after_s)),
+			cpu_limit: Milliseconds(TestCost.suite_cpu_ms),
+		}
 	}
 }
 
@@ -105,7 +109,7 @@ run_jobs! = |limit, jobs, after_failure| {
 				[{ name, steps: [first, .. as later] }, .. as rest] => {
 					$waiting = rest
 					child = start!(first)?
-					$running = $running.append({ name, child, shown: first.shown, limits: first.limits, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
+					$running = $running.append({ name, child, shown: first.shown, cpu_limit: first.cpu_limit, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
 				}
 				[{ name, steps: [] }, .. as rest] => {
 					$waiting = rest
@@ -137,10 +141,10 @@ run_jobs! = |limit, jobs, after_failure| {
 					text = Str.from_utf8_lossy(output.stdout_bytes).concat(Str.from_utf8_lossy(output.stderr_bytes))
 					spent = Monotonic.elapsed!(active.step_started).to_millis()
 					Stdout.line!("RUN ${active.shown} (${spent.to_str()} ms)\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
-					slow = match active.limits {
+					slow = match active.cpu_limit {
 						Unlimited => ""
-						Limited(limits) => match TestCost.timed(text) {
-							Ok(used) => match TestCost.problem(limits, used) {
+						Milliseconds(most) => match TestCost.timed_cpu_ms(text) {
+							Ok(used) => match TestCost.cpu_problem(most, used) {
 								Ok({}) => ""
 								Err(problem) => "${active.shown} ${problem}"
 							}
@@ -156,7 +160,7 @@ run_jobs! = |limit, jobs, after_failure| {
 					} else {
 						match active.later {
 							[next, .. as later] => {
-								$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, limits: next.limits, later, step_started: Monotonic.now!() })
+								$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, cpu_limit: next.cpu_limit, later, step_started: Monotonic.now!() })
 							}
 							[] => {
 								$done = $done.append({ name: active.name, problem: "", ms })

@@ -161,13 +161,13 @@ enum Runner {
                 return nil
             }
         }
-        let elapsed = cost.elapsed
+        let elapsed = cost.elapsed, processor = HostClock.seconds(cost.processorTime), waited = HostClock.seconds(limit.waited)
         if let problem = press.problem {
             fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)
             return nil
         }
         #if !HOST_TEST_SANITIZED
-        if judged, let problem = cost.problem(elapsed: elapsed) {
+        if judged, let problem = CaseCost.problem(processor: processor, waited: waited) {
             fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)
             return nil
         }

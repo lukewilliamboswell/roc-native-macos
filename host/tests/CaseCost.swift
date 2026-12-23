@@ -1,12 +1,12 @@
 import Foundation
 @testable import HostCore
 
-/// What one case has used since it started. Processor time is the same on a
-/// busy Mac, so its limit is close. The wide limit on elapsed time catches a
-/// case that waits.
+/// What one case has used since it started. Both limits are much the same on a
+/// busy Mac: processor time, and the time in which the case waits and has
+/// nothing to run, which `CaseLimit` sees.
 struct CaseCost {
     static let processorLimit = 1.0
-    static let elapsedLimit = 5.0
+    static let waitedLimit = 4.0
 
     private let started = HostClock.now()
     private let used = CaseCost.processor()
@@ -15,16 +15,11 @@ struct CaseCost {
 
     var processorTime: UInt64 { Self.processor() - used }
 
-    func problem(elapsed: UInt64) -> String? {
-        Self.problem(processor: HostClock.seconds(processorTime), elapsed: HostClock.seconds(elapsed))
-    }
-
-    static func problem(processor: Double, elapsed: Double) -> String? {
-        let (kind, spent, limit) = processor > processorLimit
-            ? ("processor time", processor, processorLimit) : ("elapsed time", elapsed, elapsedLimit)
+    static func problem(processor: Double, waited: Double) -> String? {
+        let (did, spent, limit) = processor > processorLimit
+            ? ("used %.1f s of processor time", processor, processorLimit) : ("waited %.1f s with nothing to run", waited, waitedLimit)
         guard spent > limit else { return nil }
-        return String(format: "used %.1f s of %@, and the limit is %.0f s. Make the test faster, or put it behind check -- --bench.",
-                      spent, kind, limit)
+        return String(format: did + ", and the limit is %.0f s. Make the test faster, or put it behind check -- --bench.", spent, limit)
     }
 
     /// Cases run children, and those count as well.

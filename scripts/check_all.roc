@@ -858,7 +858,8 @@ test! = |tier, built, link_inputs| {
 			return Ok(unbuilt)
 		}
 	}
-	var $problems = run!("roc", ["test", "platform/main.roc"])?
+	declared = { name: "platform", steps: [Jobs.roc_test("platform/main.roc")] }
+	var $problems = Jobs.problems!(1, [declared]) ? |problem| TestsStopped(problem)
 	$problems = $problems.concat(declaration_checks!(Repo.program_tier(tier, built))?)
 	var $tests = []
 	var $selections = []
