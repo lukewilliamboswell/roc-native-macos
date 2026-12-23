@@ -17,6 +17,7 @@ import src/BuildProfile
 import src/Build
 import src/Facade
 import src/HostModules
+import src/HostRecord
 import src/HostSources
 import src/Jobs
 import src/Icon
@@ -169,7 +170,7 @@ swift_sources! = || {
 
 host_fingerprint! : Build.HostTarget, List(Str), Str => Try(Str, Str)
 host_fingerprint! = |target, sources, zig| {
-	paths = Build.host_inputs(sources, HostSources.zig!()?)
+	paths = Build.host_inputs(sources, HostSources.zig!()?, HostSources.headers!()?)
 	digests = Files.digests!(paths)?
 	var $files = []
 	for path in paths {
@@ -238,17 +239,16 @@ host! = |hosts, mode| {
 	for target in hosts {
 		fingerprint = host_fingerprint!(target, sources, version)?
 		library = "platform/${Build.host_library(target)}"
-		recorded = "platform/${Build.host_fingerprint_file(target)}"
-		found = (read!(recorded) ?? "").trim()
+		record = "platform/${Build.host_fingerprint_file(target)}"
+		found = HostRecord.read!({ library, record })
 		development = Build.development_fingerprint(fingerprint)
-		current = (Path.exists!(Path.utf8(library)) ?? Bool.False) and (found == fingerprint or (mode == Development and found == development))
+		current = Build.accepts_host({ found, fingerprint, development: mode == Development })
 		if current {
 			note!("build: ${library} is current (host fingerprint ${fingerprint})")
 		} else {
 			dir = if (mode == Development) Build.development_dir(target) else Build.objects_dir(target)
 			made = if (mode == Development) development else fingerprint
-			compile!(target, sources, dir, library, mode)?
-			write!(recorded, "${made}\n")?
+			HostRecord.replace!(record, made, || compile!(target, sources, dir, library, mode))?
 			note!("build: ${library}, host fingerprint ${made}")
 		}
 		copies!(target)?
@@ -279,7 +279,7 @@ compile! = |target, sources, dir, library, mode| {
 	compiles = groups.map(|group| { group, args: Build.swiftc_args(target, group, warnings) })
 	match mode {
 		Clean | Separate => fresh!(dir)?
-		Development => SwiftRecords.keep!(dir, compiles, { headers: Build.host_headers, facts: [capture!("swiftc", ["--version"])?, capture!("xcodebuild", ["-version"])?, "checkout ${root}"] })?
+		Development => SwiftRecords.keep!(dir, compiles, { headers: HostSources.headers!()?, facts: [capture!("swiftc", ["--version"])?, capture!("xcodebuild", ["-version"])?, "checkout ${root}"] })?
 	}
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
 	for path in HostModules.directories(dir, groups).append(parent) {
@@ -344,8 +344,11 @@ reproduce! = || {
 			return Err("two builds of the ${target.roc} host differ: ${first} and ${second}")
 		}
 		library = "platform/${Build.host_library(target)}"
-		write!("platform/${Build.host_fingerprint_file(target)}", "${fingerprint}\n")?
-		Path.copy!(Path.utf8(first_path), Path.utf8(library)) ? |error| "could not install ${library}: ${Str.inspect(error)}"
+		HostRecord.replace!(
+			"platform/${Build.host_fingerprint_file(target)}",
+			fingerprint,
+			|| Path.copy!(Path.utf8(first_path), Path.utf8(library)).map_err(|error| "could not install ${library}: ${Str.inspect(error)}"),
+		)?
 		note!("build: the ${target.roc} host is reproducible: both builds are sha256 ${first}; installed as ${library}, host fingerprint ${fingerprint}")
 		copies!(target)?
 	}

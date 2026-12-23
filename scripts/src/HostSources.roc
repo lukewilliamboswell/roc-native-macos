@@ -13,6 +13,21 @@ HostSources := [].{
 	zig! : () => Try(List(Str), Str)
 	zig! = || collect_files!("host/zig", ["host/zig/.zig-cache", "host/zig/zig-out", "host/zig/zig-pkg"], "")
 
+	## The module map of the host, and every header of the repository that it
+	## reaches.
+	headers! : () => Try(List(Str), Str)
+	headers! = || {
+		var $found = []
+		var $rest = ["host/module.modulemap"]
+		while !$rest.is_empty() {
+			path = $rest.first() ?? ""
+			text = Path.read_utf8!(Path.utf8(path)) ? |_| "Could not read ${path}, which a header of the host names."
+			$found = $found.append(path)
+			$rest = $rest.drop_first(1).concat(Build.included(path, text)).drop_if(|next| $found.contains(next))
+		}
+		Ok($found.sort_with(Build.compare))
+	}
+
 	collect_files! : Str, List(Str), Str => Try(List(Str), Str)
 	collect_files! = |root, skipped, suffix| {
 		directory = Path.utf8(root)

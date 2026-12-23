@@ -13,6 +13,7 @@ import cli.Stderr
 import cli.Stdout
 import src/Build
 import src/Bundle
+import src/HostRecord
 import src/Release
 import src/Repo
 import src/Spec
@@ -86,9 +87,11 @@ main! = |raw_args| {
 		}
 	}
 	for target in Build.host_targets {
-		recorded = Path.read_utf8!(Path.utf8("platform/${Build.host_fingerprint_file(target)}")) ?? ""
-		if Build.is_development(recorded) {
-			warn!("bundle: platform/${Build.host_library(target)} is a development build: run `blueprint run build -- --platform` first")
+		library = "platform/${Build.host_library(target)}"
+		recorded = HostRecord.read!({ library, record: "platform/${Build.host_fingerprint_file(target)}" })
+		if recorded.is_empty() or Build.is_development(recorded) {
+			what = if (recorded.is_empty()) "was left by a build that stopped" else "is a development build"
+			warn!("bundle: ${library} ${what}: run `blueprint run build -- --platform` first")
 			return Err(Exit(1))
 		}
 	}

@@ -99,6 +99,12 @@ Build := [].{
 	is_development : Str -> Bool
 	is_development = |recorded| recorded.starts_with("development ")
 
+	## Whether a library with the record `found` can be used as it is. A
+	## development build also accepts one that was compiled from clean, and no
+	## build accepts a library without a record.
+	accepts_host : { found : Str, fingerprint : Str, development : Bool } -> Bool
+	accepts_host = |{ found, fingerprint, development }| found == fingerprint or (development and found == Build.development_fingerprint(fingerprint))
+
 	## A target's host archive and its recorded fingerprint, under `platform/`.
 	host_library : HostTarget -> Str
 	host_library = |target| "targets/${target.roc}/libhost.a"
@@ -1054,20 +1060,23 @@ Build := [].{
 	libtool_args : Str, List(Str), Str -> List(Str)
 	libtool_args = |output, objects, runtime| ["-static", "-D", "-o", output].concat(objects.sort_with(Build.compare)).append(runtime)
 
-	## What the host's Swift modules read beside their Swift sources.
-	host_headers : List(Str)
-	host_headers = ["host/bridging.h", "host/module.modulemap", "host/roc_swift_abi.h"]
+	## The files of the repository that a C header or a module map names,
+	## each beside the file that names it.
+	included : Str, Str -> List(Str)
+	included = |path, text| {
+		parent = Str.join_with(path.split_on("/").drop_last(1), "/")
+		text.split_on("\n").map(Str.trim).keep_if(|line| line.starts_with("#include \"") or line.starts_with("#import \"") or line.starts_with("header \"")).map(|line| "${parent}/${line.split_on("\"").get(1) ?? ""}")
+	}
 
-	## Every archive input, including custom bridge declarations and the
-	## dependency hash inside the Zig package manifest.
-	host_inputs : List(Str), List(Str) -> List(Str)
-	host_inputs = |swift_sources, zig_sources| swift_sources.concat(zig_sources).concat(Build.host_headers).concat([
-		"scripts/build.roc",
-		"scripts/src/Build.roc",
-		"scripts/src/HostModules.roc",
-		"scripts/src/HostSources.roc",
-		"scripts/src/ZigBuild.roc",
-	]).sort_with(Build.compare)
+	## Every archive input: the sources, the headers that the bridge includes,
+	## the dependency hash inside the Zig package manifest, and the scripts
+	## that decide what is compiled and what an earlier build left can be used.
+	host_inputs : List(Str), List(Str), List(Str) -> List(Str)
+	host_inputs = |swift_sources, zig_sources, headers| {
+		scripts = ["scripts/build.roc"].concat(["Build", "Files", "HostModules", "HostRecord", "HostSources", "SwiftRecords", "ZigBuild"].map(|name| "scripts/src/${name}.roc"))
+		# The Zig runtime's header is one of its sources too.
+		swift_sources.concat(zig_sources).concat(headers.drop_if(|path| zig_sources.contains(path))).concat(scripts).sort_with(Build.compare)
+	}
 
 	## The text a target's host fingerprint is the SHA-256 of: a version, the
 	## target, the Swift compiler and Xcode that build it, the swiftc
@@ -1195,7 +1204,19 @@ expect
 expect Build.libtool_args("/x/libhost.a", ["Views.o", "App.o"], "/x/libzl.a") == ["-static", "-D", "-o", "/x/libhost.a", "App.o", "Views.o", "/x/libzl.a"]
 
 ## Fingerprint inputs include each nested source under its full path.
-expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"], ["host/zig/src/zl.zig", "host/zig/build.zig.zon"]) == ["host/app/App.swift", "host/bridging.h", "host/module.modulemap", "host/roc_swift_abi.h", "host/window/menu/Menu.swift", "host/zig/build.zig.zon", "host/zig/src/zl.zig", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/HostModules.roc", "scripts/src/HostSources.roc", "scripts/src/ZigBuild.roc"]
+expect Build.host_inputs(["host/window/menu/Menu.swift", "host/app/App.swift"], ["host/zig/include/zl.h", "host/zig/build.zig.zon"], ["host/module.modulemap", "host/zig/include/zl.h"]) == ["host/app/App.swift", "host/module.modulemap", "host/window/menu/Menu.swift", "host/zig/build.zig.zon", "host/zig/include/zl.h", "scripts/build.roc", "scripts/src/Build.roc", "scripts/src/Files.roc", "scripts/src/HostModules.roc", "scripts/src/HostRecord.roc", "scripts/src/HostSources.roc", "scripts/src/SwiftRecords.roc", "scripts/src/ZigBuild.roc"]
+
+expect Build.included("host/module.modulemap", "module A {\n    header \"bridging.h\"\n    export *\n}\n") == ["host/bridging.h"]
+expect Build.included("host/bridging.h", "#include \"roc.h\"\n#include <errno.h>\n#include \"zig/include/zl.h\"\n") == ["host/roc.h", "host/zig/include/zl.h"]
+
+## A library without a record, as a stopped build leaves it, is never used,
+## and a clean build does not use a development one.
+expect {
+	accepts = |found, development| Build.accepts_host({ found, fingerprint: "f", development })
+	!accepts("", Bool.True) and !accepts("", Bool.False) and !accepts("g", Bool.True)
+		and accepts("f", Bool.True) and accepts("f", Bool.False)
+		and accepts("development f", Bool.True) and !accepts("development f", Bool.False)
+}
 
 ## The machine's default target is not part of the fingerprint: the
 ## explicit one is.

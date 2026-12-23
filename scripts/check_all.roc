@@ -21,6 +21,7 @@ import src/CaptureFixtures
 import src/CaptureRun
 import src/CaptureTimes
 import src/HostModules
+import src/HostRecord
 import src/HostTestLock
 import src/Icon
 import src/Jobs
@@ -826,6 +827,7 @@ scripts! = || {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
 	$problems = $problems.concat(CaptureFixtures.run!(capture_schema!()?)?)
+	$problems = $problems.concat(HostRecord.check!("build/host-record-check") ? |problem| BuildFailed(problem))
 	$problems = $problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?)
 	$problems = $problems.concat(grant_entry_points!()?)
 	var $maps = []
