@@ -29,7 +29,7 @@ the Xcode tools. The stages run in the order shown.
 | `fmt` | `roc fmt --check` over the platform, glue, examples, fixture apps, matrix fixtures, roc-star suites and tool, and `roc-stable fmt --check` over the scripts
 | `scripts` | the scripts' `expect` tests, synthetic capture checks using the host's schema, and the C module maps under `host/` against `HostModules.clang`
 | `specs` | every spec under `examples/, bench/, tests/apps/` and `tests/matrix/` parses. An allocation bound in them is for a dev build, because no other build runs them
-| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, and that `plans/README.md` has one row for each plan and the totals of its rows (`manual --update` only writes the index includes and those totals). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limit each PDF uses.
+| `manual` | the chapter map, headers, index includes, task evidence, manual references, the preparation of the PDFs, and that `plans/README.md` has one row for each plan and the totals of its rows (`manual --update` only writes the index includes and those totals). When these pass, `scripts/docs.py` builds the site and the two PDFs in `build/manual/`, because only the renderer knows what it accepts, and prints how much of the renderer's limits each PDF and the longest chapter use.
 | `glue` | the committed glue is what `glue/SwiftGlue.roc` generates with the `roc` on PATH (`build -- glue --check`)
 | `build` | `scripts/build.roc` with the `roc` on PATH
 | `tool` | `cli/Bundle.roc` and `cli/Queries.roc` match the Music and Counter templates and `observatory/queries/` (`tool --update` only writes both), `scripts/src/{BuildProfile,Icon,Meta,Spec,SpecFile,SpecRun}.roc` copy the tool's, `roc test cli/main.roc`, and every test in `tests/tool/launcher/` runs with the compiled tool. They exercise variant selection and a conflicting universal build. The launcher builds Checksum against the local platform, first bringing this Mac's host up to date with `build -- --platform --native` (which keeps a host the `build` stage compiled from clean), and checks its document type in `Info.plist`
@@ -240,13 +240,16 @@ every pull request and deploys `.docs-out/site` to GitHub Pages from `main`.
 The manual renderer takes a subset of AsciiDoc and refuses what it cannot
 render, such as a table too wide for the PDF page.
 
-The site holds every chapter. Print is two books: `roc-native-macos.pdf`
+The site has a page for each chapter, and its first page lists them under the
+topics of the printed contents. Print is two books: `roc-native-macos.pdf`
 for app authors and `roc-native-macos-contributors.pdf` for contributors and
 maintainers. The `:audience:` in a chapter's header decides its book. A link
 to a chapter of the other book goes to the published site. The renderer
 accepts at most 16,384 text runs in a PDF, and each change of style starts a
-new run. The `manual` stage prints how much of that each book uses and warns
-above 90%. Print links to screenshots with a description of what each shows.
+new run. It also accepts at most 1,048,576 bytes of source for a page, with
+its listings. The `manual` stage prints how much of these each book and the
+longest chapter use, and warns above 90%. Print links to screenshots with a
+description of what each shows.
 
 `scripts/docs.py` stages a temporary copy of the manual for the site and for
 each book, and builds the three at the same time. The printed contents group

@@ -30,6 +30,9 @@ The manual is also two PDFs, one
 https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos.pdf[for app authors]
 and one
 https://lukewilliamboswell.github.io/roc-native-macos/roc-native-macos-contributors.pdf[for contributors].
+Each chapter is also a Markdown file, and
+https://lukewilliamboswell.github.io/roc-native-macos/llms.txt[llms.txt]
+lists them for a language model.
 
 // tag::chapters[]
 include::get-started.adoc[leveloffset=+1]

@@ -10,8 +10,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from docs import (AUTHORS, CONTRIBUTORS, LISTING_ROW, PDF_RUNS, TextRuns, build, output_directory,
-                  print_chapters, read_evidence, runs_report, show_evidence, web_chapter)
+from docs import (AUTHORS, CONTRIBUTORS, LISTING_ROW, PAGE_BYTES, PDF_RUNS, TextRuns, build, output_directory,
+                  page_bytes, page_report, print_chapters, read_evidence, runs_report, show_evidence, start_page,
+                  web_chapter)
 
 
 class Evidence(unittest.TestCase):
@@ -107,6 +108,16 @@ class ManualEditions(unittest.TestCase):
         self.assertNotIn("include::tool.adoc", index)
         self.assertIn(f"Also {site}#usage[Usage] and `xref:tool.adoc[Tool]`", sources["get-started"])
 
+    def test_the_first_page_lists_the_chapters_and_outlines_them(self):
+        page = start_page(self.index + "\nEnd.", self.chapters)
+        listed, outline = page.split("ifdef::backend-pdf[]\n")
+        self.assertIn("ifndef::backend-pdf[]\n\n== Build an app\n\n=== First steps\n\n"
+                      "* xref:get-started.adoc[Start]\n", listed)
+        self.assertIn("* xref:tool.adoc#the-tool[Tool]\nendif::[]", listed)
+        self.assertNotIn("include::", listed)
+        self.assertEqual(outline, "include::get-started.adoc[leveloffset=+1]\n\n"
+                                  "include::tool.adoc[leveloffset=+1]\nendif::[]\n\nEnd.")
+
     def test_web_keeps_body_and_only_real_headings_in_the_outline(self):
         for chapter in self.chapters.values():
             title, body = chapter.split("\n\n", 1)
@@ -197,6 +208,21 @@ class ManualEditions(unittest.TestCase):
                 self.assertEqual(Path("docs/index.adoc").read_text(), self.index)
             finally:
                 os.chdir(previous)
+
+
+class PageLimit(unittest.TestCase):
+    def test_counts_a_chapter_with_its_listings(self):
+        files = {"a.roc": "one\n# tag::part[]\ntwo\n# tag::inner[]\nthree\n# end::inner[]\n# end::part[]\nfour"}
+        for include, listing in (("a.roc[tag=part]", "two\nthree\n"), ("a.roc[]", files["a.roc"])):
+            with self.subTest(include=include):
+                self.assertEqual(page_bytes(f"= É\n\ninclude::{include}\n", files.get),
+                                 len(f"= É\n\n{listing}\n".encode()))
+
+    def test_reports_the_longest_chapter(self):
+        report = lambda size: page_report({"short": "x", "long": "x" * size}, None)
+        self.assertEqual(report(PAGE_BYTES // 2),
+                         "docs/long.adoc uses about 50% of the 1,048,576 bytes a page that roc-docs accepts.")
+        self.assertIn("WARNING: docs/long.adoc uses about 95%", report(PAGE_BYTES * 951 // 1000))
 
 
 class PdfLimit(unittest.TestCase):

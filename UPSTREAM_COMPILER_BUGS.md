@@ -1740,3 +1740,31 @@ Only the first two were seen to be needed. This was an unoptimised build on
 Apple silicon, and only its exit code was checked, not the look of the pages.
 When a roc-docs release builds the whole manual as one PDF, remove the count and
 its warning. The two books can stay, because each has its own readers.
+
+## roc-docs refuses a page with more than 1 MiB of source
+
+- Name: `roc-docs-source-limit`
+- Seen with: roc-docs tools-0.14.0
+- Marked in: `scripts/docs.py`
+
+The limit counts a page's own source and everything that it includes, so it
+stops an `index.adoc` that includes a long manual, although each chapter is
+short. In an empty folder:
+
+```sh
+mkdir probe
+printf '= Probe\n' > probe/index.adoc
+for name in a b c d e f g h; do
+	{ printf '= Part %s\n\n' $name; yes 'A line of text.' | head -n 10000; } > probe/$name.adoc
+	printf '\ninclude::%s.adoc[leveloffset=+1]\n' $name >> probe/index.adoc
+done
+roc-docs build --workspace . --docs-directory probe --pdf-filename a.pdf --output-directory out
+```
+
+```
+Preprocessing(ExpandedSourceTooLarge(1048576))
+```
+
+This no longer stops the manual. The first page of its site lists the chapters
+and does not hold their text, and the longest chapter uses about an eighth of
+the limit. The `manual` stage warns above 90%.

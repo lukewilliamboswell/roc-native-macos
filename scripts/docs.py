@@ -15,6 +15,10 @@ import tempfile
 # The most text runs that roc-docs accepts in one PDF.
 # TODO(roc-docs-run-limit)
 PDF_RUNS = 16384
+# The most bytes of source that roc-docs accepts for one page, with the
+# listings that it includes.
+# TODO(roc-docs-source-limit)
+PAGE_BYTES = 1048576
 # The characters that fit on one printed line of a listing.
 LISTING_ROW = 87
 
@@ -64,15 +68,49 @@ class TextRuns(HTMLParser):
             self.text += data
 
 
-def runs_report(name, page):
-    """Say how much of the renderer's limit a book uses, and warn close to it."""
-    runs = TextRuns()
-    runs.feed(page)
-    used = runs.count * 100 // PDF_RUNS
-    report = f"{name} uses about {used}% of the {PDF_RUNS:,} text runs that roc-docs accepts."
+def limit_report(name, size, limit, unit):
+    """Say how much of a limit of the renderer is used, and warn close to it."""
+    used = size * 100 // limit
+    report = f"{name} uses about {used}% of the {limit:,} {unit} that roc-docs accepts."
     if used <= 90:
         return report
     return f"WARNING: {report} Above the limit, the manual does not build."
+
+
+def runs_report(name, page):
+    runs = TextRuns()
+    runs.feed(page)
+    return limit_report(name, runs.count, PDF_RUNS, "text runs")
+
+
+LISTING = re.compile(r"(?m)^include::([^\[\n]+)\[(?:tag=([\w-]+))?\]$")
+TAG = re.compile(r"\b(tag|end)::([\w-]+)\[\]")
+
+
+def page_bytes(text, read):
+    """The size of a chapter's source with its listings, which `read` gives."""
+    def listing(match):
+        path, wanted = match.groups()
+        source = read(path)
+        if not wanted:
+            return source
+        lines, inside = [], False
+        for line in source.splitlines(keepends=True):
+            if tag := TAG.search(line):
+                if tag[2] == wanted:
+                    inside = tag[1] == "tag"
+            elif inside:
+                lines.append(line)
+        return "".join(lines)
+
+    return len(LISTING.sub(listing, text).encode())
+
+
+def page_report(chapters, read):
+    """The same for the site's longest page."""
+    sizes = {name: page_bytes(text, read) for name, text in chapters.items()}
+    longest = max(sizes, key=sizes.get)
+    return limit_report(f"docs/{longest}.adoc", sizes[longest], PAGE_BYTES, "bytes a page")
 
 
 # The print contents page shows three levels. Put parts, topics and
@@ -89,7 +127,7 @@ TOPICS = {
     "wire-numbers": ("", "Architecture and releases"),
 }
 INCLUDE = re.compile(r"(?m)^include::([\w-]+)\.adoc\[leveloffset=\+1\]$")
-TITLE = re.compile(r"^(?:\[#([\w-]+)\]\n)?= .+$", re.MULTILINE)
+TITLE = re.compile(r"^(?:\[#([\w-]+)\]\n)?= (.+)$", re.MULTILINE)
 INLINE = re.compile(
     r"`[^`]*`|xref:(?:([\w-]+)\.adoc)?(?:#([\w-]+))?\[|<<([\w-]+)(,|>>)"
 )
@@ -169,13 +207,33 @@ def print_chapters(index, chapters):
         name = match[1]
         if name not in chapters:
             return ""
-        part, topic = TOPICS.get(name, ("", ""))
-        header = f"== {part}\n\n" if part else ""
-        if topic:
-            header += f"=== {topic}\n\n"
-        return header + f"include::{name}.adoc[leveloffset=+3]"
+        return topic_headings(name) + f"include::{name}.adoc[leveloffset=+3]"
 
     return INCLUDE.sub(chapter, book_links(index, "index", titles)), book
+
+
+def topic_headings(name):
+    part, topic = TOPICS.get(name, ("", ""))
+    return (f"== {part}\n\n" if part else "") + (f"=== {topic}\n\n" if topic else "")
+
+
+def start_page(index, chapters):
+    """List the chapters on the site's first page, because each has its own.
+
+    The outline, which resolves the links between pages, still includes them.
+    """
+    names = INCLUDE.findall(index)
+    links = []
+    for name in names:
+        anchor, title = TITLE.match(chapters[name]).groups()
+        if headings := topic_headings(name):
+            links.append(f"\n{headings}")
+        links.append(f"* xref:{name}.adoc" + (f"#{anchor}" if anchor else "") + f"[{title}]\n")
+    outline = "\n\n".join(match[0] for match in INCLUDE.finditer(index))
+    listed = (f"ifndef::backend-pdf[]\n{''.join(links)}endif::[]\n\n"
+              f"ifdef::backend-pdf[]\n{outline}\nendif::[]")
+    first, last = INCLUDE.search(index).start(), [*INCLUDE.finditer(index)][-1].end()
+    return index[:first] + listed + index[last:]
 
 
 def contributors_index(index):
@@ -304,8 +362,7 @@ def show_evidence(name, text):
     lines += attributes
     end_section()
     if tests:
-        # roc-docs takes at most 1 MiB of expanded source, and evidence names
-        # many files, so a chapter has their address once.
+        # Evidence names many files, so a chapter has their address once.
         lines.insert(lines.index("\n"), f":source: {REPOSITORY}/blob/main\n")
     return "".join(lines)
 
@@ -437,14 +494,14 @@ def build(args):
         web = Path(Path(editions).name) / "web"
         with ThreadPoolExecutor() as pool:
             results = [
-                pool.submit(render, web_docs, web, index,
+                pool.submit(render, web_docs, web, start_page(index, chapters),
                             {name: web_chapter(text) for name, text in chapters.items()}),
                 *(pool.submit(render, folder, web.with_name(book), *print_chapters(opening, own))
                   for book, (folder, opening, own) in books.items()),
             ]
         if failed := next((job.result() for job in results if job.result()), 0):
             return failed
-        reports = []
+        reports = [page_report(chapters, lambda path: (Path("docs") / path).read_text(encoding="utf-8"))]
         for book in books:
             paper = web.with_name(book)
             # The first page of the site holds the whole book.
