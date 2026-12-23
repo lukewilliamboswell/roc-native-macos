@@ -59,85 +59,12 @@ Jobs := [].{
 	## in the order they ended. After a failure the running jobs finish and
 	## no more start, so a job missing from the result did not run.
 	run! : U64, List(Job) => Try(List(Done), Str)
-	run! = |limit, jobs| {
-		var $waiting = jobs
-		var $running = []
-		var $done = []
-		var $failed = Bool.False
-		while !$running.is_empty() or (!$waiting.is_empty() and !$failed) {
-			while $running.len() < limit and !$failed and !$waiting.is_empty() {
-				match $waiting {
-					[{ name, steps: [first, .. as later] }, .. as rest] => {
-						$waiting = rest
-						child = start!(first)?
-						$running = $running.append({ name, child, shown: first.shown, limits: first.limits, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
-					}
-					[{ name, steps: [] }, .. as rest] => {
-						$waiting = rest
-						$done = $done.append({ name, problem: "", ms: 0 })
-					}
-					[] => {}
-				}
-			}
-			var $still = []
-			for active in $running {
-				polled = match active.child.poll!() {
-					Ok(state) => state
-					Err(CmdErr(TimedOut(partial))) => TimedOut(partial)
-					Err(error) => return Err("Could not wait for ${active.shown}: ${Str.inspect(error)}.")
-				}
-				match polled {
-					TimedOut(partial) => {
-						ms = Monotonic.elapsed!(active.started).to_millis()
-						text = Str.from_utf8_lossy(partial.stdout_bytes).concat(Str.from_utf8_lossy(partial.stderr_bytes))
-						Stdout.line!("RUN ${active.shown}\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
-						$failed = Bool.True
-						$done = $done.append({ name: active.name, problem: "${active.shown} reached its time limit.", ms })
-					}
-					Running => {
-						$still = $still.append(active)
-					}
-					Finished(output) => {
-						ms = Monotonic.elapsed!(active.started).to_millis()
-						text = Str.from_utf8_lossy(output.stdout_bytes).concat(Str.from_utf8_lossy(output.stderr_bytes))
-						spent = Monotonic.elapsed!(active.step_started).to_millis()
-						Stdout.line!("RUN ${active.shown} (${spent.to_str()} ms)\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
-						slow = match active.limits {
-							Unlimited => ""
-							Limited(limits) => match TestCost.timed(text) {
-								Ok(used) => match TestCost.problem(limits, used) {
-									Ok({}) => ""
-									Err(problem) => "${active.shown} ${problem}"
-								}
-								Err(NoTimes) => "${active.shown} ended without the times of `time -p`."
-							}
-						}
-						if output.status != Exited(0) {
-							$failed = Bool.True
-							$done = $done.append({ name: active.name, problem: "${active.shown} failed with ${Str.inspect(output.status)}.", ms })
-						} else if !slow.is_empty() {
-							$failed = Bool.True
-							$done = $done.append({ name: active.name, problem: slow, ms })
-						} else {
-							match active.later {
-								[next, .. as later] => {
-									$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, limits: next.limits, later, step_started: Monotonic.now!() })
-								}
-								[] => {
-									$done = $done.append({ name: active.name, problem: "", ms })
-								}
-							}
-						}
-					}
-				}
-			}
-			$running = $still
-			if !$running.is_empty() {
-				Sleep.millis!(20) ? |_| "The jobs were interrupted."
-			}
-		}
-		Ok($done)
-	}
+	run! = |limit, jobs| run_jobs!(limit, jobs, StopStarting)
+
+	## The same, but every job runs, whatever fails. For jobs that take long and
+	## don't depend on one another, so that one run finds every failure.
+	run_every! : U64, List(Job) => Try(List(Done), Str)
+	run_every! = |limit, jobs| run_jobs!(limit, jobs, GoOn)
 
 	## The same, for callers that need only what failed.
 	problems! : U64, List(Job) => Try(List(Str), Str)
@@ -164,6 +91,87 @@ Jobs := [].{
 		shown: "roc test ${path}",
 		limits: Limited(TestCost.suite),
 	}
+}
+
+run_jobs! : U64, List(Jobs.Job), [StopStarting, GoOn] => Try(List(Jobs.Done), Str)
+run_jobs! = |limit, jobs, after_failure| {
+	var $waiting = jobs
+	var $running = []
+	var $done = []
+	var $failed = Bool.False
+	while !$running.is_empty() or (!$waiting.is_empty() and !$failed) {
+		while $running.len() < limit and !$failed and !$waiting.is_empty() {
+			match $waiting {
+				[{ name, steps: [first, .. as later] }, .. as rest] => {
+					$waiting = rest
+					child = start!(first)?
+					$running = $running.append({ name, child, shown: first.shown, limits: first.limits, later, started: Monotonic.now!(), step_started: Monotonic.now!() })
+				}
+				[{ name, steps: [] }, .. as rest] => {
+					$waiting = rest
+					$done = $done.append({ name, problem: "", ms: 0 })
+				}
+				[] => {}
+			}
+		}
+		var $still = []
+		for active in $running {
+			polled = match active.child.poll!() {
+				Ok(state) => state
+				Err(CmdErr(TimedOut(partial))) => TimedOut(partial)
+				Err(error) => return Err("Could not wait for ${active.shown}: ${Str.inspect(error)}.")
+			}
+			match polled {
+				TimedOut(partial) => {
+					ms = Monotonic.elapsed!(active.started).to_millis()
+					text = Str.from_utf8_lossy(partial.stdout_bytes).concat(Str.from_utf8_lossy(partial.stderr_bytes))
+					Stdout.line!("RUN ${active.shown}\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
+					$failed = after_failure == StopStarting
+					$done = $done.append({ name: active.name, problem: "${active.shown} reached its time limit.", ms })
+				}
+				Running => {
+					$still = $still.append(active)
+				}
+				Finished(output) => {
+					ms = Monotonic.elapsed!(active.started).to_millis()
+					text = Str.from_utf8_lossy(output.stdout_bytes).concat(Str.from_utf8_lossy(output.stderr_bytes))
+					spent = Monotonic.elapsed!(active.step_started).to_millis()
+					Stdout.line!("RUN ${active.shown} (${spent.to_str()} ms)\n${text.trim_end()}") ? |_| "Could not print the output of ${active.shown}."
+					slow = match active.limits {
+						Unlimited => ""
+						Limited(limits) => match TestCost.timed(text) {
+							Ok(used) => match TestCost.problem(limits, used) {
+								Ok({}) => ""
+								Err(problem) => "${active.shown} ${problem}"
+							}
+							Err(NoTimes) => "${active.shown} ended without the times of `time -p`."
+						}
+					}
+					if output.status != Exited(0) {
+						$failed = after_failure == StopStarting
+						$done = $done.append({ name: active.name, problem: "${active.shown} failed with ${Str.inspect(output.status)}.", ms })
+					} else if !slow.is_empty() {
+						$failed = after_failure == StopStarting
+						$done = $done.append({ name: active.name, problem: slow, ms })
+					} else {
+						match active.later {
+							[next, .. as later] => {
+								$still = $still.append({ ..active, child: start!(next)?, shown: next.shown, limits: next.limits, later, step_started: Monotonic.now!() })
+							}
+							[] => {
+								$done = $done.append({ name: active.name, problem: "", ms })
+							}
+						}
+					}
+				}
+			}
+		}
+		$running = $still
+		if !$running.is_empty() {
+			Sleep.millis!(20) ? |_| "The jobs were interrupted."
+		}
+	}
+	Ok($done)
 }
 
 start! : Jobs.Step => Try(Cmd.Child, Str)

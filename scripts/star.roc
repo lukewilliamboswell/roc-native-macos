@@ -151,40 +151,38 @@ targets! = |suite, name| {
 	if (lines.is_empty()) Err("${suite.name} declared no correctness targets.") else Ok({ program, lines })
 }
 
-## Build every suite, then run each one's properties in order beside other
-## suites.
+## Build every suite, then run every property and model, whatever fails. A run
+## takes long, so it names all that failed.
 campaigns! : List(StarPins.Suite), Jobs.Widths, Str => Try({}, Str)
 campaigns! = |suites, widths, suffix| {
 	name = "campaign${suffix}"
 	runs = 10000
 	passed(Programs.build!("roc", widths.heavy, suites.map(|suite| { entry: entry(suite, "correctness.roc"), output: "build/star/${suite.name}/${name}", flags: campaign_flags }))?)?
+	var $fresh = []
 	var $work = []
 	for suite in suites {
 		dir = "build/star/${suite.name}"
 		{ program, lines } = targets!(suite, name)?
-		# roc-star keeps the coverage and input of every example and has no
-		# setting for it, which came to gigabytes. A property that passed keeps
-		# only what a person reads. One that failed ends the suite here, with
-		# everything that replays it.
-		reports = "${dir}/.roc-star/reports"
-		trim = Jobs.step("find", trim_args(reports))
-		var $steps = [Jobs.step("rm", ["-rf", reports]), Jobs.step("mkdir", ["-p", reports])]
+		reports = "${dir}/${report_root}"
+		$fresh = $fresh.append({ name: suite.name, steps: [Jobs.step("rm", ["-rf", reports]), Jobs.step("mkdir", ["-p", reports])] })
 		for line in lines {
 			args = target_args(line, runs) ? |_| "Unknown roc-star target ${Str.inspect(line)} in ${suite.name}."
-			$steps = $steps.append(at(dir, program, args)).append(trim)
+			# roc-star keeps the coverage and input of every example and has no
+			# setting for it, which came to gigabytes. A property that passed
+			# keeps only what a person reads. A failure ends the job before
+			# that, with everything that replays it.
+			trim = if (line.contains("\t")) [] else [Jobs.step("find", trim_args("${reports}/${line}"))]
+			$work = $work.append({ name: "${suite.name} ${line}", steps: [at(dir, program, args)].concat(trim) })
 		}
-		$work = $work.append({ name: suite.name, steps: $steps })
 	}
-	problems = Jobs.problems!(widths.light, $work)?
-	passed(
-		problems.map(
-			|problem| match suites.find_first(|suite| problem.contains("/build/star/${suite.name}/${name} ")) {
-				Ok(suite) => "${problem} Everything that replays it is the newest entry of build/star/${suite.name}/.roc-star/reports/."
-				Err(_) => problem
-			},
-		),
-	)
+	Jobs.check(Jobs.run!(1, $fresh)?)?
+	problems = Jobs.run_every!(widths.light, $work)?.map(|job| job.problem).drop_if(Str.is_empty)
+	if (problems.is_empty()) Ok({}) else Err("${Str.join_with(problems, "\n")}\nEverything that replays a failure is in the folder of its --report-dir, under build/star/SUITE.")
 }
+
+## Where a suite's campaign keeps its reports, a folder for each property.
+report_root : Str
+report_root = ".roc-star/reports"
 
 ## The parts of a report that stay after a pass.
 report_files : List(Str)
@@ -271,8 +269,8 @@ prepare! = || {
 target_args : Str, U64 -> Try(List(Str), [UnknownKind])
 target_args = |line, runs|
 	match line.split_on("\t") {
-		[name] => Ok(["--target=${name}", "run", ".roc-star/corpus/${Crypto.SHA256.hash(name.to_utf8()).to_hex()}", "--seed=1", "--runs=${runs.to_str()}", "--agent"])
-		[name, kind] if model_kinds.contains(kind) => Ok(["suite", "--target=${name}", "--db=.roc-star/reports/${name}.sqlite"])
+		[name] => Ok(["--target=${name}", "run", ".roc-star/corpus/${Crypto.SHA256.hash(name.to_utf8()).to_hex()}", "--seed=1", "--runs=${runs.to_str()}", "--report-dir=${report_root}/${name}", "--agent"])
+		[name, kind] if model_kinds.contains(kind) => Ok(["suite", "--target=${name}", "--db=${report_root}/${name}.sqlite"])
 		_ => Err(UnknownKind)
 	}
 
@@ -298,7 +296,7 @@ bench_args = |long|
 
 ## Key the corpus by the target name so suite order and path separators
 ## cannot redirect a campaign to another property's inputs.
-expect target_args("parse", 10000) == Ok(["--target=parse", "run", ".roc-star/corpus/30c471f6aafbca7085640653eeef555e85eb0df1602c98a662814c27767d1188", "--seed=1", "--runs=10000", "--agent"]) and target_args("parse\tbench workload", 10000) == Err(UnknownKind)
+expect target_args("parse", 10000) == Ok(["--target=parse", "run", ".roc-star/corpus/30c471f6aafbca7085640653eeef555e85eb0df1602c98a662814c27767d1188", "--seed=1", "--runs=10000", "--report-dir=.roc-star/reports/parse", "--agent"]) and target_args("parse\tbench workload", 10000) == Err(UnknownKind)
 
 ## A model uses the suite runner, which writes its database below build/.
 expect target_args("stale\tmodel explore", 500) == Ok(["suite", "--target=stale", "--db=.roc-star/reports/stale.sqlite"])
