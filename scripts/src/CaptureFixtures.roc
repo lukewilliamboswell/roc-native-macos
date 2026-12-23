@@ -77,6 +77,8 @@ CaptureFixtures := [].{
 			("", "UPDATE worker_jobs SET outcome='failed'; INSERT INTO spec_rules VALUES (1,'jobs','','failed',1,'');"),
 			("", "UPDATE worker_jobs SET outcome='lost-crash'; UPDATE logs SET kind='crashed',thread_id=2; INSERT INTO spec_rules VALUES (1,'jobs','','lost-crash',1,'');"),
 			("Its app crashed.", "UPDATE worker_jobs SET outcome='lost-crash'; UPDATE logs SET kind='crashed'; INSERT INTO spec_rules VALUES (1,'jobs','','lost-crash',1,'');"),
+			# Only findings.sql reads this table, after the other answers.
+			("SQLite query \"findings\" failed", "DROP TABLE idle_work;"),
 			("The spec changed after it was recorded", "UPDATE spec_rules SET measure='other' WHERE rule='digest';"),
 		]
 		# The judge reads the spec's file, so the recordings name a real one.
