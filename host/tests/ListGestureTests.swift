@@ -10,6 +10,10 @@ import AppKit
 enum ListGestureTests {
     private static let list: UInt32 = 10, firstRow: UInt32 = 100
     private static let total = 1_000, held = 4
+    /// So few that the list shows them all. AppKit reads the place of an event in a
+    /// window that is not on the screen as another one, and scrolls a longer list
+    /// towards it during a drag.
+    private static let few = 6
 
     static let cases: [Case] = [
         Case("ListGestureTests.keysAreSentOneByOne") {
@@ -47,7 +51,7 @@ enum ListGestureTests {
             }
         },
         Case("ListGestureTests.dragSelectsARange") {
-            try withList { _, box in
+            try withList(rows: few) { _, box in
                 try click(box, row: 1, dragTo: 3)
                 try expect(["only 1", "extend 3"])
             }
@@ -72,7 +76,7 @@ enum ListGestureTests {
                 guard let table = (host.node(list).view as? ListBox)?.table else { return }
                 shown.append((0..<table.numberOfColumns).map { table.view(atColumn: $0, row: 1, makeIfNecessary: false)?.subviews.isEmpty == false })
             }
-            try check(shown == Array(repeating: [true, false], count: 3), "The columns that show the heading are \(shown).")
+            try check(shown == Array(repeating: [true, false], count: 4), "The columns that show the heading are \(shown).")
         },
         Case("ListGestureTests.clickOnARowThatBecomesAHeading") {
             try drag(from: 1, to: 1, sends: []) { host in
@@ -81,7 +85,7 @@ enum ListGestureTests {
         },
         Case("ListGestureTests.clickOnARowThatLeaves") {
             try drag(from: 1, to: 1, sends: []) { host in
-                host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(total - 1), at: list)
+                host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(few - 1), at: list)
                     + AlertTests.remove(firstRow + 1))
             }
         },
@@ -162,11 +166,11 @@ enum ListGestureTests {
         },
     ]
 
-    private static func withList(selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, _ run: (Host, ListBox) throws -> Void) throws {
+    private static func withList(selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
             for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200"), ("window-start", "0"),
-                                  ("view-rows", String(total)), ("view-order", "1")] {
+                                  ("view-rows", String(rows)), ("view-order", "1")] {
                 batch += AlertTests.attr(name, value, at: list)
             }
             if listens { batch += listen("gesture", at: list) }
@@ -218,19 +222,27 @@ enum ListGestureTests {
         box.table.convert(NSPoint(x: box.table.rect(ofColumn: 0).midX, y: box.table.rect(ofRow: row).midY), to: nil)
     }
 
+    /// Whether AppKit follows the mouse, and did when the turn ran.
+    @MainActor
+    private final class Follows {
+        var tracking = false, changed = false
+    }
+
     /// Press a row, let `change` run as a turn while AppKit follows the mouse, and
     /// release at another row or at the same one. The turn can find the pointer at
-    /// that row, on its way there or still at the press, and the list sends the same.
+    /// that row, on its way there or still at the press, or its first move can wait
+    /// for the turn. The list sends the same.
     private static func drag(selection: String = "many", columns: Bool = false, from first: Int, to last: Int, sends wanted: [String],
                              _ change: @escaping @MainActor (Host) -> Void = { _ in }) throws {
-        for reached in first == last ? [first] : [last, (first + last) / 2, first] {
-            try drag(selection: selection, columns: columns, from: first, to: last, reached: reached, sends: wanted, change)
+        let turns = first == last ? [(first, false)] : [(last, true), (first, false), ((first + last) / 2, false), (last, false)]
+        for (reached, moveWaits) in turns {
+            try drag(selection: selection, columns: columns, from: first, to: last, reached: reached, moveWaits: moveWaits, sends: wanted, change)
         }
     }
 
-    private static func drag(selection: String, columns: Bool, from first: Int, to last: Int, reached: Int, sends wanted: [String],
+    private static func drag(selection: String, columns: Bool, from first: Int, to last: Int, reached: Int, moveWaits: Bool, sends wanted: [String],
                              _ change: @escaping @MainActor (Host) -> Void) throws {
-        try withList(selection: selection, columns: columns) { host, box in
+        try withList(selection: selection, columns: columns, rows: few) { host, box in
             // The rows are measured as they are drawn, so ask for the place late. The
             // release keeps the place of the last drag, because the row can be gone.
             var place = NSPoint.zero
@@ -240,18 +252,21 @@ enum ListGestureTests {
                                    windowNumber: box.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1,
                                    pressure: type == .leftMouseUp ? 0 : 1)
             }
-            var step = 0, tracking = false, changed = false
+            let top = box.contentView.bounds.minY
+            var step = 0
+            let follows = Follows()
+            let turn: @MainActor @Sendable () -> Void = {
+                follows.changed = follows.tracking
+                change(host)
+            }
             let script = Timer(timeInterval: 0.005, repeats: true) { _ in
                 MainActor.assumeIsolated {
                     step += 1
                     switch step {
                     case 1 where reached != first, 4 where first != last:
                         if let event = mouse(.leftMouseDragged, step == 1 ? reached : last) { NSApp.postEvent(event, atStart: false) }
-                    case 2:
-                        MainActorHop.post {
-                            changed = tracking
-                            change(host)
-                        }
+                        if step == 1, moveWaits { turn() }
+                    case 2 where !moveWaits: MainActorHop.post(turn)
                     case 7: if let event = mouse(.leftMouseUp, last) { NSApp.postEvent(event, atStart: false) }
                     default: break
                     }
@@ -263,11 +278,12 @@ enum ListGestureTests {
                                   inMode: .eventTracking, dequeue: true) != nil {}
             RunLoop.main.add(script, forMode: .eventTracking)
             defer { script.invalidate() }
-            tracking = true
+            follows.tracking = true
             box.table.mouseDown(with: press)
-            tracking = false
-            try check(changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
-            try expect(wanted, "The turn found the pointer at row \(reached).")
+            follows.tracking = false
+            try check(box.contentView.bounds.minY == top, "The list scrolled during the drag.")
+            try check(follows.changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
+            try expect(wanted, "The turn found the pointer at row \(reached)\(moveWaits ? ", before the list knew" : "").")
         }
     }
 
