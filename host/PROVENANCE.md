@@ -312,7 +312,9 @@ compiled `TcpConnection.swift` lists these references.
 ## Programs a job runs
 
 A job starts another program with `posix_spawn`, whose file actions and attributes
-are declared and defined in XNU's public
+are declared in XNU's public
+[spawn.h](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/spawn/spawn.h)
+and defined in
 [posix_spawn.c](https://github.com/apple-oss-distributions/xnu/blob/main/libsyscall/wrappers/spawn/posix_spawn.c).
 `waitid` reads how it ended and leaves its number in use, from
 [XNU's system calls](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master).

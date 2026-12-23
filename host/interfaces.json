@@ -517,7 +517,7 @@
         },
         {
           "name": "_posix_spawn_file_actions_addchdir_np",
-          "evidence": "posix_spawn_file_actions_addchdir_np (man 3 posix_spawn_file_actions_addchdir_np; apple-oss-distributions/xnu, libsyscall/wrappers/spawn/posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
+          "evidence": "posix_spawn_file_actions_addchdir_np (apple-oss-distributions/xnu, libsyscall/wrappers/spawn/spawn.h and posix_spawn.c), in libSystem's libsystem_kernel, called by the compiled Swift host (host/workers/ChildProcess.swift)"
         },
         {
           "name": "_posix_spawn_file_actions_adddup2",
