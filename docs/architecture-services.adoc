@@ -731,7 +731,8 @@ counts, and another job gets a thread in its place.
 What others wait for:: A job in a `Sqlite.transaction!` keeps other jobs from writing. It does not
 give way until the transaction ends, because older jobs may never end, and then nobody could
 write. After its slice another job gets a thread in its place too. The same holds for a job
-that is at a row of a database without a write-ahead log.
+that is at a row of a database without a write-ahead log. With one, a reader holds up no writer
+and gives way, but the log grows with each write until that reader goes on.
 What a quit waits for:: A job with `on_quit: Finish` goes before all others once a quit
 waits for it: in the pool, in the line and past its slice. If it waits for a prepared state on
 a busy worker, it prepares its own. Once the app is certain to end, the jobs that nobody

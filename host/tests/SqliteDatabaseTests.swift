@@ -496,11 +496,12 @@ enum SqliteDatabaseTests {
                         try expect(db.run(execute("INSERT INTO t VALUES (?1)", [.int(id)])), changed(1, last: 1))
                     }
                     try begin(1)
+                    try check(database.isInTheWay, "A transaction holds nobody up.")
                     guard case .notYet = database.leaveJob() else { return try check(false, "A database left its job in a transaction.") }
                     database.breakCompiler(true)
                     try check(db.run([4]).first != 0, "The transaction was undone.")
                     database.breakCompiler(false)
-                    try check(database.leaveJob() == .leaves, "A database stayed after its transaction was undone.")
+                    try check(database.leaveJob() == .leaves && !database.isInTheWay, "A database stayed after its transaction was undone.")
                     try expect(other.run(execute("INSERT INTO t VALUES (2)")), changed(1, last: 1))
                     try expect(db.run([2, 0]), [0, 1])
                     database.breakCompiler(true)
@@ -510,6 +511,21 @@ enum SqliteDatabaseTests {
                     database.close()
                     try expect(other.run(execute("INSERT INTO t VALUES (3)")), changed(1, last: 2))
                     try expect(other.run(query("SELECT id FROM t")), result(["id"], [[.int(2)], [.int(3)]]))
+                }
+            }
+        },
+        // Without a write-ahead log a reader keeps others from writing.
+        Case("SqliteDatabaseTests.aDatabaseThatLeavesHoldsNobodyUp") {
+            try temporary { path in
+                var owner: OpaquePointer?
+                defer { sqlite3_close(owner) }
+                try check(sqlite3_open(path, &owner) == SQLITE_OK && sqlite3_exec(owner, "CREATE TABLE t (id INTEGER); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) INSERT INTO t SELECT i FROM n", nil, nil, nil) == SQLITE_OK, "The owner could not write.")
+                try with(path, readOnly: true) { db in
+                    let rows = try require(db.open("SELECT id FROM t").0, "The stream did not open.")
+                    try check(db.database.isInTheWay && sqlite3_exec(owner, "DELETE FROM t", nil, nil, nil) != SQLITE_OK, "The stream holds nobody up.")
+                    try check(db.database.leaveJob() == .leaves && !db.database.isInTheWay, "The database left and still holds others up.")
+                    rows.close()
+                    try check(!db.database.isInTheWay && sqlite3_exec(owner, "DELETE FROM t", nil, nil, nil) == SQLITE_OK, "The owner could not write after the stream.")
                 }
             }
         },

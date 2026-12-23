@@ -297,6 +297,7 @@ final class WorkerThread: @unchecked Sendable {
             context.pointee.system = JobSystem(order.system)
             let start = observation?.now()
             let outcome = run(order)
+            endsKeeping()
             timing = nil
             streaming = nil
             answering = nil
@@ -427,6 +428,13 @@ final class WorkerThread: @unchecked Sendable {
     func keepsThread(_ on: Bool) {
         inTheWay += on ? 1 : -1
         if inTheWay == (on ? 1 : 0) { zl_keep(on ? 1 : 0) }
+    }
+
+    /// A job that is over holds nothing, so the next one begins without its count.
+    private func endsKeeping() {
+        guard inTheWay != 0 else { return }
+        inTheWay = 0
+        zl_keep(0)
     }
 
     /// The thread in the recording. It changes when the job wakes.

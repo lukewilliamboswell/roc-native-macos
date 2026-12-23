@@ -263,12 +263,13 @@ static void drop_handles(RocList handles) {
     roc_dealloc((unsigned char *)handles.elements - ROC_BOX_U64_LIST_HEADER_BYTES, ROC_BOX_U64_ALIGNMENT);
 }
 
-// Jobs that go on on another thread in the middle of a call. What they compute is
-// in the segment of Roc's own code, and each reads its thread's number outside it.
-static atomic_uint computing, moves;
+// Jobs that give way in the middle of a call. What they compute is in the segment of
+// Roc's own code. macOS decides whether one goes on on another thread, so that is counted.
+static atomic_uint computing, moves, changes;
 static _Atomic(uint64_t) turned;
 uint32_t roc_test_computing(void) { return atomic_load(&computing); }
 uint32_t roc_test_moves(void) { return atomic_load(&moves); }
+uint32_t roc_test_thread_changes(void) { return atomic_load(&changes); }
 uint64_t roc_test_turned(void) { return atomic_load(&turned); }
 
 __attribute__((noinline, section("__ROC_TEXT,__text,regular,pure_instructions")))
@@ -284,13 +285,15 @@ static uint64_t thread_number(void) {
 
 static void allocate(size_t bytes) { roc_dealloc(roc_alloc(bytes, 8), 8); }
 
-// Allocates `bytes` before it moves and one more after that.
+// Allocates `bytes` before it gives way and one more after that.
 static void move(size_t bytes) {
     allocate(bytes);
     uint64_t from = thread_number();
     atomic_fetch_add(&computing, 1);
-    while (thread_number() == from) compute(100000, &turned);
+    (void)zl_slices(NULL);
+    while (zl_slices(NULL) == 0) compute(100000, &turned);
     atomic_fetch_add(&moves, 1);
+    if (thread_number() != from) atomic_fetch_add(&changes, 1);
     allocate(bytes + 1);
 }
 

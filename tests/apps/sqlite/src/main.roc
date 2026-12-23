@@ -33,6 +33,7 @@ main =
 			filled.registration(),
 			write_large.registration(),
 			keep.registration(),
+			keep_file.registration(),
 			keep_four.registration(),
 			ask_kept.registration(),
 			endless_kept.registration(),
@@ -188,8 +189,8 @@ held = Worker.task({
 	},
 })
 
-## Compute for longer than a slice in a transaction, whose end the others wait for, and
-## then without end.
+## Compute for longer than a slice in a transaction, and then without end. It waits
+## before each, which a spec can see.
 computed : Worker.Task({}, List(Str), Problem)
 computed = Worker.task({
 	name: "roc-native-macos.fixture/sqlite/computed",
@@ -199,6 +200,7 @@ computed = Worker.task({
 		turns = db.transaction!(
 			|open| {
 				_ = open.execute!({ sql: "INSERT INTO visits (note) VALUES ('Computed')" }) ? |problem| Query(problem)
+				_ = System.sleep!(10)
 				start = now_ms!()
 				var $turns = 0.U64
 				while now_ms!() < start + 5_000 {
@@ -210,6 +212,7 @@ computed = Worker.task({
 			Db(error) => Query(error)
 			User(error) => error
 		}
+		_ = System.sleep!(10)
 		Ok(never_ends(turns))
 	},
 })
@@ -428,15 +431,30 @@ keep = Worker.task({
 	name: "roc-native-macos.fixture/sqlite/keep",
 	run!: |_| {
 		db = Sqlite.open_memory!() ? |problem| Open(problem)
-		_ = db.execute!({ sql: "CREATE TEMP TABLE asked (note TEXT)" }) ? |problem| Query(problem)
-		numbers = db.rows({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) SELECT i FROM n" })
-		first = match Stream.next!(numbers) {
-			One({ item: Ok(row), .. }) => Str.inspect(row)
-			_ => "No row"
-		}
-		Ok({ db, lines: ["Kept after ${first}"] })
+		kept_halfway!(db, "SELECT i FROM n")
 	},
 })
+
+## The same with a database that a person dropped. Its rows keep others from writing.
+keep_file : Worker.Task(Engine.File, Kept, Problem)
+keep_file = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/keep-file",
+	run!: |file| {
+		db = Sqlite.open_readonly_file!(file) ? |problem| Open(problem)
+		kept_halfway!(db, "SELECT requests.id FROM n, requests")
+	},
+})
+
+kept_halfway! : Sqlite.Db, Str => Try(Kept, Problem)
+kept_halfway! = |db, select| {
+	_ = db.execute!({ sql: "CREATE TEMP TABLE asked (note TEXT)" }) ? |problem| Query(problem)
+	numbers = db.rows({ sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) ${select}" })
+	first = match Stream.next!(numbers) {
+		One({ item: Ok(row), .. }) => Str.inspect(row)
+		_ => "No row"
+	}
+	Ok({ db, lines: ["Kept after ${first}"] })
+}
 
 ## As many databases as one job can open, for the page to keep.
 keep_four : Worker.Task({}, List(Sqlite.Db), Problem)
@@ -491,7 +509,7 @@ Keeping : { db : Place, sent : Place, ask : KeptAsk }
 
 Place : [Nowhere, Here(Sqlite.Db)]
 
-KeptAsk : [Rest, Keep, AskIt(Sqlite.Db), Endlessly(Sqlite.Db)]
+KeptAsk : [Rest, Keep, KeepFile(Engine.File), AskIt(Sqlite.Db), Endlessly(Sqlite.Db)]
 
 store = Engine.store(
 	Databases,
@@ -549,6 +567,17 @@ view = ||
 			Ui.button("Hold a transaction", { on_press: Engine.handle(|_| [cells.beside.set(Transaction)]) }),
 			Ui.button("Write beside a writer", { on_press: Engine.handle(|_| [cells.beside.set(FirstLook)]) }),
 			Ui.button("Keep a database", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| { ..kept, ask: Keep })]) }),
+			Ui.drop_zone(
+				{
+					on_drop: Engine.handle(
+						|{ files, .. }| match files.first() {
+							Ok(file) => [cells.keeping.update(|kept| { ..kept, ask: KeepFile(file) })]
+							Err(_) => []
+						},
+					),
+				},
+				Ui.text("Drop a database here to keep it", {}),
+			),
 			Ui.button("Ask it", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.db, |db| AskIt(db)))]) }),
 			Ui.button("Ask it without end", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.db, |db| Endlessly(db)))]) }),
 			Ui.button("Ask the copy that was sent", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.sent, |db| AskIt(db)))]) }),
@@ -574,6 +603,7 @@ keeping : KeptAsk -> List(Engine.Ask(Kept, Worker.Error(Problem)))
 keeping = |ask| match ask {
 	Rest => []
 	Keep => [keep.ask({})]
+	KeepFile(file) => [keep_file.ask(file)]
 	AskIt(db) => [ask_kept.ask(db)]
 	Endlessly(db) => [endless_kept.ask(db)]
 }
@@ -610,7 +640,7 @@ plan = |scene| match scene {
 	Filling(mib) => [filled.ask(mib)]
 	Writing => [write_large.ask({})]
 	# An older job never ends, and a younger one writes.
-	Computing => [spin.ask(2), computed.ask({}), visit.ask({}).map_ok(|rows| rows.to_list().map(|row| Str.inspect(row)))]
+	Computing => [spin.ask(2), computed.ask({})]
 	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }
 

@@ -70,7 +70,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     private var hasWriters = false, hasReaders = false
     /// Another job can wait for this connection now. So the job that has it keeps its
     /// thread also after its slice, until this ends.
-    private var isInTheWay = false {
+    private(set) var isInTheWay = false {
         didSet {
             if isInTheWay != oldValue { WorkerContext.current?.pointee.thread.keepsThread(isInTheWay) }
         }
@@ -184,6 +184,8 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// keeps every other connection from writing, so it is undone now or the
     /// database closes.
     func leaveJob() -> Leaving {
+        // The next holder counts from zero, and so does this worker's next job.
+        defer { lookWhoWaits() }
         for rows in streams { end(rows) }
         if mustUndo {
             do throws(Failure) { _ = try rollback() } catch {

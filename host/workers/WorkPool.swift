@@ -673,7 +673,6 @@ extension WorkService {
         guard isSaving else { return }
         for (id, job) in work.jobs where !saves(job) {
             guard let (worker, commands) = work.schedule.quit(id) else { continue }
-            forgetReports(of: job)
             work.requested.removeValue(forKey: id)
             left(job, .running(worker), commands, "stopped by the quit", outcome: .cancelled)
         }

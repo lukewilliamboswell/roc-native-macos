@@ -40,13 +40,12 @@ enum WorkerSliceTests {
 
             try check(recording?.writer.stop() == .complete, "The capture failed to close.")
             let db = try SqliteLibrary(path: recording!.output.path, flags: SqliteLibrary.reader)
-            for (size, calls) in [(ROC_TEST_PREPARE_BYTES, 2), (ROC_TEST_FORGET_BYTES, 2)] {
-                let sizes = "SELECT thread_id, bytes, ROW_NUMBER() OVER (PARTITION BY bytes ORDER BY id) AS call FROM allocations WHERE kind='alloc' AND bytes IN (\(size),\(size + 1))"
-                try ObserveAllocationTests.expect(db, """
-                    WITH a AS (\(sizes))
-                    SELECT COUNT(*) FROM a JOIN a AS b ON b.call=a.call AND b.bytes=a.bytes+1 AND b.thread_id<>a.thread_id
-                    """, "\(calls)")
-            }
+            // Each of two preparations and two releases, with the thread that each part had.
+            let sizes = [ROC_TEST_PREPARE_BYTES, ROC_TEST_FORGET_BYTES].flatMap { ["\($0)", "\($0 + 1)"] }.joined(separator: ",")
+            try ObserveAllocationTests.expect(db, """
+                WITH a AS (SELECT thread_id, bytes, ROW_NUMBER() OVER (PARTITION BY bytes ORDER BY id) AS call FROM allocations WHERE kind='alloc' AND bytes IN (\(sizes)))
+                SELECT COUNT(*) || ' ' || SUM(b.thread_id<>a.thread_id) FROM a JOIN a AS b ON b.call=a.call AND b.bytes=a.bytes+1
+                """, "4 \(roc_test_thread_changes())")
         }
     }
 
@@ -277,7 +276,7 @@ enum WorkerSliceTests {
         /// It is older than every other, so the others give way to it.
         func sendEndless() { thread.send(.run(order(.work, input: 0)), place: 0) }
 
-        /// Run an order in which `moves` calls go on on another thread.
+        /// Run an order in which `moves` calls give way.
         func run(_ mode: WorkerSchedule.Mode, input: UInt32, moves: UInt32, elder: Worker? = nil) throws -> JobOutcome {
             let before = answers, moved = roc_test_moves()
             send(mode, input: input)
@@ -286,7 +285,7 @@ enum WorkerSliceTests {
             } else {
                 try giveWay(elder) { self.answers > before }
             }
-            try check(roc_test_moves() - moved == moves, "\(roc_test_moves() - moved) calls went on on another thread, and not \(moves).")
+            try check(roc_test_moves() - moved == moves, "\(roc_test_moves() - moved) calls gave way, and not \(moves).")
             return said.outcomes.withLock { $0.last! }
         }
 
@@ -295,7 +294,7 @@ enum WorkerSliceTests {
             runs += 1
             thread.send(.forget(turn: runs))
             try giveWay(nil) { self.said.forgot.load(ordering: .relaxed) > before }
-            try check(roc_test_moves() - moved == 1, "A release did not go on on another thread.")
+            try check(roc_test_moves() - moved == 1, "A release did not give way.")
         }
 
         /// Older jobs take its thread, again and again, until it is done.

@@ -81,18 +81,19 @@ uint32_t roc_test_computing_begun(void);
 // bytes of its input say, with memory for its state already taken.
 enum { ROC_TEST_CRASHES, ROC_TEST_ENDLESS, ROC_TEST_PREPARES };
 PrepareForHost roc_test_ending_preparation(RocList job, RocList handles);
-// These give way in the middle of a preparation, and of the release of its state, until
-// they go on on another thread. Each allocates its bytes before that and one more after.
+// These compute in the middle of a preparation, and of the release of its state, until
+// they have given way. Each allocates its bytes before that and one more after.
 // The preparation keeps its input, and with ROC_TEST_ENDLESS it never ends. The job
 // answers with what the state holds.
 enum { ROC_TEST_PREPARE_BYTES = 1301, ROC_TEST_FORGET_BYTES = 1401 };
 PrepareForHost roc_test_moving_preparation(RocList job, RocList handles);
 void roc_test_moving_forget(RocBox held);
 AskForHost roc_test_telling_job(RocBox state, RocList job, RocList handles);
-// How many calls compute or have computed, how many have moved, and a count that
-// changes while one computes.
+// How many calls compute or have computed, how many have given way, how many of those
+// went on on another thread, and a count that changes while one computes.
 uint32_t roc_test_computing(void);
 uint32_t roc_test_moves(void);
+uint32_t roc_test_thread_changes(void);
 uint64_t roc_test_turned(void);
 // A job that answers with no files and one zero, and keeps its state.
 AskForHost roc_test_keeping_job(RocBox state, RocList job, RocList handles);
