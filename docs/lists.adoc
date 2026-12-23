@@ -495,6 +495,18 @@ It shows most in a worker's job and in a value that a function has just made,
 because nothing else holds that value. `Dict.insert_all`, `List.concat` and the
 operations on sets are right with the same value twice.
 
+[#passed-local-function]
+=== Give a helper the row, not a function
+// TODO(passed-local-function)
+
+In a row, the function you give to `Engine.when` or `Engine.switch` may call a helper
+of yours. Give the helper the row or a signal of it, as in `part(row, case)`. Don't
+give it a function that you made in the row, such as
+`title = || row.field(|task| task.title)`.
+
+A defect in Roc 0.1.0 can stop an app that has this shape and was built with the dev
+profile. It ends on signal 11 when the page opens, and `roc check` says nothing.
+
 === Save the whole list
 
 Watch the table so a change to a hidden task is saved too. Sort by table

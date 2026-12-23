@@ -1722,6 +1722,88 @@ On 23 December 2026 we searched the engine, `platform/`, `cli/`, `examples/`,
 inside. The only one is `same` in `engine/IdIndex.roc`, which does not use its
 parameters again. Once the pinned compiler has a fix, the tuple can come back.
 
+## A dev build loses what a passed local function holds
+
+- Name: `passed-local-function`
+- Seen with: 0.1.0
+- Marked in: `docs/lists.adoc`
+- Upstream: none found. We looked through the issues of roc-lang/roc with four
+  descriptions of it on 24 December 2026.
+
+An app built with `--opt=dev` stops on signal 11 when its page mounts, and
+`roc check` says nothing. A local function that is passed on is called without
+the values it holds, and reads through a null pointer. We know one shape that
+does it, and every part is needed:
+
+- a function that is generic over its context, such as a page or a part of a
+  page without an annotation, or with `Engine.Elem(_)`;
+- in a row in it, a local function that holds the row;
+- a function given to `Engine.switch` or `Engine.when`, which holds the local
+  function and passes it to a third function;
+- the third function calls it.
+
+Save this as `build/passed-local/src/main.roc`.
+
+```roc
+app [grants, main] { pf: platform "../../../platform/main.roc" }
+
+import pf.Engine
+import pf.Grants
+import pf.Ui
+
+grants : Grants.Config
+grants = Grants.none
+
+part = |number, case| if (case == 0) Ui.text(number().map(U64.to_str), {}) else Ui.text("odd", {})
+
+page = || Ui.vstack(
+	{},
+	[
+		Engine.each(
+			Engine.const(Engine.Rows.distinct([1.U64, 2], U64.to_str)),
+			|row| {
+				number = || row.field(|n| n)
+				Ui.hstack({}, [Engine.switch(number().map(|n| n % 2), [0, 1], |case| part(number, case))])
+			},
+		),
+	],
+)
+
+main : Engine.Program(_)
+main = Engine.program(page)
+```
+
+Save this as `build/passed-local/tests/specs/mount.scm`.
+
+```scheme
+(test "mount"
+  (steps
+    (expect-visible (text "2"))))
+```
+
+Build the platform with `blueprint run build -- --platform --native`. Then run
+`roc ../../cli/main.roc test --profile dev` in `build/passed-local`. The spec
+fails with "the app stopped on signal 11 at the address 0xb". With
+`--profile size` it passes. With `--opt=speed --specialize=no`, as the Speed
+profile builds, we ran the same shape on the engine alone, which stops in dev
+too, and it passed.
+
+An annotation of `part` or of `number` changes nothing. The program runs when:
+
+- `page` has a type that names its root, or its text stands in `main`;
+- the body of `part` stands in the function given to `switch`;
+- `part` is called in the row and not in a `switch`;
+- `number` is the signal itself, `row.field(|n| n)`, and not a function;
+- `part` gets the row and calls `row.field`.
+
+We have no program without the engine. Five attempts with the same shape, one
+with a small copy of its types, did not crash.
+
+The workaround is to give the helper the row, or the signal itself. No app,
+bench or listing of ours has the shape. Remove the section
+"Give a helper the row, not a function" of `docs/lists.adoc` with the first
+release that runs the program above.
+
 ## Freeing a list of lists in an unspecialized build allocates
 
 - Name: `free-work-stack`
