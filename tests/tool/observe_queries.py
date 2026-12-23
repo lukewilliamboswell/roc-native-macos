@@ -1,6 +1,7 @@
 """Check report values with Counter's driven capture and controlled comparisons."""
 from contextlib import closing
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -19,7 +20,9 @@ def reports(db, name, limits=None):
     for line in source.splitlines(keepends=True):
         statement += line
         if sqlite3.complete_statement(statement):
-            result.append([dict(row) for row in db.execute(statement)])
+            ran = db.execute(statement, {"seq": 10})
+            if ran.description:
+                result.append([dict(row) for row in ran])
             statement = ""
     assert not statement.strip(), (name, statement)
     return result
@@ -1105,6 +1108,32 @@ def check_query_growth(capture, directory):
             assert large < 5 * small, f"{name}.sql took {small} units of work for 1,000 turns and {large} for 4,000, in one tick: {one_tick}"
 
 
+def check_query_planning(capture, directory):
+    """Every report is planned in proportion to its length. SQLite plans a CTE again at every use."""
+    path = directory / "planned.db"
+    comparable_capture(capture, path)
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory = sqlite3.Row
+        for other in ("other", "medium", "large"):
+            db.execute(f"ATTACH DATABASE ? AS {other}", (str(path),))
+        for query in sorted(Path("observatory/queries").glob("*.sql")):
+            if query.stem == "targets":
+                continue
+            asked = 0
+
+            def allow(*_):
+                nonlocal asked
+                asked += 1
+                return sqlite3.SQLITE_OK
+
+            # SQLite asks once for each column that the planner reads.
+            db.set_authorizer(allow)
+            reports(db, query.stem)
+            db.set_authorizer(None)
+            words = len(re.findall(r"\w+", re.sub(r"--.*", "", query.read_text(encoding="utf-8"))))
+            assert asked < 10 * words, f"SQLite read {asked} columns to plan the {words} words of {query}. Make a part that is used more than once a temporary table."
+
+
 def check_worker_capture(path):
     """Work on another thread is not the page's, and each answer is compared with its own."""
     with TemporaryDirectory(dir="build") as tmp, closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source:
@@ -1337,6 +1366,7 @@ if __name__ == "__main__":
         check_findings(db, Path(tmp))
         check_rises(db, Path(tmp))
         check_query_growth(db, Path(tmp))
+        check_query_planning(db, Path(tmp))
         check_mount_owners(db, Path(tmp) / "mounts.db")
         check_comparison(db, Path(tmp))
         check_old_spec_steps(db, Path(tmp))

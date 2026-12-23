@@ -616,6 +616,13 @@ Before you add a check on performance or behaviour, find its place here:
 | How the work of a pure value grows, at a size that no spec can reach | A host unit test that counts its operations at two sizes, such as `WorkerPoolModelTests.waitingJobsCostNothing`
 |===
 
+In a query, a part that is used more than once is a temporary table, as in
+`findings.sql`. SQLite plans a common table expression again at every use, and
+those inside it each time, so a few that build on each other cost more than
+reading the capture. A temporary table is outside the capture, which stays
+read-only. A savepoint around the query drops the tables at its end.
+`tests/tool/observe_queries.py` counts what the planner reads for each query.
+
 The scripts only record, run the queries and print the result. Do not keep
 measurements, baselines or exceptions in files of their own.
 

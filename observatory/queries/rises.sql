@@ -49,46 +49,42 @@
 -- Two recordings of one build with different amounts of data show how its
 -- work grows: a count that rises with the data is listed here.
 
-WITH RECURSIVE
-wanted (family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('sync_work'), ('alloc_totals'), ('effects'), ('worker_jobs'), ('main_thread')),
-statuses AS (
-    SELECT w.family, m.status, m.omitted_events, 'before' AS side FROM wanted AS w LEFT JOIN main.measurement_status AS m USING (family)
-    UNION ALL
-    SELECT w.family, m.status, m.omitted_events, 'after' FROM wanted AS w LEFT JOIN other.measurement_status AS m USING (family)
-),
-evidence AS (
-    SELECT
-        CASE
-            WHEN SUM(status IS NULL OR status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
-            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(omitted_events) || ' omitted'
-            ELSE 'complete'
-        END AS evidence_status,
-        COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
-    FROM statuses
-),
-turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, effect_id, worked) AS MATERIALIZED (
-    SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
-        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
-        MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)),
-        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
-            WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
-        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
-        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
-        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
-    FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
-    LEFT JOIN (SELECT turn_id, SUM(waiting_ns + own_threads_ns) AS waited, SUM(engine_waiting_ns + engine_own_threads_ns) AS engine_waited FROM main.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
-    UNION ALL
-    SELECT 'b', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
-        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
-        MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)),
-        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
-            WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
-        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
-        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
-        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
-    FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
-    LEFT JOIN (SELECT turn_id, SUM(waiting_ns + own_threads_ns) AS waited, SUM(engine_waiting_ns + engine_own_threads_ns) AS engine_waited FROM other.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
-),
+-- Each part that is used more than once is a table. SQLite plans a CTE again
+-- at every use, and those of the parts inside it each time. The savepoint
+-- drops the tables at the end, and one state of the capture answers for all.
+SAVEPOINT report;
+
+CREATE TEMP TABLE wanted (family);
+INSERT INTO wanted
+VALUES ('ticks'), ('turns'), ('syncs'), ('sync_work'), ('alloc_totals'), ('effects'), ('worker_jobs'), ('main_thread');
+
+CREATE TEMP TABLE turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, effect_id, worked);
+INSERT INTO turned
+SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
+    MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
+    MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)),
+    CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
+        WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
+    t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+    CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
+    MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
+FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
+LEFT JOIN (SELECT turn_id, SUM(waiting_ns + own_threads_ns) AS waited, SUM(engine_waiting_ns + engine_own_threads_ns) AS engine_waited FROM main.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
+UNION ALL
+SELECT 'b', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
+    MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
+    MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)),
+    CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
+        WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
+    t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
+    CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
+    MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
+FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
+LEFT JOIN (SELECT turn_id, SUM(waiting_ns + own_threads_ns) AS waited, SUM(engine_waiting_ns + engine_own_threads_ns) AS engine_waited FROM other.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id;
+
+CREATE TEMP TABLE updates (side, place, sync_id, changed, opens);
+INSERT INTO updates
+WITH
 -- An update belongs to the last turn of its tick that started before it.
 -- One pass in time order finds that turn even in a tick of many thousands.
 timeline (side, tick_id, start_ns, end_ns, is_sync, id, place, turn_end, opens, changed) AS (
@@ -105,16 +101,20 @@ owned AS (
     SELECT *, MAX(place) OVER (PARTITION BY side, tick_id, turn) AS turn_place,
         MAX(turn_end) OVER (PARTITION BY side, tick_id, turn) AS until
     FROM grouped
-),
-updates (side, place, sync_id, changed, opens) AS MATERIALIZED (
-    SELECT side, turn_place, id, changed, opens FROM owned WHERE is_sync = 1 AND turn_place IS NOT NULL AND end_ns <= until
-),
+)
+SELECT side, turn_place, id, changed, opens FROM owned WHERE is_sync = 1 AND turn_place IS NOT NULL AND end_ns <= until;
+
+CREATE TEMP TABLE unlike (reason);
+INSERT INTO unlike
+WITH
 kinds AS (
     SELECT kind, SUM(side = 'a') AS a, SUM(side = 'b') AS b FROM turned GROUP BY kind
-),
-unlike (reason) AS (
-    SELECT kind || ' turns: ' || a || ' before, ' || b || ' after' FROM kinds WHERE a <> b
-),
+)
+SELECT kind || ' turns: ' || a || ' before, ' || b || ' after' FROM kinds WHERE a <> b;
+
+CREATE TEMP TABLE answers (side, asked, link, id);
+INSERT INTO answers
+WITH
 -- A turn asks for its effects in the same order in both recordings, so an
 -- answer is known by the turn that asked, the kind of effect, its number
 -- among them and, for a stream, the number of the answer.
@@ -126,81 +126,153 @@ requests (side, turn_id, link, effect_id, from_ns, until_ns) AS MATERIALIZED (
     SELECT 'b', turn_id, kind || '.' || ROW_NUMBER() OVER (PARTITION BY turn_id, kind ORDER BY ts_ns, id), effect_id, ts_ns,
         LEAD(ts_ns, 1, 9223372036854775807) OVER (PARTITION BY effect_id ORDER BY ts_ns, id)
     FROM other.effects WHERE event = 'requested'
-),
-answers (side, asked, link, id) AS MATERIALIZED (
-    SELECT t.side, r.turn_id, r.link || '.' || ROW_NUMBER() OVER (PARTITION BY t.side, r.effect_id, r.from_ns ORDER BY t.start_ns, t.id), t.id
-    FROM turned AS t JOIN requests AS r
-        ON r.side = t.side AND r.effect_id = t.effect_id AND t.start_ns >= r.from_ns AND t.start_ns < r.until_ns
-),
-matched (a_id, b_id) AS (
+)
+SELECT t.side, r.turn_id, r.link || '.' || ROW_NUMBER() OVER (PARTITION BY t.side, r.effect_id, r.from_ns ORDER BY t.start_ns, t.id), t.id
+FROM turned AS t JOIN requests AS r
+    ON r.side = t.side AND r.effect_id = t.effect_id AND t.start_ns >= r.from_ns AND t.start_ns < r.until_ns;
+
+CREATE TEMP TABLE matched (a_id, b_id);
+INSERT INTO matched
+WITH RECURSIVE found (a_id, b_id) AS (
     SELECT a.id, b.id FROM turned AS a JOIN turned AS b ON b.place = a.place
     WHERE a.side = 'a' AND b.side = 'b' AND a.effect_id IS NULL
     UNION ALL
-    SELECT a.id, b.id FROM matched AS m
+    SELECT a.id, b.id FROM found AS m
     JOIN answers AS a ON a.side = 'a' AND a.asked = m.a_id
     JOIN answers AS b ON b.side = 'b' AND b.asked = m.b_id AND b.link = a.link
-),
+)
+SELECT * FROM found;
+
 -- An answer without a partner is compared by its place, and counts as one
 -- that arrived in another order.
-partners (a_id, b_id, answer) AS MATERIALIZED (
-    SELECT m.a_id, m.b_id, a.effect_id IS NOT NULL FROM matched AS m JOIN turned AS a ON a.side = 'a' AND a.id = m.a_id
-    UNION ALL
-    SELECT a.id, b.id, 1 FROM (
-        SELECT id, ROW_NUMBER() OVER (ORDER BY start_ns, id) AS nth FROM turned WHERE side = 'a' AND effect_id IS NOT NULL AND id NOT IN (SELECT a_id FROM matched)
-    ) AS a JOIN (
-        SELECT id, ROW_NUMBER() OVER (ORDER BY start_ns, id) AS nth FROM turned WHERE side = 'b' AND effect_id IS NOT NULL AND id NOT IN (SELECT b_id FROM matched)
-    ) AS b USING (nth)
-),
-arrivals (differ) AS MATERIALIZED (
-    SELECT EXISTS (SELECT 1 FROM (
-        SELECT ROW_NUMBER() OVER (ORDER BY a_id) AS a, ROW_NUMBER() OVER (ORDER BY b_id) AS b FROM partners WHERE answer
-    ) WHERE a <> b) OR EXISTS (SELECT 1 FROM turned WHERE side = 'a' AND effect_id IS NOT NULL AND id NOT IN (SELECT a_id FROM matched))
-),
+CREATE TEMP TABLE partners (a_id, b_id, answer);
+INSERT INTO partners
+SELECT m.a_id, m.b_id, a.effect_id IS NOT NULL FROM matched AS m JOIN turned AS a ON a.side = 'a' AND a.id = m.a_id
+UNION ALL
+SELECT a.id, b.id, 1 FROM (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY start_ns, id) AS nth FROM turned WHERE side = 'a' AND effect_id IS NOT NULL AND id NOT IN (SELECT a_id FROM matched)
+) AS a JOIN (
+    SELECT id, ROW_NUMBER() OVER (ORDER BY start_ns, id) AS nth FROM turned WHERE side = 'b' AND effect_id IS NOT NULL AND id NOT IN (SELECT b_id FROM matched)
+) AS b USING (nth);
+
+CREATE TEMP TABLE arrivals (differ);
+INSERT INTO arrivals
+SELECT EXISTS (SELECT 1 FROM (
+    SELECT ROW_NUMBER() OVER (ORDER BY a_id) AS a, ROW_NUMBER() OVER (ORDER BY b_id) AS b FROM partners WHERE answer
+) WHERE a <> b) OR EXISTS (SELECT 1 FROM turned WHERE side = 'a' AND effect_id IS NOT NULL AND id NOT IN (SELECT a_id FROM matched));
+
 -- The measured turns: b_place names one, and says where it was before.
-named AS MATERIALIZED (
-    SELECT p.a_id, p.b_id, p.answer, a.place AS a_place, b.place AS b_place, a.kind,
-        CASE WHEN a.place = b.place THEN b.place ELSE b.place || ' (before, ' || a.place || ')' END AS shown,
-        a.total AS a_total, b.total AS b_total, a.engine AS a_engine, b.engine AS b_engine, a.rest AS a_rest, b.rest AS b_rest,
-        a.worked AS a_worked, b.worked AS b_worked
-    FROM partners AS p JOIN turned AS a ON a.side = 'a' AND a.id = p.a_id JOIN turned AS b ON b.side = 'b' AND b.id = p.b_id
-),
+CREATE TEMP TABLE named AS
+SELECT p.a_id, p.b_id, p.answer, a.place AS a_place, b.place AS b_place, a.kind,
+    CASE WHEN a.place = b.place THEN b.place ELSE b.place || ' (before, ' || a.place || ')' END AS shown,
+    a.total AS a_total, b.total AS b_total, a.engine AS a_engine, b.engine AS b_engine, a.rest AS a_rest, b.rest AS b_rest,
+    a.worked AS a_worked, b.worked AS b_worked
+FROM partners AS p JOIN turned AS a ON a.side = 'a' AND a.id = p.a_id JOIN turned AS b ON b.side = 'b' AND b.id = p.b_id;
+
 -- The counters that both recordings have. A recording names its counters in
 -- metadata, so one it names and has no row for is zero.
-gaps (op, gap) AS (
-    SELECT o.op, 'not recorded ' || l.side
-    FROM (SELECT op FROM main.sync_work UNION SELECT op FROM other.sync_work) AS o
-    CROSS JOIN (
-        SELECT 'before' AS side, (SELECT value FROM main.metadata WHERE key = 'work_counters') AS names
-        UNION ALL SELECT 'after', (SELECT value FROM other.metadata WHERE key = 'work_counters')
-    ) AS l
-    WHERE COALESCE(instr(',' || l.names || ',', ',' || o.op || ','), 0) = 0
-),
-operations (side, place, what, value, floor) AS (
-    SELECT side, place, 'allocations', allocs, 10 FROM turned
-    UNION ALL SELECT side, place, 'allocated-bytes', alloc_bytes, 1024 FROM turned
-    UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
-    UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
-    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
-        WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
-    UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN other.sync_work AS w ON w.sync_id = u.sync_id
-        WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
-),
-operated AS MATERIALIZED (
-    SELECT side, place, what, floor, SUM(value) AS value FROM operations GROUP BY side, place, what, floor
-),
-whats AS (SELECT DISTINCT what, floor FROM operations),
-counts (b_id, answer, shown, what, floor, a, b) AS MATERIALIZED (
-    SELECT n.b_id, n.answer, n.shown, w.what, w.floor, COALESCE(a.value, 0), COALESCE(b.value, 0)
-    FROM named AS n JOIN whats AS w
-    LEFT JOIN operated AS a ON a.side = 'a' AND a.place = n.a_place AND a.what = w.what
-    LEFT JOIN operated AS b ON b.side = 'b' AND b.place = n.b_place AND b.what = w.what
-    WHERE a.value IS NOT NULL OR b.value IS NOT NULL OR n.answer
-),
+CREATE TEMP TABLE gaps (op, gap);
+INSERT INTO gaps
+SELECT o.op, 'not recorded ' || l.side
+FROM (SELECT op FROM main.sync_work UNION SELECT op FROM other.sync_work) AS o
+CROSS JOIN (
+    SELECT 'before' AS side, (SELECT value FROM main.metadata WHERE key = 'work_counters') AS names
+    UNION ALL SELECT 'after', (SELECT value FROM other.metadata WHERE key = 'work_counters')
+) AS l
+WHERE COALESCE(instr(',' || l.names || ',', ',' || o.op || ','), 0) = 0;
+
+CREATE TEMP TABLE operations (side, place, what, value, floor);
+INSERT INTO operations
+SELECT side, place, 'allocations', allocs, 10 FROM turned
+UNION ALL SELECT side, place, 'allocated-bytes', alloc_bytes, 1024 FROM turned
+UNION ALL SELECT side, place, 'command-bytes', bytes, 64 FROM turned
+UNION ALL SELECT side, place, 'changed nodes', changed, 1 FROM updates
+UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN main.sync_work AS w ON w.sync_id = u.sync_id
+    WHERE u.side = 'a' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps)
+UNION ALL SELECT u.side, u.place, w.op, w.count, 1 FROM updates AS u JOIN other.sync_work AS w ON w.sync_id = u.sync_id
+    WHERE u.side = 'b' AND w.op NOT IN ('command-bytes', 'roc-turn') AND w.op NOT IN (SELECT op FROM gaps);
+
+CREATE TEMP TABLE operated AS
+SELECT side, place, what, floor, SUM(value) AS value FROM operations GROUP BY side, place, what, floor;
+
+CREATE TEMP TABLE counts (b_id, answer, shown, what, floor, a, b);
+INSERT INTO counts
+WITH
+whats AS MATERIALIZED (SELECT DISTINCT what, floor FROM operations)
+SELECT n.b_id, n.answer, n.shown, w.what, w.floor, COALESCE(a.value, 0), COALESCE(b.value, 0)
+FROM named AS n JOIN whats AS w
+LEFT JOIN operated AS a ON a.side = 'a' AND a.place = n.a_place AND a.what = w.what
+LEFT JOIN operated AS b ON b.side = 'b' AND b.place = n.b_place AND b.what = w.what
+WHERE a.value IS NOT NULL OR b.value IS NOT NULL OR n.answer;
+
 -- Each answer's count beside the one of the same rank before.
-ranked (b_id, what, was) AS MATERIALIZED (
-    SELECT b.b_id, b.what, a.a
-    FROM (SELECT b_id, what, ROW_NUMBER() OVER (PARTITION BY what ORDER BY b, b_id) AS nth FROM counts WHERE answer) AS b
-    JOIN (SELECT what, a, ROW_NUMBER() OVER (PARTITION BY what ORDER BY a, b_id) AS nth FROM counts WHERE answer) AS a USING (what, nth)
+CREATE TEMP TABLE ranked (b_id, what, was);
+INSERT INTO ranked
+SELECT b.b_id, b.what, a.a
+FROM (SELECT b_id, what, ROW_NUMBER() OVER (PARTITION BY what ORDER BY b, b_id) AS nth FROM counts WHERE answer) AS b
+JOIN (SELECT what, a, ROW_NUMBER() OVER (PARTITION BY what ORDER BY a, b_id) AS nth FROM counts WHERE answer) AS a USING (what, nth);
+
+-- Jobs run beside each other, so those of one task are counted together.
+CREATE TEMP TABLE jobs (task, what, floor, a_jobs, b_jobs, a, b);
+INSERT INTO jobs
+SELECT task, what, CASE WHEN what LIKE '%bytes' THEN 1024 ELSE 10 END, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
+FROM (
+    SELECT 'a' AS side, task, 'allocations' AS what, 1 AS ran, alloc_calls AS calls FROM main.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'b', task, 'allocations', 1, alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'a', task, 'allocated-bytes', 1, alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'b', task, 'allocated-bytes', 1, alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'a', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM main.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'b', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'a', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
+    UNION ALL SELECT 'b', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
+) GROUP BY task, what;
+
+CREATE TEMP TABLE openings AS
+SELECT DISTINCT place FROM updates WHERE side = 'b' AND opens;
+
+-- Only the wait of a turn that closes a window has the longer time, as in
+-- findings.sql.
+CREATE TEMP TABLE closings AS
+SELECT DISTINCT t.place FROM other.idle_work AS w JOIN turned AS t ON t.side = 'b' AND w.end_ns >= t.start_ns AND w.end_ns <= t.end_ns
+WHERE w.op = 'window-close' AND t.place NOT IN openings;
+
+-- The rest of a tick is what its longest turn leaves.
+CREATE TEMP TABLE timed (place, turn_id, answer, what, a, b);
+INSERT INTO timed
+SELECT shown, b_id, answer, CASE WHEN opens THEN 'mount or window' ELSE 'whole turn' END, a_total, b_total
+FROM (SELECT *, kind = 'mount' OR b_place IN openings OR b_place IN closings AS opens FROM named)
+UNION ALL
+SELECT shown, b_id, answer, 'whole turn', a_worked, b_worked FROM named WHERE kind <> 'mount' AND b_place IN closings
+UNION ALL
+SELECT shown, b_id, answer, 'engine and Roc', a_engine, b_engine FROM named WHERE kind <> 'mount' AND b_place NOT IN openings
+UNION ALL
+SELECT shown, b_id, answer, 'main thread', a_rest, b_rest FROM named WHERE a_rest IS NOT NULL AND b_rest IS NOT NULL;
+
+CREATE TEMP TABLE times (place, turn_id, what, a, b, target, freeze, was);
+INSERT INTO times
+SELECT t.place, t.turn_id, t.what, t.a, t.b, g.target_ns, g.freeze_ns,
+    CASE WHEN t.answer AND (SELECT differ FROM arrivals) THEN MAX(t.a, COALESCE(r.a, t.a)) ELSE t.a END
+FROM timed AS t JOIN targets AS g ON g.measure = t.what LEFT JOIN (
+    SELECT b.turn_id, b.what, a.a
+    FROM (SELECT turn_id, what, ROW_NUMBER() OVER (PARTITION BY what ORDER BY b, turn_id) AS nth FROM timed WHERE answer) AS b
+    JOIN (SELECT what, a, ROW_NUMBER() OVER (PARTITION BY what ORDER BY a, turn_id) AS nth FROM timed WHERE answer) AS a USING (what, nth)
+) AS r ON r.turn_id = t.turn_id AND r.what = t.what;
+
+WITH
+statuses AS (
+    SELECT w.family, m.status, m.omitted_events, 'before' AS side FROM wanted AS w LEFT JOIN main.measurement_status AS m USING (family)
+    UNION ALL
+    SELECT w.family, m.status, m.omitted_events, 'after' FROM wanted AS w LEFT JOIN other.measurement_status AS m USING (family)
+),
+evidence AS (
+    SELECT
+        CASE
+            WHEN SUM(status IS NULL OR status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+            WHEN SUM(status = 'partial') > 0 THEN 'partial: ' || SUM(omitted_events) || ' omitted'
+            ELSE 'complete'
+        END AS evidence_status,
+        COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
+    FROM statuses
 ),
 more (b_id, shown, what, floor, a, b) AS (
     SELECT c.b_id, c.shown, c.what, c.floor, c.a, c.b FROM counts AS c LEFT JOIN ranked AS r ON r.b_id = c.b_id AND r.what = c.what
@@ -221,49 +293,6 @@ copied (a, b, floor) AS (
     SELECT SUM(r.was), SUM(c.b), c.floor FROM counts AS c JOIN ranked AS r ON r.b_id = c.b_id AND r.what = c.what
     WHERE c.what = 'allocated-bytes' AND (SELECT differ FROM arrivals) GROUP BY c.floor
     HAVING (MIN(c.b - r.was) >= c.floor AND SUM(c.b) * 10 > SUM(r.was) * 11) OR SUM(c.b) > 2 * MAX(SUM(r.was), c.floor)
-),
--- Jobs run beside each other, so those of one task are counted together.
-jobs (task, what, floor, a_jobs, b_jobs, a, b) AS (
-    SELECT task, what, CASE WHEN what LIKE '%bytes' THEN 1024 ELSE 10 END, SUM(side = 'a' AND ran), SUM(side = 'b' AND ran), SUM(CASE side WHEN 'a' THEN calls ELSE 0 END), SUM(CASE side WHEN 'b' THEN calls ELSE 0 END)
-    FROM (
-        SELECT 'a' AS side, task, 'allocations' AS what, 1 AS ran, alloc_calls AS calls FROM main.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'b', task, 'allocations', 1, alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'a', task, 'allocated-bytes', 1, alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'b', task, 'allocated-bytes', 1, alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'a', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM main.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'b', task, 'preparation allocations', prepare_alloc_calls > 0, prepare_alloc_calls FROM other.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'a', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM main.worker_jobs WHERE outcome = 'ok'
-        UNION ALL SELECT 'b', task, 'preparation allocated-bytes', prepare_alloc_calls > 0, prepare_alloc_bytes FROM other.worker_jobs WHERE outcome = 'ok'
-    ) GROUP BY task, what
-),
-openings AS (
-    SELECT DISTINCT place FROM updates WHERE side = 'b' AND opens
-),
--- Only the wait of a turn that closes a window has the longer time, as in
--- findings.sql.
-closings AS (
-    SELECT DISTINCT t.place FROM other.idle_work AS w JOIN turned AS t ON t.side = 'b' AND w.end_ns >= t.start_ns AND w.end_ns <= t.end_ns
-    WHERE w.op = 'window-close' AND t.place NOT IN openings
-),
--- The rest of a tick is what its longest turn leaves.
-timed (place, turn_id, answer, what, a, b) AS MATERIALIZED (
-    SELECT shown, b_id, answer, CASE WHEN opens THEN 'mount or window' ELSE 'whole turn' END, a_total, b_total
-    FROM (SELECT *, kind = 'mount' OR b_place IN openings OR b_place IN closings AS opens FROM named)
-    UNION ALL
-    SELECT shown, b_id, answer, 'whole turn', a_worked, b_worked FROM named WHERE kind <> 'mount' AND b_place IN closings
-    UNION ALL
-    SELECT shown, b_id, answer, 'engine and Roc', a_engine, b_engine FROM named WHERE kind <> 'mount' AND b_place NOT IN openings
-    UNION ALL
-    SELECT shown, b_id, answer, 'main thread', a_rest, b_rest FROM named WHERE a_rest IS NOT NULL AND b_rest IS NOT NULL
-),
-times (place, turn_id, what, a, b, target, freeze, was) AS MATERIALIZED (
-    SELECT t.place, t.turn_id, t.what, t.a, t.b, g.target_ns, g.freeze_ns,
-        CASE WHEN t.answer AND (SELECT differ FROM arrivals) THEN MAX(t.a, COALESCE(r.a, t.a)) ELSE t.a END
-    FROM timed AS t JOIN targets AS g ON g.measure = t.what LEFT JOIN (
-        SELECT b.turn_id, b.what, a.a
-        FROM (SELECT turn_id, what, ROW_NUMBER() OVER (PARTITION BY what ORDER BY b, turn_id) AS nth FROM timed WHERE answer) AS b
-        JOIN (SELECT what, a, ROW_NUMBER() OVER (PARTITION BY what ORDER BY a, turn_id) AS nth FROM timed WHERE answer) AS a USING (what, nth)
-    ) AS r ON r.turn_id = t.turn_id AND r.what = t.what
 ),
 report (verdict, change, place, turn_id, what, before, after, rank, ratio) AS (
     SELECT 'not comparable', NULL, NULL, NULL, reason, NULL, NULL, 0, NULL FROM unlike
@@ -300,3 +329,6 @@ SELECT e.evidence_status, e.evidence_reason, r.verdict, r.change, r.place, r.tur
 FROM evidence AS e
 LEFT JOIN report AS r ON 1
 ORDER BY r.rank, r.ratio DESC, r.turn_id, r.what;
+
+ROLLBACK TO report;
+RELEASE report;
