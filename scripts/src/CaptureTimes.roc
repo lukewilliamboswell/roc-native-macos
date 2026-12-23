@@ -263,7 +263,7 @@ CaptureTimes := [].{
 		counters = CaptureTimes.counted(unshared)
 		findings_of = |verdict| named(|item| item.findings.keep_if(|finding| finding.verdict == verdict).map(|finding| ": ${finding.text}"))
 		worst_first = judged.sort_with(|a, b| if (CaptureTimes.furthest(a) > CaptureTimes.furthest(b)) Before else if (CaptureTimes.furthest(a) < CaptureTimes.furthest(b)) After else Same)
-		missed = worst_first.map(|item| first_of(item.findings.keep_if(|finding| finding.kind != "limit").map(|finding| finding.text)).map(|text| "  ${CaptureTimes.shown(item.run)}${text}")).join()
+		missed = worst_first.map(|item| first_of(item.findings.drop_if(|finding| ["limit", "growth"].contains(finding.kind)).map(|finding| finding.text)).map(|text| "  ${CaptureTimes.shown(item.run)}${text}")).join()
 		gone = CaptureTimes.gone!(set)?
 		compared_count = judged.count_if(
 			|item| match item.earlier {
@@ -430,6 +430,14 @@ expect {
 		and said(["a.db\tjudged\tfailed"]) == ["missing"]
 		and said(["a.db\tproblem\tx", "a.db\tjudged\tpassed"]) == ["x", "missing"]
 		and CaptureTimes.judgement(["a.db\tproblem\tx", "a.db\tjudged\tunsure"], "a.db", "missing") == { findings: [], problems: ["x"], unsure: Bool.True }
+}
+
+## A count that grows too fast fails a sound recording.
+expect {
+	text = "t.scm:9: click should be constant"
+	said = CaptureTimes.judgement(["a.db\tfinding\tfails\tgrowth\t\t\t\t\t${text}", "a.db\tproblem\t${text}", "a.db\tjudged\tfailed"], "a.db", "missing")
+	item = { run: { example: "a", spec: "b", capture_path: "a.db" }, findings: said.findings, problems: said.problems, unsure: said.unsure, earlier: NothingKept, broken: [], first: [] }
+	CaptureTimes.unjudged(item) == [] and CaptureTimes.times(item) == [text]
 }
 expect {
 	row = |cells| Str.join_with(["complete", "ok"].concat(cells), "\t")

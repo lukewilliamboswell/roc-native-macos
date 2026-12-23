@@ -8,12 +8,20 @@ import Spec
 SpecFile := [].{
 
 	## What a recording keeps to tell whether its spec has changed since: all
-	## that the host is given of it. A dump or a bound that `--update` rewrites
+	## that the host is given of it, and how each count may grow, which the
+	## recording also keeps. A dump or a bound that `--update` rewrites
 	## is no part of that, because it changes nothing in the recording.
 	digest : Spec.Parsed -> Str
 	digest = |parsed| {
 		given = Spec.lower_options(parsed, { out: "", failure_shot: NoFailureShot, metrics: Bool.False, recording: NoRecording }, Capture({ file: "", detail: Measurements, digest: "" }))
-		Crypto.SHA256.hash(given.to_utf8()).to_hex()
+		growth = parsed.steps.keep_oks(
+			|step| match step.op {
+				ExpectGrowth(Constant) => Ok("${step.number.to_str()}\tconstant")
+				ExpectGrowth(Linear) => Ok("${step.number.to_str()}\tlinear")
+				_ => Err(NoGrowth)
+			},
+		)
+		Crypto.SHA256.hash(Str.join_with([given].concat(growth), "\n").to_utf8()).to_hex()
 	}
 
 	## The file a run's spec is in, without the size its name may end with.
@@ -103,8 +111,8 @@ expect SpecFile.names(["b.scm", "a.scm", "notes.txt"]) == ["a.scm", "b.scm"]
 
 expect SpecFile.located("tests/specs/a.scm", { pos: { line: 3, column: 5 }, message: "expected one (button \"+\"), saw none" }) == "tests/specs/a.scm:3:5: expected one (button \"+\"), saw none"
 
-## What `--update` writes leaves the digest as it was, and a changed step, size
-## or limit does not.
+## What `--update` writes leaves the digest as it was, and a changed step, size,
+## limit or growth does not.
 expect {
 	spec = |{ dump, most, bound }| "(test \"a\" (setup (sizes \"n\" 1 2 4)) (limits (event 1 :whole-turn ${most} :fix \"a.md\"))\n  (steps (click (button \"n\")) (expect-growth linear) (expect-dump ${dump}) (expect-allocations-at-most ${bound})))"
 	digest = |source, size| Spec.parse(source).map_ok(|parsed| SpecFile.digest(Spec.at_size(parsed, size)))
@@ -115,4 +123,5 @@ expect {
 		and digest(spec({ ..before, most: "21" }), 4) != digest(spec(before), 4)
 		and digest(spec(before), 2) != ran
 		and digest(spec(before).replace_each("(button", "(link"), 1) != ran
+		and digest(spec(before).replace_each("linear", "constant"), 1) != ran
 }

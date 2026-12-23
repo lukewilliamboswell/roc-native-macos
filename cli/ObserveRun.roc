@@ -74,12 +74,13 @@ ObserveRun := [].{
 			}
 			grown = match sized.find_first(|{ large, .. }| large == capture) {
 				Ok({ file, small, medium, large }) => match ObserveRun.growth!(file, { small, medium, large }) {
-					Ok(found) => found
-					Err(problem) => [Command.explain_observe(problem)]
+					Ok(found) => { found, unread: [] }
+					Err(problem) => { found: [], unread: [Command.explain_observe(problem)] }
 				}
-				Err(_) => []
+				Err(_) => { found: [], unread: [] }
 			}
-			judged = if (grown.is_empty()) alone else { ..alone, problems: alone.problems.concat(grown), unsure: Bool.False }
+			whole = if (grown.unread.is_empty()) alone else { ..alone, problems: alone.problems.concat(grown.unread), unsure: Bool.False }
+			judged = Judge.with_growth(whole, grown.found)
 			if !judged.problems.is_empty() {
 				$failed = $failed + 1
 			}

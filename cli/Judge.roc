@@ -49,6 +49,17 @@ Judge := [].{
 		{ findings: $found, problems: broken.concat(failing.map(|item| item.text)), unsure: broken.is_empty() and !failing.is_empty() and failing.all(|item| item.verdict == "unsure") }
 	}
 
+	## What grew too fast over a spec's three sizes fails the largest. It is a
+	## finding, because its recording is sound.
+	with_growth : Judgement, List(Str) -> Judgement
+	with_growth = |alone, grown|
+		if grown.is_empty() {
+			alone
+		} else {
+			rows = grown.map(|text| { verdict: "fails", kind: "growth", place: "", turn_id: "", measured: "", times: "", text })
+			{ findings: alone.findings.concat(rows), problems: alone.problems.concat(grown), unsure: Bool.False }
+		}
+
 	fails : Finding, Bool -> Bool
 	fails = |{ verdict, .. }, shared| verdict == "fails" or verdict == "unsure" or (verdict == "over" and !shared)
 
@@ -116,4 +127,9 @@ expect {
 	judged.problems == ["The app stopped during event 4, after 31.0 ms."]
 		and Judge.judge(["not known\twhy${Str.repeat("\t", 12)}"], context).problems == []
 		and Judge.lines("c.db", judged) == ["c.db\tfinding\tfails\tstopped\tevent 4\t9\twhole turn\t\tThe app stopped during event 4, after 31.0 ms.", "c.db\tproblem\tThe app stopped during event 4, after 31.0 ms.", "c.db\tjudged\tfailed"]
+}
+expect {
+	alone = { findings: [], problems: [], unsure: Bool.True }
+	Judge.with_growth(alone, []) == alone
+		and Judge.lines("c.db", Judge.with_growth(alone, ["It grew."])) == ["c.db\tfinding\tfails\tgrowth\t\t\t\t\tIt grew.", "c.db\tproblem\tIt grew.", "c.db\tjudged\tfailed"]
 }

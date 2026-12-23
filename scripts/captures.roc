@@ -59,7 +59,14 @@ main! = |raw_args| {
 	}
 	CaptureTimes.print!(set, $judged)?
 	unjudged = $judged.map(|item| CaptureTimes.unjudged(item).map(|text| "${CaptureTimes.shown(item.run)}: ${text}")).join()
-	if (unjudged.is_empty()) Ok({}) else stop!("Not judged:\n${Str.join_with(unjudged, "\n")}")
+	{ sure, .. } = CaptureTimes.failures($judged, { accepted: Bool.True, update: Bool.False })
+	if !unjudged.is_empty() {
+		stop!("Not judged:\n${Str.join_with(unjudged, "\n")}")
+	} else if sure.is_empty() {
+		Ok({})
+	} else {
+		stop!("${sure.len().to_str()} problems, listed under \"Fails\".")
+	}
 }
 
 stop! : Str => Try({}, _)
