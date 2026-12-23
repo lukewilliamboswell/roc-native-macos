@@ -25,6 +25,7 @@ import src/HostTestLock
 import src/Icon
 import src/Jobs
 import src/Manual
+import src/Plans
 import src/Programs
 import src/StarPins
 import src/Stops
@@ -73,8 +74,8 @@ import src/TestCost
 ##   (`Spec.parse`), on any system, demos (`(demo …)`) included, and none has
 ##   an allocation bound for a build that no check makes.
 ## - `manual`: the chapter table, chapter headers, included chapters, task
-##   examples and manual links (`manual --update` only writes the index
-##   includes).
+##   examples and manual links, and the rows and totals of plans/README.md
+##   (`manual --update` only writes the index includes and those totals).
 ## - `glue`: the committed glue in host/ is what `glue/SwiftGlue.roc`
 ##   generates with the `roc` on PATH (`scripts/build.roc -- glue --check`).
 ## - `build`: `scripts/build.roc`, with the pinned release as `roc`: the host
@@ -420,7 +421,7 @@ run_stage! = |stage, tier, link_inputs, update, colour|
 			if update {
 				update_manual!()
 			} else {
-				problems = manual!()?.concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
+				problems = manual!()?.concat(plans!()?).concat(run!("python3", ["-B", "tests/tool/manual.py"])?)
 				# The renderer would name the same faults again.
 				if (problems.is_empty()) render_manual!() else Ok(problems)
 			}
@@ -672,11 +673,15 @@ fix_exists! = |fix|
 		Err(_) => Ok(fix.starts_with("plans/") and !fix.contains("..") and Path.is_file!(Path.utf8(fix)) ?? Bool.False)
 	}
 
-## Write the chapter includes of `docs/index.adoc` from the chapter table
-## and the chapters present. Without the table or the marker there is nothing
+## Write the totals of plans/README.md from its rows, and the chapter includes
+## of `docs/index.adoc` from the chapter table and the chapters present. Without the table or the marker there is nothing
 ## to write, and the check says why.
 update_manual! : () => Try(List(Str), _)
 update_manual! = || {
+	plans = Path.utf8(Plans.readme)
+	if Path.exists!(plans)? {
+		regenerate!(Plans.readme, Plans.update(Path.read_utf8!(plans)?))?
+	}
 	paths = tracked!([])?.keep_if(Manual.is_chapter)
 	var $present = []
 	for path in paths {
@@ -696,6 +701,18 @@ update_manual! = || {
 			Ok([])
 		}
 	}
+}
+
+## Check the list of planned work against the plan files. When the last plan
+## has landed there is no list.
+plans! : () => Try(List(Str), _)
+plans! = || {
+	files = Files.sources!(["plans"]) ? |problem| NoList(problem)
+	if files.is_empty() {
+		return Ok([])
+	}
+	text = Path.read_utf8!(Path.utf8(Plans.readme)) ? |_| NoList("${Plans.readme} is missing or is not UTF-8.")
+	Ok(Plans.check({ text, files: files.keep_if(|path| path.ends_with(".md")) }))
 }
 
 ## Check the manual using repository text and the same view of files as fmt.
