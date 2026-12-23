@@ -946,6 +946,16 @@ extension Host {
             }
             well.color = color
             guard well.sendSpecAction() else { return .failed("the colour well has no active target", nil) }
+        default:
+            return performControlStep(line)
+        }
+        return .next
+    }
+
+    /// Steps of values, the pointer, menus and the app itself.
+    private func performControlStep(_ line: SpecSteps.Line) -> Performed {
+        let f = line.fields
+        switch line.verb {
         case "increment", "decrement", "slide":
             let (parts, rest) = Host.locator(f)
             let sliding = line.verb == "slide"
@@ -1047,6 +1057,16 @@ extension Host {
         case "menu-bar":
             emit("@\(line.k) obs")
             for row in menuMirror.dump() { emit("|" + row) }
+        default:
+            return performObservation(line)
+        }
+        return .next
+    }
+
+    /// Steps that only print what an expectation compares, and the steps of services.
+    private func performObservation(_ line: SpecSteps.Line) -> Performed {
+        let f = line.fields
+        switch line.verb {
         case "announcements":
             let announcements = specSteps?.announcements ?? []
             emit("@\(line.k) obs")
