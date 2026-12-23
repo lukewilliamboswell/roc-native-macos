@@ -308,6 +308,10 @@ package final class RequestCounts: Sendable {
         }
     }
 
+    fileprivate func add(_ work: WorkCounters) {
+        for op in WorkOp.allCases where work[op] != 0 { count(op, by: Int(work[op])) }
+    }
+
     package func read() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.load(ordering: .relaxed), fileRead: fileRead.load(ordering: .relaxed),
                      fileReadBytes: fileReadBytes.load(ordering: .relaxed), updateSent: updateSent.load(ordering: .relaxed),
@@ -339,18 +343,25 @@ package final class RequestWork: Sendable {
     private let own = RequestCounts()
     private let prepare = RequestCounts()
     private let total: RequestCounts?
+    private let known: RequestCounts?
+    /// What `known` lacks because the main thread hasn't heard of it.
+    private let unheard = RequestCounts()
     private let preparing = Atomic(false)
     private let ended = Atomic(false)
     private let record: Record?
 
-    /// `total` adds up the work of every request of a spec. `record` takes the
-    /// counts of this one.
-    package init(total: RequestCounts? = nil, record: Record? = nil) {
+    /// `total` adds up the work of every request of a spec when it is done, and
+    /// `known` when the main thread hears of it. A step takes `known`, or the step
+    /// that has the work of another thread would depend on time. `record` takes
+    /// the counts of this one.
+    package init(total: RequestCounts? = nil, known: RequestCounts? = nil, record: Record? = nil) {
         self.total = total
+        self.known = known
         self.record = record
     }
 
     deinit {
+        heard()
         if ended.load(ordering: .relaxed) { recordLate() } else { recordParts() }
     }
 
@@ -375,7 +386,18 @@ package final class RequestWork: Sendable {
         let part = op != .mainWake && preparing.load(ordering: .relaxed) ? prepare : own
         part.count(op, by: amount)
         total?.count(op, by: amount)
+        guard let known else { return }
+        switch op {
+        case .mainWake:
+            heard()
+            known.count(op, by: amount)
+        case .requestBytes, .updateGiven: known.count(op, by: amount)
+        default: unheard.count(op, by: amount)
+        }
     }
+
+    /// The main thread knows what was done for the request until now.
+    package func heard() { known?.add(unheard.take()) }
 
     /// The job prepares a state until it says otherwise. That depends on the
     /// pool, so what it reads then is a part of its own.
@@ -387,6 +409,7 @@ package final class RequestWork: Sendable {
     /// they go first.
     package func end() {
         guard !ended.load(ordering: .relaxed) else { return }
+        heard()
         recordParts()
         ended.store(true, ordering: .relaxed)
     }

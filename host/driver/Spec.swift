@@ -155,6 +155,7 @@ extension Host {
     func drive(_ steps: SpecSteps, reloading: Bool = false) {
         specSteps = steps
         requests.specWork = steps.requestWork
+        requests.knownWork = steps.knownWork
         held = HeldEffects(clock: steps.clock)
         // Which answers arrive together depends on the machine, so a spec says it.
         answerLimit = 1

@@ -9,10 +9,10 @@
   (steps
     (files (file-button "Digest files…") "tests/fixtures/note.txt" :times size)
     (expect-growth linear)
-    (expect-work (view-create = 0) (main-wake = 0))
+    (expect-work (view-create = 0) (main-wake = 0) (file-read = 0))
     (mark-metrics)
     (await-work)
     (expect-growth linear)
-    (expect-work (view-create = 0) (attr-apply <= 2) (main-wake = 1))
+    (expect-work (view-create = 0) (attr-apply <= 2) (main-wake = 1) (file-read <= 256) (file-read-bytes <= 4096))
     (expect-metric-delta turns 1)
     (expect-visible (text "All digested"))))

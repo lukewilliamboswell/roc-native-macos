@@ -37,8 +37,8 @@ enum WorkTests {
         },
         // A spec bounds a request's work in a run that records nothing.
         Case("WorkTests.requestWorkNeedsNoRecording") {
-            let requests = Requests(pending: Pending()), total = RequestCounts()
-            requests.specWork = total
+            let requests = Requests(pending: Pending()), total = RequestCounts(), known = RequestCounts()
+            (requests.specWork, requests.knownWork) = (total, known)
             var reads: Int64 = 0
             let payload = Wire.serviceAnswer(tag: 18, [], handleCount: 0, last: true)
             let ends: [(name: String, end: @MainActor (ServiceRequest) -> Void)] = [
@@ -46,14 +46,20 @@ enum WorkTests {
                 ("cancelled", { requests.cancel($0.id, cancelHeld: { _ in false }, drop: { _ in }) }),
                 ("torn down", { _ in requests.teardown() }),
             ]
+            // The step of a spec that has a read can't depend on when it was made.
             for (id, (name, end)) in zip(UInt64(1)..., ends) {
                 requests.begin(id, kind: 13, handler: nil, allowsUpdates: false)
-                let flight = try require(requests[id], "The request did not start.")
-                for when in ["in flight", name] {
-                    if when == name { end(flight.request) }
-                    flight.work?.count(.fileRead)
+                let request = try require(requests[id]?.request, "The request did not start.")
+                var work = requests[id]?.work
+                let moments: [(String, @MainActor () -> Void)] = [
+                    ("woke the main thread", { work?.count(.mainWake) }), ("was \(name)", { end(request) }), ("let go of its work", { work = nil }),
+                ]
+                for (moment, hear) in moments {
+                    work?.count(.fileRead)
+                    try check(known.read().fileRead == reads && total.read().fileRead == reads + 1, "Before its request \(moment), a read must be in the total alone.")
+                    hear()
                     reads += 1
-                    try check(total.read().fileRead == reads, "The work of a request that was \(when) is not in the total.")
+                    try check(known.read().fileRead == reads, "A step lacks a read once its request \(moment).")
                 }
             }
         },
@@ -73,7 +79,7 @@ enum WorkTests {
         Case("WorkTests.requestWorkAfterAMeasurementIsNotLost") {
             let steps = SpecSteps("roc-spec 1")
             func measured() -> Int64 { steps.measure(WorkCounters()).fileRead }
-            func read(_ count: Int) { RequestWork(total: steps.requestWork).count(.fileRead, by: count) }
+            func read(_ count: Int) { RequestWork(total: steps.requestWork, known: steps.knownWork).count(.fileRead, by: count) }
             read(1)
             try check(measured() == 1, "The mount's read was not measured.")
             read(2)
@@ -89,6 +95,21 @@ enum WorkTests {
             try check(measured() == 26 && steps.unmeasuredWork().isZero, "Measuring again lost or repeated a read.")
             read(32)
             try check(steps.unmeasuredWork().fileRead == 32, "The end of the spec lacks the last read.")
+        },
+        // A job that never answers can't pass unseen, also after another action.
+        Case("WorkTests.unfinishedWorkCountsAtTheEnd") {
+            for later in [false, true] {
+                let steps = SpecSteps("roc-spec 1")
+                let work = RequestWork(total: steps.requestWork, known: steps.knownWork)
+                steps.beginAction(WorkCounters())
+                work.count(.fileRead)
+                try check(steps.measure(WorkCounters()).fileRead == 0, "A step has a read that depends on time.")
+                if later { steps.beginAction(WorkCounters()) }
+                try check(steps.unmeasuredWork().fileRead == 1, "The end of the spec lacks the read of a request that never answered.")
+                work.count(.mainWake)
+                steps.measureAgain()
+                try check(steps.measure(WorkCounters()).fileRead == 1 && steps.unmeasuredWork().isZero, "The answer's step lacks the read, or it counts twice.")
+            }
         },
         Case("WorkTests.judgesEveryCounter") {
             let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,

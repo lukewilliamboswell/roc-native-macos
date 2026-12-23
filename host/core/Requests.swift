@@ -61,6 +61,8 @@ package final class Requests {
     private let recordsWork: Bool
     /// Where a spec wants the work of all requests.
     package var specWork: RequestCounts?
+    /// And that of which the main thread has heard, for its steps.
+    package var knownWork: RequestCounts?
     package private(set) var closed = false
 
     package init(pending: Pending, probes: Probes = .empty, recordsWork: Bool = false,
@@ -161,7 +163,7 @@ package final class Requests {
     package func countedWork(for observation: (any RequestObservation)?) -> RequestWork? {
         let recorded = recordsWork ? observation : nil
         guard recorded != nil || specWork != nil else { return nil }
-        return RequestWork(total: specWork, record: recorded?.requestWorked)
+        return RequestWork(total: specWork, known: knownWork, record: recorded?.requestWorked)
     }
 
     /// Work that can outlive a wire flight, or starts from a command.
@@ -230,7 +232,7 @@ package final class Requests {
 
     package func answered(_ request: ServiceRequest, payload: [UInt8], last: Bool) {
         guard let flight = flights[request.id] else { return }
-        if last { flight.work?.end() }
+        if last { flight.work?.end() } else { flight.work?.heard() }
         flight.observation?.answer(payload, last: last)
         probes.report { $0.requestAnswered(id: request.id, last: last, bytes: payload.count, at: $1) }
     }

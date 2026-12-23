@@ -829,14 +829,17 @@ expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12
 
 `expect-work` also bounds what the action's requests did: `file-open`,
 `file-read`, `file-read-bytes`, `update-sent`, `update-given`, `update-wait`,
-`database-step`, `database-prepare`, `database-row` and `main-wake`. Work counts when the host does
-it, for the action that is running then, even if the request has yet to end or
-was cancelled. So an action answers for what an earlier one left running, and
-for what was done between the last assertion and the action itself. When the
+`database-step`, `database-prepare`, `database-row` and `main-wake`. Work counts
+when the main thread hears of it, with an answer, an update or the end of the
+request, for the action that is running then. What another thread has done for a
+request that has yet to answer is in no action, because that would depend on how
+fast it is. So an action answers for what an earlier one left running, and for
+what was heard of between the last assertion and the action itself. When the
 spec ends, the tool checks the last assertions again, with what requests did
-since. Put `(await-work)` before the assertion, and all of the work is in it.
-A file read that was cancelled is part of what `(await-work)` waits for, until
-the call to the system has returned.
+since. That includes a request that has yet to answer. Put `(await-work)` before
+the assertion, and all of the work is in it. A file read that was cancelled is
+part of what `(await-work)` waits for, until the call to the system has
+returned.
 
 [source,scheme]
 ----
