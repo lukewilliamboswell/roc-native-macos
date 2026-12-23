@@ -5,6 +5,29 @@ import AVFAudio
 @testable import HostTestSupport
 import Synchronization
 
+extension AudioAnalysis.Tap {
+    /// Call back with a buffer of one channel, as the audio unit does.
+    func render(_ samples: [Float], at: Int64, host: UInt64 = 42, frames: Int? = nil) {
+        guard let context else { return }
+        var stamp = AudioTimeStamp()
+        stamp.mFlags = [.sampleTimeValid, .hostTimeValid]
+        stamp.mSampleTime = Double(at)
+        stamp.mHostTime = host
+        var flags: AudioUnitRenderActionFlags = .unitRenderAction_PostRender
+        samples.withUnsafeBytes { bytes in
+            let buffer = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: UnsafeMutableRawPointer(mutating: bytes.baseAddress))
+            var data = AudioBufferList(mNumberBuffers: 1, mBuffers: buffer)
+            _ = callback(context, &flags, &stamp, 0, UInt32(frames ?? samples.count), &data)
+        }
+    }
+}
+
+extension AudioAnalysis {
+    @MainActor func render(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil) {
+        currentTap(offline: offline).render(samples, at: at, host: host, frames: frames)
+    }
+}
+
 @MainActor
 enum AudioAnalysisTests {
     private static func playing(_ generation: UInt64 = 1) -> AudioAnchor {
@@ -27,15 +50,25 @@ enum AudioAnalysisTests {
         }
     }
 
-    /// Holds a run's thread until `release`, or for 30 s.
+    /// The runs that are not freed yet, of those noted.
+    private struct LiveRuns {
+        private struct Weak { weak var run: AnyObject? }
+        private var noted: [Weak] = []
+
+        @MainActor mutating func note(_ analysis: AudioAnalysis) { noted.append(Weak(run: analysis.currentRun)) }
+        var count: Int { Set(noted.compactMap(\.run).map(ObjectIdentifier.init)).count }
+    }
+
+    /// Holds the first run that waits until `release`, or for 30 s.
     private final class Hold: Sendable {
         let entered = DispatchSemaphore(value: 0)
         private let gate = DispatchSemaphore(value: 0)
-        private let left = Atomic<Bool>(false)
+        private let left = Atomic<Bool>(false), used = Atomic<Bool>(false)
 
         var isHeld: Bool { !left.load(ordering: .acquiring) }
         func release() { gate.signal() }
         func wait() {
+            guard !used.exchange(true, ordering: .acquiringAndReleasing) else { return }
             entered.signal()
             _ = gate.wait(timeout: .now() + 30)
             left.store(true, ordering: .releasing)
@@ -76,10 +109,10 @@ enum AudioAnalysisTests {
             let released = DispatchSemaphore(value: 0)
             let finished = DispatchSemaphore(value: 0)
             DispatchQueue.global().async {
-                analysis.withRenderLockForTest {
+                analysis.holdingRing {
                     locked.signal()
                     let end = Date().addingTimeInterval(5)
-                    while analysis.enabledForTest && Date() < end { Thread.sleep(forTimeInterval: 0.001) }
+                    while analysis.isOpen && Date() < end { Thread.sleep(forTimeInterval: 0.001) }
                 }
                 released.signal()
             }
@@ -88,49 +121,42 @@ enum AudioAnalysisTests {
                 if pass.render() { finished.signal() }
             }
             let deadline = Date().addingTimeInterval(3)
-            while !analysis.renderingForTest && Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
-            let overlapped = analysis.renderingForTest
+            while !analysis.isRendering && Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
+            let overlapped = analysis.isRendering
             analysis.stop()
             let rendered = finished.wait(timeout: .now() + 5) == .success
             engine.stop()
             tap.remove(from: eq.audioUnit)
             try check(released.wait(timeout: .now() + 5) == .success, "Stop did not disable the tap.")
             try check(rendered, "The registered callback failed to return.")
-            try check(overlapped && !analysis.renderingForTest && !analysis.isRunning, "Stop missed the active render notification.")
+            try check(overlapped && !analysis.isRendering && !analysis.isRunning, "Stop missed the active render notification.")
         },
-        // A callback can be held before its first instruction while its analysis
-        // goes and another takes the gate.
+        // The system can call a tap whose analysis has gone, while another has
+        // the gate.
         Case("AudioAnalysisTests.aLateCallbackStaysOut") {
             let samples = [Float](repeating: 0.5, count: 512)
             var old: AudioAnalysis? = AudioAnalysis()
             old?.setAnchor(playing())
             old?.start()
-            let context = try require(old?.contextForTest, "Missing the context.")
-            let gate = try require(old?.gateForTest, "Missing the gate.")
-            let hold = Hold()
-            defer { hold.release() }
-            let left = DispatchSemaphore(value: 0)
-            AudioAnalysis.holdEntryForTest { hold.wait() }
-            Thread {
-                AudioAnalysis.renderForTest(samples, at: 0, offline: false, context: context)
-                left.signal()
-            }.start()
-            try check(hold.entered.wait(timeout: .now() + 5) == .success, "The callback did not start.")
-
+            let late = try require(old?.currentTap(offline: false), "Missing the tap.")
             old?.stop()
             old = nil
-            try MainLoop.wait { AudioAnalysis.isUnusedForTest(gate: gate) }
-            try check(hold.isHeld, "The analysis waited for the callback.")
+            try MainLoop.wait { AudioAnalysis.isUnused(gate: late.gate) }
+            late.render(samples, at: 0)
 
             let next = AudioAnalysis()
             defer { next.stop() }
             next.setAnchor(playing())
             next.start()
-            try check(next.gateForTest == gate, "The next analysis did not use the gate again.")
-            hold.release()
+            try check(next.currentTap(offline: false).gate == late.gate, "The next analysis did not use the gate again.")
+            let left = DispatchSemaphore(value: 0)
+            Thread {
+                late.render(samples, at: 0)
+                left.signal()
+            }.start()
             try check(left.wait(timeout: .now() + 5) == .success, "The late callback did not return.")
-            try check(next.counters().tapped == 0 && !next.renderingForTest, "A late callback reached the next analysis.")
-            next.renderForTest(samples, at: 0, offline: true)
+            try check(next.counters().tapped == 0 && !next.isRendering, "A late callback reached the next analysis.")
+            next.render(samples, at: 0, offline: true)
             try check(next.counters().tapped == 1, "The gate stayed closed to its new owner.")
         },
         Case("AudioAnalysisTests.aShortBufferIsSilence") {
@@ -138,7 +164,7 @@ enum AudioAnalysisTests {
             defer { analysis.stop() }
             analysis.setAnchor(playing())
             analysis.start()
-            analysis.renderForTest([Float](repeating: 0.5, count: 64), at: 0, offline: true, frames: 2_048)
+            analysis.render([Float](repeating: 0.5, count: 64), at: 0, offline: true, frames: 2_048)
             analysis.wait(for: .drained)
             try check(analysis.latest()?.peakDb == -120, "The tap read past the end of a buffer.")
         },
@@ -150,7 +176,7 @@ enum AudioAnalysisTests {
             let release = DispatchSemaphore(value: 0)
             let finished = DispatchSemaphore(value: 0)
             DispatchQueue.global().async {
-                analysis.withRenderLockForTest {
+                analysis.holdingRing {
                     locked.signal()
                     _ = release.wait(timeout: .now() + 5)
                 }
@@ -159,15 +185,15 @@ enum AudioAnalysisTests {
             defer { release.signal() }
             try check(locked.wait(timeout: .now() + 5) == .success, "The worker did not take the render lock.")
             let silence = [Float](repeating: 0, count: 64)
-            let context = analysis.contextForTest
+            let tap = analysis.currentTap(offline: false)
             DispatchQueue.concurrentPerform(iterations: 128) { i in
-                AudioAnalysis.renderForTest(silence, at: Int64(i * 64), offline: false, context: context)
+                tap.render(silence, at: Int64(i * 64))
             }
             release.signal()
             try check(finished.wait(timeout: .now() + 5) == .success, "The worker did not release the render lock.")
             let c = analysis.counters()
             try check(c.busy == 128 && c.tapped == 0, "A live tap must count each busy buffer once and return immediately.")
-            analysis.renderForTest(silence, at: 8_192, offline: false)
+            analysis.render(silence, at: 8_192, offline: false)
             try check(analysis.counters().tapped == 1 && analysis.latestStamp()?.node == 8_192, "The live tap failed after contention.")
         },
         Case("AudioAnalysisTests.stalledRingAndGeneration") {
@@ -178,7 +204,7 @@ enum AudioAnalysisTests {
             defer { analysis.stop() }
             let chunk = [Float](repeating: 0, count: 64)
             for i in 0..<(AudioAnalysis.stampCount + 3) {
-                analysis.renderForTest(chunk, at: Int64(i * 64), offline: true)
+                analysis.render(chunk, at: Int64(i * 64), offline: true)
             }
             let c = analysis.counters()
             try check(c.waiting == AudioAnalysis.slotCount && c.tapped - c.skipped == Int64(c.waiting), "The render ring did not overwrite the oldest chunks.")
@@ -197,7 +223,7 @@ enum AudioAnalysisTests {
                 analysis.markOnsets()
                 analysis.start()
                 defer { analysis.stop() }
-                analysis.renderForTest(samples, at: 0, offline: true)
+                analysis.render(samples, at: 0, offline: true)
                 analysis.wait(for: .drained)
                 try check(analysis.clickOnsets() == [2_500], "A click was lost across a restart.")
                 try check(analysis.takeTimedClicks().isEmpty, "The report enabled capture onsets without a capture.")
@@ -217,7 +243,7 @@ enum AudioAnalysisTests {
 
             var samples = [Float](repeating: 0, count: 3_200)
             samples[2_500] = 1
-            analysis.renderForTest(samples, at: 0, offline: true, host: 100)
+            analysis.render(samples, at: 0, offline: true, host: 100)
             var anchor = playing()
             anchor.playing = false
             analysis.setAnchor(anchor)
@@ -226,8 +252,8 @@ enum AudioAnalysisTests {
             anchor.startNode = 10_000
             anchor.startSource = 3_200
             analysis.setAnchor(anchor)
-            analysis.renderForTest(samples, at: 10_000, offline: true, host: 200)
-            analysis.renderForTest(samples, at: 13_200, offline: true, host: 0)
+            analysis.render(samples, at: 10_000, offline: true, host: 200)
+            analysis.render(samples, at: 13_200, offline: true, host: 0)
             analysis.setStalled(false)
 
             analysis.wait(for: .drained)
@@ -251,16 +277,16 @@ enum AudioAnalysisTests {
 
             var samples = [Float](repeating: 0, count: 3_200)
             samples[2_500] = 1
-            analysis.renderForTest(samples, at: 0, offline: true, host: 100)
-            analysis.renderForTest(samples, at: 3_200, offline: true, host: 101)
+            analysis.render(samples, at: 0, offline: true, host: 100)
+            analysis.render(samples, at: 3_200, offline: true, host: 101)
             anchor.playing = false
             analysis.setAnchor(anchor)
 
             let silence = [Float](repeating: 0, count: 64)
             for i in 0..<AudioAnalysis.stampCount {
-                analysis.renderForTest(silence, at: 6_400 + Int64(i * 64), offline: true, host: 200)
+                analysis.render(silence, at: 6_400 + Int64(i * 64), offline: true, host: 200)
             }
-            analysis.renderForTest(silence, at: 3_200, offline: true, host: 999)
+            analysis.render(silence, at: 3_200, offline: true, host: 999)
             let stamps = analysis.renderStamps()
             try check(analysis.counters().waiting == 2 && !stamps.contains { $0.host == 100 || $0.host == 101 } &&
                       stamps.last?.host == 999, "The paused renders must replace the previous stamps without queuing samples.")
@@ -287,7 +313,7 @@ enum AudioAnalysisTests {
             func settle() { Thread.sleep(forTimeInterval: 0.03) }
             settle()
             try check(analysis.takeWakes() == 0, "The worker woke with nothing queued.")
-            analysis.renderForTest(silence, at: 0, offline: true)
+            analysis.render(silence, at: 0, offline: true)
             analysis.wait(for: .drained)
             try check(analysis.takeWakes() == 1 && analysis.counters().consumed == 1, "One chunk must wake the worker once.")
 
@@ -295,13 +321,13 @@ enum AudioAnalysisTests {
             var paused = playing()
             paused.playing = false
             analysis.setAnchor(paused)
-            for i in 1...50 { analysis.renderForTest(silence, at: Int64(i * 64), offline: true) }
+            for i in 1...50 { analysis.render(silence, at: Int64(i * 64), offline: true) }
             settle()
             try check(analysis.takeWakes() == 0, "A paused player woke the worker.")
 
             analysis.setAnchor(playing())
             analysis.setStalled(true)
-            for i in 51...60 { analysis.renderForTest(silence, at: Int64(i * 64), offline: true) }
+            for i in 51...60 { analysis.render(silence, at: Int64(i * 64), offline: true) }
             settle()
             try check(analysis.takeWakes() == 0, "A stalled worker woke.")
             analysis.setStalled(false)
@@ -309,44 +335,45 @@ enum AudioAnalysisTests {
             try check(analysis.takeWakes() == 1 && analysis.counters().consumed == 11, "One wake must take every queued chunk.")
         },
         Case("AudioAnalysisTests.stopLeavesAHeldRunBehind") {
-            let analysis = AudioAnalysis()
-            defer { analysis.stop() }
             let hold = Hold()
             defer { hold.release() }
+            let analysis = AudioAnalysis { if $0 == .measured { hold.wait() } }
+            defer { analysis.stop() }
+            var runs = LiveRuns()
             let samples = [Float](repeating: 0.5, count: 2_048)
-            analysis.holdForTest(at: .measured) { hold.wait() }
             analysis.setAnchor(playing())
             analysis.start()
-            analysis.renderForTest(samples, at: 0, offline: true)
+            runs.note(analysis)
+            analysis.render(samples, at: 0, offline: true)
             try check(hold.entered.wait(timeout: .now() + 5) == .success, "The worker measured no window.")
-            analysis.releaseHoldForTest()
             analysis.stop()
             try check(hold.isHeld, "Stop waited for the worker.")
             try check(!analysis.isRunning && analysis.drained, "Stop left the held window in the ring.")
             analysis.start()
-            analysis.renderForTest(samples, at: 4_096, offline: true)
+            runs.note(analysis)
+            analysis.render(samples, at: 4_096, offline: true)
             analysis.wait(for: .drained)
-            try check(hold.isHeld && analysis.runsForTest == 2, "The next run did not measure beside the held one.")
+            try check(hold.isHeld && runs.count == 2, "The next run did not measure beside the held one.")
             hold.release()
-            try MainLoop.wait { analysis.runsForTest == 1 }
+            try MainLoop.wait { runs.count == 1 }
             try check(analysis.snapshots().map(\.centreFrame) == [5_120], "A window of the ended run reached the next run's history.")
             analysis.stop()
         },
         Case("AudioAnalysisTests.stopKeepsTheClicksOfAHeldChunk") {
-            let analysis = AudioAnalysis()
-            defer { analysis.stop() }
             let hold = Hold()
             defer { hold.release() }
+            let analysis = AudioAnalysis { if $0 == .taken { hold.wait() } }
+            defer { analysis.stop() }
+            var runs = LiveRuns()
             var samples = [Float](repeating: 0, count: 3_000)
             samples[2_900] = 1
             analysis.setAnchor(playing())
             analysis.markOnsets()
             analysis.captureClicks(latency: 0)
-            analysis.holdForTest(at: .taken) { hold.wait() }
             analysis.start()
-            analysis.renderForTest(samples, at: 0, offline: true, host: 7)
+            runs.note(analysis)
+            analysis.render(samples, at: 0, offline: true, host: 7)
             try check(hold.entered.wait(timeout: .now() + 5) == .success, "The worker took no chunk.")
-            analysis.releaseHoldForTest()
             analysis.stop()
             let clicks = analysis.takeTimedClicks()
             try check(hold.isHeld, "Stop waited for the worker.")
@@ -354,11 +381,12 @@ enum AudioAnalysisTests {
 
             // The quiet before the next run's click must survive the held run.
             analysis.start()
-            analysis.renderForTest([Float](repeating: 0, count: 2_400), at: 3_000, offline: true, host: 8)
+            runs.note(analysis)
+            analysis.render([Float](repeating: 0, count: 2_400), at: 3_000, offline: true, host: 8)
             analysis.wait(for: .drained)
             hold.release()
-            try MainLoop.wait { analysis.runsForTest == 1 }
-            analysis.renderForTest([1], at: 5_400, offline: true, host: 9)
+            try MainLoop.wait { runs.count == 1 }
+            analysis.render([1], at: 5_400, offline: true, host: 9)
             analysis.wait(for: .drained)
             analysis.stop()
             try check(analysis.clickOnsets() == [2_900, 5_400] && analysis.takeTimedClicks().map(\.host) == [9],
@@ -368,18 +396,21 @@ enum AudioAnalysisTests {
             let analysis = AudioAnalysis()
             defer { analysis.stop() }
             let samples = [Float](repeating: 0.5, count: 512)
-            try MainLoop.wait { analysis.runsForTest == 0 }
+            var runs = LiveRuns()
             analysis.setAnchor(playing())
             for i in 0..<100 {
                 analysis.start()
-                analysis.renderForTest(samples, at: Int64(i * 512), offline: true)
+                runs.note(analysis)
+                analysis.render(samples, at: Int64(i * 512), offline: true)
                 analysis.stop()
             }
             analysis.start()
+            runs.note(analysis)
             analysis.start()
-            try MainLoop.wait { analysis.runsForTest == 1 }
+            runs.note(analysis)
+            try MainLoop.wait { runs.count == 1 }
             analysis.stop()
-            try MainLoop.wait { analysis.runsForTest == 0 }
+            try MainLoop.wait { runs.count == 0 }
         },
     ]
 }

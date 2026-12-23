@@ -167,9 +167,7 @@ final class AudioAnalysis: @unchecked Sendable {
             }
         }
 
-        #if HOST_TEST
         static func isUnused(_ address: UInt) -> Bool { unused.withLock { $0.contains(address) } }
-        #endif
     }
 
     private struct RenderState: ~Copyable {
@@ -308,17 +306,10 @@ final class AudioAnalysis: @unchecked Sendable {
         let real = AudioAnalysis.allocate(window / 2), imag = AudioAnalysis.allocate(window / 2)
         let power = AudioAnalysis.allocate(window / 2)
 
-        #if HOST_TEST
-        var live: LiveRuns?
-        #endif
-
         init(id: UInt64) { self.id = id }
 
         deinit {
             for buffer in [input, fifo, scratch, real, imag, power] { buffer.deallocate() }
-            #if HOST_TEST
-            live?.count.wrappingSubtract(1, ordering: .relaxed)
-            #endif
         }
     }
 
@@ -334,14 +325,10 @@ final class AudioAnalysis: @unchecked Sendable {
         /// Answers `Ring.awaited`, once for each time it was set.
         let progress = DispatchSemaphore(value: 0)
         let wakes = Atomic<Int64>(0)
-        #if HOST_TEST
-        let hold = Mutex<(point: HoldPoint, body: @Sendable () -> Void)?>(nil)
-        func reached(_ point: HoldPoint) {
-            if let hold = hold.withLock({ $0 }), hold.point == point { hold.body() }
-        }
-        #endif
+        let reached: (@Sendable (RunPoint) -> Void)?
 
-        init() {
+        init(_ reached: (@Sendable (RunPoint) -> Void)?) {
+            self.reached = reached
             render = .allocate(capacity: 1)
             render.initialize(to: RenderState())
             gate = RenderGate.take(render)
@@ -386,8 +373,6 @@ final class AudioAnalysis: @unchecked Sendable {
     private let shared: Shared
     private var render: UnsafeMutablePointer<RenderState> { shared.render }
     private var gate: UnsafeMutablePointer<RenderGate> { shared.gate }
-    /// What the current registration's callbacks receive.
-    @MainActor private var context: UnsafeMutableRawPointer { UnsafeMutableRawPointer(gate) + registration }
     private struct History: Sendable {
         /// The run whose windows are wanted, or zero.
         var run: UInt64 = 0
@@ -407,9 +392,8 @@ final class AudioAnalysis: @unchecked Sendable {
     // MARK: The runs
 
     @MainActor private var run: Run?
-    #if HOST_TEST
-    private let liveRunsForTest = LiveRuns()
-    #endif
+    /// The run that measures now. Who asks must not keep it.
+    @MainActor var currentRun: AnyObject? { run }
     @MainActor private var runs: UInt64 = 0
     /// The tap whose callbacks a run lets in.
     @MainActor private var registration: Int
@@ -420,8 +404,16 @@ final class AudioAnalysis: @unchecked Sendable {
         return p
     }
 
-    @MainActor init() {
-        shared = Shared()
+    enum RunPoint: Sendable {
+        /// It took a chunk from the ring.
+        case taken
+        /// It measured a window, and has not published it.
+        case measured
+    }
+
+    /// `reached` runs on a run's thread, each time that the run comes to a point.
+    @MainActor init(reached: (@Sendable (RunPoint) -> Void)? = nil) {
+        shared = Shared(reached)
         registration = shared.gate.pointee.registration
     }
 
@@ -436,10 +428,6 @@ final class AudioAnalysis: @unchecked Sendable {
         guard run == nil else { return }
         runs += 1
         let run = Run(id: runs)
-        #if HOST_TEST
-        run.live = liveRunsForTest
-        liveRunsForTest.count.wrappingAdd(1, ordering: .relaxed)
-        #endif
         self.run = run
         shared.history.withLock { $0.run = run.id }
         render.pointee.ring.withLock { ring in
@@ -601,15 +589,16 @@ final class AudioAnalysis: @unchecked Sendable {
     /// it points to is never freed, and is open to one tap at a time.
     struct Tap: Sendable {
         fileprivate let registration: Int
-        fileprivate let gate: UInt
+        let gate: UInt
         private let offline: Bool
 
         fileprivate init(_ registration: Int, _ gate: UInt, offline: Bool) {
             (self.registration, self.gate, self.offline) = (registration, gate, offline)
         }
 
-        private var callback: AURenderCallback { offline ? AudioAnalysis.offlineNotify : AudioAnalysis.notify }
-        private var context: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: gate + UInt(registration)) }
+        /// What the audio unit calls, and what it gives it.
+        var callback: AURenderCallback { offline ? AudioAnalysis.offlineNotify : AudioAnalysis.notify }
+        var context: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: gate + UInt(registration)) }
 
         func add(to unit: AudioUnit) {
             guard AudioUnitAddRenderNotify(unit, callback, context) == 0 else {
@@ -629,6 +618,9 @@ final class AudioAnalysis: @unchecked Sendable {
         gate.pointee.register()
         return Tap(gate.pointee.registration, UInt(bitPattern: gate), offline: offline)
     }
+
+    /// The tap whose callbacks a run lets in.
+    @MainActor func currentTap(offline: Bool) -> Tap { Tap(registration, UInt(bitPattern: gate), offline: offline) }
 
     /// Runs measure what `tap` hears from now on. A callback of another tap
     /// that is on its way finds the gate closed to it.
@@ -654,9 +646,6 @@ final class AudioAnalysis: @unchecked Sendable {
         _ stamp: UnsafePointer<AudioTimeStamp>, _ bus: UInt32, _ frames: UInt32,
         _ data: UnsafeMutablePointer<AudioBufferList>?, offline: Bool
     ) -> OSStatus {
-        #if HOST_TEST
-        beforeEntry.withLock { $0.take() }?()
-        #endif
         let registration = Int(bitPattern: refcon) & (RenderGate.alignment - 1)
         let gate = (refcon - registration).assumingMemoryBound(to: RenderGate.self)
         gate.pointee.callbacks.wrappingAdd(1, ordering: .sequentiallyConsistent)
@@ -690,52 +679,17 @@ final class AudioAnalysis: @unchecked Sendable {
         sleeper?.wake.signal()
     }
 
-    #if HOST_TEST
-    var renderingForTest: Bool { gate.pointee.callbacks.load(ordering: .acquiring) > 0 }
-    var enabledForTest: Bool { gate.pointee.open.load(ordering: .acquiring) != 0 }
-    @MainActor var contextForTest: UInt { UInt(bitPattern: context) }
-    var gateForTest: UInt { UInt(bitPattern: gate) }
-    static func isUnusedForTest(gate: UInt) -> Bool { RenderGate.isUnused(gate) }
+    /// Whether a render callback is inside.
+    var isRendering: Bool { gate.pointee.callbacks.load(ordering: .acquiring) > 0 }
+    /// Whether the callbacks of the current tap may enter.
+    var isOpen: Bool { gate.pointee.open.load(ordering: .acquiring) != 0 }
+    /// Whether no analysis has the gate, so the next one can take it.
+    static func isUnused(gate: UInt) -> Bool { RenderGate.isUnused(gate) }
 
-    /// Runs once, in the next callback, before it touches its context.
-    private static let beforeEntry = Mutex<(@Sendable () -> Void)?>(nil)
-    static func holdEntryForTest(_ body: @escaping @Sendable () -> Void) { beforeEntry.withLock { $0 = body } }
-
-    /// Exercise the actual callbacks with a synthetic buffer and no device.
-    @MainActor func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil) {
-        Self.renderForTest(samples, at: at, offline: offline, host: host, frames: frames, context: contextForTest)
-    }
-
-    /// Without the analysis, which can go while the callback runs.
-    static func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil, context: UInt) {
-        guard let refcon = UnsafeMutableRawPointer(bitPattern: context) else { return }
-        var stamp = AudioTimeStamp()
-        stamp.mFlags = [.sampleTimeValid, .hostTimeValid]
-        stamp.mSampleTime = Double(at)
-        stamp.mHostTime = host
-        var flags: AudioUnitRenderActionFlags = .unitRenderAction_PostRender
-        samples.withUnsafeBytes { bytes in
-            let buffer = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: UnsafeMutableRawPointer(mutating: bytes.baseAddress))
-            var data = AudioBufferList(mNumberBuffers: 1, mBuffers: buffer)
-            let callback = offline ? Self.offlineNotify : Self.notify
-            _ = callback(refcon, &flags, &stamp, 0, UInt32(frames ?? samples.count), &data)
-        }
-    }
-
-    /// The runs of this analysis that are not freed yet.
-    final class LiveRuns: Sendable { let count = Atomic<Int>(0) }
-    var runsForTest: Int { liveRunsForTest.count.load(ordering: .relaxed) }
-
-    /// After a run took a chunk, or measured a window and before it publishes it.
-    enum HoldPoint: Sendable { case taken, measured }
-    /// Run `body` on the run's thread each time it reaches `point`.
-    func holdForTest(at point: HoldPoint, _ body: @escaping @Sendable () -> Void) { shared.hold.withLock { $0 = (point, body) } }
-    func releaseHoldForTest() { shared.hold.withLock { $0 = nil } }
-
-    func withRenderLockForTest(_ body: () -> Void) {
+    /// Keep the callbacks and the run out of the ring while `body` runs.
+    func holdingRing(_ body: () -> Void) {
         render.pointee.ring.withLock { _ in body() }
     }
-    #endif
 
     // MARK: The worker's side
 
@@ -760,9 +714,7 @@ final class AudioAnalysis: @unchecked Sendable {
                     run.wake.wait()
                     shared.wakes.wrappingAdd(1, ordering: .relaxed)
                 case .chunk(let slot):
-                    #if HOST_TEST
-                    shared.reached(.taken)
-                    #endif
+                    shared.reached?(.taken)
                     shared.findClicks(in: run)
                     measure(slot)
                     finish()
@@ -933,9 +885,7 @@ final class AudioAnalysis: @unchecked Sendable {
             let bands = bandLevels(bins, channels: channels)
             let (lows, highs, wave) = waveform(mono, channels: channels)
             let sides = channelWaveforms(offset: offset, channels: channels)
-            #if HOST_TEST
-            shared.reached(.measured)
-            #endif
+            shared.reached?(.measured)
             let centre = run.start + Int64(offset + n / 2)
             shared.history.withLock { view in
                 guard view.run == run.id, view.generation == run.generation else { return }

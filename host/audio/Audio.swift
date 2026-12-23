@@ -60,6 +60,8 @@ final class AudioService: ServiceHandler, TimingAudio {
     private var outputWatch: NSObjectProtocol?
     /// The graph that is being started for the current load.
     private(set) var starting: GraphStart?
+    /// Makes each graph, on the queue of `GraphStart`.
+    var makeGraph = PlaybackGraph.live
     private var file: AVAudioFile?
     /// Opens the file of the current load, until it is open.
     private var opening: FileJob?
@@ -303,7 +305,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     private func startGraph(for f: AVAudioFile) {
         guard !leaving else { return }
         let gen = generation
-        starting = GraphStart(format: f.processingFormat, manual: manual, tap: analysis.makeTap(offline: manual)) { [weak self] in
+        starting = GraphStart(format: f.processingFormat, manual: manual, tap: analysis.makeTap(offline: manual), make: makeGraph) { [weak self] in
             guard let self, self.generation == gen, self.context.canTurn(), let result = self.starting?.take() else { return }
             self.starting = nil
             switch result {

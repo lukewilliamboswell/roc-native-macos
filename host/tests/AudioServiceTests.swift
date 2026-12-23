@@ -1,16 +1,21 @@
 import Foundation
 import AVFAudio
+import CoreAudio
 @testable import HostAudio
 @testable import HostCore
 @testable import HostDrawing
 @testable import HostObserve
 @testable import HostTestSupport
 @testable import RocHost
+import Synchronization
 
 @MainActor
 enum AudioServiceTests {
     private typealias Services = ServiceTableTests
     private static let period: [UInt8] = [100, 0, 0, 0]
+
+    /// As a Mac without an output device fails a start.
+    private struct NoOutput: LocalizedError { var errorDescription: String? { "no output" } }
 
     private static func missingAsset(track: UInt8) -> [UInt8] {
         // "." is invalid regardless of the current assets directory.
@@ -46,7 +51,7 @@ enum AudioServiceTests {
             @MainActor func render(_ anchor: AudioAnchor, host: UInt64) throws {
                 analysis.setAnchor(anchor)
                 analysis.start()
-                analysis.renderForTest(samples, at: anchor.startNode, offline: true, host: host)
+                analysis.render(samples, at: anchor.startNode, offline: true, host: host)
                 try MainLoop.wait { analysis.drained }
             }
             let anchor = AudioAnchor(playing: true, sampleRate: 48_000)
@@ -104,7 +109,7 @@ enum AudioServiceTests {
             AVTiming.shared.mark()
             let format = try require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2),
                                      "Missing test format.")
-            audio.use(try PlaybackGraph(format: format, manual: true, tap: audio.analysis.makeTap(offline: true)))
+            audio.use(try PlaybackGraph.live(format, true, audio.analysis.makeTap(offline: true)))
             audio.updateAnalysis()
             // A timing mark after close must not report a stopped graph as measured.
             host.apply([0] + Services.command(340, body: [13]), layout: false)
@@ -119,10 +124,12 @@ enum AudioServiceTests {
 
     /// Load a file of one second and send `commands`, all in one batch, so
     /// that each comes while the source loads.
-    private static func load(_ name: String = "clicks.wav", then commands: [[UInt8]], _ body: @MainActor (Host, AudioService) throws -> Void) throws {
+    private static func load(_ name: String = "clicks.wav", then commands: [[UInt8]], through make: @escaping PlaybackGraph.Make = PlaybackGraph.live,
+                             _ body: @MainActor (Host, AudioService) throws -> Void) throws {
         try Services.recording { host in
             let audio = try require(host.serviceTable[343] as? AudioService, "Missing audio service.")
             audio.manual = true
+            audio.makeGraph = make
             try open(name, then: commands, in: host)
             try body(host, audio)
         }
@@ -228,10 +235,11 @@ enum AudioServiceTests {
         Case("AudioServiceTests.aFailedStartKeepsThePlaceAndPlayTriesAgain") {
             try load(then: []) { host, audio in
                 try MainLoop.wait { host.pending.requests == 0 }
-                GraphStart.failure.withLock { $0 = "no output" }
+                audio.makeGraph = { _, _, _ in throw NoOutput() }
                 try open("tones-48000.wav", then: [[2], seek(200), [4]], in: host)
                 try MainLoop.wait { host.pending.requests == 0 }
                 try expect(audio, .stopped, at: 200)
+                audio.makeGraph = PlaybackGraph.live
                 send([[2]], to: host)
                 try check(audio.state == .loading, "Play used an engine of another format.")
                 try expect(audio, .loading, at: 200)
@@ -309,13 +317,15 @@ enum AudioServiceTests {
             }
         },
         Case("AudioServiceTests.anotherOutputIsReadAwayFromTheMainThread") {
-            defer { PlaybackGraph.deviceForTest.withLock { $0 = nil } }
             for closes in [false, true] {
-                try load(then: [[2]]) { host, audio in
+                let device = Mutex<AudioObjectID?>(nil)
+                try load(then: [[2]], through: { format, manual, tap in
+                    try PlaybackGraph(format: format, manual: manual, tap: tap) { _ in device.withLock { $0 } }
+                }) { host, audio in
                     try MainLoop.wait { host.pending.requests == 0 }
                     GraphStart.queue.suspend()
                     // No device has this number, so its name is empty.
-                    PlaybackGraph.deviceForTest.withLock { $0 = .max }
+                    device.withLock { $0 = .max }
                     // Each status asks, and only the first goes to the queue.
                     _ = audio.statusBytes()
                     _ = audio.statusBytes()
@@ -326,7 +336,6 @@ enum AudioServiceTests {
                     try flush()
                     try check(before == nil && audio.state == (closes ? .idle : .playing), "The main thread asked for the device.")
                     try check(audio.running?.device?.id == (closes ? nil : .max), "The new output was not taken, or reached a closed source.")
-                    PlaybackGraph.deviceForTest.withLock { $0 = nil }
                 }
             }
         },

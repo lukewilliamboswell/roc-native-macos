@@ -22,9 +22,18 @@ final class PlaybackGraph {
     let channels: Int
     /// What it plays to, or nil under the manual clock.
     var device: OutputDevice?
+    private let output: @Sendable (AVAudioEngine) -> AudioObjectID?
+
+    typealias Make = @Sendable (AVAudioFormat, _ manual: Bool, AudioAnalysis.Tap) throws -> PlaybackGraph
+    /// A graph that plays to the output that the system chooses.
+    static let live: Make = { format, manual, tap in
+        try PlaybackGraph(format: format, manual: manual, tap: tap) { manual ? nil : AudioOutput.device(of: $0) }
+    }
 
     /// Loads the audio system and starts the device, so it can take long.
-    init(format: AVAudioFormat, manual: Bool, tap: AudioAnalysis.Tap) throws {
+    /// `output` says which device an engine plays to.
+    init(format: AVAudioFormat, manual: Bool, tap: AudioAnalysis.Tap, output: @escaping @Sendable (AVAudioEngine) -> AudioObjectID?) throws {
+        self.output = output
         self.format = format
         self.manual = manual
         self.tap = tap
@@ -53,16 +62,7 @@ final class PlaybackGraph {
 
     /// The device that the engine plays to now. It follows the system's choice
     /// of output while it runs.
-    var deviceID: AudioObjectID? {
-        #if HOST_TEST
-        if let id = Self.deviceForTest.withLock({ $0 }) { return id }
-        #endif
-        return manual ? nil : AudioOutput.device(of: engine)
-    }
-
-    #if HOST_TEST
-    static let deviceForTest = Mutex<AudioObjectID?>(nil)
-    #endif
+    var deviceID: AudioObjectID? { output(engine) }
 }
 
 /// An output device, as Core Audio described it when the graph came to it.
@@ -111,33 +111,21 @@ final class GraphStart: Sendable {
     private let cancelled = Atomic(false)
 
     /// Start a graph. `then` runs on the main thread, also after `cancel`.
-    init(format: AVAudioFormat, manual: Bool, tap: AudioAnalysis.Tap, then: @escaping @MainActor @Sendable () -> Void) {
+    init(format: AVAudioFormat, manual: Bool, tap: AudioAnalysis.Tap, make: @escaping PlaybackGraph.Make, then: @escaping @MainActor @Sendable () -> Void) {
         Self.run { [self] in
             if !cancelled.load(ordering: .relaxed) {
                 // Only `take` could wait for this lock, and it comes later.
-                state.withLock { $0 = .ended(Self.make(format, manual, tap)) }
+                state.withLock { $0 = .ended(Self.outcome { try make(format, manual, tap) }) }
             }
             // Behind the status that the page has yet to hear.
             MainActorFIFO.shared.post(then)
         }
     }
 
-    #if HOST_TEST
-    /// Why the next start fails, as one does without an output device.
-    static let failure = Mutex<String?>(nil)
-    #endif
-
-    private static func make(_ format: AVAudioFormat, _ manual: Bool, _ tap: AudioAnalysis.Tap) -> Outcome {
-        #if HOST_TEST
-        let failure = failure.withLock { failure in
-            defer { failure = nil }
-            return failure
-        }
-        if let failure { return .failed(failure) }
-        #endif
+    private static func outcome(_ make: () throws -> PlaybackGraph) -> Outcome {
         let recording = Observe.current, start = recording?.now()
         defer { if let start { recording?.record(.audioStart, from: start) } }
-        do { return .started(try PlaybackGraph(format: format, manual: manual, tap: tap)) } catch {
+        do { return .started(try make()) } catch {
             return .failed(AudioService.describe(error))
         }
     }
