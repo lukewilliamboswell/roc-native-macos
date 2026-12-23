@@ -16,23 +16,55 @@ extension Node {
 final class AlertPresentations {
     enum Phase { case waiting, submitted, answering, answered }
 
+    /// What tells a person which question an alert asks, and what each button
+    /// does. The detail is not part of it: a time that runs down there would
+    /// make every answer an answer to something else.
+    struct Reading: Equatable {
+        struct Button: Hashable {
+            let title: String, role: String
+
+            @MainActor init(_ button: Node) {
+                title = button.textContent
+                role = button.attrs["role"] ?? "normal"
+            }
+        }
+        fileprivate(set) var message: String
+        let buttons: [Button]
+
+        @MainActor init(_ alert: Node) {
+            message = alert.alertMessage
+            buttons = alert.alertButtons.map(Button.init)
+        }
+
+        static func == (one: Reading, other: Reading) -> Bool {
+            one.message == other.message && one.offersTheSame(as: other)
+        }
+
+        /// The order of the buttons says nothing about what they do.
+        func offersTheSame(as other: Reading) -> Bool {
+            buttons.count == other.buttons.count && Set(buttons) == Set(other.buttons)
+        }
+    }
+
     final class Presentation {
         let id: UInt64
         let node: Node
         fileprivate(set) var phase: Phase = .waiting
-        fileprivate var buttons: [Node] = []
-        fileprivate var answer: Node?
+        fileprivate var buttons: [WeakNode] = []
+        fileprivate var answer: Int?
+        /// What the sheet shows, until a person answers it.
+        fileprivate(set) var reading: Reading
         fileprivate var critical = false
         var interruptsSheet: Bool { critical }
         fileprivate(set) var submissionOrder: UInt64 = 0
         var endSheet: (() -> Void)?
         var nativeAlert: NSAlert?
-        var hasAppeared = false
         var keyEquivalents: [String] = []
 
-        fileprivate init(id: UInt64, node: Node) {
+        @MainActor fileprivate init(id: UInt64, node: Node) {
             self.id = id
             self.node = node
+            reading = Reading(node)
         }
     }
 
@@ -61,12 +93,18 @@ final class AlertPresentations {
             entries.removeValue(forKey: ObjectIdentifier(entry.node))
             mount(entry.node)
         }
+        // AppKit cannot take a button out of a sheet, so it opens again.
+        for entry in ordered where entry.phase == .submitted && !Reading(entry.node).offersTheSame(as: entry.reading) {
+            unmount(entry.node)
+            mount(entry.node)
+        }
         for entry in ordered {
             // Opening a sheet can synchronously run another batch. Check the
             // current identity before submitting anything from this snapshot.
             guard entry.phase == .waiting, entries[ObjectIdentifier(entry.node)] === entry else { continue }
             let buttons = entry.node.alertButtons
-            entry.buttons = buttons
+            entry.buttons = buttons.map(WeakNode.init)
+            entry.reading = Reading(entry.node)
             entry.critical = entry.node.attrs["style"] == "critical"
             entry.phase = .submitted
             entry.submissionOrder = SheetSubmissionOrder.next()
@@ -80,25 +118,47 @@ final class AlertPresentations {
         entry.endSheet = nil
         entry.nativeAlert = nil
         if let index, entry.buttons.indices.contains(index) {
-            entry.answer = entry.buttons[index]
+            entry.answer = index
         }
         entry.phase = .answering
         return true
     }
 
+    /// The page can have changed between the click and its turn. If it asks
+    /// something else now, the answer is to another question, and the alert asks
+    /// again. If it only replaced the elements, the answer goes to the one
+    /// button that reads the same.
+    private static func current(_ entry: Presentation, _ index: Int) -> Node? {
+        guard Reading(entry.node) == entry.reading else { return nil }
+        let wanted = entry.reading.buttons[index]
+        if let shown = entry.buttons[index].node, shown.parent === entry.node, Reading.Button(shown) == wanted { return shown }
+        let same = entry.node.alertButtons.filter { Reading.Button($0) == wanted }
+        return same.count == 1 ? same[0] : nil
+    }
+
+    func refreshMessage(_ entry: Presentation) {
+        entry.reading.message = entry.node.alertMessage
+    }
+
+    /// The button that a person chose, or that the alert no longer has it.
+    func answer(_ node: Node, id: UInt64) -> (chosen: Bool, button: Node?) {
+        guard let entry = entries[ObjectIdentifier(node)], entry.id == id, entry.phase == .answering,
+              let answer = entry.answer else { return (false, nil) }
+        return (true, Self.current(entry, answer))
+    }
+
     func choose(_ entry: Presentation, button: Node) -> Bool {
-        guard let index = entry.buttons.firstIndex(where: { $0 === button }) else { return false }
+        // A spec names a button that the app has now, and a person sees one
+        // that the sheet appeared with.
+        guard let index = entry.buttons.firstIndex(where: { $0.node === button })
+            ?? entry.reading.buttons.firstIndex(where: { $0.title == button.textContent }) else { return false }
         return choose(entry.node, id: entry.id, index: index)
     }
 
-    func dispatchAnswer(_ node: Node, id: UInt64) -> Node? {
-        guard let entry = entries[ObjectIdentifier(node)], entry.id == id,
-              entry.phase == .answering else { return nil }
+    /// The answer has had its turn. The alert can ask again.
+    func finishAnswer(_ node: Node, id: UInt64) {
+        guard let entry = entries[ObjectIdentifier(node)], entry.id == id, entry.phase == .answering else { return }
         entry.phase = .answered
-        let answer = entry.answer
-        entry.answer = nil
-        guard answer?.parent === node else { return nil }
-        return answer
     }
 
     func unmount(_ node: Node) {
@@ -133,21 +193,17 @@ extension WindowHost {
             }
             if native { showAlert(entry, buttons: buttons, host: host) }
         }
-        for entry in alerts.ordered {
-            guard let alert = entry.nativeAlert, !entry.hasAppeared else { continue }
-            if alert.window === window.attachedSheet || alert.window.isVisible {
-                entry.hasAppeared = true
-            } else {
-                // AppKit already owns the queued sheet. Its content can
-                // still change until AppKit first shows it.
-                let message = entry.node.alertMessage
-                let detail = entry.node.attrs["detail"] ?? ""
-                guard alert.messageText != message || alert.informativeText != detail else { continue }
-                alert.messageText = message
-                alert.informativeText = detail
-                alert.layout()
-                applyAlertKeys(entry, buttons: alert.buttons)
-            }
+        // A sheet follows the page while it waits behind another and while it
+        // is up.
+        for entry in alerts.ordered where entry.phase == .submitted {
+            alerts.refreshMessage(entry)
+            guard let alert = entry.nativeAlert else { continue }
+            let message = entry.node.alertMessage, detail = entry.node.attrs["detail"] ?? ""
+            guard alert.messageText != message || alert.informativeText != detail else { continue }
+            alert.messageText = message
+            alert.informativeText = detail
+            alert.layout()
+            applyAlertKeys(entry, buttons: alert.buttons)
         }
     }
 
@@ -224,14 +280,15 @@ extension WindowHost {
                   self.host === host else { return }
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard self.alerts.choose(node, id: id, index: index) else { return }
-            // AppKit can complete a sheet during an apply or layout. Keep
-            // the chosen identity until that turn is over, then check it again.
-            host.post { [weak host, weak self, weak node] in
+            // AppKit can complete a sheet during an apply or layout. The
+            // answer takes its place in the queue now and runs after that.
+            host.commitDrafts()
+            host.afterInput { [weak host, weak self, weak node] in
                 guard let host, let self, let node else { return }
-                self.dispatchAlert(node, id: id, host: host)
+                self.answerAlert(node, id: id, host: host)
+                self.closeAlert(node, id: id, host: host)
             }
         }
-        if alert.window === window.attachedSheet || alert.window.isVisible { entry.hasAppeared = true }
         applyAlertKeys(entry, buttons: alert.buttons)
         #if HOST_TEST
         didShowNativeAlert?(alert)
@@ -248,7 +305,6 @@ extension WindowHost {
         guard let sheet = window.attachedSheet else { return }
         for entry in alerts.ordered {
             if let alert = entry.nativeAlert, alert.window === sheet {
-                entry.hasAppeared = true
                 applyAlertKeys(entry, buttons: alert.buttons)
                 return
             }
@@ -276,11 +332,20 @@ extension WindowHost {
         return false
     }
 
-    func dispatchAlert(_ node: Node, id: UInt64, host: Host) {
-        if let button = alerts.dispatchAnswer(node, id: id) { host.dispatch("click", at: button) }
+    func answerAlert(_ node: Node, id: UInt64, host: Host) {
+        let (chosen, button) = alerts.answer(node, id: id)
+        if let button {
+            host.dispatch("click", at: button)
+        } else if chosen {
+            host.ignore("click", .questionChanged, in: self)
+        }
+    }
+
+    func closeAlert(_ node: Node, id: UInt64, host: Host) {
+        alerts.finishAnswer(node, id: id)
         // A dismissed sheet whose node survived the answer opens again,
         // including when an unavailable button produced no engine turn.
-        if host.canTurn() {
+        if host.canTurn(), !host.lifecycle.leaving {
             syncAlerts(using: host)
             restoreAlertFocus()
         }

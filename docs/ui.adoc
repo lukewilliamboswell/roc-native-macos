@@ -973,7 +973,7 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
 | `drop_zone` (`on_drop`) | `drop` | the dropped files, as `Engine.Received`
 | `popover` (`on_dismiss`) | `dismiss` | Escape or a click outside requests dismissal with `{}`; the app decides whether to close
-| `hover` (`on_hover`) | `hover` | `True` when the pointer enters its child, `False` when it leaves it or the window
+| `hover` (`on_hover`) | `hover` | `True` when the pointer enters its child, `False` when it leaves it or the window, or when a grid recycles its tile or its popover closes
 |===
 
 `Ui.hover` wraps any element without adding a view, so wrapping a grid's
@@ -1249,10 +1249,13 @@ if supplied. A list can have at most one `Cancel` button. Invalid lists
 crash when `Ui.alert` builds the element. Call `Ui.validate_alert_buttons`
 to check a dynamically assembled list before building the alert.
 
-The host reads `message` and `detail` when it presents the alert. Changes
-apply on the next presentation. App state controls dismissal. If an
-answer's handler leaves the signal at `Presented`, the alert opens again
-after the handler's turn. See xref:windows.adoc#ask-before-a-destructive-action[Ask before a destructive action].
+An open alert shows each change of `message` and `detail`, so the detail can
+count down. If its buttons change, it opens again with the new ones. If the
+message or a button changes in the moment between the user's click and its
+handler, the click is not used and the alert asks again. App state controls
+dismissal. If an answer's handler leaves the signal at `Presented`, the alert
+opens again after the handler's turn. See
+xref:windows.adoc#ask-before-a-destructive-action[Ask before a destructive action].
 
 To check the alert with VoiceOver, open Shortcuts in the Builders gallery,
 press Command-N and move keyboard focus to `Reset Count…`. Press Space.
@@ -1807,8 +1810,9 @@ default action. Key names follow the DOM (`Enter, Escape, ArrowUp`, …).
 Use `Ui.command_key("l")` for a chord that should work even while someone is
 typing. `Ui.control("a")` runs immediately outside text entry and yields
 to a focused editor, preserving standard macOS text bindings such as
-Control-A, Control-E and Control-K, as well as Control-Space input-source
-switching.
+Control-A, Control-E and Control-K. A chord that the editor has no use for,
+such as Control-9, still runs your shortcut. macOS takes Control-Space before
+the app when it switches between input sources.
 
 A chord from `Ui.plain_key("ArrowRight")` runs only if AppKit's focused
 control leaves the key available. Arrow keys can adjust a slider, select

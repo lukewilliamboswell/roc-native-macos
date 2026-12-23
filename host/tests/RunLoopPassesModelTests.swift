@@ -402,6 +402,7 @@ enum RunLoopPassesModelTests {
             let window = host.primaryWindow.window
             let owner = Node(.element("ui-list"))
             owner.id = 550
+            host.nodes[550] = owner
             owner.listeners["window"] = (1, 5, 0)
             let box = ListBox(host: host)
             box.table.allowsEmptySelection = true
@@ -452,6 +453,7 @@ enum RunLoopPassesModelTests {
             host.post { host.send(777, 4, []) }
             let row = Node(.element("ui-row"))
             row.id = 551
+            host.nodes[551] = row
             row.listeners["select"] = (2, 5, 0)
             owner.append(row)
             box.rowModel.finish(owner)
@@ -490,6 +492,7 @@ enum RunLoopPassesModelTests {
             let window = host.primaryWindow.window
             let node = Node(.element("ui-button"))
             node.id = 650
+            host.nodes[650] = node
             node.listeners["click"] = (3, 10, 0)
             host.makeView(node)
             let button = try require(node.view as? InputButton, "Host did not make a native recording button.")
@@ -542,6 +545,7 @@ enum RunLoopPassesModelTests {
             let window = host.primaryWindow.window
             let node = Node(.element("ui-slider"))
             node.id = 651
+            host.nodes[651] = node
             node.listeners["input"] = (3, 5, 0)
             host.makeView(node)
             let slider = try require(node.view as? InputSlider, "Host did not make a native recording slider.")

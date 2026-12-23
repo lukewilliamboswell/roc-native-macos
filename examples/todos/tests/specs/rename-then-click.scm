@@ -9,6 +9,7 @@
     (mark-metrics)
     (click (checkbox "Buy biscuits"))
     (expect-metric-delta turns 2)
+    (expect-work (input-ignored = 0))
     (expect-visible (editable-text "Pack green tea"))
     (expect-checked (checkbox "Buy biscuits") true)
     (focus (editable-text "Pack green tea"))

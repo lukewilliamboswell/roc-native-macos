@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: []
 needs_roc_signals_release: yes
-touches: [platform/Engine.roc, platform/Ui.roc, platform/ListWords.roc, bench/app, examples/contacts, tests/apps/paged, tests/star/collections, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc]
+touches: [platform/Engine.roc, platform/Ui.roc, platform/ListWords.roc, bench/app, examples/contacts, tests/apps/paged, tests/star/collections, tests/apps/builders, host/elements/Lists.swift, host/elements/Tiles.swift, docs/ui.adoc, docs/lists.adoc, docs/architecture-views.adoc]
 ---
 
 A person can select every row of a million-row list, sort it, search it and delete the selection, and the selection adds little to any of these steps. Today a gesture is one turn at any size, but its handler receives a key for every row and the app adds each to a table. That work grows with the selection, in the handler and in the table.
@@ -84,6 +84,22 @@ An app can swap selected rows outside the window for as many others, such as wit
 A refused gesture has the same cause in one case. The list looks at the rows it holds when the turn of a gesture ends, so it notices a refusal of any row in the window. If a gesture changes only rows outside the window, no row can say that the app refused it. An example is Shift-Option-Down when the range starts and ends out of sight. The number of selected rows then stays as it was, which can also mean that the app answers later, so the list goes on believing that the rows are selected. The same is true if the app refuses a row and moves the window in one handler.
 
 With the selection in the engine, the list has nothing to believe: it asks the engine what is selected, and `count` in `Many` goes away.
+
+## Input that is lost until this lands
+
+A gesture that needs a row outside the list's window waits in the host until the row arrives. The host keeps one such gesture for each list. That breaks the rule that no input is ever dropped, in every list that loads its rows in windows: `table_list`, `paged_list` and the grid of a table, `table_tiles`. `Ui.list` and `Ui.tiles` hold all their rows, so they lose nothing.
+
+| Input, before the row has loaded | What happens today |
+|---|---|
+| Two quick Command-clicks | The second replaces the first |
+| 40 quick Downs, further than the window reaches | Each Down that has to wait replaces the one before, so fewer than 40 count |
+| A Command-click, then Delete | Delete runs first, on the old selection |
+| A double-click on a tile | The tile is selected and never activated |
+| Any of these, then a sort, a search or a change of the number of rows | The gesture ends |
+
+Each lost gesture is one `input-ignored` in the capture, with the reason "its row had not loaded". The Delete is not lost, but it acts on the wrong rows, and nothing counts it.
+
+A turn queue whose first entry waits for its row would keep them. It was not built, because everything behind that entry then waits too: a page that never answers would take no more input. With the selection in the engine, no gesture waits. The list sends each one at once with its position and the order's version, or with the row if it has it, and the engine or the worker finds the row. The grid sends its gestures in the same way, a double-click included.
 
 ## Proposed API
 
@@ -178,6 +194,8 @@ The bytes of the table's part are counted, as above. The engine's part comes aft
 - **An app that allows at most three rows:** a range of five leaves three selected, no command shows a fourth, and the next range starts at a selected row.
 - **An order that did not change:** rewrite the table with new values in the same places, and the anchor stays and a range on its way is answered. Swap two rows with equal sort keys, and the range is refused.
 
+- **Quick input on rows that have not loaded:** two Command-clicks, 40 Downs, Delete after a Command-click and a double-click on a tile, each sent without waiting for the app. The app hears all of it, in order, and `input-ignored` stays 0. The specs cover `table_list`, `paged_list` and `table_tiles`, and `Ui.list` as the case that already holds. They land with the commit that makes them pass.
+
 ## Performance
 
 - **What can grow:** Rows in the list, rows selected, and serials used since the table was made.
@@ -197,6 +215,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] A range and Select All have equal turns, commands and allocations at 3,000, 50,000 and 1,000,000 rows, as spec bounds.
 - [ ] Click row 5, scroll 1,000 rows away, and press the app's "Select Next", which selects row 6 instead and doesn't scroll. A Shift-click on row 1,010 then selects rows 6 to 1,010. A spec in `tests/apps/paged` and one for `table_list` show it.
 - [ ] An app that refuses a range keeps its selection, and the next range starts from what the app has selected, also after a scroll. It also holds for a gesture that changes only rows outside the window. A spec shows it.
+- [ ] No gesture is lost or overtaken because its row has not loaded, in `table_list`, `paged_list`, `Ui.list` and `table_tiles`. The specs for quick input on such rows pass.
 - [ ] `count` is gone from `Many`, with a line in the release notes.
 - [ ] The table in "What a selection means" holds in specs for `table_list` and `paged_list`.
 - [ ] VoiceOver announces the count once for a range and for Select All, and reads each row in sight as selected or not.

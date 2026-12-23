@@ -780,6 +780,8 @@ enum WindowOwnershipModelTests {
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
                 try check(AlertTests.events.isEmpty, "The close handler ran before AppKit received terminateLater.")
+                host.drain()
+                try check(AlertTests.events.count == 1, "The held quit did not ask to close.")
                 host.apply([0] + AlertTests.remove(1))
                 try MainLoop.wait { !replies.isEmpty }
                 try check(replies == [true] && !host.canTurn(), "Unmounting a held window failed to reply once.")
@@ -791,6 +793,7 @@ enum WindowOwnershipModelTests {
                 host.replyToTermination = { replies.append($0) }
                 host.apply([0, 25, 1] + declaredWindow())
                 try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "The guard did not hold quit.")
+                host.drain()
                 host.apply([0] + appCommand(.cancel) + appCommand(.cancel))
                 try check(replies == [false] && !host.lifecycle.terminationPending && host.canTurn(),
                           "Cancel did not consume exactly one held reply.")
@@ -1143,7 +1146,10 @@ enum WindowOwnershipModelTests {
             let previous = old[id].flatMap { $0.slot == slot ? ($0.owner, $0.node) : nil }
             let target = slots[slot].map { ($0.owner, $0.entry.node) } ?? previous
             guard let (owner, node) = target, id > 0 else { return }
-            if windows[owner]!.alerts.dispatchAnswer(node, id: presentations[id]) != nil {
+            let alerts = windows[owner]!.alerts
+            let answer = alerts.answer(node, id: presentations[id])
+            alerts.finishAnswer(node, id: presentations[id])
+            if answer.button != nil {
                 clicks[id] += 1
                 lastDelivery = id
                 syncPending = true

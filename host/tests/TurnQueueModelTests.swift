@@ -10,6 +10,7 @@ enum TurnQueueModelTests {
         Case("TurnQueueModelTests.queuedInArrivalOrderTest") { try queuedInArrivalOrderTest() },
         Case("TurnQueueModelTests.nothingOvertakesTest") { try nothingOvertakesTest() },
         Case("TurnQueueModelTests.nestedLoopRunsNothingTest") { try nestedLoopRunsNothingTest() },
+        Case("TurnQueueModelTests.stepKeepsItsPlaceTest") { try stepKeepsItsPlaceTest() },
         Case("TurnQueueModelTests.removedNodeForgottenTest") { try removedNodeForgottenTest() },
         Case("TurnQueueModelTests.acknowledgeFirstTest") { try acknowledgeFirstTest() },
         Case("TurnQueueModelTests.noTurnAfterRetireTest") { try noTurnAfterRetireTest() },
@@ -26,7 +27,7 @@ enum TurnQueueModelTests {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let queue = TurnQueue()
         var observed: ItfValue?
-        let fields = Set(["applying", "queued", "retired", "reply"])
+        let fields = Set(["applying", "performing", "queued", "retired", "reply"])
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
             do {
@@ -46,6 +47,7 @@ enum TurnQueueModelTests {
                 let reply = try perform(step, on: queue)
                 observed = .record([
                     "applying": .bool(queue.applying),
+                    "performing": .bool(queue.performing),
                     "queued": .list(queue.queued.map(encodeEvent)),
                     "retired": .bool(queue.retired),
                     "reply": reply,
@@ -102,6 +104,8 @@ enum TurnQueueModelTests {
         case "sendDirect": return reply(queue.sendDirect())
         case "beginApply": queue.beginApply()
         case "endApply": queue.endApply()
+        case "beginStep": queue.beginStep()
+        case "endStep": queue.endStep()
         case "acknowledge": queue.acknowledge()
         case "retire": queue.retire()
         case "drain":
@@ -165,6 +169,23 @@ enum TurnQueueModelTests {
                   "A drain during a turn changed the queue.")
         queue.endApply()
         try check(queue.drain() == second, "The first arrival did not drain after the turn.")
+    }
+
+    private static func stepKeepsItsPlaceTest() throws {
+        let queue = TurnQueue()
+        let step = QueuedEvent(InputStep {})
+        queue.enqueue(step)
+        queue.enqueue(third)
+        try check(queue.drain() == step, "The step did not drain first.")
+        queue.beginStep()
+        try check(queue.send(first) == .run, "A step's own event waited behind later input.")
+        queue.beginApply()
+        try check(queue.send(second) == .queued, "An event of a step's turn did not wait.")
+        queue.endApply()
+        try check(queue.drain() == nil && queue.send(first) == .run, "Later input ran inside a step.")
+        turn(queue)
+        queue.endStep()
+        try check(queue.send(first) == .queued && queue.drain() == third, "The step changed the order behind it.")
     }
 
     private static func removedNodeForgottenTest() throws {

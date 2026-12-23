@@ -854,6 +854,11 @@ A recycled `NSCollectionViewItem` drops its old subview before taking
 a new one. A position outside the held span gets an empty item until
 the engine supplies that row. AppKit's selection index paths mirror
 the held selection under a guard that suppresses delegate feedback.
+Each click and key becomes one request that names its row, and the grid sends
+it as soon as AppKit returns. A press makes at most one, for the tile that was
+under the pointer when the button went down. A row that moves in between still gets it. A
+click on empty space asks to deselect even if the window of rows lacks the
+selected tile, because the app can know one that the grid does not.
 
 Template rows hold their hole values until the presenter needs a view.
 `TEXT, HATTR` and `HPROP` update the values during that time.
@@ -1051,7 +1056,7 @@ sequenceDiagram
     participant App as Roc
     View->>Box: Click disclosure triangle
     Box-->>View: Refuse the native change
-    Box->>App: Post disclose with expand
+    Box->>App: Queue disclose with expand
     alt Open the branch
         App->>Box: Set Expanded and insert children
         Box->>Box: Index the completed batch
@@ -1061,9 +1066,8 @@ sequenceDiagram
     end
 ----
 
-The delegate posts the request after AppKit finishes its callback.
-It checks that the same row still belongs to the outline and still
-needs that change. While applying the app's answer the host permits
+The delegate gives the request its place in `TurnQueue` at once, and its turn
+runs after AppKit finishes the callback. While applying the app's answer the host permits
 expansion and restores selection without sending events back.
 
 [#keys]
@@ -1110,6 +1114,9 @@ another document has since become main.
   responder chain. `cancelOperation(_:)` also handles Escape forwarded by
   an editor. They use `DocumentShortcutScope.afterResponder` for chords
   without Command or Control and for Control chords in a text editor.
+  A text editor turns a key into a text command, and into `noop:` when the
+  user's key bindings have none. The window's `doCommand(by:)` gets what the
+  editor has no use for and offers the chord to the app's shortcuts.
   A native popover uses its content view for the same fallback.
 
 Any `NSTextView` first responder counts as text entry, including the

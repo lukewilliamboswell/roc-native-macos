@@ -147,7 +147,7 @@ enum PopoverModelTests {
                 host.turnQueue.beginApply()
                 _ = attached.requestDismissal()
                 host.turnQueue.endApply()
-                try check(host.turnQueue.queued.count == 1, "A dismissal escaped its batch.")
+                try check(host.turnQueue.queued.count(where: { $0.step == nil }) == 1, "A dismissal escaped its batch.")
                 host.apply(remove(20))
                 host.drain()
                 try check(!attached.alive && attached.holder == nil && owner.popovers.count == 1 &&
@@ -414,7 +414,7 @@ enum PopoverModelTests {
         host.turnQueue.beginApply()
         _ = entry.requestDismissal()
         _ = entry.requestDismissal()
-        try check(host.turnQueue.queued.count == 1, "Dismissal did not coalesce during a batch.")
+        try check(host.turnQueue.queued.count(where: { $0.step == nil }) == 1, "Dismissal did not coalesce during a batch.")
         host.turnQueue.endApply()
         host.drain()
         try check(nativeDismissals == escaped + 1 && entry.nativeWindow === native, "Ignoring dismiss changed native presentation.")
@@ -454,7 +454,7 @@ enum PopoverModelTests {
 
         host.turnQueue.beginApply()
         _ = entry.requestDismissal()
-        try check(host.turnQueue.queued.count == 1, "The engine did not queue the dismissal before removal.")
+        try check(host.turnQueue.queued.count(where: { $0.step == nil }) == 1, "The engine did not queue the dismissal before removal.")
         host.turnQueue.endApply()
         host.apply(remove(10))
         host.apply(batch + controls)

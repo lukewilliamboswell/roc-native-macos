@@ -385,6 +385,17 @@ release they ran without the new text. The same holds for text that an input
 method composes in any field. A click that ends an edit in a sorted table
 selects the row that was clicked, even if the edit moves it.
 
+A `Ui.tiles` grid no longer loses the first of two quick keys or a click on a
+tile that moves. A click on empty space sends `on_deselect` even if the selected
+tile is outside the window of a `Ui.table_tiles`, so the handler can run when
+nothing is selected. An alert's answer reaches a button that the app replaced
+while the alert was open. An open alert now shows a changed `message` and
+`detail`, and opens again when its buttons change. A click made just before the
+question changed is not used, and the alert asks again. `on_hover` gets `False`
+when its tile scrolls out of the grid or its popover closes. A `Ui.control`
+shortcut works in a text field unless the field uses the chord. Captures and
+specs count input that the app could not hear as `input-ignored`.
+
 Contacts and Checksum use roc-parser 8.0.0. If your app imports roc-parser,
 copy the new URL from the header of Contacts. If it sorts the attributes of
 namespaced XML, read

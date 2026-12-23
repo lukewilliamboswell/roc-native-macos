@@ -21,6 +21,16 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.nativeViewport") { try nativeViewport() },
         Case("RowWindowModelTests.widenChangesWindowTest") { try widenChangesWindow() },
         Case("RowWindowModelTests.recycleWhileWindowMovesTest") { try recycleWhileWindowMoves() },
+        Case("RowWindowModelTests.eachTileGestureIsHeard") { try eachTileGestureIsHeard() },
+        Case("RowWindowModelTests.clickedTileIsHeardAfterItMoves") { try clickedTileIsHeardAfterItMoves() },
+        Case("RowWindowModelTests.modifiedTileClickAsksOnce") { try modifiedTileClickAsksOnce() },
+        Case("RowWindowModelTests.slippedTileClickIsHeard") { try slippedTileClickIsHeard() },
+        Case("RowWindowModelTests.keyLeavesAHeldPressAlone") { try keyLeavesAHeldPressAlone() },
+        Case("RowWindowModelTests.tileThatCannotBeSelectedLeavesATrace") { try tileThatCannotBeSelectedLeavesATrace() },
+        Case("RowWindowModelTests.tileClickIsHeardBeforeQuitAndClose") { try tileClickIsHeardBeforeQuitAndClose() },
+        Case("RowWindowModelTests.returnActsAfterTheArrow") { try returnActsAfterTheArrow() },
+        Case("RowWindowModelTests.emptySpaceDeselectsATileOutsideTheWindow") { try emptySpaceDeselectsATileOutsideTheWindow() },
+        Case("RowWindowModelTests.recycledTileHearsThePointerLeave") { try recycledTileHearsThePointerLeave() },
         Case("RowWindowModelTests.tilesSelectionAndAccessibility") { try tilesSelectionAndAccessibility() },
         Case("RowWindowModelTests.tileEditDefersStructuralReload") { try tileEditDefersStructuralReload() },
         Case("RowWindowModelTests.scrollingTilesRecoversFocus") { try scrollingTilesRecoversFocus() },
@@ -53,6 +63,7 @@ enum RowWindowModelTests {
         var displayed: [Int: UInt32] = [:]
         var total = 0
         var measuringViewport = true
+        var ignored = 0
 
         func visibleRowRange() -> Range<Int> { measuringViewport ? visible : 0..<0 }
         func preparedRowRange() -> Range<Int> {
@@ -73,6 +84,7 @@ enum RowWindowModelTests {
         func selectionWord(for row: Node) -> String? { row.attrs["selected"] }
         func selectionTarget(for row: Node) -> Node? { row }
         func reportWindow(_ window: RowWindow?, for owner: Node) { request = window }
+        func ignoreWaitingGesture() { ignored += 1 }
     }
 
     @MainActor
@@ -606,6 +618,10 @@ enum RowWindowModelTests {
         try check(removed == nil, "A queued select retained a removed row.")
         run.posts.drain()
         try check(run.delivered == -1, "A queued select delivered to a removed row or its replacement.")
+        try check(run.presenter.ignored == 1, "A click whose row left while it waited left no trace.")
+        run.select(65)
+        run.select(66)
+        try check(run.presenter.ignored == 2, "A click that a newer one replaced left no trace.")
     }
 
     private static func nativeViewport() throws {
@@ -888,4 +904,206 @@ enum RowWindowModelTests {
         }
     }
 
+    private static func clickTiles(_ host: Host, _ box: TilesBox, at point: NSPoint, count: Int = 1,
+                                   modifiers: NSEvent.ModifierFlags = [], slip: CGFloat = 0, held: () throws -> Void = {}) throws {
+        let window = try require(box.window, "The grid has no window.")
+        let start = box.collection.convert(point, to: nil)
+        func event(_ type: NSEvent.EventType, slip: CGFloat = 0) throws -> NSEvent {
+            try require(NSEvent.mouseEvent(with: type, location: NSPoint(x: start.x + slip, y: start.y), modifierFlags: modifiers,
+                                           timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                           clickCount: count, pressure: type == .leftMouseDown ? 1 : 0),
+                        "Could not synthesize a click on a tile.")
+        }
+        // macOS reports the first click of a double-click by itself.
+        if count == 2 { try clickTiles(host, box, at: point) }
+        box.collection.mouseDown(with: try event(.leftMouseDown))
+        try held()
+        if slip != 0 { box.collection.mouseDragged(with: try event(.leftMouseDragged, slip: slip)) }
+        box.collection.mouseUp(with: try event(.leftMouseUp, slip: slip))
+    }
+
+    private static func center(_ host: Host, _ box: TilesBox, _ id: UInt32) throws -> NSPoint {
+        let cell = try require(box.cellView(for: host.node(id)), "Tile \(id) is not displayed.")
+        return box.collection.convert(NSPoint(x: cell.bounds.midX, y: cell.bounds.midY), from: cell)
+    }
+
+    private static func pressTiles(_ host: Host, _ box: TilesBox, _ character: String, _ code: UInt16) throws {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: host.primaryWindow.window.windowNumber, context: nil, characters: character,
+                                     charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)
+        box.collection.keyDown(with: try require(event, "Could not synthesize a key."))
+    }
+
+    private static func heard() -> [String] {
+        AlertTests.events.map { event in
+            let name = [20: "select", 21: "activate", 30: "deselect", 50: String(decoding: event.payload, as: UTF8.self)][event.handler]
+            return "\(name ?? "\(event.handler)") \(event.node)"
+        }
+    }
+
+    private static func withTiles(_ run: (Host, TilesBox) throws -> Void) throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            let box = try mountTiles(host)
+            host.apply([0] + tile(100, selected: true) + tile(103) + tile(106) + tile(109))
+            layOut(host, box, width: 56)
+            try drainPosted(host)
+            AlertTests.events.removeAll()
+            try run(host, box)
+        }
+    }
+
+    /// The app has answered neither gesture when the next one arrives.
+    private static func eachTileGestureIsHeard() throws {
+        try withTiles { host, box in
+            try clickTiles(host, box, at: center(host, box, 103))
+            try clickTiles(host, box, at: center(host, box, 106))
+            try clickTiles(host, box, at: center(host, box, 109), count: 2)
+            try drainPosted(host)
+            try check(heard() == ["select 103", "select 106", "select 109", "activate 109"], "The app saw \(heard()).")
+        }
+    }
+
+    private static func clickedTileIsHeardAfterItMoves() throws {
+        for whileHeld in [false, true] {
+            try withTiles { host, box in
+                let move = { host.apply([0] + AlertTests.remove(103)) }
+                try clickTiles(host, box, at: center(host, box, 106), held: { if whileHeld { move() } })
+                if !whileHeld { move() }
+                try drainPosted(host)
+                try check(heard() == ["select 106"], "A click on a tile that moved was lost. The app saw \(heard()).")
+            }
+        }
+    }
+
+    private static func select(_ id: UInt32?) -> [UInt8] {
+        [0] + [UInt32(100), 103, 106, 109].flatMap { AlertTests.attr("selected", String($0 == id), at: $0) }
+    }
+
+    /// AppKit holds the old tile and the new one while the button is down.
+    private static func modifiedTileClickAsksOnce() throws {
+        for accepts in [true, false] {
+            for modifiers: NSEvent.ModifierFlags in [.command, .shift] {
+                try withTiles { host, box in
+                    if accepts {
+                        AlertTests.answer = { $0.handler == 20 ? select($0.node) : $0.handler == 30 ? select(nil) : [] }
+                    }
+                    try clickTiles(host, box, at: center(host, box, 106), modifiers: modifiers)
+                    try drainPosted(host)
+                    try check(heard() == ["select 106"], "\(modifiers) and a click asked for \(heard()).")
+                    let shown = Set([IndexPath(item: accepts ? 2 : 0, section: 0)])
+                    try check(box.collection.selectionIndexPaths == shown, "The grid shows \(box.collection.selectionIndexPaths).")
+                    guard accepts, modifiers == .command else { return }
+                    AlertTests.events.removeAll()
+                    try clickTiles(host, box, at: center(host, box, 106), modifiers: modifiers)
+                    try drainPosted(host)
+                    try check(heard() == ["deselect 10"], "Command and a click on the selected tile asked for \(heard()).")
+                }
+            }
+        }
+    }
+
+    private static func slippedTileClickIsHeard() throws {
+        for moves in [false, true] {
+            try withTiles { host, box in
+                try clickTiles(host, box, at: center(host, box, 106), count: 2, slip: 6,
+                               held: { if moves { host.apply([0] + AlertTests.remove(103)) } })
+                try drainPosted(host)
+                try check(heard().first == "select 106" && heard().last == "activate 106" && heard().allSatisfy { $0.hasSuffix(" 106") },
+                          "A double-click that slipped reached \(heard()).")
+            }
+        }
+    }
+
+    /// AppKit takes no arrow while the button is down.
+    private static func keyLeavesAHeldPressAlone() throws {
+        try withTiles { host, box in
+            AlertTests.answer = { $0.handler == 20 ? select($0.node) : [] }
+            try clickTiles(host, box, at: center(host, box, 106), count: 2) { try pressTiles(host, box, "\u{F703}", 124) }
+            try drainPosted(host)
+            try check(heard() == ["select 106", "activate 106"], "The app saw \(heard()).")
+        }
+    }
+
+    private static func tileThatCannotBeSelectedLeavesATrace() throws {
+        try withTiles { host, box in
+            try clickTiles(host, box, at: center(host, box, 106), held: { host.node(106).listeners["select"] = nil })
+            try drainPosted(host)
+            try check(heard().isEmpty && host.primaryWindow.work.inputIgnored == 1,
+                      "The app saw \(heard()), and \(host.primaryWindow.work.inputIgnored) clicks left a trace.")
+        }
+    }
+
+    private static func tileClickIsHeardBeforeQuitAndClose() throws {
+        for closing in [false, true] {
+            try withTiles { host, box in
+                let window = host.primaryWindow.window
+                try clickTiles(host, box, at: center(host, box, 103))
+                try clickTiles(host, box, at: center(host, box, 106), count: 2)
+                if closing {
+                    try check(host.shouldClose(window), "The window did not close.")
+                } else {
+                    try check(host.shouldTerminate(keyWindow: window) == .terminateNow, "The app did not quit.")
+                }
+                try check(heard() == ["select 103", "select 106", "activate 106"],
+                          "\(closing ? "Closing" : "Quitting") dropped clicks on tiles. The app saw \(heard()).")
+            }
+        }
+    }
+
+    private static func returnActsAfterTheArrow() throws {
+        try withTiles { host, box in
+            AlertTests.answer = { event in
+                guard event.handler == 20 else { return [] }
+                return [0] + [UInt32(100), 103, 106, 109].flatMap {
+                    AlertTests.attr("selected", String($0 == event.node), at: $0)
+                }
+            }
+            try pressTiles(host, box, "\u{F703}", 124)
+            try pressTiles(host, box, "\r", 36)
+            try drainPosted(host)
+            try check(heard() == ["select 103", "activate 103"], "Return overtook the arrow. The app saw \(heard()).")
+        }
+    }
+
+    private static func emptySpaceDeselectsATileOutsideTheWindow() throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            let box = try mountTiles(host, windowed: true)
+            host.apply(commandBatch(tiles(20, from: 100)))
+            layOut(host, box, width: 56)
+            try drainPosted(host)
+            AlertTests.events.removeAll()
+            try check(box.perLine == 2 && box.selectedRow == -1, "The grid needs two columns and no selected tile.")
+            let gap = NSPoint(x: 28, y: 5)
+            try check(box.collection.indexPathForItem(at: gap) == nil, "The gap between the two columns holds a tile.")
+            try clickTiles(host, box, at: gap)
+            try drainPosted(host)
+            try check(heard() == ["deselect 10"], "A click on empty space kept a selection the window does not hold. The app saw \(heard()).")
+        }
+    }
+
+    private static func recycledTileHearsThePointerLeave() throws {
+        try AlertTests.withHost { host in
+            let box = try mountTiles(host)
+            var batch: [UInt8] = [0]
+            for index in 0..<60 {
+                let id = UInt32(100 + 4 * index)
+                batch += AlertTests.elem("ui-tile", id, in: 10) + AlertTests.elem("ui-hover", id + 1, in: id)
+                    + listener("hover", at: id + 1, handler: 50)
+                    + AlertTests.elem("ui-text", id + 2, in: id + 1) + AlertTests.text("Tile", id + 3, in: id + 2)
+            }
+            host.apply(batch)
+            layOut(host, box, width: 56)
+            try drainPosted(host)
+            let view = try require(host.node(102).view, "The first tile is not displayed.")
+            let window = host.primaryWindow
+            window.hover(window.chain(under: view), time: 0)
+            box.scroll(toRow: 40)
+            box.collection.layoutSubtreeIfNeeded()
+            try drainPosted(host)
+            try check(host.node(102).view == nil, "AppKit did not recycle the tile.")
+            try check(heard() == ["enter 101", "leave 101"], "The pointer stayed in a recycled tile. The app saw \(heard()).")
+            host.apply([0] + AlertTests.remove(100))
+            try check(window.hovered.isEmpty, "The window kept a recycled tile under the pointer.")
+        }
+    }
 }

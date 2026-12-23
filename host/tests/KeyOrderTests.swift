@@ -90,7 +90,7 @@ enum KeyOrderTests {
             let chords = ["ArrowRight", "ArrowDown", "shift+x", " ", "Escape", "cmd+l",
                           "ctrl+a", "ctrl+e", "ctrl+k", "ctrl+space", "cmd+ctrl+l"]
             let all = Set(chords)
-            let editorShortcuts: Set<String> = ["Escape", "cmd+l", "cmd+ctrl+l"]
+            let editorShortcuts: Set<String> = ["Escape", "cmd+l", "cmd+ctrl+l", "ctrl+space"]
             let button = try require(host.node(1).view, "Expected a button.")
             let slider = try require(host.node(2).view as? NSSlider, "Expected a slider.")
             let field = try require(host.node(3).view as? NSTextField, "Expected a text field.")

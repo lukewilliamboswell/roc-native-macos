@@ -103,6 +103,22 @@ extension WindowHost {
         host.send(events, as: .hover)
     }
 
+    /// The view of `node` goes away and its element stays in the page. Those
+    /// in it that the pointer was in hear it leave when this turn is over.
+    func leaveHover(_ node: Node) {
+        func isInside(_ inner: Node) -> Bool {
+            var cursor: Node? = inner
+            while let current = cursor, current !== node { cursor = current.parent }
+            return cursor != nil
+        }
+        guard let host, let first = hovered.firstIndex(where: isInside) else { return }
+        let left = hovered[first...]
+        hovered.removeSubrange(first...)
+        for n in left.reversed() {
+            guard let listener = n.listeners["hover"], let id = host.route(n) else { continue }
+            host.send(id, listener.handler, Array("leave".utf8), sheetID: sheetID, event: .passing, order: .nextTurn)
+        }
+    }
 }
 
 /// A labeled control keeps its tooltip over the whole stack while AppKit

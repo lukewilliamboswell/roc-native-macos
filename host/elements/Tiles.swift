@@ -83,14 +83,27 @@ private final class TileCollection: NSCollectionView {
 
     override func keyDown(with event: NSEvent) {
         if (event.keyCode == 36 || event.keyCode == 76), tiles?.activateSelection() == true { return }
+        tiles?.takesKey = true
         super.keyDown(with: event)
+        tiles?.takesKey = false
+        tiles?.deliverRequests()
     }
 
     override func mouseDown(with event: NSEvent) {
-        let index = indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item
-        let row = index.flatMap { tiles?.rowModel.node(at: $0) }
+        tiles?.beginPress(at: indexPathForItem(at: convert(event.locationInWindow, from: nil))?.item, event)
         super.mouseDown(with: event)
-        if event.clickCount == 2, let row { tiles?.postActivation(row) }
+        tiles?.deliverRequests()
+    }
+
+    // AppKit selects here when the pointer slips while the button is down.
+    override func mouseDragged(with event: NSEvent) {
+        super.mouseDragged(with: event)
+        tiles?.deliverRequests()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        tiles?.endPress()
     }
 }
 
@@ -114,10 +127,33 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     private var reloadDeferred = false
     private var focusSyncQueued = false
     private var focusViewport = 0..<0
-    private var selectionQueued = false
-    private weak var proposedRow: Node?
-    private var proposedIndex: Int?
-    private var proposedWasLoaded = false
+
+    /// What a person's gesture asks the app for.
+    fileprivate enum Request {
+        case deselect, select(WeakNode), activate(WeakNode)
+        /// The window of rows does not hold this one yet.
+        case selectUnloaded(Int)
+    }
+    private var requests: [(request: Request, cause: ObserveRunLoop.DeferredInput?)] = []
+    /// AppKit reports what one key deselects and what it selects. Both belong
+    /// to the last request until it is delivered.
+    private var selecting = false
+
+    /// A press asks the app for one thing at most, however often AppKit changes
+    /// its own selection until the button goes up. It is for the tile that was
+    /// under the pointer when the button went down, wherever that tile is now.
+    fileprivate struct Press {
+        let index: Int?
+        let loaded: Bool
+        weak var row: Node?
+        let clicks: Int
+        let toggles: Bool
+        let selectable: Bool
+        var asked = false
+    }
+    private var press: Press?
+    /// A key acts for itself, also while the button is down.
+    fileprivate var takesKey = false
     private var viewportWidth: CGFloat = -1
     private var configured = false
     private var releasing: [ObjectIdentifier: Node] = [:]
@@ -439,7 +475,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     private var acceptsInput: Bool {
         guard let host, let owner else { return false }
-        return !quiet && !host.turnQueue.applying && host.canTurn() && host.byView[ObjectIdentifier(self)] === owner
+        return !quiet && host.canTurn() && host.byView[ObjectIdentifier(self)] === owner
     }
 
     func collectionView(_ collectionView: NSCollectionView, shouldSelectItemsAt indexPaths: Set<IndexPath>) -> Set<IndexPath> {
@@ -447,38 +483,115 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     }
 
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
-        queueSelection()
+        guard acceptsInput, let index = indexPaths.first?.item else { return }
+        if let press, !takesKey {
+            guard let pressed = press.index else { return }
+            ask(press.loaded ? .select(WeakNode(press.row)) : .selectUnloaded(pressed))
+        } else {
+            propose(rowModel.node(at: index).map { .select(WeakNode($0)) } ?? .selectUnloaded(index))
+        }
     }
 
     func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
-        queueSelection()
+        guard acceptsInput else { return }
+        if let press, !takesKey {
+            // For a press on another tile, AppKit only takes the old one out.
+            let pressed = press.index.map { indexPaths.contains(IndexPath(item: $0, section: 0)) && !hasMoved(press) }
+            if pressed ?? true { ask(.deselect) }
+        } else if collection.selectionIndexPaths.isEmpty {
+            propose(.deselect)
+        }
     }
 
-    private func queueSelection() {
+    fileprivate func beginPress(at index: Int?, _ event: NSEvent) {
+        let row = index.flatMap(rowModel.node(at:))
+        press = Press(index: index, loaded: row != nil, row: row, clicks: event.clickCount,
+                      toggles: event.modifierFlags.contains(.command), selectable: row.map(isSelectable) ?? false)
+        // AppKit has nothing to deselect when the window lacks the selected tile.
+        if index == nil, selectionCanBeOutside, event.modifierFlags.isDisjoint(with: [.command, .shift]) { ask(.deselect) }
+    }
+
+    fileprivate func endPress() {
+        if let press, press.loaded {
+            let row = press.row
+            // The app changed the tile while the button was down, and AppKit
+            // answered for the one that it found in its place, or for none.
+            if !press.asked, press.selectable, hasMoved(press) || row.map(isSelectable) != true {
+                if row.map(isSelected) != true { ask(.select(WeakNode(row))) } else if press.toggles { ask(.deselect) }
+            }
+            if press.clicks == 2 { request(.activate(WeakNode(row))) }
+        } else if press?.index != nil, press?.clicks == 2 {
+            host?.ignore("activate", .notLoaded, in: ownerWindow)
+        }
+        press = nil
+        deliverRequests()
+        showAnswer()
+    }
+
+    func ignoreWaitingGesture() { host?.ignore("select", .notLoaded, in: ownerWindow) }
+
+    private func hasMoved(_ press: Press) -> Bool {
+        guard press.loaded else { return false }
+        return press.row.map { $0.parent !== owner || rowModel.index(of: $0) != press.index } ?? true
+    }
+
+    private func ask(_ wanted: Request) {
+        guard press?.asked == false else { return }
+        press?.asked = true
+        request(wanted)
+    }
+
+    /// A key or an assistive app changed AppKit's selection.
+    private func propose(_ shown: Request) {
+        if selecting {
+            requests[requests.count - 1].request = shown
+        } else {
+            host?.commitDrafts()
+            request(shown)
+            selecting = true
+        }
+        // An assistive app selects without a key or a click.
+        if !takesKey { host?.afterInput { [weak self] in self?.deliverRequests() } }
+    }
+
+    private func showAnswer() {
+        let previous = quiet
+        quiet = true
+        showSelection(rowModel.selectedIndexes)
+        quiet = previous
+    }
+
+    fileprivate func request(_ request: Request) {
         guard acceptsInput, let host else { return }
-        proposedIndex = collection.selectionIndexPaths.first?.item
-        proposedRow = proposedIndex.flatMap(rowModel.node(at:))
-        proposedWasLoaded = proposedRow != nil
-        guard !selectionQueued else { return }
-        selectionQueued = true
-        let cause = host.deferListInput(in: collection)
-        // Selection and deselection may be two notifications for a single gesture.
-        host.post { [weak self] in
-            guard let self else { return }
-            self.selectionQueued = false
-            let index = self.proposedIndex
-            let row = self.proposedRow
-            self.proposedIndex = nil
-            self.proposedRow = nil
-            guard self.acceptsInput else { return }
-            self.quiet = true
-            self.showSelection(self.rowModel.selectedIndexes)
-            self.quiet = false
-            if let index {
-                guard !self.proposedWasLoaded || row != nil, self.rowModel.node(at: index) === row else { return }
-                self.requestSelection(at: index, cause: cause)
-            } else {
-                self.deselectAll()
+        selecting = false
+        requests.append((request, host.deferListInput(in: collection)))
+    }
+
+    /// Send what the gestures so far asked for, in their order, and show the
+    /// app's selection again until it answers.
+    fileprivate func deliverRequests() {
+        guard !requests.isEmpty, acceptsInput else { return }
+        let asked = requests
+        requests.removeAll()
+        selecting = false
+        showAnswer()
+        for (request, cause) in asked where acceptsInput {
+            switch request {
+            case .deselect: deselectAll()
+            case .select(let tile):
+                rowModel.selectionChanged()
+                guard let row = tile.node, row.parent === owner else {
+                    host?.ignore("select", .elementLeft, in: ownerWindow)
+                    continue
+                }
+                if let target = selectionTarget(for: row) {
+                    host?.dispatch("select", at: target, input: .deferred(cause))
+                } else {
+                    host?.ignore("select", .cannotSelect, in: ownerWindow)
+                }
+            case .selectUnloaded(let index): requestSelection(at: index, cause: cause)
+            case .activate(let tile):
+                if let row = tile.node, row.parent === owner { dispatchActivation(row) } else { host?.ignore("activate", .elementLeft, in: ownerWindow) }
             }
         }
     }
@@ -508,10 +621,13 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         if let index = index(of: row) { select(row: index, gesture: gesture) }
     }
 
+    /// The app can have selected a tile that the window of rows lacks.
+    fileprivate var selectionCanBeOutside: Bool { selectedRow < 0 && rowModel.windowed }
+
     func deselectAll() {
         guard acceptsInput else { return }
         rowModel.selectionChanged()
-        if let owner, selectedRow >= 0, owner.listeners["deselect"] != nil { host?.dispatch("deselect", at: owner) }
+        if let owner, selectedRow >= 0 || selectionCanBeOutside, owner.listeners["deselect"] != nil { host?.dispatch("deselect", at: owner) }
     }
 
     func requestSelectAll() {}
@@ -532,12 +648,6 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         guard let tile = host.shownNode(row), tile.listeners["activate"] != nil else { return false }
         host.dispatch("activate", at: tile)
         return true
-    }
-
-    fileprivate func postActivation(_ row: Node) {
-        host?.post { [weak self, weak row] in
-            if let row { self?.dispatchActivation(row) }
-        }
     }
 
     fileprivate func activateSelection() -> Bool {

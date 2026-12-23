@@ -59,6 +59,7 @@ enum MainActorOrderTests {
         box.rowModel.windowStart(0, owner: owner)
         let selected = Node(.element("ui-row"))
         selected.id = 7
+        host.nodes[7] = selected
         selected.attrs["selected"] = "false"
         selected.listeners["select"] = (11, 5, 0)
         let wrapper = Node(.element("ui-hover"))
@@ -68,6 +69,7 @@ enum MainActorOrderTests {
         try check(events.isEmpty, "A deferred selection ran inside the list update.")
         let other = Node(.element("ui-row"))
         other.id = 8
+        host.nodes[8] = other
         other.attrs["selected"] = "false"
         other.listeners["select"] = (12, 5, 0)
         owner.insert(other, before: wrapper)

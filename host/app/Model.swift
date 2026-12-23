@@ -24,6 +24,12 @@ enum RefreshMark: UInt8 {
     case layout
 }
 
+/// An element that a person pointed at, for as long as the app keeps it.
+struct WeakNode {
+    private(set) weak var node: Node?
+    init(_ node: Node?) { self.node = node }
+}
+
 @MainActor
 final class Node {
     enum Kind { case element(String), text, comment }

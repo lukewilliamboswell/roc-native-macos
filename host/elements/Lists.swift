@@ -219,7 +219,7 @@ final class ListTable: NSTableView {
         var moved = false
         if let list {
             // An open edit ends first, and its turn can move the clicked row.
-            guard let index = list.position(of: hit) else { return }
+            guard let index = list.position(of: hit) else { return list.ignoreClick() }
             // It can move the table too, and leave another row at the pointer.
             moved = index != hit || row(at: convert(event.locationInWindow, from: nil)) != index
             list.noteEditorClick(event, row: index)
@@ -1515,7 +1515,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             table.scrollRowToVisible(row)
             missing = row
         }
-        guard waited < Self.longestWait else { return }
+        guard waited < Self.longestWait else { return ignoreWaitingGesture() }
         arrival(of: missing) { [weak self] in
             guard let self, self.acceptsSelection else { return }
             self.beginGesture()
@@ -1537,6 +1537,10 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         host?.finishEdit()
         return position(of: row, from: index)
     }
+
+    func ignoreWaitingGesture() { host?.ignore("select", .notLoaded, in: ownerWindow) }
+
+    fileprivate func ignoreClick() { host?.ignore("select", .elementLeft, in: ownerWindow) }
 
     private func position(of row: Node?, from index: Int) -> Int? {
         guard let row else { return index }

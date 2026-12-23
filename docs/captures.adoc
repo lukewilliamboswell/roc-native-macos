@@ -468,6 +468,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `display-forced` | Display requests forced by the benchmark driver after turns
 | `analysis-wake` | Times the worker that measures audio woke. The main window has the count, in `idle_work` alone
 | `text-draw` | Characters given to AppKit to draw labels with more than three paragraphs, in UTF-16 units. It is in `idle_work` alone, and no spec can bound it
+| `input-ignored` | Clicks, keys, edits and other single actions that the app could not hear, because their element had left the page, their window, sheet or popover had closed or changed, an alert had come to ask something else, a tile could no longer be selected, or a row had not loaded when the next action came. The capture has a `notice` in `logs` for each, with the event and the reason. `(expect-work (input-ignored = 0))` checks a step
 |===
 
 The counters describe host operations. `constraint-pass` and

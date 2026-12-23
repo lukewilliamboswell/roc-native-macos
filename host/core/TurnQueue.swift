@@ -41,6 +41,16 @@ package struct WindowEvent: Equatable, Sendable {
     }
 }
 
+/// What the host does about some input, in the order of the input but not as a
+/// turn: AppKit has to return first, or an earlier event has to run.
+package final class InputStep: Equatable, Sendable {
+    package let body: @MainActor @Sendable () -> Void
+
+    package init(_ body: @escaping @MainActor @Sendable () -> Void) { self.body = body }
+
+    package static func == (one: InputStep, other: InputStep) -> Bool { one === other }
+}
+
 // An event with everything the engine needs to run it, resolved when it arrived.
 package struct QueuedEvent: Equatable {
     package let node: UInt32
@@ -51,6 +61,18 @@ package struct QueuedEvent: Equatable {
     package var input: Int64?
     package let sheetID: UInt64?
     package let windowEvent: WindowEvent?
+    package let step: InputStep?
+
+    package init(_ step: InputStep) {
+        node = Wire.effectNode
+        handler = 0
+        payload = []
+        service = nil
+        popoverDismissalID = nil
+        sheetID = nil
+        windowEvent = nil
+        self.step = step
+    }
 
     package init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil,
          sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil) {
@@ -62,6 +84,7 @@ package struct QueuedEvent: Equatable {
         self.input = input
         self.sheetID = sheetID
         self.windowEvent = windowEvent
+        step = nil
     }
 
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])
@@ -69,7 +92,8 @@ package struct QueuedEvent: Equatable {
 
 /// The one order in which turns run. An event that arrives during a turn, or
 /// while an older event waits, is appended, so that nothing overtakes. The
-/// host drains the queue after every turn.
+/// host drains the queue after every turn. A step waits in the same order, and
+/// what it sends runs at once, before the events behind it.
 @MainActor
 package final class TurnQueue {
 
@@ -79,6 +103,7 @@ package final class TurnQueue {
     }
 
     package private(set) var applying = false
+    package private(set) var performing = false
     package private(set) var queued: [QueuedEvent] = []
     package private(set) var retired = false
 
@@ -90,7 +115,7 @@ package final class TurnQueue {
     }
 
     /// Whether an event that arrives now runs after another.
-    package var mustWait: Bool { applying || !queued.isEmpty }
+    package var mustWait: Bool { applying || (!performing && !queued.isEmpty) }
 
     /// Take the event's place in the order. The host drains the queue later.
     package func enqueue(_ event: QueuedEvent) {
@@ -134,13 +159,22 @@ package final class TurnQueue {
         applying = false
     }
 
+    package func beginStep() {
+        precondition(!applying && !performing && !retired, "cannot begin a step on this queue")
+        performing = true
+    }
+
+    /// Also when a run loop inside the step reports new input. That comes after
+    /// what waits, and so does the rest of the step.
+    package func endStep() { performing = false }
+
     package func acknowledge() {
         guard !retired else { return }
         queued.replaceSubrange(0..<0, with: [.startupAcknowledgement])
     }
 
     package func drain() -> QueuedEvent? {
-        guard !applying, !retired, !queued.isEmpty else { return nil }
+        guard !applying, !performing, !retired, !queued.isEmpty else { return nil }
         return queued.removeFirst()
     }
 

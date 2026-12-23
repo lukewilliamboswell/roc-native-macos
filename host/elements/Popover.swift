@@ -191,7 +191,7 @@ final class PopoverHost {
         showing = false
         shownAnchor = nil
         shownWindow = nil
-        if let owner = holder?.windowHost { node.popoverContent?.walk { owner.forgetHover($0) } }
+        if let content = node.popoverContent { holder?.windowHost?.leaveHover(content) }
         holder?.windowHost = nil
         holder?.trackPointer(false)
         presenter.close()
@@ -215,8 +215,17 @@ private final class PopoverContentView: ContentView {
         super.keyDown(with: event)
     }
 
+    /// An input method has the keys while it composes text.
+    private var composing: Bool { (window?.firstResponder as? NSTextView)?.hasMarkedText() == true }
+
     override func cancelOperation(_ sender: Any?) {
+        if composing { return }
         if windowHost?.hearAfterResponder(NSApp?.currentEvent) == true { return }
         super.cancelOperation(sender)
+    }
+
+    override func doCommand(by selector: Selector) {
+        if !responds(to: selector), !composing, windowHost?.hearAfterResponder(NSApp?.currentEvent) == true { return }
+        super.doCommand(by: selector)
     }
 }

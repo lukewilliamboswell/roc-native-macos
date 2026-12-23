@@ -2,13 +2,15 @@
 module turn_queue {
   type Event = (int, int, List[int])
   type Reply = Run | Queued | Deferred | Dropped | Drained(Event) | Empty | Done
-  type Phase = Idle | Starting | Applying | Draining
+  type Phase = Idle | Starting | Applying | Draining | Stepping
 
   // Phase follows the host's call sequence. Arrivals and acknowledgements
   // track the expected order independently from the queue. Woken means that
-  // the host has posted a drain which has not run yet.
+  // the host has posted a drain which has not run yet. A step is something
+  // that the host does in the order of the input, such as closing an alert. It
+  // is no turn, and it can start turns, which come before the events behind it.
   var state: {
-    applying: bool, queued: List[Event], retired: bool, reply: Reply,
+    applying: bool, performing: bool, queued: List[Event], retired: bool, reply: Reply,
     phase: Phase, arrivals: List[Event], acknowledgements: int, woken: bool
   }
 
@@ -16,14 +18,15 @@ module turn_queue {
   pure val first = (1, 1, List(10))
   pure val second = (1, 2, List(20))
   pure val third = (2, 0, List())
+  pure val followUp = (4294967295, 1, List())
   pure val ordinary = Set(first, second, third)
 
   action init = state' = {
-    applying: false, queued: List(), retired: false, reply: Done,
+    applying: false, performing: false, queued: List(), retired: false, reply: Done,
     phase: Idle, arrivals: List(), acknowledgements: 0, woken: false
   }
 
-  def mustWait = state.applying or state.queued.length() > 0
+  def mustWait = state.applying or (not(state.performing) and state.queued.length() > 0)
 
   // An event can arrive at any time: from a run loop inside a turn, or from
   // the layout between two turns. The host drains at once unless it applies.
@@ -63,6 +66,17 @@ module turn_queue {
   action endApply = all {
     state.applying,
     state' = { ...state, reply: Done, applying: false,
+      phase: if (state.performing) Stepping else if (state.retired) Idle else Draining },
+  }
+
+  action beginStep = all {
+    not(state.retired), state.phase == Starting, state.reply == Drained(followUp),
+    state' = { ...state, reply: Done, performing: true, phase: Stepping },
+  }
+
+  action endStep = all {
+    state.phase == Stepping,
+    state' = { ...state, reply: Done, performing: false,
       phase: if (state.retired) Idle else Draining },
   }
 
@@ -78,7 +92,7 @@ module turn_queue {
   // handles another press. During a turn nothing runs.
   action drain = all {
     state.phase != Starting,
-    state' = if (state.applying) { ...state, reply: Empty }
+    state' = if (state.applying or state.performing) { ...state, reply: Empty }
       else if (state.retired or state.queued.length() == 0) {
         ...state, reply: Empty, phase: Idle, woken: false
       } else {
@@ -100,17 +114,19 @@ module turn_queue {
 
   action retire = state' = {
     ...state, reply: Done, retired: true, queued: List(), arrivals: List(),
-    acknowledgements: 0, woken: false, phase: if (state.applying) state.phase else Idle
+    acknowledgements: 0, woken: false, phase: if (state.applying or state.performing) state.phase else Idle
   }
 
   action step = any {
     nondet event = ordinary.oneOf()
     send(event),
-    nondet event = ordinary.oneOf()
+    nondet event = ordinary.union(Set(followUp)).oneOf()
     enqueue(event),
     sendDirect,
     beginApply,
     endApply,
+    beginStep,
+    endStep,
     acknowledge,
     drain,
     nondet node = Set(1, 2).oneOf()
@@ -122,7 +138,7 @@ module turn_queue {
     state.applying == (state.phase == Applying),
     state.applying implies state.reply != Run,
   }
-  val invNothingOvertakes = state.reply == Run implies state.queued.length() == 0
+  val invNothingOvertakes = state.reply == Run implies (state.performing or state.queued.length() == 0)
   val invQueuedInArrivalOrder =
     state.queued.slice(state.acknowledgements, state.queued.length()) == state.arrivals
   val invAcknowledgeFirst =
@@ -174,6 +190,20 @@ module turn_queue {
     .then(send(third)).expect(state.reply == Queued)
     .then(drain).expect(state.reply == Empty and state.queued == List(second, third))
     .then(endApply).then(drain).expect(state.reply == Drained(second))
+
+  // What a step sends takes the place of the step, each turn at once.
+  run stepKeepsItsPlaceTest = init
+    .then(enqueue(followUp)).then(enqueue(third))
+    .then(drain).expect(state.reply == Drained(followUp))
+    .then(beginStep).then(send(first)).expect(state.reply == Run)
+    .then(beginApply).then(send(second)).expect(state.reply == Queued)
+    .then(endApply).then(drain).expect(state.reply == Empty and state.phase == Stepping)
+    .then(send(first)).expect(state.reply == Run)
+    .then(beginApply).then(endApply).then(endStep)
+    .then(send(first)).expect(state.reply == Queued)
+    .then(drain).expect(state.reply == Drained(third))
+    .then(beginApply).then(endApply)
+    .then(drain).expect(state.reply == Drained(second))
 
   run removedNodeForgottenTest = init
     .then(send(first)).then(beginApply).then(send(second)).then(send(third)).then(forget(1))

@@ -82,6 +82,14 @@ enum InputOrderTests {
                 }
             }
         },
+        Case("InputOrderTests.controlChordTheEditorHasNoUseForIsHeard") {
+            for (chord, keymap) in [("ctrl+9", "paC----1:9"), ("ctrl+shift+j", "paC-S--1:j")] {
+                try withDraft(extra: shortcut(keymap)) { host, _ in
+                    guard case .delivered(true) = host.press(chord) else { throw ItfProblem("The app did not hear \(chord).") }
+                    try expect([commit, "keydown"], "\(chord) overtook the text that was being edited.")
+                }
+            }
+        },
         Case("InputOrderTests.menuChoiceFollowsOpenDraft") {
             let menu = AlertTests.elem("ui-menu-bar", 30, in: 0) + AlertTests.elem("ui-menu", 31, in: 30)
                 + AlertTests.attr("title", "Order Tests", at: 31) + AlertTests.elem("ui-menu-item", 32, in: 31)
@@ -122,6 +130,143 @@ enum InputOrderTests {
             try withDraft { host, _ in
                 try check(host.shouldClose(host.primaryWindow.window), "The window did not close.")
                 try expect([commit], "Closing the window dropped the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.pageQuitFollowsWhatWasDoneMeanwhile") {
+            try withDraft { host, _ in
+                var reply: NSApplication.TerminateReply?
+                host.terminateApplication = { reply = host.shouldTerminate(keyWindow: host.primaryWindow.window) }
+                host.lifecycleCommands.append(.quit)
+                host.settleWindowLifecycle()
+                host.turnQueue.enqueue(QueuedEvent(node: button, handler: button, payload: []))
+                try MainLoop.wait { reply != nil }
+                try check(reply == .terminateNow, "The app did not quit.")
+                try expect(["click", commit], "The quit that the page asked for dropped input.")
+            }
+        },
+        Case("InputOrderTests.pageQuitNowKeepsTheDraft") {
+            try withDraft { host, _ in
+                host.lifecycleCommands.append(.quitNow)
+                host.settleWindowLifecycle()
+                try check(!host.canTurn(), "The app did not quit.")
+                try expect([commit], "Quitting at once dropped the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.closedWindowKeepsWhatWasDoneBefore") {
+            try withDraft { host, _ in
+                host.windowDidCommitClose(host.primaryWindow.window)
+                host.turnQueue.enqueue(QueuedEvent(node: button, handler: button, payload: []))
+                try MainLoop.wait { !host.canTurn() }
+                try expect(["click", commit], "The closed window dropped input.")
+            }
+        },
+        Case("InputOrderTests.heldQuitAsksBeforeTheNextPress") {
+            let window = AlertTests.elem("ui-window", 60, in: 0) + listen("close-request", at: 60)
+            try withDraft(in: window, 60) { host, _ in
+                host.apply([0, 25, 1])
+                try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateLater, "The guard did not hold quit.")
+                try expect([commit], "The close request ran before macOS had its reply.")
+                _ = host.receive(try press(.leftMouseDown, in: host))
+                try expect([commit, "close-request"], "A press overtook the close request.")
+                try settle(host)
+            }
+        },
+        // The close handler decides to quit while the person types on.
+        Case("InputOrderTests.quitNowAnswersAHeldQuit") {
+            let window = AlertTests.elem("ui-window", 60, in: 0) + listen("close-request", at: 60)
+            try withDraft(in: window, 60) { host, _ in
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1])
+                try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateLater, "The guard did not hold quit.")
+                AlertTests.answer = { event in
+                    if event.node == 60 {
+                        host.lifecycleCommands.append(.quitNow)
+                        host.turnQueue.enqueue(QueuedEvent(node: button, handler: button, payload: []))
+                    }
+                    return []
+                }
+                try MainLoop.wait { !replies.isEmpty }
+                try check(replies == [true], "macOS heard \(replies) from an app that quits.")
+                try expect([commit, "close-request", "click"], "Quitting dropped input.")
+            }
+        },
+        Case("InputOrderTests.nothingOpensOnceTheAppQuits") {
+            for closing in [false, true] {
+                try withDraft { host, _ in
+                    let owner = host.primaryWindow
+                    var opened = 0
+                    owner.didShowNativeAlert = { _ in opened += 1 }
+                    defer { owner.didShowNativeAlert = nil }
+                    AlertTests.answer = { _ in [0] + AlertTests.alert("Save?", id: 200) }
+                    if closing {
+                        host.windowDidCommitClose(owner.window)
+                    } else {
+                        host.lifecycleCommands.append(.quitNow)
+                        host.settleWindowLifecycle()
+                    }
+                    try MainLoop.wait { !host.canTurn() }
+                    try expect([commit], "Quitting dropped the text that was being edited.")
+                    try check(opened == 0, "An alert that nobody can answer opened.")
+                }
+            }
+        },
+        Case("InputOrderTests.followUpHasItsPlace") {
+            try withDraft { host, _ in
+                host.dispatch("click", at: host.node(button), order: .nextTurn)
+                host.afterInput {
+                    host.send(50, 50, Array("follow".utf8))
+                    host.send(50, 50, Array("up".utf8))
+                }
+                host.turnQueue.enqueue(QueuedEvent(node: button, handler: button, payload: []))
+                try settle(host)
+                try expect([commit, "click", "input follow", "input up", "click"], "A follow-up left its place.")
+            }
+        },
+        // AppKit writes to its view after the callback, so what the host does
+        // about that cannot run inside it.
+        Case("InputOrderTests.stepWaitsForItsCallback") {
+            try withDraft { host, _ in
+                host.afterInput { host.send(50, 50, Array("step".utf8)) }
+                host.dispatch("click", at: host.node(button))
+                host.send([QueuedEvent(node: button, handler: button, payload: [])], as: .event)
+                try expect([], "A step ran inside the callback that queued it.")
+                try settle(host)
+                try expect(["input step", commit, "click", "click"], "Input left its place.")
+                host.dispatch("click", at: host.node(button))
+                try expect(["input step", commit, "click", "click", "click"], "A later click waited for nothing.")
+            }
+        },
+        Case("InputOrderTests.composingKeepsItsKeys") {
+            try withDraft(extra: shortcut("paC----1:9")) { host, field in
+                let editor = try require(field.editor, "The label is not being edited.")
+                editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0),
+                                     replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                _ = host.press("ctrl+9")
+                try settle(host)
+                try check(!described().contains("keydown"), "A shortcut took a key of the input method.")
+            }
+        },
+        Case("InputOrderTests.clickOutsideAWindowLeavesATrace") {
+            let window = AlertTests.elem("ui-window", 60, in: 0)
+            try withDraft(in: window, 60) { host, _ in
+                let click = host.node(button)
+                host.apply([0] + AlertTests.remove(button))
+                let before = host.primaryWindow.work.inputIgnored
+                host.dispatch("click", at: click)
+                try check(host.primaryWindow.work.inputIgnored == before + 1, "A click on a removed button left no trace.")
+            }
+        },
+        Case("InputOrderTests.hoverLeavingAViewKeepsTheDraft") {
+            let hovered = AlertTests.elem("ui-hover", 80, in: 0) + listen("hover", at: 80)
+                + AlertTests.elem("ui-text", 81, in: 80) + AlertTests.text("Tile", 82, in: 81)
+            try withDraft(extra: hovered) { host, field in
+                let window = host.primaryWindow
+                window.hover(window.chain(under: try require(host.node(81).view, "Missing text.")), time: 0)
+                window.leaveHover(host.node(80))
+                try settle(host)
+                try check(AlertTests.events.map(\.payload) == [Array("enter".utf8), Array("leave".utf8)], "The app saw \(described()).")
+                try check(field.editing, "The pointer leaving a view ended the text that was being edited.")
             }
         },
         Case("InputOrderTests.closeRequestFollowsOpenDraft") {
@@ -243,6 +388,18 @@ enum InputOrderTests {
                 try settle(host)
                 try check(!field.editing, "Quitting during a turn left the text open.")
                 try check(AlertTests.events.contains { $0.node == label }, "Quitting during a turn dropped the text.")
+            }
+        },
+        Case("InputOrderTests.ignoredInputLeavesATrace") {
+            try withDraft { host, _ in
+                AlertTests.answer = { $0.node == button ? [0] + AlertTests.remove(button) : [] }
+                let click = host.node(button)
+                host.dispatch("click", at: click, order: .nextTurn)
+                host.dispatch("click", at: click, order: .nextTurn)
+                let before = host.primaryWindow.work.inputIgnored
+                try settle(host)
+                try expect([commit, "click"], "A removed button was clicked again.")
+                try check(host.primaryWindow.work.inputIgnored - before == 1, "The second click left no trace.")
             }
         },
         Case("InputOrderTests.clickFollowsInputQueuedDuringDirectTurn") {

@@ -125,6 +125,29 @@ enum ListColumnsModelTests {
             }
             try check(moved, "No commit moved the table.")
         },
+        Case("ListColumnsModelTests.clickOnARowThatTheEditRemovesLeavesATrace") {
+            try withRun(editing: true) { run in
+                run.host.apply([0] + listen("select", at: run.editRowID(1)))
+                try run.beginEdit(0, 0)
+                try run.wait()
+                try run.draft("zebra")
+                AlertTests.events.removeAll()
+                let table = run.box.table
+                let row = try require(run.box.rowModel.index(of: run.host.node(run.editRowID(1))), "No row.")
+                let point = table.convert(NSPoint(x: table.rect(ofRow: row).minX + 4, y: table.rect(ofRow: row).midY), to: nil)
+                let click = try require(NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: run.host.primaryWindow.window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 0), "No click.")
+                let before = run.host.primaryWindow.work.inputIgnored
+                try withEditorReply(handler: run.fieldID(0, 0), commands: AlertTests.remove(run.editRowID(1))) {
+                    table.mouseDown(with: click)
+                    try run.wait()
+                }
+                try check(AlertTests.events.map(\.node) == [run.fieldID(0, 0)], "The app saw \(AlertTests.events.map(\.node)).")
+                try check(run.host.primaryWindow.work.inputIgnored == before + 1, "The click left no trace.")
+            }
+        },
         Case("ListColumnsModelTests.deletedRowDropsDeferredScrollCommit") {
             try withRun(editing: true, windowed: true) { run in
                 let field = try run.beginEdit(0, 0)

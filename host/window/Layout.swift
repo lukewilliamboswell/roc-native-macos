@@ -273,7 +273,7 @@ extension Host {
         } else {
             for window in windows { window.sync() }
         }
-        if !turnQueue.retired {
+        if !turnQueue.retired, !lifecycle.leaving {
             for window in windows { window.syncSheets(using: self) }
             for window in windows { window.syncAlerts(using: self) }
         }

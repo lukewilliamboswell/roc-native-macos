@@ -3,7 +3,7 @@ import Foundation
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
-    case analysisWake, textDraw
+    case analysisWake, textDraw, inputIgnored
 
     package var name: String {
         switch self {
@@ -28,6 +28,7 @@ package enum WorkOp: Int, CaseIterable {
         case .displayForced: "display-forced"
         case .analysisWake: "analysis-wake"
         case .textDraw: "text-draw"
+        case .inputIgnored: "input-ignored"
         }
     }
 }
@@ -60,6 +61,8 @@ package struct WorkCounters {
     package var analysisWake: Int64 = 0
     /// UTF-16 units of long labels given to AppKit to draw them.
     package var textDraw: Int64 = 0
+    /// What a person did that the app could not hear any more.
+    package var inputIgnored: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -114,6 +117,7 @@ package struct WorkCounters {
             case .displayForced: displayForced
             case .analysisWake: analysisWake
             case .textDraw: textDraw
+            case .inputIgnored: inputIgnored
             }
         }
         set {
@@ -139,6 +143,7 @@ package struct WorkCounters {
             case .displayForced: displayForced = newValue
             case .analysisWake: analysisWake = newValue
             case .textDraw: textDraw = newValue
+            case .inputIgnored: inputIgnored = newValue
             }
         }
     }

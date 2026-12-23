@@ -1023,9 +1023,7 @@ final class WindowHost {
             let queued = host.turnQueue.applying
             host.send(id, listener.handler, [], popoverDismissalID: dismissalID)
             if queued {
-                host.post { [weak popover] in
-                    popover?.answerDismissal(dismissalID)
-                }
+                host.afterInput { [weak popover] in popover?.answerDismissal(dismissalID) }
             } else {
                 popover.answerDismissal(dismissalID)
             }
@@ -1045,7 +1043,7 @@ final class WindowHost {
     }
 
     func syncPopovers(measure: Bool) {
-        guard !popovers.isEmpty, let host, !host.turnQueue.retired else { return }
+        guard !popovers.isEmpty, let host, !host.turnQueue.retired, !host.lifecycle.leaving else { return }
         // Reconcile outer popovers before nested anchors get their windows.
         func depth(_ node: Node) -> Int {
             var depth = 0

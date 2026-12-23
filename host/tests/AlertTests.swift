@@ -109,6 +109,23 @@ enum AlertTests {
         return bytes
     }
 
+    /// An alert whose sheet is up. `presented` gives the sheets so far.
+    private static func withSheet(_ run: (Host, NSAlert, () -> [NSAlert]) throws -> Void) throws {
+        try withHost { host in
+            let owner = host.primaryWindow
+            var presented: [NSAlert] = []
+            owner.didShowNativeAlert = { presented.append($0) }
+            owner.window.makeKeyAndOrderFront(nil)
+            defer { owner.window.orderOut(nil) }
+            host.apply([0] + alert("Delete?", id: 10))
+            let sheet = try require(presented.first, "The alert did not open.")
+            try MainLoop.wait { owner.window.attachedSheet === sheet.window }
+            try run(host, sheet) { presented }
+            host.retire()
+            try MainLoop.wait { owner.window.sheets.isEmpty }
+        }
+    }
+
     static let cases: [Case] = [
         Case("AlertTests.specUsesViewlessTreeAndBlocksOutsideActions") {
             try withHost { host in
@@ -254,6 +271,72 @@ enum AlertTests {
                           "Reload left an active or queued sheet, or sent another click.")
             }
         },
+        Case("AlertTests.visibleSheetFollowsThePage", process: .own) {
+            try withSheet { host, sheet, presented in
+                for second in 1...3 {
+                    let message = "Delete \(second)?", detail = "Closing in \(second) s."
+                    host.apply([0] + setText(message, at: 11) + attr("detail", detail, at: 10))
+                    try check(sheet.messageText == message && sheet.informativeText == detail, "The sheet kept its old text.")
+                }
+                try check(host.primaryWindow.window.attachedSheet === sheet.window && presented().count == 1, "The text opened another sheet.")
+                try check(sheet.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"], "The new text took the keys of the buttons.")
+                // The app also replaces the button that the person sees.
+                host.apply([0] + remove(12) + button("Continue", "destructive", 16, in: 10))
+                sheet.buttons[0].performClick(nil)
+                try MainLoop.wait { presented().count == 2 }
+                try check(events == [QueuedEvent(node: 16, handler: 116, payload: [])], "One answer gave \(events).")
+            }
+        },
+        Case("AlertTests.changedButtonsOpenANewSheet", process: .own) {
+            try withSheet { host, sheet, presented in
+                host.apply([0] + setText("Delete All", at: 13))
+                try check(presented().count == 2, "The sheet kept a button that the page no longer has.")
+                let next = presented()[1]
+                try check(next.buttons.map(\.title) == ["Delete All", "Go Back"], "The new sheet offers \(next.buttons.map(\.title)).")
+                try MainLoop.wait { host.primaryWindow.window.attachedSheet === next.window }
+                try check(events.isEmpty && host.primaryWindow.focusSheetCount == 1, "The old sheet answered or let go of the focus.")
+                next.buttons[0].performClick(nil)
+                try MainLoop.wait { !events.isEmpty }
+                try check(events.map(\.node) == [12], "One answer gave \(events).")
+            }
+        },
+        Case("AlertTests.answerNeverReachesAnotherQuestion", process: .own) {
+            try withSheet { host, sheet, presented in
+                sheet.buttons[0].performClick(nil)
+                host.apply([0] + setText("Delete the other?", at: 11))
+                try MainLoop.wait { presented().count == 2 }
+                try check(events.isEmpty, "The answer to one question reached another: \(events).")
+                try check(host.primaryWindow.work.inputIgnored == 1, "The answer left no trace.")
+                try check(presented().last?.messageText == "Delete the other?", "The alert did not ask again.")
+            }
+        },
+        // The page changes between a click on the first button and its turn.
+        Case("AlertTests.answerIsJudgedInItsTurn") {
+            let sameText = remove(12) + button("Continue", "destructive", 16, in: 10)
+            let otherRole = remove(12) + button("Continue", "normal", 16, in: 10)
+            let twice = remove(12) + remove(14) + button("Continue", "destructive", 16, in: 10) + button("Continue", "destructive", 18, in: 10)
+            let swapped = setText("Go Back", at: 13) + attr("role", "cancel", at: 12)
+                + setText("Continue", at: 15) + attr("role", "destructive", at: 14)
+            let changes: [([UInt8], UInt32?)] = [
+                (setText("Delete the other?", at: 11), nil), (attr("detail", "Read again.", at: 10), 12),
+                (sameText, 16), (otherRole, nil), (twice, nil), (swapped, 14),
+            ]
+            for (index, (change, heard)) in changes.enumerated() {
+                try withHost { host in
+                    let owner = host.primaryWindow
+                    host.apply([0] + alert("Delete?", id: 10))
+                    let sheet = try require(owner.drivenAlert, "The alert is not up.")
+                    let alert = host.node(10)
+                    try check(owner.alerts.choose(alert, id: sheet.id, index: 0), "The sheet did not take the answer.")
+                    host.apply([0] + change)
+                    owner.answerAlert(alert, id: sheet.id, host: host)
+                    owner.closeAlert(alert, id: sheet.id, host: host)
+                    try check(events.map(\.node) == (heard.map { [$0] } ?? []), "Change \(index) sent the answer to \(events).")
+                    try check(owner.work.inputIgnored == (heard == nil ? 1 : 0), "Change \(index) counted \(owner.work.inputIgnored) lost answers.")
+                    try check(owner.drivenAlert.map { $0.id != sheet.id } == true, "The alert did not ask again.")
+                }
+            }
+        },
         Case("AlertTests.reentrantRemovalSkipsUnsubmittedAlert", process: .own) {
             try withHost { host in
                 let owner = host.primaryWindow
@@ -317,8 +400,8 @@ enum AlertTests {
                 host.apply([0] + setText("Future message", at: 11) + attr("detail", "Future detail.", at: 10)
                     + setText(newMessage, at: 21) + attr("detail", "New queued detail.", at: 20))
                 let original = try AccessibilityProbe.window(first.window).joined(separator: "\n")
-                try check(original.contains(#"(sheet "alert""#) && original.contains(#":value "Visible""#) &&
-                          original.contains(#":value "Read carefully.""#), "A visible alert changed or lost its native sheet role.")
+                try check(original.contains(#"(sheet "alert""#) && original.contains(#":value "Future message""#) &&
+                          original.contains(#":value "Future detail.""#), "A visible alert kept its old text or lost its native sheet role.")
                 host.apply([0] + remove(80) + remove(10))
                 try MainLoop.wait { owner.window.attachedSheet === queued.window }
                 try check(owner.window.attachedSheet === queued.window && owner.focusSheetCount == 1,

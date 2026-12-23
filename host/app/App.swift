@@ -76,9 +76,12 @@ final class HostWindow: NSWindow {
         if Settings.current.alerts { super.noResponder(for: selector) }
     }
 
-    /// AppKit's window makes the same sound itself for a text command, such as
-    /// `noop:`, that neither it nor its delegate has.
+    /// A text editor passes on a text command that it has no use for, such as
+    /// `noop:` for a chord that is no text command. The app can have bound that
+    /// chord. AppKit's window makes the alert sound itself for a command that
+    /// neither it nor its delegate has.
     override func doCommand(by selector: Selector) {
+        if !responds(to: selector), !composingKey, windowHost?.hearAfterResponder(dispatchingKey?.event ?? NSApp?.currentEvent) == true { return }
         guard Settings.current.alerts || responds(to: selector) || delegate?.responds(to: selector) == true else { return }
         super.doCommand(by: selector)
     }

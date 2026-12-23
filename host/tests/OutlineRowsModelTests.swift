@@ -50,6 +50,20 @@ enum OutlineRowsModelTests {
                 try check(run.events == ["1:expand"], "A disclosure-triangle click did not send one request.")
             }
         },
+        Case("OutlineRowsModelTests.quickClicksOnTheTriangleAreBothHeard") {
+            try withRun { run in
+                run.insert(1, depth: 0, disclosure: "collapsed")
+                run.finish()
+                AlertTests.answer = { event in
+                    let word = String(decoding: event.payload, as: UTF8.self) == "expand" ? "expanded" : "collapsed"
+                    return [0] + AlertTests.attr("disclosure", word, at: event.node)
+                }
+                try run.clickDisclosure(1, settling: false)
+                try run.clickDisclosure(1, settling: false)
+                try MainLoop.wait { run.host.pending.posted == 0 }
+                try check(run.events == ["1:expand", "1:collapse"], "The app saw \(run.events).")
+            }
+        },
         Case("OutlineRowsModelTests.leftRightKeysTest") {
             try withRun { run in
                 run.insert(1, depth: 0, disclosure: "collapsed", selected: true)
@@ -567,7 +581,7 @@ enum OutlineRowsModelTests {
             box.table.keyDown(with: key)
         }
 
-        func clickDisclosure(_ key: Int) throws {
+        func clickDisclosure(_ key: Int, settling: Bool = true) throws {
             let table = box.table
             let index = table.row(forItem: row(key))
             let rect = table.frameOfOutlineCell(atRow: index)
@@ -581,8 +595,8 @@ enum OutlineRowsModelTests {
                             "Could not synthesize a disclosure click.")
             }
             NSApp.postEvent(try event(.leftMouseUp), atStart: true)
-            window.sendEvent(try event(.leftMouseDown))
-            try MainLoop.wait { !self.events.isEmpty }
+            window.sendEvent(try require(host.receive(try event(.leftMouseDown)), "The host took a click on a triangle."))
+            if settling { try MainLoop.wait { !self.events.isEmpty } }
         }
 
         func checkTree(_ keys: [Int], open: Set<Int>, highlight: Set<Int> = []) throws {

@@ -291,20 +291,17 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     private func shouldDisclose(_ item: Any, expand: Bool) -> Bool {
         if quiet { return true }
-        guard let host, !host.turnQueue.applying, let row = item as? Node else { return false }
         // AppKit is still deciding whether to mutate its tree. Let it
         // finish the gesture before a page turn can update that tree.
-        host.post { [weak self, weak row] in
-            if let row { self?.requestDisclosure(row, expand: expand) }
-        }
+        if let row = item as? Node { requestDisclosure(row, expand: expand, order: .nextTurn) }
         return false
     }
 
-    func requestDisclosure(_ row: Node, expand: Bool) {
-        guard !quiet, let host, !host.turnQueue.applying, let owner, row.parent === owner,
+    func requestDisclosure(_ row: Node, expand: Bool, order: Host.EventOrder = .immediate) {
+        guard !quiet, let host, let owner, row.parent === owner,
               let index = indexes[ObjectIdentifier(row)], row.listeners["disclose"] != nil else { return }
         if entries[index].disclosure == (expand ? .collapsed : .expanded) {
-            host.dispatch("disclose", at: row, text: expand ? "expand" : "collapse")
+            host.dispatch("disclose", at: row, text: expand ? "expand" : "collapse", order: order)
         }
     }
 
@@ -373,6 +370,9 @@ final class OutlineBox: Box, RowPresenter, RowContainer, NSOutlineViewDataSource
 
     func preparedRowRange() -> Range<Int> { visibleRowRange() }
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool { false }
+    // Every row of an outline is loaded.
+    func ignoreWaitingGesture() {}
+
     func reportWindow(_ window: RowWindow?, for owner: Node) {}
 
     func isSelectable(_ row: Node) -> Bool { row.listeners["select"] != nil }

@@ -493,7 +493,8 @@ extension Host {
                       owner.alerts.choose(entry, button: n) else {
                     return .failed("the alert button is unavailable", nil)
                 }
-                owner.dispatchAlert(alert, id: entry.id, host: self)
+                owner.answerAlert(alert, id: entry.id, host: self)
+                owner.closeAlert(alert, id: entry.id, host: self)
                 return .next
             }
             guard let b = n.view as? NSButton, n.name == "ui-button" || n.name == "ui-checkbox" || n.name == "ui-link" else { return .failed("\(Host.describe(Host.locator(f).0)) is not a button", nil) }

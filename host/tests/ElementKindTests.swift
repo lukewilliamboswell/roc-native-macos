@@ -643,7 +643,7 @@ enum ElementKindTests {
             let alerts = host.primaryWindow.alerts
             alerts.synchronize { _, _ in }
             let entry = try require(alerts.drivenAlert, "Missing mounted alert.")
-            return alerts.choose(entry, button: node) && alerts.dispatchAnswer(parent, id: entry.id) === node
+            return alerts.choose(entry, button: node) && alerts.answer(parent, id: entry.id).button === node
         },
         Fixture("list-question") { host, node in
             // It marks a change of question in the list and is not a row.

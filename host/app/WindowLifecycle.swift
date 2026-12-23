@@ -19,6 +19,9 @@ struct WindowLifecycle {
     var guardOn = false
     private var hold: Hold?
     private(set) var exiting = false
+    /// The app ends after the input that waits. Nobody could answer an alert,
+    /// a sheet or a popover that a turn opens now.
+    private(set) var leaving = false
     var terminationPending: Bool { hold != nil }
     var asking: Bool {
         if case .asking = hold { return true }
@@ -52,6 +55,8 @@ struct WindowLifecycle {
         if case .asking = hold { return !hasSheet && !saving }
         return false
     }
+
+    mutating func leave() { leaving = true }
 
     mutating func beginExit() { exiting = true }
 
@@ -138,12 +143,13 @@ extension Host {
             return .terminateNow
         case .cancel: return .terminateCancel
         case .ask(let id):
-            // AppKit must receive terminateLater before the close handler can reply.
+            // AppKit must receive terminateLater before the close handler can reply,
+            // and the handler must hear the request before the next click or key.
             // This delivery and subsequent sheet and disk callbacks run in its modal mode.
             let target = documentWindows.first { $0.declarationNode?.id == id }
             terminationOwner = target
             let declaration = target?.declarationNode
-            post { [weak self, weak declaration, weak target] in
+            afterInput { [weak self, weak declaration, weak target] in
                 guard let self, self.lifecycle.beginAsk(id) else { return }
                 guard let declaration, let target, target.host === self, target.declarationNode === declaration,
                       declaration.listeners["close-request"] != nil, !target.hasAttachedSheet else {
@@ -232,14 +238,17 @@ extension Host {
         guard !isMultiWindow, native === documentWindows.first?.window else { return }
         let close: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self, self.canTurn() else { return }
-            self.finishTermination(allow: true)
+            self.lifecycle.leave()
+            self.finishInput()
+            self.lifecycleCommands.append(.quitNow)
+            self.settleWindowLifecycle()
         }
         if specSteps == nil { MainActorHop.post(close) } else { post(close) }
     }
 
     func settleWindowLifecycle() {
         // What waits in the queue runs before the page can decide to exit.
-        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, turnQueue.queued.isEmpty else { return }
+        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, turnQueue.queued.isEmpty else { return }
         if isMultiWindow, launched, documentWindows.isEmpty {
             finishTermination(allow: true)
             return
@@ -260,12 +269,16 @@ extension Host {
                 if lifecycle.terminationPending { finishTermination(allow: false) }
             case .quit: requestNativeQuit()
             case .quitNow:
+                // The person can have typed until the app decided.
+                lifecycle.leave()
+                finishInput()
                 finishTermination(allow: true)
                 return
             }
         }
         // The alert's dismissal can post its answer before that answer starts a save.
-        guard pending.posted == 0 else { return }
+        // A page that is about to exit has nothing left to decide.
+        guard pending.posted == 0, !lifecycle.leaving else { return }
         // A sheet in a different document cannot answer this request.
         let presenting = terminationOwner.flatMap { ownership.window(for: $0.identity) }
         if lifecycle.shouldCancel(hasSheet: presenting?.hasAttachedSheet == true,

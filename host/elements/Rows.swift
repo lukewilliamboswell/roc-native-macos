@@ -45,6 +45,8 @@ protocol RowPresenter: AnyObject {
     func selectionWord(for row: Node) -> String?
     func selectionTarget(for row: Node) -> Node?
     func reportWindow(_ window: RowWindow?, for owner: Node)
+    /// Something else happened before the row of a gesture had loaded.
+    func ignoreWaitingGesture()
 }
 
 extension RowPresenter {
@@ -386,15 +388,16 @@ final class RowModel {
     private func resolveSelection(owner: Node) {
         if let pending = pendingSelection, let row = node(at: pending.row) {
             pendingSelection = nil
+            // A heading that arrives has nothing to select.
             if let target = presenter?.selectionTarget(for: row) {
                 // Follow the arrived row through another batch only while
                 // its node and presented handler survive and the intent is current.
                 let revision = selectionRevision
                 post { [weak self, weak row, weak owner, weak target] in
-                    guard let self, let row, let owner, let target, self.selectionRevision == revision,
-                          row.parent === owner, self.isActive(owner),
-                          let presenter = self.presenter, self.index(of: row) != nil,
-                          presenter.selectionTarget(for: row) === target else { return }
+                    guard let self, let presenter = self.presenter else { return }
+                    guard let row, let owner, let target, self.selectionRevision == revision,
+                          row.parent === owner, self.isActive(owner), self.index(of: row) != nil,
+                          presenter.selectionTarget(for: row) === target else { return presenter.ignoreWaitingGesture() }
                     pending.deliver(target)
                 }
             }
@@ -402,6 +405,7 @@ final class RowModel {
     }
 
     func selectionChanged() {
+        if pendingSelection != nil || pendingRange != nil { presenter?.ignoreWaitingGesture() }
         pendingSelection = nil
         pendingRange = nil
         selectionRevision += 1

@@ -542,7 +542,7 @@ delivers the `Slash` key position. The focused control's keymap gets
 first chance. An eligible app-declared menu item gets the next chance
 before document shortcuts. AppKit's responder chain gets plain keys before
 a window shortcut, and text editors get Control keys before a window
-shortcut. Use `Space` or a literal space for the space bar.
+shortcut. A shortcut hears a Control key that the editor has no use for. Use `Space` or a literal space for the space bar.
 A key chooses the first available item in the menu bar that has it, as it
 does for a person. That can be a standard item. A `press` that chooses one
 fails and names it, because running it would use the person's clipboard,
