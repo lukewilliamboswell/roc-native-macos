@@ -117,6 +117,12 @@ has in common with them, and the font stop does not share even that.
 The workaround is `--specialize=no` in the tool's Speed profile. Keep it until
 every command here builds.
 
+The workaround has a cost that goes when it goes. Code for a type that a
+function takes as a variable then finds out at run time how to move and drop a
+value. When a page encodes a long list of records for a worker, about half of the
+samples of a profile are in that code. Worker inputs and answers use such
+functions throughout, so a large input stays expensive for the main thread.
+
 ## Specialized optimized builds can write the wrong cell
 
 - Name: `specialized-wrong-write`
@@ -130,6 +136,9 @@ The program builds, runs and computes a wrong value, with no crash and no
 message. That makes it worse than the crashes in "Specialized builds of some
 apps crash", which `--specialize=no` also avoids. We do not know whether they
 share a cause.
+
+The workaround costs what "Specialized builds of some apps crash" says, and that
+cost goes only when both defects are fixed.
 
 A click should add one to each of four cells of a store, through a list of
 writes made with `map` over the cells' handles. With each cell also shown as

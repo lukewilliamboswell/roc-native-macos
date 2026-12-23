@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-137 plans: 35 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+138 plans: 36 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -59,7 +59,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 10 | 4 | 4 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 33 | 8 | 21 | 4 |
-| 6. Workers, network and media | 41 | 9 | 20 | 12 |
+| 6. Workers, network and media | 42 | 10 | 20 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -201,6 +201,7 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
 | 213 | [Upgrade a plain connection to TLS with `start_tls!`](network/08-tcp-starttls.md) | network | M |  |
 | 214 | [Keep a TCP connection open between jobs](network/09-tcp-between-jobs.md) | network | S |  |
+| 301 | [Read a record of a worker payload without an iterator for each field](workers/19-read-fields-without-an-iterator.md) | workers | S |  |
 | 240 | [Update a prepared state without preparing it again](workers/17-update-a-prepared-state.md) | workers | L | 1 |
 | 291 | [Change many views in one turn cheaply](foundation/24-change-many-views-cheaply.md) | foundation | M | 1 |
 | 300 | [Change a drawn row without copying the others](foundation/27-change-a-drawn-row-without-a-copy.md) | foundation | S |  |
