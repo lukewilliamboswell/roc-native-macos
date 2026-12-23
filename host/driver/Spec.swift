@@ -284,7 +284,7 @@ extension Host {
                     let ended = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
                     if ended != .settled, host.canTurn() {
-                        let why = ended == .waitsForClock ? "worker jobs wait for time to pass, and only advance-time moves the clock" : "worker jobs or file operations were still in flight after 30 s"
+                        let why = ended == .waitsForClock ? Host.onlyClockIsLeftText : "worker jobs or file operations were still in flight after 30 s"
                         host.emit("@\(line.k) fail \(why): \(host.serviceTable[8]?.jobSummary ?? "no worker pool")")
                         host.failureScreenshot()
                         host.endSpec(1)
@@ -390,6 +390,8 @@ extension Host {
         }
         return nil
     }
+
+    package static let onlyClockIsLeftText = "worker jobs wait for time to pass, and only advance-time moves the clock"
 
     enum WorkEnd { case settled, waitsForClock, timedOut }
 

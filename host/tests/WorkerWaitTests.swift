@@ -14,6 +14,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
         Case("WorkerWaitTests.aHeldClockAloneEndsWaits", aHeldClockAloneEndsWaits),
+        Case("WorkerWaitTests.awaitWorkSaysThatOnlyTheClockIsLeft", awaitWorkSaysThatOnlyTheClockIsLeft),
         Case("WorkerWaitTests.aLookGoesOnWhileTheClockIsHeld", aLookGoesOnWhileTheClockIsHeld),
         Case("WorkerWaitTests.stopEndsEndlessJobs", sanitizerSkip: .signalHandlerLongJump, stopEndsEndlessJobs),
         Case("WorkerWaitTests.stopEndsEachWait", stopEndsEachWait),
@@ -172,6 +173,28 @@ enum WorkerWaitTests {
             try check(!service.moveClock(by: .max) && service.isAtRest(), "The clock moved further than it can.")
             try check(service.moveClock(by: 20), "The clock did not move.")
             try wait("A job did not answer: \(service.jobSummary)") { ServiceTableTests.received.count == 2 }
+        }
+    }
+
+    /// One job has answered and a spec holds that answer. The other sleeps.
+    private static func awaitWorkSaysThatOnlyTheClockIsLeft() throws {
+        try withService(job: roc_test_napping_job) { host, service in
+            service.holdClock()
+            defer { zl_hold(0) }
+            service.work.heldAnswers = HeldAnswers()
+            roc_test_naps_begin(20)
+            host.apply([0] + start(2, id: 1) + start(1, id: 2), layout: false)
+            try wait("The jobs did not wait: \(service.jobSummary)") { service.isAtRest() }
+            try check(service.moveClock(by: 20), "The clock did not move.")
+            let line = SpecSteps("roc-spec 1\n1\tawait-work\n").lines[0]
+            guard case .later(let work) = service.specStep(line, host: host) else { throw ItfProblem("Await-work did not wait for the jobs.") }
+            var why: String?
+            Task { @MainActor in
+                if case .failed(let message, _) = await work() { why = message } else { why = "" }
+            }
+            try wait("Await-work did not end: \(service.jobSummary)") { why != nil }
+            try check(why?.hasPrefix(Host.onlyClockIsLeftText) == true && service.work.heldAnswers?.count == 1,
+                      "Await-work gave another reason: \(why ?? "none")")
         }
     }
 

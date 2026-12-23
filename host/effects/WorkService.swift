@@ -147,8 +147,9 @@ final class WorkService: ServiceHandler {
             // Every job has answered first, so the group is the same on any Mac.
             return .later { [weak self, weak host] in
                 guard let self, let host else { return .awaitWork }
-                guard await work.settled() else {
-                    return .failed("worker jobs were still running after 30 s, while the spec held their answers: \(work.summary)", nil)
+                guard await work.settled(unless: { self.waitsForClock }) else {
+                    let why = waitsForClock ? Host.onlyClockIsLeftText : "worker jobs were still running after 30 s, while the spec held their answers"
+                    return .failed("\(why): \(work.summary)", nil)
                 }
                 releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }
                 return .awaitWork

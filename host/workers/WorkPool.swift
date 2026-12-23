@@ -104,14 +104,17 @@ final class WorkPool {
     init() { schedule.record = Observe.current?.workerPool() }
 
     /// Wait until no job runs or waits for a worker. False when that takes
-    /// longer than `limit`.
-    func settled(within limit: TimeInterval = 30) async -> Bool {
+    /// longer than `limit`, or as soon as `isStuck` says that it never ends.
+    func settled(within limit: TimeInterval = 30, unless isStuck: @escaping @MainActor () -> Bool) async -> Bool {
         if jobs.isEmpty { return true }
         let timeout = Timer(timeInterval: limit, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.noJobs(false) }
         }
-        RunLoop.main.add(timeout, forMode: .common)
-        defer { timeout.invalidate() }
+        let look = Timer(timeInterval: 0.005, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if isStuck() { self?.noJobs(false) } }
+        }
+        for timer in [timeout, look] { RunLoop.main.add(timer, forMode: .common) }
+        defer { for timer in [timeout, look] { timer.invalidate() } }
         return await withCheckedContinuation { continuation in
             jobsEnded = { continuation.resume(returning: $0) }
         }
@@ -413,8 +416,10 @@ extension WorkService {
 
     /// Whether only the clock can end what the page waits for.
     var waitsForClock: Bool {
-        // Each job holds one claim, so more of them are of something else.
-        guard work.isClockHeld, (1...max(1, work.jobs.count)).contains(context.requests.outstanding.claims), !work.jobs.isEmpty else { return false }
+        // Each job holds one claim, and so does each held answer. More of them
+        // are of something else.
+        let claims = context.requests.outstanding.claims - (work.heldAnswers?.count ?? 0)
+        guard work.isClockHeld, !work.jobs.isEmpty, (1...work.jobs.count).contains(claims) else { return false }
         return isAtRest()
     }
 
