@@ -2,6 +2,7 @@
 #define ROC_NATIVE_MACOS_ZL_H
 
 #include <stdint.h>
+#include "../../roc_swift_abi.h"
 
 typedef struct zl_task zl_task;
 typedef struct zl_event zl_event;
@@ -125,6 +126,15 @@ zl_event *zl_host_stored_event(void);
 uint8_t roc_wait_sleep(uint64_t ms);
 uint8_t roc_wait_look_again(uint64_t ms, uint64_t tries);
 uint8_t roc_wait_stored(void);
+
+// Defined by the host. It takes the update of a job's stream and answers the
+// byte for Roc. When there is no room yet, it leaves the update and stores the
+// event to wait for in room. The caller then calls zl_host_wait_ended(0) and
+// offers the update again.
+uint8_t zl_host_stream_offer(RocList update, zl_event **room);
+
+// The hosted function of platform/StreamHost.roc, which compiled Roc calls.
+uint8_t roc_stream_emit(RocList update);
 
 #define ZL_STAT_YIELDS 0u
 #define ZL_STAT_MIGRATIONS 1u

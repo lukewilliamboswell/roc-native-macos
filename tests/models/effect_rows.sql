@@ -53,7 +53,7 @@ SELECT 'Unexpected effect row ' || a.id
 UNION ALL
 SELECT 'Unexpected thread for effect transition ' || r.seq
   FROM trace r LEFT JOIN threads h ON h.id = r.thread_id
- WHERE h.id IS NULL OR (r.action = 'resultPosted' OR (r.action = 'post' AND r.kind <> 8)) = (h.role = 'ui')
+ WHERE h.id IS NULL OR (r.action = 'resultPosted' OR (r.action = 'post' AND r.kind NOT IN (8, 184))) = (h.role = 'ui')
 UNION ALL
 SELECT 'Missing request turn for effect transition ' || r.seq
   FROM expected r LEFT JOIN turns t ON t.id = r.turn_id
@@ -71,5 +71,5 @@ UNION ALL
 SELECT 'Missing effect request for worker job ' || w.id
   FROM worker_jobs w
   LEFT JOIN trace r ON r.instance = 'effect-' || w.id AND r.action = 'effect'
- WHERE r.seq IS NULL OR r.kind <> 8 OR r.effect_id <> w.effect_id
+ WHERE r.seq IS NULL OR r.kind NOT IN (8, 184) OR r.effect_id <> w.effect_id
 LIMIT 1;

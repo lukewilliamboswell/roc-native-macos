@@ -172,11 +172,12 @@ package final class EffectObservation: Sendable {
             return
         }
         let outcome = ObserveOutcome.answer(payload)
+        let isRunning = records.withLock { $0.phase } == .running
         let action: EffectRecords.Action
         switch (token.kind, outcome) {
         case (_, .timeout): action = .timedOut
         case (1, _): action = .finishHttp
-        case (8, _) where records.withLock({ $0.phase }) == .running: action = .workerReplied
+        case (8, _) where isRunning, (184, _) where isRunning: action = .workerReplied
         default: action = .complete
         }
         step(action, at: workEnded, outcome: outcome, bytes: payload.count)

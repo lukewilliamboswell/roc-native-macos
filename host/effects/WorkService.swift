@@ -6,7 +6,7 @@ import class RocHost.Host
 
 @MainActor
 final class WorkService: ServiceHandler {
-    let kinds: [UInt16] = [8]
+    let kinds: [UInt16] = [8, 184]
     let work = WorkPool()
     let context: ServiceContext
 
@@ -26,17 +26,26 @@ final class WorkService: ServiceHandler {
 
     func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard progressMS == 0 else { fatal("a worker request expects no progress") }
-        startWork(id: id, handles: handles, &r)
+        var stream: StreamQueue?
+        if kind == 184 {
+            let keep = r.u8()
+            guard keep == 0 else { fatal("contract: a stream's keep rule \(keep) is not 0") }
+            stream = StreamQueue(record: Observe.current?.stream())
+        }
+        startWork(id: id, handles: handles, stream, &r)
     }
 
-    // MARK: Worker service 8
+    func allowsUpdates(_ kind: UInt16) -> Bool { kind == 184 }
 
+    // MARK: Worker services 8 and 184
+
+    /// A stream has a byte for its keep rule before this.
     /// Work takes `task:str input:u32+bytes n:u32 record*n
     /// timeout_ms:u32 memory_mib:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
-    func startWork(id: UInt64, handles: [UInt64], _ r: inout Reader) {
+    func startWork(id: UInt64, handles: [UInt64], _ stream: StreamQueue? = nil, _ r: inout Reader) {
         guard let request = context.requests[id]?.request else { return }
         let task = r.str()
         let input = r.raw(Int(r.u32()))
@@ -78,10 +87,11 @@ final class WorkService: ServiceHandler {
         }
         let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
                           prepared: prep.map { ($0.key, $0.prepare, stateHandles) },
-                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, token: effect?.token, work: counts)
+                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, stream: stream, token: effect?.token, work: counts)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
+        if let stream { follow(job, stream) }
         submit(job, finish: cancel == 2, timeoutMs: timeout)
     }
 
@@ -150,8 +160,9 @@ final class WorkService: ServiceHandler {
             // Every job has answered first, so the group is the same on any Mac.
             return .later { [weak self, weak host] in
                 guard let self, let host else { return .awaitWork }
-                guard await work.settled(unless: { self.waitsForClock }) else {
-                    let why = waitsForClock ? Host.onlyClockIsLeftText : "worker jobs were still running after 30 s, while the spec held their answers"
+                let end = await answersAreHeld()
+                guard end == .held else {
+                    let why = end == .waitsForClock ? Host.onlyClockIsLeftText : "worker jobs were still running after 30 s, while the spec held their answers"
                     return .failed("\(why): \(work.summary)", nil)
                 }
                 releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }

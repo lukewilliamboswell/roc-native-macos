@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, DatabaseStep, DatabasePrepare, DatabaseRow]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, DatabaseStep, DatabasePrepare, DatabaseRow]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -1431,6 +1431,9 @@ known_counters = [
 	{ name: "file-open", counter: FileOpen, varies: ByWork },
 	{ name: "file-read", counter: FileRead, varies: ByWork },
 	{ name: "file-read-bytes", counter: FileReadBytes, varies: ByWork },
+	{ name: "update-sent", counter: UpdateSent, varies: ByWork },
+	{ name: "update-given", counter: UpdateGiven, varies: ByWork },
+	{ name: "update-wait", counter: UpdateWait, varies: ByWork },
 	{ name: "main-wake", counter: MainWake, varies: ByThreads },
 	{ name: "window-close", counter: WindowClose, varies: ByWork },
 	{ name: "queue-visit", counter: QueueVisit, varies: ByWork },

@@ -18,7 +18,7 @@ allocations. Review registry changes against both ends of the wire.
 [#hosted-function-prefixes]
 == Hosted function prefixes
 
-The engine, grant registration, task and wait prefixes are active. The other
+The engine, grant registration, task, wait and stream prefixes are active. The other
 listed prefixes are reserved. Unlisted prefixes are free.
 
 [cols="2,4",options="header"]
@@ -28,7 +28,8 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_grant_register_*` | Startup registration for `http, workers, audio` and `sqlite`.
 | `roc_task_*` | Task file effects `append, append_file, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep` and `stored`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away.
-| `roc_job_*, roc_stream_*` | Job inputs and streaming.
+| `roc_job_*` | Job inputs.
+| `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
 | `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 253 `NotGranted` and 254 `WrongContext`.
 | `roc_cmd_*, roc_pty_*, roc_tcp_*` | Programs, interactive consoles and TCP.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
@@ -75,7 +76,7 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 104, 105 | Active commands. Session storage set and remove, respectively.
 | 106 | Retired. Former `Engine.title` command.
 | 107 | Retired. Former `File.save` command.
-| 184 | `Worker.stream`.
+| 184 | Active request. Streaming worker job.
 | 200–207 | 200 `trash_file`, 201 `replace_file`, 202 `drag_out`, 203 `quick_look`, 204 `open_asset`, 205–207 file bookmarks.
 | 208–230, 234–299 | Desktop, windows, printing and menus. Includes 216–219 print, 234–237 login item, 241 `Canvas.copy_picture` and 261–265 additional clipboard operations.
 | 231, 232, 233 | Active commands. `App.cancel_quit`, `App.quit` and `App.quit_now`, respectively. They require no grant and carry no handles or body.
@@ -125,7 +126,7 @@ listed tags are reserved, and unlisted tags are free.
 | 42 | Active. The user cancelled a save.
 | 81–83 | Allocated. Environment snapshot failures. `Environment` decodes unsampled fact, timeout and refusal, respectively.
 | 84 | Allocated. Clock unavailable. `HostEffects` decodes this tag.
-| 192 | `Worker.stream` update.
+| 192 | Active. Updates of a streaming worker job.
 | 240–244, 248–250 | Notifications and printing, respectively.
 | 253 | Active. `NotGranted`. HTTP uses this tag with a denial sentence. Audio also recognizes it.
 | 254 | `WrongContext` service answer. Grant registration already uses its own status byte with this same value.

@@ -83,6 +83,13 @@ target = Star.suite([
 		],
 	}),
 	Fuzz.target_with({
+		name: "stream-updates",
+		generator: Fuzz.list(Fuzz.bytes, 64),
+		test: |updates| check(stream_updates(updates), "A frame of a stream lost, joined or reordered updates, or a damaged one was accepted"),
+		show: Str.inspect,
+		examples: [Fuzz.example({ name: "empty-between-others", revision: "1", make: || [[7.U8, 8], [], [0]] })],
+	}),
+	Fuzz.target_with({
 		name: "sqlite-rows",
 		generator: result_cases,
 		test: |case| check(sqlite_rows(case), "A SQLite result lost a cell, or a damaged one was read past its end"),
@@ -455,6 +462,17 @@ worker_memory_limit = |mib| {
 	WorkerRuntime.checked_memory_mib(Unlimited) == Ok(0)
 		and carries(0)
 		and if (mib >= 1 and mib <= 1_048_576) accepted == Ok(mib) and carries(mib) else accepted == Err(InvalidMemoryLimit(mib))
+}
+
+## The page reads the updates that the host's frame holds, and refuses one that is
+## cut short or has more after its end.
+stream_updates : List(List(U8)) -> Bool
+stream_updates = |updates| {
+	frame = updates.fold(ServiceWire.put_u32([], updates.len().to_u32_wrap()), |bytes, update| ServiceWire.put_u32(bytes, update.len().to_u32_wrap()).concat(update))
+	read = WorkerRuntime.updates_of(frame)
+	(if (updates.is_empty()) read == Err(Malformed) else read == Ok(updates))
+		and WorkerRuntime.updates_of(frame.drop_last(1)) == Err(Malformed)
+		and WorkerRuntime.updates_of(frame.append(0)) == Err(Malformed)
 }
 
 CatalogueCase : { size : U64, duplicate : U64, prefix : Str, mode : U8 }

@@ -31,6 +31,7 @@ package final class Requests {
         package let observation: (any RequestObservation)?
         package let work: RequestWork?
         var recordEnd: ((String) -> Void)? = nil
+        var updateRead: (() -> Void)? = nil
         var task: Task<Void, Never>? = nil
         var holdsPending = false
         /// Its last answer has run, and its turn has yet to end.
@@ -87,6 +88,12 @@ package final class Requests {
     package func recordEnd(_ request: ServiceRequest, _ record: @escaping (String) -> Void) {
         guard contains(request) else { return }
         flights[request.id]?.recordEnd = record
+    }
+
+    /// Call `body` after each turn that had an answer of `request` but its last one.
+    package func whenRead(_ request: ServiceRequest, _ body: @escaping () -> Void) {
+        guard contains(request) else { return }
+        flights[request.id]?.updateRead = body
     }
 
     /// Nil when nothing wants the counts. A command has no flight, so its
@@ -166,7 +173,9 @@ package final class Requests {
     }
 
     package func delivered(_ delivery: ServiceDelivery, payload: [UInt8]) {
-        flights[delivery.request.id]?.observation?.requestDelivered(delivery, payload: payload)
+        guard let flight = flights[delivery.request.id] else { return }
+        flight.observation?.requestDelivered(delivery, payload: payload)
+        if !delivery.last { flight.updateRead?() }
     }
 
     package func finish(_ request: ServiceRequest) {

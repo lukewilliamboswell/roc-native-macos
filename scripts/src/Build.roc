@@ -574,11 +574,11 @@ Build := [].{
 					return Err("Review the undocumented signpost import ${symbol} in ${object}.")
 				}
 				if object == "Runtime.o" or object == "RocGlueCore.o" {
-					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.starts_with("_roc_wait_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
+					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.starts_with("_roc_wait_") or symbol.starts_with("_roc_stream_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
 						return Err("${object} imports ${symbol}, but page runtime and glue must link without worker services.")
 					}
 				}
-				if Build.parking.contains(symbol) or symbol.starts_with("_roc_wait_") {
+				if Build.parking.contains(symbol) or symbol.starts_with("_roc_wait_") or symbol.starts_with("_roc_stream_") {
 					return Err("${object} imports ${symbol}, but only a C or Zig frame may park a coroutine.")
 				}
 				if beneath.contains(object) and Build.thread_affine.contains(symbol) {
@@ -1449,7 +1449,7 @@ expect {
 expect {
 	lock = "build/host-x64mac/Instance.o: _os_unfair_lock_lock"
 	Build.park_check(["build/host-arm64mac/Bridge.o: _zl_yield"], []) == Err("Bridge.o imports _zl_yield, but only a C or Zig frame may park a coroutine.")
-		and Build.park_check(["Bridge.o: _roc_wait_sleep"], []).is_err()
+		and ["_roc_wait_sleep", "_roc_stream_emit"].all(|symbol| Build.park_check(["Bridge.o: ${symbol}"], []).is_err())
 		and Build.park_check(["build/host-x64mac/WorkerThread.o: _os_unfair_lock_lock"], Build.beneath_roc).is_err()
 		and Build.park_check([lock], ["Instance.o"]) == Err("Instance.o imports _os_unfair_lock_lock, but a Swift frame below Roc cannot rely on the current thread.")
 		and Build.park_check([lock, "Instance.o: _zl_current", ""], ["Other.o"]) == Ok({})

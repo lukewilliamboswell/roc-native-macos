@@ -3,7 +3,7 @@ title: Run an interactive program in a pseudo-terminal with `Pty`
 area: workers
 kind: feature
 size: L
-depends_on: ["Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures", "Move a handle between the page and a job", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Run other programs from a worker task with `Cmd`", "Simulate programs in a spec with process fixtures", "Move a handle between the page and a job", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Pty.roc, platform/PtyHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Pty.swift (new), host/zig/src/pty.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/Cmd.swift, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlue.swift, models/pty_session.qnt, host/tests/PtySessionModelTests.swift, host/tests/PtyTests.swift, tests/star/pty/, tests/star/host/PtyHost.roc, cli/Fixture.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, docs/background.adoc, docs/services.adoc, docs/specs.adoc, docs/grants.adoc, docs/test.adoc, docs/architecture-services.adoc, docs/wire-numbers.adoc]
 ---
@@ -133,8 +133,7 @@ descriptor non-blocking and close-on-exec.
 Reading and writing. A `Session` is a `HostResource` of kind `83`
 (`HandleKind.cmdPty` in `docs/wire-numbers.adoc`, shared with `Cmd` while
 `Pty` enforces its own `16` per-app / `8` per-job session cap). It owns
-one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`, from
-`workers/06`), retained by both the session resource and every in-flight
+one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`), retained by both the session resource and every in-flight
 Dispatch source callback so `close()` never frees the underlying
 `zl_event` while a callback races `zl_event_set(event.raw)`. `output`
 reads up to `65_536` bytes and `write!` loops/parks until all bytes are
@@ -297,7 +296,7 @@ None of the nine apps. `Pty` is covered by the `pty` specs of
   `HostResource.close()` must never block; an app wanting graceful shell
   shutdown writes `exit` or Control-D and awaits `wait!`.
 - **Adopt shared `ZlEvent` and `Synchronization.Mutex<State>`**: Retain
-  `host/workers/ZlEvent.swift` (from `workers/06`) across both the
+  `host/workers/ZlEvent.swift` across both the
   `Session` resource and in-flight Dispatch source callbacks so `close()`
   never frees a `zl_event` racing `zl_event_set`, and guard session state
   with `Synchronization.Mutex<State>` instead of a raw `os_unfair_lock`.

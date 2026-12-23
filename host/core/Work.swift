@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode
+    case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode
     case databaseStep, databasePrepare, databaseRow
 
     package var name: String {
@@ -35,6 +35,9 @@ package enum WorkOp: Int, CaseIterable {
         case .fileOpen: "file-open"
         case .fileRead: "file-read"
         case .fileReadBytes: "file-read-bytes"
+        case .updateSent: "update-sent"
+        case .updateGiven: "update-given"
+        case .updateWait: "update-wait"
         case .mainWake: "main-wake"
         case .wakeWithoutTurn: "wake-without-turn"
         case .windowClose: "window-close"
@@ -83,6 +86,11 @@ package struct WorkCounters {
     /// Calls that read from a file.
     package var fileRead: Int64 = 0
     package var fileReadBytes: Int64 = 0
+    /// Updates that streams sent, those that the page was given, and how often a
+    /// job waited because the page had too many to read.
+    package var updateSent: Int64 = 0
+    package var updateGiven: Int64 = 0
+    package var updateWait: Int64 = 0
     /// Times the main thread ran something for a request after the turn that
     /// made it. A run that serves several requests counts for the first.
     package var mainWake: Int64 = 0
@@ -109,7 +117,8 @@ package struct WorkCounters {
                  fittingSize: Int64 = 0, windowResize: Int64 = 0,
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
                  menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0, textDraw: Int64 = 0,
-                 fileOpen: Int64 = 0, fileRead: Int64 = 0, fileReadBytes: Int64 = 0, mainWake: Int64 = 0,
+                 fileOpen: Int64 = 0, fileRead: Int64 = 0, fileReadBytes: Int64 = 0,
+                 updateSent: Int64 = 0, updateGiven: Int64 = 0, updateWait: Int64 = 0, mainWake: Int64 = 0,
                  wakeWithoutTurn: Int64 = 0, databaseStep: Int64 = 0, databasePrepare: Int64 = 0,
                  databaseRow: Int64 = 0) {
         self.rocTurn = rocTurn
@@ -136,6 +145,9 @@ package struct WorkCounters {
         self.fileOpen = fileOpen
         self.fileRead = fileRead
         self.fileReadBytes = fileReadBytes
+        self.updateSent = updateSent
+        self.updateGiven = updateGiven
+        self.updateWait = updateWait
         self.mainWake = mainWake
         self.wakeWithoutTurn = wakeWithoutTurn
         self.databaseStep = databaseStep
@@ -171,6 +183,9 @@ package struct WorkCounters {
             case .fileOpen: fileOpen
             case .fileRead: fileRead
             case .fileReadBytes: fileReadBytes
+            case .updateSent: updateSent
+            case .updateGiven: updateGiven
+            case .updateWait: updateWait
             case .mainWake: mainWake
             case .wakeWithoutTurn: wakeWithoutTurn
             case .windowClose: windowClose
@@ -209,6 +224,9 @@ package struct WorkCounters {
             case .fileOpen: fileOpen = newValue
             case .fileRead: fileRead = newValue
             case .fileReadBytes: fileReadBytes = newValue
+            case .updateSent: updateSent = newValue
+            case .updateGiven: updateGiven = newValue
+            case .updateWait: updateWait = newValue
             case .mainWake: mainWake = newValue
             case .wakeWithoutTurn: wakeWithoutTurn = newValue
             case .windowClose: windowClose = newValue
@@ -244,6 +262,9 @@ package final class RequestCounts: Sendable {
     private let fileOpen = Atomic<Int64>(0)
     private let fileRead = Atomic<Int64>(0)
     private let fileReadBytes = Atomic<Int64>(0)
+    private let updateSent = Atomic<Int64>(0)
+    private let updateGiven = Atomic<Int64>(0)
+    private let updateWait = Atomic<Int64>(0)
     private let mainWake = Atomic<Int64>(0)
     private let databaseStep = Atomic<Int64>(0)
     private let databasePrepare = Atomic<Int64>(0)
@@ -257,6 +278,9 @@ package final class RequestCounts: Sendable {
         case .fileOpen: fileOpen.add(amount, ordering: .relaxed)
         case .fileRead: fileRead.add(amount, ordering: .relaxed)
         case .fileReadBytes: fileReadBytes.add(amount, ordering: .relaxed)
+        case .updateSent: updateSent.add(amount, ordering: .relaxed)
+        case .updateGiven: updateGiven.add(amount, ordering: .relaxed)
+        case .updateWait: updateWait.add(amount, ordering: .relaxed)
         case .mainWake: mainWake.add(amount, ordering: .relaxed)
         case .databaseStep: databaseStep.add(amount, ordering: .relaxed)
         case .databasePrepare: databasePrepare.add(amount, ordering: .relaxed)
@@ -267,7 +291,8 @@ package final class RequestCounts: Sendable {
 
     package func read() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.load(ordering: .relaxed), fileRead: fileRead.load(ordering: .relaxed),
-                     fileReadBytes: fileReadBytes.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed),
+                     fileReadBytes: fileReadBytes.load(ordering: .relaxed), updateSent: updateSent.load(ordering: .relaxed),
+                     updateGiven: updateGiven.load(ordering: .relaxed), updateWait: updateWait.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed),
                      databaseStep: databaseStep.load(ordering: .relaxed), databasePrepare: databasePrepare.load(ordering: .relaxed),
                      databaseRow: databaseRow.load(ordering: .relaxed))
     }
@@ -275,7 +300,8 @@ package final class RequestCounts: Sendable {
     /// The counts since the last call.
     fileprivate func take() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.exchange(0, ordering: .relaxed), fileRead: fileRead.exchange(0, ordering: .relaxed),
-                     fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed),
+                     fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), updateSent: updateSent.exchange(0, ordering: .relaxed),
+                     updateGiven: updateGiven.exchange(0, ordering: .relaxed), updateWait: updateWait.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed),
                      databaseStep: databaseStep.exchange(0, ordering: .relaxed), databasePrepare: databasePrepare.exchange(0, ordering: .relaxed),
                      databaseRow: databaseRow.exchange(0, ordering: .relaxed))
     }

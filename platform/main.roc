@@ -34,6 +34,7 @@ platform ""
 		"roc_sqlite_boxed": SqliteHost.boxed!,
 		"roc_sqlite_open": SqliteHost.open!,
 		"roc_sqlite_run": SqliteHost.run!,
+		"roc_stream_emit": StreamHost.emit!,
 		"roc_task_answer_stored": Hosted.answer_stored!,
 		"roc_task_append": Hosted.append!,
 		"roc_task_append_file": Hosted.append_file!,
@@ -70,6 +71,7 @@ import Layout
 import ProgramCore
 import Sqlite
 import SqliteHost
+import StreamHost
 import System
 import SystemFacts
 import Ui

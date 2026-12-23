@@ -537,6 +537,8 @@ that reads a large file a piece at a time then never wakes it. The main thread
 takes the changes before it places a job, before it handles a worker's reply and
 before it says whether the pool is at rest. So a job that is queued later finds
 the place that a waiting job left, and an answer never overtakes a wait.
+Whatever makes waits matter again is followed by a pass of the pool, because nobody
+was told of a wait that came before it.
 `sleep!(0)` only yields: the job stays ready to run, keeps
 its place in the pool and sends nothing.
 What blocks a thread:: The effects that read a file or write a builder block while the disk works. Neither a
@@ -629,6 +631,68 @@ has its worker stopped, and `Timeout` (tag 7) is delivered. A job that was
 finishing has its worker stopped and delivers nothing.
 Teardown:: `Host.stop` stops every worker and drops every job; nothing is
 delivered after it, and the temporary files builders wrote are removed.
+
+[#streams]
+==== Streams
+
+A streaming job shares a `StreamQueue` (`host/workers/StreamQueue.swift`) with the
+main thread. It holds the updates that the page has yet to read, those of the
+running turn included.
+
+[mermaid]
+....
+sequenceDiagram
+    participant Job
+    participant Queue as StreamQueue
+    participant Main as Main thread
+    Job->>Queue: offer an update
+    Job->>Main: a message, if the queue was empty and none is on its way
+    Job->>Queue: offer more, until it is full
+    Note over Job: waits for room
+    Main->>Queue: take all, in the frame's pass
+    Main->>Main: one turn of the page
+    Main->>Queue: finishReading
+    Queue->>Job: room
+    Job->>Queue: offer the same update again
+....
+
+The job's part:: `StreamHost.emit!` is written in Zig (`host/zig/src/stream.zig`),
+because it can wait. It calls `zl_host_stream_offer`, a Swift function that
+appends the update or says that it doesn't fit, and returns before any wait. An
+update that doesn't fit stays the job's, so the host never has more than the limit.
+What the main thread hears of a stream:: The first unread update of a stream goes on
+the pool's `WaitBoard`, beside the waits of the jobs, and all of it shares one
+message. While that message is on its way, or while a stream has unread updates
+already, another update sends nothing. Each reply of a worker takes what is on the
+board, so an answer brings the updates of other streams with it.
+The pace:: `StreamPace` decides when the main thread takes. The first update is
+taken at once. After a pass in which a stream had a turn, the next begins one frame
+after that pass and its layout ended. So input always runs between two passes. All
+streams share one timer, which is set only while a take is due. Each take is a job of
+`MainActorFIFO`, in the order in which the streams asked. A pass starts no more
+of them after 8 ms, so many streams spread over passes, and each has its turn.
+The frames:: The queue counts each frame that the page took until its turn has
+ended, because a run loop inside a turn can take a second one before that.
+The end:: The job's answer is an ordinary one, and so is a timeout. The page gets
+what is unread first, and both can share a turn as other answers do.
+Stopping:: A timeout closes the queue and stops the job, which unwinds from its wait.
+`CANCEL` and teardown do the same, and nobody wants what is unread then. An update
+that was on its way finds the queue closed and is dropped.
+Specs:: `(await-work)` goes on past a stream only when nothing more can come by
+itself: all is read, and the job sleeps by the clock that the spec holds. It doesn't
+go on past a job that looks again for a lock, or one that sleeps by the Mac's own
+clock. While a spec holds the answers, nothing is taken, not even what was due
+before, and a job whose queue is full counts as settled. A timeout is no held answer:
+it comes at once, after what the job sent.
+
+`models/stream_delivery.qnt` has the queue, the job and the page. It checks that no
+update is lost, repeated or late, that the end is last, and that whoever has to act
+next was told. `StreamDeliveryModelTests` replays its traces on the real queue.
+The recording counts `update-sent`, `update-given` and `update-wait` for each
+request.
+A full recording also has a transition for each frame, each wait for room and each
+close, with the updates and bytes that were queued by then. `test-models` checks
+these against the same limits.
 
 [#pool-interfaces]
 ==== What builds on the pool

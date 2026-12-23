@@ -439,7 +439,7 @@ extension Host {
                 catch {}
                 return .timedOut
             }
-            group.addTask { await self.onlyClockIsLeft() }
+            group.addTask { await self.onlyJobsRest() }
             let end = await group.next() ?? .timedOut
             group.cancelAll()
             return end
@@ -466,13 +466,17 @@ extension Host {
         }
     }
 
-    /// Returns once worker jobs wait for the held clock and for nothing else.
-    private func onlyClockIsLeft() async -> WorkEnd {
-        while serviceTable[8]?.waitsForClock != true {
+    /// Wait until the page waits only for jobs that rest, and tell which end that is.
+    private func onlyJobsRest() async -> WorkEnd {
+        while true {
+            switch serviceTable[8]?.restingWork {
+            case .streams: return .settled
+            case .waitsForClock: return .waitsForClock
+            case nil: break
+            }
             do { try await ContinuousClock().sleep(for: .milliseconds(5)) }
             catch { return .timedOut }
         }
-        return .waitsForClock
     }
 
     package enum Performed {

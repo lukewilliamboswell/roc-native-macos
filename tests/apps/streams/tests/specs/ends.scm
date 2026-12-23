@@ -1,0 +1,27 @@
+; How a stream ends: it ran out, never started, broke after two updates, or sent
+; an update that is too large. An update of the size next to it arrives.
+(test "ends"
+  (setup (worker-pool 1))
+  (expect-jobs :failed 1)
+  (steps
+    (click (button "Count to 3"))
+    (await-work)
+    (expect-visible (text "Seen: 3"))
+    (expect-visible (text "Ended"))
+    (click (button "Never start"))
+    (await-work)
+    (expect-visible (text "Seen: 0"))
+    (expect-visible (text "Not started"))
+    (click (button "Break after 2"))
+    (await-work)
+    (expect-visible (text "Seen: 2"))
+    (expect-visible (text "Broken at 2"))
+    (click (button "Send 64 KiB"))
+    (await-work)
+    (expect-visible (text "Seen: 1"))
+    (expect-visible (text "Ended"))
+    (click (button "Send more"))
+    (await-work)
+    (expect-visible (text "Seen: 0"))
+    (expect-visible (text "Refused by contract"))
+    (expect-workers :answered 4 :lost 1 :running 0)))

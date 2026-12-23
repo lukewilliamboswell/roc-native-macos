@@ -25,8 +25,8 @@ package protocol ServiceHandler: RequestOwner {
     func takeWork(into work: inout WorkCounters)
     /// Whether nothing goes on but by the clock.
     func isAtRest() -> Bool
-    /// Whether the page waits only for what the held clock ends.
-    var waitsForClock: Bool { get }
+    /// What the page waits for, if all of it are jobs that rest. Nil otherwise.
+    var restingWork: RestingWork? { get }
     /// From now on the clock of the waits and timeouts of jobs moves only by
     /// `moveClock`, which answers false when that is too far.
     func holdClock()
@@ -39,6 +39,10 @@ package protocol ServiceHandler: RequestOwner {
     /// handler's verb. Setup accepts .next or .failed.
     func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed?
 }
+
+/// Jobs that hold up nothing, because each is a stream's with nothing for the page
+/// now, or jobs that only the held clock can bring to an end.
+package enum RestingWork { case streams, waitsForClock }
 
 extension ServiceHandler {
     package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
@@ -57,7 +61,7 @@ extension ServiceHandler {
     package func updatedJobSummary() -> String { "" }
     package func takeWork(into work: inout WorkCounters) {}
     package func isAtRest() -> Bool { true }
-    package var waitsForClock: Bool { false }
+    package var restingWork: RestingWork? { nil }
     package func holdClock() {}
     package func moveClock(by milliseconds: UInt64) -> Bool { true }
     package func endOverdue() {}
@@ -252,7 +256,7 @@ extension Host {
     }
 
     private func stopForGrant(_ kind: UInt16) -> Never {
-        if kind == 8 { fatal("a worker task needs Grants.workers in the app's grants") }
+        if kind == 8 || kind == 184 { fatal("a worker task needs Grants.workers in the app's grants") }
         if kind == 340 { fatal("Audio.send needs Grants.audio in the app's grants") }
         fatal("an audio subscription needs Grants.audio in the app's grants")
     }

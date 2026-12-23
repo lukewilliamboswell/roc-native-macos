@@ -20,8 +20,10 @@ module effect_records_machine {
   def flight(id: int): Flight = state[id - 1]
   pure def live(f: Flight): bool =
     Set("asked", "queued", "running").contains(f.phase)
+  // Kind 8 is a job with one answer, and kind 184 is a job with a stream.
+  pure def worker(f: Flight): bool = Set(8, 184).contains(f.kind)
   pure def queuedWork(f: Flight): bool =
-    not(f.command) and Set(8, 11, 13, 14, 61, 62, 63, 65).contains(f.kind)
+    not(f.command) and (worker(f) or Set(11, 13, 14, 61, 62, 63, 65).contains(f.kind))
   pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
 
   action update(id, f) = state' = state.replaceAt(id - 1, f)
@@ -75,7 +77,7 @@ module effect_records_machine {
   }
   pure def matchingReply(f: Flight, outcome: int): bool =
     if (f.crossed)
-      outcome == f.posted or (f.kind == 8 and f.posted == 0 and outcome == 3)
+      outcome == f.posted or (worker(f) and f.posted == 0 and outcome == 3)
     else f.posted == -1
 
   action finishHttp(id, outcome) = {
@@ -91,7 +93,7 @@ module effect_records_machine {
     all {
       live(f) and (
         if (f.command) outcome == 0
-        else f.kind != 1 and not(f.kind == 8 and f.started) and
+        else f.kind != 1 and not(worker(f) and f.started) and
           reply(outcome) and (matchingReply(f, outcome) and (not(f.started) or f.crossed))
       ),
       update(id, row(f, "answered", "completed")),
@@ -100,7 +102,7 @@ module effect_records_machine {
   action workerReplied(id, outcome) = {
     val f = flight(id)
     all {
-      f.kind == 8 and f.phase == "running" and f.crossed,
+      worker(f) and f.phase == "running" and f.crossed,
       reply(outcome) and matchingReply(f, outcome),
       update(id, row(f, "answered", "completed")),
     }
@@ -108,7 +110,7 @@ module effect_records_machine {
   action timedOut(id) = {
     val f = flight(id)
     all {
-      not(f.command) and live(f) and (f.kind == 1 or f.kind == 8),
+      not(f.command) and live(f) and (f.kind == 1 or worker(f)),
       not(f.crossed) or f.posted == 2,
       update(id, row(f, "timedOut", "timed-out")),
     }
@@ -136,7 +138,7 @@ module effect_records_machine {
 
   action step = any {
     nondet id = ids.oneOf()
-    nondet kind = Set(1, 3, 8, 11, 65, 102).oneOf()
+    nondet kind = Set(1, 3, 8, 11, 65, 102, 184).oneOf()
     effect(id, kind),
     nondet id = ids.oneOf()
     startWork(id),
@@ -277,6 +279,15 @@ module effect_records {
     .expect(flight(1).rows == List("requested", "completed") and
       flight(2).rows == List("requested", "completed", "delivered") and
       flight(3).rows == List("requested", "queued", "started", "cancelled") and allInvariants)
+
+  run streamEndsAsAWorkerTest = init
+    .then(effect(1, 184)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 0)).then(resultDelivered(1, 0)).then(workerReplied(1, 0)).then(send(1))
+    .expect(flight(1).rows == List("requested", "queued", "started", "completed", "delivered") and allInvariants)
+
+  run startedStreamCannotCompleteTest = init
+    .then(effect(1, 184)).then(startWork(1)).then(post(1))
+    .then(resultPosted(1, 0)).then(resultDelivered(1, 0)).then(complete(1, 0)).fail()
 
   run reloadWithFlightsTest = init
     .then(effect(1, 1)).then(effect(2, 8)).then(startWork(2)).then(post(2))

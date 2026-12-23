@@ -83,17 +83,21 @@ const Event = struct {
         return event.state.cmpxchgStrong(set, idle, .acq_rel, .acquire) == null;
     }
 
-    fn attach(event: *Event, task: *Task) void {
+    /// False when a set came first. It stays, and the wait finds it.
+    fn attach(event: *Event, task: *Task) bool {
         task.retain();
-        const seen = event.state.cmpxchgStrong(idle, @intFromPtr(task), .acq_rel, .acquire) orelse return;
+        const seen = event.state.cmpxchgStrong(idle, @intFromPtr(task), .acq_rel, .acquire) orelse return true;
         task.release();
-        // A set that came first stays, and the wait finds it.
         if (seen != set) @panic("two tasks wait for one event");
+        return false;
     }
 
-    fn detach(event: *Event, task: *Task) void {
-        // On failure the setter took the reference.
-        if (event.state.cmpxchgStrong(@intFromPtr(task), idle, .acq_rel, .acquire) == null) task.release();
+    /// Whether a set ended the wait of an attached task. The setter then took the
+    /// reference and counted the end (`timers.set`).
+    fn detach(event: *Event, task: *Task) bool {
+        if (event.state.cmpxchgStrong(@intFromPtr(task), idle, .acq_rel, .acquire) != null) return true;
+        task.release();
+        return false;
     }
 };
 
@@ -110,7 +114,7 @@ pub fn eventFree(event: ?*c.zl_event) callconv(.c) void {
 }
 
 pub fn eventSet(event: ?*c.zl_event) callconv(.c) void {
-    const previous = Event.of(event).state.swap(Event.set, .acq_rel);
+    const previous = timers.set(&Event.of(event).state, Event.set);
     if (previous <= Event.set) return;
     const task: *Task = @ptrFromInt(previous);
     task.signal.raise();
@@ -144,10 +148,11 @@ const Wait = struct {
 fn wait(comptime misuse: []const u8, what: Wait) u8 {
     const task = runtime.running() orelse @panic(misuse);
     if (task.stopped.load(.acquire)) return c.ZL_WAIT_STOPPED;
+    var attached = false;
     if (what.event) |e| {
         if (e.take()) return c.ZL_WAIT_DONE;
         if (what.ms == 0) return c.ZL_WAIT_DEADLINE;
-        e.attach(task);
+        attached = e.attach(task);
     }
 
     // The timer first: once the host has the job as parked, its clock can move.
@@ -162,19 +167,23 @@ fn wait(comptime misuse: []const u8, what: Wait) u8 {
     }
     c.zl_host_parked(task.context, kind);
     task.offThread();
-    var fired = false;
+    var ends = Ends{};
     const cause: u8 = if (kind == c.ZL_PARK_YIELD) yield: {
         coro.yieldBehind();
         break :yield if (task.stopped.load(.acquire)) c.ZL_WAIT_STOPPED else c.ZL_WAIT_DONE;
-    } else park(task, what.event, &fired);
+    } else park(task, what.event, attached, &ends);
     task.onThread();
     if (what.tries != null) timers.looks(task);
     c.zl_host_resumed(task.context, kind);
-    if (fired) timers.goesOn();
+    if (ends.timer) timers.goesOn();
+    if (ends.set) timers.goesOn();
     return cause;
 }
 
-fn park(task: *Task, event: ?*Event, fired: *bool) u8 {
+/// What was counted as the end of a wait. It can be both.
+const Ends = struct { timer: bool = false, set: bool = false };
+
+fn park(task: *Task, event: ?*Event, attached: bool, ends: *Ends) u8 {
     const cause: u8 = while (true) {
         // Clear the signal before looking, so one that comes after the look
         // ends the wait below. A signal left over from an earlier wait costs
@@ -187,7 +196,9 @@ fn park(task: *Task, event: ?*Event, fired: *bool) u8 {
         if (task.expired.load(.acquire)) break if (event == null) c.ZL_WAIT_DONE else c.ZL_WAIT_DEADLINE;
         task.signal.wait();
     };
-    fired.* = timers.disarm(task);
-    if (event) |e| e.detach(task);
+    ends.timer = timers.disarm(task);
+    if (event) |e| {
+        if (attached) ends.set = e.detach(task);
+    }
     return cause;
 }

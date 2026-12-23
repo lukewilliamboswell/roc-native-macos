@@ -28,6 +28,10 @@ message_sizes = [1024, 4096, 16384, 65536, 262144, 1048576]
 handle_counts : List(U64)
 handle_counts = [1, 2, 4, 8, 16, 32, 64]
 
+## Up to the most that one frame of a stream has.
+update_counts : List(U64)
+update_counts = [16, 32, 64, 128, 256]
+
 row_counts : List(U64)
 row_counts = [64, 256, 1024, 4096, 16384, 65536]
 
@@ -75,6 +79,13 @@ target = Star.suite([
 		cases: handle_counts,
 		setup: files,
 		run: |value| FileWire.encode_with_handles("bench/handles", value).map_ok(|sent| WorkerRuntime.request({ task: "bench/handles", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "stream-updates",
+		cases: update_counts,
+		setup: stream_frame,
+		run: |bytes| WorkerRuntime.updates_of(bytes).map_ok(|updates| updates.map(decode_message)),
 		max_growth: Linear,
 	}),
 	Bench.workload({
@@ -157,6 +168,12 @@ sqlite_result = |width, height| {
 	head = [0.U8] |> ServiceWire.put_u32(width.to_u32_wrap()) |> ServiceWire.put_u32(height.to_u32_wrap())
 	named = (0.U64).until(width).fold(head, |bytes, n| ServiceWire.put_str(bytes, "c${n.to_str()}"))
 	(0.U64).until(width * height).fold(named, |bytes, n| Sqlite.put_cell(bytes, if (n % 2 == 0) Int(n.to_i64_wrap()) else Text("A person's name")))
+}
+
+stream_frame : U64 -> List(U8)
+stream_frame = |count| {
+	update = encode_message(worker_message(200))
+	(0.U64).until(count).fold(ServiceWire.put_u32([], count.to_u32_wrap()), |bytes, _| ServiceWire.put_u32(bytes, update.len().to_u32_wrap()).concat(update))
 }
 
 rows : U64, U64 -> List({ key : Str, index : U64 })

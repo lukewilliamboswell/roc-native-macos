@@ -14,6 +14,10 @@ final class WorkJob {
     let handles: SentHandles
     let prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?
     let memoryLimit: Int
+    /// What the job of a stream sent and the page has yet to read.
+    let stream: StreamQueue?
+    /// It waits for what other work frees, and no clock says when that is.
+    var looks = false
     private let performed = zl_clock()
     let timing: WorkerJobTiming?
     /// Where the job counts what it does, or nil when nobody asks.
@@ -26,13 +30,14 @@ final class WorkJob {
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
     init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?,
-         memoryLimit: Int, token: ObservedEffect?, work: RequestWork?) {
+         memoryLimit: Int, stream: StreamQueue?, token: ObservedEffect?, work: RequestWork?) {
         self.request = request
         self.task = task
         self.payload = payload
         self.handles = handles
         self.prepared = prepared
         self.memoryLimit = memoryLimit
+        self.stream = stream
         self.work = work
         timing = token.map { WorkerJobTiming($0, task: task) }
     }
@@ -72,12 +77,11 @@ final class WorkPool {
     /// The jobs the page still waits for, by their request's id.
     var requested: [UInt64: WorkJob] = [:]
     /// Every job in the schedule, with those that only finish.
-    var jobs: [WorkerSchedule.JobID: WorkJob] = [:] {
-        didSet { if jobs.isEmpty { noJobs(true) } }
-    }
+    var jobs: [WorkerSchedule.JobID: WorkJob] = [:]
     var workers: [WorkerSchedule.WorkerID: WorkerThread] = [:]
     let waits = WaitBoard()
     let memory = JobMemory()
+    let pace = StreamPace()
     /// The mark of the last thing that can have freed what a job looks for.
     var lastChange = zl_mark()
     /// How many resources had closed at that mark.
@@ -93,7 +97,6 @@ final class WorkPool {
     var heldAnswers: HeldAnswers?
     /// An answer of these left the hold because the app cancelled its job.
     fileprivate var heldThenCancelled = 0
-    private var jobsEnded: ((Bool) -> Void)?
     /// One timer, for the earliest deadline of any job.
     fileprivate var timer: Timer?
     fileprivate var timerDeadline: UInt64 = 0
@@ -104,31 +107,11 @@ final class WorkPool {
     var closed = false
 
     /// Whether a wait can change what the pool does. A closed one places no job.
+    /// Whatever makes it true is followed by a pump (docs/architecture-services.adoc,
+    /// "Jobs that wait").
     var heedsWaits: Bool { !closed && schedule.heedsWaits }
 
     init() { schedule.record = Observe.current?.workerPool() }
-
-    /// Wait until no job runs or waits for a worker. False when that takes
-    /// longer than `limit`, or as soon as `isStuck` says that it never ends.
-    func settled(within limit: TimeInterval = 30, unless isStuck: @escaping @MainActor () -> Bool) async -> Bool {
-        if jobs.isEmpty { return true }
-        let timeout = Timer(timeInterval: limit, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.noJobs(false) }
-        }
-        let look = Timer(timeInterval: 0.005, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { if isStuck() { self?.noJobs(false) } }
-        }
-        for timer in [timeout, look] { RunLoop.main.add(timer, forMode: .common) }
-        defer { for timer in [timeout, look] { timer.invalidate() } }
-        return await withCheckedContinuation { continuation in
-            jobsEnded = { continuation.resume(returning: $0) }
-        }
-    }
-
-    private func noJobs(_ ended: Bool) {
-        jobsEnded?(ended)
-        jobsEnded = nil
-    }
 
     /// The schedule's counts, with an answer that the app cancelled while a
     /// spec held it among the dropped ones.
@@ -174,6 +157,7 @@ extension WorkService {
         guard !halted, !work.closed else { return }
         heedWaits()
         let commands = work.schedule.pump()
+        // A pump can make waits matter less, and never more.
         work.waits.listen(work.heedsWaits)
         perform(commands)
     }
@@ -181,9 +165,7 @@ extension WorkService {
     /// Bring the schedule up to where the jobs are.
     @discardableResult
     func heedWaits() -> [WaitBoard.Change] {
-        let changes = work.waits.take()
-        for change in changes { apply(change) }
-        work.waits.listen(work.heedsWaits)
+        let changes = work.waits.heed({ apply($0) }, matters: { work.heedsWaits })
         // A job that went on can free what another one looks for.
         if !changes.allSatisfy(\.onlyLooked) { work.lastChange = zl_mark() }
         return changes
@@ -214,7 +196,7 @@ extension WorkService {
         Observe.current?.writer.gauges.workers(1)
         let order = JobOrder(id: job.request.id, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
-                             maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, timing: job.timing,
+                             maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, stream: job.stream, timing: job.timing,
                              work: job.work)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
@@ -234,9 +216,15 @@ extension WorkService {
     func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply) {
         // A worker notes its waits before it replies, but their message can come
         // later than this one.
+        let isNews = if case .board = reply { true } else { false }
+        let updated = work.waits.takeUpdated(arrives: isNews)
         let changes = heedWaits()
         // So can an answer or an end.
-        if case .waits = reply {} else { work.lastChange = zl_mark() }
+        if !isNews { work.lastChange = zl_mark() }
+        let sending = updated.compactMap { work.jobs[$0] }
+        // A take can run the app's turn, which can cancel jobs.
+        let waited = changes.compactMap { work.jobs[$0.job]?.work ?? work.stoppedJobs[$0.worker]?.work }.first
+        for job in sending { takeSoon(from: job) }
         switch reply {
         case .retired:
             if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
@@ -255,9 +243,9 @@ extension WorkService {
                 DatabasePlaces.pageLetGo(request)
                 self?.work.lastChange = zl_mark()
             }
-        case .waits:
-            // Another reply can have brought these changes already.
-            if let first = changes.first, let counts = work.jobs[first.job]?.work ?? work.stoppedJobs[first.worker]?.work {
+        case .board:
+            // Another reply can have brought all of it already.
+            if let counts = waited ?? sending.first?.work {
                 counts.count(.mainWake)
             } else {
                 work.idleWakes += 1
@@ -293,6 +281,7 @@ extension WorkService {
     /// Bring the schedule up to where the job is. A job that parked and resumed
     /// in between did so at least once, which lets a queued job start.
     private func apply(_ change: WaitBoard.Change) {
+        work.jobs[change.job]?.looks = change.looks
         func pass(parked: Bool) {
             if parked {
                 work.schedule.parked(change.job, on: change.worker)
@@ -313,12 +302,70 @@ extension WorkService {
     func releaseHeldAnswers(_ together: (() -> Void) -> Void) {
         let held = work.heldAnswers?.inOrder ?? []
         work.heldAnswers = nil
-        together { for (job, outcome) in held { answer(job, outcome, .deliver) } }
+        together {
+            for (job, outcome) in held { answer(job, outcome, .deliver) }
+            let open = work.jobs.filter { $0.value.stream != nil }.sorted { $0.key < $1.key }
+            for (_, job) in open { takeUpdates(of: job) }
+        }
+    }
+
+    // MARK: Streams
+
+    /// Take a stream's updates at its next turn. While a spec holds the answers
+    /// nothing is taken, and their release takes from every stream.
+    private func takeSoon(from job: WorkJob) {
+        guard work.heldAnswers == nil else { return }
+        work.pace.take { [weak self] wakes in
+            guard let self, work.heldAnswers == nil else { return }
+            takeUpdates(of: job, wakes: wakes)
+        }
+    }
+
+    /// Give the page all that a stream has for it, as one answer. `wakes` says that
+    /// the main thread runs for this and not for another request.
+    private func takeUpdates(of job: WorkJob, wakes: Bool = false) {
+        guard let frame = job.stream?.take() else { return }
+        if wakes { job.work?.count(.mainWake) }
+        job.work?.count(.updateGiven, by: frame.count)
+        context.answer(job.request, tag: 192, frame.payload, last: false)
+        work.pace.took()
+    }
+
+    func follow(_ job: WorkJob, _ stream: StreamQueue) {
+        context.requests.whenRead(job.request) { stream.finishReading() }
+    }
+
+    /// Whether every job is a stream's that sends nothing more until the held clock
+    /// moves, or, while a spec holds the answers, until the page has read. What it
+    /// sent before has been read, unless the spec holds that.
+    private var onlyStreamsWait: Bool {
+        work.jobs.allSatisfy { id, job in
+            guard let stream = job.stream, work.schedule.isAsleep(id) else { return false }
+            if work.heldAnswers != nil, stream.isFull { return true }
+            return work.isClockHeld && !job.looks && (work.heldAnswers != nil || !stream.hasUnread)
+        }
+    }
+
+    enum HoldEnd { case held, waitsForClock, timedOut }
+
+    /// Before a spec releases the answers that it holds: wait until each job has
+    /// ended, or is a stream's and waits.
+    func answersAreHeld() async -> HoldEnd {
+        let began = HostClock.now()
+        // `isAtRest` brings the schedule up to date, so it comes first.
+        while !work.jobs.isEmpty, !(isAtRest() && onlyStreamsWait) {
+            if restingWork == .waitsForClock { return .waitsForClock }
+            guard HostClock.now() - began < 30_000_000_000, !Task.isCancelled else { return .timedOut }
+            try? await ContinuousClock().sleep(for: .milliseconds(1))
+        }
+        return .held
     }
 
     private func answer(_ job: WorkJob, _ outcome: JobOutcome, _ verdict: WorkerSchedule.Verdict) {
         let current = verdict == .deliver
         if current {
+            // The end comes after every update.
+            takeUpdates(of: job)
             work.requested.removeValue(forKey: job.id)
             context.observe(job.id)?.accept(outcome.observed, ended: job.timing?.endedAt)
         }
@@ -373,6 +420,7 @@ extension WorkService {
     private func left(_ job: WorkJob, _ from: WorkerSchedule.Departure, _ commands: [WorkerSchedule.Command],
                       _ why: String, outcome: ObserveOutcome) {
         work.jobs.removeValue(forKey: job.request.id)
+        job.stream?.close()
         switch from {
         case .waiting:
             job.timing?.record(outcome: outcome)
@@ -434,16 +482,24 @@ extension WorkService {
         let changes = heedWaits()
         let rested = settled && changes.allSatisfy(\.onlyLooked) && work.schedule.running == work.schedule.asleep
         if !changes.isEmpty { pumpWork() }
-        return rested && work.schedule.running == work.schedule.asleep
+        // A job sends before it waits, so all that it sent is in its queue by now.
+        return rested && work.schedule.running == work.schedule.asleep && !hasUpdatesOnTheirWay
     }
 
-    /// Whether only the clock can end what the page waits for.
-    var waitsForClock: Bool {
+    /// The page has yet to read what a stream sent.
+    private var hasUpdatesOnTheirWay: Bool {
+        work.heldAnswers == nil && work.jobs.values.contains { $0.stream?.hasUnread == true }
+    }
+
+    /// What `await-work` does while jobs wait: a stream's job brings its next
+    /// update later, and another one that waits for the clock never ends.
+    var restingWork: RestingWork? {
         // Each job holds one claim, and so does each held answer. More of them
         // are of something else.
         let claims = context.requests.outstanding.claims - (work.heldAnswers?.count ?? 0)
-        guard work.isClockHeld, !work.jobs.isEmpty, (1...work.jobs.count).contains(claims) else { return false }
-        return isAtRest()
+        guard !work.jobs.isEmpty, (1...work.jobs.count).contains(claims), isAtRest() else { return nil }
+        if onlyStreamsWait { return .streams }
+        return work.isClockHeld ? .waitsForClock : nil
     }
 
     func holdClock() {
@@ -468,6 +524,8 @@ extension WorkService {
             while let id = work.schedule.due(at: now), let job = work.jobs[id] {
                 job.timing?.waited = work.schedule.hasWaited(id)
                 if let (from, commands) = work.schedule.timedOut(id) {
+                    // What the job sent in time comes before the end.
+                    takeUpdates(of: job)
                     work.requested.removeValue(forKey: job.id)
                     left(job, from, commands, "timed out", outcome: .timeout)
                     context.answer(job.request, tag: 7, [], last: true)
@@ -506,6 +564,7 @@ extension WorkService {
         let commands = work.schedule.teardown()
         for case .stop(_, job: let id?) in commands {
             guard let job = work.jobs.removeValue(forKey: id) else { continue }
+            job.stream?.close()
             Observe.current?.writer.gauges.workers(-1)
             job.timing?.record(outcome: .cancelled, cutoff: cutoff)
             job.finishingClaim?.finish()

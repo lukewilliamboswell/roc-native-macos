@@ -49,6 +49,20 @@ public func workerStoredEvent() -> OpaquePointer? {
     WorkerContext.current?.pointee.thread.files.storedEvent
 }
 
+/// The update stays Roc's while it has to wait. This never waits itself.
+@_cdecl("zl_host_stream_offer")
+public func streamOffered(_ update: RocList, _ room: UnsafeMutablePointer<OpaquePointer?>?) -> UInt8 {
+    guard let context = WorkerContext.task() else {
+        update.releaseBytes()
+        return wrongContext
+    }
+    _ = WorkerContext.job("Worker.stream")
+    let (answer, event) = context.pointee.thread.offer(UnsafeRawBufferPointer(start: update.elements, count: update.length))
+    room?.pointee = event
+    if event == nil { update.releaseBytes() }
+    return answer
+}
+
 // Swift checks each exported function's C type against its declaration in
 // zl.h when this file also uses that declaration. Never call this function.
 private func checkWaitSignatures() {
@@ -57,4 +71,5 @@ private func checkWaitSignatures() {
     _ = zl_host_wait_begins(0)
     zl_host_wait_ended(0)
     _ = zl_host_stored_event()
+    _ = zl_host_stream_offer(RocList(), nil)
 }

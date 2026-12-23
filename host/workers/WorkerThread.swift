@@ -56,6 +56,7 @@ struct JobOrder: Sendable {
     let maxOutput: UInt64
     /// The most bytes that the job's instance may have live.
     var memoryLimit = unlimitedBytes
+    var stream: StreamQueue? = nil
     var timing: WorkerJobTiming? = nil
     /// Where the job counts what it does, or nil when nobody asks.
     var work: RequestWork? = nil
@@ -88,8 +89,8 @@ enum WorkerMessage: Sendable {
 enum WorkerReply: Sendable {
     case answered(UInt64, JobOutcome)
     case forgot
-    /// The pool's `WaitBoard` has changes.
-    case waits
+    /// The pool's `WaitBoard` has news.
+    case board
     /// A job found no place for a database. The page may keep some that Roc dropped.
     case wantsPlace(DatabasePlaces.Request)
     /// The coroutine has ended after a stop.
@@ -118,6 +119,8 @@ final class WorkerThread: @unchecked Sendable {
     let observation: Observe?
     private var reportedLiveBytes = 0
     private var timing: WorkerJobTiming?
+    /// The running job, while its stream can take an update.
+    private var streaming: (order: JobOrder, queue: StreamQueue)?
 
     /// What each family of hosted effects keeps for a job.
     private(set) var files: JobFiles
@@ -217,9 +220,11 @@ final class WorkerThread: @unchecked Sendable {
                 context.pointee.job = order.id
                 context.pointee.observedJob = order.timing?.token.key ?? observation?.nextID() ?? 0
                 timing = order.timing
+                streaming = order.stream.map { (order, $0) }
                 let start = observation?.now()
                 let outcome = run(order)
                 timing = nil
+                streaming = nil
                 memory.note(peak: context.jobPeak)
                 order.timing?.setMemory(limit: order.memoryLimit == unlimitedBytes ? 0 : order.memoryLimit,
                                         peak: context.jobPeak, kept: context.pointee.liveBytes)
@@ -244,6 +249,24 @@ final class WorkerThread: @unchecked Sendable {
         return false
     }
 
+    // MARK: Streams
+
+    /// The byte for Roc, or the event to wait for before the job offers the
+    /// update again.
+    func offer(_ update: UnsafeRawBufferPointer) -> (answer: UInt8, room: OpaquePointer?) {
+        guard let (order, queue) = streaming else { return (144, nil) }
+        guard update.count <= StreamQueue.mostBytes else { return (145, nil) }
+        switch queue.offer(update) {
+        case .full:
+            order.work?.count(.updateWait)
+            return (0, queue.room.raw)
+        case .queued(let isFirst):
+            order.work?.count(.updateSent)
+            if isFirst, waits.noteUpdates(of: order.id) { reply(self, .board) }
+            return (0, nil)
+        }
+    }
+
     // MARK: Waits
 
     /// The job is about to let its thread go. One that only yields stays ready
@@ -263,7 +286,7 @@ final class WorkerThread: @unchecked Sendable {
     }
 
     private func note(parked: Bool, looks: Bool) {
-        if waits.note(context.pointee.job, on: seq, parked: parked, looks: looks) { reply(self, .waits) }
+        if waits.note(context.pointee.job, on: seq, parked: parked, looks: looks) { reply(self, .board) }
     }
 
     func wantsPlace(_ request: DatabasePlaces.Request) { reply(self, .wantsPlace(request)) }

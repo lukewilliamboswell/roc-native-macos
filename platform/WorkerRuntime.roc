@@ -3,6 +3,7 @@ import engine.EngineHost
 import FileInternal
 import HandleWire
 import ServiceWire
+import StreamHost
 
 ## macOS worker registration and the adapters at the UI and worker
 ## boundaries. It preserves the prepared state's one opaque box. Requests
@@ -247,26 +248,13 @@ WorkerRuntime := [].{
 
 	## Frame a worker request, carrying any codec or file-count refusal to admission.
 	request : RequestProps -> Engine.Request
-	request = |props| {
-		local_refusal = match props.refusal {
-			None if props.handles.len() > WorkerRuntime.message_handle_limit => Refused([3])
-			None => None
-			TooDeep => Refused([1])
-			NanKeys => Refused([2])
-		}
-		payload = if (local_refusal == None) request_payload(props) else ServiceWire.put_str([], props.task)
-		policy : EngineHost.ServicePolicy
-		policy = { dispose: if (props.on_dispose == Keep) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: OneShot, exclusive: 0 }
-		EngineHost.service_request({ kind: WorkerRuntime.service_kind, payload, handles: if (local_refusal == None) props.handles.map(|h| h.handle) else [], policy, local_refusal })
-	}
+	request = |props| framed(props, { kind: WorkerRuntime.service_kind, before: [], delivery: OneShot })
 
 	## Validate the task name against the program catalogue before publishing a request.
 	check : List(Str), U16, List(U8) -> Try({}, CheckError)
 	check = |names, kind, payload| {
-		if kind != WorkerRuntime.service_kind {
-			return Ok({})
-		}
-		(name, _) = read_text(payload, 0) ? |err| match err {
+		at = if (kind == WorkerRuntime.service_kind) 0 else if (kind == WorkerRuntime.stream_kind) 1 else return Ok({})
+		(name, _) = read_text(payload, at) ? |err| match err {
 			TruncatedPayload => TruncatedPayload
 			TruncatedName => TruncatedName
 			InvalidNameUtf8 => InvalidNameUtf8
@@ -284,7 +272,121 @@ WorkerRuntime := [].{
 		Ok(service) => outcome_of(service)
 		Err(_) => crash "contract: Worker.result was given a result that is not from a worker request"
 	}
+
+	# -- Streaming tasks ------------------------------------------------------
+
+	## The request kind of a streaming task: a byte that says which unread updates
+	## the host keeps (0, all of them), then a worker request.
+	stream_kind : U16
+	stream_kind = 184
+
+	## The tag of an answer with updates. It is never a stream's last one, which is
+	## the job's ordinary answer.
+	update_answer : U16
+	update_answer = 192
+
+	## The most bytes that one update encodes to.
+	most_update_bytes : U64
+	most_update_bytes = 65_536
+
+	## Frame a streaming request. Each answer reaches the site until the last one,
+	## and disposing the site stops the job.
+	stream_request : RequestProps -> Engine.Request
+	stream_request = |props| framed({ ..props, on_dispose: Stop }, { kind: WorkerRuntime.stream_kind, before: [0], delivery: Subscription })
+
+	## What a stream's site gets at once: the bytes of each update that came since
+	## the last answer, oldest first, or how the job ended.
+	StreamOutcome : [Updates(List(List(U8))), End(Outcome)]
+
+	## The updates of `count:u32 (length:u32 bytes)*count`. Each is a view of the
+	## answer's bytes, so nothing is copied here.
+	updates_of : List(U8) -> Try(List(List(U8)), [Malformed])
+	updates_of = |payload| {
+		count = u32_at(payload, 0)?
+		var $updates = List.with_capacity(count.min(payload.len() // 4))
+		var $at = 4
+		for _ in (0.U64).until(count) {
+			size = u32_at(payload, $at)?
+			if size > payload.len() - $at - 4 {
+				return Err(Malformed)
+			}
+			$updates = $updates.append(payload.sublist({ start: $at + 4, len: size }))
+			$at = $at + 4 + size
+		}
+		if (count > 0 and $at == payload.len()) Ok($updates) else Err(Malformed)
+	}
+
+	## Strictly interpret one answer of a streaming request.
+	stream_outcome : Engine.Result -> StreamOutcome
+	stream_outcome = |raw| match EngineHost.service_outcome(raw) {
+		Ok(service) => stream_outcome_of(service)
+		Err(_) => crash "contract: StreamTask.result was given a result that is not from a streaming request"
+	}
+
+	## Inside the job: take one item of the stream at a time and give the page
+	## its bytes, from `encode`. The next item is taken once the host has these.
+	## It ends at the first `Err`, or at an update that `encode` refuses.
+	stream! : Str, Stream(Try(update, error)), (update -> Try(List(U8), why)) => Try({}, [Item(error), Unsent(why)])
+	stream! = |name, updates, encode| {
+		var $rest = updates
+		while True {
+			match Stream.next!($rest) {
+				Done => return Ok({})
+				Skip({ rest }) => {
+					$rest = rest
+				}
+				One({ item: Ok(update), rest }) => {
+					match encode(update) {
+						Ok(bytes) => emit!(name, bytes)
+						Err(why) => return Err(Unsent(why))
+					}
+					$rest = rest
+				}
+				One({ item: Err(error), .. }) => return Err(Item(error))
+			}
+		}
+	}
 }
+
+framed : WorkerRuntime.RequestProps, { kind : U16, before : List(U8), delivery : [OneShot, Subscription] } -> Engine.Request
+framed = |props, { kind, before, delivery }| {
+	local_refusal = match props.refusal {
+		None if props.handles.len() > WorkerRuntime.message_handle_limit => Refused([3])
+		None => None
+		TooDeep => Refused([1])
+		NanKeys => Refused([2])
+	}
+	is_sent = local_refusal == None
+	payload = before.concat(if (is_sent) request_payload(props) else ServiceWire.put_str([], props.task))
+	policy : EngineHost.ServicePolicy
+	policy = { dispose: if (props.on_dispose == Keep) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == OneShot) OneShot else Subscription, exclusive: 0 }
+	EngineHost.service_request({ kind, payload, handles: if (is_sent) props.handles.map(|h| h.handle) else [], policy, local_refusal })
+}
+
+emit! : Str, List(U8) => {}
+emit! = |name, bytes| match StreamHost.emit!(bytes) {
+	0 => {}
+	145 => crash "contract: streaming task \"${name}\" sent an update of ${bytes.len().to_str()} bytes, and one update can have ${WorkerRuntime.most_update_bytes.to_str()}; keep large data in the worker or write it to a file, and send what the page shows"
+	144 => crash "internal: streaming task \"${name}\" sent an update from a job that is no stream"
+	254 => crash "internal: streaming task \"${name}\" sent an update outside a worker task"
+	_ => crash "internal: streaming task \"${name}\" got an unknown answer from the host"
+}
+
+stream_outcome_of : EngineHost.ServiceOutcome -> WorkerRuntime.StreamOutcome
+stream_outcome_of = |service| match service {
+	Answered({ tag: 192, payload, handles: [] }) => Updates(WorkerRuntime.updates_of(payload) ?? crash "contract: malformed updates of a stream")
+	ended => End(outcome_of(ended))
+}
+
+u32_at : List(U8), U64 -> Try(U64, [Malformed])
+u32_at = |bytes, at| match bytes.sublist({ start: at, len: 4 }) {
+	[a, b, c, d] => Ok(a.to_u64() + b.to_u64().shl_wrap(8) + c.to_u64().shl_wrap(16) + d.to_u64().shl_wrap(24))
+	_ => Err(Malformed)
+}
+
+## An answer's updates keep their order and their bounds, and an empty one counts.
+expect WorkerRuntime.updates_of([3, 0, 0, 0, 2, 0, 0, 0, 7, 8, 0, 0, 0, 0, 1, 0, 0, 0, 9]) == Ok([[7, 8], [], [9]])
+expect [[], [0, 0, 0, 0], [1, 0, 0, 0], [1, 0, 0, 0, 2, 0, 0, 0, 7], [1, 0, 0, 0, 0, 0, 0, 0, 7], [255, 255, 255, 255]].all(|bytes| WorkerRuntime.updates_of(bytes) == Err(Malformed))
 
 outcome_of : EngineHost.ServiceOutcome -> WorkerRuntime.Outcome
 outcome_of = |service| match service {

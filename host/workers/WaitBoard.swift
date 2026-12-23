@@ -1,11 +1,11 @@
 import HostCore
 import Synchronization
 
-/// Which jobs wait, for the main thread. A job that waits often changes this
-/// far faster than the main thread needs to know. So a job has one entry
-/// however often it waits, and all entries share one message. While no wait
-/// can change what the main thread does there is no message at all, and it takes
-/// the changes before it next looks at the schedule.
+/// Which jobs wait, and which streams have updates, for the main thread. A job
+/// changes this far faster than the main thread needs to know. So a job has one
+/// entry however often it waits, and all that is here shares one message. While
+/// no wait can change what the main thread does a wait sends none, and the main
+/// thread takes the changes before it next looks at the schedule.
 final class WaitBoard: Sendable {
     struct Change {
         let job: WorkerSchedule.JobID
@@ -14,6 +14,8 @@ final class WaitBoard: Sendable {
         var parked: Bool
         /// It has parked and resumed since the main thread last looked.
         var turned = false
+        /// It waits between two looks for what other work frees.
+        var looks: Bool
         /// It only looked again for what other work frees, and did not find it.
         var onlyLooked: Bool
     }
@@ -21,7 +23,10 @@ final class WaitBoard: Sendable {
     private struct State {
         var changes: [Change] = []
         var places: [WorkerSchedule.JobID: Int] = [:]
+        var updated: [WorkerSchedule.JobID] = []
         var listens = true
+        /// A message is on its way. Whatever comes before it arrives needs no other.
+        var isTold = false
         var messages = 0
     }
     private let state = Mutex(State())
@@ -42,34 +47,77 @@ final class WaitBoard: Sendable {
             if let place = state.places[job] {
                 state.changes[place].parked = parked
                 state.changes[place].turned = true
+                state.changes[place].looks = parked && looks
                 if !looks { state.changes[place].onlyLooked = false }
                 return false
             }
             state.places[job] = state.changes.count
-            state.changes.append(Change(job: job, worker: worker, parked: parked, onlyLooked: looks))
-            guard state.listens, state.changes.count == 1 else { return false }
-            state.messages += 1
-            return true
+            state.changes.append(Change(job: job, worker: worker, parked: parked, looks: parked && looks, onlyLooked: looks))
+            return state.listens && tell(&state)
         }
     }
 
-    /// The next change sends a message, until `listen` says otherwise.
-    func take() -> [Change] {
+    private func tell(_ state: inout State) -> Bool {
+        if state.isTold { return false }
+        state.isTold = true
+        state.messages += 1
+        return true
+    }
+
+    /// The stream of `job` has an update to take, and had none before. The answer
+    /// is that of `note`.
+    @inline(never)
+    func noteUpdates(of job: WorkerSchedule.JobID) -> Bool {
         state.withLock { state in
-            defer { (state.changes, state.places, state.listens) = ([], [:], true) }
+            state.updated.append(job)
+            return tell(&state)
+        }
+    }
+
+    /// The streams with updates, in the order in which they had their first.
+    /// `arrives` says that the message brought the caller here.
+    func takeUpdated(arrives: Bool) -> [WorkerSchedule.JobID] {
+        state.withLock { state in
+            if arrives { state.isTold = false }
+            defer { state.updated = [] }
+            return state.updated
+        }
+    }
+
+    /// Give all changes to `apply`, and then listen if `matters` says so. A change
+    /// can come while the caller applies those before it. When waits did not matter
+    /// until now, nobody was told of it, so it is applied here too.
+    @discardableResult
+    func heed(_ apply: (Change) -> Void, matters: () -> Bool) -> [Change] {
+        var changes: [Change] = []
+        repeat {
+            let taken = take()
+            for change in taken { apply(change) }
+            changes += taken
+        } while listen(matters())
+        return changes
+    }
+
+    private func take() -> [Change] {
+        state.withLock { state in
+            defer { (state.changes, state.places) = ([], [:]) }
             return state.changes
         }
     }
 
-    /// Whether the next change sends a message. The caller has taken the changes
-    /// and decided by them. A change since the take sent a message if the board
-    /// listened, and it did unless no wait mattered, which a pump doesn't change.
-    func listen(_ listens: Bool) {
-        state.withLock { $0.listens = listens }
+    /// Whether the next change sends a message. The answer is true when changes
+    /// matter now that came while none did, and nobody was told of them.
+    @discardableResult
+    func listen(_ listens: Bool) -> Bool {
+        state.withLock { state in
+            defer { state.listens = listens }
+            return listens && !state.listens && !state.isTold && !state.changes.isEmpty
+        }
     }
 
     #if HOST_TEST
     var isEmpty: Bool { state.withLock { $0.changes.isEmpty } }
+    var updated: [WorkerSchedule.JobID] { state.withLock { $0.updated } }
     /// The messages that the main thread was sent.
     var messages: Int { state.withLock { $0.messages } }
     #endif

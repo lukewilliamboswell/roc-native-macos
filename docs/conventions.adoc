@@ -384,6 +384,10 @@ when you expose a module or rename an entry.
 | A job gets at most one answer, and none after a cancel. Each job and each worker is in one place, and no more jobs than the limit start while others run. A job that waits counts for nothing, and one that wakes finds a thread. A stopped worker leaves the pool at once. No job is queued while a worker could take it. Nothing is left after teardown.
 | Validated from captures. Generated traces replayed
 
+| `stream_delivery` for `StreamQueue` in `host/workers/StreamQueue.swift`
+| The page gets every update once, in order, before the end of the stream. No more than the limit is unread. A job that waits is woken when its update fits, and nothing reaches a page that closed the stream.
+| Validated from captures. Generated traces replayed
+
 | `grants` for `GrantSeal` and `GrantTable` in `host/core/`
 | Only the sealing thread can register a declared service. The table cannot widen on reload. A request that needs a missing grant never reaches a handler.
 | Replay only

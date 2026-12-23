@@ -5,6 +5,7 @@ import pf.Engine exposing [Elem, File, Signal, State]
 import pf.Files
 import pf.Grants
 import pf.Sqlite
+import pf.System
 import pf.Ui
 import pf.Worker
 
@@ -26,7 +27,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -214,6 +215,8 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	)
 	Jobs => jobs(size)
 	Answers => answers(size)
+	Streams(OneLong) => streams([{ stream: 0, updates: size }])
+	Streams(ManyShort) => streams((0.U64).until(size).map(|stream| { stream, updates: 100 }).collect())
 	Memory(limit) => memory(limit, size)
 	Timers => timers()
 	Menus => menus(size)
@@ -611,6 +614,49 @@ answers = |size| Ui.vstack(
 
 echo : Worker.Task(U64, U64, Worker.Never)
 echo = Worker.task({ name: "bench/app/echo", run!: |n| Ok(n) })
+
+## Open asks for these streams. Each sends its updates as fast as it can, and one
+## more a minute later, and ends after another. The text shows how many updates came in all.
+streams : List({ stream : U64, updates : U64 }) -> Elem(Engine.StoreRoot(_))
+streams = |feeds| {
+	wanted = feeds.fold(0, |sum, { updates, .. }| sum + updates)
+	Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.text(
+				cells.page.round.signal().map(
+					|count| if (count < wanted) "Not all came" else if (count == wanted) "All came" else if (count == wanted + feeds.len()) "One more came of each" else "Some more came",
+				),
+				{},
+			),
+			Engine.watch_latest(
+				cells.page.open.signal(),
+				|open| if (open) feeds.map(|wanted_feed| feed.ask(wanted_feed)) else [],
+				Engine.react(
+					|_, answer| match answer {
+						Ok(Updates(updates)) => [cells.page.round.update(|count| count + updates.len())]
+						_ => []
+					},
+				),
+			),
+		],
+	)
+}
+
+feed : Worker.StreamTask({ stream : U64, updates : U64 }, U64, Worker.Never)
+feed = Worker.stream({
+	name: "bench/app/feed",
+	run!: |{ stream: _, updates }| Ok(
+		Stream.custom(
+			0.U64,
+			Ok(updates + 1),
+			|n| {
+				_waited = if (n >= updates) System.sleep!(60_000) else Ok({})
+				if (n > updates) Err(NoMore) else Ok((Ok(n), n + 1))
+			},
+		),
+	),
+})
 
 cache : Worker.Preparation(U64, List(U64), Worker.Never)
 cache = Worker.preparation({

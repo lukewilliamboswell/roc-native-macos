@@ -3,7 +3,7 @@ title: Run other programs from a worker task with `Cmd`
 area: workers
 kind: feature
 size: L
-depends_on: ["Move a handle between the page and a job", "Give a job's handles kinds, caps and a close when the job ends", "Let a worker job wait without holding a pool slot", "Stream updates from a worker task to the page", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
+depends_on: ["Move a handle between the page and a job", "Give a job's handles kinds, caps and a close when the job ends", "Let a worker job wait without holding a pool slot", "Add Grants and refuse services an app did not declare", "Validate logs of real host runs against the Quint models", "Check pure Roc with roc-star correctness and performance suites"]
 needs_roc_signals_release: no
 touches: [platform/Cmd.roc, platform/CmdHost.roc, platform/Grants.roc, platform/GrantHost.roc, platform/main.roc, glue/SwiftGlue.roc, scripts/src/Build.roc, host/workers/Cmd.swift (new), host/zig/src/cmd.zig (new), host/zig/include/zl.h, host/bridging.h, host/workers/WorkPool.swift, host/workers/WorkerContext.swift, host/app/Grants.swift, host/core/GrantTable.swift, host/interfaces.json, host/roc_swift_abi.h, host/RocGlueCore.swift, host/RocGlueCmd.swift, models/cmd_process.qnt, host/tests/CmdProcessModelTests.swift, host/tests/CmdTests.swift, tests/star/cmd/, tests/star/host/CmdHost.roc, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/cmd/, examples/checksum/, bench/app/, docs/background.adoc, docs/architecture-services.adoc, docs/specs.adoc, docs/services.adoc, docs/grants.adoc, docs/wire-numbers.adoc, docs/index.adoc]
 ---
@@ -201,8 +201,7 @@ or the job is stopped.
 Reading and waiting. A `Process` is a `HostResource` of kind `83`
 (`HandleKind.cmdPty` in `docs/wire-numbers.adoc`, shared with `Pty` while
 `Cmd` enforces its own `256` per-app / `16` per-job process cap). It owns
-one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`, from
-`workers/06`) and four Dispatch sources on one serial queue `Cmd` owns:
+one shared ARC-managed `ZlEvent` (`host/workers/ZlEvent.swift`) and four Dispatch sources on one serial queue `Cmd` owns:
 a read source on each output pipe, a write source on the input pipe, and
 a process source (`DISPATCH_SOURCE_TYPE_PROC`, `DISPATCH_PROC_EXIT`) for
 the child's exit. Both the process resource and every in-flight Dispatch
@@ -435,7 +434,7 @@ ship with macOS. A comment at the call says why the file is passed with
   `docs/background.adoc` rather than spawning a supervisory watcher
   process per app.
 - **Adopt shared `ZlEvent` and `Synchronization.Mutex<State>`**: Retain
-  `host/workers/ZlEvent.swift` (from `workers/06`) in both the `Process`
+  `host/workers/ZlEvent.swift` in both the `Process`
   resource and every in-flight Dispatch source callback so `close()` never
   frees a `zl_event` racing `zl_event_set`, and synchronize process state
   and pipe buffers with `Synchronization.Mutex<State>`.

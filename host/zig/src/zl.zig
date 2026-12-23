@@ -5,6 +5,7 @@ const coro = @import("coro");
 const runtime = @import("runtime.zig");
 const wait = @import("wait.zig");
 const jobs = @import("jobs.zig");
+const stream = @import("stream.zig");
 const crash = @import("crash.zig");
 const timers = @import("timers.zig");
 
@@ -41,6 +42,7 @@ comptime {
     checkExport("zl_event_set", wait.eventSet);
     checkExport("zl_event_wait", wait.eventWait);
     checkExport("roc_wait_sleep", jobs.sleep);
+    checkExport("roc_stream_emit", stream.emit);
     checkExport("roc_wait_look_again", jobs.lookAgain);
     checkExport("roc_wait_stored", jobs.stored);
     checkExport("zl_drop", runtime.drop);

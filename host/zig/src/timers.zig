@@ -49,7 +49,8 @@ var others: Heap = .{};
 var held = std.atomic.Value(u64).init(0);
 /// How far the clock was moved ahead of the Mac's.
 var ahead = std.atomic.Value(u64).init(0);
-/// Waits that the timer thread ended, and those of them whose task went on.
+/// Waits that the timer thread or an event ended, and those of them whose task
+/// went on.
 var fired: u64 = 0;
 var taken: u64 = 0;
 var marks = std.atomic.Value(u64).init(0);
@@ -143,6 +144,15 @@ pub fn disarm(task: *Task) bool {
     defer mutex.unlock();
     if (task.timer.place != 0) task.timer.heap().remove(task.timer.place - 1);
     return task.expired.load(.acquire);
+}
+
+/// Set an event. One that a task waits for ends the wait, at once for `settled`.
+pub fn set(state: *std.atomic.Value(usize), to: usize) usize {
+    mutex.lock();
+    defer mutex.unlock();
+    const previous = state.swap(to, .acq_rel);
+    if (previous > to) fired += 1;
+    return previous;
 }
 
 pub fn goesOn() void {

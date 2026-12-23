@@ -65,7 +65,7 @@ make_glue = |types_list| {
 				return Err("SwiftGlue: ${func.ffi_symbol} must take unit and return U8")
 			}
 			$registration_decls = Str.concat($registration_decls, h.decl)
-		} else if func.ffi_symbol.starts_with("roc_wait_") {
+		} else if ["roc_wait_", "roc_stream_"].any(|prefix| func.ffi_symbol.starts_with(prefix)) {
 			# The worker runtime defines these in Zig. A Swift export would put
 			# a Swift frame on the stack of a job that waits.
 			$wait_decls = Str.concat($wait_decls, h.decl)

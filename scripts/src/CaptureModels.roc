@@ -4,7 +4,36 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool, CaptureModels.stream_delivery]
+
+	stream_delivery : Trace.Schema
+	stream_delivery = {
+		model: "stream_delivery",
+		constants: ["MOST", "MOST_BYTES"],
+		valid_snapshot: CaptureModels.stream_snapshot,
+		check_action: CaptureModels.stream_action,
+	}
+
+	## Both limits, what is queued as updates and bytes, the size of the update
+	## that waits or -1, and whether the stream is closed. Then the updates and
+	## bytes of each frame that the page is reading, oldest first.
+	stream_snapshot : List(I64) -> Bool
+	stream_snapshot = |args| match args {
+		[most, most_bytes, updates, bytes, wanted, closed, .. as frames] =>
+			most > 0 and most_bytes > 0 and updates >= 0 and bytes >= 0 and wanted >= -1 and [0, 1].contains(closed) and frames.len() % 2 == 0 and frames.all(|count| count >= 0)
+		_ => Bool.False
+	}
+
+	stream_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	stream_action = |action, args| {
+		arity = match action {
+			"full" | "finishReading" => 3
+			"take" => 2
+			"close" => 0
+			_ => return Unknown
+		}
+		if (args.len() == arity and args.all(|arg| arg >= 0)) Valid else Malformed
+	}
 
 	worker_pool : Trace.Schema
 	worker_pool = {
@@ -260,3 +289,11 @@ expect !CaptureModels.pool_snapshot([2, 1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
 expect CaptureModels.pool_action("submit", [7, 0, 1]) == Valid
 expect CaptureModels.pool_action("pump", [1]) == Malformed
 expect CaptureModels.pool_action("admit", [1]) == Unknown
+
+expect CaptureModels.stream_snapshot([256, 65536, 0, 0, -1, 0])
+expect CaptureModels.stream_snapshot([256, 65536, 0, 0, 40, 0, 2, 80, 1, 65400])
+expect !CaptureModels.stream_snapshot([256, 65536, 0, 0, -2, 0])
+expect !CaptureModels.stream_snapshot([256, 65536, 0, 0, -1, 0, 2])
+expect CaptureModels.stream_action("full", [40, 1, 65500]) == Valid
+expect CaptureModels.stream_action("take", [1]) == Malformed
+expect CaptureModels.stream_action("offer", [1]) == Unknown

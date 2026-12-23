@@ -32,6 +32,7 @@ CaptureChecks := [].{
 		CaptureChecks.check_rows!(thread_frames, frame_rows_sql)?
 		var $paths = [plain, thread, effects, thread_effects, frames, thread_frames]
 		var $worker_file = ""
+		var $stream_file = ""
 		required_specs = [
 			("examples/starter", "plain"),
 			("examples/starter", "shaders"),
@@ -49,6 +50,7 @@ CaptureChecks := [].{
 			("tests/apps/workers", "quit"),
 			("tests/apps/worker-resources", "internal"),
 			("tests/apps/worker-waits", "naps"),
+			("tests/apps/streams", "count"),
 		]
 		# Build each app that has a recording to make.
 		wanted = required_specs.keep_if(|(app_dir, name)| !recorded.contains(SpecCase.metadata(root, app_dir, "tests/specs/${name}.scm").capture_path)).map(|(app_dir, _)| app_dir)
@@ -75,6 +77,9 @@ CaptureChecks := [].{
 			}
 			if app_dir == "tests/apps/workers" and name == "file" {
 				$worker_file = path
+			}
+			if app_dir == "tests/apps/streams" {
+				$stream_file = path
 			}
 			if name == "denied" or name == "after-denial" {
 				CaptureChecks.denial!(path, dir, name)?
@@ -115,6 +120,7 @@ CaptureChecks := [].{
 		CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql)?
 		CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql)?
 		CaptureChecks.worker_corruption!(dir, $worker_file)?
+		CaptureChecks.stream_corruption!(dir, $stream_file)?
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
 	}
 
@@ -363,6 +369,15 @@ CaptureChecks := [].{
 				"QNT513",
 			],
 		)
+	}
+
+	## A frame with fewer updates than were queued when the job had to wait.
+	stream_corruption! : Str, Str => Try({}, Str)
+	stream_corruption! = |dir, source| {
+		CaptureChecks.check_rows!(source, "SELECT 'No stream had to wait' WHERE NOT EXISTS (SELECT 1 FROM transitions WHERE model='stream_delivery' AND action='full') UNION ALL SELECT 'No frame was read' WHERE NOT EXISTS (SELECT 1 FROM transitions WHERE model='stream_delivery' AND action='finishReading');")?
+		bad = "${dir}/lost-update.db"
+		CaptureChecks.change!(source, bad, "UPDATE transitions SET args='1 1' WHERE seq=(SELECT min(t.seq) FROM transitions t JOIN transitions f ON f.model=t.model AND f.instance=t.instance AND f.action='full' AND f.seq<t.seq WHERE t.model='stream_delivery' AND t.action='take');")?
+		CaptureChecks.refused!(bad, ["stream_delivery/", "take failed at seq", "QNT513"])
 	}
 
 	change! : Str, Str, Str => Try({}, Str)

@@ -1,4 +1,8 @@
+// It brings the guarded calls of roc_swift_abi.h, which only Swift uses.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-function"
 #include "zl.h"
+#pragma clang diagnostic pop
 
 #include <alloca.h>
 #include <mach/mach.h>
@@ -56,6 +60,19 @@ uint8_t zl_host_wait_begins(uint64_t handle) {
 }
 void zl_host_wait_ended(uint64_t handle) { check(handle == 0, "a sleep names no handle"); }
 zl_event *zl_host_stored_event(void) { return NULL; }
+
+// The third offer of an update finds room, and the waits find a set event.
+static zl_event *room_event;
+static unsigned offers;
+uint8_t zl_host_stream_offer(RocList update, zl_event **room) {
+    check(update.length == 3, "each offer has the same update");
+    if (zl_current() == NULL) return 254;
+    offers++;
+    if (offers == 3) return 0;
+    *room = room_event;
+    if (offers == 2) zl_event_set(room_event);
+    return 0;
+}
 
 static void *start_concurrently(void *unused) {
     (void)unused;
@@ -186,6 +203,10 @@ static uint8_t wait_cases(void *context) {
     check(zl_sleep(20) == ZL_WAIT_DONE && milliseconds() - start >= 19, "a sleep was early");
     check(zl_sleep(0) == ZL_WAIT_DONE, "a sleep of nothing ends");
     check(atomic_load(&parked) == 3 && atomic_load(&resumed) == 3, "each wait parked once");
+    const RocList update = { .length = 3 };
+    room_event = event;
+    zl_event_set(event);
+    check(roc_stream_emit(update) == 0 && offers == 3, "an update is offered until there is room");
     return 0;
 }
 
@@ -259,6 +280,7 @@ static uint8_t race_setter(void *context) {
 
 static void waits(void) {
     check(roc_wait_sleep(1) == 254 && roc_wait_stored() == 254, "the hosted functions refuse a caller outside a task");
+    check(roc_stream_emit((RocList){ .length = 3 }) == 254, "a stream's update refuses a caller outside a task");
     check(zl_start(4, 0) == 1, "start the runtime");
     zl_event *event = zl_event_new();
     zl_task *handle = zl_spawn(wait_cases, event, NULL);

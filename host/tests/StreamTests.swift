@@ -1,0 +1,333 @@
+import EngineStub
+import Foundation
+@testable import HostCore
+@testable import HostTestSupport
+@testable import HostWorkers
+@testable import RocHost
+import Synchronization
+
+/// Streams of real jobs, and the pace at which the page takes their updates.
+@MainActor
+enum StreamTests {
+    static let cases: [Case] = [
+        Case("StreamTests.everyUpdateInOrder", everyUpdateInOrder),
+        Case("StreamTests.busyPageMakesTheJobWait", sanitizerSkip: .signalHandlerLongJump, busyPageMakesTheJobWait),
+        Case("StreamTests.timeoutGivesWhatWasSent", sanitizerSkip: .signalHandlerLongJump, timeoutGivesWhatWasSent),
+        Case("StreamTests.aHoldKeepsATakeThatIsDue", aHoldKeepsATakeThatIsDue),
+        Case("StreamTests.onlyTheHeldClockRestsAStream", onlyTheHeldClockRestsAStream),
+        Case("StreamTests.recordedStateIsAfterItsStep", recordedStateIsAfterItsStep),
+        Case("StreamTests.streamsShareAWake", sanitizerSkip: .signalHandlerLongJump, streamsShareAWake),
+        Case("StreamTests.aWakeWithAnUpdateIsNotIdle", sanitizerSkip: .signalHandlerLongJump, aWakeWithAnUpdateIsNotIdle),
+        Case("StreamTests.aWaitThatDoesNotMatterWakesNobody", aWaitThatDoesNotMatterWakesNobody),
+        Case("StreamTests.oneTurnAFrame", oneTurnAFrame),
+        Case("StreamTests.manyStreamsShareTheirPasses", manyStreamsShareTheirPasses),
+    ]
+
+    private static func withStream(_ updates: UInt32, timeout: UInt32 = 0, streams: UInt64 = 1,
+                                   job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_sending_job,
+                                   _ body: (Host, WorkService) throws -> Void) throws {
+        installWorkerHooks()
+        defer { workerRuntimeHooks = nil }
+        try ServiceTableTests.recording(configure: { $0.workCall = job }) { host in
+            let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
+            var request: [UInt8] = [0]  // keep every update
+            Wire.putStr(&request, "send")
+            Wire.putU32(&request, 4)  // input byte count
+            Wire.putU32(&request, updates)
+            for word in [0, timeout, 0] { Wire.putU32(&request, word) }  // files, timeout, memory limit
+            request += [1, 0]  // cancel, preparation
+            service.work.schedule.limit = Int(streams)
+            host.requests.specWork = RequestCounts()
+            host.apply([0] + (1...streams).flatMap { ServiceTableTests.effect($0, kind: 184, body: request) }, layout: false)
+            try body(host, service)
+        }
+    }
+
+    private static func wait(_ why: String, until done: () -> Bool) throws {
+        let began = HostClock.now()
+        while !done(), HostClock.now() - began < 60_000_000_000 {
+            _ = CFRunLoopRunInMode(.defaultMode, 0.005, true)
+        }
+        try check(done(), why)
+    }
+
+    /// Wait on this thread, so the page has no turn meanwhile.
+    private static func untilFull(_ service: WorkService) throws -> WorkJob {
+        service.pumpWork()
+        let job = try require(service.work.jobs.values.first, "No job runs.")
+        let stream = try require(job.stream, "The job has no stream.")
+        let began = HostClock.now()
+        while !stream.isFull, HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+        try check(stream.isFull && stream.unread.queued == StreamQueue.mostUpdates, "The job did not wait: \(stream.unread)")
+        return job
+    }
+
+    /// The numbers in each frame. The end of the stream has none.
+    private static func frames(end: UInt16 = 10) throws -> [[UInt32]] {
+        try ServiceTableTests.received.map { frame in
+            var bytes = Reader(frame.bytes)
+            _ = bytes.u8()
+            let isLast = bytes.u8() == 1, tag = bytes.u16()
+            try check(tag == (isLast ? end : 192), "A frame has the tag \(tag).")
+            _ = bytes.u32()
+            _ = bytes.u32()
+            if isLast { return [] }
+            return (0..<bytes.u32()).map { _ in
+                _ = bytes.u32()
+                return bytes.u32()
+            }
+        }
+    }
+
+    private static func everyUpdateInOrder() throws {
+        try withStream(1_000) { host, _ in
+            try wait("The stream did not end.") { host.pending.requests == 0 }
+            let frames = try frames()
+            try check(frames.last == [] && frames.dropLast().allSatisfy { !$0.isEmpty && $0.count <= StreamQueue.mostUpdates },
+                      "The end was not last, or a frame had more than the limit: \(frames.map(\.count))")
+            try check(frames.flatMap { $0 } == Array(0..<1_000), "An update was lost, repeated or late.")
+        }
+    }
+
+    /// The page doesn't run at all, as while an app reacts slowly. The job stops
+    /// at the limit and holds no more memory. It goes on after the page's turn.
+    private static func busyPageMakesTheJobWait() throws {
+        try withStream(.max) { host, service in
+            _ = try untilFull(service)
+            try check(ServiceTableTests.received.isEmpty, "The page had a turn while it was busy.")
+            try wait("The job did not go on.") { ServiceTableTests.received.count >= 3 }
+            host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+            let seen = ServiceTableTests.received.count
+            try wait("The job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
+            try check(ServiceTableTests.received.count == seen, "An update came after the cancel.")
+            let numbers = try frames().flatMap { $0 }
+            try check(numbers == Array(0..<UInt32(numbers.count)), "An update was lost, repeated or late.")
+        }
+    }
+
+    /// The job's time is over while it waits for room. The page gets what the job
+    /// sent, then the timeout, and nothing after it.
+    private static func timeoutGivesWhatWasSent() throws {
+        try withStream(.max, timeout: 60_000) { host, service in
+            let job = try untilFull(service)
+            service.endOverdue(at: job.end(after: 60_000))
+            try wait("The job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
+            let given = try frames(end: 7)
+            try check(given == [Array(0..<UInt32(StreamQueue.mostUpdates)), []],
+                      "The page did not get what the job sent and then the end: \(given.map(\.count))")
+        }
+    }
+
+    /// The take of the second frame waits for its time when a spec begins to hold
+    /// the answers. It comes with the others when the spec releases them.
+    private static func aHoldKeepsATakeThatIsDue() throws {
+        try withStream(1_000) { host, service in
+            try wait("No take was due.") { service.work.pace.isDue }
+            let seen = ServiceTableTests.received.count
+            service.work.heldAnswers = HeldAnswers()
+            let stream = try require(service.work.jobs.values.first?.stream, "The stream has ended.")
+            try wait("The take was not tried.") { !service.work.pace.isDue && stream.isFull }
+            for _ in 0..<5 { _ = CFRunLoopRunInMode(.defaultMode, 0.005, true) }
+            try check(seen > 0 && ServiceTableTests.received.count == seen, "An update arrived while the answers were held.")
+            service.releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }
+            try check(ServiceTableTests.received.count == seen + 1, "The release did not give the updates.")
+            try wait("The stream did not end.") { host.pending.requests == 0 }
+            try check(try frames().flatMap { $0 } == Array(0..<1_000), "An update was lost, repeated or late.")
+        }
+    }
+
+    /// Await-work goes on past a stream only when nothing can come before the spec
+    /// moves the clock. A sleep by the Mac's own clock ends by itself, and a job that
+    /// looks again can find at any time what it waits for.
+    private static func onlyTheHeldClockRestsAStream() throws {
+        roc_test_naps_begin(60_000)
+        try withStream(1, job: roc_test_napping_job) { host, service in
+            try wait("The job did not sleep: \(service.updatedJobSummary())") { service.isAtRest() }
+            try check(service.restingWork == nil, "A stream was at rest while its clock went on.")
+            host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+            try wait("The job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 }
+        }
+        try withStream(1, job: roc_test_napping_job) { host, service in
+            service.holdClock()
+            defer { zl_hold(0) }
+            try wait("The stream was not at rest: \(service.updatedJobSummary())") { service.restingWork == .streams }
+            try check(service.moveClock(by: 60_000), "The clock did not move.")
+            try wait("The stream did not end: \(service.updatedJobSummary())") { host.pending.requests == 0 }
+        }
+        roc_test_looks_begin()
+        try withStream(1, job: roc_test_looking_job) { host, service in
+            service.holdClock()
+            defer { zl_hold(0) }
+            try wait("The job did not look: \(service.updatedJobSummary())") { roc_test_looks() > 1 && service.isAtRest() }
+            try check(service.restingWork != .streams, "A stream was at rest while its job looks again.")
+            roc_test_looks_find()
+            try wait("The stream did not end: \(service.updatedJobSummary())") { host.pending.requests == 0 }
+        }
+    }
+
+    /// Each step in turn is the one that records the state too. An update has one
+    /// byte here.
+    private static func recordedStateIsAfterItsStep() throws {
+        func state(after step: String, _ steps: (StreamQueue) -> Void) throws -> [Int64] {
+            let rows = Mutex<[(action: String, args: [Int64])]>([])
+            let queue = StreamQueue { action, args in rows.withLock { $0.append((action, args)) } }
+            for _ in 0..<31 {
+                offer(1, to: queue)
+                _ = queue.take()
+                queue.finishReading()
+            }
+            steps(queue)
+            let last = rows.withLock { $0.suffix(2) }
+            try check(last.first?.action == step && last.last?.action == "", "The state does not follow \(step): \(last.map(\.action))")
+            return Array(last.last!.args.dropFirst(2))
+        }
+        func offer(_ count: Int, to queue: StreamQueue) {
+            for _ in 0..<count { _ = [UInt8](repeating: 0, count: 1).withUnsafeBytes(queue.offer) }
+        }
+        let most = StreamQueue.mostUpdates
+        let taken = try state(after: "take") { offer(most + 1, to: $0); _ = $0.take() }
+        let closed = try state(after: "close") { offer(1, to: $0); _ = $0.take(); offer(1, to: $0); $0.close() }
+        let full = try state(after: "full") { offer(1, to: $0); _ = $0.take(); offer(most, to: $0) }
+        let read = try state(after: "finishReading") { offer(1, to: $0); _ = $0.take(); $0.finishReading() }
+        try check(taken == [0, 0, 1, 0, Int64(most), Int64(most)], "After a take: \(taken)")
+        try check(closed == [0, 0, -1, 1, 1, 1], "After a close: \(closed)")
+        try check(full == [Int64(most) - 1, Int64(most) - 1, 1, 0, 1, 1], "After a wait: \(full)")
+        try check(read == [0, 0, -1, 0], "After a turn: \(read)")
+    }
+
+    /// All streams have updates before the main thread hears of the first. One message
+    /// tells it of all of them.
+    private static func streamsShareAWake() throws {
+        let streams = 8
+        try withStream(.max, streams: UInt64(streams)) { host, service in
+            service.pumpWork()
+            let queues = service.work.jobs.values.compactMap(\.stream)
+            let began = HostClock.now()
+            while !queues.allSatisfy(\.isFull), HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+            try check(queues.count == streams && queues.allSatisfy(\.isFull), "Not every job filled its queue.")
+            try check(service.work.waits.messages == 1, "\(streams) streams sent \(service.work.waits.messages) messages.")
+            try wait("No update arrived.") { !ServiceTableTests.received.isEmpty }
+            try wait("A stream had no turn.") { Set(ServiceTableTests.received.map(\.id)).count == streams }
+            host.apply([0] + (1...UInt64(streams)).flatMap { ServiceTableTests.cancel($0) }, layout: false)
+            try wait("A job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 }
+        }
+    }
+
+    /// The app cancels the stream that sent the message, and the other one has the
+    /// wake. Neither job waits, because a wait would have it instead.
+    private static func aWakeWithAnUpdateIsNotIdle() throws {
+        try withStream(3, streams: 2) { host, service in
+            service.pumpWork()
+            let jobs = Array(service.work.jobs.values)
+            let began = HostClock.now()
+            while !jobs.allSatisfy({ $0.stream?.unread.queued == 3 }), HostClock.now() - began < 60_000_000_000 { usleep(1_000) }
+            let updated = service.work.waits.updated
+            try check(updated.count == 2 && service.work.waits.messages == 1, "The streams did not share a message: \(updated)")
+            let first = try require(jobs.first { $0.request.id == updated[0] }, "No job sent first.")
+            let second = try require(jobs.first { $0.request.id == updated[1] }, "No job sent second.")
+            host.apply([0] + ServiceTableTests.cancel(first.id), layout: false)
+            let idle = service.work.idleWakes
+            try wait("No update arrived.") { !ServiceTableTests.received.isEmpty }
+            try check(ServiceTableTests.received[0].id == second.id, "The cancelled stream was read.")
+            try check(service.work.idleWakes == idle, "The wake that brought an update counted as idle.")
+            try wait("A job did not end: \(service.updatedJobSummary())") { service.work.jobs.isEmpty && service.work.schedule.leaving == 0 }
+        }
+    }
+
+    /// A wait can come after the pool took the waits before it and before it has
+    /// decided by them. The wait is never lost, and sends a message only when waits
+    /// mattered already.
+    private static func aWaitThatDoesNotMatterWakesNobody() throws {
+        let board = WaitBoard()
+        /// A pass over the board. `late` comes while the pass applies the first wait.
+        func pass(late: WorkerSchedule.JobID, matters: Bool) throws -> (heeded: [WorkerSchedule.JobID], told: Bool) {
+            _ = board.note(1, on: 1, parked: true)
+            var told = false, isFirst = true
+            let heeded = board.heed({ _ in
+                if isFirst { told = board.note(late, on: 2, parked: true) }
+                isFirst = false
+            }, matters: { matters })
+            return (heeded.map(\.job), told)
+        }
+        board.listen(false)
+        let unheard = try pass(late: 2, matters: false)
+        try check(unheard.heeded == [1] && !unheard.told && board.messages == 0, "A wait that matters to nobody sent a message: \(unheard)")
+        // Job 2 is still on the board. From this pass on, waits matter.
+        let turned = try pass(late: 3, matters: true)
+        try check(turned.heeded == [2, 1, 3] && !turned.told && board.messages == 0, "The pass did not see each wait itself: \(turned)")
+        try check(board.isEmpty && board.note(4, on: 4, parked: true) && board.messages == 1, "A wait that matters sent no message.")
+        let last = board.heed({ _ in }, matters: { true })
+        try check(last.map(\.job) == [4], "The wait of the message was lost.")
+    }
+
+    /// A clock and a timer that the test moves.
+    @MainActor private final class Held {
+        let clock = Atomic<UInt64>(1_000_000_000)
+        var timers: [(at: UInt64, body: MainActorFIFO.Job)] = []
+        private(set) lazy var queue = MainActorFIFO { [unowned self] in clock.load(ordering: .relaxed) }
+        private(set) lazy var pace = StreamPace(queue: queue, now: { [unowned self] in clock.load(ordering: .relaxed) },
+                                                later: { [unowned self] in timers.append((now + $0, $1)) })
+        var now: UInt64 { clock.load(ordering: .relaxed) }
+
+        func fire() {
+            let (at, body) = timers.removeFirst()
+            clock.store(max(at, now), ordering: .relaxed)
+            body()
+        }
+    }
+
+    /// The job has more as soon as the page took what it had.
+    private static func oneTurnAFrame() throws {
+        let held = Held()
+        var times: [UInt64] = []
+        func again() {
+            held.pace.take { _ in
+                times.append(held.now)
+                held.clock.add(3_000_000, ordering: .relaxed)  // The turn takes 3 ms.
+                held.pace.took()
+                again()
+            }
+        }
+        again()
+        try check(times.count == 1 && held.timers.count == 1, "The first update waited, or the second did not.")
+        for turn in 2...20 {
+            held.fire()
+            try wait("An update was not taken.") { times.count == turn }
+            try wait("The next frame has no timer.") { held.timers.count == 1 }
+        }
+        let apart = zip(times.dropFirst(), times).map { $0 - $1 }
+        try check(apart.allSatisfy { $0 >= StreamPace.frame + 3_000_000 }, "Turns were this far apart: \(apart)")
+    }
+
+    /// 32 streams wait for the frame, and a turn takes 2 ms. Each has its turn
+    /// within a few passes, input goes before the pass after next, and the next
+    /// frame starts after the last of them.
+    private static func manyStreamsShareTheirPasses() throws {
+        let held = Held(), streams = 32
+        var turns: [Int] = [], second: UInt64 = 0, passes = 0
+        let input = MainActorOrderTests.InputPort(ran: { turns.count })
+        defer { input.close() }
+        held.pace.took()
+        for stream in 0..<streams {
+            held.pace.take { wakes in
+                turns.append(stream)
+                if wakes { passes += 1 }
+                held.clock.add(2_000_000, ordering: .relaxed)
+                held.pace.took()
+                if stream == 0 { held.pace.take { _ in second = held.now } }
+                if stream == 1 { input.send() }
+            }
+        }
+        try check(turns.isEmpty && held.timers.count == 1, "\(held.timers.count) timers serve the streams.")
+        held.fire()
+        try wait("A stream had no turn.") { turns.count == streams && input.waited.count == 1 }
+        try check(turns == Array(0..<streams), "The streams did not take turns: \(turns)")
+        try check(passes > 1 && passes <= streams / 4 + 1, "\(streams) turns of 2 ms counted \(passes) passes.")
+        try check(input.waited[0] <= 8, "Input waited for \(input.waited[0]) turns of 2 ms.")
+        // The first asked again while others still had their turns.
+        let ended = held.now
+        for _ in 0..<2 where !held.timers.isEmpty { held.fire() }
+        try wait("The first stream had no second turn.") { second > 0 }
+        try check(second >= ended + StreamPace.frame && held.timers.isEmpty, "The next frame came \(second - ended) ns after the last turn, with \(held.timers.count) timers left.")
+    }
+}

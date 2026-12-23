@@ -123,6 +123,7 @@ uint8_t roc_task_store(uint64_t arg0, uint64_t arg1, uint64_t arg2, RocList arg3
 uint8_t roc_task_stored(RocList arg0); // Hosted.stored! : List(U8) => U8
 
 // Hosted functions that wait: the worker runtime defines them (host/zig).
+uint8_t roc_stream_emit(RocList arg0); // StreamHost.emit! : List(U8) => U8
 uint8_t roc_wait_look_again(uint64_t arg0, uint64_t arg1); // WaitHost.look_again! : U64, U64 => U8
 uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
 uint8_t roc_wait_stored(void); // WaitHost.stored! : {} => U8

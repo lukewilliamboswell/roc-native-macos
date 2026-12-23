@@ -367,6 +367,12 @@ package final class Observe: Sendable {
         return { [self] action, args in step("worker_pool", instance, action, args) }
     }
 
+    package func stream() -> (@Sendable (String, [Int64]) -> Void)? {
+        guard detail != .summary else { return nil }
+        let instance = "stream-\(nextID())"
+        return { [self] action, args in step("stream_delivery", instance, action, args) }
+    }
+
     func requestCapture(key: Int64, request: ServiceRequest, kind: UInt16, allowsUpdates: Bool) -> ServiceRequestCapture? {
         guard detail != .summary else { return nil }
         return ServiceRequestCapture(self, key: key, request: request, kind: kind, allowsUpdates: allowsUpdates)

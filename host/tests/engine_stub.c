@@ -2,6 +2,7 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -265,6 +266,15 @@ RocList roc_test_napping_job(RocList job, RocList handles) {
     unsigned char answer[5] = {0};
     for (uint32_t naps = take_index(job); naps > 0; --naps) roc_wait_sleep(atomic_load(&nap_ms));
     atomic_fetch_add(&napped, 1);
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+RocList roc_test_sending_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    uint32_t wanted = take_index(job);
+    for (uint32_t next = 0; next < wanted; ++next) {
+        if (roc_stream_emit(roc_test_copy_bytes((RocList){ .elements = &next, .length = sizeof(next) })) != 0) abort();
+    }
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
 }
 

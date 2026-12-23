@@ -428,7 +428,8 @@ file the user gave it. A builder never outlives its job, and a job may
 append at most 256 MiB. A job may hold 256 files and builders at once, and can
 use any number one after another. Its input and its answer carry up to 64 files
 each, and a longer answer is `TooManyFiles`. The window sees nothing of a job
-until it answers. These effects are only for jobs: page code cannot call them.
+until it answers, unless the job <<streaming-tasks,streams updates>>. These
+effects are only for jobs: page code cannot call them.
 
 Answers that come together:: The app gets answers in the order in which they
 arrive, and the handler runs once for each. Those that are ready together share
@@ -465,6 +466,63 @@ call to the host.
 The size of the pool:: `ROC_WORKERS=N`
 sets the size, up to 31, and so does a spec's `(worker-pool N)` setup
 (xref:specs.adoc#steps[Steps]).
+
+[#streaming-tasks]
+=== Streaming tasks
+
+A streaming task sends the page updates while it runs, such as rows it found or how
+far it is. Its `run!` answers with a builtin `Stream`, and the platform takes one
+item after the other from it.
+
+[source,roc]
+----
+ticks : Worker.StreamTask(U64, U64, [WrongContext])
+ticks = Worker.stream({
+	name: "example.org/clock/ticks",
+	run!: |wanted| Ok(
+		Stream.custom(
+			0.U64,
+			Ok(wanted),
+			|n| if (n >= wanted) Err(NoMore) else Ok((System.sleep!(100).map_ok(|_| n + 1), n + 1)),
+		),
+	),
+})
+
+Engine.watch_latest(
+	cells.wanted.signal(),
+	|wanted| [ticks.ask(wanted)],
+	Engine.react(
+		|_, answer| match answer {
+			Ok(Updates(new)) => [cells.ticks.update(|all| all.concat(new))]
+			Ok(Ended) => [cells.state.set("Done")]
+			Err(why) => [cells.state.set("Stopped: ${Str.inspect(why)}")]
+		},
+	),
+)
+----
+
+* Register the task with `registration`, beside the others of
+  `with_workers`. It takes `timeout` and `memory_limit` as a task does, and has no
+  timeout unless you set one.
+* The reaction gets `Ok(Updates(list))` with every update that came since the last
+  time, oldest first and never empty. Then it gets `Ok(Ended)` or one `Err`.
+  Nothing is lost or repeated. What a job sent before a crash or its `timeout`
+  comes before that `Err`.
+* `NotStarted(error)` is an `Err` of `run!`, and `Failed(error)` an item that is an
+  `Err`. The items before it come first, and those after it are never made. The
+  other errors are a task's.
+* However fast a job sends, a stream has at most one turn of the page in each frame
+  of about 16 ms. A first update comes at once.
+* While 256 updates or 64 KiB of them are unread, the job waits in its next update,
+  as it does in `System.sleep!`. So a page that is slow to react slows the job and
+  not the person's input. Rows of a SQLite query that stay open during such a wait
+  keep SQLite from cleaning up its log, which grows with other jobs' writes.
+* One update encodes to at most 64 KiB. A larger one ends the stream with
+  `Lost(Contract)`. Keep large data in the worker and send what the page shows. An
+  update holds no handle: a `File` in one also ends the stream with `Lost(Contract)`.
+* A new input, or a site that goes, stops the job. Updates that the page has yet to
+  read are dropped then.
+* An open stream holds one of the program's `max_inflight` requests until it ends.
 
 [#handles-in-a-message]
 === Handles in a request or an answer
