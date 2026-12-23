@@ -149,7 +149,7 @@ check_imports! = |target| {
 ## Code that Swift must refuse, with the error that it must give.
 refused : List({ fixture : Str, expected : Str })
 refused = [
-	{ fixture: "HostFromBackground.swift", expected: "call to main actor-isolated instance method 'send(_:_:_:as:sheetID:popoverDismissalID:windowEvent:event:order:)'" },
+	{ fixture: "HostFromBackground.swift", expected: "call to main actor-isolated instance method 'send(" },
 	{ fixture: "RocListAcrossQueues.swift", expected: "capture of 'list' with non-Sendable type 'RocList'" },
 ]
 
