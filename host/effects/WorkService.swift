@@ -29,7 +29,7 @@ final class WorkService: ServiceHandler {
     // MARK: Worker service 8
 
     /// Work takes `task:str input:u32+bytes n:u32 record*n
-    /// timeout_ms:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
+    /// timeout_ms:u32 memory_mib:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
@@ -46,7 +46,8 @@ final class WorkService: ServiceHandler {
             guard start <= entry.size, len <= entry.size - start else { fatal("worker request has an out-of-bounds file range") }
             ranges += [token, start, len]
         }
-        let timeout = min(r.u32(), WorkPool.maxTimeoutMs), cancel = r.u8(), flag = r.u8()
+        let timeout = min(r.u32(), WorkPool.maxTimeoutMs), memory = Int(r.u32()), cancel = r.u8(), flag = r.u8()
+        guard memory <= 1 << 20 else { fatal("contract: a memory limit of \(memory) MiB is above 1048576") }
         guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }
         var taskPrefix: [UInt8] = []
         Wire.putStr(&taskPrefix, task)
@@ -73,7 +74,8 @@ final class WorkService: ServiceHandler {
             fatal("a request names a handle with an operation in flight on the page")
         }
         let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
-                          prepared: prep.map { ($0.key, $0.prepare, stateHandles) }, token: effect?.token, work: counts)
+                          prepared: prep.map { ($0.key, $0.prepare, stateHandles) },
+                          memoryLimit: memory == 0 ? unlimitedBytes : memory << 20, token: effect?.token, work: counts)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
@@ -149,7 +151,7 @@ final class WorkService: ServiceHandler {
         case "workers" where line.k > 0:
             let schedule = work.schedule, counts = schedule.counts
             host.emit("@\(line.k) obs")
-            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped)] {
+            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("peak-mib", work.memory.peakMib)] {
                 host.emit("|\(name) \(count)")
             }
         default:

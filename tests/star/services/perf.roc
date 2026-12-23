@@ -74,7 +74,7 @@ target = Star.suite([
 		name: "worker-request-handles",
 		cases: handle_counts,
 		setup: files,
-		run: |value| FileWire.encode_with_handles("bench/handles", value).map_ok(|sent| WorkerRuntime.request({ task: "bench/handles", input: sent.bytes, handles: sent.handles, timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })),
+		run: |value| FileWire.encode_with_handles("bench/handles", value).map_ok(|sent| WorkerRuntime.request({ task: "bench/handles", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })),
 		max_growth: Linear,
 	}),
 	Bench.workload({

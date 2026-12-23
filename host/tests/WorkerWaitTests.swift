@@ -48,6 +48,7 @@ enum WorkerWaitTests {
         Wire.putU32(&body, UInt32(index))
         Wire.putU32(&body, 0)  // file count
         Wire.putU32(&body, timeout)
+        Wire.putU32(&body, 0)  // memory limit
         body += [1, preparing ? 1 : 0]  // cancel, preparation
         if preparing {
             Wire.putStr(&body, "prepare")

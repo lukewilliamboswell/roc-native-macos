@@ -219,13 +219,26 @@ WorkerRuntime := [].{
 	refused_answer : U16
 	refused_answer = 12
 
+	## The largest `memory_limit`, 1 TiB.
+	most_memory_mib : U32
+	most_memory_mib = 1_048_576
+
+	## A task's memory limit as a request carries it: MiB, and 0 for none.
+	checked_memory_mib : [Unlimited, Mib(U32)] -> Try(U32, [InvalidMemoryLimit(U32)])
+	checked_memory_mib = |limit| match limit {
+		Unlimited => Ok(0)
+		Mib(mib) if mib >= 1 and mib <= WorkerRuntime.most_memory_mib => Ok(mib)
+		Mib(mib) => Err(InvalidMemoryLimit(mib))
+	}
+
 	## Encoded task input and the handles it holds (each with its kind's
-	## request record), timeout and lifetime.
+	## request record), timeout, memory limit and lifetime.
 	RequestProps : {
 		task : Str,
 		input : List(U8),
 		handles : List(Held),
 		timeout_ms : U32,
+		memory_mib : U32,
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
 		prepared : [Unprepared, Prepared({ name : Str, input_len : U64, input_handles : U64 })],
@@ -295,7 +308,7 @@ not_prepared = |_, _| crash "internal: a task that is not a preparation was prep
 
 request_payload : WorkerRuntime.RequestProps -> List(U8)
 request_payload = |props| {
-	{ task, input, handles, timeout_ms, on_cancel, prepared, .. } = props
+	{ task, input, handles, timeout_ms, memory_mib, on_cancel, prepared, .. } = props
 	var $bytes = put_u32(put_u32(put_str([], task), input.len().to_u32_wrap()).concat(input), handles.len().to_u32_wrap())
 	for held in handles {
 		$bytes = $bytes.concat(held.record)
@@ -305,7 +318,7 @@ request_payload = |props| {
 		Stop => 1
 		Finish => 2
 	}
-	next = put_u32($bytes, timeout_ms.min(600000)).append(cancel)
+	next = put_u32(put_u32($bytes, timeout_ms.min(600000)), memory_mib).append(cancel)
 	match prepared {
 		Unprepared => next.append(0)
 		Prepared({ name, input_len, input_handles }) => {
@@ -376,7 +389,7 @@ expect {
 	file = EngineHost.handle_from_box(Box.box(0x1010001.U64))
 	probe = EngineHost.handle_from_box(Box.box(0x2020001.U64))
 	range = ServiceWire.put_u64(ServiceWire.put_u64([], 4), 3)
-	payload = request_payload({ task: "a", input: [], handles: [{ handle: file, record: range }, { handle: probe, record: [] }], timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	payload = request_payload({ task: "a", input: [], handles: [{ handle: file, record: range }, { handle: probe, record: [] }], timeout_ms: 0, memory_mib: 513, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	carried = payload.drop_first(9).take_first(4 + 16)
 	snapshot = ServiceWire.put_str(ServiceWire.put_str(ServiceWire.put_u64(ServiceWire.put_u32([], 2), 10), "a.bin"), "")
 	reply = outcome_of(Answered({ tag: 10, payload: snapshot.concat([7]), handles: [file, probe] }))
@@ -384,7 +397,7 @@ expect {
 		Reply({ output, handles }) => (output, handles.len())
 		_ => ([], 0)
 	}
-	carried == ServiceWire.put_u32([], 2).concat(range) and payload.drop_first(29) == [0, 0, 0, 0, 1, 0] and kinds == ([7], 2)
+	carried == ServiceWire.put_u32([], 2).concat(range) and payload.drop_first(29) == [0, 0, 0, 0, 1, 2, 0, 0, 1, 0] and kinds == ([7], 2)
 }
 
 ## The worker catalogue lists its names in order, and a duplicate name or a
@@ -421,3 +434,5 @@ expect {
 		and outcome_of(Answered({ tag: 11, payload: [4], handles: [] })) == Lost(AppCrash)
 		and outcome_of(Answered({ tag: 11, payload: [8], handles: [] })) == Lost(Internal)
 }
+
+expect [Unlimited, Mib(1), Mib(1_048_576), Mib(0), Mib(1_048_577)].map(WorkerRuntime.checked_memory_mib) == [Ok(0), Ok(1), Ok(1_048_576), Err(InvalidMemoryLimit(0)), Err(InvalidMemoryLimit(1_048_577))]

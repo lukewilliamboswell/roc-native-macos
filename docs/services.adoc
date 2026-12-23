@@ -339,6 +339,16 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   `on_cancel: Finish` lets the job complete and drops its answer, keeping
   the worker and any prepared state. `on_dispose: Keep` keeps a job running
   when its site goes.
+* `memory_limit: Mib(n)` ends a job that needs more than `n` MiB with
+  `Lost(OutOfMemory)`. The default is `Unlimited`, and `n` is from 1 to
+  1,048,576. `roc check` reports another `n` in a task at the top level. The limit
+  counts what Roc has live in the job: its input, its values, what the job
+  effects return, its answer and the state that a preparation made, if the job
+  uses it. A list that
+  grows counts at its new size. Files that the job builds are on disk and don't
+  count, and neither does the memory of SQLite. To choose a limit, record the
+  app and read `task_peak_mib` in the
+  xref:observatory.adoc[`workers` report].
 * `Worker.preparation` and its `task`s share an expensive first step: a
   worker that prepared an input may keep the state and answer later
   questions over the same input from it.

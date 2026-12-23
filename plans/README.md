@@ -18,7 +18,7 @@ interface work and services are written once, on the finished pattern:
 1. The way to SQLite, because Contacts works on its whole book on the UI
    thread until it is done: `network/04`, and `network/05`, which moves
    Contacts.
-2. The rest of the pool, and streams and fairness: `workers/13`, `06`,
+2. The rest of the pool, and streams and fairness: `workers/06`,
    `15`, `04`, `14`, and asking a prepared state by handle, `workers/16`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
@@ -171,7 +171,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 174 | [Give a shader's frame the pointer, the appearance and the backing scale](media/10-shader-frame-pointer-appearance.md) | media | S |  |
 | 175 | [Replace Bool and Some/None in Audio and Ui.Shader with named tags](media/01-audio-shader-named-tags.md) | media | M | 3 |
 | 176 | [Deliver pointer events on a drawing surface](media/06-surface-pointer-events.md) | media | M | 3 |
-| 177 | [Stop a job that outgrows its `memory_limit`](workers/13-memory-limit-for-a-job.md) | workers | S | 1 |
 | 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |
 | 180 | [Let an app list the audio outputs and choose one](media/02-audio-output-devices.md) | media | M | 2 |
 | 181 | [Show an image from a file handle or from the app's own pixels](media/05-images-from-files-and-pixels.md) | media | M | 1 |

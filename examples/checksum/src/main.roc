@@ -481,7 +481,13 @@ request_report = |{ board: { all, source }, counts }| {
 
 ## The worker turns encoded CSV into a File without opening a path.
 report : Worker.Task(List(U8), File, [TooLarge])
-report = Worker.task({ name: "checksum/report", run!: build_report! })
+report = Worker.task({
+	name: "checksum/report",
+	run!: build_report!,
+	# The report is a line for each file. A job that needs more than this has a
+	# mistake, and is lost before the Mac starts to swap.
+	memory_limit: Mib(256),
+})
 
 build_report! : List(U8) => Try(File, [TooLarge])
 build_report! = |bytes| {

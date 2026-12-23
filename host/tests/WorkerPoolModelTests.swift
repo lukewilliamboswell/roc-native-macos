@@ -83,7 +83,7 @@ enum WorkerPoolModelTests {
             case "left":
                 schedule.left()
                 out = []
-            case "admit", "finished", "faulted", "postAnswer", "retired", "park", "wake": break
+            case "admit", "finished", "faulted", "refused", "postAnswer", "retired", "park", "wake": break
             default: throw ItfProblem("Unknown worker-pool action \(step.action)")
             }
         }
@@ -336,7 +336,7 @@ enum WorkerPoolModelTests {
                 action = "answered"
                 let worker = awake[draw(awake.count)], held = worker.key != 0 && draw(4) > 0
                 let job = scan.jobs.first { $0.id == worker.job }!
-                let (verdict, commands) = schedule.answered(job.id, by: worker.id, held: held, lost: !held && draw(5) == 0)
+                let (verdict, commands) = schedule.answered(job.id, by: worker.id, held: held, lost: draw(5) == 0)
                 try check(verdict == (job.finishing ? .drop : .deliver), "Wrong verdict at step \(step).")
                 (got, want) = (commands, scan.answered(worker.id, held: held))
             case 6:

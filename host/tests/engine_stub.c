@@ -43,7 +43,8 @@ static EngineStubResults record(EngineStubCall call) {
 }
 
 AskForHost roc_engine_ask(RocBox state, RocList commands, RocList request) {
-    return record(ROC_TEST_ASK).ask;
+    EngineStubResults current = record(ROC_TEST_ASK);
+    return current.askCall ? current.askCall(state, commands, request) : current.ask;
 }
 
 void roc_engine_drop(RocBox state, RocList commands, RocList work) {

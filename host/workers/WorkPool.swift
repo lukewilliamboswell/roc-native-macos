@@ -12,6 +12,7 @@ final class WorkJob {
     let payload: [UInt8]
     let handles: SentHandles
     let prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?
+    let memoryLimit: Int
     private let performed = HostClock.now()
     let timing: WorkerJobTiming?
     /// Where the job counts what it does, or nil when nobody asks.
@@ -23,12 +24,14 @@ final class WorkJob {
     var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: HostClock.now()) / 1_000_000 }
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
-    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?, token: ObservedEffect?, work: RequestWork?) {
+    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?,
+         memoryLimit: Int, token: ObservedEffect?, work: RequestWork?) {
         self.request = request
         self.task = task
         self.payload = payload
         self.handles = handles
         self.prepared = prepared
+        self.memoryLimit = memoryLimit
         self.work = work
         timing = token.map { WorkerJobTiming($0, task: task) }
     }
@@ -53,6 +56,7 @@ final class WorkPool {
     var jobs: [WorkerSchedule.JobID: WorkJob] = [:]
     var workers: [WorkerSchedule.WorkerID: WorkerThread] = [:]
     let waits = WaitBoard()
+    let memory = JobMemory()
     // A stopped worker can still be running. Keep its timing until its
     // coroutine ends or the host tears down, independently of the wire id.
     // Until then `await-work` waits for it too.
@@ -111,7 +115,7 @@ extension WorkService {
             switch command {
             case .start(let id):
                 WorkerRuntime.start(limit: work.schedule.limit)
-                work.workers[id] = WorkerThread(seq: id, waits: work.waits) { [weak self] worker, reply in
+                work.workers[id] = WorkerThread(seq: id, waits: work.waits, memory: work.memory) { [weak self] worker, reply in
                     MainActorFIFO.shared.post { self?.workerReplied(worker, reply) }
                 }
                 context.trace("worker \(id): started (limit \(work.schedule.limit))")
@@ -130,7 +134,8 @@ extension WorkService {
         Observe.current?.writer.gauges.workers(1)
         let order = JobOrder(id: job.request.sequence, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
-                             maxOutput: Settings.current.maxOutputBytes, timing: job.timing, work: job.work)
+                             maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, timing: job.timing,
+                             work: job.work)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
             timing.waited = work.schedule.hasWaited(job.request.sequence)
@@ -182,7 +187,10 @@ extension WorkService {
                 return
             }
             var held = false, lost = true
-            if case .done(_, _, let holds) = outcome { (held, lost) = (holds, false) }
+            switch outcome {
+            case .done(_, _, let holds): (held, lost) = (holds, false)
+            case .lost(_, _, let holds): held = holds
+            }
             let (verdict, commands) = work.schedule.answered(sequence, by: worker.seq, held: held, lost: lost)
             guard verdict != .stale else { fatal("worker \(worker.seq) answered a job that it does not hold") }
             work.jobs.removeValue(forKey: sequence)
@@ -226,7 +234,7 @@ extension WorkService {
         case .done:
             job.timing?.record(outcome: .cancelled)
             context.trace("work \(job.id) \(job.task): finished after it was cancelled; answer dropped")
-        case .lost(let code, let message):
+        case .lost(let code, let message, _):
             job.timing?.record(outcome: current ? outcome.observed : .cancelled)
             let fault = WorkFault.of(code)
             guard current else {

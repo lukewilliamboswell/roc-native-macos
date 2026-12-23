@@ -49,6 +49,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `surface` | marks in one drawing
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered
+| `memory, memory-free` | blocks that one job has live, under a memory limit and without one
 | `handles` | files that jobs make, the page holds and other jobs return
 | `database-table` | rows of a SQLite table, of which a job asks for three pages
 | `database-answer` | rows of five columns that a job answers and the page gets

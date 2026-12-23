@@ -683,9 +683,27 @@ hosted function that met it:
   and `internal:`. Other crashes are `app_crash`. It records up to 512 bytes.
 * `roc_expect_failed` (`expect_failed`), and an allocation that fails
   (`out_of_memory`);
+* an allocation that takes the job past its task's `memory_limit`
+  (`out_of_memory`);
 * a job holding more than 64 handles (`resource_limit`), or a builder whose
   temporary file cannot be written (`executor`);
 * a stop request (no class: the job's answer was already dropped).
+
+The limit is a comparison at the start of an allocation, where a stop is seen
+too. The context has the job's largest live size, and a block that stays under it
+passes. Only a new peak is compared with the limit, so a job without a limit runs
+the same code. A block that grows counts at its new size alone, although both
+blocks exist while the bytes are copied. A plain job can get a worker that holds
+another task's state. Its limit and its peak leave out what was live before it.
+
+Two places can't end the job on the spot:
+
+* The host copies a job's input into the instance before the call starts. It
+  compares the size first, with the state that the job uses. A job without room is
+  lost before it starts, and the worker keeps the state for other tasks.
+* A hosted function's answer is copied while a Swift array is alive. The job ends
+  at its next allocation or hosted call, before that does anything, or as it
+  returns. `File.read!` knows the size and checks before it reads.
 
 The thread then frees the instance's whole heap, drops its prepared state
 and discards its handle table. Discard calls `close()` in the worker for each resource in a live slot or a slot still waiting to be

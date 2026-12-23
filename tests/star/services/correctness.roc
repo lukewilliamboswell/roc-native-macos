@@ -72,6 +72,17 @@ target = Star.suite([
 		examples: [Fuzz.example({ name: "prepared-task-past-limit", revision: "1", make: || catalogue_example })],
 	}),
 	Fuzz.target_with({
+		name: "worker-memory-limits",
+		generator: Fuzz.u32,
+		test: |mib| check(worker_memory_limit(mib), "A memory limit was accepted or refused wrongly, or its request carries another"),
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "zero", revision: "1", make: || 0.U32 }),
+			Fuzz.example({ name: "largest", revision: "1", make: || 1_048_576 }),
+			Fuzz.example({ name: "one-too-many", revision: "1", make: || 1_048_577 }),
+		],
+	}),
+	Fuzz.target_with({
 		name: "sqlite-rows",
 		generator: result_cases,
 		test: |case| check(sqlite_rows(case), "A SQLite result lost a cell, or a damaged one was read past its end"),
@@ -299,7 +310,7 @@ worker_outcomes = |bytes| {
 
 worker_answer : U8, List(U8) -> Str
 worker_answer = |tag, body| {
-	request = WorkerRuntime.request({ task: "suite/worker", input: [], handles: [], timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	request = WorkerRuntime.request({ task: "suite/worker", input: [], handles: [], timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
 	(before, _, _) = (driver.init)([])
 	answer = ServiceWire.put_u32([32, 1, tag, 0, 0, 0, 0, 0], body.len().to_u32_wrap()).concat(body)
@@ -414,12 +425,30 @@ worker_handles = |kinds| {
 	moving_alone = FileWire.encode_with_handles("suite/handles", [Moving.({ handle: token(2, 0) })]) ?? crash "A small worker message could not be encoded"
 	files_only : Try(List(FileInternal.File), Wire.Error)
 	files_only = FileWire.decode_with_held(moving_alone.bytes, HandleWire.on_page(moving_alone.handles.map(|held| held.handle)))
-	request = WorkerRuntime.request({ task: "suite/worker", input: sent.bytes, handles: sent.handles, timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	request = WorkerRuntime.request({ task: "suite/worker", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	back == Ok(value)
 		and sent.handles.map(|held| HandleWire.kind(held.handle)) == kinds.map(|kind| kind + 1)
 		and sent.handles.map(|held| held.record.len()) == kinds.map(|kind| if (kind == 0) 16 else 0)
 		and files_only.is_err()
 		and is_refused(request) == (kinds.len() > WorkerRuntime.message_handle_limit)
+}
+
+## A request carries the limit after its timeout, as the host reads it.
+worker_memory_limit : U32 -> Bool
+worker_memory_limit = |mib| {
+	carries = |wanted| {
+		request = WorkerRuntime.request({ task: "suite/memory", input: [], handles: [], timeout_ms: 123_456, memory_mib: wanted, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+		driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
+		(_, commands, _) = (driver.init)([])
+		tail = ServiceWire.put_u32(ServiceWire.put_u32([], 123_456), wanted).concat([1, 0])
+		starts : List(U64)
+		starts = (0.U64).until(commands.len()).collect()
+		starts.any(|at| commands.sublist({ start: at, len: tail.len() }) == tail)
+	}
+	accepted = WorkerRuntime.checked_memory_mib(Mib(mib))
+	WorkerRuntime.checked_memory_mib(Unlimited) == Ok(0)
+		and carries(0)
+		and if (mib >= 1 and mib <= 1_048_576) accepted == Ok(mib) and carries(mib) else accepted == Err(InvalidMemoryLimit(mib))
 }
 
 CatalogueCase : { size : U64, duplicate : U64, prefix : Str, mode : U8 }
@@ -473,6 +502,7 @@ expect wire_strings({ prefix: [], text: "", after: [], offset: 0 })
 expect http_answers(http_example)
 expect worker_outcomes([0, 0, 255])
 expect worker_messages(message_example)
+expect [0, 1, 1_048_576, 1_048_577, U32.highest].all(worker_memory_limit)
 expect worker_catalogue({ size: 64, duplicate: 0, prefix: "plain", mode: 0 })
 expect worker_catalogue(catalogue_example)
 expect worker_catalogue({ size: 65, duplicate: 63, prefix: "duplicate", mode: 3 })
@@ -480,6 +510,6 @@ expect worker_catalogue({ ..catalogue_example, size: 1099511627841 })
 
 ## A message takes 64 handles.
 expect {
-	ask = |count| WorkerRuntime.request({ task: "a", input: [], handles: List.repeat({ handle: EngineHost.handle_from_box(Box.box(0x1010001.U64)), record: [] }, count), timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	ask = |count| WorkerRuntime.request({ task: "a", input: [], handles: List.repeat({ handle: EngineHost.handle_from_box(Box.box(0x1010001.U64)), record: [] }, count), timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	is_refused(ask(65)) and !is_refused(ask(64))
 }

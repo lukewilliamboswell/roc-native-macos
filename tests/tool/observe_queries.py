@@ -167,7 +167,7 @@ def check_allocations(capture):
                 slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
                 arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by,
                 alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,waits,stop_tries)
-            VALUES(-1,1,?1,5,2,10,8,'resize','none','ok',0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner',1,98304,0,0,0,0)
+            VALUES(-1,1,?1,5,2,10,8,'resize','none','ok',8388608,0,1572864,524288,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner',1,98304,0,0,0,0)
         """, (turn,))
         db.execute("""
             INSERT INTO alloc_totals(thread_id,turn_id,start_ns,end_ns,allocs,reallocs,frees,
@@ -188,6 +188,7 @@ def check_allocations(capture):
         jobs = reports(db, "workers")[3]
         assert [(j["task"], j["alloc_calls"], j["alloc_bytes"], j["prepare_alloc_calls"], j["prepare_alloc_bytes"])
                 for j in jobs] == [("resize", 1, 98304, 0, 0)], [dict(j) for j in jobs]
+        assert [(j["peak_mib"], j["task_peak_mib"], j["limit_mib"], j["kept_mib"]) for j in jobs] == [(1.5, 1.5, 8, 0.5)], [dict(j) for j in jobs]
         _, _, owners, _, calls, blocks = reports(db, "allocations")
         assert [(r["owner"], r["allocs"]) for r in owners] == [("job resize", 1)], owners
         worker = next(r for r in calls if r["thread"] == "roc-worker-1")

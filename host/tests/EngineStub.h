@@ -21,6 +21,7 @@ typedef enum {
 
 typedef struct {
     AskForHost ask;
+    AskForHost (*_Nullable askCall)(RocBox state, RocList job, RocList handles);
     EventForHost event;
     HandlesForHost handles;
     InitForHost init;

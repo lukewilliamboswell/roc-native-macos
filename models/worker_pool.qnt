@@ -284,12 +284,13 @@ module worker_pool_machine {
   }
   action admit(w) = all { w.in(threads.keys()), not(threads.get(w).stop),
     worker(w, 1, { ...threads.get(w), phase: 2 }) }
+  // The state that the worker has once this order's own work is done.
+  def kept(t) = if (t.mode == "forget") 0
+    else if (t.mode == "prepare") (if (t.job.in(pool.jobs.keys())) pool.jobs.get(t.job).key else 0)
+    else t.holds
   action finished(w) = {
     val t = threads.get(w)
-    val holds = if (t.mode == "forget") 0
-      else if (t.mode == "prepare") (if (t.job.in(pool.jobs.keys())) pool.jobs.get(t.job).key else 0)
-      else t.holds
-    all { w.in(threads.keys()), not(t.asleep), worker(w, 2, { ...t, phase: 3, holds: holds }) }
+    all { w.in(threads.keys()), not(t.asleep), worker(w, 2, { ...t, phase: 3, holds: kept(t) }) }
   }
   action park(w) = all { w.in(threads.keys()), threads.get(w).mode != "forget", not(threads.get(w).asleep),
     not(threads.get(w).stop),
@@ -300,6 +301,14 @@ module worker_pool_machine {
   // Any fault, also of a preparation, discards the instance and its state.
   action faulted(w) = all { w.in(threads.keys()), not(threads.get(w).asleep),
     worker(w, 2, { ...threads.get(w), phase: 3, holds: 0, lost: true }) }
+  // The job's limit has no room for its input and the state, so it never
+  // starts, and the worker keeps the state for others. That can be one it has
+  // just made for this job.
+  action refused(w) = {
+    val t = threads.get(w)
+    all { w.in(threads.keys()), t.mode != "forget", not(t.asleep),
+      worker(w, 2, { ...t, phase: 3, holds: kept(t), lost: true }) }
+  }
   action postAnswer(w) = all { w.in(threads.keys()), worker(w, 3, { ...threads.get(w), phase: 4 }) }
   // A stop unwinds the worker wherever it is, or the worker sees it before it
   // takes an order. What it had posted still arrives.
@@ -474,7 +483,7 @@ module worker_pool {
     nondet key = Set(1, 2).oneOf() release(key),
     all { nextJob > 3, teardown },
     all { threads.keys() != Set(), nondet w = threads.keys().oneOf() any {
-      admit(w), finished(w), faulted(w), postAnswer(w), retired(w), deliver(w),
+      admit(w), finished(w), faulted(w), refused(w), postAnswer(w), retired(w), deliver(w),
       all { threads.get(w).mail.length() < 4, park(w) }, wake(w), deliverWait(w), left(w) } },
   }
 
@@ -517,6 +526,17 @@ module worker_pool {
     .then(submit(1, 1, false)).then(submit(2, 1, false)).then(pump)
     .then(admit(1)).then(faulted(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
     .expect(pool.out == Set({ mode: "prepare", worker: 1, job: 2 }) and pool.counts.lost == 1 and allInvariants)
+
+  run refusedJobLeavesStateTest = two
+    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(submit(3, 1, false)).then(pump)
+    .then(runs(1)).then(deliver(1)).then(pump)
+    .then(admit(1)).then(refused(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
+    .expect(pool.out == Set({ mode: "ask", worker: 1, job: 3 }) and pool.counts.lost == 1 and allInvariants)
+
+  run refusedJobLeavesItsNewStateTest = two
+    .then(submit(1, 1, false)).then(submit(2, 1, false)).then(pump)
+    .then(admit(1)).then(refused(1)).then(postAnswer(1)).then(deliver(1)).then(pump)
+    .expect(pool.out == Set({ mode: "ask", worker: 1, job: 2 }) and pool.counts.lost == 1 and allInvariants)
 
   run stopBeforeStartThenReuseTest = two
     .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(pump)

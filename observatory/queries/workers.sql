@@ -137,6 +137,8 @@ LEFT JOIN report AS r ON 1
 ORDER BY r.second;
 
 -- 4. Ended jobs, with time waiting for a free worker, time in Roc and waits in hosted functions.
+-- `task_peak_mib` is the largest peak of any job of the task. Compare it with `limit_mib`.
+-- The peak of a `lost-memory` job has the size that it asked for as it passed its limit.
 WITH
 wanted (family) AS (SELECT 'worker_jobs'),
 evidence AS (
@@ -159,7 +161,11 @@ report AS (
            ROUND(j.run_ns / 1000000.0, 2) AS run_ms, j.waits,
            ROUND((j.cancel_done_ns - j.cancel_requested_ns) / 1000000.0, 2) AS stop_ms, j.stop_tries,
            ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms,
-           j.alloc_calls, j.alloc_bytes, j.prepare_alloc_calls, j.prepare_alloc_bytes
+           j.alloc_calls, j.alloc_bytes, j.prepare_alloc_calls, j.prepare_alloc_bytes,
+           ROUND(j.peak_bytes / 1048576.0, 2) AS peak_mib,
+           ROUND(MAX(j.peak_bytes) OVER (PARTITION BY j.task) / 1048576.0, 2) AS task_peak_mib,
+           NULLIF(j.declared_bytes, 0) / 1048576 AS limit_mib,
+           ROUND(j.retained_bytes / 1048576.0, 2) AS kept_mib
     FROM worker_jobs AS j JOIN threads AS t ON t.id = j.thread_id
 )
 SELECT e.evidence_status, e.evidence_reason, r.*

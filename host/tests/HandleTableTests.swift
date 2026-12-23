@@ -548,7 +548,7 @@ enum HandleTableTests {
                 }
                 roc_test_engine_set_results(stub)
                 let reply = try HandleTableTests.answer()
-                guard case .lost(let fault, let message) = reply else { return try check(false, "A stale token reached the hosted function.") }
+                guard case .lost(let fault, let message, _) = reply else { return try check(false, "A stale token reached the hosted function.") }
                 try check(fault == WorkFault.contract.rawValue && message.contains("a handle that is closed"), "Wrong fault: \(message)")
             }
         },

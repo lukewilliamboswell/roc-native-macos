@@ -830,6 +830,11 @@ A running job that is told to stop has the time of that in
 `cancel_requested_ns`, and the time that its call ended in `cancel_done_ns`.
 `stop_tries` counts how often the stop tried to interrupt it: each signal sent,
 and each time that the job was found without a thread.
+`peak_bytes` is the most that the job had live in Roc, with the state that it
+used, as `memory_limit` counts it. For a job that passed its limit it has the size
+that the job asked for as it ended. `declared_bytes` is that limit, or zero for
+none, and `retained_bytes` is what the worker still holds after the job, such as
+a prepared state. All three are zero for a job that never ran.
 `slices, restarts` and `reserved_bytes` are zero on macOS.
 
 `alloc_calls` and `alloc_bytes` count the Roc allocations of the job's own

@@ -84,10 +84,12 @@ package struct ObservedEffect: Sendable {
     package func workerJob(thread: Int64, task: String, queued: Int64, started: Int64, ended: Int64,
                    waited: Bool, run: Int64, waits: Int64 = 0, tries: Int64 = 0,
                    stop: (requested: Int64, done: Int64?)? = nil, outcome: ObserveOutcome,
-                   work: AllocationCost = .none, prepare: AllocationCost = .none) {
+                   work: AllocationCost = .none, prepare: AllocationCost = .none,
+                   memory: (limit: Int64, peak: Int64, kept: Int64) = (0, 0, 0)) {
         let row = ObserveRecord([
             thread, queued, key, id, started, ended, run,
             work.calls, work.bytes, prepare.calls, prepare.bytes, waits, stop?.requested ?? -1, stop?.done ?? -1, tries,
+            memory.limit, memory.peak, memory.kept,
         ], [ObserveRecord.label(task), waited ? "cpu" : "none", outcome.name])
         session.writer.record(.workerJobs, row.bytes)
     }

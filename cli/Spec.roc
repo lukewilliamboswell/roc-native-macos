@@ -1173,7 +1173,7 @@ Spec := [].{
 
 	## The worker-pool fields `expect-workers` may name.
 	worker_fields : List(Str)
-	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped"]
+	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped", "peak-mib-at-most"]
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
@@ -2305,7 +2305,8 @@ ints = |args, shape| {
 	Ok($out)
 }
 
-## Whether the counts that a step names are among the `name COUNT` lines.
+## Whether the counts that a step names are among the `name COUNT` lines. A
+## field that ends in `-at-most` bounds the count named before it.
 counts_match : List({ field : Str, count : I64 }), List(Str), Str -> Try({}, Str)
 counts_match = |counts, lines, what| {
 	seen_counts = lines.keep_oks(
@@ -2315,12 +2316,19 @@ counts_match = |counts, lines, what| {
 				_ => Err(NotACount)
 			},
 	)
-	wrong = counts.keep_if(|want| seen_counts.find_first(|s| s.field == want.field) != Ok(want))
+	counted = |field| field.drop_suffix("-at-most")
+	wrong = counts.keep_if(
+		|want|
+			match seen_counts.find_first(|s| s.field == counted(want.field)) {
+				Ok(seen) => if (want.field.ends_with("-at-most")) seen.count > want.count else seen.count != want.count
+				Err(_) => Bool.True
+			},
+	)
 	if wrong.is_empty() {
 		Ok({})
 	} else {
 		shown = |list| Str.join_with(list.map(|{ field, count }| ":${field} ${count.to_str()}"), " ")
-		saw = seen_counts.keep_if(|s| wrong.any(|w| w.field == s.field))
+		saw = seen_counts.keep_if(|s| wrong.any(|w| counted(w.field) == s.field))
 		Err("expected ${what} ${shown(wrong)}, saw ${shown(saw)}")
 	}
 }
@@ -4197,6 +4205,8 @@ expect {
 		and message("(expect-workers :files 2)").is_err()
 		and counts_match([{ field: "file", count: 2 }], ["file 2"], "the app's open handles to be") == Ok({})
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")
+		and counts_match([{ field: "peak-mib-at-most", count: 8 }], ["peak-mib 8"], "the pool's") == Ok({})
+		and counts_match([{ field: "peak-mib-at-most", count: 8 }], ["peak-mib 9"], "the pool's") == Err("expected the pool's :peak-mib-at-most 8, saw :peak-mib 9")
 }
 
 ## Live selections and ordered session seeds become setup records.

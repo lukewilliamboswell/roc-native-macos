@@ -60,7 +60,7 @@ extension RocHosted {
     static func sqliteHostOpen(_ request: RocList) -> RocList {
         guard let context = WorkerContext.task() else {
             request.releaseBytes()
-            return .ownedBytes([SqliteAnswer.wrongContext])
+            return WorkerContext.answer([SqliteAnswer.wrongContext])
         }
         _ = WorkerContext.job("Sqlite.open")
         let answer = JobDatabases(table: context.pointee.thread.table).open(UnsafeRawBufferPointer(start: request.elements, count: request.length))
@@ -77,7 +77,7 @@ extension RocHosted {
     static func sqliteHostRun(_ token: UInt64, _ request: RocList) -> RocList {
         guard let context = WorkerContext.task() else {
             request.releaseBytes()
-            return .ownedBytes([SqliteAnswer.wrongContext])
+            return WorkerContext.answer([SqliteAnswer.wrongContext])
         }
         let answer = context.runDatabase(token, UnsafeRawBufferPointer(start: request.elements, count: request.length))
         request.releaseBytes()

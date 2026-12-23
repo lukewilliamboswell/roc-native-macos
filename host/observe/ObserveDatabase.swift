@@ -420,16 +420,15 @@ final class ObserveDatabase: ObserveSink {
                 """, [thread, at, id, effect, end], [try record.text()])
         case .workerJobs:
             var numbers = [thread, at]
-            for _ in 0..<13 { numbers.append(try record.integer()) }
-            // The remaining scheduler and memory ownership fields belong
-            // to the Windows runtime. The worker owns its arena here.
+            for _ in 0..<16 { numbers.append(try record.integer()) }
+            // The remaining fields belong to the Windows runtime's scheduler.
             try insert("""
                 INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,
-                    alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,waits,cancel_requested_ns,cancel_done_ns,stop_tries,task,wait,outcome,
-                    declared_bytes,reserved_bytes,peak_bytes,retained_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
+                    alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,waits,cancel_requested_ns,cancel_done_ns,stop_tries,
+                    declared_bytes,peak_bytes,retained_bytes,task,wait,outcome,reserved_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
                     slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
                     arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,NULLIF(?13,-1),NULLIF(?14,-1),?15,?16,?17,?18,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,NULLIF(?13,-1),NULLIF(?14,-1),?15,?16,?17,?18,?19,?20,?21,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner')
                 """, numbers, [try record.text(), try record.text(), try record.text()])
         case .allocTotals:
             var numbers = [thread, at]

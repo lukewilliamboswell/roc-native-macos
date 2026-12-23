@@ -26,7 +26,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
+).with_workers([cache.registration([churn.registration()]), allocate.registration(), allocate_free.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -216,6 +216,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		|| Ui.text("Rows hidden", {}),
 	)
 	Jobs => jobs(size)
+	Memory(limit) => memory(limit, size)
 	Timers => timers()
 	Menus => menus(size)
 	Files => held_files(size)
@@ -609,6 +610,36 @@ cache = Worker.preparation({
 
 churn : Worker.PreparedTask(U64, List(U64), U64, U64, Worker.Never)
 churn = cache.task({ name: "bench/app/churn", run!: |table, iterations| Ok(work(table, iterations)) })
+
+## One job makes this many blocks and has them all live at once. Both tasks run
+## the same function, one under a limit.
+memory : [Limited, Free], U64 -> Elem(Engine.StoreRoot(_))
+memory = |limit, size| {
+	asked = match limit {
+		Limited => allocate.ask(size)
+		Free => allocate_free.ask(size)
+	}
+	Ui.vstack(
+		{ spacing: 4 },
+		[
+			Engine.watch_latest(
+				cells.open.signal(),
+				|open| if (open) [asked] else [],
+				Engine.react(|_, answer| [cells.text.set(if (answer == Ok(size)) "All made" else "No answer: ${Str.inspect(answer)}")]),
+			),
+			Ui.text(cells.text.signal(), {}),
+		],
+	)
+}
+
+allocate : Worker.Task(U64, U64, Worker.Never)
+allocate = Worker.task({ name: "bench/app/allocate", run!: |count| Ok(blocks(count)), memory_limit: Mib(64) })
+
+allocate_free : Worker.Task(U64, U64, Worker.Never)
+allocate_free = Worker.task({ name: "bench/app/allocate-free", run!: |count| Ok(blocks(count)) })
+
+blocks : U64 -> U64
+blocks = |count| (0.U64).until(count).fold(List.with_capacity(count), |all, n| all.append([n])).keep_if(|block| block.len() == 1).len()
 
 ## The first press has a job build half as many files as `size`, and answer with
 ## each twice. The page then holds them. Each later one sends them all to a job,

@@ -10,6 +10,9 @@ import RocABI
 extension RocHosted {
     static func hostedRead(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> RocList {
         let context = WorkerContext.job("File.read!")
+        // Before the host has a copy, so that the job can end here.
+        let size = context.pointee.thread.files.size(token)
+        if start <= size, len <= size - start { context.reserve(Int(clamping: len)) }
         guard let bytes = context.pointee.thread.files.read(token, start, len) else { return .empty }
         return context.list(bytes)
     }

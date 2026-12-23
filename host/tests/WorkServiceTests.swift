@@ -25,6 +25,7 @@ enum WorkServiceTests {
                 Wire.putU32(&body, 0)  // input byte count
                 Wire.putU32(&body, 0)  // file count
                 Wire.putU32(&body, 0)  // timeout
+                Wire.putU32(&body, 0)  // memory limit
                 body += [1, 0]        // cancel, no preparation
                 var reader = Reader(body)
                 service.start(id: id, kind: 8, progressMS: 0, handles: [], &reader)
@@ -109,6 +110,7 @@ enum WorkServiceTests {
                 body.append(endless ? 1 : 0)
                 Wire.putU32(&body, 0)  // file count
                 Wire.putU32(&body, timeout)
+                Wire.putU32(&body, 0)  // memory limit
                 body += [finish ? 2 : 1, 0]  // cancel, no preparation
                 return ServiceTableTests.effect(id, kind: 8, body: body)
             }

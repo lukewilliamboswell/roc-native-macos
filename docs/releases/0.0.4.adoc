@@ -17,6 +17,11 @@ need `Grants.workers` and audio needs `Grants.audio`.
 that a person picked, which it only reads. It needs `Grants.sqlite`. See
 xref:../connections.adoc#keep-data-in-sqlite[Keep an app's data in SQLite].
 
+`memory_limit: Mib(n)` on a worker task bounds the memory of one job. A job that
+needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
+`workers` report shows each task's largest peak beside its limit, and
+`(expect-workers :peak-mib-at-most N)` bounds it in a spec.
+
 A recording judges the allocations of worker jobs too. A spec with `sizes` can
 fail because a job's `job-allocations` or `job-allocated-bytes` grow too fast.
 

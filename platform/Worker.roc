@@ -54,6 +54,12 @@ Worker := [].{
 		parser_for = |format| |state| Err(WireCodec.Format.invalid_value(format, state))
 	}
 
+	## The most memory that Roc's values may take in one job: its input, what it
+	## computes, its answer and, for a preparation's task, the prepared state.
+	## Files that a job builds and databases that it opens don't count. `n` is
+	## from 1 to 1,048,576 MiB. Another value is a contract error.
+	MemoryLimit : [Unlimited, Mib(U32)]
+
 	## Configure the task name, job function and resource limits.
 	##
 	## - `name`: namespaced and unversioned (`"example.org/search/filter"`).
@@ -81,12 +87,15 @@ Worker := [].{
 	##   A timeout always stops the job, a finishing one included, and a
 	##   finishing job of a task with no timeout is stopped ten minutes after it
 	##   was asked for.
+	## - `memory_limit`: `Mib(n)` ends a job that needs more than `n` MiB with
+	##   `Lost(OutOfMemory)`. `Unlimited` is the default. See [MemoryLimit].
 	TaskProps(input, output, error) := {
 		name : Str,
 		run! : input => Try(output, error),
 		timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited,
 		on_dispose : [Stop, Keep] ?? Stop,
 		on_cancel : [Stop, Finish] ?? Stop,
+		memory_limit : MemoryLimit ?? Unlimited,
 	}
 
 	## A worker task from `input` to `output` that may fail with `error`.
@@ -96,6 +105,7 @@ Worker := [].{
 	Task(input, output, error) :: {
 		name : Str,
 		timeout_ms : U32,
+		memory_mib : U32,
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
 		send : (input -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])),
@@ -130,8 +140,8 @@ Worker := [].{
 		## result is `NanKeys`.
 		request : Task(input, output, error), input -> Engine.Request
 		request = |t, input| match (t.send)(input) {
-			Ok({ bytes, handles }) => WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: None })
-			Err(why) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: refusal_of(why) })
+			Ok({ bytes, handles }) => WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: None })
+			Err(why) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: refusal_of(why) })
 		}
 
 		## Read a raw result through the task's declared protocol: the
@@ -149,10 +159,11 @@ Worker := [].{
 	task : TaskProps(input, output, error) -> Task(input, output, error)
 		where [input.Wire.Sendable, output.Wire.Sendable, error.Wire.Sendable]
 	task = |props| {
-		{ name, run!, timeout, on_dispose, on_cancel } = props
+		{ name, run!, timeout, on_dispose, on_cancel, memory_limit } = props
 		{
 			name,
 			timeout_ms: timeout_ms_of(timeout),
+			memory_mib: memory_mib_of(name, memory_limit),
 			on_dispose,
 			on_cancel,
 			send: |input| sent(name, input),
@@ -278,6 +289,7 @@ Worker := [].{
 		timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited,
 		on_dispose : [Stop, Keep] ?? Stop,
 		on_cancel : [Stop, Finish] ?? Stop,
+		memory_limit : MemoryLimit ?? Unlimited,
 	}
 
 	## What a preparation's task is asked: the preparation's `init` and the
@@ -297,6 +309,7 @@ Worker := [].{
 		name : Str,
 		prep : Str,
 		timeout_ms : U32,
+		memory_mib : U32,
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
 		send_init : (init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])),
@@ -327,9 +340,9 @@ Worker := [].{
 		request = |t, { init, input }| match ((t.send_init)(init), (t.send_input)(input)) {
 			(Ok(initialized), Ok(asked)) => {
 				of = Prepared({ name: t.prep, input_len: initialized.bytes.len(), input_handles: initialized.handles.len() })
-				WorkerRuntime.request({ task: t.name, input: initialized.bytes.concat(asked.bytes), handles: initialized.handles.concat(asked.handles), timeout_ms: t.timeout_ms, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: of, refusal: None })
+				WorkerRuntime.request({ task: t.name, input: initialized.bytes.concat(asked.bytes), handles: initialized.handles.concat(asked.handles), timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: of, refusal: None })
 			}
-			(Err(why), _) | (_, Err(why)) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Prepared({ name: t.prep, input_len: 0, input_handles: 0 }), refusal: refusal_of(why) })
+			(Err(why), _) | (_, Err(why)) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Prepared({ name: t.prep, input_len: 0, input_handles: 0 }), refusal: refusal_of(why) })
 		}
 
 		## The answer to a `request`, as `Task.result`.
@@ -355,11 +368,12 @@ WorkerPreparation(init, state, error) :: {
 	task : Worker.Preparation(init, state, error), Worker.PreparedTaskProps(state, input, output, error) -> Worker.PreparedTask(init, state, input, output, error)
 		where [input.Wire.Sendable, output.Wire.Sendable, error.Wire.Sendable]
 	task = |p, props| {
-		{ name, run!, timeout, on_dispose, on_cancel } = props
+		{ name, run!, timeout, on_dispose, on_cancel, memory_limit } = props
 		{
 			name,
 			prep: p.name,
 			timeout_ms: timeout_ms_of(timeout),
+			memory_mib: memory_mib_of(name, memory_limit),
 			on_dispose,
 			on_cancel,
 			send_init: p.send,
@@ -512,6 +526,12 @@ timeout_ms_of : [Unlimited, Ms(Engine.Milliseconds)] -> U32
 timeout_ms_of = |timeout| match timeout {
 	Unlimited => 0
 	Ms(ms) => ms.to_u32()
+}
+
+memory_mib_of : Str, Worker.MemoryLimit -> U32
+memory_mib_of = |name, limit| match WorkerRuntime.checked_memory_mib(limit) {
+	Ok(mib) => mib
+	Err(InvalidMemoryLimit(mib)) => crash "contract: worker task \"${name}\" has a memory_limit of ${mib.to_str()} MiB; it takes 1 to ${WorkerRuntime.most_memory_mib.to_str()}"
 }
 
 ## The two request forms expose the same engine request through ask and request.

@@ -46,6 +46,9 @@ func installWorkerHooks() {
 /// the allocation's start to what Roc sees. Roc never sees them.
 private let linkBytes = 32
 
+/// The limit of a job whose task sets none. It leaves room to add to it.
+let unlimitedBytes = Int.max >> 1
+
 /// The most diagnostic text a fault keeps.
 let messageCapacity = 512
 
@@ -69,6 +72,15 @@ struct WorkerContext {
     var liveBytes = 0
     var peakLiveBytes = 0
     var liveCount = 0
+    /// The most bytes that the job may have live, and the most that it had. A
+    /// block that grows counts at its new size alone. `otherBytes` was live before
+    /// the job and isn't its own, so the limit is above it and the peak counts it.
+    var limitBytes = unlimitedBytes
+    var jobPeakBytes = 0
+    var otherBytes = 0
+    /// Set where the job passed its limit, also when it could not unwind there.
+    /// The peak then has the size that it asked for.
+    var passedLimit = false
     var allocations = AllocTally()
     /// Set (non-zero) by the main thread when the job is stopped. Read on
     /// every allocation and hosted call. A stale read only delays the stop.
@@ -118,6 +130,9 @@ struct WorkerContext {
         return context
     }
 
+    /// A hosted function's answer where no task runs: in a preparation, or on the page.
+    static func answer(_ bytes: [UInt8]) -> RocList { current?.list(bytes) ?? .ownedBytes(bytes) }
+
     private static func running(_ effect: String) -> UnsafeMutablePointer<WorkerContext> {
         guard let context = current, context.pointee.inCall else {
             fatal("contract: \(effect) is a worker effect and ran outside a job; only a worker task's job (Worker.task) may call it")
@@ -153,13 +168,59 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
 
     /// Give Roc a hosted function's answer. No stop unwinds here, because that
     /// would leave the Swift array behind. Roc's next allocation or hosted call
-    /// sees the stop.
+    /// sees the stop. A job that passes its limit here ends there too.
     func list(_ bytes: [UInt8]) -> RocList {
         .ownedBytes(bytes) { size, alignment in allocate(size, alignment, mayStop: false) }
     }
 
-    private func linkBlock(_ size: Int, _ alignment: Int, counting: Bool, mayStop: Bool = true) -> UnsafeMutableRawPointer {
+    /// Count a job's memory. It uses what its instance holds now, or else has
+    /// its limit on top of that.
+    func beginJob(limit: Int, usesHeld: Bool = true) {
+        pointee.otherBytes = usesHeld ? 0 : pointee.liveBytes
+        pointee.limitBytes = pointee.otherBytes + limit
+        pointee.jobPeakBytes = pointee.liveBytes
+        pointee.passedLimit = false
+    }
+
+    /// The most that the job had live, or asked for as it passed its limit.
+    var jobPeak: Int { pointee.jobPeakBytes - pointee.otherBytes }
+
+    /// Whether this many bytes more stay within the job's limit.
+    func hasRoom(for bytes: Int) -> Bool {
+        if bytes <= pointee.limitBytes - pointee.liveBytes { return true }
+        notePassed(by: bytes)
+        return false
+    }
+
+    /// End the job here if this many bytes more pass its limit.
+    func reserve(_ bytes: Int) {
+        if !hasRoom(for: bytes) { endPassed() }
+    }
+
+    /// The job's peak rises. It stays within the limit, so `linkBlock`
+    /// compares with the peak alone.
+    private func raisePeak(by growth: Int, mayStop: Bool) {
+        if hasRoom(for: growth) {
+            pointee.jobPeakBytes = pointee.liveBytes + growth
+        } else if mayStop, pointee.inCall {
+            endPassed()
+        }
+    }
+
+    private func notePassed(by bytes: Int) {
+        pointee.passedLimit = true
+        pointee.jobPeakBytes = pointee.liveBytes + min(bytes, unlimitedBytes - pointee.liveBytes)
+    }
+
+    private func endPassed() -> Never {
+        fault(.outOfMemory, "out_of_memory: the job passed its memory limit")
+    }
+
+    /// `replaced` bytes leave the heap for this block, after they were copied.
+    private func linkBlock(_ size: Int, _ alignment: Int, counting: Bool, mayStop: Bool = true, replacing replaced: Int = 0) -> UnsafeMutableRawPointer {
         if mayStop { checkStop() }
+        let growth = max(size, 1) - replaced
+        if growth > pointee.jobPeakBytes - pointee.liveBytes { raisePeak(by: growth, mayStop: mayStop) }
         let header = alignment > linkBytes ? alignment : linkBytes
         var raw: UnsafeMutableRawPointer? = nil
         if posix_memalign(&raw, max(alignment, 16), header + max(size, 1)) != 0 || raw == nil {
@@ -214,11 +275,13 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
     func reallocate(_ ptr: UnsafeMutableRawPointer?, _ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
         let counting = Settings.countAllocations
         // Both payloads are live until the old one has been copied and freed.
-        let next = linkBlock(size, alignment, counting: counting)
-        var released = 0
+        var old = 0, released = 0
         if let ptr {
             if isPageHandle(ptr) { fatal("a page handle reached a worker instance") }
-            let old = (ptr - linkBytes).load(fromByteOffset: 16, as: Int.self)
+            old = (ptr - linkBytes).load(fromByteOffset: 16, as: Int.self)
+        }
+        let next = linkBlock(size, alignment, counting: counting, replacing: ptr == nil ? 0 : max(old, 1))
+        if let ptr {
             memcpy(next, ptr, min(old, size))
             noteAllocation(.realloc, next, bytes: size, old: ptr, priorBytes: old)
             released = unlinkBlock(ptr)
@@ -267,11 +330,12 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         flushAllocationDetail()
     }
 
-    /// A stopped job unwinds here, if a signal has not reached it first.
+    /// A stopped job unwinds here, if a signal has not reached it first. So does
+    /// one that passed its limit where it could not unwind.
     func checkStop() {
-        if pointee.inCall, pointee.stop.pointee.load(ordering: .relaxed) != 0 {
-            roc_guard_unwind(pointee.jump)
-        }
+        guard pointee.inCall else { return }
+        if pointee.stop.pointee.load(ordering: .relaxed) != 0 { roc_guard_unwind(pointee.jump) }
+        if pointee.passedLimit { endPassed() }
     }
 
     /// Unwind the running call with a fault: the class (or, for a Roc crash,
@@ -282,6 +346,7 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
         if let bytes, kept > 0 { memcpy(pointee.message, bytes, kept) }
         pointee.messageLength = kept
         pointee.fault = (kind ?? classify(pointee.message, kept)).rawValue
+        guard pointee.inCall else { fatal("a worker failed outside a job: \(faultMessage)") }
         roc_guard_unwind(pointee.jump)
     }
 

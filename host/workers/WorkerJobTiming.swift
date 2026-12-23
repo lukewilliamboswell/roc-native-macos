@@ -2,6 +2,16 @@ import HostCore
 import HostObserve
 import Synchronization
 
+/// The most memory that one job of a pool had, for a spec.
+final class JobMemory: Sendable {
+    private let most = Atomic<Int>(0)
+
+    func note(peak: Int) { most.max(peak, ordering: .relaxed) }
+
+    /// In MiB, rounded up.
+    var peakMib: Int { (most.load(ordering: .relaxed) + (1 << 20) - 1) >> 20 }
+}
+
 /// A job's times. The worker marks where it runs Roc and records each stretch
 /// between two waits as it ends. The main thread records the job, and what
 /// still runs when the host is torn down.
@@ -31,6 +41,7 @@ final class WorkerJobTiming: Sendable {
     /// Which job prepares a state, or replaces another's, depends on the pool.
     let workCost = Cost()
     let prepareCost = Cost()
+    private let limit = Atomic<Int64>(0), peak = Atomic<Int64>(0), kept = Atomic<Int64>(0)
 
     init(_ token: ObservedEffect, task: String) {
         self.token = token
@@ -70,6 +81,14 @@ final class WorkerJobTiming: Sendable {
         state.total += end - start
     }
 
+    /// The task's limit or zero, the most bytes the job had live, and what its
+    /// worker still holds. Call it before `markEnded`.
+    func setMemory(limit: Int, peak: Int, kept: Int) {
+        self.limit.store(Int64(limit), ordering: .relaxed)
+        self.peak.store(Int64(peak), ordering: .relaxed)
+        self.kept.store(Int64(kept), ordering: .relaxed)
+    }
+
     /// `tries` counts how often a stop tried to interrupt it.
     func markEnded(tries: UInt32 = 0) {
         self.tries.store(Int64(tries), ordering: .relaxed)
@@ -98,7 +117,8 @@ final class WorkerJobTiming: Sendable {
                         queued: queued, started: start, ended: end, waited: waited, run: run, waits: waits,
                         tries: actualEnd >= 0 ? tries.load(ordering: .relaxed) : 0,
                         stop: stopRequested.map { ($0, actualEnd >= 0 ? end : nil) }, outcome: outcome,
-                        work: actualEnd >= 0 ? workCost.value : .none, prepare: actualEnd >= 0 ? prepareCost.value : .none)
+                        work: actualEnd >= 0 ? workCost.value : .none, prepare: actualEnd >= 0 ? prepareCost.value : .none,
+                        memory: actualEnd >= 0 ? (limit.load(ordering: .relaxed), peak.load(ordering: .relaxed), kept.load(ordering: .relaxed)) : (0, 0, 0))
     }
 
     /// Written before `markEnded`, and read after it.

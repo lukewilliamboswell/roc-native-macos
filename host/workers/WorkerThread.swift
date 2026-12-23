@@ -54,6 +54,8 @@ struct JobOrder: Sendable {
     let prepare: [UInt8]
     let prepareHandles: SentHandles
     let maxOutput: UInt64
+    /// The most bytes that the job's instance may have live.
+    var memoryLimit = unlimitedBytes
     var timing: WorkerJobTiming? = nil
     /// Where the job counts what it does, or nil when nobody asks.
     var work: RequestWork? = nil
@@ -65,14 +67,15 @@ enum JobOutcome: Sendable {
     /// handles it gives, and whether the instance holds a prepared state.
     case done(output: [UInt8], handles: SentHandles, held: Bool)
     /// The instance unwound: a `WorkFault` code, or 0 when the job was
-    /// stopped, and the diagnostic. The instance has been replaced.
-    case lost(UInt8, String)
+    /// stopped, and the diagnostic. The instance has been replaced, unless it
+    /// still holds a prepared state because the job never started.
+    case lost(UInt8, String, held: Bool = false)
 
     var observed: ObserveOutcome {
         switch self {
         case .done: .ok
-        case .lost(0, _): .cancelled
-        case .lost(let fault, _): .fault(fault)
+        case .lost(0, _, _): .cancelled
+        case .lost(let fault, _, _): .fault(fault)
         }
     }
 }
@@ -102,6 +105,7 @@ final class WorkerThread: @unchecked Sendable {
     private let stopFlag: UnsafeMutablePointer<Atomic<UInt8>>
     private let reply: @Sendable (WorkerThread, WorkerReply) -> Void
     private let waits: WaitBoard
+    private let memory: JobMemory
     /// The main thread's handle, once the coroutine has started.
     private var task: OpaquePointer?
 
@@ -122,11 +126,12 @@ final class WorkerThread: @unchecked Sendable {
     #endif
 
     init(seq: Int, observation: Observe? = Observe.current, waits: WaitBoard = WaitBoard(),
-         reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
+         memory: JobMemory = JobMemory(), reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
         self.seq = seq
         self.observation = observation
         self.reply = reply
         self.waits = waits
+        self.memory = memory
         table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
         files = JobFiles(table)
         stopFlag = .allocate(capacity: 1)
@@ -213,6 +218,11 @@ final class WorkerThread: @unchecked Sendable {
                 let start = observation?.now()
                 let outcome = run(order)
                 timing = nil
+                memory.note(peak: context.jobPeak)
+                order.timing?.setMemory(limit: order.memoryLimit == unlimitedBytes ? 0 : order.memoryLimit,
+                                        peak: context.jobPeak, kept: context.pointee.liveBytes)
+                // What the worker does between two jobs has no limit.
+                context.beginJob(limit: unlimitedBytes)
                 order.timing?.markEnded(tries: zl_stop_tries())
                 recordAllocations(started: start)
                 if stopFlag.pointee.load(ordering: .relaxed) == 0 {
@@ -321,16 +331,20 @@ final class WorkerThread: @unchecked Sendable {
             files.finish()
             order.work?.setPreparing(false)
         }
+        context.beginJob(limit: unlimitedBytes)
+        if order.mode == .prepare { order.work?.setPreparing(true) }
+        if order.mode == .prepare, let state = held {
+            held = nil
+            enter()
+            let forgot = Roc.forgetForHostGuarded(context.pointee.jump, state)
+            leave()
+            if !forgot { return lost(order) }
+            drain()
+        }
+        // A plain job can run beside a state that it doesn't use.
+        context.beginJob(limit: order.memoryLimit, usesHeld: order.mode != .work)
         if order.mode == .prepare {
-            order.work?.setPreparing(true)
-            if let state = held {
-                held = nil
-                enter()
-                let forgot = Roc.forgetForHostGuarded(context.pointee.jump, state)
-                leave()
-                if !forgot { return lost() }
-                drain()
-            }
+            guard hasRoom(for: order.prepare, order.prepareHandles) else { return refused(order) }
             let before = context.pointee.allocations
             guard let handles = table.receive(order.prepareHandles) else { return resourceLost(order.prepareHandles.count) }
             let payload = RocList.ownedBytes(order.prepare)
@@ -340,15 +354,17 @@ final class WorkerThread: @unchecked Sendable {
             leave()
             order.timing?.prepareCost.set(context.pointee.allocations, since: before)
             files.end()
-            guard let state = prepared else { return lost() }
+            guard let state = prepared else { return lost(order) }
             held = state
             drain()
             order.work?.setPreparing(false)
+            guard !context.pointee.passedLimit else { return memoryLost(order) }
             guard !table.holdsExclusive else {
                 return contractLost("contract: a preparation keeps a handle that one holder uses at a time, so its first job could give it away")
             }
         }
         if order.mode != .work, held == nil { fatal("a job of a preparation's task reached a worker that holds no state") }
+        guard hasRoom(for: order.payload, order.handles) else { return refused(order) }
         let before = context.pointee.allocations
         guard let handles = table.receive(order.handles) else { return resourceLost(order.handles.count) }
         let payload = RocList.ownedBytes(order.payload)
@@ -368,7 +384,8 @@ final class WorkerThread: @unchecked Sendable {
         leave()
         order.timing?.workCost.set(context.pointee.allocations, since: before)
         files.end()
-        guard let answer else { return lost() }
+        guard let answer else { return lost(order) }
+        guard !context.pointee.passedLimit else { return memoryLost(order) }
         let bytes = answer.bytes
         answer.releaseBytes()
         // `n:u32 (token:u64)*n output:rest`: the instance's tokens of the
@@ -401,9 +418,17 @@ final class WorkerThread: @unchecked Sendable {
         if !forgot { _ = lost() } else { drain() }
     }
 
+    /// Whether the job's input fits in its limit, before the host copies it.
+    private func hasRoom(for payload: [UInt8], _ handles: SentHandles) -> Bool {
+        let bytes = payload.isEmpty ? 0 : MemoryLayout<Int>.size + payload.count
+        let boxes = handles.count == 0 ? 0 : Int(ROC_BOX_U64_LIST_HEADER_BYTES) + handles.count * MemoryLayout<UnsafeMutableRawPointer>.stride
+        return context.hasRoom(for: bytes + boxes)
+    }
+
     /// The call unwound: report why, and replace the instance.
-    private func lost() -> JobOutcome {
+    private func lost(_ order: JobOrder? = nil) -> JobOutcome {
         if context.pointee.fault == 0 { zl_stop_landed() }
+        if let order, context.pointee.fault == WorkFault.outOfMemory.rawValue, context.pointee.passedLimit { return memoryLost(order) }
         let outcome = JobOutcome.lost(context.pointee.fault, context.faultMessage)
         if Settings.current.trace {
             let why = context.pointee.fault == 0 ? "stopped" : WorkFault.of(context.pointee.fault).name
@@ -416,6 +441,22 @@ final class WorkerThread: @unchecked Sendable {
     private func contractLost(_ message: String) -> JobOutcome {
         discard()
         return .lost(WorkFault.contract.rawValue, message)
+    }
+
+    private func memoryLost(_ order: JobOrder) -> JobOutcome {
+        discard()
+        return .lost(WorkFault.outOfMemory.rawValue, passedMessage(order))
+    }
+
+    /// The job ends before it starts, so a state that others share stays.
+    private func refused(_ order: JobOrder) -> JobOutcome {
+        .lost(WorkFault.outOfMemory.rawValue, passedMessage(order), held: held != nil)
+    }
+
+    private func passedMessage(_ order: JobOrder) -> String {
+        guard order.memoryLimit != unlimitedBytes else { return "out_of_memory: the job asked for more memory than there is" }
+        let asked = (context.jobPeak + (1 << 20) - 1) >> 20
+        return "out_of_memory: the job asked for \(asked) MiB in all, above its task's memory_limit of \(order.memoryLimit >> 20) MiB"
     }
 
     private func resourceLost(_ count: Int) -> JobOutcome {

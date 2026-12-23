@@ -25,6 +25,10 @@ main =
 			read_on.registration(),
 			hold.registration(),
 			kept.registration([read_kept.registration()]),
+			fill.registration(),
+			fill_alone.registration(),
+			fill_within.registration(),
+			filled.registration([read_filled.registration(), size_filled.registration()]),
 		])
 
 Problem : [WrongContext, NotWritten]
@@ -129,8 +133,44 @@ read_kept = kept.task({
 	},
 })
 
+## A list of this many MiB.
+bytes_of : U64 -> List(U8)
+bytes_of = |mib| List.repeat(1.U8, mib * 1_048_576)
+
+## Hold a file and wait, so that another job starts, then pass the limit.
+fill : Worker.Task(U64, U64, Problem)
+fill = Worker.task({
+	name: "roc-native-macos.fixture/worker-waits/fill",
+	memory_limit: Mib(8),
+	run!: |mib| {
+		out = Files.build!({ name: "beside.txt" })
+		out.append!("Beside the list".to_utf8()).map_err(|_| NotWritten)?
+		System.sleep!(1)?
+		Ok(bytes_of(mib).len() + out.finish!().size())
+	},
+})
+
+fill_alone : Worker.Task(U64, U64, Problem)
+fill_alone = Worker.task({ name: "roc-native-macos.fixture/worker-waits/fill-alone", run!: |mib| Ok(bytes_of(mib).len()), memory_limit: Mib(8) })
+
+fill_within : Worker.Task(U64, U64, Problem)
+fill_within = Worker.task({ name: "roc-native-macos.fixture/worker-waits/fill-within", run!: |mib| Ok(bytes_of(mib).len()), memory_limit: Mib(32) })
+
+## The state counts toward the limit of each job that uses it. Its file is open
+## for as long as a worker holds the state.
+filled : Worker.Preparation(U64, { bytes : List(U8), file : Engine.File }, Problem)
+filled = Worker.preparation({
+	name: "roc-native-macos.fixture/worker-waits/filled",
+	prepare!: |mib| Ok({ bytes: bytes_of(mib), file: Files.build!({ name: "filled.txt" }).finish!() }),
+})
+
+read_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/read", run!: |held, mib| Ok(held.bytes.len() + bytes_of(mib).len()), memory_limit: Mib(8) })
+
+## The state alone is above this limit.
+size_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/size", run!: |held, _| Ok(held.bytes.len()), memory_limit: Mib(4) })
+
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes]
 
 Answer : [Napped, Counted, Written(Engine.File)]
 
@@ -167,6 +207,13 @@ view = ||
 			Ui.button("Keep a file", { on_press: ask_for(Keeping) }),
 			Ui.button("Stop the job that keeps it", { on_press: ask_for(LettingGo) }),
 			Ui.button("Read a large file", { on_press: ask_for(Writing) }),
+			Ui.button("Pass the memory limit", { on_press: ask_for(Filling) }),
+			Ui.button("Fill 7 MiB", { on_press: ask_for(FillingAlone) }),
+			Ui.button("Stay within the memory limit", { on_press: ask_for(FillingWithin) }),
+			Ui.button("Prepare more than the limit", { on_press: ask_for(PreparingBytes({ init: 9, input: 0 })) }),
+			Ui.button("Prepare 5 MiB", { on_press: ask_for(PreparingBytes({ init: 5, input: 0 })) }),
+			Ui.button("Add 4 MiB to the 5", { on_press: ask_for(PreparingBytes({ init: 5, input: 4 })) }),
+			Ui.button("Use the 5 with a limit of 4", { on_press: ask_for(SizingBytes) }),
 			Ui.button("Cancel", { on_press: ask_for(Nothing) }),
 			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
 			Ui.text(cells.told.signal(), {}),
@@ -195,6 +242,11 @@ plan = |scene| match scene {
 	Holding => List.repeat(hold.ask(minute).map_ok(|_| Napped), 3).append(count.ask(1_000).map_ok(|_| Counted))
 	Keeping => [read_kept.ask({ init: 1, input: 0 }).map_ok(|_| Napped)]
 	LettingGo => [read_kept.ask({ init: 1, input: minute }).map_ok(|_| Napped), count.ask(1_000).map_ok(|_| Counted)]
+	FillingAlone => [fill_alone.ask(7).map_ok(|_| Napped)]
+	Filling => [fill.ask(16).map_ok(|_| Counted), count.ask(1_000).map_ok(|_| Napped)]
+	FillingWithin => [fill_within.ask(16).map_ok(|_| Napped)]
+	PreparingBytes(asked) => [read_filled.ask(asked).map_ok(|_| Napped)]
+	SizingBytes => [size_filled.ask({ init: 5, input: 0 }).map_ok(|_| Napped)]
 	Preparing => [wake.ask({ init: 1, input: 2 }).map_ok(|_| Napped)]
 }
 
@@ -210,5 +262,6 @@ answered = |_, result| match result {
 	Err(Failed(WrongContext)) => [cells.told.set("Wrong context")]
 	Err(Failed(NotWritten)) => [cells.told.set("The file was not written")]
 	Err(Timeout) => [cells.told.set("Timed out")]
+	Err(Lost(OutOfMemory)) => [cells.told.set("Out of memory")]
 	Err(_) => [cells.told.set("Lost")]
 }

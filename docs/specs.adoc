@@ -509,6 +509,9 @@ run. A spec ends after its last step, through the same teardown as quitting.
 `:live` and `:started`. For jobs they are `:running, :waiting, :queued`, then
 `:answered, :lost, :stopped` and finally `:timed-out, :dropped`. The jobs that
 `:waiting` counts are running too. They wait in an effect such as `System.sleep!`.
+`:peak-mib-at-most N` bounds the memory of the job that used the most so far,
+in MiB rounded up, as `memory_limit` counts it. A job that passed its limit counts
+with the size that it asked for.
 
 Use `:label ""` in `expect-accessible` to check for an unnamed control.
 An `expect-accessible` step checks any of `:role, :label, :value, :help`,

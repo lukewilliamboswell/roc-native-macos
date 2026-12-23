@@ -116,7 +116,7 @@ enum AllocationTallyTests {
                       "The next job reused the previous peak or omitted its retained payload.")
             recording.writer.noteHeap(delta: -(256 << 10), peakDelta: 0)
 
-            guard case .lost(let fault, _) = try run(3), fault == WorkFault.contract.rawValue else {
+            guard case .lost(let fault, _, _) = try run(3), fault == WorkFault.contract.rawValue else {
                 throw CheckFailure(message: "The malformed answer did not discard the arena.", file: #filePath, line: #line)
             }
             let peak = Int64((512 << 10) + (768 << 10) + 64)
