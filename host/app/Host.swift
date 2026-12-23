@@ -33,6 +33,7 @@ package final class Host: NSObject {
     var declaredWindowGeneration: UInt64 = 0
     var quitScheduled = false
     var quitAfterTurn = false
+    var committingDrafts = false
     var terminateApplication: (() -> Void)?
     var replyToTermination: ((Bool) -> Void)?
     // Fileless sessions start before any host. Cache their flags with
@@ -154,7 +155,11 @@ package final class Host: NSObject {
     /// Views a framed stack places by frame (Frames.swift): their size
     /// constraints are kept but inactive.
     var framedViews = Set<ObjectIdentifier>()
-    var keyMonitor: Any?
+    var inputMonitor: Any?
+    /// The labels whose text is being edited.
+    var openEditors: [EditableLabel] = []
+    /// What earlier input still does once AppKit has returned from it.
+    private var followUps: [@MainActor () -> Void] = []
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
@@ -249,6 +254,7 @@ package final class Host: NSObject {
                 return mediaService.boot(queries, driven: specSteps != nil)
             }
         }
+        drain()
         guard !turnQueue.retired else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(sheetEnded(_:)),
                                                name: NSWindow.didEndSheetNotification, object: nil)
@@ -256,13 +262,43 @@ package final class Host: NSObject {
                                                name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(childWindowOcclusionChanged(_:)),
                                                name: NSWindow.didChangeOcclusionStateNotification, object: nil)
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+        let presses: NSEvent.EventTypeMask = [.keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        inputMonitor = NSEvent.addLocalMonitorForEvents(matching: presses) { [weak self] event in
             guard let self else { return event }
-            // A host-created Ui.alert has a native default-button fallback.
-            if self.windows.contains(where: { $0.alertKey(event) }) { return nil }
-            guard let origin = event.window, origin === NSApp.keyWindow else { return event }
-            return self.key(event)
+            return self.receive(event)
         }
+    }
+
+    /// A key or a mouse press before AppKit handles it.
+    func receive(_ event: NSEvent) -> NSEvent? {
+        settleInput()
+        guard event.type == .keyDown || event.type == .keyUp else { return event }
+        // A host-created Ui.alert has a native default-button fallback.
+        if windows.contains(where: { $0.alertKey(event) }) { return nil }
+        guard let origin = event.window, origin === NSApp.keyWindow else { return event }
+        return key(event)
+    }
+
+    /// Run what earlier input still waits for, so that the next one acts on
+    /// what the person sees. A press can arrive from a run loop inside a turn,
+    /// where nothing may run: its event is appended and runs when the turn ends.
+    /// The answer of a service stays behind the press. It could move what the
+    /// person has just aimed at.
+    func settleInput() {
+        guard turnDepth == 0, syncDepth == 0, !turnQueue.applying else { return }
+        if !turnQueue.queued.isEmpty { drain() }
+        finishFollowUps()
+    }
+
+    /// Do `body` when AppKit has returned from the callback that reports some
+    /// input, and before the next key or press in any case.
+    func afterInput(_ body: @escaping @MainActor () -> Void) {
+        followUps.append(body)
+        post { [weak self] in self?.finishFollowUps() }
+    }
+
+    private func finishFollowUps() {
+        while canTurn(), !followUps.isEmpty { followUps.removeFirst()() }
     }
 
     @objc private func popoverOwnerClosed(_ notification: Notification) {
@@ -288,6 +324,7 @@ package final class Host: NSObject {
 
     /// Post work owned by this page in submission order. A body that posts
     /// another has counted it before finishing, even across FIFO batches.
+    /// Events that wait run before the body.
     package func post(_ body: @escaping @MainActor @Sendable () -> Void) {
         guard !turnQueue.retired else { return }
         pending.begin(.posted)
@@ -296,6 +333,7 @@ package final class Host: NSObject {
                 pending.end(.posted)
                 self?.settleWindowLifecycle()
             }
+            if let self, !self.turnQueue.queued.isEmpty { self.drain() }
             guard self?.canTurn() == true else { return }
             body()
         }
@@ -327,33 +365,42 @@ package final class Host: NSObject {
 
     func directTurn() -> TurnQueue.Disposition {
         guard canTurn() else { return .dropped }
+        if !turnQueue.queued.isEmpty { drain() }
         return turnQueue.sendDirect()
     }
 
-    enum EventOrder { case immediate, afterQueued, nextTurn }
+    /// Every event takes its place in the queue at once. `nextTurn` leaves
+    /// it there until AppKit has returned from the callback that sent it.
+    enum EventOrder { case immediate, nextTurn }
 
-    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as kind: TurnKind = .event,
+    /// An action is one thing that a person does, and it ends what they were
+    /// typing. A passing event leaves the text alone: a report that a view makes
+    /// by itself, or a key that the text can use.
+    enum EventKind { case action, passing }
+
+    func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as turn: TurnKind = .event,
               sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
-              order: EventOrder = .immediate) {
+              event kind: EventKind = .action, order: EventOrder = .immediate) {
         guard canTurn() else { return }
-        let followsQueue = order == .afterQueued && !turnQueue.applying && !turnQueue.queued.isEmpty
-        let input = node == Wire.effectNode ? nil : observeInput(queued: order == .nextTurn || followsQueue)
+        if kind == .action { commitDrafts() }
+        let order: EventOrder = committingDrafts ? .nextTurn : order
+        let input = node == Wire.effectNode ? nil : observeInput(queued: order == .nextTurn)
         let event = QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
                                 popoverDismissalID: popoverDismissalID, windowEvent: windowEvent)
         switch order {
         case .nextTurn:
             turnQueue.enqueue(event)
-            post { [weak self] in self?.drain() }
-        case .afterQueued where followsQueue:
-            turnQueue.enqueue(event)
-            drain()
-        default:
-            deliver(event, as: kind)
+            post {}
+        case .immediate:
+            deliver(event, as: turn)
         }
     }
 
     private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
-        guard turnQueue.send(event) == .run else { return }
+        guard turnQueue.send(event) == .run else {
+            drain()
+            return
+        }
         let previous = observeTick(origin(of: event) ?? primaryWindow)
         defer { endTick(previous) }
         run(event, as: kind)
@@ -365,21 +412,26 @@ package final class Host: NSObject {
     func send(_ events: [QueuedEvent], as kind: TurnKind) {
         guard canTurn(), !events.isEmpty else { return }
         let input = observeInput()
-        if turnQueue.applying {
+        if turnQueue.mustWait {
             for var event in events {
                 event.input = input
                 _ = turnQueue.send(event)
             }
+            drain()
             return
         }
         let previous = observeTick(origin(of: events[0]) ?? activeWindow)
         defer { endTick(previous) }
+        let targets = events.map { nodes[$0.node] }
         for i in events.indices {
             guard canTurn() else { return }
             var event = events[i]
             event.input = input
             let layout = i == events.count - 1
-            if !run(event, as: kind, layout: layout), layout {
+            // An earlier event of the group can remove the element of a later one.
+            let mounted = nodes[event.node] === targets[i]
+            if !mounted { ignored(event) }
+            if !mounted || !run(event, as: kind, layout: layout), layout {
                 // An earlier event can close a presentation and leave its
                 // owner with changes that still need their final layout.
                 withinTurn { sync() }
@@ -414,7 +466,7 @@ package final class Host: NSObject {
 
     private func observeInput(queued: Bool = false) -> Int64? {
         guard let (session, runLoop, event, window) = nativeInput() else { return nil }
-        return runLoop.send(event, window: window.observationID, at: session.now(), queued: queued || turnQueue.applying, id: session.nextID)
+        return runLoop.send(event, window: window.observationID, at: session.now(), queued: queued || turnQueue.mustWait, id: session.nextID)
     }
 
     func deferListInput(in view: NSView, wheel event: NSEvent? = nil) -> ObserveRunLoop.DeferredInput? {
@@ -438,17 +490,17 @@ package final class Host: NSObject {
     @discardableResult
     private func run(_ event: QueuedEvent, as kind: TurnKind, layout: Bool = true) -> Bool {
         if event.windowEvent != nil, !canDeliverWindowEvent(event) {
-            if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+            ignored(event)
             return false
         }
         if let id = event.sheetID, sheetWindow(id: id) == nil {
-            if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+            ignored(event)
             return false
         }
         if let id = event.popoverDismissalID, !windows.contains(where: { owner in
             owner.popovers.contains { $0.canDeliverDismissal(id) }
         }) {
-            if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+            ignored(event)
             return false
         }
         timed(kind, layout: layout, event: event) {
@@ -457,8 +509,14 @@ package final class Host: NSObject {
         return true
     }
 
-    /// The events queued while a turn ran, one turn each.
+    /// The element that `event` was for left the page before its turn.
+    private func ignored(_ event: QueuedEvent) {
+        if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
+    }
+
+    /// The events that wait, one turn each.
     func drain() {
+        guard !turnQueue.applying else { return }
         let standalone = observation?.isInCurrentRunLoop != true && !turnQueue.queued.isEmpty && Observe.current != nil
         let previous = standalone ? observeTick(turnQueue.queued.first.flatMap { origin(of: $0) } ?? activeWindow) : nil
         defer {
@@ -492,7 +550,7 @@ package final class Host: NSObject {
     /// or above it that listens for `type` handles it, routed through the
     /// nearest node at or above that element with an engine id.
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
-                  input: InputSource = .native) {
+                  input: InputSource = .native, event kind: EventKind = .action, order: EventOrder = .immediate) {
         guard let owner = window(of: target) else { return }
         var cursor: Node? = target
         while let node = cursor, window(of: node) === owner {
@@ -506,10 +564,11 @@ package final class Host: NSObject {
                 }
                 switch input {
                 case .native:
-                    send(id, listener.handler, payload, sheetID: owner.sheetID)
+                    send(id, listener.handler, payload, sheetID: owner.sheetID, event: kind, order: order)
                 case let .deferred(cause):
                     guard canTurn() else { return }
-                    let input = cause?.claim(queued: turnQueue.applying)
+                    if kind == .action { commitDrafts() }
+                    let input = cause?.claim(queued: turnQueue.mustWait)
                     deliver(QueuedEvent(node: id, handler: listener.handler, payload: payload, input: input, sheetID: owner.sheetID), as: .event)
                 }
                 return
@@ -648,6 +707,7 @@ package final class Host: NSObject {
 
     func apply(_ batch: [UInt8], layout: Bool = true) {
         apply({ batch }, layout: layout)
+        if !turnQueue.queued.isEmpty { post {} }
     }
     #endif
 
@@ -930,6 +990,8 @@ package final class Host: NSObject {
         // Freeze this batch before a layout or probe calls into another turn.
         announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
         turnQueue.endApply()
+        // The engine accepts no other event before this one, and layout can send some.
+        if acknowledge { turnQueue.acknowledge() }
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }
         guard !turnQueue.retired else { return commands }
         if layout { sync() }
@@ -938,18 +1000,12 @@ package final class Host: NSObject {
         }
         // Both ask what the window can do, which the batch has now declared.
         checkKeys(menuKeysMoved: menuKeysMoved)
-        if acknowledge { turnQueue.acknowledge() }
-        // Direct turns do not drain ordinary callbacks. Give a service
-        // reply queued during such a turn a chance to run after the batch.
-        if turnQueue.queued.contains(where: { $0.service != nil || $0.windowEvent != nil }) {
-            post { [weak self] in self?.drain() }
-        }
         for generation in opportunities {
             post { [weak self] in
                 guard let self, self.canTurn() else { return }
                 var payload: [UInt8] = [255]
                 Wire.putU64(&payload, generation)
-                self.send(EngineInstance.effectNode, 0, payload)
+                self.send(EngineInstance.effectNode, 0, payload, event: .passing)
             }
         }
         return commands
@@ -1246,7 +1302,10 @@ package final class Host: NSObject {
             }
             d.parent = nil
             d.noteRemoved()
-            if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
+            if let id = d.id, nodes[id] === d {
+                nodes.removeValue(forKey: id)
+                for event in turnQueue.forget(node: id) { ignored(event) }
+            }
             if let window { forgetView(d, in: window) }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }
             if !shortcutProblems.isEmpty { shortcutProblems.removeValue(forKey: ObjectIdentifier(d)) }

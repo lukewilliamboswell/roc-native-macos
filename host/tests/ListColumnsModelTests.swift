@@ -55,6 +55,76 @@ enum ListColumnsModelTests {
                 }
             }
         },
+        Case("ListColumnsModelTests.modifiedClickFollowsFinishedEdit") {
+            for modifiers: NSEvent.ModifierFlags in [.command, .shift] {
+                try withRun(editing: true) { run in
+                    run.host.apply([0] + AlertTests.attr("selection", "many", at: run.id) + listen("select-range", at: run.id))
+                    try run.beginEdit(0, 0)
+                    try run.wait()
+                    try run.draft("finished")
+                    AlertTests.events.removeAll()
+                    let table = run.box.table
+                    let point = table.convert(NSPoint(x: table.rect(ofRow: 1).midX, y: table.rect(ofRow: 1).midY), to: nil)
+                    let click = try require(NSEvent.mouseEvent(
+                        with: .leftMouseDown, location: point, modifierFlags: modifiers, timestamp: 0,
+                        windowNumber: run.host.primaryWindow.window.windowNumber, context: nil,
+                        eventNumber: 1, clickCount: 1, pressure: 0), "Could not create a click.")
+                    table.mouseDown(with: click)
+                    try run.wait()
+                    try check(AlertTests.events.first?.handler == run.fieldID(0, 0) && AlertTests.events.count > 1,
+                              "The click on a row overtook the edit that it ended: \(AlertTests.events.map(\.handler)).")
+                }
+            }
+        },
+        // The table is sorted by the text that is edited. Its turn moves the
+        // clicked row and names a new order.
+        Case("ListColumnsModelTests.clickedRowIsFoundAfterTheEditMovesIt") { try clickedRowIsFoundAfterTheEditMovesIt() },
+        Case("ListColumnsModelTests.clickedRowIsFoundAfterTheEditMovesTheTable") {
+            var moved = false
+            for lines in [nil, "above", "below"] {
+                try withRun(editing: true) { run in
+                    run.host.primaryWindow.window.styleMask = [.borderless]
+                    run.host.apply([0] + listen("select", at: run.editRowID(0)) + listen("select", at: run.editRowID(1)))
+                    try run.beginEdit(0, 0)
+                    try run.wait()
+                    try run.draft("saved")
+                    AlertTests.events.removeAll()
+                    let table = run.box.table
+                    let row = try require(run.box.rowModel.index(of: run.host.node(run.editRowID(1))), "No row.")
+                    let point = table.convert(NSPoint(x: table.rect(ofRow: row).minX + 4, y: table.rect(ofRow: row).midY), to: nil)
+                    let number = run.host.primaryWindow.window.windowNumber
+                    func event(_ type: NSEvent.EventType) throws -> NSEvent {
+                        try require(NSEvent.mouseEvent(
+                            with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: number, context: nil,
+                            eventNumber: 1, clickCount: 1, pressure: 0), "No click.")
+                    }
+                    NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+                    // Lines appear beside the table. The window can grow with
+                    // them, and then only those below it move the table.
+                    var status: [UInt8] = []
+                    if let lines {
+                        for id: UInt32 in [900, 902] {
+                            status += AlertTests.elem("ui-text", id, in: 0) + AlertTests.text("Saved", id + 1, in: id)
+                        }
+                        if lines == "above" {
+                            status.append(4)
+                            Wire.putU32(&status, run.id)
+                            Wire.putU32(&status, 0)
+                        }
+                    }
+                    try withEditorReply(handler: run.fieldID(0, 0), commands: status) {
+                        table.mouseDown(with: try event(.leftMouseDown))
+                        try run.wait()
+                    }
+                    let now = table.row(at: table.convert(point, from: nil))
+                    moved = moved || now != row
+                    try check(AlertTests.events.map(\.node) == [run.fieldID(0, 0), run.editRowID(1)],
+                              "The click on row \(row) reached another. The app saw \(AlertTests.events.map(\.node)), and row \(now) is under the pointer.")
+                }
+            }
+            try check(moved, "No commit moved the table.")
+        },
         Case("ListColumnsModelTests.deletedRowDropsDeferredScrollCommit") {
             try withRun(editing: true, windowed: true) { run in
                 let field = try run.beginEdit(0, 0)
@@ -1017,6 +1087,52 @@ enum ListColumnsModelTests {
     }
 
     private static var editorReply: (handler: UInt32, commands: RocList)?
+
+    private static func clickedRowIsFoundAfterTheEditMovesIt() throws {
+        for modifiers: NSEvent.ModifierFlags in [.command, .shift, []] {
+            try withRun(editing: true) { run in
+                let edited = run.editRowID(0), clicked = run.editRowID(1)
+                var setup: [UInt8] = [0]
+                setup += AlertTests.attr("selection", "many", at: run.id)
+                setup += AlertTests.attr("view-order", "1", at: run.id)
+                setup += listen("select-range", at: run.id)
+                setup += listen("select", at: edited)
+                setup += listen("select", at: clicked)
+                run.host.apply(setup)
+                let last = try require(run.box.rowModel.rows.last?.id, "The list has no rows.")
+                try run.beginEdit(0, 0)
+                try run.wait()
+                try run.draft("zebra")
+                AlertTests.events.removeAll()
+                let table = run.box.table
+                let hit = try require(run.box.rowModel.index(of: run.host.node(clicked)), "The clicked row is not in the list.")
+                let point = table.convert(NSPoint(x: table.rect(ofRow: hit).midX, y: table.rect(ofRow: hit).midY), to: nil)
+                let click = try require(NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: point, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: run.host.primaryWindow.window.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 0), "Could not create a click.")
+                // Move the edited row behind the last one.
+                var move: [UInt8] = [4]
+                Wire.putU32(&move, edited)
+                Wire.putU32(&move, 0)
+                try withEditorReply(handler: run.fieldID(0, 0), commands: move + AlertTests.attr("view-order", "2", at: run.id)) {
+                    table.mouseDown(with: click)
+                    try run.wait()
+                }
+                let place = try require(run.box.rowModel.index(of: run.host.node(clicked)), "The clicked row left.")
+                try check(place == hit - 1 && last != edited, "The commit did not move the clicked row.")
+                let events = AlertTests.events
+                try check(events.map(\.handler).first == run.fieldID(0, 0) && events.count == 2, "The app saw \(events.map(\.handler)).")
+                if events[1].handler == run.id {
+                    let lines = String(decoding: events[1].payload, as: UTF8.self).split(separator: "\n")
+                    try check(lines.first == "order 2" && lines.last?.hasSuffix(" \(place) 1") == true,
+                              "The click named rows of the old order: \(lines).")
+                } else {
+                    try check(events[1].node == clicked, "The click reached another row.")
+                }
+            }
+        }
+    }
 
     private static func withEditorReply(handler: UInt32, commands: [UInt8], _ run: () throws -> Void) rethrows {
         var stub = HostSplitTests.mountStub()

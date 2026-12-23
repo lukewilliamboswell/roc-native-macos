@@ -194,34 +194,30 @@ enum HostSplitTests {
             try check(fresh.pageHandles.drainReleased() == [token],
                       "Roc's deallocator did not route to the fresh host.")
             old.send(1, 1, [])
-            var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 8)
+            var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 16)
             let count = roc_test_engine_calls(&calls, calls.count)
-            try check(Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT,
-                                                    ROC_TEST_GRANTS, ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT],
+            try check(Array(calls.prefix(count)) == [ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_EVENT, ROC_TEST_GRANTS,
+                                                    ROC_TEST_VERSION, ROC_TEST_KEYS, ROC_TEST_INIT, ROC_TEST_EVENT],
                       "Reload ran the abandoned engine again.")
         },
         Case("HostSplitTests.mountCallbackAndAcknowledgementOrder") {
             try withMountCallback { host in
                 host.start()
-                try check(events.isEmpty && host.turnQueue.queued == [ack, fromBatch],
-                          "Mount drained its direct turn or reordered its acknowledgment.")
+                try check(events == [ack, fromBatch] && host.turnQueue.queued.isEmpty,
+                          "Mount did not drain its acknowledgment and the callback in order.")
                 host.send(nextSend.node, nextSend.handler, nextSend.payload)
-                try check(events == [nextSend, ack, fromBatch] && host.turnQueue.queued.isEmpty,
-                          "The next ordinary turn did not drain the mount acknowledgment and callback in order.")
+                try check(events == [ack, fromBatch, nextSend], "The turn after the mount did not run once.")
             }
         },
-        Case("HostSplitTests.layoutCallbackRunsBeforeMountAcknowledgement") {
+        Case("HostSplitTests.layoutCallbackFollowsMountAcknowledgement") {
             _ = NSApplication.shared
             let window = ResizeWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
                                       styleMask: [.titled], backing: .buffered, defer: true)
             try withMountCallback(in: window) { host in
                 window.onResize = { host.send(fromLayout.node, fromLayout.handler, fromLayout.payload) }
                 host.start()
-                try check(events == [fromLayout, fromBatch] && host.turnQueue.queued == [ack],
-                          "A synchronous layout callback did not run and drain before mount acknowledged.")
-                host.send(nextSend.node, nextSend.handler, nextSend.payload)
-                try check(events == [fromLayout, fromBatch, nextSend, ack] && host.turnQueue.queued.isEmpty,
-                          "The mount acknowledgment did not follow the next ordinary send.")
+                try check(events == [ack, fromBatch, fromLayout] && host.turnQueue.queued.isEmpty,
+                          "An event from the mount's layout overtook the acknowledgment or an older callback.")
             }
         },
         Case("HostSplitTests.sweepCompletesOnItsHost") {

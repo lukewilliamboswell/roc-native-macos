@@ -1007,9 +1007,21 @@ It leaves the editor’s text, selection and input method alone.
 `ListBox` follows the row and its declared column through moves. If
 AppKit gives up the editor during a move, the host restores its text,
 selection and marked range. A cell leaving the viewport or a bulk
-reload finishes the edit while its handler is still available. A queued
-viewport report waits for that commit before asking the engine for
-a new window of rows. Removing the logical row cancels the session.
+reload finishes the edit while its handler is still available. The commit
+takes its place in `TurnQueue` at once, so a viewport report cannot ask the
+engine for a new window of rows before it. Removing the logical row cancels
+the session.
+
+The host keeps the labels that are being edited. An event that is an
+`EventKind.action`, which is every event that a person causes, calls
+`Host.commitDrafts` in `Host.send` before it takes its own place in the
+queue. That ends the open label and commits the text that an input method
+composes in any field. A report that a view makes by itself, and a key that
+the text can use, is `EventKind.passing` and leaves the text alone.
+
+A commit can add, remove and reorder rows. A list's gesture therefore ends
+the edit and runs its turn first, and then reads the positions and the order
+that it sends. It finds the row that was clicked by its node.
 
 Closing the editor clears the session before any callback can send a
 second event. Escape restores the current label. Other exits compare

@@ -378,6 +378,13 @@ has every handle in it. A request with more than 64 handles answers
 encoded answers `NotSent(TooDeep)` or `NotSent(NanKeys)`, so `TooDeep` and `NanKeys`
 are now about the answer alone. An app that matches every error needs the new case.
 
+Text in a label that is being edited is no longer lost. A click on a control,
+a menu command, one of the app's shortcuts, closing the window and quitting
+end the edit, and `on_commit` runs before their own handlers. In every earlier
+release they ran without the new text. The same holds for text that an input
+method composes in any field. A click that ends an edit in a sorted table
+selects the row that was clicked, even if the edit moves it.
+
 Contacts and Checksum use roc-parser 8.0.0. If your app imports roc-parser,
 copy the new URL from the header of Contacts. If it sorts the attributes of
 namespaced XML, read

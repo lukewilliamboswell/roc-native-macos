@@ -16,7 +16,7 @@ final class DrawingSurfaceKind: ElementHandler, ElementKind {
             host?.post { [weak host, weak n] in
                 guard let host, host.canTurn(), let n, let view = n.view,
                       host.byView[ObjectIdentifier(view)] === n else { return }
-                host.dispatch("shader", at: n, text: status)
+                host.dispatch("shader", at: n, text: status, event: .passing)
             }
         }
         host.watchSurfaceSources()

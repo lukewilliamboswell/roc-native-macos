@@ -1,0 +1,379 @@
+import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
+
+/// A person can act again before the app has answered. Each test sends the
+/// next input at once and expects the app to see both, in order.
+@MainActor
+enum InputOrderTests {
+    private static let label: UInt32 = 10, button: UInt32 = 20
+    private static let commit = "commit Pack green tea"
+
+    static let cases: [Case] = [
+        Case("InputOrderTests.clickFollowsOpenDraft") {
+            try withDraft { host, _ in
+                try press(button, in: host)
+                try expect([commit, "click"], "A click overtook the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.clickFollowsComposedText") {
+            try withDraft { host, field in
+                let editor = try require(field.editor, "The label is not being edited.")
+                editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0),
+                                     replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                try check(editor.hasMarkedText(), "The text system did not compose marked text.")
+                try press(button, in: host)
+                try expect(["commit あ", "click"], "A click dropped the text that was being composed.")
+            }
+        },
+        Case("InputOrderTests.clickInSheetFollowsOpenDraft") {
+            try withDraft(in: AlertTests.elem("ui-sheet", 40, in: 0) + AlertTests.elem("ui-vstack", 41, in: 40), 41) { host, _ in
+                try press(button, in: host)
+                try expect([commit, "click"], "The sheet's button overtook the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.clickFollowsFinishedEdit") {
+            try withDraft { host, field in
+                let window = host.primaryWindow.window
+                try check(window.makeFirstResponder(nil) && !field.editing, "The label kept its editor.")
+                try press(button, in: host)
+                try expect([commit, "click"], "A click overtook an edit that had ended.")
+            }
+        },
+        Case("InputOrderTests.lockingKeepsFinishedEdit") {
+            try withDraft { host, _ in
+                try check(host.primaryWindow.window.makeFirstResponder(nil), "The label kept its editor.")
+                host.apply([0] + AlertTests.attr("editing", "locked", at: label))
+                try settle(host)
+                try expect([commit], "A change of the label dropped its finished edit.")
+            }
+        },
+        Case("InputOrderTests.escapeStillCancels") {
+            try withDraft { host, field in
+                guard case .delivered = host.press("Escape") else { throw ItfProblem("Could not press Escape.") }
+                try check(!field.editing, "Escape left the editor open.")
+                try press(button, in: host)
+                try expect(["click"], "A cancelled edit was committed.")
+            }
+        },
+        Case("InputOrderTests.boundShortcutFollowsOpenDraft") {
+            try withDraft(extra: shortcut("pa----P1:s")) { host, _ in
+                guard case .delivered(true) = host.press("cmd+s") else { throw ItfProblem("The app did not hear Command-S.") }
+                try expect([commit, "keydown"], "Command-S overtook the text that was being edited.")
+            }
+            let element = AlertTests.elem("ui-vstack", 30, in: 0) + AlertTests.attr("keymap-down", "paC----1:t", at: 30)
+                + listen("keydown", at: 30, kind: 4)
+            try withDraft(in: element, 30) { host, _ in
+                guard case .delivered(true) = host.press("ctrl+t") else { throw ItfProblem("The app did not hear Control-T.") }
+                try expect([commit, "keydown"], "Control-T overtook the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.editingKeysStayInTheEditor") {
+            // The app hears every key, or has bound one that the editor uses.
+            for keymap in ["a*", "paC----1:a"] {
+                try withDraft(extra: shortcut(keymap)) { host, field in
+                    for chord in ["ctrl+a", "ctrl+e", "ctrl+k", "cmd+ArrowLeft", "cmd+ArrowRight", "x", "cmd+Backspace"] {
+                        guard case .delivered = host.press(chord) else { throw ItfProblem("Could not press \(chord).") }
+                        try check(field.editor != nil, "\(chord) ended the edit.")
+                    }
+                    try settle(host)
+                    try check(!described().contains { $0.hasPrefix("commit") }, "An editing key committed the text.")
+                }
+            }
+        },
+        Case("InputOrderTests.menuChoiceFollowsOpenDraft") {
+            let menu = AlertTests.elem("ui-menu-bar", 30, in: 0) + AlertTests.elem("ui-menu", 31, in: 30)
+                + AlertTests.attr("title", "Order Tests", at: 31) + AlertTests.elem("ui-menu-item", 32, in: 31)
+                + AlertTests.attr("title", "Save", at: 32) + listen("select", at: 32)
+            try withDraft(extra: menu) { host, _ in
+                let item = try require(host.menuMirror.item(host.node(32)), "Missing native menu item.")
+                let native = try require(item.menu, "The item has no menu.")
+                native.performActionForItem(at: native.index(of: item))
+                try expect([commit, "select"], "A menu command overtook the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.quitFollowsOpenDraft") {
+            try withDraft { host, _ in
+                try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateNow, "The app did not quit.")
+                try expect([commit], "Quitting dropped the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.quitFollowsFinishedEdit") {
+            try withDraft { host, _ in
+                try check(host.primaryWindow.window.makeFirstResponder(nil), "The label kept its editor.")
+                try check(host.shouldTerminate(keyWindow: host.primaryWindow.window) == .terminateNow, "The app did not quit.")
+                try expect([commit], "Quitting dropped an edit that had ended.")
+            }
+        },
+        Case("InputOrderTests.quitFollowsComposedField") {
+            try withDraft(extra: AlertTests.elem("ui-text-field", 50, in: 0) + listen("input", at: 50)) { host, _ in
+                let owner = host.primaryWindow
+                try check(owner.focus(host.node(50)), "Could not focus the text field.")
+                try settle(host)
+                let editor = try require(owner.window.firstResponder as? NSTextView, "The text field has no editor.")
+                editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0),
+                                     replacementRange: NSRange(location: 0, length: 0))
+                try check(host.shouldTerminate(keyWindow: owner.window) == .terminateNow, "The app did not quit.")
+                try expect([commit, "input あ"], "Quitting dropped the text that was being composed.")
+            }
+        },
+        Case("InputOrderTests.closeFollowsOpenDraft") {
+            try withDraft { host, _ in
+                try check(host.shouldClose(host.primaryWindow.window), "The window did not close.")
+                try expect([commit], "Closing the window dropped the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.closeRequestFollowsOpenDraft") {
+            let window = AlertTests.elem("ui-window", 60, in: 0) + listen("close-request", at: 60)
+            try withDraft(in: window, 60) { host, _ in
+                try check(!host.shouldClose(host.primaryWindow.window), "The window ignored its close handler.")
+                try expect([commit, "close-request"], "The close request overtook the text that was being edited.")
+            }
+        },
+        // None of these takes the focus from the label.
+        Case("InputOrderTests.everyActionFollowsOpenDraft") {
+            for (name, act) in actions {
+                try withDraft(extra: controls) { host, field in
+                    try check(field.editing, "\(name): the label is not being edited.")
+                    try act(host)
+                    try settle(host)
+                    let handlers = AlertTests.events.map(\.handler)
+                    try check(handlers.count == 2 && handlers.first == label, "\(name) overtook the open text: \(handlers).")
+                }
+            }
+        },
+        Case("InputOrderTests.clickFollowsComposedField") {
+            try withDraft(extra: AlertTests.elem("ui-text-field", 50, in: 0) + listen("input", at: 50)) { host, _ in
+                try check(host.primaryWindow.focus(host.node(50)), "Could not focus the text field.")
+                try settle(host)
+                let editor = try require(host.primaryWindow.window.firstResponder as? NSTextView, "The text field has no editor.")
+                editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0),
+                                     replacementRange: NSRange(location: 0, length: 0))
+                try press(button, in: host)
+                try check(!editor.hasMarkedText(), "The click left the input method composing.")
+                try expect([commit, "input あ", "click"], "A click overtook the text that was being composed.")
+            }
+        },
+        Case("InputOrderTests.composedTextRemovesTheClickedButton") {
+            try withDraft(extra: AlertTests.elem("ui-text-field", 50, in: 0) + listen("input", at: 50)) { host, _ in
+                try check(host.primaryWindow.focus(host.node(50)), "No focus.")
+                try settle(host)
+                AlertTests.events.removeAll()
+                let editor = try require(host.primaryWindow.window.firstResponder as? NSTextView, "No editor.")
+                editor.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0),
+                                     replacementRange: NSRange(location: 0, length: 0))
+                AlertTests.answer = { event in
+                    guard event.node == 50 else { return [] }
+                    return [0] + AlertTests.remove(button) + AlertTests.elem("ui-button", button, in: 0) + listen("click", at: button)
+                }
+                try press(button, in: host)
+                try settle(host)
+                try expect(["input あ"], "The click reached the button that took the id.")
+            }
+        },
+        Case("InputOrderTests.pressRunsWaitingInputButNoAnswer") {
+            for type: NSEvent.EventType in [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown] {
+                try withDraft { host, _ in
+                    var answered = false
+                    MainActorFIFO.shared.post { answered = true }
+                    host.dispatch("click", at: host.node(button), order: .nextTurn)
+                    // The monitor sees the event as AppKit does, before any view.
+                    NSApp.sendEvent(try press(type, in: host))
+                    try expect([commit, "click"], "The next press ran before what waited.")
+                    try check(!answered, "A press let an answer run first, which can move what the person aimed at.")
+                    try settle(host)
+                }
+            }
+        },
+        // Layout runs inside a turn, and inside an update without one.
+        Case("InputOrderTests.pressDuringLayoutRunsNothing") {
+            for inTurn in [false, true] {
+                try withDraft { host, _ in
+                    let change: [UInt8] = [0] + AlertTests.text("Finished", 90, in: button)
+                    AlertTests.answer = { $0.node == 70 ? change : [] }
+                    let mouse = try press(.leftMouseDown, in: host)
+                    var seen: Int?
+                    let probe = LayoutProbe()
+                    probe.onLayout = {
+                        let before = AlertTests.events.count
+                        host.turnQueue.enqueue(QueuedEvent(node: button, handler: button, payload: []))
+                        _ = host.receive(mouse)
+                        seen = AlertTests.events.count - before
+                    }
+                    try require(host.root.view, "The page has no view.").addSubview(probe)
+                    probe.needsLayout = true
+                    if inTurn { host.send(70, 70, [], event: .passing) } else { host.apply(change) }
+                    probe.removeFromSuperview()
+                    try check(seen == 0, "A press during layout ran \(String(describing: seen)) turns.")
+                    try settle(host)
+                    try check(described().last == "click", "The event from the layout was lost.")
+                }
+            }
+        },
+        Case("InputOrderTests.reloadFollowsOpenDraft") {
+            try withDraft { host, _ in
+                let app = AppDelegate(spec: nil)
+                app.grants.seal([0, 0, 0, 0, 0], register: {})
+                app.host = host
+                let fresh = try require(app.reload(), "The app did not reload.")
+                fresh.stop()
+                try check(described().first == commit, "Reloading dropped the text that was being edited.")
+            }
+        },
+        Case("InputOrderTests.removedElementKeepsItsEventsFromItsSuccessor") {
+            try withDraft { host, _ in
+                host.dispatch("click", at: host.node(button), order: .nextTurn)
+                var replacement: [UInt8] = [0] + AlertTests.remove(button)
+                replacement += AlertTests.elem("ui-button", button, in: 0) + listen("click", at: button)
+                host.apply(replacement)
+                try settle(host)
+                try expect([commit], "A click reached the button that took the id of the one that left.")
+            }
+        },
+        Case("InputOrderTests.quitDuringATurnKeepsTheDraft") {
+            try withDraft { host, field in
+                AlertTests.answer = { event in
+                    guard event.node == 70 else { return [] }
+                    let reply = host.shouldTerminate(keyWindow: host.primaryWindow.window)
+                    return reply == .terminateCancel ? [] : [0] + AlertTests.remove(label)
+                }
+                // A service event is no action, so the label stays open until the turn asks.
+                host.send(70, 70, [], event: .passing)
+                try settle(host)
+                try check(!field.editing, "Quitting during a turn left the text open.")
+                try check(AlertTests.events.contains { $0.node == label }, "Quitting during a turn dropped the text.")
+            }
+        },
+        Case("InputOrderTests.clickFollowsInputQueuedDuringDirectTurn") {
+            try withDraft { host, _ in
+                host.turnQueue.enqueue(QueuedEvent(node: label, handler: label, payload: Array("older".utf8)))
+                try press(button, in: host)
+                try check(described().prefix(2) == ["commit older", commit] && described().last == "click",
+                          "The app saw \(described()).")
+            }
+        },
+    ]
+
+    private static func withDraft(in container: [UInt8] = [], _ parent: UInt32 = 0, extra: [UInt8] = [],
+                                  _ run: (Host, EditableLabel) throws -> Void) throws {
+        try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
+            var batch: [UInt8] = [0] + container
+            batch += AlertTests.elem("ui-editable-text", label, in: parent)
+            batch += AlertTests.attr("value", "Pack tea", at: label) + listen("commit", at: label)
+            batch += AlertTests.elem("ui-button", button, in: parent)
+            batch += AlertTests.text("Done", button + 1, in: button) + listen("click", at: button)
+            host.apply(batch + extra)
+            let owner = try require(host.window(of: host.node(label)), "The label has no window.")
+            owner.window.orderFrontRegardless()
+            defer { owner.window.orderOut(nil) }
+            try check(owner.focus(host.node(label)), "The label did not open.")
+            let field = try require(host.node(label).view as? EditableLabel, "Missing label.")
+            let editor = try require(field.editor, "The label has no editor.")
+            field.replaceDraft(with: "Pack green tea", range: NSRange(location: 0, length: editor.string.utf16.count))
+            try settle(host)
+            AlertTests.events.removeAll()
+            try run(host, field)
+        }
+    }
+
+    private static let controls: [UInt8] = {
+        var batch = AlertTests.elem("ui-slider", 70, in: 0) + AlertTests.attr("value", "50", at: 70) + listen("input", at: 70)
+        batch += AlertTests.elem("ui-list", 71, in: 0) + AlertTests.elem("ui-row", 72, in: 71)
+        batch += listen("select", at: 72) + listen("activate", at: 72)
+        batch += AlertTests.elem("ui-tiles", 73, in: 0) + AlertTests.attr("tile-size", "20 10", at: 73)
+        batch += AlertTests.elem("ui-tile", 74, in: 73) + listen("select", at: 74) + listen("activate", at: 74)
+        batch += AlertTests.elem("ui-toolbar", 75, in: 0) + AlertTests.elem("ui-toolbar-item", 76, in: 75)
+        batch += AlertTests.attr("key", "send", at: 76) + AlertTests.attr("title", "Send", at: 76) + listen("select", at: 76)
+        batch += AlertTests.elem("ui-popover", 77, in: 0) + AlertTests.attr("presentation", "presented", at: 77)
+        batch += AlertTests.elem("ui-popover-anchor", 78, in: 77) + AlertTests.elem("ui-button", 79, in: 78)
+        batch += AlertTests.elem("ui-text", 80, in: 77) + AlertTests.text("More", 81, in: 80) + listen("dismiss", at: 77)
+        return batch
+    }()
+
+    private static let actions: [(String, (Host) throws -> Void)] = [
+        ("slider", { host in
+            let slider = try require(host.node(70).view as? NSSlider, "Missing slider.")
+            slider.integerValue = 60
+            _ = slider.sendAction(slider.action, to: slider.target)
+        }),
+        ("row selection", { host in try container(71, in: host).select(host.node(72), gesture: .plain) }),
+        ("row activation", { host in try container(71, in: host).activate(host.node(72)) }),
+        ("tile selection", { host in try container(73, in: host).select(host.node(74), gesture: .plain) }),
+        ("tile activation", { host in try container(73, in: host).activate(host.node(74)) }),
+        ("toolbar item", { host in try check(host.primaryWindow.toolbar.press(host.node(76)), "The toolbar item is unavailable.") }),
+        ("popover dismissal", { host in
+            let popover = try require(host.primaryWindow.popover(host.node(77)), "Missing popover.")
+            _ = popover.requestDismissal()
+        }),
+    ]
+
+    private static func container(_ id: UInt32, in host: Host) throws -> RowContainer {
+        try require(host.node(id).view as? RowContainer, "Missing rows.")
+    }
+
+    private static func press(_ type: NSEvent.EventType, in host: Host) throws -> NSEvent {
+        let window = host.primaryWindow.window
+        if type == .keyDown {
+            return try require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                                                windowNumber: window.windowNumber, context: nil, characters: "\u{F70C}",
+                                                charactersIgnoringModifiers: "\u{F70C}", isARepeat: false, keyCode: 100), "No key event.")
+        }
+        // Over the title bar, where no control hears it.
+        return try require(NSEvent.mouseEvent(with: type, location: NSPoint(x: window.frame.width / 2, y: window.frame.height - 3),
+                                              modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                              eventNumber: 1, clickCount: 1, pressure: 0), "No mouse event.")
+    }
+
+    private final class LayoutProbe: NSView {
+        var onLayout: (() -> Void)?
+
+        override func layout() {
+            super.layout()
+            let body = onLayout
+            onLayout = nil
+            body?()
+        }
+    }
+
+    private static func shortcut(_ keymap: String) -> [UInt8] {
+        AlertTests.elem("ui-shortcut", 30, in: 0) + AlertTests.attr("keymap-down", keymap, at: 30)
+            + listen("keydown", at: 30, kind: 4, policies: 16)
+    }
+
+    private static func listen(_ event: String, at id: UInt32, kind: UInt8 = 0, policies: UInt32 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, id)
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, event)
+        bytes.append(kind)
+        Wire.putU32(&bytes, policies)
+        return bytes
+    }
+
+    private static func press(_ id: UInt32, in host: Host) throws {
+        try require(host.node(id).view as? NSButton, "Missing button.").performClick(nil)
+    }
+
+    private static func settle(_ host: Host) throws { try MainLoop.wait { host.pending.posted == 0 } }
+
+    /// What the app saw, by the listener's name, with the text of a commit.
+    private static func described() -> [String] {
+        AlertTests.events.map { event in
+            let text = String(decoding: event.payload, as: UTF8.self)
+            switch event.node {
+            case label: return "commit \(text)"
+            case button: return "click"
+            case 30: return "keydown"
+            case 32: return "select"
+            case 50: return "input \(text)"
+            case 60: return "close-request"
+            default: return "node \(event.node)"
+            }
+        }
+    }
+
+    private static func expect(_ wanted: [String], _ problem: String) throws {
+        try check(described() == wanted, "\(problem) The app saw \(described()).")
+    }
+}

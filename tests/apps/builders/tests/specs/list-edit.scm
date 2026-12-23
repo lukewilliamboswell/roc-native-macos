@@ -1,4 +1,4 @@
-; A reorder preserves the draft. Removing the row discards it.
+; A reorder preserves the draft. The shortcut that removes the row commits it.
 (test "edit an existing row and a standalone label"
   (setup (local-storage "gallery-page" "list-edit"))
   (steps
@@ -41,15 +41,15 @@
     (expect-visible (editable-text "A standalone edit"))
     (expect-visible (text "Commits: 3"))
     (focus (editable-text "Augusta"))
-    (fill (editable-text "Augusta") "Lost draft")
+    (fill (editable-text "Augusta") "Last draft")
     (press "cmd+l" :heard true)
     (expect-visible (text "Row removed"))
-    (expect-visible (text "Commits: 3"))
+    (expect-visible (text "Commits: 4"))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5
                        (list :rows 0 :with-views 0 :height 120 :columns (role name) :headings ("Role" "Name") :widths (140 140))
                        (editable-text "A standalone edit")
-                       (text "Commits: 3")
+                       (text "Commits: 4")
                        (text "Row removed")
                        (shortcut)))))))

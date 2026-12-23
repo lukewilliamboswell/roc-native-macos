@@ -77,6 +77,8 @@ extension Host {
     func shouldClose(_ native: NSWindow) -> Bool {
         guard canTurn() else { return false }
         guard let owner = window(for: native), owner.window === native, owner.sheetOwner == nil else { return true }
+        finishInput()
+        guard canTurn() else { return false }
         let declaration = windowDeclaration(owner)
         switch WindowLifecycle.close(closeCandidate(owner, node: declaration)) {
         case .native: return true
@@ -87,6 +89,17 @@ extension Host {
         }
     }
 
+    /// A window is about to close, or the app to quit. Deliver what the
+    /// person typed and did before that decides.
+    func finishInput() {
+        guard canTurn() else { return }
+        commitDrafts()
+        // A token field takes no token during a turn, so the draft stays in it
+        // for the call that follows the turn.
+        if !turnQueue.applying { for owner in windows { owner.commitToken() } }
+        settleInput()
+    }
+
     /// The declaration generation also protects a single native window
     /// whose conditional declaration was replaced during this turn.
     func sendWindowEvent(_ name: String, to owner: WindowHost) {
@@ -94,7 +107,7 @@ extension Host {
               let listener = node.listeners[name] else { return }
         let event = WindowEvent(identity: owner.identity, name: name,
                                 declaration: isMultiWindow ? owner.generation : declaredWindowGeneration)
-        send(id, listener.handler, [], windowEvent: event,
+        send(id, listener.handler, [], windowEvent: event, event: name == "activate" ? .passing : .action,
              order: !lifecycleCanSettle && !turnQueue.applying ? .nextTurn : .immediate)
     }
 
@@ -108,6 +121,7 @@ extension Host {
 
     func shouldTerminate(keyWindow: NSWindow?) -> NSApplication.TerminateReply {
         if halted { return .terminateNow }
+        finishInput()
         if lifecycle.exiting { return lifecycle.terminationPending ? .terminateCancel : .terminateNow }
         if !lifecycleCanSettle {
             quitAfterTurn = true
@@ -224,7 +238,8 @@ extension Host {
     }
 
     func settleWindowLifecycle() {
-        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle else { return }
+        // What waits in the queue runs before the page can decide to exit.
+        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, turnQueue.queued.isEmpty else { return }
         if isMultiWindow, launched, documentWindows.isEmpty {
             finishTermination(allow: true)
             return
@@ -250,7 +265,7 @@ extension Host {
             }
         }
         // The alert's dismissal can post its answer before that answer starts a save.
-        guard pending.posted == 0, turnQueue.queued.isEmpty else { return }
+        guard pending.posted == 0 else { return }
         // A sheet in a different document cannot answer this request.
         let presenting = terminationOwner.flatMap { ownership.window(for: $0.identity) }
         if lifecycle.shouldCancel(hasSheet: presenting?.hasAttachedSheet == true,

@@ -126,7 +126,6 @@ final class RowModel {
     // Retain former headers until finish can invalidate their AppKit rows.
     private var sectionRows: [ObjectIdentifier: (node: Node, index: Int)] = [:]
     private var reportQueued = false
-    private var reportRevision = 0
     private var pendingSelection: (row: Int, deliver: @MainActor @Sendable (Node) -> Void)?
     private var selectionRevision = 0
     private(set) var selectedIndexes = IndexSet()
@@ -181,22 +180,11 @@ final class RowModel {
     func queueReport() {
         guard windowed, !reportQueued else { return }
         reportQueued = true
-        let revision = reportRevision
         post { [weak self] in
-            guard let self, self.reportRevision == revision else { return }
+            guard let self else { return }
             self.reportQueued = false
             self.report()
         }
-    }
-
-    /// Reports read the latest viewport when they run. Move any queued
-    /// report behind an edit that ended before the viewport can evict it.
-    func postBeforeReport(_ job: @escaping @MainActor @Sendable () -> Void) {
-        post(job)
-        guard reportQueued else { return }
-        reportRevision += 1
-        reportQueued = false
-        queueReport()
     }
 
     private func report() {

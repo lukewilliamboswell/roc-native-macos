@@ -65,23 +65,25 @@ package struct Keymap {
         }
     }
 
-    /// The chord this map hears for an event, and whether it prevents the
-    /// event's default; nil when it hears nothing.
+    /// The chord this map hears for an event, whether it prevents the event's
+    /// default, and whether the app bound it as a command. A key that types, or
+    /// one that the map hears because it hears every key, is no command. Nil
+    /// when the map hears nothing.
     package func match(key: String, code: String, flags: UInt8, inText: Bool,
-               shortcutScope: DocumentShortcutScope? = nil) -> (mods: UInt8, key: String, prevent: Bool)? {
+               shortcutScope: DocumentShortcutScope? = nil) -> (mods: UInt8, key: String, prevent: Bool, command: Bool)? {
         let composing = flags & 32 != 0
         if !composing {
             let candidates = entries.filter { entry in
                 (!entry.outside || !inText) && (shortcutScope == nil || entry.shortcutScope(inText: inText) == shortcutScope)
             }
             for e in candidates where Keymap.modsMatch(e, flags) && Keymap.keyMatches(e.key, key) {
-                return (e.mods, e.key, e.prevent)
+                return (e.mods, e.key, e.prevent, e.commandModifiers & 9 != 0 || shortcutScope == .afterResponder)
             }
             for e in candidates where Keymap.modsMatch(e, flags) && Keymap.physicalMatches(e.key, key, code) {
-                return (e.mods, e.key, e.prevent)
+                return (e.mods, e.key, e.prevent, e.commandModifiers & 9 != 0 || shortcutScope == .afterResponder)
             }
         }
-        if shortcutScope != .afterResponder, let outside = every, !(outside && inText) { return (flags & 15, key, false) }
+        if shortcutScope != .afterResponder, let outside = every, !(outside && inText) { return (flags & 15, key, false, false) }
         return nil
     }
 

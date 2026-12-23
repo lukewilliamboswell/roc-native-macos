@@ -411,7 +411,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     func reportWindow(_ window: RowWindow?, for owner: Node) {
         guard let window else { return }
-        host?.dispatch("window", at: owner, text: "\(window.start) \(window.count)")
+        host?.dispatch("window", at: owner, text: "\(window.start) \(window.count)", event: .passing)
     }
 
     func selectionWord(for row: Node) -> String? {

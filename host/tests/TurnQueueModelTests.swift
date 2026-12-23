@@ -8,9 +8,12 @@ enum TurnQueueModelTests {
     static let cases: [Case] = [
         Case("TurnQueueModelTests.oneTurnAtATimeTest") { try oneTurnAtATimeTest() },
         Case("TurnQueueModelTests.queuedInArrivalOrderTest") { try queuedInArrivalOrderTest() },
+        Case("TurnQueueModelTests.nothingOvertakesTest") { try nothingOvertakesTest() },
+        Case("TurnQueueModelTests.nestedLoopRunsNothingTest") { try nestedLoopRunsNothingTest() },
+        Case("TurnQueueModelTests.removedNodeForgottenTest") { try removedNodeForgottenTest() },
         Case("TurnQueueModelTests.acknowledgeFirstTest") { try acknowledgeFirstTest() },
         Case("TurnQueueModelTests.noTurnAfterRetireTest") { try noTurnAfterRetireTest() },
-        Case("TurnQueueModelTests.strandedAfterMountTest") { try strandedAfterMountTest() },
+        Case("TurnQueueModelTests.drainedAfterMountTest") { try drainedAfterMountTest() },
         Case("TurnQueueModelTests.seededWalk") { try seededWalk() },
     ]
 
@@ -84,12 +87,18 @@ enum TurnQueueModelTests {
     }
 
     private static func perform(_ state: ItfTrace.State, on queue: TurnQueue) throws -> ItfValue {
-        guard state.picks.count == (state.action == "send" ? 1 : 0) else {
+        guard state.picks.count == (["send", "enqueue", "forget"].contains(state.action) ? 1 : 0) else {
             throw ItfProblem("Unexpected MBT picks for \(state.action)")
         }
         switch state.action {
         case "init": break
         case "send": return reply(queue.send(try decodeEvent(state.picks["event"])))
+        case "enqueue": queue.enqueue(try decodeEvent(state.picks["event"]))
+        case "forget":
+            guard let node = state.picks["node"]?.int.flatMap(UInt32.init(exactly:)) else {
+                throw ItfProblem("Invalid node in forget")
+            }
+            _ = queue.forget(node: node)
         case "sendDirect": return reply(queue.sendDirect())
         case "beginApply": queue.beginApply()
         case "endApply": queue.endApply()
@@ -127,6 +136,49 @@ enum TurnQueueModelTests {
         try check(queue.drain() == nil, "The queue held an extra event.")
     }
 
+    private static func turn(_ queue: TurnQueue) {
+        queue.beginApply()
+        queue.endApply()
+    }
+
+    private static func nothingOvertakesTest() throws {
+        let queue = TurnQueue()
+        queue.enqueue(first)
+        try check(queue.send(second) == .queued, "An event overtook one that waited for its turn.")
+        try check(queue.sendDirect() == .deferred, "A direct turn overtook events that waited.")
+        try check(queue.drain() == first, "The first arrival did not drain first.")
+        turn(queue)
+        try check(queue.send(third) == .queued, "An event overtook the queue between two turns.")
+        try check(queue.drain() == second, "The second arrival did not drain second.")
+        turn(queue)
+        try check(queue.drain() == third, "The last arrival did not drain last.")
+        turn(queue)
+        try check(queue.drain() == nil && queue.sendDirect() == .run, "An empty queue held back a direct turn.")
+    }
+
+    private static func nestedLoopRunsNothingTest() throws {
+        let queue = TurnQueue()
+        try check(queue.send(first) == .run, "Idle send did not run.")
+        queue.beginApply()
+        try check(queue.send(second) == .queued && queue.drain() == nil, "A turn started inside another.")
+        try check(queue.send(third) == .queued && queue.drain() == nil && queue.queued == [second, third],
+                  "A drain during a turn changed the queue.")
+        queue.endApply()
+        try check(queue.drain() == second, "The first arrival did not drain after the turn.")
+    }
+
+    private static func removedNodeForgottenTest() throws {
+        let queue = TurnQueue()
+        try check(queue.send(first) == .run, "Idle send did not run.")
+        queue.beginApply()
+        _ = queue.send(second)
+        _ = queue.send(third)
+        try check(queue.forget(node: 1) == [second] && queue.queued == [third],
+                  "An event stayed for a node that left.")
+        queue.endApply()
+        try check(queue.drain() == third, "Forgetting a node took another node's event.")
+    }
+
     private static func acknowledgeFirstTest() throws {
         let queue = TurnQueue()
         try check(queue.send(first) == .run, "Idle send did not run.")
@@ -152,17 +204,15 @@ enum TurnQueueModelTests {
         try check(queue.drain() == nil && queue.queued.isEmpty && queue.retired, "A retired queue held an event.")
     }
 
-    private static func strandedAfterMountTest() throws {
+    private static func drainedAfterMountTest() throws {
         let queue = TurnQueue()
         try check(queue.sendDirect() == .run, "Direct mount did not run.")
-        queue.beginApply()
-        queue.endApply()
+        turn(queue)
         queue.acknowledge()
-        try check(!queue.applying && queue.queued == [ack], "Mount did not leave its acknowledgment for the next send.")
-        try check(queue.send(first) == .run, "Stranded acknowledgment changed the next send's disposition.")
-        queue.beginApply()
-        queue.endApply()
-        try check(queue.drain() == ack, "The next send did not drain the mount acknowledgment.")
+        try check(queue.send(first) == .queued, "An event overtook the mount acknowledgment.")
+        try check(queue.drain() == ack, "The mount acknowledgment did not drain first.")
+        turn(queue)
+        try check(queue.drain() == first, "The event after the mount was lost.")
     }
 
     private static func seededWalk() throws {
@@ -191,15 +241,12 @@ enum TurnQueueModelTests {
                     expected.insert(ack, at: 0)
                 }
                 try check(queue.queued == expected, "Arrival order or acknowledgment priority changed.")
-                if !direct {
-                    for event in expected {
-                        try check(queue.drain() == event, "The drain did not follow the queue.")
-                        queue.beginApply()
-                        queue.endApply()
-                    }
-                    try check(queue.drain() == nil, "An ordinary send left queued events.")
-                    expected.removeAll()
+                for event in expected {
+                    try check(queue.drain() == event, "The drain did not follow the queue.")
+                    turn(queue)
                 }
+                try check(queue.drain() == nil, "A turn left queued events.")
+                expected.removeAll()
             }
             queue.retire()
             try check(queue.queued.isEmpty && queue.send(first) == .dropped, "Retirement left live events.")

@@ -239,7 +239,7 @@ final class TokenField: NSTokenField {
     private func correctAfterCallback(node: Node, host: Host, correcting: Bool = true) {
         guard !correctionPending else { return }
         correctionPending = true
-        host.post { [weak self, weak host, weak node] in
+        host.afterInput { [weak self, weak host, weak node] in
             guard let self, let host, let node else { return }
             self.correctionPending = false
             guard host.byView[ObjectIdentifier(self)] === node else { return }

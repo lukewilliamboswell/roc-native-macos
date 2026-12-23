@@ -267,6 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return nil
         }
+        old.finishInput()
+        guard old.canTurn() else { return nil }
         grants.verifyReload()
         let window = old.isMultiWindow ? nil : old.documentWindows.first
         Observe.current?.log("notice", "Reloading the page.")
@@ -311,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return
         }
+        old.finishInput()
         flush()
         old.stopForExit()
         terminate(82)
@@ -386,8 +389,8 @@ extension Host {
         bench?.detach(self)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
+        if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
+        inputMonitor = nil
         for targets in tooltipTargets.values { targets.setHelp(nil) }
         tooltipTargets.removeAll()
         if isMultiWindow {

@@ -1,4 +1,4 @@
-(test "marked text survives a deferred clear until cancellation or commit"
+(test "a click commits marked text before the app clears it"
   (setup (env "MACOS_GALLERY_PAGE" "editing"))
   (steps
     (select-text (text-field "Compose") 1 2)
@@ -13,10 +13,11 @@
     (select-text (text-field "Compose") 3 3)
     (compose (text-field "Compose") "に")
     (expect-visible (text "Committed <abc>"))
+    (mark-metrics)
     (click (button "Clear from app"))
+    ; One turn for the text and one for the click.
+    (expect-metric-delta turns 2)
     (expect-visible (text "Committed <>"))
-    (expect-text (text-field "Compose") "abcに")
-    (compose (text-field "Compose") "")
     (expect-text (text-field "Compose") "")
     (expect-text-range (text-field "Compose") 0 0)
     (fill (text-field "Compose") "abc")
@@ -25,6 +26,6 @@
     (click (button "Clear from app"))
     (expect-visible (text "Committed <>"))
     (commit (text-field "Compose") "日")
-    (expect-visible (text "Committed <abc日>"))
-    (expect-text (text-field "Compose") "abc日")
-    (expect-text-range (text-field "Compose") 4 4)))
+    (expect-visible (text "Committed <日>"))
+    (expect-text (text-field "Compose") "日")
+    (expect-text-range (text-field "Compose") 1 1)))

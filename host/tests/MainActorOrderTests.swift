@@ -242,6 +242,21 @@ enum MainActorOrderTests {
             try wait { record.arrivals.count == 4 }
             try check(record.arrivals == [1, 2, 3, 4], "A nested run loop started a second drain.")
         },
+        Case("MainActorOrderTests.nestedPressRunsNothing") {
+            try AlertTests.withHost { host in
+                host.apply([0] + AlertTests.elem("ui-button", 1, in: 0))
+                let click = QueuedEvent(node: 1, handler: 1, payload: [])
+                host.turnQueue.beginApply()
+                host.send(1, 1, [])
+                host.settleInput()
+                try check(AlertTests.events.isEmpty && host.turnQueue.queued == [click],
+                          "A press that arrived inside a turn ran a second one.")
+                host.turnQueue.endApply()
+                host.settleInput()
+                try check(AlertTests.events == [click] && host.turnQueue.queued.isEmpty,
+                          "The event that arrived inside a turn was lost.")
+            }
+        },
         Case("MainActorOrderTests.movedSelection") {
             try selectPlaceholder(remove: false)
         },

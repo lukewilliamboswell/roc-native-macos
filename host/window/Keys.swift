@@ -143,7 +143,9 @@ extension Host {
         Wire.putStr(&payload, heard.key)
         var route: Node? = node
         while let candidate = route, candidate.id == nil { route = candidate.parent }
-        if let id = route?.id { send(id, listener.handler, payload, sheetID: owner.sheetID) }
+        if let id = route?.id {
+            send(id, listener.handler, payload, sheetID: owner.sheetID, event: down && heard.command ? .action : .passing)
+        }
         return heard.prevent
     }
 

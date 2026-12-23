@@ -902,8 +902,8 @@ final class WindowHost {
     private func reportWindowState(afterNativeResize: Bool = false) {
         guard let host, host.canTurn(), let node = declarationNode,
               let id = node.id, let listener = node.listeners["window-state"], let state = presentation.takeReport() else { return }
-        let order: Host.EventOrder = afterNativeResize || host.turnQueue.applying ? .nextTurn : .afterQueued
-        host.send(id, listener.handler, Array(state.rawValue.utf8), order: order)
+        let order: Host.EventOrder = afterNativeResize || host.turnQueue.applying ? .nextTurn : .immediate
+        host.send(id, listener.handler, Array(state.rawValue.utf8), event: .passing, order: order)
     }
 
     func updateSurfaceTicking() {
@@ -1023,9 +1023,7 @@ final class WindowHost {
             let queued = host.turnQueue.applying
             host.send(id, listener.handler, [], popoverDismissalID: dismissalID)
             if queued {
-                host.post { [weak host, weak popover] in
-                    // Some direct turns leave ordinary callbacks for the next send.
-                    host?.drain()
+                host.post { [weak popover] in
                     popover?.answerDismissal(dismissalID)
                 }
             } else {

@@ -272,6 +272,7 @@ extension Host {
         timed(.event, event: event, handles: true) {
             engine.handles(node: id, handler: handler, record: event.payload, handles: boxes)
         }
+        drain()
     }
 
     func filesTargetIsMounted(_ node: Node, in owner: WindowHost) -> Bool {

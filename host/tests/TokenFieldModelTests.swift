@@ -428,6 +428,35 @@ enum TokenFieldModelTests {
                 try check(f.requests == [["b"]], "A refused delete sends one request.")
             }
         },
+        Case("TokenFieldModelTests.tokenFollowsARefusedEditAtOnce") {
+            try withField { f in
+                f.reply = { _ in [] }
+                let editor = try f.focus()
+                editor.textStorage?.deleteCharacters(in: NSRange(location: 0, length: 1))
+                editor.didChangeText()
+                f.reply = nil
+                let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: f.host.primaryWindow.window.windowNumber, context: nil,
+                                           characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8)
+                _ = f.host.receive(try require(key, "Could not synthesize a key."))
+                try f.type("c,")
+                try finishPosted(f)
+                try check(f.requests == [["b"], ["a", "b", "c"]], "The app saw \(f.requests).")
+                try f.checkTokens(["a", "b", "c"], "A token typed right after a refused edit was lost.")
+            }
+        },
+        Case("TokenFieldModelTests.quitDuringABatchKeepsTheHalfTypedToken") {
+            try withField { f in
+                _ = try f.focus()
+                try f.type("c")
+                f.host.turnQueue.beginApply()
+                f.host.finishInput()
+                f.host.turnQueue.endApply()
+                try check(f.requests.isEmpty, "A token was added during a batch.")
+                f.host.finishInput()
+                try check(f.requests == [["a", "b", "c"]], "Quitting during a batch lost a token that was being typed. The app saw \(f.requests).")
+            }
+        },
         Case("TokenFieldModelTests.engineWriteWaitsForTypingAndMarkedText") {
             try withField { f in
                 let editor = try f.focus()

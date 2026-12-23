@@ -298,8 +298,9 @@ extension Host {
         let id = ObjectIdentifier(node)
         dirtyText.insert(id)
         dispatch(kind, at: node, text: text)
-        // A node without a listener runs no turn to flush the edit.
-        if dirtyText.remove(id) != nil { textControls[id]?.reconcile() }
+        // A node without a listener runs no turn to flush the edit. One that
+        // waits in the queue flushes it when it runs.
+        if turnQueue.queued.isEmpty, dirtyText.remove(id) != nil { textControls[id]?.reconcile() }
     }
 
     func fieldChange(_ note: Notification) -> TextEditing? {

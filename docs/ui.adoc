@@ -995,8 +995,8 @@ to its `checked` signal. For a text field, store each accepted edit in
 the signal that supplies the value. After the handler returns, every
 text control shows the app's value, even if the handler did nothing.
 Ignoring an edit restores the old text. An input method keeps its marked
-text until the user commits or cancels it. The app sees only committed
-text. Replacing the editor's text clears its Undo history.
+text until the user commits or cancels it. A click or another action commits
+it first. The app sees only committed text. Replacing the editor's text clears its Undo history.
 
 A `Ui.caret_field` shows `Ui.TextState`, a record with `text : Str` and
 `selection : Ui.TextRange`. The range contains `start` and `end`,
@@ -1646,6 +1646,12 @@ changed. Escape discards the draft. While an input method has marked
 text, it handles Return, Escape and Tab first. In a list, Tab and
 Shift-Tab move between editable cells in display order, skipping locked
 cells and section headings.
+
+The app always gets the new text before what the person does next. A click
+on a control, a menu command, one of the app's shortcuts, closing the window
+and quitting all end the edit, and `on_commit` runs before their handlers.
+Keys that the text itself uses, such as Control-A and Command-Delete, stay
+in the editor.
 
 A change to `value` during editing leaves the draft in place. When the
 editor closes the label shows the latest `value`, so the handler can

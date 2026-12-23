@@ -724,10 +724,22 @@ flowchart LR
   duplicate kinds are fatal errors.
 . *A turn is synchronous.* Engine entry points, `Host.send`, `apply`,
   `sync` and service entry points have no suspension points.
-  `TurnQueue` queues events that arrive during command application.
-  Synchronous AppKit callbacks and work delivered by a nested run loop
-  can both reach the host during a batch. Layout runs after command
-  application and can synchronously dispatch an event.
+  Layout runs after command application and can synchronously dispatch an
+  event.
+. *Events run in the order in which they are sent.* `Host.send` finds an event's
+  engine node, handler and payload, and gives it its
+  place in `TurnQueue` at once. It runs immediately only when no turn is
+  running and no older event waits. A callback that AppKit has to leave
+  first uses `EventOrder.nextTurn`, which delays the turn and keeps the
+  place. The host drains the queue after every turn, before posted work and
+  before it handles the next key or mouse press. A press runs only input that
+  waits. The answer of a service stays behind it, because it could move what
+  the person has just aimed at. Nothing runs inside a turn,
+  even from the run loop of a menu, a drag or a panel. The app exits only
+  when the queue is empty.
+. *A removed node has no input.* The engine reuses node ids. When a batch
+  removes a node, the host takes the events for it out of the queue, so they
+  cannot reach the node that gets its id.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `MainActorFIFO` to deliver progress and results
   in order. Worker replies use the same queue. File reads and digests bridge

@@ -139,6 +139,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         if editor != nil { return true }
         self.list = list
         baseline = value
+        host?.openEditors.append(self)
         isEditable = true
         isSelectable = true
         opening?()
@@ -194,19 +195,19 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         _ = abortEditing()
         restoreLabel()
         if wasFocused { window?.makeFirstResponder(list?.table ?? (keyboardFocusable ? self : nil)) }
-        complete(draft, baseline: baseline, cancelled: cancelled, in: list, advance: advance)
+        complete(draft, baseline: baseline, cancelled: cancelled, advance: advance)
     }
 
     func controlTextDidEndEditing(_ note: Notification) {
         guard !moving, let baseline else { return }
         let draft = stringValue
-        let list = self.list
         restoreLabel()
-        complete(draft, baseline: baseline, cancelled: false, in: list, advance: nil)
+        complete(draft, baseline: baseline, cancelled: false, advance: nil)
     }
 
     private func restoreLabel() {
         baseline = nil
+        host?.openEditors.removeAll { $0 === self }
         list?.endedEdit(self)
         list = nil
         isEditable = false
@@ -214,22 +215,14 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         stringValue = value
     }
 
-    private func complete(_ draft: String, baseline: String, cancelled: Bool, in list: ListBox?,
+    private func complete(_ draft: String, baseline: String, cancelled: Bool,
                           advance: (@MainActor @Sendable () -> Void)?) {
         guard !cancelled, let host, let node else { return }
         let changed = !draft.utf8.elementsEqual(baseline.utf8)
-        guard changed || advance != nil else { return }
         // A commit can move or delete this cell. Leave AppKit's delegate or
-        // layout callback before delivering it to the engine.
-        let deliver: @MainActor @Sendable () -> Void = { [weak self, weak host, weak node] in
-            guard let host else { return }
-            if changed, let self, let node, host.byView[ObjectIdentifier(self)] === node {
-                host.dispatch("commit", at: node, text: draft)
-            }
-            advance?()
-        }
-        if changed, let list { list.rowModel.postBeforeReport(deliver) }
-        else { host.post(deliver) }
+        // layout callback before its turn runs.
+        if changed { host.dispatch("commit", at: node, text: draft, order: .nextTurn) }
+        if let advance { host.afterInput(advance) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -246,5 +239,61 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         default: return false
         }
         return true
+    }
+}
+
+extension Host {
+    /// The person did something else while they were typing. The text of a label
+    /// that is open, and text that an input method composes, takes its place in
+    /// the queue first.
+    ///
+    /// No turn runs in here. It could remove what the person has just clicked,
+    /// and give its id to another element, before the click is in the queue.
+    func commitDrafts() {
+        guard !committingDrafts else { return }
+        committingDrafts = true
+        defer { committingDrafts = false }
+        for owner in windows { owner.commitComposedText(using: self) }
+        let open = openEditors
+        openEditors.removeAll()
+        for field in open { field.end() }
+    }
+
+    /// End an open edit and run its turn before a gesture reads where the rows
+    /// are, because the turn can add, remove and reorder them.
+    func finishEdit() {
+        guard typing else { return }
+        commitDrafts()
+        settleInput()
+    }
+
+    /// Whether the app has not heard all that the person typed.
+    var typing: Bool {
+        !openEditors.isEmpty || !turnQueue.queued.isEmpty || windows.contains { $0.composing != nil }
+    }
+}
+
+extension WindowHost {
+    /// The editor in which an input method composes text.
+    var composing: NSTextView? {
+        guard let editor = window.firstResponder as? NSTextView, editor.hasMarkedText() else { return nil }
+        return editor
+    }
+
+    func commitComposedText(using host: Host) {
+        guard let editor = composing else { return }
+        editor.unmarkText()
+        // The input method still holds the text and would insert it again.
+        editor.inputContext?.discardMarkedText()
+        guard let control = editor.isFieldEditor ? editor.delegate as? NSView : editor,
+              let node = host.byView[ObjectIdentifier(control)] else { return }
+        host.textEditing(node)?.changed(host: host)
+    }
+
+    /// Commit the token that a token field has not made yet.
+    func commitToken() {
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+              let control = editor.delegate as? NSView, let tokens = control as? TokenField else { return }
+        tokens.commitBeforeTab(in: editor)
     }
 }

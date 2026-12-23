@@ -251,7 +251,7 @@ enum ProbeTests {
             try check(old !== fresh && old.turnQueue.retired && fresh.probes === probes,
                       "Reload did not reuse the probes on a fresh page.")
             try check(recorder.reports.filter { $0 == .began(.mount) || $0 == .ended } ==
-                      [.began(.mount), .ended, .began(.mount), .ended],
+                      [.began(.mount), .ended, .ended, .began(.mount), .ended, .ended],
                       "The same observer did not see both mounts.")
         },
         Case("ProbeTests.notesAreLazyWithoutTracing") {

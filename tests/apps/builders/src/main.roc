@@ -21,6 +21,7 @@ main = Engine.program_store(
 	|boot| match gallery_page(boot) {
 		"list-sections" | "table-tiles" => store.with_initial(cells.sample_rows, long_section({}))
 		"empty-tiles" => store.with_initial(cells.sample_rows, Table.empty({}))
+		"sorted-edit" => store.with_initial(cells.sample_rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
 		_ => store
 	},
 	|boot| match gallery_page(boot) {
@@ -45,6 +46,7 @@ main = Engine.program_store(
 		"list-empty" => many_selection(Bool.True)
 		"list-columns" => list_columns()
 		"list-edit" => list_edit()
+		"sorted-edit" => sorted_edit()
 		"outline" => outline_gallery(Bool.False)
 		"outline-columns" => outline_gallery(Bool.True)
 		"tokens" => token_fields()
@@ -1532,6 +1534,33 @@ list_edit = ||
 				Ui.text(state.signal().map(|s| "Commits: ${s.commits.to_str()}"), {}),
 				Ui.text(state.signal().map(|s| if (s.present) s.name else "Row removed"), {}),
 				Ui.shortcut([Ui.command_key("l")], { on_key: state.update(|s| { ..s, present: Bool.False }) }),
+			],
+		),
+	)
+
+## The table is sorted by the length of the text that its cells edit, so a
+## longer text moves its row. A click that ends the edit must still name the row that was clicked.
+sorted_edit : () -> Elem(Engine.StoreRoot(_))
+sorted_edit = ||
+	Engine.state(
+		"No request",
+		|last| Ui.vstack(
+			{},
+			[
+				Ui.table_list(
+					{
+						label: "Trees",
+						height: Fixed(140),
+						selection: Many({ count: Engine.const(1), on_select_range: last.set_value(|_, change| "Range requested: ${Str.inspect(change)}") }),
+					},
+					cells.sample_rows,
+					{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |_, label| label.count_utf8_bytes() } },
+					|key, label| Ui.row(
+						{ selected: key.map(|k| if (k == 2) Selected else Unselected), on_select: Engine.does([]) },
+						[Ui.editable_text(label.signal(), { on_commit: label.set_value(|_, text| text) })],
+					),
+				),
+				Ui.text(last.signal(), {}),
 			],
 		),
 	)

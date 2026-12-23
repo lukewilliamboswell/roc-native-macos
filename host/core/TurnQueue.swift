@@ -41,7 +41,7 @@ package struct WindowEvent: Equatable, Sendable {
     }
 }
 
-// Synchronous callbacks can reenter the host while it is in a turn.
+// An event with everything the engine needs to run it, resolved when it arrived.
 package struct QueuedEvent: Equatable {
     package let node: UInt32
     package let handler: UInt32
@@ -67,6 +67,9 @@ package struct QueuedEvent: Equatable {
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])
 }
 
+/// The one order in which turns run. An event that arrives during a turn, or
+/// while an older event waits, is appended, so that nothing overtakes. The
+/// host drains the queue after every turn.
 @MainActor
 package final class TurnQueue {
 
@@ -81,11 +84,15 @@ package final class TurnQueue {
 
     package func send(_ event: QueuedEvent) -> Disposition {
         guard !retired else { return .dropped }
-        guard applying else { return .run }
+        guard mustWait else { return .run }
         queued.append(event)
         return .queued
     }
 
+    /// Whether an event that arrives now runs after another.
+    package var mustWait: Bool { applying || !queued.isEmpty }
+
+    /// Take the event's place in the order. The host drains the queue later.
     package func enqueue(_ event: QueuedEvent) {
         precondition(!retired, "cannot enqueue a turn on a retired page")
         queued.append(event)
@@ -101,11 +108,20 @@ package final class TurnQueue {
         return removed
     }
 
+    /// The engine can give a removed node's id to another node. Take out the
+    /// events that wait for the one that left.
+    package func forget(node: UInt32) -> [QueuedEvent] {
+        guard queued.contains(where: { $0.node == node }) else { return [] }
+        let removed = queued.filter { $0.node == node }
+        queued.removeAll { $0.node == node }
+        return removed
+    }
+
     /// Mount and handles-kind turns run directly. The caller retries a deferred
     /// files turn on the main queue, before minting any handles for it.
     package func sendDirect() -> Disposition {
         if retired { return .dropped }
-        return applying ? .deferred : .run
+        return mustWait ? .deferred : .run
     }
 
     package func beginApply() {
