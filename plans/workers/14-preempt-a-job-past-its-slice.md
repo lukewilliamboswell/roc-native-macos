@@ -197,6 +197,8 @@ any other wait. A job asks for its turn when it starts, when it wakes and when i
 - **The timer** has an entry for each first slice. When it is over, the job counts as past its
   slice. If more than the limit are past theirs, the youngest on a thread is asked to give
   way. `want` holds the number of its run, so a late signal finds another and does nothing.
+  A slice ends by the clock of the waits (`timers.clock`), as a sleep and a timeout do. Only
+  the repeats of a refused signal go by the Mac's own, as those of a stop do.
   Nobody is asked while all have room, and the timer does not wake for the jobs past their
   slice.
 - **The pool hears** that a job is past its slice as it hears of a wait: `WaitBoard` has one
@@ -204,6 +206,14 @@ any other wait. A job asks for its turn when it starts, when it wakes and when i
 - **Where no job gives way** (Intel, `roc main.roc`, the interpreter) every turn is granted at
   once. The rule for starts is the same. A job there is in its first slice until it waits or
   ends, so the pool starts as many as today.
+
+**The page comes first.** `limit + 1` threads can now want every core. A plain new thread has
+the default quality of service, whoever starts it, and zio sets no other. That is below the
+main thread of an app, which is user-interactive, so the page gets a core when both want one.
+The pool stays at the default class: utility would slow down work that someone waits for. The
+lock of the turns is an `os_unfair_lock`, whose holder the system raises when the main thread
+waits for it. A host test asks for the class inside a job and on the main thread, so that a
+new zio cannot change it unnoticed.
 
 **`prepare` and `forget` give way too.** Refusing there would be no simpler: the handler
 would need a new mark from Swift, and a `prepare!` that loads and sorts much data is the
@@ -315,17 +325,39 @@ roc-star: none, because this has no Roc.
 
 ## Tests
 
-A spec in `tests/apps/workers` with `(worker-pool 1)`: two endless jobs run, and then short
-ones are sent. All short ones answer while both still compute. `(expect-workers :preempted N)`
-is a bound of at least N, because a number depends on time. Zero is exact, and a second spec
-holds it for a job that runs alone.
+**A spec ends a slice by its own clock.** In a spec the clock of the waits stands still until
+`(advance-time …)`. A slice ends by that clock, so a job that computes in a spec stays in its
+first slice, however slow the Mac is. No count that a spec holds today changes, and none is
+loosened. The host's code behind the clock is the same in the app.
 
-**Counts that depend on time.** On a pool of one, `:started`, `:live`, `:running` and `:queued`
-have been exact. A job that takes longer than 10 ms, also because the Mac is busy, now lets
-another start. The specs `draw`, `file`, `policies`, `cancel` and `quit` of
-`tests/apps/workers` hold such counts, and `running 1, queued 7` is no longer true once a long
-job has had its slice. They change to counts of answers and stops, and to
-`:started-at-most`. `docs/specs.adoc` says which counts an app can rely on.
+`(advance-time …)` first waits until every job waits or has ended, so today no spec can let
+time pass while a job computes, and `(await-work)` waits for that job too. Both steps get
+`:computing N`: they wait until exactly N jobs have neither ended nor begun a wait. Then
+`advance-time` moves the clock, and waits until each job that was asked has given way or
+ended, and until each turn and each start that follows has been given. After 30 seconds
+the step fails and names the jobs. This also lets a spec reach the timeout of a job that
+computes without `(live-effects time)`.
+
+What it costs, and what a spec cannot show:
+
+- The N jobs must be sure to compute still. That takes jobs without an end, which the spec
+  cancels. With a job that only takes long, the count would depend on the Mac.
+- Such a job uses a core for real until its cancel, for a few milliseconds a step.
+- A job in a long call of the host cannot give way, so the step waits for the call to end.
+  The threads that are lent for it are left to the host tests, as is the real timer.
+
+The specs, in `tests/apps/workers` with `(worker-pool 1)`:
+
+- *Step by step.* Two endless jobs and then short ones are sent. The first runs and the rest
+  are queued. After 10 ms the second starts too, and after 10 more the short ones pass it. They
+  all answer while both still compute. Each step has its exact `:started`, `:running` and
+  `:queued`, and `:preempted` is 1.
+- *A job alone* is never preempted, however far the clock moves.
+- *A timeout* of a job that computes, and one of a job that waits for its turn.
+
+An app that runs on the real clock, or a spec with `(live-effects time)`, has counts that
+depend on time once a job takes longer than 10 ms. `policies` is the only such test. Its two
+jobs fit its pool of two, so its counts stay too.
 
 **The order of answers.** The manual promises answers in the order in which they arrive, and
 no more. On a pool of two or more they have never come in the order of the requests. The specs
@@ -344,6 +376,8 @@ Host tests, in the real host with Swift's hosted functions and allocator:
   intact;
 - a preempted job that is then cancelled answers `Stopped` and leaves no handle;
 - a preempted job keeps its worker, and `isAtRest` is false;
+- a job has a lower quality of service than the main thread;
+- with the clock held no slice ends, and by the real clock one does;
 - two jobs in long calls of the host on a pool of one do not hold up a third.
 
 Steps 1 and 2 stay as tests of the switch, small enough for the smoke run. Thread
@@ -353,10 +387,14 @@ Thread Sanitizer without signals.
 
 **The bench.** A scenario `behind` in `bench/app`: long jobs fill the pool, twice as many
 again wait behind them, and then 8, 32 and 128 short ones are sent. It judges, for each short
-job, the slices of others that it waited for and the main thread's turns until it answered.
-Both are at most the number of jobs before it. The long jobs still compute when the last short
+job, the slices of others that it waited for. They are at most the number of jobs before it. The long jobs still compute when the last short
 one has answered. With today's start rule it fails, because no short job answers before a long
 one ends.
+
+The scenario also sends input to the page all the while. Each input has its own turn, in order
+and with the same commands, whether the pool is empty or full. How long an input waited for its turn is read from the captures by the queries
+`input_latency` and `turns`, against the targets that `targets` holds already. There is no
+table of times.
 
 A scenario `spin` runs 4, 16 and 64 long jobs alone. It judges the switches, at most two for
 each job, and none for as many jobs as the limit.
@@ -398,6 +436,8 @@ Fix that before the switch is turned on.
 - `docs/services.adoc`, "What a job may do" (reference): a job that computes for long
   gives way after 10 ms when others wait for a thread. In an app that runs with
   `roc main.roc` or the interpreter, and on Intel, it keeps its thread.
+- `docs/specs.adoc` (reference): `:computing N` of `advance-time` and `await-work`, and that a
+  slice ends by the spec's clock, in "Worker jobs and time".
 - `docs/checking.adoc` (how-to): the lldb command for `SIGUSR1` also covers slices, the
   two commands for the trap from "The switch", and why
   the tests of the switch skip the sanitizers.
@@ -434,6 +474,8 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] No more than `limit + 1` jobs compute at once, apart from long calls of the host.
 - [ ] `host/interfaces.json` and the pin of zio are unchanged.
 - [ ] The recordings count each job's preemptions and refusals, and `workers` shows none while all have room.
+- [ ] No assertion of a spec that is there today is loosened, and a spec shows the rule step by step with exact counts.
+- [ ] Jobs have a lower quality of service than the main thread, and with a full pool the page meets its targets.
 - [ ] The specs, the scenarios, the host tests and the Checksum spec pass, and the docs are in step.
 - [ ] The tests of the switch pass on `macos-15-intel`. Until then this file and its row stay.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
