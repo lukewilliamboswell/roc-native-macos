@@ -155,7 +155,7 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 168 | [Build menu bar apps that have no Dock icon](desktop/10-menu-bar-apps.md) | desktop | M |  |
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
 | 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
-| 290 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
+| 292 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
 | 261 | [Read a file's contents in jobs only](files/15-read-contents-in-jobs.md) | files | M | 1 |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |

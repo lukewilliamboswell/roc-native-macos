@@ -25,16 +25,18 @@ Plans := [].{
 		gone = paths.drop_if(|path| plans.contains(path)).map(|path| "${Plans.readme} has a row for ${path}, which does not exist.")
 		unlisted = plans.drop_if(|path| paths.contains(path)).map(|path| "${path} has no row in ${Plans.readme}.")
 		repeated = paths.map_with_index(|path, index| if (paths.take_first(index).contains(path)) ["${Plans.readme} has more than one row for ${path}."] else []).join()
+		numbers = listed.map(|row| row.number)
+		reused = numbers.map_with_index(|number, index| if (numbers.take_first(index).contains(number)) ["${Plans.readme} has more than one row with the number ${number}."] else []).join()
 		unsized = listed.drop_if(|row| ["S", "M", "L"].contains(row.size)).map(|row| "The row for ${row.path} in ${Plans.readme} needs the size S, M or L.")
 		untitled = if (lines.any(|line| headline(line, listed).is_ok())) [] else ["${Plans.readme} needs a line that begins with its totals, such as `3 plans: 1 small, 1 medium, 1 large.`"]
 		missing = milestones(text).drop_if(|number| lines.any(|line| milestone(line, []).is_ok() and line.starts_with("| ${number}. "))).map(|number| "Milestone ${number} has no line in the table of milestones in ${Plans.readme}.")
-		broken = gone.concat(unlisted).concat(repeated).concat(unsized).concat(untitled).concat(missing)
+		broken = gone.concat(unlisted).concat(repeated).concat(reused).concat(unsized).concat(untitled).concat(missing)
 		# Totals of a wrong list would be wrong as well.
 		if (!broken.is_empty()) broken else if (Plans.update(text) == text) [] else ["The totals in ${Plans.readme} are not those of its rows, so run `blueprint run check -- manual --update`."]
 	}
 }
 
-Row : { milestone : Str, path : Str, size : Str }
+Row : { milestone : Str, number : Str, path : Str, size : Str }
 
 ## The number of a heading such as `### 3. Services`.
 heading : Str -> Try(Str, [NoMilestone])
@@ -55,10 +57,10 @@ rows = |text| {
 			$milestone = heading(line) ?? ""
 		} else if !$milestone.is_empty() and line.starts_with("|") {
 			match line.split_first("](") {
-				Ok({ after, .. }) => match after.split_first(")") {
+				Ok({ before, after }) => match after.split_first(")") {
 					Ok({ before: link, after: rest }) => {
-						# The area and then the size follow the link.
-						$rows = $rows.append({ milestone: $milestone, path: "plans/${link}", size: (rest.split_on("|").get(2) ?? "").trim() })
+						# The number comes before the link, the area and then the size after it.
+						$rows = $rows.append({ milestone: $milestone, number: (before.split_on("|").get(1) ?? "").trim(), path: "plans/${link}", size: (rest.split_on("|").get(2) ?? "").trim() })
 					}
 					Err(_) => {}
 				}
@@ -108,6 +110,7 @@ expect Plans.check({ text: sample, files: sample_files.append("plans/ui/03.md") 
 expect Plans.check({ text: sample, files: sample_files.drop_if(|path| path == "plans/ui/02-drag.md") }) == ["plans/README.md has a row for plans/ui/02-drag.md, which does not exist."]
 expect Plans.check({ text: sample.replace_first("| L |  |", "| XL |  |"), files: sample_files }) == ["The row for plans/ui/02-drag.md in plans/README.md needs the size S, M or L."]
 expect Plans.check({ text: sample.replace_first("02-drag", "01-draw"), files: sample_files }).len() == 2
+expect Plans.check({ text: sample.replace_first("| 5 |", "| 4 |"), files: sample_files }) == ["plans/README.md has more than one row with the number 4."]
 expect Plans.check({ text: sample.replace_first("| 1. Ground |", "| Ground |"), files: sample_files }) == ["Milestone 1 has no line in the table of milestones in plans/README.md."]
 expect Plans.check({ text: sample.replace_first("2 plans: ", "Plans: "), files: sample_files }).len() == 1
 
