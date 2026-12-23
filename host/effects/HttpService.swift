@@ -79,7 +79,7 @@ final class HttpService: ServiceHandler {
             let timer = Timer(timeInterval: Double(request.timeoutMs) / 1000, repeats: false) { [weak self, weak flight] _ in
                 MainActor.assumeIsolated {
                     guard let self, let flight, self.flights[id] === flight else { return }
-                    self.expireHttp(id: id)
+                    self.context.fromTimer { self.expireHttp(id: id) }
                 }
             }
             RunLoop.main.add(timer, forMode: .common)
@@ -130,7 +130,7 @@ final class HttpService: ServiceHandler {
                 self.context.woke(flight.request)
                 if let report = flight.latest {
                     flight.latest = nil
-                    self.context.answer(flight.request, report, last: false)
+                    self.context.fromTimer { self.context.answer(flight.request, report, last: false) }
                 }
             }
         }

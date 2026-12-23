@@ -217,6 +217,9 @@ extension Host {
     /// `paths` runs on that queue too: a dragged file can be named by its
     /// identity, and the system then looks its path up on the disk.
     func deliverFiles(_ paths: @escaping @Sendable () -> [String], type: String, at target: Node) {
+        // An open group of answers keeps the handles that its handlers let go, and
+        // its commands can take the target away.
+        closeAnswers()
         guard canTurn(), let owner = window(of: target), filesTargetIsMounted(target, in: owner),
               let files = fileService else { return }
         let room = pageHandles.free(of: .file)

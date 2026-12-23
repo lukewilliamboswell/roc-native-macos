@@ -69,7 +69,16 @@ package struct ServiceContext {
     package var grants: GrantTable = .empty
     var probes: Probes = .empty
     package var post: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
+    /// As `post`, for work that only answers requests or starts jobs. Answers
+    /// around it can share a turn with it.
+    package var postAnswer: (@escaping @MainActor @Sendable () -> Void) -> Void = { _ in }
     var deliver: (ServiceRequest, UInt16, [UInt8], [UnsafeMutableRawPointer], Bool, Bool) -> Void = { _, _, _, _, _, _ in }
+    /// Give answers from a timer of the run loop. They share a turn, which ends
+    /// with the body.
+    package var fromTimer: (() -> Void) -> Void = { $0() }
+    /// End the turn that answers share, which gives back the handles that they
+    /// let go.
+    package var closeAnswers: () -> Void = {}
     package var hold: (UInt32, HeldEffect.Kind) -> Bool = { _, _ in false }
     package var denyHTTP: (UInt32, HttpRequest, [UInt8]) -> Void = { _, _, _ in }
     package var canTurn: () -> Bool = { true }
@@ -96,6 +105,15 @@ package struct ServiceContext {
     /// Post work for the request that owns `work`, as a wake of its own.
     package func post(for work: RequestWork?, _ body: @escaping @MainActor @Sendable () -> Void) {
         post {
+            work?.count(.mainWake)
+            body()
+        }
+    }
+
+    /// Post an answer for the request that owns `work`, as a wake of its own. It
+    /// shares a turn with the answers around it.
+    package func postAnswer(for work: RequestWork?, _ body: @escaping @MainActor @Sendable () -> Void) {
+        postAnswer {
             work?.count(.mainWake)
             body()
         }
@@ -257,7 +275,7 @@ extension Host {
             denial = nil
         }
         let work = requests[id]?.work
-        post { [weak self] in
+        postAnswer { [weak self] in
             work?.count(.mainWake)
             guard let self, self.requests.contains(ticket) else { return }
             if let instance = denial {
@@ -334,7 +352,7 @@ extension Host {
         requests.answered(delivery.request, payload: payload, last: delivery.last)
         let event = QueuedEvent(node: EngineInstance.effectNode, handler: delivery.request.id, payload: payload, service: delivery)
         turnQueue.enqueue(event)
-        if !turnQueue.applying { drain() }
+        drainAnswers()
     }
 
     func canDeliver(_ delivery: ServiceDelivery) -> Bool {

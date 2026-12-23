@@ -375,6 +375,7 @@ extension Host {
     /// per reload is the safe trade in development.
     func retire() {
         guard !turnQueue.retired else { return }
+        closeAnswers()
         precondition(turnDepth == 0, "reload must wait for the running turn")
         cancelHeldTermination()
         retireTurns()

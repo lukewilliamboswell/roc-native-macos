@@ -183,6 +183,8 @@ enum FileServiceTests {
 
     static let uncountedCase = "FileServiceTests.nothingIsCountedUntilSomebodyAsks"
 
+    private static var answered = 0
+
     private static let readCases: [Case] = [
         Case("FileServiceTests.cancelInBatchAndReuseFileRequest") {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -203,14 +205,19 @@ enum FileServiceTests {
                     return ServiceTableTests.effect(3, kind: 11, handles: [token], body: body)
                 }
 
-                var submitted: [UInt64] = []
-                files.didSubmitRead = { submitted.append($0.sequence) }
+                // Other reads have every place, so neither of these starts yet.
+                let gate = DispatchSemaphore(value: 0)
+                for _ in 0..<4 { files.reads.add { _ in gate.wait() } }
                 host.apply([0] + read(start: 0) + ServiceTableTests.cancel(3) + read(start: 2), layout: false)
-                try check(host.pending.requests == 1, "Reusing the ID leaked or undercounted a pending claim.")
+                let waiting = files.reads.load.waiting
+                for _ in 0..<4 { gate.signal() }
+                // A read holds two claims, its request's and its job's.
+                try check(host.pending.requests == 2, "The cancelled read kept a claim, or the other read lacks one.")
+                try check(waiting == 1, "The cancelled read kept its place in the queue.")
                 try MainLoop.wait { host.pending.requests == 0 }
                 let reply = Wire.serviceAnswer(tag: 16, [3, 4], handleCount: 0, last: true)
-                try check(submitted == [2] && ServiceTableTests.received == [.init(id: 3, bytes: reply)] && host.request(3) == nil,
-                          "The cancelled read started on the file queue, answered, or kept its flight.")
+                try check(ServiceTableTests.received == [.init(id: 3, bytes: reply)] && host.request(3) == nil,
+                          "The cancelled read answered or kept its flight.")
             }
         },
         // Nobody asks for counts in a process of its own.
@@ -249,11 +256,10 @@ enum FileServiceTests {
                     host.apply([0] + read(3, token), layout: false)
                     try MainLoop.wait { files.reads.load.running == 1 }
                     host.apply([0] + ServiceTableTests.cancel(3), layout: false)
-                    try MainLoop.wait { total.read().mainWake == 2 }
-                    try check(host.request(3) == nil && host.pending.requests == 1, "A cancelled read was forgotten while its job was still running.")
+                    try check(host.request(3) == nil && host.pending.requests == 1 && total.read().mainWake == 0, "A cancelled read was forgotten while its job was still running.")
                 }
                 try MainLoop.wait { host.pending.requests == 0 }
-                try check(total.read().mainWake == 3, "The end of the job did not count.")
+                try check(total.read().mainWake == 1, "The end of the job did not count.")
             }
         },
         // Nobody writes a save without a panel or a folder. It took a wake to
@@ -283,11 +289,50 @@ enum FileServiceTests {
                     host.apply([0] + (0..<UInt32(reads)).flatMap { read(3 + $0, token) }, layout: false)
                     try MainLoop.wait { host.pending.requests == 0 }
                     let work = WorkCounters.delta(from: before, to: total.read()), count = Int64(reads)
-                    try check(work.fileOpen == 0 && work.fileRead == count && work.fileReadBytes == 4 * count && work.mainWake == 2 * count,
+                    try check(work.fileOpen == 0 && work.fileRead == count && work.fileReadBytes == 4 * count && work.mainWake == count,
                               "\(reads) reads counted \(work.fileOpen) opens, \(work.fileRead) reads, \(work.fileReadBytes) bytes and \(work.mainWake) wakes.")
                 }
                 try query("SELECT group_concat(op || ' ' || n) FROM (SELECT op, SUM(count) AS n FROM request_work GROUP BY op ORDER BY op)",
-                          "file-read 3,file-read-bytes 12,main-wake 6")
+                          "file-read 3,file-read-bytes 12,main-wake 3")
+            }
+        },
+        Case("FileServiceTests.inputGetsInBeforeManyAnswers") {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: url) }
+            try Data([1]).write(to: url)
+            answered = 0
+            try ServiceTableTests.recording(.core, configure: { stub in
+                stub.eventCall = { _, _, payload in
+                    // Longer turns only mean fewer answers in a pass.
+                    usleep(1000)
+                    MainActor.assumeIsolated { FileServiceTests.answered += 1 }
+                    payload.releaseBytes()
+                }
+            }) { host in
+                let files = try require(host.fileService, "Missing file service.")
+                let entry = try require(FileEntry.open(url.path).file, "Missing file entry.")
+                let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
+                defer { host.pageHandles.releaseUnsent(box) }
+                // Hold every place, so that all the answers are ready at once.
+                let gate = DispatchSemaphore(value: 0), places = 4
+                for _ in 0..<places { files.reads.add { _ in gate.wait() } }
+                var submitted = 0
+                files.didSubmitRead = { _ in submitted += 1 }
+                var body: [UInt8] = [1]
+                for value: UInt64 in [0, 1, 1] { Wire.putU64(&body, value) }
+                let count = 40, token = RocBoxU64.value(of: box)
+                host.apply([0] + (0..<count).flatMap {
+                    ServiceTableTests.effect(UInt32($0 + 1), kind: 11, handles: [token], body: body)
+                }, layout: false)
+                try MainLoop.wait { submitted == count }
+                for _ in 0..<places { gate.signal() }
+                drain(files.reads)
+                files.queue.sync(flags: .barrier) {}
+                let input = MainActorOrderTests.InputPort(ran: { FileServiceTests.answered })
+                defer { input.close() }
+                input.send()
+                try MainLoop.wait { answered == count && input.waited.count == 1 }
+                try check(input.waited[0] <= 18, "Input waited for \(input.waited[0]) of \(count) answers.")
             }
         },
     ]

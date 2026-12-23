@@ -78,6 +78,12 @@ a `CGPoint`. The Swift compiler emits a reference to the `CGFloat` type
 descriptor. `nm -m` and `otool -L` on our linked host test executable
 identify `libswiftCoreFoundation` as its provider.
 
+Waiting answers run when the main run loop reaches a message of their own.
+`MainActorHop.nextPass` in `host/core/MainActorHop.swift` sends it to a port of
+the class [NSMachPort](https://developer.apple.com/documentation/foundation/nsmachport).
+`nm -u` on that file, compiled alone, lists the class, and Apple's public
+documentation names Foundation as its framework.
+
 Packaged text fonts use public [Core Text](https://developer.apple.com/documentation/coretext)
 APIs to register an asset for the process and read its descriptors. Each
 Core Text catalog symbol cites Apple's declaration for the function or

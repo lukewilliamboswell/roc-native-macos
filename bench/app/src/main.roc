@@ -26,7 +26,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), allocate.registration(), allocate_free.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), allocate.registration(), allocate_free.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -214,6 +214,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		|| Ui.text("Rows hidden", {}),
 	)
 	Jobs => jobs(size)
+	Answers => answers(size)
 	Memory(limit) => memory(limit, size)
 	Timers => timers()
 	Menus => menus(size)
@@ -582,6 +583,24 @@ jobs = |size| {
 		),
 	)
 }
+
+## Open asks for `size` jobs that do nothing, and each answer adds one to a
+## number that one text shows. What the jobs cost beside that is their answers.
+answers : U64 -> Elem(Engine.StoreRoot(_))
+answers = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.text(cells.round.signal().map(|count| if (count == size) "All answered" else "Not all answered"), {}),
+		Engine.watch_latest(
+			cells.open.signal(),
+			|open| if (open) List.repeat(echo.ask(1), size) else [],
+			Engine.react(|_, _| [cells.round.update(|count| count + 1)]),
+		),
+	],
+)
+
+echo : Worker.Task(U64, U64, Worker.Never)
+echo = Worker.task({ name: "bench/app/echo", run!: |n| Ok(n) })
 
 cache : Worker.Preparation(U64, List(U64), Worker.Never)
 cache = Worker.preparation({

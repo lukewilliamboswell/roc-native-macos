@@ -52,6 +52,13 @@ private final class ManualTimerClock: Clock {
     }
 }
 
+/// Every deadline has passed.
+private struct DueClock: Clock {
+    let now = ContinuousClock().now
+    let minimumResolution: Duration = .nanoseconds(1)
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {}
+}
+
 @MainActor
 enum TimerServiceTests {
     static let cases: [Case] = [
@@ -60,7 +67,8 @@ enum TimerServiceTests {
             let requests = Requests(pending: pending)
             let clock = ManualTimerClock()
             var answers: [ServiceRequest] = []
-            let context = ServiceContext(requests: requests, pageHandles: HandleTable(), deliver: { id, tag, _, _, last, timer in
+            let context = ServiceContext(requests: requests, pageHandles: HandleTable(), post: { MainActorFIFO.shared.post($0) },
+                                         deliver: { id, tag, _, _, last, timer in
                 precondition(tag == 5 && !last && timer)
                 answers.append(id)
             })
@@ -83,6 +91,47 @@ enum TimerServiceTests {
             clock.advance(.seconds(10))
             requests.teardown()
             try check(answers == [ticket, ticket] && pending.requests == 0, "A cancelled timer answered or leaked pending work.")
+        },
+        Case("TimerServiceTests.countsTheTimersThatRun") {
+            let requests = Requests(pending: Pending())
+            defer { requests.teardown() }
+            for id in 1...UInt32(4) {
+                requests.begin(id, kind: id == 4 ? 4 : 3, handler: nil, allowsUpdates: false)
+                requests.start(offMain: requests[id]!.request) {}
+            }
+            @MainActor func counts() -> [Int] { [requests.taskCount(for: [3]), requests.taskCount(for: [3, 4])] }
+            try check(counts() == [3, 4], "Counted \(counts()) of 3 timers and 1 interval.")
+            requests.stopTask(requests[1]!.request)
+            requests.finish(requests[1]!.request)
+            requests.finish(requests[2]!.request)
+            requests.cancel(4, cancelHeld: { _ in true }, drop: { _ in })
+            try check(counts() == [1, 1], "Counted \(counts()) when one timer was left.")
+        },
+        Case("TimerServiceTests.inputGetsInBeforeManyTimers") {
+            let requests = Requests(pending: Pending())
+            var order: [UInt32] = []
+            let context = ServiceContext(requests: requests, pageHandles: HandleTable(), post: { MainActorFIFO.shared.post($0) },
+                                         deliver: { request, _, _, _, _, _ in
+                // Longer turns only mean fewer timers in a pass.
+                usleep(1000)
+                order.append(request.id)
+            })
+            let timers = TimerService(context, clock: DueClock())
+            let ids = (1...40).map(UInt32.init)
+            let input = MainActorOrderTests.InputPort(ran: { order.count })
+            defer {
+                input.close()
+                requests.teardown()
+            }
+            for id in ids {
+                requests.begin(id, kind: 3, handler: timers, allowsUpdates: false)
+                var delay = Reader([1, 0, 0, 0])
+                timers.start(id: id, kind: 3, progressMS: 0, handles: [], &delay)
+            }
+            input.send()
+            try MainLoop.wait { order.count == ids.count && input.waited.count == 1 }
+            try check(order.sorted() == ids, "A timer due with others was lost or ran twice.")
+            try check(input.waited[0] <= 18, "Input waited for \(input.waited[0]) of \(ids.count) timers.")
         },
     ]
 }

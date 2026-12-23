@@ -106,22 +106,55 @@ enum HandleMoveTests {
                 try check(probes.withLock { $0.count } == 2, "Another resource opened.")
             }
         },
+        Case("HandleMoveTests.answersThatShareATurnLoseNoFile") {
+            try page { page in
+                let service = try require(page.host.serviceTable[8] as? WorkService, "Missing work service.")
+                let job = HandleTable(), entry = FileEntry(testSize: 1, name: "a.txt")
+                let boxes = try (0..<workerHandleCapacity).map { _ in try require(job.mint(entry, as: .file), "Could not hold a file.") }
+                let tokens = boxes.map { RocBoxU64.value(of: $0) }
+                // Each handler drops the files it gets. Together the answers
+                // have more than the page can hold, with a few to spare.
+                let answers = pageHandleCapacity / workerHandleCapacity + 6
+                page.host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                let requests = try (1...UInt32(answers)).map { id in
+                    page.host.requests.begin(id, kind: 8, handler: nil, allowsUpdates: false)
+                    return try require(page.host.request(id), "The request is not in flight.")
+                }
+                let sent = try requests.map { _ in try require(job.send(tokens), "The files did not leave the job.") }
+                var brought: [Int] = []
+                page.host.answeringTogether(limit: .max) {
+                    for (request, files) in zip(requests, sent) {
+                        service.deliverWork(request, [], files)
+                        brought.append(MovePage.received.count)
+                        for box in MovePage.received { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
+                        MovePage.received = []
+                        // A drop finds the table full of files that nothing holds.
+                        if brought.count == pageHandleCapacity / workerHandleCapacity {
+                            page.host.deliverFiles(["host/tests/corpus/todos-declarations.bin"], type: "drop", at: page.host.root)
+                        }
+                    }
+                }
+                try check(brought == Array(repeating: workerHandleCapacity, count: answers), "The answers brought these numbers of files: \(brought).")
+                try MainLoop.wait { MovePage.received.count == 1 }
+                boxes.forEach { job.releaseUnsent($0) }
+            }
+        },
         Case("HandleMoveTests.aReloadClosesWhatIsOnItsWay") {
             for answered in [false, true] {
                 try page { page in
                     try page.ask([], .opens)
                     let probe = try require(probes.withLock { $0.last }, "The job opened nothing.")
                     let service = try require(page.host.serviceTable[8] as? WorkService, "Missing work service.")
-                    service.work.heldReplies = []
+                    service.work.heldAnswers = HeldAnswers()
                     let before = endlessEntered.load(ordering: .acquiring)
                     if !answered { page.start(2, [], .neverEnds) }
                     page.start(1, [RocBoxU64.value(of: try page.lastBox())], .returns)
                     try MainLoop.wait {
-                        answered ? service.work.heldReplies?.count == 1 : endlessEntered.load(ordering: .acquiring) > before
+                        answered ? service.work.heldAnswers?.count == 1 : endlessEntered.load(ordering: .acquiring) > before
                     }
                     try check(probe.calls == 0, "The resource closed before the reload.")
                     page.host.retire()
-                    service.work.heldReplies = nil
+                    service.work.heldAnswers = nil
                     // The old page's boxes went with it.
                     MovePage.received = []
                     HandleClosing.drain()

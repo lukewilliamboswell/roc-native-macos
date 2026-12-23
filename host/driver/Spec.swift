@@ -137,6 +137,8 @@ extension Host {
         specSteps = steps
         requests.specWork = steps.requestWork
         held = HeldEffects(clock: steps.clock)
+        // Which answers arrive together depends on the machine, so a spec says it.
+        answerLimit = 1
         setUp(steps, reloading: reloading)
         if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
         if !reloading, steps.workSource != nil || steps.lines.contains(where: { $0.verb == "work" }) {

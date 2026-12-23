@@ -271,7 +271,7 @@ enum ProbeTests {
             host.trace(line())
             try check(evaluated == 1 && notes.lines == ["A trace line"], "Host.trace did not forward the lazy line.")
         },
-        Case("ProbeTests.acceptedServiceFramesNotifyBeforeTheAnswerTurn") {
+        Case("ProbeTests.answeredRequestFinishesInItsTurn") {
             var stub = HostSplitTests.mountStub(batch: [0] + ServiceTableTests.effect(42, kind: 3, body: [255, 255, 255, 0]))
             stub.eventCall = { _, _, payload in payload.releaseBytes() }
             defer {
@@ -291,11 +291,11 @@ enum ProbeTests {
 
             host.answer(42, tag: 600, [25], last: true)
             let frame = Wire.serviceAnswer(tag: 600, [25], handleCount: 0, last: true)
-            let endTime = try require(recorder.clock.dropFirst().first, "Missing request completion.")
+            let endTime = try require(recorder.clock.dropFirst(3).first, "Missing request completion.")
             try check(recorder.reports == [
                 .answered(42, true, frame.count),
-                .finished(42, 3, .delivered, HostClock.elapsed(from: startTime, to: endTime)),
                 .began(.event), .returned(0),
+                .finished(42, 3, .delivered, HostClock.elapsed(from: startTime, to: endTime)),
                 .applied(commands: 0, nodes: 0), .layout(false), .ended,
             ], "The service answer reported \(recorder.reports).")
         },

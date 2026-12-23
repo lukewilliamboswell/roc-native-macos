@@ -9,6 +9,7 @@ enum ServiceRequestsModelTests {
     static let cases: [Case] = [
         Case("ServiceRequestsModelTests.cancelBeforeDenialDeliveredTest") { try cancelBeforeDenialDeliveredTest() },
         Case("ServiceRequestsModelTests.progressCancelDropTest") { try progressCancelDropTest() },
+        Case("ServiceRequestsModelTests.cancelledInItsGroupTest") { try cancelledInItsGroupTest() },
         Case("ServiceRequestsModelTests.intervalTickCancelTest") { try intervalTickCancelTest() },
         Case("ServiceRequestsModelTests.storageCancelReuseTest") { try storageCancelReuseTest() },
         Case("ServiceRequestsModelTests.jobFilesRaceCancelTest") { try jobFilesRaceCancelTest() },
@@ -124,17 +125,39 @@ enum ServiceRequestsModelTests {
                 stop(id)
                 start(id, kind)
             }
+            while let event = turns.drain(), let delivery = event.service { deliver(event, delivery) }
+            samples.removeAll { !requests.contains($0.request) }
+        }
+
+        /// The queued answers share a turn, as in `Host.collect`. The commands
+        /// run after the last of them, and can cancel a request among them.
+        func group(cancelling id: UInt32 = 0) {
+            var taken: [(QueuedEvent, ServiceDelivery)] = []
             while let event = turns.drain(), let delivery = event.service {
-                precondition(requests.permits(delivery))
-                if delivery.last {
-                    requests.finish(delivery.request)
-                    drop(delivery.request)
+                turns.collect()
+                taken.append((event, delivery))
+            }
+            turns.settle()
+            if id != 0 { stop(id) }
+            for (event, delivery) in taken {
+                if requests.contains(delivery.request) {
+                    deliver(event, delivery)
+                } else {
+                    for box in delivery.handles { pageHandles.releaseUnsent(box) }
                 }
-                arrivals.append(Arrival(node: event.node, id: event.handler,
-                                        bytes: event.payload, handles: delivery.handles.count))
-                for box in delivery.handles { pageHandles.releaseUnsent(box) }
             }
             samples.removeAll { !requests.contains($0.request) }
+        }
+
+        private func deliver(_ event: QueuedEvent, _ delivery: ServiceDelivery) {
+            precondition(requests.permits(delivery))
+            if delivery.last {
+                requests.finish(delivery.request)
+                drop(delivery.request)
+            }
+            arrivals.append(Arrival(node: event.node, id: event.handler,
+                                    bytes: event.payload, handles: delivery.handles.count))
+            for box in delivery.handles { pageHandles.releaseUnsent(box) }
         }
 
         func source(_ id: UInt32, tag: UInt16, terminal: Bool, handles: Int = 0,
@@ -346,6 +369,9 @@ enum ServiceRequestsModelTests {
             try expect("id", "terminal", "nhandles")
             guard case .bool(let terminal) = picks["terminal"] else { throw ItfProblem("Invalid pick terminal") }
             try fixture.submit(fixture.source(int("id"), tag: 16, terminal: terminal, handles: int("nhandles")))
+        case "group":
+            try expect("id")
+            try fixture.group(cancelling: int("id"))
         case "turn":
             try expect("id", "kind")
             try fixture.turn(reusing: int("id"), kind: int("kind"))
@@ -394,6 +420,19 @@ enum ServiceRequestsModelTests {
         var progress = try fixture.arrivals[0].envelope()
         try check(progress.tag == 26 && !progress.terminal && progress.body.u64() == 2,
                   "Expected only the most recent non-final progress frame.")
+    }
+
+    private static func cancelledInItsGroupTest() throws {
+        let fixture = Fixture()
+        defer { fixture.close() }
+        for (id, kind) in [(1, 3), (2, 8), (3, 3)] as [(UInt32, UInt16)] { fixture.start(id, kind) }
+        try fixture.submit(fixture.source(1, tag: 5, terminal: true))
+        try fixture.submit(fixture.source(2, tag: 10, terminal: true, handles: 2))
+        try fixture.submit(fixture.source(3, tag: 5, terminal: true))
+        fixture.group(cancelling: 2)
+        try check(fixture.arrivals.map(\.id) == [1, 3], "The group recorded an answer that it had cancelled.")
+        try check(fixture.pageHandles.free(of: .file) == HandleTable().free(of: .file) && fixture.pending.requests == 0,
+                  "A cancelled answer kept its files.")
     }
 
     private static func intervalTickCancelTest() throws {

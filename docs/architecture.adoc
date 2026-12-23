@@ -38,9 +38,11 @@ type at its boundary, so a different date type cannot pass the check.
 
 Platform root:: `platform/main.roc` binds `ProgramCore.driver` to the page
 entry points `roc_engine_version, roc_engine_keys, roc_engine_init`,
-`roc_engine_event`, `roc_engine_handles` and `roc_engine_drop`. A listener
-or service answer carrying handles supplies a byte record and an ordered
-list of boxes to `roc_engine_handles`. `WorkerRuntime` runs tasks through
+`roc_engine_event`, `roc_engine_handles`, `roc_engine_collect`,
+`roc_engine_settle` and `roc_engine_drop`. A listener that receives handles
+gives a byte record and an ordered list of boxes to `roc_engine_handles`. A
+service answer gives them to `roc_engine_collect`, and `roc_engine_settle` ends
+the turn that the answers since then share (<<shared-answers>>). `WorkerRuntime` runs tasks through
 `roc_engine_work, roc_engine_prepare, roc_engine_ask` and
 `roc_engine_forget`. Workers call the `roc_task_*` and `roc_wait_*` hosted functions
 (xref:architecture-services.adoc#workers[Workers]).
@@ -651,8 +653,8 @@ row takes that time, so that a busy main thread does not look like a slow
 disk.
 
 The `delivered` event waits until
-the answer actually starts a turn, because a cancellation in the same batch
-can still drop it.
+the commands of the answer's turn have run, because an answer before it in the
+same turn can still cancel it.
 
 [mermaid]
 ....
@@ -731,7 +733,7 @@ updates. A terminal frame closes the request before Roc can reuse its id.
 
 `Requests` pairs each id with a sequence number. A delayed answer
 must still belong to that use of the id when it reaches the main actor
-and when its turn begins. Cancellation and teardown remove queued
+when its turn begins, and when that turn ends. Cancellation and teardown remove queued
 answers and release any handles Roc has yet to receive. The same check
 applies to storage reads posted for the next main-actor task.
 
@@ -805,14 +807,16 @@ flowchart LR
   even from the run loop of a menu, a drag or a panel. The app exits only
   when the queue is empty. Once it is about to exit, those last turns open no
   alert, sheet or popover, because nobody could answer it.
+. *Answers that follow one another share a turn.* See <<shared-answers>>.
 . *A removed node has no input.* The engine reuses node ids. When a batch
   removes a node, the host takes the events for it out of the queue, so they
   cannot reach the node that gets its id. `Host.ignore` records each one as
   xref:captures.adoc#capture-sync-work[`input-ignored`] and in the log.
 . *Waiting happens at the edges.* URLSession delegates run on a private
   serial queue and use `MainActorFIFO` to deliver progress and results
-  in order. Worker replies use the same queue. File reads and digests bridge
-  their dedicated queue into cancellable main-actor tasks with a continuation.
+  in order. Worker replies use the same queue. File reads and digests post
+  their result there from their own queue, which wakes the main thread once.
+  A timer sleeps off the main thread and does the same.
   A main-loop callback uses `MainActor.assumeIsolated` when its declaration
   requires `@Sendable`. A delegate delivered on a background XPC queue
   belongs on a nonisolated helper.
@@ -838,12 +842,30 @@ flowchart LR
   counts again. This also covers work posted after that removal.
 . *Ordered callbacks share a queue.* Separate tasks can inherit different
   priorities. Their creation order does not guarantee delivery order.
-  `MainActorFIFO` appends startup opportunities, service answers,
+  `MainActorFIFO` appends startup opportunities, service answers, timers that are due,
   opened audio files, the end of playback,
   list and shader events and Metal timing callbacks under a mutex. One scheduled task takes the
   pending batch and releases the mutex before invoking any callback. Jobs
   posted during delivery wait for a later batch, even if a callback runs
-  a nested event loop. A delivered event still enters `TurnQueue` through
+  a nested event loop. A task runs at least one job and starts no other after
+  8 ms, half a frame, which includes the turns and layout of its jobs. Every task
+  begins with a message of its own on the main run loop. A block would not do,
+  because the loop can run several blocks between two messages. The loop serves one message
+  in each turn and serves its ports in turn, so input that is in that loop's queue waits for the task that is
+  running and at most one more: 16 ms and the last job of each of the two. The
+  count starts when the input reaches the loop. AppKit can also draw between two
+  tasks, and drawing isn't part of the 16 ms. Apple
+  doesn't promise that a port set serves its ports in turn. The host test
+  `MainActorOrderTests.inputWaitsForTwoPassesAtMost` fails if it stops doing so,
+  and `steadyAnswersLeaveInputItsTurn` does the same while a worker keeps
+  answering. Input that waits for an AppKit callback to return runs at the end of
+  the next task at the latest, whatever the jobs of that task do.
+  The number of answers doesn't change the wait. The 8 ms also cover the end of
+  the turn that the answers share: the task stops earlier by what the last such
+  end took, but by no more than 4 ms. So a first large group can go over the 8 ms
+  by its own update and layout, and the next one is smaller. One long job does delay input,
+  and a run lists its turn as over its time target. Steady input never keeps the
+  answers waiting. A delivered event still enters `TurnQueue` through
   `Host.send`.
 . *Only Sendable data crosses queues.* That includes bytes, `FileEntry`,
   job orders and outcomes. `RocList` and `RocBox` stay with their instance.
@@ -898,6 +920,34 @@ stateDiagram-v2
     Draining --> Retired : retire
     Retired --> Retired : drop further sends
 ....
+
+[#shared-answers]
+=== Answers that follow one another share a turn
+
+The host gives each answer of
+a service to the engine with `collect`, in the order of the queue. Its handler
+runs, and nothing is drawn. `settle` ends the turn: the engine updates once
+what all of them wrote, and the window has one layout pass. A task of
+`MainActorFIFO` settles after its last answer. Anything else that needs a turn
+settles first and then has its own, so a click keeps its place among the
+answers. When an answer cancels the request of a later one in the same turn,
+the engine drops that one and the host records it as cancelled. In a spec each
+answer has a turn of its own, because which answers are ready together depends
+on the Mac. A service posts an answer with `context.postAnswer`, which leaves the
+turn open. One answer ends it first: that of `Engine.environment`, because it
+reads the app's storage, and what earlier answers wrote there has to be applied.
+A group also ends early when the page has no room for the handles of its next
+answer. The handles that its handlers let go are free after that, so no answer is
+lost because others came with it. An answer that comes while an AppKit callback has left something in
+the queue only takes its place, and runs when the callback has returned.
+The answers that `(hold-worker-replies)` held share turns, and so
+do the intervals of one `(tick-interval MS)`.
+
+A person notices at most this. A click or key waits for the task that is running
+and one more, however many answers wait: 16 ms, the last job of each and what the end
+of a first large group takes over its 4 ms. An answer waits for the answers before
+it and for the end of its own group, which is one task. Input comes between the tasks, one message
+at a time, so it can't hold the answers up.
 
 [#the-recorder]
 == The recorder

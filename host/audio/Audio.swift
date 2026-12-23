@@ -843,14 +843,14 @@ final class AudioService: ServiceHandler, TimingAudio {
         }
         if !scheduled {
             scheduled = true
-            context.post { [weak self] in self?.flush() }
+            context.postAnswer { [weak self] in self?.flush() }
         }
     }
 
     private func flush() {
         guard context.canTurn() else { return }
         if context.applying() {
-            context.post { [weak self] in self?.flush() }
+            context.postAnswer { [weak self] in self?.flush() }
             return
         }
         scheduled = false

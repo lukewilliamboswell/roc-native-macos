@@ -410,8 +410,9 @@ The main actor checks that the job is still live and mints page handles.
 A successful answer (tag 10) carries the count, size, name and media type
 of each returned file followed by the output bytes. Another kind of handle adds
 nothing. `Host.answer` sends
-those bytes and the ordered handles through `roc_engine_handles`, or just
-the bytes through `roc_engine_event` when there are no handles. If the
+those bytes and the ordered handles through `roc_engine_collect`, and
+the answer can share its turn with others
+(xref:architecture.adoc#shared-answers[Answers that follow one another share a turn]). If the
 answer would exceed the page's available slots, the job reports
 `Lost(ResourceLimit)` and mints nothing. What moved then closes.
 

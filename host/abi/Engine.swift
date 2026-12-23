@@ -83,6 +83,25 @@ final class EngineInstance {
         return take(Roc.handlesForHost(current, cmds, work, node, handler, .ownedBytes(record), .ownedBoxesU64(handles)))
     }
 
+    /// Run the handler of a service answer in the turn that it shares with
+    /// those around it. The record and its handles move into Roc. `settle` ends
+    /// the turn, and no other entry may come before it.
+    func collect(request: UInt32, record: [UInt8], handles: [UnsafeMutableRawPointer]) {
+        guard let current = state else {
+            if dropped { return }
+            fatal("an answer before mount")
+        }
+        state = nil
+        state = Roc.collectForHost(current, request, .ownedBytes(record), .ownedBoxesU64(handles))
+    }
+
+    /// End the turn that the collected answers share, and return its batch.
+    func settle() -> [UInt8] {
+        guard let current = state else { return [] }
+        state = nil
+        return take(Roc.settleForHost(current, cmds, work))
+    }
+
     private func take(_ step: InitForHost) -> [UInt8] {
         state = step.state
         cmds = step.cmds

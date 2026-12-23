@@ -470,14 +470,13 @@ package final class ObserveTick {
         session.flushPageDetail()
     }
 
-    package func beginTurn(_ kind: TurnKind = .event, preparing: @MainActor () -> Void = {}) -> Turn {
+    package func beginTurn(_ kind: TurnKind = .event) -> Turn {
         session.beginAllocations()
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
         let outer = session.watch.exchangeTurn(.init(id: next, kind: Int64(kind.rawValue), engine: true))
         let outerEffects = turnEffects
         turnEffects = (0, 0)
-        preparing()
         let uptime = HostClock.now()
         session.runLoop?.beginTurn(at: Int64(HostClock.elapsed(from: session.origin, to: uptime)), input: input)
         return Turn(id: next, previous: previous, outer: outer, uptime: uptime, cpu: HostClock.threadCPU(), syncAtStart: syncNs,
@@ -497,7 +496,10 @@ package final class ObserveTick {
         let outerEffects: (started: Int64, ns: Int64)
     }
 
-    package func finishTurn(_ turn: Turn, engineDone: Int64, engineCPU: Int64? = nil, event: QueuedEvent?, handles: Bool, bytes: Int,
+    /// `answers` is how many service answers shared the turn, and `payloadBytes`
+    /// what they brought. An event of its own brings its payload.
+    package func finishTurn(_ turn: Turn, engineDone: Int64, engineCPU: Int64? = nil, event: QueuedEvent?, handles: Bool, answers: Int = 0,
+                    payloadBytes: Int? = nil, bytes: Int,
                     layout: Bool, totals: [UInt8: CommandTotals] = [:],
                     appliedAt: Int64? = nil, endedAt: UInt64 = HostClock.now()) {
         let cpu = HostClock.threadCPU()
@@ -519,8 +521,8 @@ package final class ObserveTick {
         commands += Int64(bytes)
         let row = ObserveRecord([
             session.ui, began, id, window, start, turn.id, Int64(event?.node ?? 0),
-            Int64(event?.handler ?? 0), end, elapsed, applied, Int64(event?.payload.count ?? 0),
-            Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs,
+            Int64(event?.handler ?? 0), end, elapsed, applied, Int64(payloadBytes ?? event?.payload.count ?? 0),
+            Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs, Int64(answers),
             cpu - turn.cpu, (engineCPU ?? cpu) - turn.cpu,
             turnEffects.started, turnEffects.ns,
         ], [Self.kind(event, handles: handles)])

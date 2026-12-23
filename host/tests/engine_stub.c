@@ -67,6 +67,44 @@ HandlesForHost roc_engine_handles(RocBox state, RocList commands, RocList work,
     return current.handles;
 }
 
+// The commands of the answers collected since the last settle. The word before
+// the bytes is their count of owners, which is zero for static data.
+static struct {
+    _Alignas(16) intptr_t header[2];
+    uint8_t bytes[1 << 20];
+} batch;
+static size_t batched;
+
+static void join(RocList commands) {
+    if (commands.length == 0) return;
+    const uint8_t *bytes = commands.elements;
+    // Each batch begins with its flags, and the joined one with the first's.
+    size_t from = batched ? 1 : 0, added = commands.length - from;
+    if (batched + added > sizeof(batch.bytes)) __builtin_trap();
+    memcpy(batch.bytes + batched, bytes + from, added);
+    batched += added;
+}
+
+RocBox roc_engine_collect(RocBox state, uint32_t request, RocList record_bytes, RocList handles) {
+    const uint32_t node = 0xffffffff;
+    EngineStubResults current = record(ROC_TEST_COLLECT);
+    if (current.eventCommands) current.eventCommands(node, request, record_bytes, &current.event.cmds);
+    join(current.event.cmds);
+    if (handles.length) {
+        if (current.handlesCall) current.handlesCall(node, request, record_bytes, handles);
+    } else if (current.eventCall) {
+        current.eventCall(node, request, record_bytes);
+    }
+    return state;
+}
+
+SettleForHost roc_engine_settle(RocBox state, RocList commands, RocList work) {
+    EngineStubResults current = record(ROC_TEST_SETTLE);
+    current.event.cmds = (RocList){ batched ? batch.bytes : NULL, batched, batched };
+    batched = 0;
+    return current.event;
+}
+
 void roc_engine_forget(RocBox held) {
     record(ROC_TEST_FORGET);
 }

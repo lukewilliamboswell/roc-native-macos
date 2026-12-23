@@ -15,7 +15,7 @@ enum WorkServiceTests {
             let requests = Requests(pending: pending)
             var answers = 0
             var callbacks: [@MainActor @Sendable () -> Void] = []
-            let context = ServiceContext(requests: requests, pageHandles: HandleTable(), post: { callbacks.append($0) },
+            let context = ServiceContext(requests: requests, pageHandles: HandleTable(), postAnswer: { callbacks.append($0) },
                                          deliver: { _, _, _, _, _, _ in answers += 1 })
             let service = WorkService(context)
             @MainActor func enqueue(_ id: UInt32) {

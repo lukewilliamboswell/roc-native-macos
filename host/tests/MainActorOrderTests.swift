@@ -18,6 +18,45 @@ enum MainActorOrderTests {
         }
     }
 
+    private final class TestClock: Sendable {
+        let now = Atomic<UInt64>(0)
+    }
+
+    /// Input to the main run loop. It counts the jobs that ran while each
+    /// message waited, and does what the input does.
+    @MainActor final class InputPort: NSObject, NSMachPortDelegate {
+        private let port = NSMachPort()
+        private let ran: () -> Int
+        private let act: () -> Void
+        private var sent = 0
+        private(set) var waited: [Int] = []
+
+        init(ran: @escaping () -> Int, act: @escaping () -> Void = {}) {
+            self.ran = ran
+            self.act = act
+            super.init()
+            port.setDelegate(self)
+            RunLoop.main.add(port, forMode: .common)
+        }
+
+        func send() {
+            sent = ran()
+            _ = port.send(before: .distantPast, components: nil, from: nil, reserved: 0)
+        }
+
+        nonisolated func handle(_ message: PortMessage) {
+            MainActor.assumeIsolated {
+                waited.append(ran() - sent)
+                act()
+            }
+        }
+
+        func close() {
+            RunLoop.main.remove(port, forMode: .common)
+            port.invalidate()
+        }
+    }
+
     private static func wait(until done: () -> Bool) throws {
         let end = Date().addingTimeInterval(10)
         while !done(), Date() < end {
@@ -185,6 +224,67 @@ enum MainActorOrderTests {
             try check(record.arrivals.isEmpty, "A deferral ran inline.")
             try wait { record.arrivals.count == 2 }
             try check(record.onMain && record.arrivals.sorted() == [1, 2], "A task missed the main actor.")
+        },
+        Case("MainActorOrderTests.inputWaitsForTwoPassesAtMost") {
+            // Each job takes 1 ms, and a message to a port stands for input:
+            // the window server's events reach the run loop in the same way.
+            let clock = TestClock()
+            let queue = MainActorFIFO { clock.now.load(ordering: .relaxed) }
+            let record = Record(), input = InputPort(ran: { record.arrivals.count })
+            // The loop serves one message in each turn, and others compete.
+            let others = (0..<5).map { _ in InputPort(ran: { 0 }) }
+            defer { for port in others + [input] { port.close() } }
+            for value in 0..<200 {
+                queue.post {
+                    record.receive(value)
+                    clock.now.add(1_000_000, ordering: .relaxed)
+                    if value % 50 == 10 { for port in others + [input] { port.send() } }
+                }
+            }
+            try wait { record.arrivals.count == 200 && input.waited.count == 4 }
+            try check(record.arrivals == Array(0..<200), "A pass that stopped early lost or reordered work.")
+            // The pass under way ends, and at most one more pass goes first.
+            try check(input.waited.allSatisfy { $0 <= 16 }, "Input waited for these numbers of jobs of 1 ms: \(input.waited)")
+        },
+        Case("MainActorOrderTests.steadyAnswersLeaveInputItsTurn") {
+            // A worker answers with 8 jobs of 1 ms as soon as its last 8 have
+            // run, so each pass finds the queue empty before the next answers.
+            let clock = TestClock(), rounds = 200
+            let queue = MainActorFIFO { clock.now.load(ordering: .relaxed) }
+            let record = Record(), input = InputPort(ran: { record.arrivals.count })
+            // Other messages keep the loop busy while the worker answers.
+            let others = (0..<5).map { _ in InputPort(ran: { 0 }, act: { usleep(200) }) }
+            defer { for port in others + [input] { port.close() } }
+            let next = DispatchSemaphore(value: 1)
+            DispatchQueue.global(qos: .userInteractive).async {
+                for round in 0..<rounds {
+                    next.wait()
+                    for n in 0..<8 {
+                        queue.post {
+                            record.receive(round * 8 + n)
+                            clock.now.add(1_000_000, ordering: .relaxed)
+                            if round % 10 == 3, n == 1 { for port in others + [input] { port.send() } }
+                            if n == 7 { next.signal() }
+                        }
+                    }
+                }
+            }
+            try wait { record.arrivals.count == rounds * 8 && input.waited.count == rounds / 10 }
+            try check(input.waited.allSatisfy { $0 <= 16 }, "Input waited for these numbers of jobs of 1 ms: \(input.waited)")
+        },
+        Case("MainActorOrderTests.slowJobsStillRun") {
+            // Every job is longer than a pass's share, and each pass runs one.
+            let clock = TestClock()
+            let queue = MainActorFIFO { clock.now.load(ordering: .relaxed) }
+            let record = Record()
+            for value in 0..<5 {
+                queue.post {
+                    record.receive(value)
+                    clock.now.add(3 * MainActorFIFO.share, ordering: .relaxed)
+                }
+            }
+            try wait { record.arrivals.count == 5 }
+            try check(record.arrivals == [0, 1, 2, 3, 4], "Slow work did not run in order.")
         },
         Case("MainActorOrderTests.mixedPriorities") {
             let queue = MainActorFIFO()

@@ -196,7 +196,20 @@ module service_requests_machine {
     state' = afterBatch.queued.foldl({ ...afterBatch, queued: List(), held: 0 }, deliver),
   }
 
+  // The queued answers share a turn. Every handler runs before the commands do.
+  // The first handler can cancel a request, also one whose answer the group
+  // has already taken. That answer changes nothing in the engine, and the
+  // host doesn't record it as delivered. Zero means that nothing is cancelled.
+  action group(id) = all {
+    not(state.closed) and state.queued.length() > 0,
+    id == 0 or (active(state, id) and state.queued[0].id != id),
+    val rest = { ...state, queued: List(), held: 0 }
+    state' = state.queued.foldl(if (id == 0) rest else cancel(rest, id), deliver),
+  }
+
   action step = any {
+    nondet id = ids.union(Set(0)).oneOf()
+    group(id),
     nondet id = ids.oneOf()
     nondet kind = kinds.oneOf()
     effect(id, kind),
@@ -496,6 +509,13 @@ module service_requests {
     .then(turn(0, 1)).then(cancelEffect(1)).then(effect(1, 1)).then(finishHttpPosted(1, 1))
     .then(finishHttpDelivered).then(turn(0, 1))
     .expect(state.log.foldl(List(), (out, f) => out.append(f.tag)) == List(26) and state.log[0].serial == 2 and allInvariants)
+
+  run cancelledInItsGroupTest = init
+    .then(effect(1, 3)).then(effect(2, 8)).then(effect(3, 3))
+    .then(fire(1)).then(deliverWorkPosted(2, 2, 2)).then(deliverWork).then(fire(3))
+    .then(group(2))
+    .expect(state.log.foldl(List(), (out, f) => out.append(f.id)) == List(1, 3) and
+      ids.forall(id => not(active(state, id))) and state.held == 0 and allInvariants)
 
   run intervalTickCancelTest = init
     .then(effect(1, 4)).then(fire(1)).then(fire(1)).then(turn(0, 1))

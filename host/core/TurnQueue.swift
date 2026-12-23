@@ -107,13 +107,18 @@ package struct QueuedEvent: Equatable {
         step = nil
     }
 
+    /// An answer of a service. It arrives on the effect node with its request.
+    package var isAnswer: Bool { node == Wire.effectNode && handler != 0 }
+
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])
 }
 
 /// The one order in which turns run. An event that arrives during a turn, or
 /// while an older event waits, is appended, so that nothing overtakes. The
 /// host drains the queue after every turn. A step waits in the same order, and
-/// what it sends runs at once, before the events behind it.
+/// what it sends runs at once, before the events behind it. Answers of services
+/// that follow one another share a turn: it begins with the first `collect`, and
+/// `settle` ends it before any other event has its turn.
 @MainActor
 package final class TurnQueue {
 
@@ -124,18 +129,32 @@ package final class TurnQueue {
 
     package private(set) var applying = false
     package private(set) var performing = false
-    package private(set) var queued: [QueuedEvent] = []
+    /// A turn that answers share is open. The host settles it before it asks for
+    /// a turn of another kind.
+    package private(set) var collecting = false
+    private var waiting = CountedQueue()
+    /// How many answers of each request wait.
+    private var waitingAnswers: [UInt32: Int] = [:]
+    /// How many events of each node wait.
+    private var waitingEvents: [UInt32: Int] = [:]
     package private(set) var retired = false
+
+    package var isEmpty: Bool { waiting.isEmpty }
+    package var next: QueuedEvent? { waiting.first }
+    /// Everything that waits. Each entry counts as looked at.
+    package var queued: [QueuedEvent] { waiting.all() }
+    package func takeVisits() -> Int64 { waiting.takeVisits() }
 
     package func send(_ event: QueuedEvent) -> Disposition {
         guard !retired else { return .dropped }
+        precondition(!collecting, "settle the collected answers before another event")
         guard mustWait else { return .run }
-        queued.append(event)
+        enqueue(event)
         return .queued
     }
 
     /// Whether an event that arrives now runs after another.
-    package var mustWait: Bool { applying || (!performing && !queued.isEmpty) }
+    package var mustWait: Bool { applying || (!performing && !waiting.isEmpty) }
 
     /// Whether something that the person did in this text control still waits
     /// for its turn.
@@ -146,37 +165,63 @@ package final class TurnQueue {
     /// Take the event's place in the order. The host drains the queue later.
     package func enqueue(_ event: QueuedEvent) {
         precondition(!retired, "cannot enqueue a turn on a retired page")
-        queued.append(event)
+        waiting.append(event)
+        waitingEvents[event.node, default: 0] += 1
+        if let id = event.service?.request.id { waitingAnswers[id, default: 0] += 1 }
     }
 
     package func removeServiceEvents(for request: ServiceRequest?) -> [QueuedEvent] {
-        var removed: [QueuedEvent] = []
-        queued.removeAll { event in
-            guard let delivery = event.service, request == nil || request == delivery.request else { return false }
-            removed.append(event)
-            return true
+        if let request, waitingAnswers[request.id] == nil { return [] }
+        return remove { event in
+            guard let delivery = event.service else { return false }
+            return request == nil || request == delivery.request
         }
+    }
+
+    private func remove(where leaves: (QueuedEvent) -> Bool) -> [QueuedEvent] {
+        let removed = waiting.removeAll(where: leaves)
+        for event in removed { hasLeft(event) }
         return removed
+    }
+
+    private func hasLeft(_ event: QueuedEvent) {
+        func one(fewer counts: inout [UInt32: Int], _ id: UInt32) {
+            let left = counts[id]! - 1
+            counts[id] = left == 0 ? nil : left
+        }
+        one(fewer: &waitingEvents, event.node)
+        if let id = event.service?.request.id { one(fewer: &waitingAnswers, id) }
     }
 
     /// The engine can give a removed node's id to another node. Take out the
     /// events that wait for the one that left.
     package func forget(node: UInt32) -> [QueuedEvent] {
-        guard queued.contains(where: { $0.node == node }) else { return [] }
-        let removed = queued.filter { $0.node == node }
-        queued.removeAll { $0.node == node }
-        return removed
+        guard waitingEvents[node] != nil else { return [] }
+        return remove { $0.node == node }
     }
 
     /// Mount and handles-kind turns run directly. The caller retries a deferred
     /// files turn on the main queue, before minting any handles for it.
     package func sendDirect() -> Disposition {
         if retired { return .dropped }
+        precondition(!collecting, "settle the collected answers before another turn")
         return mustWait ? .deferred : .run
     }
 
+    /// The answer that was just drained joins the turn that answers share.
+    package func collect() {
+        precondition(!applying && !retired, "cannot collect an answer on this queue")
+        collecting = true
+    }
+
+    /// End the turn that answers share. Its batch is applied next.
+    package func settle() {
+        precondition(collecting && !applying, "no collected answers to settle")
+        collecting = false
+    }
+
     package func beginApply() {
-        precondition(!applying && !retired, "cannot begin a turn on this queue")
+        precondition(!applying && !collecting && !retired, "cannot begin a turn on this queue")
         applying = true
     }
 
@@ -196,16 +241,21 @@ package final class TurnQueue {
 
     package func acknowledge() {
         guard !retired else { return }
-        queued.replaceSubrange(0..<0, with: [.startupAcknowledgement])
+        waiting.prepend(.startupAcknowledgement)
+        waitingEvents[Wire.effectNode, default: 0] += 1
     }
 
     package func drain() -> QueuedEvent? {
-        guard !applying, !performing, !retired, !queued.isEmpty else { return nil }
-        return queued.removeFirst()
+        guard !applying, !performing, !retired, let next = waiting.first else { return nil }
+        precondition(!collecting || next.isAnswer, "settle the collected answers before another event")
+        hasLeft(next)
+        return waiting.removeFirst()
     }
 
     package func retire() {
         retired = true
-        queued.removeAll()
+        waiting = CountedQueue()
+        waitingAnswers.removeAll()
+        waitingEvents.removeAll()
     }
 }

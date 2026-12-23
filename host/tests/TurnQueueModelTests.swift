@@ -11,6 +11,8 @@ enum TurnQueueModelTests {
         Case("TurnQueueModelTests.nothingOvertakesTest") { try nothingOvertakesTest() },
         Case("TurnQueueModelTests.nestedLoopRunsNothingTest") { try nestedLoopRunsNothingTest() },
         Case("TurnQueueModelTests.stepKeepsItsPlaceTest") { try stepKeepsItsPlaceTest() },
+        Case("TurnQueueModelTests.clickDuringAnswersTest") { try clickDuringAnswersTest() },
+        Case("TurnQueueModelTests.answersShareATurnTest") { try answersShareATurnTest() },
         Case("TurnQueueModelTests.removedNodeForgottenTest") { try removedNodeForgottenTest() },
         Case("TurnQueueModelTests.acknowledgeFirstTest") { try acknowledgeFirstTest() },
         Case("TurnQueueModelTests.noTurnAfterRetireTest") { try noTurnAfterRetireTest() },
@@ -21,13 +23,15 @@ enum TurnQueueModelTests {
     private static let first = QueuedEvent(node: 1, handler: 1, payload: [10])
     private static let second = QueuedEvent(node: 1, handler: 2, payload: [20])
     private static let third = QueuedEvent(node: 2, handler: 0, payload: [])
+    private static let answerA = QueuedEvent(node: UInt32.max, handler: 7, payload: [32])
+    private static let answerB = QueuedEvent(node: UInt32.max, handler: 8, payload: [32])
     private static let ack = QueuedEvent(node: UInt32.max, handler: 0, payload: [254])
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
         let queue = TurnQueue()
         var observed: ItfValue?
-        let fields = Set(["applying", "performing", "queued", "retired", "reply"])
+        let fields = Set(["applying", "collecting", "performing", "queued", "retired", "reply"])
         for index in trace.states.indices {
             var expected = String(describing: trace.states[index])
             do {
@@ -48,6 +52,7 @@ enum TurnQueueModelTests {
                 observed = .record([
                     "applying": .bool(queue.applying),
                     "performing": .bool(queue.performing),
+                    "collecting": .bool(queue.collecting),
                     "queued": .list(queue.queued.map(encodeEvent)),
                     "retired": .bool(queue.retired),
                     "reply": reply,
@@ -102,6 +107,8 @@ enum TurnQueueModelTests {
             }
             _ = queue.forget(node: node)
         case "sendDirect": return reply(queue.sendDirect())
+        case "collect": queue.collect()
+        case "settle": queue.settle()
         case "beginApply": queue.beginApply()
         case "endApply": queue.endApply()
         case "beginStep": queue.beginStep()
@@ -186,6 +193,38 @@ enum TurnQueueModelTests {
         turn(queue)
         queue.endStep()
         try check(queue.send(first) == .queued && queue.drain() == third, "The step changed the order behind it.")
+    }
+
+    private static func clickDuringAnswersTest() throws {
+        let queue = TurnQueue()
+        queue.enqueue(answerA)
+        try check(queue.drain() == answerA, "The answer did not drain.")
+        queue.collect()
+        queue.enqueue(first)
+        queue.enqueue(answerB)
+        queue.settle()
+        turn(queue)
+        try check(queue.drain() == first, "A later answer overtook a click.")
+        turn(queue)
+        try check(queue.drain() == answerB, "The click dropped a later answer.")
+        queue.collect()
+        try check(queue.drain() == nil && queue.collecting, "An empty queue ended the turn that answers share.")
+        queue.settle()
+        turn(queue)
+        try check(queue.drain() == nil && queue.send(first) == .run, "The last answer held back the next event.")
+    }
+
+    private static func answersShareATurnTest() throws {
+        let queue = TurnQueue()
+        queue.enqueue(answerA)
+        queue.enqueue(answerB)
+        try check(queue.drain() == answerA, "The first answer did not drain first.")
+        queue.collect()
+        try check(queue.drain() == answerB, "The second answer could not join the first.")
+        queue.collect()
+        queue.settle()
+        turn(queue)
+        try check(queue.send(first) == .run, "A settled group held back the next event.")
     }
 
     private static func removedNodeForgottenTest() throws {

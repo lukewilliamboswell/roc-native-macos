@@ -5,7 +5,7 @@
     (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
     (click (button "Inspect"))
     (await-work)
-    (expect-work (file-open = 0) (file-read = 2) (file-read-bytes = 42) (main-wake = 6))
+    (expect-work (file-open = 0) (file-read = 2) (file-read-bytes = 42) (main-wake = 3))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5

@@ -32,7 +32,12 @@ fail because a job's `job-allocations` or `job-allocated-bytes` grow too fast.
 
 Specs can use `(hold-worker-replies)` to control when real worker answers
 reach the app and exercise cancellation before the next `(await-work)`.
-Write it in `setup` when the app starts jobs as it mounts.
+Write it in `setup` when the app starts jobs as it mounts. The held answers
+then arrive together, in one turn.
+
+Answers of workers, files, timers, storage and other services that are ready at the same
+time share one update of the window. Capture schema 12 adds `answers` to
+`turns`: how many shared the turn.
 
 Releases replaces the `http-fetch` example. It lists a GitHub project’s
 releases, notes and downloadable files. The original screen moves to
@@ -361,6 +366,9 @@ tried to interrupt it.
 can have 10,240 files open at once instead of 256. Capture schema 9 adds
 `fds_open` to `samples` and the open handles of each kind in `handle_samples`.
 
+Thousands of answers from files, HTTP requests or worker jobs that arrive
+together no longer keep a click or a key waiting.
+
 `Ui.secure_field` masks typed characters, `Ui.search_field` sends an
 empty query when cleared, and `Ui.combo_box` offers suggestions while
 accepting free text. Specs can clear a search field and check whether
@@ -482,7 +490,8 @@ Graphics and `on_shader` hears `Fallback`.
 A capture says where the start of an app spends its time, until its first window
 is drawn: `macos.roc observe CAPTURE launch`.
 
-Specs and captures count the windows that closed as `window-close`.
+Specs and captures count the windows that closed as `window-close`, and the
+events and answers that the host took or looked at in its queue as `queue-visit`.
 
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 

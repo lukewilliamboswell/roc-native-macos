@@ -51,7 +51,8 @@ For an independent deferral or a result from another thread, use
 `host.canTurn()` and the identity of the originating view before sending
 an event. Pass values that are safe to transfer from a completion handler.
 If arrivals must stay in order, use `MainActorFIFO.shared.post { … }`.
-It schedules one main-actor task to drain a batch. Separate tasks may run
+It schedules one main-actor task to drain a batch, 8 ms of it at a time so
+that input gets in between. Separate tasks may run
 in a different order when priorities differ. Keep the audio render
 notification free of tasks and allocation.
 
@@ -100,6 +101,8 @@ input event when the user moves it.
   `ServiceContext`. Use its weak window lookup if the service needs a sheet.
 . Start asynchronous Swift work through `Requests.start`. Choose
   `awaitingWork: true` if `(await-work)` should wait for the request.
+  Use `Requests.start(offMain:)` when the work needs no main thread, and post the
+  answer to `MainActorFIFO`, so that the request wakes the main thread once.
   A native worker can take a claim with `holdPending` and complete from a
   callback. Implement `cancel` for native work that needs a stop signal
   and `teardown` for resources that belong to the handler.
@@ -257,7 +260,8 @@ Work a request does belongs to that request. Take its `RequestWork` from
 does the work, and call `count` there once for each batch of work. It is nil
 when nobody asked for counts. Let go of it when the work stops, because the
 request's work is complete only then. Bring the main thread back with
-`context.post(for:)`, which counts the wake, or count `mainWake` yourself in a
+`context.postAnswer(for:)` when all you do there is answer, or with
+`context.post(for:)`. Both count the wake. Or count `mainWake` yourself in a
 timer or a callback. Each run counts, although several can run in one wake. A
 run that serves several requests counts for the first.
 A command has no request to hold its counts, so its service gets them from

@@ -107,6 +107,9 @@ final class WorkService: ServiceHandler {
     /// cancellation belong to the frame until it reaches Roc.
     func deliverWork(_ request: ServiceRequest, _ output: [UInt8], _ handles: SentHandles,
                      recordOutcome: (ObserveOutcome) -> Void = { _ in }) {
+        // An open group of answers keeps the handles that its handlers let go.
+        // An answer in it can cancel this request.
+        if !pageHandles.hasRoom(for: handles) { context.closeAnswers() }
         guard context.requests.contains(request) else {
             recordOutcome(.cancelled)
             return
@@ -139,17 +142,19 @@ final class WorkService: ServiceHandler {
             work.schedule.limit = n
         case "hold-worker-replies":
             guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }
-            if work.heldReplies == nil { work.heldReplies = [] }
-        case "await-work" where work.heldReplies != nil:
-            // Keep the hold active while draining so no new reply can overtake these.
-            while let (worker, reply) = work.heldReplies?.first {
-                work.heldReplies?.removeFirst()
-                workerReplied(worker, reply, releasingHeld: true)
+            if work.heldAnswers == nil { work.heldAnswers = HeldAnswers() }
+        case "await-work" where work.heldAnswers != nil:
+            // Every job has answered first, so the group is the same on any Mac.
+            return .later { [weak self, weak host] in
+                guard let self, let host else { return .awaitWork }
+                guard await work.settled() else {
+                    return .failed("worker jobs were still running after 30 s, while the spec held their answers: \(work.summary)", nil)
+                }
+                releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }
+                return .awaitWork
             }
-            work.heldReplies = nil
-            return .awaitWork
         case "workers" where line.k > 0:
-            let schedule = work.schedule, counts = schedule.counts
+            let schedule = work.schedule, counts = work.counts
             host.emit("@\(line.k) obs")
             for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("peak-mib", work.memory.peakMib)] {
                 host.emit("|\(name) \(count)")

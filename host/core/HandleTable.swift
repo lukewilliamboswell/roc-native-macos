@@ -453,19 +453,22 @@ package final class HandleTable {
         return SentHandles(items)
     }
 
+    package func hasRoom(for message: SentHandles) -> Bool {
+        let kinds = message.kinds
+        var wanted: [HandleKind: Int] = [:]
+        for kind in kinds { wanted[kind, default: 0] += 1 }
+        return kinds.count <= capacity - liveCount
+            && wanted.allSatisfy { liveCount(of: $0.key) + $0.value <= $0.key.perInstance(in: capacity) }
+    }
+
     /// Take a message's handles, with a new box for each in the same order.
     /// Nil means that there is no room for all of them. The message then
     /// keeps them.
     package func receive(_ message: SentHandles) -> [UnsafeMutableRawPointer]? {
         guard message.count > 0 else { return [] }
         flushRouteTraces()
-        let kinds = message.kinds
-        var wanted: [HandleKind: Int] = [:]
-        for kind in kinds { wanted[kind, default: 0] += 1 }
-        guard kinds.count <= capacity - liveCount,
-              wanted.allSatisfy({ liveCount(of: $0.key) + $0.value <= $0.key.perInstance(in: capacity) })
-        else {
-            trace("receiveRefused", kinds.map { Int64($0.rawValue) })
+        guard hasRoom(for: message) else {
+            trace("receiveRefused", message.kinds.map { Int64($0.rawValue) })
             return nil
         }
         return message.take().map { kind, resource in

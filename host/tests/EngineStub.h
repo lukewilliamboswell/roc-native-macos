@@ -6,6 +6,7 @@
 
 typedef enum {
     ROC_TEST_ASK,
+    ROC_TEST_COLLECT,
     ROC_TEST_DROP,
     ROC_TEST_EVENT,
     ROC_TEST_HANDLES,
@@ -15,6 +16,7 @@ typedef enum {
     ROC_TEST_INIT,
     ROC_TEST_KEYS,
     ROC_TEST_PREPARE,
+    ROC_TEST_SETTLE,
     ROC_TEST_VERSION,
     ROC_TEST_WORK,
 } EngineStubCall;
@@ -32,6 +34,9 @@ typedef struct {
     uint32_t version;
     RocList work;
     RocList (*_Nullable workCall)(RocList job, RocList handles);
+    // A collected answer calls eventCommands, and then handlesCall if it has
+    // handles and eventCall if not. The node is the effect node. The settle
+    // that follows returns the commands of all of them.
     // Optionally produce a response from this event before eventCall consumes the payload.
     void (*_Nullable eventCommands)(uint32_t node, uint32_t handler, RocList payload, RocList *_Nonnull out);
     void (*_Nullable eventCall)(uint32_t node, uint32_t handler, RocList payload);

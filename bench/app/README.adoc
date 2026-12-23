@@ -49,6 +49,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `surface` | marks in one drawing
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered
+| `answers` | answers that one watch gets together
 | `memory, memory-free` | blocks that one job has live, under a memory limit and without one
 | `handles` | files that jobs make, the page holds and other jobs return
 | `database-table` | rows of a SQLite table, of which a job asks for three pages
@@ -107,10 +108,9 @@ that will remove it.
   2,560 bytes. One outgrows it between 16 and 20 rows and the other between 40
   and 64, so from fewer rows a doubling comes at one size and not at another.
 * `timers-together` runs at 16, 32 and 64 for now. When more intervals are due
-  together, their turns keep input waiting past a freeze, which no limit
-  accepts. The change that lays out only what moved makes each turn cheap, and
-  `plans/workers/15-deliver-answers-in-batches.md` lets input in between. Then
-  it can run at the sizes of `timers`.
+  together, their turn has one layout pass, but the pass measures all of them. The
+  change that lays out only what moved makes it cheap. Then it can run at the
+  sizes of `timers`.
 * `windows` stops at 48 windows. More is rare in an app, and AppKit then spends
   most of the turn ordering them, once for each window
   (`plans/foundation/18-order-windows-as-a-group.md`). It uses 3, 12 and 48,

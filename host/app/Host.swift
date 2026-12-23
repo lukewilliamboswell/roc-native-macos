@@ -162,13 +162,25 @@ package final class Host: NSObject {
     /// The labels whose text is being edited.
     var openEditors: [EditableLabel] = []
     /// An AppKit callback that has not returned left something in the queue.
-    private var inCallback = false
+    /// The next job of the main queue runs after it, whatever that job is.
+    private var inCallback: Bool { callback == MainActorFIFO.shared.started }
+    private var callback: UInt64?
+    private var drainsAfterPass = false
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
     /// No turn, batch or layout pass is running.
     private var betweenTurns: Bool { turnDepth == 0 && syncDepth == 0 && !turnQueue.applying }
     var lifecycleCanSettle: Bool { betweenTurns && deferredTokenDetaches.isEmpty }
+
+    /// The group of service answers that is open. See `collect`.
+    private var answers: AnswerGroup?
+    /// The answers of the group that is closing, until its commands have run.
+    private var settling = CountedQueue()
+    /// The most answers that share a turn. A spec gives each a turn of its own,
+    /// so that what a step does never depends on when a worker was ready.
+    var answerLimit = Int.max
+    private var answerScopes = 0
 
     convenience init(window: NSWindow, services: ServiceRegistry = .core, grants: GrantTable? = nil,
                      probes: Probes = .empty) {
@@ -192,6 +204,7 @@ package final class Host: NSObject {
         let context = ServiceContext(
             requests: requests, pageHandles: pageHandles, grants: self.grants, probes: probes,
             post: { [weak self] body in self?.post(body) },
+            postAnswer: { [weak self] body in self?.postAnswer(body) },
             deliver: { [weak self, pageHandles] ticket, tag, body, handles, last, timer in
                 if let self {
                     self.answer(ticket, tag: tag, body, handles: handles, last: last, timer: timer)
@@ -199,6 +212,10 @@ package final class Host: NSObject {
                     for handle in handles { pageHandles.releaseUnsent(handle) }
                 }
             },
+            fromTimer: { [weak self] body in
+                if let self { answeringFromTimer(body) } else { body() }
+            },
+            closeAnswers: { [weak self] in self?.closeAnswers() },
             hold: { [weak self] id, kind in self?.hold(id: id, kind) ?? false },
             denyHTTP: { [weak self] id, request, payload in self?.denyHTTP(id: id, request: request, payload: payload) },
             canTurn: { [weak self] in self?.canTurn() == true },
@@ -295,9 +312,10 @@ package final class Host: NSObject {
     /// The answer of a service stays behind the press. It could move what the
     /// person has just aimed at.
     func settleInput() {
+        closeAnswers()
         guard betweenTurns else { return }
         hearText()
-        if !turnQueue.queued.isEmpty { drain() }
+        if !turnQueue.isEmpty { drain() }
     }
 
     /// Do `body` when AppKit has returned from the callback that reports some
@@ -307,14 +325,33 @@ package final class Host: NSObject {
         guard canTurn() else { return }
         turnQueue.enqueue(QueuedEvent(InputStep(body)))
         waitForAppKit()
+        drainAfterPass()
+    }
+
+    /// Input that waits runs when AppKit has returned: with the next job that
+    /// needs the queue, and at the latest after the next pass of the main
+    /// queue, whatever its jobs do.
+    private func drainAfterPass() {
         post {}
+        guard !drainsAfterPass else { return }
+        drainsAfterPass = true
+        MainActorFIFO.shared.afterPass { [weak self] in
+            guard let self else { return }
+            drainsAfterPass = false
+            guard !turnQueue.isEmpty else { return }
+            if inCallback { drainAfterPass() } else { drain() }
+        }
     }
 
     /// Something in the queue needs AppKit to return first. What else this
     /// callback sends only takes its place, and posted work runs it all. A
     /// callback inside a turn, a batch or a step returns before that ends.
     private func waitForAppKit() {
-        if betweenTurns, !turnQueue.performing { inCallback = true }
+        // Between two answers that share a turn, that turn is open and calls nothing.
+        let open = answers?.nested == false ? 1 : 0
+        if turnDepth == open, syncDepth == 0, !turnQueue.applying, !turnQueue.performing {
+            callback = MainActorFIFO.shared.started
+        }
     }
 
     @objc private func popoverOwnerClosed(_ notification: Notification) {
@@ -342,6 +379,17 @@ package final class Host: NSObject {
     /// another has counted it before finishing, even across FIFO batches.
     /// Events that wait run before the body.
     package func post(_ body: @escaping @MainActor @Sendable () -> Void) {
+        post(sharingTurn: false, body)
+    }
+
+    /// Post work that needs no turn of its own, because it answers requests or
+    /// starts jobs. It leaves an open group of answers open, and what it answers
+    /// takes its place behind the events that wait.
+    func postAnswer(_ body: @escaping @MainActor @Sendable () -> Void) {
+        post(sharingTurn: true, body)
+    }
+
+    private func post(sharingTurn: Bool, _ body: @escaping @MainActor @Sendable () -> Void) {
         guard !turnQueue.retired else { return }
         pending.begin(.posted)
         MainActorFIFO.shared.post { [weak self, pending] in
@@ -349,7 +397,10 @@ package final class Host: NSObject {
                 pending.end(.posted)
                 self?.settleWindowLifecycle()
             }
-            if let self, !self.turnQueue.queued.isEmpty { self.drain() }
+            if let self, !sharingTurn {
+                self.closeAnswers()
+                if !self.turnQueue.isEmpty { self.drain() }
+            }
             guard self?.canTurn() == true else { return }
             body()
         }
@@ -380,8 +431,9 @@ package final class Host: NSObject {
     }
 
     func directTurn() -> TurnQueue.Disposition {
+        closeAnswers()
         guard canTurn() else { return .dropped }
-        if !turnQueue.queued.isEmpty, !inCallback { drain() }
+        if !turnQueue.isEmpty, !inCallback { drain() }
         return turnQueue.sendDirect()
     }
 
@@ -408,7 +460,7 @@ package final class Host: NSObject {
             turnQueue.enqueue(event)
             // No callback of AppKit's sends the text that a click ends.
             if !committingDrafts { waitForAppKit() }
-            post {}
+            drainAfterPass()
         case .immediate:
             deliver(event, as: turn)
         }
@@ -420,6 +472,7 @@ package final class Host: NSObject {
     }
 
     private func deliver(_ event: QueuedEvent, as kind: TurnKind) {
+        closeAnswers()
         guard turnQueue.send(event) == .run else {
             if !inCallback { drain() }
             return
@@ -433,6 +486,7 @@ package final class Host: NSObject {
     /// Several events, one engine turn each and in order, with one layout
     /// pass after the last: a pointer move can both leave and enter a view.
     func send(_ events: [QueuedEvent], as kind: TurnKind) {
+        closeAnswers()
         guard canTurn(), !events.isEmpty else { return }
         let input = observeInput()
         if turnQueue.mustWait {
@@ -573,38 +627,147 @@ package final class Host: NSObject {
         if let input = event.input { Observe.current?.runLoop?.cancelQueuedInput(input) }
     }
 
-    /// The events that wait, one turn each.
+    /// The events that wait, one turn each. Answers of services that follow one
+    /// another share a turn, which ends before anything else has one.
     func drain() {
         guard !turnQueue.applying, !turnQueue.performing else { return }
-        inCallback = false
-        let next = turnQueue.queued.first { $0.step == nil }
-        let standalone = observation?.isInCurrentRunLoop != true && next != nil && Observe.current != nil
-        let previous = standalone ? observeTick(next.flatMap { origin(of: $0) } ?? activeWindow) : nil
+        callback = nil
+        var ticking = false, previous: ObserveTick?
+        func endTicking() {
+            if ticking { endTick(previous) }
+            ticking = false
+        }
         defer {
-            if standalone { endTick(previous) }
+            endTicking()
             settleWindowLifecycle()
         }
-        while canTurn(), let event = turnQueue.drain() {
-            if let step = event.step {
-                turnQueue.beginStep()
-                step.body()
-                turnQueue.endStep()
-                continue
-            }
-            guard let delivery = event.service else {
+        while true {
+            let next = canTurn() ? turnQueue.next : nil
+            if let next, let delivery = next.service {
+                // The group can outlive this call, and has a tick of its own.
+                endTicking()
+                _ = turnQueue.drain()
+                // Cancel and teardown remove queued frames before this point.
+                precondition(canDeliver(delivery))
+                collect(next, delivery)
+            } else if answers != nil, next != nil || !answersStayOpen {
+                // The commands of the group can send events, and can take away
+                // the element that the next one is for.
+                closeAnswers()
+            } else if next != nil, let event = turnQueue.drain() {
+                if let step = event.step {
+                    turnQueue.beginStep()
+                    step.body()
+                    turnQueue.endStep()
+                    continue
+                }
+                if !ticking, observation?.isInCurrentRunLoop != true, Observe.current != nil {
+                    previous = observeTick(origin(of: event) ?? activeWindow)
+                    ticking = true
+                }
                 run(event, as: .event)
-                continue
-            }
-            // Cancel and teardown remove queued frames before this point.
-            precondition(canDeliver(delivery))
-            let timing: TurnKind = delivery.timer ? .timer : .event
-            if delivery.handles.isEmpty {
-                run(event, as: timing)
             } else {
-                timed(timing, event: event, handles: true) {
-                    engine.handles(node: event.node, handler: event.handler, record: event.payload, handles: delivery.handles)
+                return
+            }
+        }
+    }
+
+    // MARK: Answers that share a turn
+
+    /// An answer has its place in the queue, and runs now unless AppKit has to
+    /// return first.
+    func drainAnswers() {
+        if !inCallback { drain() }
+    }
+
+    /// Whether more answers can follow now: this pass of the main queue has
+    /// others to run, or the caller has said so.
+    private var answersStayOpen: Bool {
+        answers?.nested == false && (answerScopes > 0 || answers?.endsWithPass == true)
+    }
+
+    /// Answers that `body` gives share turns, at most `limit` or `answerLimit`
+    /// in each.
+    package func answeringTogether(limit: Int? = nil, _ body: () -> Void) {
+        let previous = answerLimit
+        if let limit { answerLimit = limit }
+        defer { answerLimit = previous }
+        answerScopes += 1
+        body()
+        answerScopes -= 1
+        guard answerScopes == 0, answers?.endsWithPass != true else { return }
+        closeAnswers()
+        if !turnQueue.isEmpty, !inCallback { drain() }
+    }
+
+    /// Answers that a timer of the run loop gives share a turn that ends with
+    /// `body`. A timer can fire in a run loop that a job of the main queue runs,
+    /// and what it answers must not wait for the end of that job.
+    func answeringFromTimer(_ body: () -> Void) {
+        answeringTogether(body)
+        guard answerScopes == 0 else { return }
+        closeAnswers()
+        if !turnQueue.isEmpty, !inCallback { drain() }
+    }
+
+    /// Run the handler of one answer. The first one of a group begins the turn.
+    /// `closeAnswers` ends it: the engine then refreshes once what they all
+    /// wrote, and the window is laid out once.
+    private func collect(_ event: QueuedEvent, _ delivery: ServiceDelivery) {
+        if answers == nil {
+            let nested = turnDepth > 0 || syncDepth > 0 || observation?.isInCurrentRunLoop == true
+            let previous = nested ? nil : observeTick(activeWindow)
+            let turn = beginTurn(delivery.timer ? .timer : .event, event: event)
+            answers = AnswerGroup(turn: turn, previous: previous, nested: nested)
+            if !nested {
+                answers?.endsWithPass = MainActorFIFO.shared.atEndOfPass { [weak self] in
+                    guard let self else { return }
+                    closeAnswers()
+                    if !turnQueue.isEmpty { drain() }
                 }
             }
+        }
+        turnQueue.collect()
+        answers?.members.append(event)
+        answers?.payloadBytes += event.payload.count
+        if delivery.last {
+            requests.collectedLast(delivery.request)
+            dropServiceDeliveries(for: delivery.request)
+        }
+        callEngine(in: answers!.turn) {
+            engine.collect(request: event.handler, record: event.payload, handles: delivery.handles)
+        }
+        if answers!.members.count >= answerLimit { closeAnswers() }
+    }
+
+    /// End the turn that the collected answers share. Every other turn does
+    /// this first, because the engine accepts nothing else before it.
+    func closeAnswers() {
+        guard let group = answers, !turnQueue.applying else { return }
+        precondition(!callingEngine, "an answer's handler cannot end its group")
+        answers = nil
+        settling = group.members
+        turnQueue.settle()
+        let batch = callEngine(in: group.turn) { halted ? [] : engine.settle() }
+        endTurn(group.turn, batch: batch, answers: group)
+        if !group.nested { endTick(group.previous) }
+    }
+
+    /// The answers of a group that its own commands did not cancel are
+    /// delivered. An answer can cancel the request of a later one: the engine
+    /// then drops that one, and its request is no longer in flight here.
+    private func finishAnswers() {
+        var delivered = settling
+        settling = CountedQueue()
+        for answer in delivered.all() {
+            guard let delivery = answer.service, requests.contains(delivery.request) else { continue }
+            finishDelivery(delivery, payload: answer.payload)
+        }
+        let visits = delivered.takeVisits() + turnQueue.takeVisits()
+        if let owner = eventWindow ?? activeWindow {
+            owner.work.queueVisit += visits
+        } else {
+            pendingTurnWork.queueVisit += visits
         }
     }
 
@@ -666,60 +829,105 @@ package final class Host: NSObject {
     /// each half took, and `ROC_BENCH=1` records each phase (Bench.swift).
     func timed(_ kind: TurnKind = .event, layout: Bool = true,
                event: QueuedEvent? = nil, handles: Bool = false, _ call: () -> [UInt8]) {
-        withinTurn {
-            let previousWindow = eventWindow
-            eventWindow = event.flatMap(origin(of:))
-            defer { eventWindow = previousWindow }
-            let tick = observation
-            let previousInput = tick?.input
-            tick?.input = event?.input
-            defer { tick?.input = previousInput }
-            // Give the response its turn ID before completing the request.
-            // The shared engine interval starts after this bookkeeping.
-            @MainActor func prepare() {
-                if let event, let delivery = event.service { finishDelivery(delivery, payload: event.payload) }
-            }
-            let turn = tick?.beginTurn(ObserveTick.turnKind(event, handles: handles), preparing: prepare)
-            if tick == nil { prepare() }
-            probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
-            if let owner = eventWindow ?? activeWindow {
-                owner.work.rocTurn += 1
-            } else {
-                pendingTurnWork.rocTurn += 1
-            }
-            let batch = Signposts.measure(.turn(id: turn?.id ?? 0,
-                                                kind: ObserveTick.turnKind(event, handles: handles).rawValue,
-                                                node: event?.node ?? 0, handler: event?.handler ?? 0)) {
-                callEngine(call)
-            }
-            probes.report { $0.engineReturned(batchBytes: batch.count, at: $1) }
-            let engineCPU = tick.map { _ in HostClock.threadCPU() }
-            tick?.engineReturned()
-            let observedEnd = tick.map { tick in
-                if let captureProbe, captureProbe.session === tick.session { return captureProbe.engineDone }
-                return tick.session.now()
-            }
-            if let tick, let input = tick.input, let turn, let observedEnd {
-                tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
-            }
-            pageHandles.flushRouteTraces()
-            var totals: [UInt8: CommandTotals] = [:]
-            LayoutCounts.charging(eventWindow ?? activeWindow) {
-                totals = applyBatch(batch, layout: layout, mount: kind == .mount)
-            }
-            let ended = tick.map { _ in HostClock.now() }
-            if let tick, let turn, let observedEnd, let ended {
-                let applied = captureProbe?.session === tick.session ? captureProbe?.appliedAt : nil
-                tick.finishTurn(turn, engineDone: observedEnd, engineCPU: engineCPU, event: event, handles: handles, bytes: batch.count,
-                                layout: layout, totals: totals, appliedAt: applied, endedAt: ended)
-            }
-            probes.report(at: ended) { $0.turnEnded(at: $1) }
+        let turn = beginTurn(kind, layout: layout, event: event, handles: handles)
+        endTurn(turn, batch: callEngine(in: turn, call))
+    }
+
+    /// A turn that has begun. Its engine calls are measured with
+    /// `callEngine(in:)`, and `endTurn` applies its one batch.
+    private struct RunningTurn {
+        let kind: TurnKind
+        let layout: Bool
+        let event: QueuedEvent?
+        let handles: Bool
+        let tick: ObserveTick?
+        let turn: ObserveTick.Turn?
+        let previousWindow: WindowHost?
+        let previousInput: Int64?
+        let suspended: SuspendedWork
+    }
+
+    /// Service answers that share a turn.
+    private struct AnswerGroup {
+        let turn: RunningTurn
+        let previous: ObserveTick?
+        /// Whether it began inside another turn, which it cannot outlive.
+        let nested: Bool
+        var endsWithPass = false
+        var members = CountedQueue()
+        var payloadBytes = 0
+    }
+
+    private func beginTurn(_ kind: TurnKind, layout: Bool = true, event: QueuedEvent?, handles: Bool = false) -> RunningTurn {
+        precondition(answers == nil, "the open group of answers must end first")
+        let suspended = enterTurn()
+        let previousWindow = eventWindow
+        eventWindow = event.flatMap(origin(of:))
+        let tick = observation
+        let previousInput = tick?.input
+        tick?.input = event?.input
+        let turn = tick?.beginTurn(ObserveTick.turnKind(event, handles: handles))
+        probes.report(at: turn?.uptime) { $0.turnBegan(kind, at: $1) }
+        if let owner = eventWindow ?? activeWindow {
+            owner.work.rocTurn += 1
+        } else {
+            pendingTurnWork.rocTurn += 1
         }
+        return RunningTurn(kind: kind, layout: layout, event: event, handles: handles, tick: tick, turn: turn,
+                           previousWindow: previousWindow, previousInput: previousInput, suspended: suspended)
+    }
+
+    private func callEngine<Result>(in running: RunningTurn, _ call: () -> Result) -> Result {
+        let event = running.event
+        return Signposts.measure(.turn(id: running.turn?.id ?? 0,
+                                       kind: ObserveTick.turnKind(event, handles: running.handles).rawValue,
+                                       node: event?.node ?? 0, handler: event?.handler ?? 0)) {
+            callEngine(call)
+        }
+    }
+
+    private func endTurn(_ running: RunningTurn, batch: [UInt8], answers group: AnswerGroup? = nil) {
+        let tick = running.tick, turn = running.turn
+        probes.report { $0.engineReturned(batchBytes: batch.count, at: $1) }
+        let engineCPU = tick.map { _ in HostClock.threadCPU() }
+        tick?.engineReturned()
+        let observedEnd = tick.map { tick in
+            if let captureProbe, captureProbe.session === tick.session { return captureProbe.engineDone }
+            return tick.session.now()
+        }
+        if let tick, let input = tick.input, let turn, let observedEnd {
+            tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
+        }
+        pageHandles.flushRouteTraces()
+        var totals: [UInt8: CommandTotals] = [:]
+        LayoutCounts.charging(eventWindow ?? activeWindow) {
+            totals = applyBatch(batch, layout: running.layout, mount: running.kind == .mount)
+        }
+        let ended = tick.map { _ in HostClock.now() }
+        if let tick, let turn, let observedEnd, let ended {
+            let applied = captureProbe?.session === tick.session ? captureProbe?.appliedAt : nil
+            tick.finishTurn(turn, engineDone: observedEnd, engineCPU: engineCPU, event: running.event, handles: running.handles,
+                            answers: group?.members.count ?? 0,
+                            payloadBytes: group?.payloadBytes,
+                            bytes: batch.count, layout: running.layout, totals: totals, appliedAt: applied, endedAt: ended)
+        }
+        probes.report(at: ended) { $0.turnEnded(at: $1) }
+        tick?.input = running.previousInput
+        eventWindow = running.previousWindow
+        leaveTurn(running.suspended)
     }
 
     /// Layout may synchronously run another turn after the engine has
     /// returned. Teardown waits for those nested turns and layouts to finish.
     private func withinTurn(_ perform: () -> Void) {
+        let suspended = enterTurn()
+        perform()
+        leaveTurn(suspended)
+    }
+
+    private typealias SuspendedWork = [(WindowHost, WindowHost.WorkSpan)]
+
+    private func enterTurn() -> SuspendedWork {
         turnDepth += 1
         let suspended = !trackingWork ? [] : windows.compactMap { window in
             window.suspendSyncWork().map { (window, $0) }
@@ -727,15 +935,16 @@ package final class Host: NSObject {
         if trackingWork, turnDepth == 1 {
             for window in windows { recordIdleWork(of: window, turnBegan: true) }
         }
-        defer {
-            for (window, span) in suspended { window.resumeSyncWork(span) }
-            if trackingWork, turnDepth == 1 {
-                for window in windows { window.collectWork() }
-            }
-            turnDepth -= 1
-            finishTurnOrSync()
+        return suspended
+    }
+
+    private func leaveTurn(_ suspended: SuspendedWork) {
+        for (window, span) in suspended { window.resumeSyncWork(span) }
+        if trackingWork, turnDepth == 1 {
+            for window in windows { window.collectWork() }
         }
-        perform()
+        turnDepth -= 1
+        finishTurnOrSync()
     }
 
     /// Take the work that services counted on their own threads. It belongs
@@ -767,7 +976,7 @@ package final class Host: NSObject {
         if !sizes.isEmpty { session.recordSizeRequests(window: window.observationID, at: session.now(), sizes.rows) }
     }
 
-    private func callEngine(_ call: () -> [UInt8]) -> [UInt8] {
+    private func callEngine<Result>(_ call: () -> Result) -> Result {
         precondition(!callingEngine, "cannot enter a running page engine")
         callingEngine = true
         defer { callingEngine = false }
@@ -786,12 +995,13 @@ package final class Host: NSObject {
 
     func apply(_ batch: [UInt8], layout: Bool = true) {
         apply({ batch }, layout: layout)
-        if !turnQueue.queued.isEmpty { post {} }
+        if !turnQueue.isEmpty { post {} }
     }
     #endif
 
     private func applyBatch(_ batch: [UInt8], layout: Bool, mount: Bool = false) -> [UInt8: CommandTotals] {
         guard !turnQueue.retired else {
+            settling = CountedQueue()
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             return [:]
         }
@@ -815,6 +1025,7 @@ package final class Host: NSObject {
             if mount, documentWindows.isEmpty { updateWindowDeclaration() }
             recordBatch()
             reconcileText()
+            finishAnswers()
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }
             // An earlier attribute can require layout without marking an owner dirty.
             if layout { sync() }
@@ -1068,6 +1279,7 @@ package final class Host: NSObject {
         let accessibilityChanges = reconcileSurfaceAccessibility()
         // Freeze this batch before a layout or probe calls into another turn.
         announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
+        finishAnswers()
         turnQueue.endApply()
         if !unheardText.isEmpty { hearTextLater() }
         // The engine accepts no other event before this one, and layout can send some.
@@ -1315,6 +1527,7 @@ package final class Host: NSObject {
                     pending.end(.posted)
                     settleWindowLifecycle()
                 }
+                closeAnswers()
                 let detaches = deferredTokenDetaches
                 deferredTokenDetaches.removeAll(keepingCapacity: true)
                 for detach in detaches { detach() }

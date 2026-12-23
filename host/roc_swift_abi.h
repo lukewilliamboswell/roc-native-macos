@@ -77,6 +77,8 @@ typedef EventForHost HandlesForHost;
 
 typedef EventForHost InitForHost;
 
+typedef EventForHost SettleForHost;
+
 // Runtime symbols the host defines; compiled Roc calls them directly.
 // roc_alloc and roc_realloc never return NULL.
 void *_Nonnull roc_alloc(size_t length, size_t alignment);
@@ -88,6 +90,7 @@ void roc_crashed(const uint8_t *_Nullable bytes, size_t len);
 
 // Provided symbols.
 AskForHost roc_engine_ask(RocBox, RocList, RocList);
+RocBox roc_engine_collect(RocBox, uint32_t, RocList, RocList);
 void roc_engine_drop(RocBox, RocList, RocList);
 EventForHost roc_engine_event(RocBox, RocList, RocList, uint32_t, uint32_t, RocList);
 void roc_engine_forget(RocBox);
@@ -97,6 +100,7 @@ InitForHost roc_engine_init(RocList);
 RocList roc_engine_keys(void);
 RocBox roc_engine_prepare(RocList, RocList);
 void roc_engine_register_grants(void);
+SettleForHost roc_engine_settle(RocBox, RocList, RocList);
 uint32_t roc_engine_version(void);
 RocList roc_engine_work(RocList, RocList);
 
@@ -133,6 +137,12 @@ static inline _Noreturn void roc_guard_unwind(jmp_buf *_Nonnull jump) { _longjmp
 static __attribute__((noinline)) bool roc_guarded_roc_engine_ask(jmp_buf *_Nonnull jump, AskForHost *_Nonnull out, RocBox arg0, RocList arg1, RocList arg2) {
     if (_setjmp(*jump) != 0) return false;
     *out = roc_engine_ask(arg0, arg1, arg2);
+    return true;
+}
+
+static __attribute__((noinline)) bool roc_guarded_roc_engine_collect(jmp_buf *_Nonnull jump, RocBox *_Nonnull out, RocBox arg0, uint32_t arg1, RocList arg2, RocList arg3) {
+    if (_setjmp(*jump) != 0) return false;
+    *out = roc_engine_collect(arg0, arg1, arg2, arg3);
     return true;
 }
 
@@ -187,6 +197,12 @@ static __attribute__((noinline)) bool roc_guarded_roc_engine_prepare(jmp_buf *_N
 static __attribute__((noinline)) bool roc_guarded_roc_engine_register_grants(jmp_buf *_Nonnull jump) {
     if (_setjmp(*jump) != 0) return false;
     roc_engine_register_grants();
+    return true;
+}
+
+static __attribute__((noinline)) bool roc_guarded_roc_engine_settle(jmp_buf *_Nonnull jump, SettleForHost *_Nonnull out, RocBox arg0, RocList arg1, RocList arg2) {
+    if (_setjmp(*jump) != 0) return false;
+    *out = roc_engine_settle(arg0, arg1, arg2);
     return true;
 }
 

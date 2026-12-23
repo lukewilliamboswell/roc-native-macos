@@ -4,7 +4,7 @@
 /// (Copyright © 2026 Luke Boswell, UPL 1.0). See LICENSE.
 enum ObserveSchema {
     /// `check -- tool --update` copies this to the tool, which reads no other.
-    static let version = "11"
+    static let version = "12"
     static let create = """
         CREATE TABLE metadata (
             key TEXT PRIMARY KEY,
@@ -90,6 +90,7 @@ enum ObserveSchema {
             coalesced INTEGER NOT NULL CHECK (coalesced IN (0, 1)),
             alloc_bytes INTEGER NOT NULL,
             alloc_calls INTEGER NOT NULL,
+            answers INTEGER NOT NULL,
             effect_id INTEGER NOT NULL,
             cpu_ns INTEGER NOT NULL,
             engine_cpu_ns INTEGER NOT NULL,

@@ -107,6 +107,24 @@ extension RocList {
 /// The page's provided procedures.
 @MainActor
 package enum Roc {
+    /// `collect_for_host` (`roc_engine_collect`). Every refcounted argument (list or box)
+    /// moves into Roc: do not use or release it after the call. The
+    /// result is owned by the caller; an opaque box in it can only be
+    /// released by passing it back to Roc.
+    package static func collectForHost(_ arg0: RocBox?, _ arg1: UInt32, _ arg2: RocList, _ arg3: RocList) -> RocBox? {
+        roc_engine_collect(arg0, arg1, arg2, arg3)
+    }
+
+    /// `collect_for_host` under the jump point `jump` (`roc_guarded_roc_engine_collect`):
+    /// as `collectForHost`, except that `roc_guard_unwind(jump)` from
+    /// inside the call comes back here with no result (nil, or false),
+    /// abandoning everything the call held. The arguments move into
+    /// Roc either way.
+    package static func collectForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: UInt32, _ arg2: RocList, _ arg3: RocList) -> RocBox?? {
+        var out: RocBox? = nil
+        return roc_guarded_roc_engine_collect(jump, &out, arg0, arg1, arg2, arg3) ? .some(out) : .none
+    }
+
     /// `drop_for_host` (`roc_engine_drop`). Every refcounted argument (list or box)
     /// moves into Roc: do not use or release it after the call. The
     /// result is owned by the caller; an opaque box in it can only be
@@ -229,6 +247,24 @@ package enum Roc {
     /// Roc either way.
     package static func registerGrantsForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>) -> Bool {
         roc_guarded_roc_engine_register_grants(jump)
+    }
+
+    /// `settle_for_host` (`roc_engine_settle`). Every refcounted argument (list or box)
+    /// moves into Roc: do not use or release it after the call. The
+    /// result is owned by the caller; an opaque box in it can only be
+    /// released by passing it back to Roc.
+    package static func settleForHost(_ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList) -> SettleForHost {
+        roc_engine_settle(arg0, arg1, arg2)
+    }
+
+    /// `settle_for_host` under the jump point `jump` (`roc_guarded_roc_engine_settle`):
+    /// as `settleForHost`, except that `roc_guard_unwind(jump)` from
+    /// inside the call comes back here with no result (nil, or false),
+    /// abandoning everything the call held. The arguments move into
+    /// Roc either way.
+    package static func settleForHostGuarded(_ jump: UnsafeMutablePointer<jmp_buf>, _ arg0: RocBox?, _ arg1: RocList, _ arg2: RocList) -> SettleForHost? {
+        var out: SettleForHost = SettleForHost()
+        return roc_guarded_roc_engine_settle(jump, &out, arg0, arg1, arg2) ? .some(out) : .none
     }
 
     /// `version_for_host` (`roc_engine_version`). Every refcounted argument (list or box)

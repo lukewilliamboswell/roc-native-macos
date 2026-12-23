@@ -404,14 +404,18 @@ flash detection rule.
 `turns.id` identifies one engine call. `tick_id` joins to `ticks.id`
 and `thread_id` to `threads.id`. `node` and `handler` identify the
 recipient. Both are zero on mount. The effect node uses the handler
-as the request number. `effect_id` repeats that number for an
-`effect-answer` and is zero otherwise.
+as the request number. `answers` counts the answers of services that shared
+the turn, and is zero for any other. `effect_id` is the request of the first
+of them, and zero for a turn without one. The rows of `effects` with this
+`turn_id` name them all.
 
-`kind` is `mount, event, handles` for file or worker handle delivery,
-`effect-answer` for an ordinary service reply, `opportunity` for scheduled
+`kind` is `mount, event, handles` for files that a person dropped or chose,
+`effect-answer` for answers of services, with or without handles, `opportunity` for scheduled
 engine work or `private` for the startup acknowledgement.
 `start_ns` and `end_ns` bracket the turn, including window updates.
-`engine_ns` and `apply_ns` give the engine and command phases.
+`engine_ns` and `apply_ns` give the engine and command phases. Of answers that
+share a turn, `engine_ns` runs from the first handler to the end of the refresh,
+with what the host does between two handlers.
 `payload_bytes` and `command_bytes` count input and output bytes.
 `coalesced` is `1` when layout is deferred to a later turn in this tick,
 otherwise `0`. `alloc_bytes` counts requested bytes for this turn's
@@ -485,6 +489,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `main-wake` | Times the main thread ran something for a request after the turn that made it, in `request_work`: a task or a job that starts, a timer, a sample, a report of progress or a result. Several can run in one wake. When one run serves several requests, the first of them has the count, so for subscriptions read `total` and not `p50`
 | `wake-without-turn` | Times a timer or a callback of the host ran and changed nothing. The main window has the count, in `idle_work` alone, and no spec can bound it
 | `window-close` | Windows that the host closed. No update of a window follows its close, so `idle_work` has the row, at the time of the close
+| `queue-visit` | Events and answers that the host took from the queue of turns or from a group of answers, or looked at there. An event that runs at once never waits and has none. An answer has two, however many wait with it. More for each answer when more wait means that something searches the queue for each
 |===
 
 The counters describe host operations. `constraint-pass` and
@@ -767,7 +772,7 @@ that never returns has `started` and no end. Each delivered HTTP progress sample
 A late answer to a cancelled request adds no event.
 
 `delivered` names the turn that took the final answer, including a timeout.
-Its `effect_id` matches the turn's `handler`. Other than `requested` and
+The turn's `handler` is the `effect_id` of the first of its answers. Other than `requested` and
 `delivered`, rows have a zero `turn_id`. `ts_ns` is the event time and
 `bytes` counts the answer envelope where present. For file and worker jobs
 `completed` has the time their work ended, so the wait for the main thread is

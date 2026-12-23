@@ -407,6 +407,42 @@ enum InputOrderTests {
                 try check(host.primaryWindow.work.inputIgnored - before == 1, "The second click left no trace.")
             }
         },
+        Case("InputOrderTests.inputKeepsItsOrderAmongManyAnswers") {
+            try withDraft { host, _ in
+                // Longer turns only mean fewer answers in a pass.
+                AlertTests.answer = { event in
+                    if event.node == Wire.effectNode { usleep(1000) }
+                    return []
+                }
+                let count = 60
+                let answered = { AlertTests.events.count { $0.node == Wire.effectNode } }
+                for id in UInt32(1)...UInt32(count) {
+                    host.requests.begin(id, kind: 3, handler: nil, allowsUpdates: false)
+                    let request = try require(host.request(id), "The request is not in flight.")
+                    MainActorFIFO.shared.post { host.answer(request, tag: 0, [], last: true) }
+                }
+                var answersBeforeClick: Int?, failed: (any Error)?
+                let click = MainActorOrderTests.InputPort(ran: answered) {
+                    do { try press(button, in: host) } catch { failed = error }
+                    answersBeforeClick = answered()
+                }
+                // The person leaves the label, and then clicks.
+                let edit = MainActorOrderTests.InputPort(ran: answered) {
+                    if !host.primaryWindow.window.makeFirstResponder(nil) { failed = ItfProblem("The label kept its editor.") }
+                    click.send()
+                }
+                defer {
+                    edit.close()
+                    click.close()
+                }
+                edit.send()
+                try MainLoop.wait { answered() == count && answersBeforeClick != nil }
+                if let failed { throw failed }
+                let input = AlertTests.events.filter { $0.node != Wire.effectNode }.map(\.node)
+                try check(input == [label, button], "The app heard \(input) in place of the edit and then the click.")
+                try check(answersBeforeClick! < count, "The click ran after every answer.")
+            }
+        },
         Case("InputOrderTests.clickFollowsInputQueuedDuringDirectTurn") {
             try withDraft { host, _ in
                 host.turnQueue.enqueue(QueuedEvent(node: label, handler: label, payload: Array("older".utf8)))
@@ -511,7 +547,7 @@ enum InputOrderTests {
             + listen("keydown", at: 30, kind: 4, policies: 16)
     }
 
-    private static func listen(_ event: String, at id: UInt32, kind: UInt8 = 0, policies: UInt32 = 0) -> [UInt8] {
+    static func listen(_ event: String, at id: UInt32, kind: UInt8 = 0, policies: UInt32 = 0) -> [UInt8] {
         var bytes: [UInt8] = [11]
         Wire.putU32(&bytes, id)
         Wire.putU32(&bytes, id)

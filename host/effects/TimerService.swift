@@ -31,7 +31,11 @@ final class TimerService: ServiceHandler {
         let ms = UInt32(line.fields.first ?? "") ?? 0
         let problem: String?
         switch line.verb {
-        case "tick-interval": problem = held.tickInterval(ms: ms, deliver: host.deliverHeld)
+        case "tick-interval":
+            // Intervals that are due together share turns, as they do in the app.
+            var refusal: String?
+            host.answeringTogether(limit: .max) { refusal = held.tickInterval(ms: ms, deliver: host.deliverHeld) }
+            problem = refusal
         case "fire-timer": problem = held.fireTimer(ms: ms, deliver: host.deliverHeld)
         default: return nil
         }
@@ -40,25 +44,32 @@ final class TimerService: ServiceHandler {
     }
 }
 
-
 private extension Clock where Duration == Swift.Duration {
     @MainActor
     func startTimer(_ request: ServiceRequest, context: ServiceContext, period: Duration, repeats: Bool) {
-        let first = now.advanced(by: period)
-        context.requests.start(request) { [context] in
-            var deadline = first
-            repeat {
-                do { try await sleep(until: deadline, tolerance: .zero) } catch { return }
-                guard !Task.isCancelled, context.requests.contains(request) else { return }
+        wait(request, context: context, until: now.advanced(by: period), period: period, repeats: repeats)
+    }
+
+    /// Sleep off the main thread, and wake it once with all other posted work,
+    /// so that input gets in before many timers. An interval sets its next
+    /// deadline after its turn, so at most one tick waits.
+    @MainActor
+    private func wait(_ request: ServiceRequest, context: ServiceContext, until deadline: Instant,
+                      period: Duration, repeats: Bool) {
+        context.requests.start(offMain: request) {
+            do { try await sleep(until: deadline, tolerance: .zero) } catch { return }
+            MainActorFIFO.shared.post {
+                guard context.requests.contains(request) else { return }
                 context.woke(request)
                 let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
                 var body: [UInt8] = []
                 Wire.putI64(&body, timestamp)
                 context.answer(request, tag: 5, body, last: !repeats, timer: true)
+                guard repeats, context.requests.contains(request) else { return }
+                context.requests.stopTask(request)
                 // A stalled main actor cannot emit catch-up ticks.
-                let resumed = now
-                deadline = max(deadline, resumed).advanced(by: period)
-            } while repeats && !Task.isCancelled
+                wait(request, context: context, until: max(deadline, now).advanced(by: period), period: period, repeats: true)
+            }
         }
     }
 }

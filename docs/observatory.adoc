@@ -132,7 +132,7 @@ roc run macos observe CAPTURE effects
 Each row is one kind of request and one kind of work, with the median and
 the largest count of a single request. Compare the count with what the app
 showed: `file-read-bytes` with the bytes it used, and `main-wake` with the
-two that a file request needs. A row whose `part` is `after-end` is work for
+one that a file request needs. A row whose `part` is `after-end` is work for
 a request that nobody waited for any more. A `max` far above `p50` is one request that
 did more than the others. Substitute its `most_in_request` for `REQUEST` to
 see when it ran and how it ended.

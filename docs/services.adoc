@@ -364,6 +364,11 @@ file the user gave it. A builder never outlives its job, and a job may
 append at most 256 MiB. The window sees nothing of a job until it answers.
 These effects are only for jobs: page code cannot call them.
 
+Answers that come together:: The app gets answers in the order in which they
+arrive, and the handler runs once for each. Those that are ready together share
+one update of the window, so thousands of them do not hold up a click. Each
+handler sees what the ones before it wrote.
+
 Waiting:: `System.sleep!(ms)` waits at least that many milliseconds. A job
 that waits holds no worker and no thread, so other jobs run meanwhile, and
 thousands can wait at once. `0` lets the jobs that are running go first and keeps

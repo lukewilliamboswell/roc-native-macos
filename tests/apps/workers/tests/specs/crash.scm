@@ -9,8 +9,11 @@
     (click (button "Crash a job"))
     (await-work)
     (expect-workers :lost 1 :answered 0)
+    (hold-worker-replies)
     (click (button "Run 24 jobs"))
     (await-work)
+    ; Each answer is taken from the queue once and finished once.
+    (expect-work (roc-turn <= 2) (queue-visit <= 48))
     (expect-workers :limit 1 :running 0 :queued 0 :answered 24 :lost 1 :stopped 0 :timed-out 0 :dropped 0)
     (expect-dump (window :width 600 :height 295
                    (vstack :views 1

@@ -27,6 +27,10 @@ WALL_TIMESTAMPS = {
     "host/app/Main.swift": {
         "override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,",
     },
+    # A port takes an absolute deadline. One in the past means not to wait.
+    "host/core/MainActorHop.swift": {
+        "guard port.send(before: Date(timeIntervalSince1970: 0), components: nil, from: nil, reserved: 0) else {",
+    },
     # AppKit's event queue and run-loop wait take an absolute deadline.
     "host/tests/RunLoopPassesModelTests.swift": {
         "let event = NSApp.nextEvent(matching: .leftMouseDragged, until: Date().addingTimeInterval(1),",

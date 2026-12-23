@@ -128,7 +128,7 @@ enum EffectRecordsModelTests {
                 let answer = tick.beginTurn()
                 accepted.step(.send)
                 let event = QueuedEvent(node: Wire.effectNode, handler: 2, payload: payload)
-                tick.finishTurn(answer, engineDone: recording.now(), event: event, handles: false, bytes: 0, layout: false)
+                tick.finishTurn(answer, engineDone: recording.now(), event: event, handles: false, answers: 1, bytes: 0, layout: false)
                 delivered = true
             }
             recording.threadExit()

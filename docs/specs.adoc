@@ -601,9 +601,11 @@ when it mounts can have their answers before the first step, so hold those
 in xref:specs.adoc#setup[the setup]. A spec that counts cancelled jobs
 without a hold depends on the speed of the Mac, unless its jobs can't end by
 themselves. Workers still execute the
-jobs. Each held answer keeps its worker slot occupied until the worker
-is stopped or the next `(await-work)` accepts the remaining answers in
-the order they reached the host. Cancellation and timeouts still apply.
+jobs. A held answer keeps no worker busy, and its job can't time out any more. The
+app can still cancel it. The next `(await-work)` waits until every job has
+ended. It then gives the app the held answers in the order they reached the host.
+They share one turn, as answers that arrive together do in the app. In a spec
+every other answer has a turn of its own.
 Reload discards the old worker pool and its held answers. Storage reads
 answer automatically.
 
@@ -615,7 +617,7 @@ answer automatically.
 | `(fail-http "label" :kind network :detail "…"), (fail-http "label" :kind timeout)` | stages a failure instead: the network's message, or a timeout
 | `(http-progress N download BYTES TOTAL)` | delivers a sample to pending HTTP request `N` with progress enabled. Use `upload` for an upload, or `unknown` when the total is unknown. The request stays pending and any staged answer stays available
 | `(run-effect N)` | answers effect `N`, which must be pending: an HTTP request with the staged answer, a timer by firing it at the clock's time
-| `(tick-interval MS)` | ticks every live interval of that period, at the clock's time; fails when there is none
+| `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds
 | `(hold-worker-replies)` | delays acceptance of real worker answers until the next `await-work` and requires `Grants.workers`. Before the first action or `await-work` it belongs in the setup

@@ -38,6 +38,24 @@ final class WorkJob {
     }
 }
 
+/// Answers that a spec holds, in the order in which they came.
+struct HeldAnswers {
+    private var order: [WorkerSchedule.JobID] = []
+    private var answers: [WorkerSchedule.JobID: (job: WorkJob, outcome: JobOutcome)] = [:]
+
+    var count: Int { answers.count }
+    var inOrder: [(job: WorkJob, outcome: JobOutcome)] { order.compactMap { answers[$0] } }
+
+    mutating func append(_ job: WorkJob, _ outcome: JobOutcome) {
+        order.append(job.request.sequence)
+        answers[job.request.sequence] = (job, outcome)
+    }
+
+    mutating func remove(_ job: WorkJob) -> JobOutcome? {
+        answers.removeValue(forKey: job.request.sequence)?.outcome
+    }
+}
+
 /// The worker pool: the workers and the jobs that its schedule names. The
 /// schedule decides and `WorkService` carries it out. Main thread only.
 @MainActor
@@ -54,7 +72,9 @@ final class WorkPool {
     /// The jobs the page still waits for, by their request's id.
     var requested: [UInt32: WorkJob] = [:]
     /// Every job in the schedule, with those that only finish.
-    var jobs: [WorkerSchedule.JobID: WorkJob] = [:]
+    var jobs: [WorkerSchedule.JobID: WorkJob] = [:] {
+        didSet { if jobs.isEmpty { noJobs(true) } }
+    }
     var workers: [WorkerSchedule.WorkerID: WorkerThread] = [:]
     let waits = WaitBoard()
     let memory = JobMemory()
@@ -68,8 +88,12 @@ final class WorkPool {
     // coroutine ends or the host tears down, independently of the wire id.
     // Until then `await-work` waits for it too.
     fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (timing: WorkerJobTiming?, work: RequestWork?, outcome: ObserveOutcome, claim: Pending.Request)] = [:]
-    /// Non-nil during a spec hold. Each live worker can have one queued answer.
-    var heldReplies: [(worker: WorkerThread, reply: WorkerReply)]?
+    /// The answers that a spec holds, or nil when it holds none. Their jobs have
+    /// ended and left the schedule.
+    var heldAnswers: HeldAnswers?
+    /// An answer of these left the hold because the app cancelled its job.
+    fileprivate var heldThenCancelled = 0
+    private var jobsEnded: ((Bool) -> Void)?
     /// One timer, for the earliest deadline of any job.
     fileprivate var timer: Timer?
     fileprivate var timerDeadline: UInt64 = 0
@@ -79,8 +103,35 @@ final class WorkPool {
 
     init() { schedule.record = Observe.current?.workerPool() }
 
+    /// Wait until no job runs or waits for a worker. False when that takes
+    /// longer than `limit`.
+    func settled(within limit: TimeInterval = 30) async -> Bool {
+        if jobs.isEmpty { return true }
+        let timeout = Timer(timeInterval: limit, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.noJobs(false) }
+        }
+        RunLoop.main.add(timeout, forMode: .common)
+        defer { timeout.invalidate() }
+        return await withCheckedContinuation { continuation in
+            jobsEnded = { continuation.resume(returning: $0) }
+        }
+    }
+
+    private func noJobs(_ ended: Bool) {
+        jobsEnded?(ended)
+        jobsEnded = nil
+    }
+
+    /// The schedule's counts, with an answer that the app cancelled while a
+    /// spec held it among the dropped ones.
+    var counts: WorkerSchedule.Counts {
+        var counts = schedule.counts
+        counts.answered -= heldThenCancelled
+        counts.dropped += heldThenCancelled
+        return counts
+    }
+
     var summary: String {
-        let counts = schedule.counts
         return "workers: limit \(schedule.limit), \(schedule.live) live, \(schedule.running) running, \(schedule.asleep) waiting, \(schedule.waiting) queued; \(counts.started) started, \(counts.answered) answered, \(counts.lost) lost, \(counts.stopped) stopped, \(counts.timedOut) timed out, \(counts.dropped) dropped"
     }
 }
@@ -103,7 +154,7 @@ extension WorkService {
     private func pumpSoon(for job: WorkJob) {
         guard !work.pumpQueued else { return }
         work.pumpQueued = true
-        context.post(for: job.work) { [weak self] in
+        context.postAnswer(for: job.work) { [weak self] in
             guard let self else { return }
             self.work.pumpQueued = false
             self.pumpWork()
@@ -158,7 +209,7 @@ extension WorkService {
     /// answer still counts, and it enters Roc only while its request is the
     /// one in flight. A stopped worker's retirement can still close its
     /// timing record.
-    func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply, releasingHeld: Bool = false) {
+    func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply) {
         // A worker notes its waits before it replies, but their message can come
         // later than this one.
         let changes = work.waits.take()
@@ -198,11 +249,7 @@ extension WorkService {
                 work.stoppedJobs[worker.seq]?.work?.count(.mainWake)
                 return context.trace("worker \(worker.seq): reply after it was stopped: dropped")
             }
-            if !releasingHeld { job.work?.count(.mainWake) }
-            if !releasingHeld, work.heldReplies != nil {
-                work.heldReplies?.append((worker, reply))
-                return
-            }
+            job.work?.count(.mainWake)
             var held = false, lost = true
             switch outcome {
             case .done(_, _, let holds): (held, lost) = (holds, false)
@@ -214,7 +261,11 @@ extension WorkService {
             defer { job.finishingClaim?.finish() }
             Observe.current?.writer.gauges.workers(-1)
             perform(commands)
-            answer(job, outcome, verdict)
+            if verdict == .deliver, work.heldAnswers != nil {
+                work.heldAnswers?.append(job, outcome)
+            } else {
+                answer(job, outcome, verdict)
+            }
             setTimer()
             pumpWork()
         }
@@ -236,6 +287,14 @@ extension WorkService {
             pass(parked: !change.parked)
             pass(parked: change.parked)
         }
+    }
+
+    /// Give the app the answers that a spec held, in the order in which they
+    /// came, as one group.
+    func releaseHeldAnswers(_ together: (() -> Void) -> Void) {
+        let held = work.heldAnswers?.inOrder ?? []
+        work.heldAnswers = nil
+        together { for (job, outcome) in held { answer(job, outcome, .deliver) } }
     }
 
     private func answer(_ job: WorkJob, _ outcome: JobOutcome, _ verdict: WorkerSchedule.Verdict) {
@@ -270,6 +329,13 @@ extension WorkService {
     /// was a job.
     func cancel(_ id: UInt32) -> Bool {
         guard let job = work.requested[id] else { return false }
+        if let outcome = work.heldAnswers?.remove(job) {
+            if case .lost = outcome {} else { work.heldThenCancelled += 1 }
+            work.requested.removeValue(forKey: id)
+            job.timing?.record(outcome: .cancelled)
+            context.trace("work \(id) \(job.task): cancelled while a spec held its answer; dropped")
+            return true
+        }
         let sequence = job.request.sequence
         job.timing?.waited = work.schedule.hasWaited(sequence)
         guard let (from, commands) = work.schedule.cancel(sequence) else { return false }
@@ -294,8 +360,6 @@ extension WorkService {
             job.timing?.record(outcome: outcome)
             context.trace("work \(job.id) \(job.task): \(why) while waiting")
         case .running(let id):
-            let worker = work.workers[id]
-            work.heldReplies?.removeAll { $0.worker === worker }
             job.timing?.stopRequested = job.timing?.token.now()
             work.stoppedJobs[id] = (job.timing, job.work, outcome, context.requests.claimWork())
             Observe.current?.writer.gauges.workers(-1)
@@ -344,7 +408,7 @@ extension WorkService {
             work.lastChange = zl_mark()
             return false
         }
-        return settled && work.waits.isTaken && work.schedule.running == work.schedule.asleep + (work.heldReplies?.count ?? 0)
+        return settled && work.waits.isTaken && work.schedule.running == work.schedule.asleep
     }
 
     /// Whether only the clock can end what the page waits for.
@@ -372,14 +436,16 @@ extension WorkService {
         work.timer?.invalidate()
         work.timer = nil
         if let first = work.schedule.due(at: now) { work.jobs[first]?.work?.count(.mainWake) } else { work.idleWakes += 1 }
-        while let sequence = work.schedule.due(at: now), let job = work.jobs[sequence] {
-            job.timing?.waited = work.schedule.hasWaited(sequence)
-            if let (from, commands) = work.schedule.timedOut(sequence) {
-                work.requested.removeValue(forKey: job.id)
-                left(job, from, commands, "timed out", outcome: .timeout)
-                context.answer(job.request, tag: 7, [], last: true)
-            } else if let (from, commands) = work.schedule.overran(sequence) {
-                left(job, from, commands, "finishing job overran", outcome: .cancelled)
+        context.fromTimer {
+            while let sequence = work.schedule.due(at: now), let job = work.jobs[sequence] {
+                job.timing?.waited = work.schedule.hasWaited(sequence)
+                if let (from, commands) = work.schedule.timedOut(sequence) {
+                    work.requested.removeValue(forKey: job.id)
+                    left(job, from, commands, "timed out", outcome: .timeout)
+                    context.answer(job.request, tag: 7, [], last: true)
+                } else if let (from, commands) = work.schedule.overran(sequence) {
+                    left(job, from, commands, "finishing job overran", outcome: .cancelled)
+                }
             }
         }
         setTimer()
@@ -397,7 +463,8 @@ extension WorkService {
     /// nothing a worker answers afterwards is delivered. The temporary files
     /// builders wrote are removed.
     func teardown() {
-        work.heldReplies = nil
+        for (job, _) in work.heldAnswers?.inOrder ?? [] { job.timing?.record(outcome: .cancelled) }
+        work.heldAnswers = nil
         work.timer?.invalidate()
         work.timer = nil
         let cutoff = Observe.current?.now()

@@ -85,7 +85,7 @@ final class MediaService: ServiceHandler {
 
     private func postChange(wasInFlight: Bool) {
         guard media.inFlight, !wasInFlight else { return }
-        context.post { [weak self] in self?.deliverChange() }
+        context.postAnswer { [weak self] in self?.deliverChange() }
     }
 
     private func deliverChange() {
@@ -115,6 +115,8 @@ final class MediaService: ServiceHandler {
             }
             postChange(wasInFlight: wasInFlight)
         } else {
+            // It reads what the app stored, so what earlier answers wrote has
+            // to be applied first: `post` ends their group.
             context.post(for: context.requests[id]?.work) { [weak self] in
                 guard let self, self.context.canTurn(), self.context.requests.contains(request),
                       let declarations = self.context.declarations() else { return }

@@ -100,6 +100,20 @@ ProgramCore := [].{
 	driver : Program(st) -> EngineHost.Driver(st)
 	driver = engine_driver
 
+	## Deliver an event or a service answer in a turn of its own. The host and
+	## the driver both deliver through this and the next two functions, which
+	## add what this program declares to an answer of its environment service.
+	deliver_event : Program(st), EngineHost.App(st), List(U8), List(U8), U32, U32, List(U8) -> (EngineHost.App(st), List(U8), List(U8))
+	deliver_event = |Program.({ snapshot_declarations, .. }), state, cmds, work, node, handler, record| EngineHost.deliver_event(state, cmds, work, node, handler, prepared(snapshot_declarations, node, record))
+
+	## Deliver an event or a service answer that brings resources.
+	deliver_handles : Program(st), EngineHost.App(st), List(U8), List(U8), U32, U32, List(U8), List(Box(U64)) -> (EngineHost.App(st), List(U8), List(U8))
+	deliver_handles = |Program.({ snapshot_declarations, .. }), state, cmds, work, node, handler, record, handles| EngineHost.deliver_handles(state, cmds, work, node, handler, prepared(snapshot_declarations, node, record), handles)
+
+	## Run the handler of a service answer in a turn that answers share.
+	collect_answer : Program(st), EngineHost.App(st), U32, List(U8), List(Box(U64)) -> EngineHost.App(st)
+	collect_answer = |Program.({ snapshot_declarations, .. }), state, request, record, handles| EngineHost.collect_answer(state, request, prepared(snapshot_declarations, 0xffffffff, record), handles)
+
 	## The worker catalogue a worker thread uses without mounting a window.
 	workers : Program(st) -> List(WorkerRuntime.Registration)
 	workers = |Program.({ workers: catalogue, .. })| catalogue
@@ -107,15 +121,14 @@ ProgramCore := [].{
 }
 
 engine_driver : ProgramCore.Program(st) -> EngineHost.Driver(st)
-engine_driver = |ProgramCore.Program.({ shared, snapshot_declarations, worker_names, .. })| {
+engine_driver = |program| {
+	ProgramCore.Program.({ shared, worker_names, .. }) = program
 	checked = EngineHost.with_service_check(
 		shared,
 		|kind, bytes| WorkerRuntime.check(worker_names, kind, bytes).map_err(WorkerRuntime.format_check_error),
 	)
 	plain = EngineHost.driver(checked)
 	do_init = plain.init
-	do_event = plain.event
-	do_handles = plain.handles
 	{
 		..plain,
 		init: |boot| {
@@ -124,25 +137,14 @@ engine_driver = |ProgramCore.Program.({ shared, snapshot_declarations, worker_na
 			}
 			do_init(boot)
 		},
-		event: |state, cmds, work, node, handler, record| do_event(
-			state,
-			cmds,
-			work,
-			node,
-			handler,
-			if (node == 0xffffffff) Environment.prepare_result(snapshot_declarations, record) else record,
-		),
-		handles: |state, cmds, work, node, handler, record, handles| do_handles(
-			state,
-			cmds,
-			work,
-			node,
-			handler,
-			if (node == 0xffffffff) Environment.prepare_result(snapshot_declarations, record) else record,
-			handles,
-		),
+		event: |state, cmds, work, node, handler, record| ProgramCore.deliver_event(program, state, cmds, work, node, handler, record),
+		handles: |state, cmds, work, node, handler, record, handles| ProgramCore.deliver_handles(program, state, cmds, work, node, handler, record, handles),
+		collect: |state, request, record, handles| ProgramCore.collect_answer(program, state, request, record, handles),
 	}
 }
+
+prepared : List(U8), U32, List(U8) -> List(U8)
+prepared = |snapshot_declarations, node, record| if (node == 0xffffffff) Environment.prepare_result(snapshot_declarations, record) else record
 
 wrap : Boot.ProgramProps, Shared.Program(st) -> ProgramCore.Program(st)
 wrap = |props, raw| {
@@ -298,4 +300,45 @@ expect {
 	dark.take_last(4) == "dark".to_utf8()
 		and light.take_last(5) == "light".to_utf8()
 		and (driver.live)(last) == [1]
+}
+
+## An environment answer reads the same whether it has a turn of its own, comes
+## with resources or shares a turn. Each path has to add the declarations first.
+expect {
+	program = ProgramCore.program_boot(
+		{ media: ["(color)"], storage_keys: ["theme"], session_keys: ["draft"] },
+		|_| Shared.state(
+			"waiting",
+			|status| Shared.element(
+				"main",
+				[],
+				[
+					Shared.text_s(status.signal()),
+					Shared.watch_latest(
+						Shared.const({}),
+						|_| [HostEffects.environment({})],
+						status.on_result(
+							|_, _, result| match result {
+								Ok(fresh) => fresh.storage.fold("", |text, (key, value)| "${text}${key}=${value}")
+								Err(_) => "refused"
+							},
+						),
+					),
+				],
+			),
+		),
+	)
+	facts : Boot.Facts
+	facts = { url: "/", now_ms: 1, seed: 2, media: [("(color)", True)], storage: [("theme", "dark")], session: [] }
+	body = Boot.write_snapshot(facts)
+	answer = ServiceWire.put_u32([32, 1, 31, 0, 0, 0, 0, 0], body.len().to_u32_wrap()).concat(body)
+	driver = ProgramCore.driver(program)
+	mounted = || {
+		(state, _, _) = (driver.init)([])
+		state
+	}
+	(_, alone, _) = ProgramCore.deliver_event(program, mounted(), [], [], U32.highest, 1, answer)
+	(_, with_handles, _) = ProgramCore.deliver_handles(program, mounted(), [], [], U32.highest, 1, answer, [])
+	(_, shared, _) = EngineHost.settle_answers(ProgramCore.collect_answer(program, mounted(), 1, answer, []), [], [])
+	[alone, with_handles, shared].map(|batch| batch.take_last(10)) == List.repeat("theme=dark".to_utf8(), 3)
 }

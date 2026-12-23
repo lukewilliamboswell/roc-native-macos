@@ -9,8 +9,11 @@ module turn_queue {
   // the host has posted a drain which has not run yet. A step is something
   // that the host does in the order of the input, such as closing an alert. It
   // is no turn, and it can start turns, which come before the events behind it.
+  // Collecting means that answers of services share a turn, which has not ended.
+  // The host can return to its loop's pass meanwhile, and the end of that pass
+  // settles it.
   var state: {
-    applying: bool, performing: bool, queued: List[Event], retired: bool, reply: Reply,
+    applying: bool, collecting: bool, performing: bool, queued: List[Event], retired: bool, reply: Reply,
     phase: Phase, arrivals: List[Event], acknowledgements: int, woken: bool
   }
 
@@ -20,18 +23,24 @@ module turn_queue {
   pure val third = (2, 0, List())
   pure val followUp = (4294967295, 1, List())
   pure val ordinary = Set(first, second, third)
+  // Answers of two requests.
+  pure val answerA = (4294967295, 7, List(32))
+  pure val answerB = (4294967295, 8, List(32))
+  pure val answers = Set(answerA, answerB)
 
   action init = state' = {
-    applying: false, performing: false, queued: List(), retired: false, reply: Done,
+    applying: false, collecting: false, performing: false, queued: List(), retired: false, reply: Done,
     phase: Idle, arrivals: List(), acknowledgements: 0, woken: false
   }
 
   def mustWait = state.applying or (not(state.performing) and state.queued.length() > 0)
+  def startsAnswer = answers.exists(event => state.reply == Drained(event))
 
   // An event can arrive at any time: from a run loop inside a turn, or from
   // the layout between two turns. The host drains at once unless it applies.
+  // It first settles what answers share.
   action send(event) = all {
-    state.phase != Starting,
+    state.phase != Starting, not(state.collecting),
     state' = if (state.retired) { ...state, reply: Dropped }
       else if (mustWait) {
         ...state, reply: Queued, queued: state.queued.append(event),
@@ -50,7 +59,7 @@ module turn_queue {
 
   // The host drains older events, then asks again.
   action sendDirect = all {
-    state.phase != Starting,
+    state.phase != Starting, not(state.collecting),
     state' = if (state.retired) { ...state, reply: Dropped }
       else if (mustWait) {
         ...state, reply: Deferred, phase: if (state.phase == Idle) Draining else state.phase
@@ -58,8 +67,20 @@ module turn_queue {
       else { ...state, reply: Run, phase: Starting },
   }
 
+  // An answer joins those before it. Its handler runs, and nothing is drawn.
+  action collect = all {
+    not(state.retired), state.phase == Starting, startsAnswer,
+    state' = { ...state, reply: Done, collecting: true, phase: Draining },
+  }
+
+  // The turn that the answers share ends. Its one batch is applied next.
+  action settle = all {
+    state.collecting, state.phase == Idle or state.phase == Draining,
+    state' = { ...state, reply: Done, collecting: false, phase: if (state.retired) Idle else Starting },
+  }
+
   action beginApply = all {
-    not(state.retired), state.phase == Starting,
+    not(state.retired), state.phase == Starting, not(startsAnswer),
     state' = { ...state, reply: Done, applying: true, phase: Applying },
   }
 
@@ -89,9 +110,11 @@ module turn_queue {
   }
 
   // The host drains after every turn, when a posted drain runs, and before it
-  // handles another press. During a turn nothing runs.
+  // handles another press. During a turn nothing runs. While answers share a
+  // turn, only another answer may follow.
   action drain = all {
     state.phase != Starting,
+    state.collecting implies state.retired or state.queued.length() == 0 or state.queued[0].in(answers),
     state' = if (state.applying or state.performing) { ...state, reply: Empty }
       else if (state.retired or state.queued.length() == 0) {
         ...state, reply: Empty, phase: Idle, woken: false
@@ -120,8 +143,10 @@ module turn_queue {
   action step = any {
     nondet event = ordinary.oneOf()
     send(event),
-    nondet event = ordinary.union(Set(followUp)).oneOf()
+    nondet event = ordinary.union(answers).union(Set(followUp)).oneOf()
     enqueue(event),
+    collect,
+    settle,
     sendDirect,
     beginApply,
     endApply,
@@ -150,9 +175,15 @@ module turn_queue {
         and state.queued.length() == 0
   val invQueuedWillRun =
     (state.phase == Idle and not(state.woken)) implies state.queued.length() == 0
+  // The engine stops the app when an event comes between two answers and the
+  // end of the turn that they share.
+  val invAnswersSettleFirst = state.collecting implies and {
+    not(state.applying), state.reply != Run, state.reply != Deferred,
+    state.phase == Starting implies startsAnswer,
+  }
   val allInvariants = and {
     invOneTurnAtATime, invNothingOvertakes, invQueuedInArrivalOrder, invAcknowledgeFirst,
-    invNoTurnAfterRetire, invQueuedWillRun,
+    invNoTurnAfterRetire, invQueuedWillRun, invAnswersSettleFirst,
   }
 
   run oneTurnAtATimeTest = init
@@ -204,6 +235,24 @@ module turn_queue {
     .then(drain).expect(state.reply == Drained(third))
     .then(beginApply).then(endApply)
     .then(drain).expect(state.reply == Drained(second))
+
+  // A click between answers has its turn after those before it and before those
+  // after it.
+  run clickDuringAnswersTest = init
+    .then(enqueue(answerA)).then(drain).expect(state.reply == Drained(answerA)).then(collect)
+    .then(enqueue(first)).then(enqueue(answerB)).then(settle).then(beginApply).then(endApply)
+    .then(drain).expect(state.reply == Drained(first) and invAnswersSettleFirst)
+    .then(beginApply).then(endApply)
+    .then(drain).expect(state.reply == Drained(answerB)).then(collect)
+    .then(drain).expect(state.reply == Empty and state.collecting)
+    .then(settle).then(beginApply).then(endApply)
+    .then(drain).expect(state.reply == Empty and invQueuedWillRun)
+
+  run answersShareATurnTest = init
+    .then(enqueue(answerA)).then(enqueue(answerB))
+    .then(drain).then(collect).then(drain).expect(state.reply == Drained(answerB)).then(collect)
+    .then(settle).then(beginApply).then(endApply)
+    .then(send(first)).expect(state.reply == Run)
 
   run removedNodeForgottenTest = init
     .then(send(first)).then(beginApply).then(send(second)).then(send(third)).then(forget(1))

@@ -248,7 +248,7 @@ extension Host {
 
     func settleWindowLifecycle() {
         // What waits in the queue runs before the page can decide to exit.
-        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, turnQueue.queued.isEmpty else { return }
+        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, turnQueue.isEmpty else { return }
         if isMultiWindow, launched, documentWindows.isEmpty {
             finishTermination(allow: true)
             return

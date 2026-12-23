@@ -5,7 +5,7 @@ Queries := [].{
 
 	## The only version of a capture these queries read.
 	capture_schema : Str
-	capture_schema = "11"
+	capture_schema = "12"
 
 	Entry : { name : Str, filename : Str, sql : Str }
 	all : List(Entry)
@@ -3201,7 +3201,8 @@ sql_turns =
 	\\-- Groups Roc turns by (kind, node, handler): the node and handler ids the
 	\\-- app's view gave the event, 0 for turns that have none (mount, effect
 	\\-- answers). Sorted by total time, so the top row is where the app's own
-	\\-- time went. p95 is nearest rank. Allocation columns are populated
+	\\-- time went. answers counts the service answers that shared those turns.
+	\\-- p95 is nearest rank. Allocation columns are populated
 	\\-- when the recorder measures Roc allocation totals.
 	\\
 	\\WITH
@@ -3231,7 +3232,7 @@ sql_turns =
 	\\    SELECT
 	\\        kind, node, handler,
 	\\        end_ns - start_ns AS v,
-	\\        command_bytes, payload_bytes, alloc_bytes, alloc_calls, coalesced,
+	\\        command_bytes, payload_bytes, alloc_bytes, alloc_calls, coalesced, answers,
 	\\        ROW_NUMBER() OVER (PARTITION BY kind, node, handler ORDER BY end_ns - start_ns) AS rn,
 	\\        COUNT(*) OVER (PARTITION BY kind, node, handler) AS n
 	\\    FROM turns
@@ -3241,6 +3242,7 @@ sql_turns =
 	\\        kind, node, handler,
 	\\        COUNT(*) AS turns,
 	\\        SUM(coalesced) AS coalesced,
+	\\        SUM(answers) AS answers,
 	\\        SUM(v) AS total,
 	\\        MAX(CASE WHEN rn = (n * 95 + 99) / 100 THEN v END) AS p95,
 	\\        MAX(v) AS max,
@@ -3261,6 +3263,7 @@ sql_turns =
 	\\        g.handler,
 	\\        g.turns,
 	\\        g.coalesced,
+	\\        g.answers,
 	\\        ROUND(g.total / 1000000.0, 2) AS total_ms,
 	\\        ROUND(100.0 * g.total / NULLIF(everything.total, 0), 2) AS pct_of_turn_time,
 	\\        ROUND(g.total / 1000000.0 / g.turns, 2) AS mean_ms,

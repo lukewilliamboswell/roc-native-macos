@@ -16,7 +16,7 @@ final class StorageService: ServiceHandler {
         let key = r.str()
         let value = kind == 2 ? LocalStorage.current.get(key) : SessionStorage.values[key]
         context.observe(id)?.token.requestCapture?.record(.storageAnswerPosted)
-        context.post(for: context.requests[id]?.work) { [context] in
+        context.postAnswer(for: context.requests[id]?.work) { [context] in
             guard context.requests.contains(request) else { return }
             context.answer(request, tag: value == nil ? 4 : 3, Array((value ?? "").utf8), last: true)
         }

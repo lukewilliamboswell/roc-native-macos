@@ -177,8 +177,8 @@ enum AudioServiceTests {
         },
         Case("AudioServiceTests.reentrantEventsShareTheBacklogBound") {
             var firstAnswer: [UInt8] = [0]
-            firstAnswer += missingAsset(track: 65)
-            firstAnswer += missingAsset(track: 66)
+            // The first 64 events share a turn, and its commands come after it.
+            for track in UInt8(65)...130 { firstAnswer += missingAsset(track: track) }
             try Services.recording(firstEventBatch: firstAnswer) { host in
                 var batch: [UInt8] = [0]
                 batch += Services.effect(5, kind: 341)
@@ -193,8 +193,8 @@ enum AudioServiceTests {
 
                 let frames = Services.received
                 let tracks = frames.compactMap { $0.bytes.dropFirst(13).first }
-                try check(frames.count == 65 && tracks == Array(UInt8(1)...65),
-                          "The 63 initial events still waiting should leave room for only one new event.")
+                try check(tracks == Array(UInt8(1)...128),
+                          "Of 66 new events, 64 can wait. The page heard \(frames.count) events, the last \(tracks.last ?? 0).")
             }
         },
         Case("AudioServiceTests.cancelAndReuse") {

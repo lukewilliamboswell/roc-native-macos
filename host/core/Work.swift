@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose
+    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit
 
     package var name: String {
         switch self {
@@ -37,6 +37,7 @@ package enum WorkOp: Int, CaseIterable {
         case .mainWake: "main-wake"
         case .wakeWithoutTurn: "wake-without-turn"
         case .windowClose: "window-close"
+        case .queueVisit: "queue-visit"
         }
     }
 }
@@ -82,6 +83,9 @@ package struct WorkCounters {
     /// Times a timer or a callback of the host ran and changed nothing.
     package var wakeWithoutTurn: Int64 = 0
     package var windowClose: Int64 = 0
+    /// Events and answers taken from the queue of turns or from a group of
+    /// answers, or looked at there (`CountedQueue`).
+    package var queueVisit: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -150,6 +154,7 @@ package struct WorkCounters {
             case .mainWake: mainWake
             case .wakeWithoutTurn: wakeWithoutTurn
             case .windowClose: windowClose
+            case .queueVisit: queueVisit
             }
         }
         set {
@@ -182,6 +187,7 @@ package struct WorkCounters {
             case .mainWake: mainWake = newValue
             case .wakeWithoutTurn: wakeWithoutTurn = newValue
             case .windowClose: windowClose = newValue
+            case .queueVisit: queueVisit = newValue
             }
         }
     }

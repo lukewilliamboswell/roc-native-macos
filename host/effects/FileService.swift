@@ -12,29 +12,6 @@ enum FileOutcome: Sendable {
     case failed(UInt8)
 }
 
-/// Who waits for a job's outcome: answered once, by the job or by a cancel.
-private final class FileCaller: Sendable {
-    /// `running` when a cancel answered for a job that goes on until its next
-    /// chunk, or until a call to the system returns.
-    typealias Answer = (outcome: FileOutcome?, timing: EffectJob.Result?, running: Bool)
-
-    private struct State {
-        var resume: (@Sendable (sending Answer) -> Void)?
-    }
-
-    private let state = Mutex(State())
-
-    func wait(_ next: CheckedContinuation<Answer, Never>) { state.withLock { $0.resume = { next.resume(returning: $0) } } }
-
-    /// False when somebody answered before.
-    @discardableResult
-    func answer(_ outcome: FileOutcome? = nil, _ timing: EffectJob.Result? = nil, running: Bool = false) -> Bool {
-        guard let resume = state.withLock({ $0.resume.take() }) else { return false }
-        resume((outcome, timing, running))
-        return true
-    }
-}
-
 @MainActor
 package final class FileService: ServiceHandler {
     package let kinds: [UInt16] = [11, 13, 14, 107]
@@ -58,7 +35,18 @@ package final class FileService: ServiceHandler {
 
     private let context: ServiceContext
     private let window: ServiceWindow
-    private var activeReads: Set<UInt32> = []
+    /// The work of a request, or nil when only its answer is still to come.
+    private struct Read {
+        let job: FileJob
+        let jobs: FileJobs
+        let claim: Pending.Request
+
+        /// A job that never starts has nobody else to end its claim.
+        @MainActor func cancel() {
+            if jobs.cancel(job) { claim.finish() }
+        }
+    }
+    private var activeReads: [UInt32: Read?] = [:]
     /// Selections being opened, each with the window it goes to.
     private var selections: [(job: FileJob, owner: ObjectIdentifier, end: () -> Void)] = []
     private var saves: [Save] = []
@@ -120,69 +108,59 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    /// Run `perform` when its turn comes in `jobs`. A cancel answers at once,
-    /// even when a call to the system has yet to return. The job then counts
-    /// as pending work until it does.
+    /// Run `perform` when its turn comes in `jobs`. Its result wakes the main
+    /// thread once, with all other posted work, so that input gets in between.
+    /// A cancelled job counts as pending work until its call to the system
+    /// has returned.
     private func run(_ request: ServiceRequest, in jobs: FileJobs, _ perform: @escaping @Sendable (FileJob) -> FileOutcome?) {
-        activeReads.insert(request.id)
         let observation = context.observe(request.id)
         observation?.step(.startWork)
         let work = context.requests[request.id]?.work
-        context.requests.start(request, awaitingWork: true) { [weak self] in
-            let job = FileJob(counting: work)
-            let caller = FileCaller()
-            guard let claim = self?.context.requests.claimWork() else { return }
-            let answer: FileCaller.Answer = await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
-                    caller.wait(continuation)
-                    // A cancel that came first found nobody to answer.
-                    if Task.isCancelled { caller.answer(); return }
-                    jobs.add(job) { job in
-                        let measurement = observation?.begin()
-                        let outcome = perform(job)
-                        let status: ObserveOutcome
-                        switch outcome {
-                        case .bytes: status = .ok
-                        case .failed: status = .failed
-                        case nil: status = .cancelled
-                        }
-                        guard !caller.answer(outcome, measurement?.finish(status)) else { return }
-                        MainActorHop.post {
-                            work?.count(.mainWake)
-                            claim.finish()
-                        }
-                    }
-                    #if HOST_TEST
-                    self?.didSubmitRead?(request)
-                    #endif
-                }
-            } onCancel: {
-                caller.answer(running: !jobs.cancel(job))
+        let job = FileJob(counting: work), claim = context.requests.claimWork()
+        activeReads[request.id] = Read(job: job, jobs: jobs, claim: claim)
+        context.requests.holdPending(request)
+        jobs.add(job) { [weak self] job in
+            let measurement = observation?.begin()
+            let outcome = perform(job)
+            let status: ObserveOutcome
+            switch outcome {
+            case .bytes: status = .ok
+            case .failed: status = .failed
+            case nil: status = .cancelled
             }
-            work?.count(.mainWake)
-            if !answer.running { claim.finish() }
-            guard !Task.isCancelled, let self, let outcome = answer.outcome,
-                  self.context.requests.contains(request) else { return }
-            if let timing = answer.timing { observation?.accept(timing) }
-            self.complete(request, outcome)
+            let timing = measurement?.finish(status)
+            MainActorFIFO.shared.post {
+                work?.count(.mainWake)
+                claim.finish()
+                guard let self, let outcome, self.context.requests.contains(request) else { return }
+                if let timing { observation?.accept(timing) }
+                self.complete(request, outcome)
+            }
         }
+        #if HOST_TEST
+        didSubmitRead?(request)
+        #endif
     }
 
     private func replyLater(_ request: ServiceRequest, _ outcome: FileOutcome) {
-        activeReads.insert(request.id)
-        context.post(for: context.requests[request.id]?.work) { [weak self] in self?.complete(request, outcome) }
+        activeReads.updateValue(nil, forKey: request.id)
+        context.postAnswer(for: context.requests[request.id]?.work) { [weak self] in self?.complete(request, outcome) }
     }
 
     private func complete(_ request: ServiceRequest, _ outcome: FileOutcome) {
         guard context.requests.contains(request) else { return }
-        activeReads.remove(request.id)
+        activeReads.removeValue(forKey: request.id)
         switch outcome {
         case .bytes(let payload): context.answer(request, payload, last: true)
         case .failed(let reason): context.answer(request, [13, reason], last: true)
         }
     }
 
-    package func cancel(_ id: UInt32) -> Bool { activeReads.remove(id) != nil }
+    package func cancel(_ id: UInt32) -> Bool {
+        guard let read = activeReads.removeValue(forKey: id) else { return false }
+        read?.cancel()
+        return true
+    }
 
     /// The files one selection opened, whether or not the app took them.
     func opened(_ count: Int) { opens += Int64(count) }
@@ -351,6 +329,7 @@ package final class FileService: ServiceHandler {
 
     package func teardown() {
         closed = true
+        for read in activeReads.values { read?.cancel() }
         activeReads.removeAll()
         cancelSelections()
         for save in saveObservations.values {

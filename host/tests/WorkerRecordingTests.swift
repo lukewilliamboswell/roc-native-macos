@@ -27,11 +27,13 @@ enum WorkerRecordingTests {
                 try check(false, "The hold step failed.")
             }
             @MainActor func releaseHold() throws {
-                if case .awaitWork = host.perform(wait) { return }
-                try check(false, "The await-work step failed.")
+                guard case .later(let work) = host.perform(wait) else { throw ItfProblem("Await-work did not wait for the jobs.") }
+                var released = false
+                Task { @MainActor in if case .awaitWork = await work() { released = true } }
+                try MainLoop.wait { released }
             }
             @MainActor func waitForHeld(_ count: Int) throws {
-                try MainLoop.wait { service.work.heldReplies?.count == count }
+                try MainLoop.wait { service.work.heldAnswers?.count == count }
             }
 
             // The setup holds from before the page's first effect.
@@ -50,10 +52,8 @@ enum WorkerRecordingTests {
             host.apply([0] + effect(4), layout: false)
             try waitForHeld(1)
             host.apply([0] + ServiceTableTests.cancel(4), layout: false)
-            try check(service.work.schedule.counts.stopped == 1 && service.work.heldReplies?.isEmpty == true,
-                      "Cancelling a held answer retained its worker.")
-            // The claim lasts until the stopped worker has ended.
-            try MainLoop.wait { host.pending.requests == 0 }
+            try check(service.work.schedule.counts.stopped == 0 && service.work.heldAnswers?.count == 0
+                      && host.pending.requests == 0, "Cancelling a held answer kept it, or stopped a worker that was done.")
             host.apply([0] + effect(4), layout: false)
             try waitForHeld(1)
             try releaseHold()
@@ -63,15 +63,16 @@ enum WorkerRecordingTests {
             try startHold()
             host.apply([0] + effect(5, timeout: 60_000), layout: false)
             try waitForHeld(1)
-            try expire(5, service)
-            let timeout = Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)
-            try check(ServiceTableTests.received.last == .init(id: 5, bytes: timeout)
-                      && service.work.heldReplies?.isEmpty == true, "The hold interfered with a worker timeout.")
+            try check(service.work.schedule.nextDeadline == nil && service.work.schedule.running == 0,
+                      "A held answer kept its job's deadline or its worker's slot.")
+            try releaseHold()
+            try check(ServiceTableTests.received.map(\.id) == [1, 3, 4, 5], "A job that ended in time had no answer.")
+            try startHold()
 
             host.apply([0] + effect(1), layout: false)
             try waitForHeld(1)
             host.stop()
-            try check(service.work.heldReplies == nil && host.pending.requests == 0
+            try check(service.work.heldAnswers == nil && host.pending.requests == 0
                       && ServiceTableTests.received.map(\.id) == [1, 3, 4, 5],
                       "Teardown retained or delivered a held answer.")
         }

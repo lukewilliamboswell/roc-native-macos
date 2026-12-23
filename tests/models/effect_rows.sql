@@ -65,8 +65,8 @@ SELECT 'Missing or early answer turn for effect transition ' || r.seq
   JOIN actual terminal ON terminal.instance = prior.instance AND terminal.ordinal = prior.ordinal
   LEFT JOIN turns t ON t.id = r.turn_id
  WHERE r.event = 'delivered'
-   AND (t.id IS NULL OR t.handler <> r.effect_id OR t.effect_id <> r.effect_id OR t.node <> 4294967295
-        OR t.kind NOT IN ('effect-answer', 'handles') OR t.start_ns < terminal.ts_ns)
+   AND (t.id IS NULL OR t.node <> 4294967295 OR t.kind <> 'effect-answer' OR t.handler <> t.effect_id
+        OR (t.answers = 1 AND t.effect_id <> r.effect_id) OR t.answers < 1 OR t.start_ns < terminal.ts_ns)
 UNION ALL
 SELECT 'Missing effect request for worker job ' || w.id
   FROM worker_jobs w
