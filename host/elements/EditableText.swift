@@ -222,7 +222,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
         // A commit can move or delete this cell. Leave AppKit's delegate or
         // layout callback before its turn runs.
         if changed { host.dispatch("commit", at: node, text: draft, order: .nextTurn) }
-        if let advance { host.afterInput(advance) }
+        if let advance { host.afterInput(at: node, advance) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -273,7 +273,8 @@ extension Host {
     /// End an open edit and run its turn before a gesture reads where the rows
     /// are, because the turn can add, remove and reorder them.
     func finishEdit() {
-        guard typing else { return }
+        // A gesture that waited is about earlier input than what is typed now.
+        guard typing, !turnQueue.performing else { return }
         commitDrafts()
         settleInput()
     }

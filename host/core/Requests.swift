@@ -26,6 +26,8 @@ package final class Requests {
         weak var handler: (any RequestOwner)?
         let startedAt: UInt64
         let allowsUpdates: Bool
+        /// It tells the app of something until the app cancels it, such as a clock.
+        let watches: Bool
         package let observation: (any RequestObservation)?
         package let work: RequestWork?
         var recordEnd: ((String) -> Void)? = nil
@@ -58,17 +60,26 @@ package final class Requests {
 
     package subscript(id: UInt32) -> Flight? { flights[id] }
 
+    /// The number of the last request that began.
+    package var latest: UInt64 { sequence }
+
+    /// The requests that began after this number, are still open and end by
+    /// themselves, besides those of one kind.
+    package func open(since number: UInt64, besides kind: UInt16? = nil) -> [ServiceRequest] {
+        flights.values.filter { $0.request.sequence > number && !$0.watches && $0.kind != kind }.map(\.request)
+    }
+
     package func contains(_ request: ServiceRequest) -> Bool { flights[request.id]?.request == request }
 
     package func begin(_ id: UInt32, kind: UInt16, handler: (any RequestOwner)?, allowsUpdates: Bool,
-               observe: (ServiceRequest) -> (any RequestObservation)? = { _ in nil }) {
+               watches: Bool = false, observe: (ServiceRequest) -> (any RequestObservation)? = { _ in nil }) {
         precondition(!closed)
         guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
         sequence += 1
         let request = ServiceRequest(id: id, sequence: sequence)
         let startedAt = HostClock.now(), observation = observe(request)
         flights[id] = Flight(request: request, kind: kind, handler: handler, startedAt: startedAt,
-                             allowsUpdates: allowsUpdates, observation: observation, work: countedWork(for: observation))
+                             allowsUpdates: allowsUpdates, watches: watches, observation: observation, work: countedWork(for: observation))
         effectCountChanged(1)
         probes.report { $0.requestStarted(id: id, kind: kind, at: startedAt) }
     }

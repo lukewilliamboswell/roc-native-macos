@@ -103,15 +103,17 @@ module row_window_rules {
     val others = state.itemOwner.filter(b => b.item != slot and b.node != node)
     update({ ...state, itemOwner: if (node < 0) others else others.union(Set({ item: slot, index: index, node: node })) }),
   }
+  pure def holdsRow(window: Window, row: int): bool = row >= window.start and row < window.start + window.count
+  // A gesture that waits for its row holds back the next one.
   action selectPlaceholder(index) = all {
-    not(state.open), state.windowed, index >= 0, index < state.total,
+    not(state.open), state.pending == -1, state.windowed, index >= 0, index < state.total,
     index < state.held.start or index >= state.held.start + state.held.count,
     update({ ...state, pending: index }),
   }
   action selectLoaded(index) = {
     val id = rowAt(state.rows, state.held, index)
     all {
-      not(state.open), state.windowed, id != -1,
+      not(state.open), state.pending == -1, state.windowed, id != -1,
       update({ ...state, pending: -1 }),
     }
   }
@@ -126,8 +128,14 @@ module row_window_rules {
     val want = clamp({ start: max(first - over, 0), count: shown + 2 * over }, state.total)
     val canDraw = state.rows.length() > 0 or state.nextStart >= state.total
     val send = state.windowed and canDraw and shown > 0 and near and want != state.asked
+    // The row of a waiting click stays in what the list asks for, because a
+    // newer request takes the place of the one that loads it.
+    val aside = state.pending != -1 and not(send and holdsRow(want, state.pending))
+    val around = clamp({ start: max(state.pending - 20, 0), count: 41 }, state.total)
+    val request = if (not(aside)) (if (send) want else empty)
+      else if (holdsRow(state.asked, state.pending)) empty else around
     state' = { ...state, change: "none", finished: false, delivered: -1, previousAsked: state.asked,
-      asked: if (send) want else state.asked, request: if (send) want else empty },
+      asked: if (request == empty) state.asked else request, request: request },
   }
   // Quint retries every combination of picks when an action is disabled, so
   // test its guard before making the picks that the guard does not use.

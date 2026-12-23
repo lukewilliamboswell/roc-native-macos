@@ -132,7 +132,8 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     fileprivate enum Request {
         case deselect, select(WeakNode), activate(WeakNode)
         /// The window of rows does not hold this one yet.
-        case selectUnloaded(Int)
+        case selectUnloaded(ListPlace)
+        case activateUnloaded(ListPlace)
     }
     private var requests: [(request: Request, cause: ObserveRunLoop.DeferredInput?)] = []
     /// AppKit reports what one key deselects and what it selects. Both belong
@@ -250,7 +251,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { rowModel.selectionChanged() }
+        if window == nil { rowModel.endWait() }
     }
 
     var rowCount: Int { rowModel.total }
@@ -489,9 +490,9 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         guard acceptsInput, let index = indexPaths.first?.item else { return }
         if let press, !takesKey {
             guard let pressed = press.index else { return }
-            ask(press.loaded ? .select(WeakNode(press.row)) : .selectUnloaded(pressed))
+            ask(press.loaded ? .select(WeakNode(press.row)) : .selectUnloaded(ListPlace(pressed, in: rowModel)))
         } else {
-            propose(rowModel.node(at: index).map { .select(WeakNode($0)) } ?? .selectUnloaded(index))
+            propose(rowModel.node(at: index).map { .select(WeakNode($0)) } ?? .selectUnloaded(ListPlace(index, in: rowModel)))
         }
     }
 
@@ -523,13 +524,29 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
                 if row.map(isSelected) != true { ask(.select(WeakNode(row))) } else if press.toggles { ask(.deselect) }
             }
             if press.clicks == 2 { request(.activate(WeakNode(row))) }
-        } else if press?.index != nil, press?.clicks == 2 {
-            host?.ignore("activate", .notLoaded, in: ownerWindow)
+        } else if let index = press?.index, press?.clicks == 2 {
+            request(.activateUnloaded(ListPlace(index, in: rowModel)))
         }
         press = nil
         deliverRequests()
         showAnswer()
     }
+
+    /// Do this after the gestures before it, which can wait for a tile.
+    private func inOrder(_ body: @escaping @MainActor @Sendable () -> Void) {
+        host?.inOrder(of: self) { [self] in
+            if owner == nil { ignore() } else { body() }
+        }
+    }
+
+    private func ignore() { host?.ignore("select", .elementLeft, in: ownerWindow) }
+
+    /// Whether a gesture before this one waits for its tile.
+    fileprivate var waits: Bool { host?.waits(in: self) == true }
+
+    func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep? { host?.keepPlace(of: self, gesture) }
+
+    func release(_ step: InputStep) { host?.release(step) }
 
     func ignoreWaitingGesture() { host?.ignore("select", .notLoaded, in: ownerWindow) }
 
@@ -554,7 +571,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
             selecting = true
         }
         // An assistive app selects without a key or a click.
-        if !takesKey { host?.afterInput { [weak self] in self?.deliverRequests() } }
+        if !takesKey { host?.afterInput(at: owner) { [weak self] in self?.deliverRequests() } }
     }
 
     private func showAnswer() {
@@ -567,7 +584,7 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
     fileprivate func request(_ request: Request) {
         guard acceptsInput, let host else { return }
         selecting = false
-        requests.append((request, host.deferListInput(in: collection)))
+        requests.append((request, host.deferInput(in: window)))
     }
 
     /// Send what the gestures so far asked for, in their order, and show the
@@ -578,29 +595,39 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         requests.removeAll()
         selecting = false
         showAnswer()
-        for (request, cause) in asked where acceptsInput {
-            switch request {
-            case .deselect: deselectAll()
-            case .select(let tile):
-                rowModel.selectionChanged()
-                guard let row = tile.node, row.parent === owner else {
-                    host?.ignore("select", .elementLeft, in: ownerWindow)
-                    continue
-                }
-                if let target = selectionTarget(for: row) {
-                    host?.dispatch("select", at: target, input: .deferred(cause))
-                } else {
-                    host?.ignore("select", .cannotSelect, in: ownerWindow)
-                }
-            case .selectUnloaded(let index): requestSelection(at: index, cause: cause)
-            case .activate(let tile):
-                if let row = tile.node, row.parent === owner { dispatchActivation(row) } else { host?.ignore("activate", .elementLeft, in: ownerWindow) }
+        for (request, cause) in asked { inOrder { [self] in deliver(request, cause) } }
+    }
+
+    private func deliver(_ request: Request, _ cause: ObserveRunLoop.DeferredInput?) {
+        guard acceptsInput else { return }
+        switch request {
+        case .deselect: deselectAll()
+        case .select(let tile):
+            guard let row = tile.node, row.parent === owner else {
+                host?.ignore("select", .elementLeft, in: ownerWindow)
+                return
             }
+            if let target = selectionTarget(for: row) {
+                host?.dispatch("select", at: target, input: .deferred(cause))
+            } else {
+                host?.ignore("select", .cannotSelect, in: ownerWindow)
+            }
+        case .selectUnloaded(let place):
+            guard let index = place.index(in: rowModel) else { return ignore() }
+            requestSelection(at: index, cause: cause)
+        case .activateUnloaded(let place):
+            // The first click of the pair waited for the tile.
+            guard let row = place.index(in: rowModel).flatMap(rowModel.node(at:)) else {
+                host?.ignore("activate", .notLoaded, in: ownerWindow)
+                return
+            }
+            dispatchActivation(row)
+        case .activate(let tile):
+            if let row = tile.node, row.parent === owner { dispatchActivation(row) } else { host?.ignore("activate", .elementLeft, in: ownerWindow) }
         }
     }
 
     private func requestSelection(at index: Int, cause: ObserveRunLoop.DeferredInput? = nil) {
-        rowModel.selectionChanged()
         if let row = rowModel.node(at: index) {
             if let target = selectionTarget(for: row) { host?.dispatch("select", at: target, input: .deferred(cause)) }
         } else {
@@ -613,10 +640,11 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     func select(row index: Int, gesture: RowSelectionGesture) {
         guard acceptsInput, (0..<rowCount).contains(index) else { return }
-        if gesture == .command && selectedRow == index { deselectAll() }
-        else {
-            reveal(index)
-            requestSelection(at: index)
+        let place = ListPlace(index, in: rowModel)
+        if waits || gesture != .command || selectedRow != index { reveal(index) }
+        inOrder { [self] in
+            guard let index = place.index(in: rowModel) else { return ignore() }
+            if gesture == .command && selectedRow == index { deselectAll() } else { requestSelection(at: index) }
         }
     }
 
@@ -629,7 +657,10 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
 
     func deselectAll() {
         guard acceptsInput else { return }
-        rowModel.selectionChanged()
+        inOrder { [self] in clearSelection() }
+    }
+
+    private func clearSelection() {
         if let owner, selectedRow >= 0 || selectionCanBeOutside, owner.listeners["deselect"] != nil { host?.dispatch("deselect", at: owner) }
     }
 
@@ -657,7 +688,13 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         rowModel.node(at: selectedRow).map(dispatchActivation) ?? false
     }
 
-    func activate(row index: Int) { if let row = rowModel.node(at: index) { dispatchActivation(row) } }
+    func activate(row index: Int) {
+        let place = ListPlace(index, in: rowModel)
+        inOrder { [self] in
+            guard let index = place.index(in: rowModel) else { return ignore() }
+            if let row = rowModel.node(at: index) { dispatchActivation(row) }
+        }
+    }
     func activate(_ row: Node) { if let index = index(of: row) { activate(row: index) } }
 
     func scroll(toRow index: Int) {

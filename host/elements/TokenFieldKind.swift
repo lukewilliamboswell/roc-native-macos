@@ -73,7 +73,8 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
         guard let host else { return false }
         guard let field = n.view as? TokenField else { return false }
         if name == "tokens" {
-            field.applyTokens(value, driven: host.specSteps != nil, waits: host.holdsEdit(n, named: field.unheard))
+            field.applyTokens(value, driven: host.specSteps != nil,
+                              waits: host.holdsEdit(n, named: field.unheard) || host.turnQueue.holdsText(at: n))
             return true
         }
         return host.applyField(field, n, name, value)

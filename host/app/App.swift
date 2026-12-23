@@ -42,7 +42,9 @@ final class HostWindow: NSWindow {
         }
         if event.type == .keyDown, event.keyCode == 53, Menus.keyFlags(event.modifierFlags) == 0,
            performKeyEquivalent(with: event) { return }
+        let focus = event.isPress && (windowHost?.keptKeys ?? 0) > 0 ? windowHost.flatMap(KeptFocus.init) : nil
         super.sendEvent(event)
+        if let focus, let windowHost { windowHost.host?.keepFocus(from: focus, in: windowHost) }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

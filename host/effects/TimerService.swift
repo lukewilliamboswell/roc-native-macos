@@ -3,7 +3,8 @@ import HostCore
 
 @MainActor
 final class TimerService: ServiceHandler {
-    let kinds: [UInt16] = [3, 4]
+    static let once: UInt16 = 3
+    let kinds: [UInt16] = [once, 4]
     private let context: ServiceContext
     private let clock: any Clock<Duration>
 

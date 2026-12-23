@@ -1471,7 +1471,11 @@ successive pages, so `question` needs `is_eq` and should be small.
 The list sends `on_window` when the rows in sight come near the edge of
 the page. It asks for a screenful or more on each side, so a slow scroll
 crosses many rows between requests. It repeats a request only if another
-page replaced the answer. It doesn't ask while the page is empty, so load the
+page replaced the answer. A click or an arrow key on a row that has not
+loaded waits for the request that the list made for it, and so does what the
+person types in that window meanwhile, so the text shows only when the request
+ends. Begin that request in the turn of `on_window`, or no gesture waits for
+it. It doesn't ask while the page is empty, so load the
 first page from the app, and keep the last page when a request fails.
 The `start` of an answer can differ from the window asked for.
 

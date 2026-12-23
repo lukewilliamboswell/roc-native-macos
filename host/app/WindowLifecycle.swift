@@ -104,7 +104,7 @@ extension Host {
     func shouldClose(_ native: NSWindow) -> Bool {
         guard canTurn() else { return false }
         guard let owner = window(for: native), owner.window === native, owner.sheetOwner == nil else { return true }
-        finishInput()
+        finishInput(in: owner)
         guard canTurn() else { return false }
         let declaration = windowDeclaration(owner)
         switch WindowLifecycle.close(closeCandidate(owner, node: declaration)) {
@@ -117,9 +117,12 @@ extension Host {
     }
 
     /// A window is about to close, or the app to quit. Deliver what the
-    /// person typed and did before that decides.
-    func finishInput() {
+    /// person typed and did before that decides. A gesture whose row has not
+    /// loaded ends without it, in one window or in all.
+    func finishInput(in owner: WindowHost? = nil) {
         guard canTurn() else { return }
+        // The keys behind such a gesture can type, so they come first.
+        endWaits(in: owner)
         commitDrafts()
         // A token field takes no token during a turn, so the draft stays in it
         // for the call that follows the turn.
@@ -344,8 +347,9 @@ extension Host {
     }
 
     func settleWindowLifecycle() {
-        // What waits in the queue runs before the page can decide to exit.
-        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, turnQueue.isEmpty else { return }
+        // What can run does so before the page can decide to exit. To quit ends
+        // the gestures that wait for a row.
+        guard !turnQueue.retired, !lifecycle.exiting, lifecycleCanSettle, !turnQueue.performing, !turnQueue.hasReady else { return }
         if isMultiWindow, launched, documentWindows.isEmpty {
             finishTermination(allow: true, canStay: false)
             return

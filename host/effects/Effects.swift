@@ -243,8 +243,8 @@ extension Host {
             return
         }
         guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
-        let allowsUpdates = progressMS > 0 || handler.allowsUpdates(kind)
-        requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates) { ticket in
+        let watches = handler.allowsUpdates(kind), allowsUpdates = progressMS > 0 || watches
+        requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates, watches: watches) { ticket in
             Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket, allowsUpdates: allowsUpdates) }
         }
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)

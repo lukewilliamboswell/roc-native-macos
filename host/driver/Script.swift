@@ -51,7 +51,8 @@ extension Host {
     }
 
     enum SpecPress {
-        case delivered(Bool)
+        /// Whether the app heard it, or nil while the key waits for a row.
+        case delivered(Bool?)
         case failed(String)
     }
 
@@ -78,70 +79,94 @@ extension Host {
 
         let key = Keymap.specKey(name, flags: flags)
         let window = specWindow
-        let sheet = window.drivenSheet
-        let owner = sheet?.content ?? window
-        var heard = false
-        let commands = SpecMenuCommands(window: owner.window)
+        let chosen = SpecKey(chord: chord, key: key, flags: flags, modifiers: modifiers)
+        var heard: Bool? = false
         for down in [true, false] {
-            guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
-                                               timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
-                                               characters: key.characters, charactersIgnoringModifiers: key.ignoringModifiers,
-                                               isARepeat: false, keyCode: key.keyCode ?? UInt16.max)
-            else { return .failed("Could not create a native key event.") }
-            let delivery = routeKey(event, name: key.name, code: key.code, flags: flags, in: owner,
-                                    from: owner.window, modal: sheet != nil, menu: NSApp?.mainMenu, using: commands)
-            if let item = commands.refused {
-                let test = Menus.specStep(for: item).map { "test the standard item with \($0)" } ?? "check the standard item by hand"
-                return .failed("\(chord) runs the standard menu item \(Host.quote(item.title)): choose another key for the app's command, or \(test)")
-            }
-            let handled = delivery != .appKit
-            let fallback = owner.responderShortcut
-            defer { owner.responderShortcut = nil }
-            if down { heard = handled }
-
-            guard !handled, !key.characters.isEmpty else { continue }
-            // The raw loop keeps spec focus independent of the system's
-            // Keyboard navigation preference. Active inline editors handle
-            // Tab through AppKit so they can end the edit or move cells.
-            if down, key.name == "Tab", modifiers.isEmpty || modifiers == .shift,
-               (owner.focusResponder as? EditableLabel)?.editing != true,
-               (owner.window.firstResponder as? NSTextView)?.hasMarkedText() != true {
-                let loop = owner.keyViewLoop()
-                if !loop.isEmpty {
-                    let backward = modifiers == .shift
-                    let index: Int
-                    if let current = loop.firstIndex(where: { $0 === owner.focusResponder }) {
-                        index = (current + (backward ? loop.count - 1 : 1)) % loop.count
-                    } else {
-                        index = backward ? loop.count - 1 : 0
-                    }
-                    if owner.setFocus(loop[index]) { continue }
-                }
-            }
-
-            if down, modifiers == [.command, .control], let opened = [" ": "the Character Viewer", "d": "Look Up"][key.name] {
-                return .failed("\(chord) opens \(opened) in macOS: choose another key for the app's command")
-            }
-            // The menu pass already offered the chord to every item. AppKit
-            // asks the window's views next, and types a Command key that none
-            // of them claims. It sends no key up for one.
-            if modifiers.contains(.command), !down || owner.window.performKeyEquivalent(with: event) { continue }
-            let responder = owner.focusResponder
-            // An editable combo accepts typed input, but an arrow can enter
-            // AppKit's tracking loop and wait for a physical selection.
-            if responder is NSComboBox, key.name == "ArrowDown" || key.name == "ArrowUp" {
-                if down { return .failed("use (choose …) to select a combo box suggestion in a spec") }
+            // A key that waits for a row says when its turn comes why it can't be used.
+            if keepKey(pressed: down, in: window.drivenSheet?.content ?? window, give: { [weak self, weak window] in
+                guard let self, let window else { return }
+                if case .failed(let reason) = give(chosen, down: down, to: window) { specSteps?.nativeInteractionFailure = reason }
+            }) {
+                if down { heard = nil }
                 continue
             }
-            if responder is NSPopUpButton, [" ", "Enter", "ArrowDown", "ArrowUp"].contains(key.name) {
-                if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
-                continue
+            switch give(chosen, down: down, to: window) {
+            case .failed(let reason): return .failed(reason)
+            case .delivered(let handled): if down { heard = handled }
             }
-            owner.window.sendEvent(event)
-            if down, fallback?.prevented == true { heard = true }
-            if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
         }
         return .delivered(heard)
+    }
+
+    private struct SpecKey {
+        let chord: String
+        let key: Keymap.SpecKey
+        let flags: UInt8
+        let modifiers: NSEvent.ModifierFlags
+    }
+
+    /// One half of a chord, for what has the focus now.
+    private func give(_ chosen: SpecKey, down: Bool, to window: WindowHost) -> SpecPress {
+        let key = chosen.key, chord = chosen.chord, flags = chosen.flags, modifiers = chosen.modifiers
+        let sheet = window.drivenSheet
+        let owner = sheet?.content ?? window
+        let commands = SpecMenuCommands(window: owner.window)
+        guard let event = NSEvent.keyEvent(with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: modifiers,
+                                           timestamp: 0, windowNumber: owner.window.windowNumber, context: nil,
+                                           characters: key.characters, charactersIgnoringModifiers: key.ignoringModifiers,
+                                           isARepeat: false, keyCode: key.keyCode ?? UInt16.max)
+        else { return .failed("Could not create a native key event.") }
+        let delivery = routeKey(event, name: key.name, code: key.code, flags: flags, in: owner,
+                                from: owner.window, modal: sheet != nil, menu: NSApp?.mainMenu, using: commands)
+        if let item = commands.refused {
+            let test = Menus.specStep(for: item).map { "test the standard item with \($0)" } ?? "check the standard item by hand"
+            return .failed("\(chord) runs the standard menu item \(Host.quote(item.title)): choose another key for the app's command, or \(test)")
+        }
+        var handled = delivery != .appKit
+        let fallback = owner.responderShortcut
+        defer { owner.responderShortcut = nil }
+        guard !handled, !key.characters.isEmpty else { return .delivered(handled) }
+        // The raw loop keeps spec focus independent of the system's
+        // Keyboard navigation preference. Active inline editors handle
+        // Tab through AppKit so they can end the edit or move cells.
+        if down, key.name == "Tab", modifiers.isEmpty || modifiers == .shift,
+           (owner.focusResponder as? EditableLabel)?.editing != true,
+           (owner.window.firstResponder as? NSTextView)?.hasMarkedText() != true {
+            let loop = owner.keyViewLoop()
+            if !loop.isEmpty {
+                let backward = modifiers == .shift
+                let index: Int
+                if let current = loop.firstIndex(where: { $0 === owner.focusResponder }) {
+                    index = (current + (backward ? loop.count - 1 : 1)) % loop.count
+                } else {
+                    index = backward ? loop.count - 1 : 0
+                }
+                if owner.setFocus(loop[index]) { return .delivered(handled) }
+            }
+        }
+
+        if down, modifiers == [.command, .control], let opened = [" ": "the Character Viewer", "d": "Look Up"][key.name] {
+            return .failed("\(chord) opens \(opened) in macOS: choose another key for the app's command")
+        }
+        // The menu pass already offered the chord to every item. AppKit
+        // asks the window's views next, and types a Command key that none
+        // of them claims. It sends no key up for one.
+        if modifiers.contains(.command), !down || owner.window.performKeyEquivalent(with: event) { return .delivered(handled) }
+        let responder = owner.focusResponder
+        // An editable combo accepts typed input, but an arrow can enter
+        // AppKit's tracking loop and wait for a physical selection.
+        if responder is NSComboBox, key.name == "ArrowDown" || key.name == "ArrowUp" {
+            if down { return .failed("use (choose …) to select a combo box suggestion in a spec") }
+            return .delivered(handled)
+        }
+        if responder is NSPopUpButton, [" ", "Enter", "ArrowDown", "ArrowUp"].contains(key.name) {
+            if down { return .failed("use (choose …) to select an item from a dropdown in a spec") }
+            return .delivered(handled)
+        }
+        owner.window.sendEvent(event)
+        if down, fallback?.prevented == true { handled = true }
+        if let reason = specSteps?.nativeInteractionFailure { return .failed(reason) }
+        return .delivered(handled)
     }
 
     package func say(_ line: String) { fputs(line + "\n", __stderrp) }

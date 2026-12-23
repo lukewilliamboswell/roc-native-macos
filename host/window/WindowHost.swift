@@ -38,6 +38,12 @@ final class WindowHost {
     var loopDirty = true
     let keyFocus = KeyFocus()
     var responderShortcut: ResponderShortcut?
+    /// The keys that wait behind a gesture here.
+    var keptKeys = 0
+    /// Where the focus was before a later click moved it.
+    var focusBeforeKeys: KeptFocus?
+    /// The window that an earlier one of them opened.
+    weak var keysGoTo: NSWindow?
     var focusSheetCount = 0
     let alerts = AlertPresentations()
     let sheets = SheetPresentations()
@@ -1023,10 +1029,10 @@ final class WindowHost {
         popovers.append(PopoverHost(node) { [weak host] popover, dismissalID in
             guard let host, host.canTurn(), let listener = node.listeners["dismiss"],
                   let id = host.route(node) else { return false }
-            let queued = host.turnQueue.applying
+            let queued = host.turnQueue.mustWait(in: host.window(of: node).map(ObjectIdentifier.init))
             host.send(id, listener.handler, [], popoverDismissalID: dismissalID)
             if queued {
-                host.afterInput { [weak popover] in popover?.answerDismissal(dismissalID) }
+                host.afterInput(at: node) { [weak popover] in popover?.answerDismissal(dismissalID) }
             } else {
                 popover.answerDismissal(dismissalID)
             }

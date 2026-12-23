@@ -1,8 +1,12 @@
 /// The identity of one use of an id. A service captures this before posting
 /// a reply, so a late callback cannot answer a later use of the same id.
-package struct ServiceRequest: Equatable, Sendable {
+package struct ServiceRequest: Hashable, Sendable {
     package let id: UInt32
     package let sequence: UInt64
+
+    /// No two requests have the same number. The derived one links a runtime
+    /// symbol that the catalog doesn't have.
+    package func hash(into hasher: inout Hasher) { hasher.combine(sequence) }
 }
 
 package struct ServiceDelivery: Equatable {
@@ -45,8 +49,21 @@ package struct WindowEvent: Equatable, Sendable {
 /// turn: AppKit has to return first, or an earlier event has to run.
 package final class InputStep: Equatable, Sendable {
     package let body: @MainActor @Sendable () -> Void
+    /// A gesture on a row that has not loaded keeps its place until the row is
+    /// here, and holds back the later input of its window.
+    @MainActor package fileprivate(set) var waits: Bool
+    /// The list whose rows it waits for.
+    package let list: UInt32?
+    /// Give a key that waited to AppKit, as if the person pressed it now.
+    package let givesKey: Bool
 
-    package init(_ body: @escaping @MainActor @Sendable () -> Void) { self.body = body }
+    @MainActor package init(waits: Bool = false, for list: UInt32? = nil, givesKey: Bool = false,
+                            _ body: @escaping @MainActor @Sendable () -> Void) {
+        self.waits = waits
+        self.givesKey = givesKey
+        self.list = list
+        self.body = body
+    }
 
     package static func == (one: InputStep, other: InputStep) -> Bool { one === other }
 }
@@ -79,8 +96,14 @@ package struct QueuedEvent: Equatable {
     package let windowEvent: WindowEvent?
     package let step: InputStep?
     package let textInput: TextInput?
+    /// The window whose input this is. Nil for what never waits for a gesture
+    /// there, such as the answer of a service.
+    package var window: ObjectIdentifier?
+    /// The list asks for rows here, so the requests of this turn load them.
+    package var asksRows = false
 
-    package init(_ step: InputStep) {
+    package init(_ step: InputStep, in window: ObjectIdentifier? = nil) {
+        self.window = window
         node = Wire.effectNode
         handler = 0
         payload = []
@@ -118,7 +141,11 @@ package struct QueuedEvent: Equatable {
 /// host drains the queue after every turn. A step waits in the same order, and
 /// what it sends runs at once, before the events behind it. Answers of services
 /// that follow one another share a turn: it begins with the first `collect`, and
-/// `settle` ends it before any other event has its turn.
+/// `settle` ends it before any other event has its turn. A step that waits
+/// for a row holds its window: what else arrives for that window stays behind
+/// it, and everything else passes, answers included. A key that waited there
+/// acts as if the person pressed it when its turn comes, so what is behind it
+/// is set aside until the queue has run all that the key asked for.
 @MainActor
 package final class TurnQueue {
 
@@ -138,23 +165,129 @@ package final class TurnQueue {
     /// How many events of each node wait.
     private var waitingEvents: [UInt32: Int] = [:]
     package private(set) var retired = false
+    /// How many events the current step has put in front of those behind it.
+    private var placed = 0
+    /// The windows of the gestures that the current step has put there.
+    private var placedWindows: [ObjectIdentifier] = []
+    /// The gestures that wait for a row, wherever they are.
+    private var gestures: [(step: InputStep, window: ObjectIdentifier?)] = []
+    /// What the next event has passed: gestures that wait, and what they hold.
+    /// It is older than all that is in `waiting`.
+    private var held: [QueuedEvent] = []
+    private var heldWindows: [ObjectIdentifier] = []
+    /// What came after the key that runs now, with the gestures in it.
+    private var behind = CountedQueue()
+    private var givingKey = false
+    private var gesturesBehind: [(step: InputStep, window: ObjectIdentifier?)] = []
+    /// A gesture was released, so what is held can run.
+    private var returnsHeld = false
 
-    package var isEmpty: Bool { waiting.isEmpty }
-    package var next: QueuedEvent? { waiting.first }
+    package var isEmpty: Bool { waiting.isEmpty && held.isEmpty && behind.isEmpty }
+    /// The next event that can run. None can during a step.
+    package var next: QueuedEvent? {
+        guard !performing else { return nil }
+        passHeld()
+        // A key of another window waits until AppKit has done with this one.
+        if givingKey, waiting.first?.step?.givesKey == true { return nil }
+        return waiting.first
+    }
     /// Everything that waits. Each entry counts as looked at.
-    package var queued: [QueuedEvent] { waiting.all() }
-    package func takeVisits() -> Int64 { waiting.takeVisits() }
+    package var queued: [QueuedEvent] { held + waiting.all() + behind.all() }
+    package func takeVisits() -> Int64 { waiting.takeVisits() + behind.takeVisits() }
 
     package func send(_ event: QueuedEvent) -> Disposition {
         guard !retired else { return .dropped }
         precondition(!collecting, "settle the collected answers before another event")
-        guard mustWait else { return .run }
-        enqueue(event)
+        guard mustWait(in: event.window) else { return .run }
+        if applying { enqueue(event) } else { place(event) }
         return .queued
     }
 
     /// Whether an event that arrives now runs after another.
-    package var mustWait: Bool { applying || (!performing && !waiting.isEmpty) }
+    package func mustWait(in window: ObjectIdentifier? = nil) -> Bool {
+        if applying || holds(window) { return true }
+        passHeld()
+        return performing ? placed > 0 : !waiting.isEmpty
+    }
+
+    /// Whether an event can run now, or is about to.
+    package var hasReady: Bool { next != nil || !behind.isEmpty }
+
+    /// Whether a gesture that waits for its row holds this window. What a step
+    /// sends is older than the gestures behind that step.
+    package func holds(_ window: ObjectIdentifier?) -> Bool {
+        guard let window else { return false }
+        return gestures.contains { $0.window == window } && (!performing || isAhead(window) || placedWindows.contains(window))
+    }
+
+    /// The gestures that wait for a row, in one window or in all.
+    package func waiting(in window: ObjectIdentifier? = nil) -> [InputStep] {
+        (gestures + gesturesBehind).filter { window == nil || $0.window == window }.map(\.step)
+    }
+
+    /// The gesture runs when its turn comes, with its row or without.
+    package func release(_ step: InputStep) {
+        guard step.waits else { return }
+        step.waits = false
+        gestures.removeAll { $0.step == step }
+        gesturesBehind.removeAll { $0.step == step }
+        returnsHeld = true
+    }
+
+    /// The key that was just drained goes to AppKit. What came after it has not
+    /// happened yet, for all that the key does.
+    package func beginKey() {
+        precondition(!applying && !performing && !collecting && !givingKey, "cannot give a key to AppKit now")
+        givingKey = true
+        swap(&behind, &waiting)
+        gesturesBehind = gestures.filter { !isAhead($0.window) }
+        gestures.removeAll { !isAhead($0.window) }
+    }
+
+    private func isAhead(_ window: ObjectIdentifier?) -> Bool { window.map(heldWindows.contains) == true }
+
+    /// Also when a run loop inside the key reports new input, which comes last.
+    package func endKey() {
+        guard givingKey else { return }
+        givingKey = false
+        behind.prepend(waiting)
+        waiting = behind
+        behind = CountedQueue()
+        gestures += gesturesBehind
+        gesturesBehind.removeAll()
+    }
+
+    /// Take what a waiting gesture holds out of the way of the next event. Each
+    /// entry moves once, and back once when a gesture is released.
+    private func passHeld() {
+        guard !performing else { return }
+        if returnsHeld {
+            returnsHeld = false
+            waiting.prepend(held)
+            held.removeAll()
+            heldWindows.removeAll()
+        }
+        guard !gestures.isEmpty else { return }
+        while let event = waiting.first, isHeld(event) {
+            held.append(waiting.removeFirst())
+            if event.step?.waits == true, let window = event.window { heldWindows.append(window) }
+        }
+    }
+
+    private func isHeld(_ event: QueuedEvent) -> Bool {
+        event.step?.waits == true || isAhead(event.window)
+    }
+
+    /// Take the place in the order that a gesture has. What a step asks for
+    /// comes where the step was: behind what is older, before what is newer.
+    package func place(_ event: QueuedEvent) {
+        guard performing else { return enqueue(event) }
+        precondition(!retired, "cannot enqueue a turn on a retired page")
+        waiting.insert(event, at: placed)
+        placed += 1
+        hasCome(event)
+        if event.step?.waits == true, let window = event.window { placedWindows.append(window) }
+    }
 
     /// Whether something that the person did in this text control still waits
     /// for its turn.
@@ -166,8 +299,13 @@ package final class TurnQueue {
     package func enqueue(_ event: QueuedEvent) {
         precondition(!retired, "cannot enqueue a turn on a retired page")
         waiting.append(event)
+        hasCome(event)
+    }
+
+    private func hasCome(_ event: QueuedEvent) {
         waitingEvents[event.node, default: 0] += 1
         if let id = event.service?.request.id { waitingAnswers[id, default: 0] += 1 }
+        if let step = event.step, step.waits { gestures.append((step, event.window)) }
     }
 
     package func removeServiceEvents(for request: ServiceRequest?) -> [QueuedEvent] {
@@ -179,7 +317,10 @@ package final class TurnQueue {
     }
 
     private func remove(where leaves: (QueuedEvent) -> Bool) -> [QueuedEvent] {
-        let removed = waiting.removeAll(where: leaves)
+        // A turn in a step can take out what that step has put there.
+        if performing, placed > 0 { placed -= waiting.all().prefix(placed).count(where: leaves) }
+        let removed = held.filter(leaves) + waiting.removeAll(where: leaves) + behind.removeAll(where: leaves)
+        held.removeAll(where: leaves)
         for event in removed { hasLeft(event) }
         return removed
     }
@@ -191,6 +332,7 @@ package final class TurnQueue {
         }
         one(fewer: &waitingEvents, event.node)
         if let id = event.service?.request.id { one(fewer: &waitingAnswers, id) }
+        if let step = event.step { release(step) }
     }
 
     /// The engine can give a removed node's id to another node. Take out the
@@ -205,7 +347,7 @@ package final class TurnQueue {
     package func sendDirect() -> Disposition {
         if retired { return .dropped }
         precondition(!collecting, "settle the collected answers before another turn")
-        return mustWait ? .deferred : .run
+        return mustWait() ? .deferred : .run
     }
 
     /// The answer that was just drained joins the turn that answers share.
@@ -233,6 +375,8 @@ package final class TurnQueue {
     package func beginStep() {
         precondition(!applying && !performing && !retired, "cannot begin a step on this queue")
         performing = true
+        placed = 0
+        placedWindows.removeAll()
     }
 
     /// Also when a run loop inside the step reports new input. That comes after
@@ -241,12 +385,13 @@ package final class TurnQueue {
 
     package func acknowledge() {
         guard !retired else { return }
+        passHeld()
         waiting.prepend(.startupAcknowledgement)
         waitingEvents[Wire.effectNode, default: 0] += 1
     }
 
     package func drain() -> QueuedEvent? {
-        guard !applying, !performing, !retired, let next = waiting.first else { return nil }
+        guard !applying, !performing, !retired, let next else { return nil }
         precondition(!collecting || next.isAnswer, "settle the collected answers before another event")
         hasLeft(next)
         return waiting.removeFirst()
@@ -254,7 +399,13 @@ package final class TurnQueue {
 
     package func retire() {
         retired = true
+        givingKey = false
         waiting = CountedQueue()
+        behind = CountedQueue()
+        held.removeAll()
+        heldWindows.removeAll()
+        gestures.removeAll()
+        gesturesBehind.removeAll()
         waitingAnswers.removeAll()
         waitingEvents.removeAll()
     }

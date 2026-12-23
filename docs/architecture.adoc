@@ -791,12 +791,8 @@ flowchart LR
   first uses `EventOrder.nextTurn`, which delays the turn and keeps the
   place. A grid's click or key is complete only when AppKit returns from it, and
   the grid then sends it at once. `Host.post` is not for input, because later
-  input could overtake it there. Two kinds still use it: dropped files, on
-  purpose, and a click on a row of a `paged_list` or a tile grid that has not
-  loaded, which `RowModel` delivers when the row arrives. The next gesture on
-  that list replaces such a click, and the capture counts it. A `table_list`
-  sends the row's position at once, loaded or not. `plans/collections/16-selection-ranges.md` removes the
-  wait. What must follow some input, but is no turn, goes into the same
+  input could overtake it there. Only dropped files use it, on
+  purpose. What must follow some input, but is no turn, goes into the same
   queue as a step with `Host.afterInput`. What a step sends runs at once, in the
   step's place. While AppKit has yet to return from the callback that queued a
   step or a `nextTurn` event, further input only joins the queue. The host
@@ -805,9 +801,39 @@ flowchart LR
   waits. The answer of a service stays behind it, because it could move what
   the person has just aimed at. Nothing runs inside a turn,
   even from the run loop of a menu, a drag or a panel. The app exits only
-  when the queue is empty. Once it is about to exit, those last turns open no
+  when nothing in the queue can run. Once it is about to exit, those last turns open no
   alert, sheet or popover, because nobody could answer it.
 . *Answers that follow one another share a turn.* See <<shared-answers>>.
+. *A gesture can wait for a row, and holds its window.* A `table_list` sends the
+  row's position at once, loaded or not. In a `paged_list` or a tile grid only
+  the row can say what a click or an arrow key means. When it has not
+  loaded, the gesture keeps its place in `TurnQueue`, as a step that waits
+  (`host/app/WaitingGestures.swift`). What else the person does in that window stays
+  behind it, because it can depend on what the gesture selects. The answers of
+  services, the list's request for rows, and the input of other windows pass.
+  They can open and end a shared turn, and the gesture keeps its place.
++
+A click, a drop or a menu command keeps the target that it had, and counts as
+  `input-ignored` when that has gone. A key waits as it is, and has no target
+  yet. When its turn comes, the host gives it to the window as if the
+  person pressed it then, and sets aside what is behind it until all that
+  the key started has run. So Tab moves the focus before the next letter
+  goes to a field, and the text shows only then. When the person clicked
+  elsewhere after the key, the key still goes where the focus was before.
+  Text that no key types, such as a paste from the menu or dictation, shows at once.
++
+The wait lasts as long as a request that loads the row is open: one
+  that began in the turn where the list asked, or in a turn in which such a
+  request was answered or cancelled. No other request or timer holds the
+  gesture. A timer that only starts itself again doesn't count, and neither do subscriptions,
+  such as a clock. An answer that loads rows shares its turn only with others that do, so what
+  another answer begins isn't taken for a load. When none is open any more, the gesture runs with its row, or
+  counts as `input-ignored` without it. When the list leaves, it
+  counts too. When the order, the total or the question changes, a click
+  counts, and an arrow key goes on from the selected row. There is no time limit in the host. An app that wants one
+  sets the timeout of its job. Closing the window and quitting end the wait first,
+  and deliver what stands behind it. So do the keys for both. The
+  keys that hide the app or minimize the window work at once too, and leave the rest waiting.
 . *A removed node has no input.* The engine reuses node ids. When a batch
   removes a node, the host takes the events for it out of the queue, so they
   cannot reach the node that gets its id. `Host.ignore` records each one as

@@ -443,6 +443,11 @@ when its tile scrolls out of the grid or its popover closes. A `Ui.control`
 shortcut works in a text field unless the field uses the chord. Captures and
 specs count input that the app could not hear as `input-ignored`.
 
+A `paged_list` and a grid of a table keep every click and key press that comes while
+their rows load. Two quick Command-clicks, a run of arrow keys past the loaded
+rows, and Delete right after a click all reach the app in order. Other input in
+that window waits behind them until the rows arrive or their request ends.
+
 Contacts and Checksum use roc-parser 8.0.0. If your app imports roc-parser,
 copy the new URL from the header of Contacts. If it sorts the attributes of
 namespaced XML, read

@@ -211,13 +211,20 @@ private final class FocusListCell: NSTableCellView {
 struct ListPlace {
     let index: Int
     let node: Node?
+    /// A row that was not held is known by its place alone.
+    private let revision: Int
 
-    init(_ index: Int, _ node: Node?) {
+    init(_ index: Int, in rows: RowModel) {
         self.index = index
-        self.node = node
+        node = rows.node(at: index)
+        revision = rows.placesRevision
     }
 
-    init(_ index: Int, in rows: RowModel) { self.init(index, rows.node(at: index)) }
+    /// Where the row is now, or nil if it left or nothing can tell.
+    func index(in rows: RowModel) -> Int? {
+        if let node { return rows.index(of: node) }
+        return revision == rows.placesRevision ? index : nil
+    }
 }
 
 @MainActor
@@ -243,6 +250,14 @@ final class ListTable: NSTableView {
                 return
             }
             let command = event.modifierFlags.contains(.command)
+            // AppKit reports a click only if it changes what is highlighted,
+            // and an earlier gesture still waits to change that.
+            if index >= 0, !list.allowsMultipleSelection, list.waits {
+                window?.makeFirstResponder(self)
+                list.select(row: index, gesture: command ? .command : .plain)
+                if event.clickCount == 2 { list.activate(row: index) }
+                return
+            }
             if index < 0 || (!list.allowsMultipleSelection && index == selectedRow && command) {
                 list.deselectAll()
                 return
@@ -261,7 +276,7 @@ final class ListTable: NSTableView {
             if selectedDoubleClick {
                 window?.makeFirstResponder(self)
                 // The second click of a pair selects the row again first.
-                if list.allowsMultipleSelection, selectedRowIndexes.count == 1 { list.selectGesture(at: index, gesture: .plain) }
+                if list.allowsMultipleSelection { list.selectForOpening(at: index) }
                 if let clicked { list.activate(clicked) }
                 return
             }
@@ -841,7 +856,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             wheelInput = nil
             liveWheelScroll = false
             reportInput = nil
-            rowModel.selectionChanged()
+            rowModel.endWait()
         }
     }
 
@@ -856,7 +871,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             let bounds = contentView.bounds
             let proposed = bounds.offsetBy(dx: 0, dy: table.isFlipped ? -delta : delta)
             let canScroll = contentView.constrainBoundsRect(proposed).origin.y != bounds.origin.y
-            wheelInput = canScroll ? host?.deferListInput(in: self, wheel: event) : nil
+            wheelInput = canScroll ? host?.deferInput(in: window, wheel: event) : nil
         }
         let previous = dispatchingWheel
         dispatchingWheel = true
@@ -926,7 +941,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         guard many != allowsMultipleSelection else { return }
         quiet = true
         defer { quiet = false }
-        rowModel.selectionChanged()
+        rowModel.endWait()
         rowModel.setAnchor(nil)
         table.allowsMultipleSelection = many
     }
@@ -1470,7 +1485,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// may stay in it.
     func tableViewSelectionDidChange(_ note: Notification) {
         guard acceptsSelection else { return }
-        var next = selectedRows
+        let next = selectedRows
         let pressing = tracksMouse, press = pressedRow, typed = typedRow != nil
         // A turn during a drag can give the row another place.
         let pressedNode = pressedRow.flatMap { rowModel.node(at: $0.index) === $0.node ? $0 : nil }
@@ -1487,13 +1502,22 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             if pressing || typed { sendDrag(over: next, from: press) } else { sendChange(from: shown, to: next) }
             return
         }
-        var added = next.subtracting(shown), removed = shown.subtracting(next)
-        (next, added, removed) = positions(of: next, added, removed)
+        let removed = shown.subtracting(next)
+        let renews = removed.count == shown.count
+        let places = positions(of: next, next.subtracting(shown), removed)
+        inOrder { [self] in
+            let (next, added, removed) = places()
+            change(to: next, added: added, removed: removed, renews: renews, replaces: replaces, pressing: pressing, from: pressedNode)
+        }
+    }
+
+    private func change(to next: IndexSet, added: IndexSet, removed: IndexSet, renews: Bool, replaces: Bool, pressing: Bool,
+                        from pressedNode: (index: Int, node: Node?, order: String?)?) {
         beginGesture()
         if !replaces {
             if next.isEmpty, handlesDeselect {
                 clearSelection()
-            } else if removed.count == shown.count {
+            } else if renews {
                 send(.replaced(next), anchor: rowModel.selection.firstOfLastBlock(next))
             } else {
                 let change = SelectionAsk.changed(added: added, removed: removed)
@@ -1522,13 +1546,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         let modifiers = event.modifierFlags.intersection([.shift, .option, .command, .control])
         switch event.keyCode {
         case 125, 126:
-            beginGesture()
-            moveSelection(event.keyCode == 125 ? 1 : -1, extends: modifiers.contains(.shift), toEnd: modifiers.contains(.option))
+            let down = event.keyCode == 125
+            inOrder { [self] in
+                beginGesture()
+                moveSelection(down ? 1 : -1, extends: modifiers.contains(.shift), toEnd: modifiers.contains(.option))
+            }
             return true
         case 49 where modifiers == .shift:
             guard !event.isARepeat else { return true }
-            beginGesture()
-            if let move = rowModel.selection.toggleLead(from: rowModel.anchorRow) {
+            inOrder { [self] in
+                beginGesture()
+                guard let move = rowModel.selection.toggleLead(from: rowModel.anchorRow) else { return }
                 table.scrollRowToVisible(move.shows)
                 send(move.ask, anchor: move.anchor,
                      takingOut: rowModel.selection.selected.contains(move.shows) ? move.shows : nil)
@@ -1556,15 +1584,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             return
         case .move(let move):
             table.scrollRowToVisible(move.shows)
-            send(move.ask, anchor: move.anchor)
-            return
+            guard case .replaced(let rows) = move.ask, rows.count == 1, rowModel.node(at: move.shows) == nil else {
+                return send(move.ask, anchor: move.anchor)
+            }
+            missing = move.shows
         case .reads(let row): missing = row
         case .needs(let row):
             table.scrollRowToVisible(row)
             missing = row
         }
         guard waited < Self.longestWait else { return ignoreWaitingGesture() }
-        arrival(of: missing) { [weak self] in
+        arrival(of: missing, isKey: true) { [weak self] in
             guard let self, self.acceptsSelection else { return }
             self.beginGesture()
             self.moveSelection(direction, extends: extends, toEnd: toEnd, waited: waited + 1)
@@ -1586,6 +1616,20 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return position(of: row, from: index)
     }
 
+    /// Do this after the gestures before it, which can wait for a row.
+    private func inOrder(_ body: @escaping @MainActor @Sendable () -> Void) {
+        host?.inOrder(of: self) { [self] in
+            if selectionOwner == nil { ignoreClick() } else { body() }
+        }
+    }
+
+    /// Whether a gesture before this one waits for its row.
+    fileprivate var waits: Bool { host?.waits(in: self) == true }
+
+    func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep? { host?.keepPlace(of: self, gesture) }
+
+    func release(_ step: InputStep) { host?.release(step) }
+
     func ignoreWaitingGesture() { host?.ignore("select", .notLoaded, in: ownerWindow) }
 
     fileprivate func ignoreClick() { host?.ignore("select", .elementLeft, in: ownerWindow) }
@@ -1595,14 +1639,14 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         return rowModel.index(of: row)
     }
 
-    private func positions(of first: IndexSet, _ second: IndexSet, _ third: IndexSet) -> (IndexSet, IndexSet, IndexSet) {
-        guard let host, host.typing else { return (first, second, third) }
-        let sets = [first, second, third].map { rows in rows.map { ($0, rowModel.node(at: $0)) } }
-        host.finishEdit()
-        let places = sets.map { rows in
-            IndexSet(rows.compactMap { index, row in position(of: row, from: index) }.filter { $0 < rowCount })
+    /// Where these rows are once the input before this gesture has had its turn.
+    private func positions(of first: IndexSet, _ second: IndexSet, _ third: IndexSet) -> () -> (IndexSet, IndexSet, IndexSet) {
+        guard let host, host.typing else { return { (first, second, third) } }
+        let sets = [first, second, third].map { rows in rows.map { ListPlace($0, in: rowModel) } }
+        return { [rowModel] in
+            let places = sets.map { rows in IndexSet(rows.compactMap { $0.index(in: rowModel) }.filter { $0 < rowModel.total }) }
+            return (places[0], places[1], places[2])
         }
-        return (places[0], places[1], places[2])
     }
 
     private func extendSelection(to index: Int, waited: Int = 0) {
@@ -1625,9 +1669,9 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     /// Go on with a gesture once the list holds a row. A screenful around it
     /// is enough.
-    private func arrival(of row: Int, _ perform: @escaping @MainActor @Sendable () -> Void) {
+    private func arrival(of row: Int, isKey: Bool = false, _ perform: @escaping @MainActor @Sendable () -> Void) {
         let near = visibleRowRange().count + RowModel.overscan
-        rowModel.requestRange(max(row - near, 0)...min(row + near, rowCount - 1), deliver: perform)
+        rowModel.requestRange(max(row - near, 0)...min(row + near, rowCount - 1), isKey: isKey, deliver: perform)
     }
 
     private func press(at index: Int) {
@@ -1638,7 +1682,26 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     fileprivate func selectGesture(at index: Int, gesture: RowSelectionGesture) {
         guard acceptsSelection, tableView(table, shouldSelectRow: index) else { return }
-        if sendsGestures { return send(verb(for: gesture), at: ListPlace(index, in: rowModel)) }
+        let place = ListPlace(index, in: rowModel)
+        if sendsGestures { return send(verb(for: gesture), at: place) }
+        inOrder { [self] in
+            guard let index = place.index(in: rowModel) else { return ignoreClick() }
+            select(at: index, gesture: gesture)
+        }
+    }
+
+    /// The second click of a pair selects a row that is not the only one
+    /// selected again. Several rows open together.
+    fileprivate func selectForOpening(at index: Int) {
+        let place = ListPlace(index, in: rowModel)
+        inOrder { [self] in
+            guard let index = place.index(in: rowModel) else { return ignoreClick() }
+            if !selectedRows.contains(index) || selectedRows.count == 1 { select(at: index, gesture: .plain) }
+        }
+    }
+
+    private func select(at index: Int, gesture: RowSelectionGesture) {
+        guard acceptsSelection, tableView(table, shouldSelectRow: index) else { return }
         beginGesture()
         switch gesture {
         case .shift: extendSelection(to: index)
@@ -1873,8 +1936,6 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     private func selectPlaceholder(at index: Int, toggling: Bool) {
-        guard let host else { return }
-        let cause = host.deferListInput(in: table)
         rowModel.selectPlaceholder(index) { [weak host, weak self] target in
             guard let self, self.acceptsSelection, target.listeners["select"] != nil else { return }
             self.beginGesture()
@@ -1889,7 +1950,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
                 self.rowModel.setAnchor(move.anchor)
                 self.rowModel.selection.apply(move.ask)
             }
-            host?.dispatch("select", at: target, text: change.rawValue, input: .deferred(cause))
+            host?.dispatch("select", at: target, text: change.rawValue)
             rowModel.gestureEnded()
         }
     }
@@ -1903,10 +1964,12 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     fileprivate func selectAllFromResponder() {
         guard acceptsSelection, handlesSelectAll, let owner = selectionOwner else { return }
         if sendsGestures { return send("everything") }
-        beginGesture()
-        rowModel.selection.applySelectAll()
-        host?.dispatch("select-all", at: owner)
-        rowModel.gestureEnded()
+        inOrder { [self] in
+            beginGesture()
+            rowModel.selection.applySelectAll()
+            host?.dispatch("select-all", at: owner)
+            rowModel.gestureEnded()
+        }
     }
 
     @objc private func doubleClick() { activate(row: table.clickedRow) }
@@ -1924,22 +1987,32 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
 
     @discardableResult
     private func dispatchActivation(row index: Int) -> Bool {
+        if index >= 0, rowModel.node(at: index) == nil { host?.ignore("activate", .notLoaded, in: ownerWindow) }
         guard let host, let target = activationTarget(row: index) else { return false }
         host.dispatch("activate", at: target)
         return true
     }
 
     func activate(row: Int) {
-        guard sendsGestures else { dispatchActivation(row: row); return }
-        if acceptsSelection { send("activate", at: ListPlace(row, in: rowModel)) }
+        let place = ListPlace(row, in: rowModel)
+        if sendsGestures {
+            if acceptsSelection { send("activate", at: place) }
+            return
+        }
+        inOrder { [self] in
+            guard let row = place.index(in: rowModel) else { return ignoreClick() }
+            dispatchActivation(row: row)
+        }
     }
 
     func deselectAll() {
         guard acceptsSelection else { return }
         if sendsGestures { return send("nothing") }
-        beginGesture()
-        // The selected row can be outside the window, so always tell the app.
-        clearSelection()
+        inOrder { [self] in
+            beginGesture()
+            // The selected row can be outside the window, so always tell the app.
+            clearSelection()
+        }
     }
 
     static let placeholderID = NSUserInterfaceItemIdentifier("placeholder")
@@ -1974,6 +2047,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         wheelInput = nil
         reportInput = nil
         table.scrollRowToVisible(at)
+        if waits, !sendsGestures {
+            let place = ListPlace(at, in: rowModel)
+            return inOrder { [self] in
+                guard let at = place.index(in: rowModel) else { return ignoreClick() }
+                select(row: at, gesture: gesture)
+            }
+        }
         if sendsGestures, gesture == .command || (allowsMultipleSelection && gesture == .shift) {
             selectGesture(at: at, gesture: gesture)
         } else if !allowsMultipleSelection, gesture == .command, at == selectedRow {

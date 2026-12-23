@@ -92,7 +92,7 @@ A step that extends moves one edge of a block of selected rows and drops no othe
 
 **A step that extends costs the rows between the old focus and the new one.** Doing the Shift-click over again would cost the whole range each time a held key repeats. The engine does the range over again only if something else changed the selection since.
 
-**Every key press and click counts, in order, with its own turn.** None is merged with another, replaced or given up. A turn is synchronous on the main thread, and macOS keeps the next event until it has ended, so a gesture has nothing to wait for. A held key is answered by fast steps, not by fewer. The engine has every row's key, so a gesture works on a row that the list hasn't loaded. What the list does today goes away with the change: Return does nothing if the row was scrolled away, a double-click on a row that isn't loaded only selects it, a waiting click is dropped if the rows change first, a gesture that waits for a row is ended by the next one (`beginGesture` in `host/elements/Rows.swift`), and a step is given up after three waits (`longestWait` in `host/elements/Lists.swift`).
+**Every key press and click counts, in order, with its own turn.** None is merged with another, replaced or given up. A turn is synchronous on the main thread, and macOS keeps the next event until it has ended, so a gesture has nothing to wait for. A held key is answered by fast steps, not by fewer. The engine has every row's key, so a gesture works on a row that the list hasn't loaded. What `paged_list` and the grid do today goes away with the change: a waiting click is refused if the rows change first, and all input of the window stands behind it, and Shift with an arrow gives up, with an `input-ignored`, when the block it extends is longer than the rows that three requests bring (`longestWait` in `host/elements/Lists.swift`).
 
 **A gesture never names an old order.** `Step`, `Everything` and `Nothing` name none. A click names a place in the order that the list has, and no turn can come between the click and its event. A gesture that names another order is therefore a fault of the host, and the engine stops with a message instead of dropping what the person did.
 
@@ -136,21 +136,11 @@ A refused gesture has the same cause in one case. The list looks at the rows it 
 
 With the selection in the engine, the list has nothing to believe: it asks the engine what is selected, and `count` in `Many` goes away.
 
-## Input that is lost until this lands
+## A gesture that waits for its row
 
-A gesture that needs a row outside the list's window waits in the host until the row arrives. The host keeps one such gesture for each list. That breaks the rule that no input is ever dropped, in every list that loads its rows in windows: `table_list`, `paged_list` and the grid of a table, `table_tiles`. `Ui.list` and `Ui.tiles` hold all their rows, so they lose nothing.
+A `table_list` sends each gesture at once with its place, and waits for nothing. In `paged_list` and the grid of a table, `table_tiles`, a gesture whose row is outside the loaded window still waits in the host until the row arrives. No input is lost: the wait keeps its place in the window's queue, and what the person does in that window after it stays behind it. The specs `paged-quick`, `paged-held` and `paged-unread` hold this for `paged_list`.
 
-| Input, before the row has loaded | What happens today |
-|---|---|
-| Two quick Command-clicks | The second replaces the first |
-| 40 quick Downs, further than the window reaches | Each Down that has to wait replaces the one before, so fewer than 40 count |
-| A Command-click, then Delete | Delete runs first, on the old selection |
-| A double-click on a tile | The tile is selected and never activated |
-| Any of these, then a sort, a search or a change of the number of rows | The gesture ends |
-
-Each lost gesture is one `input-ignored` in the capture, with the reason "its row had not loaded". The Delete is not lost, but it acts on the wrong rows, and nothing counts it.
-
-A turn queue whose first entry waits for its row would keep them. It was not built, because everything behind that entry then waits too: a page that never answers would take no more input. With the selection in the engine, no gesture waits. The list sends each one at once with its position and the order's version, or with the row if it has it, and the engine or the worker finds the row. The grid sends its gestures in the same way, a double-click included.
+The cost is that the window takes no more input until the row arrives, or its request ends. With the selection in the engine or the worker, no gesture waits: the list sends each one at once with its position, or with the row if it has it, and the engine or the worker finds the row. The grid sends its gestures in the same way, a double-click included. The change that moves the last of the two removes `host/app/WaitingGestures.swift` and the waiting steps of `TurnQueue`.
 
 ## Proposed API
 

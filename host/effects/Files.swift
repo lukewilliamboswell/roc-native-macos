@@ -272,7 +272,23 @@ extension Host {
     private func deliver(_ files: OpenedFiles, _ given: GivenFiles, type: String, at target: Node, in owner: WindowHost) {
         var waits = false
         defer { if !waits { given.end() } }
-        guard filesTargetIsMounted(target, in: owner) else { return }
+        guard filesTargetIsMounted(target, in: owner) else {
+            if files.count > 0 { ignore(type, .elementLeft, in: owner) }
+            return
+        }
+        // A gesture that waits for its row goes first. A quit ends its wait, and
+        // goes on waiting for these files.
+        if turnQueue.holds(ObjectIdentifier(owner)) {
+            waits = true
+            return turnQueue.place(QueuedEvent(InputStep { [weak self, weak target, weak owner] in
+                guard let self, let target, let owner else {
+                    given.end()
+                    self?.ignore(type, .elementLeft, in: owner)
+                    return
+                }
+                deliver(files, given, type: type, at: target, in: owner)
+            }, in: ObjectIdentifier(owner)))
+        }
         switch directTurn() {
         case .run: break
         case .deferred:

@@ -30,6 +30,30 @@ package struct CountedQueue {
         }
     }
 
+    /// Before all others, in this order.
+    package mutating func prepend(_ older: [QueuedEvent]) {
+        guard !older.isEmpty else { return }
+        visits += Int64(older.count)
+        entries.replaceSubrange(0..<head, with: older)
+        head = 0
+    }
+
+    /// Before all others, and in the order that they have.
+    package mutating func prepend(_ older: CountedQueue) {
+        visits += older.visits
+        if isEmpty {
+            (entries, head) = (older.entries, older.head)
+        } else if !older.isEmpty {
+            var older = older
+            prepend(older.all())
+        }
+    }
+
+    /// Behind this many others.
+    package mutating func insert(_ entry: QueuedEvent, at place: Int) {
+        entries.replaceSubrange((head + place)..<(head + place), with: [entry])
+    }
+
     package mutating func removeFirst() -> QueuedEvent {
         let entry = entries[head]!
         entries[head] = nil

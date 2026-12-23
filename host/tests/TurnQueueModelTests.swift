@@ -13,10 +13,13 @@ enum TurnQueueModelTests {
         Case("TurnQueueModelTests.stepKeepsItsPlaceTest") { try stepKeepsItsPlaceTest() },
         Case("TurnQueueModelTests.clickDuringAnswersTest") { try clickDuringAnswersTest() },
         Case("TurnQueueModelTests.answersShareATurnTest") { try answersShareATurnTest() },
+        Case("TurnQueueModelTests.answersPassAGestureTest") { try answersPassAGestureTest() },
+        Case("TurnQueueModelTests.keyActsAsIfPressedNowTest") { try keyActsAsIfPressedNowTest() },
         Case("TurnQueueModelTests.removedNodeForgottenTest") { try removedNodeForgottenTest() },
         Case("TurnQueueModelTests.acknowledgeFirstTest") { try acknowledgeFirstTest() },
         Case("TurnQueueModelTests.noTurnAfterRetireTest") { try noTurnAfterRetireTest() },
         Case("TurnQueueModelTests.drainedAfterMountTest") { try drainedAfterMountTest() },
+        Case("TurnQueueModelTests.heldWindows") { try heldWindows() },
         Case("TurnQueueModelTests.seededWalk") { try seededWalk() },
     ]
 
@@ -29,7 +32,7 @@ enum TurnQueueModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        let queue = TurnQueue()
+        let queue = TurnQueue(), steps = Steps()
         var observed: ItfValue?
         let fields = Set(["applying", "collecting", "performing", "queued", "retired", "reply"])
         for index in trace.states.indices {
@@ -48,12 +51,12 @@ enum TurnQueueModelTests {
                                              problem: "Swift stopped during \(step.action)",
                                              expected: expected, observed: observed, stopped: true)
                 try report(.step(stopping.description))
-                let reply = try perform(step, on: queue)
+                let reply = try perform(step, on: queue, steps)
                 observed = .record([
                     "applying": .bool(queue.applying),
                     "performing": .bool(queue.performing),
                     "collecting": .bool(queue.collecting),
-                    "queued": .list(queue.queued.map(encodeEvent)),
+                    "queued": .list(queue.queued.map(steps.encode)),
                     "retired": .bool(queue.retired),
                     "reply": reply,
                 ])
@@ -66,8 +69,36 @@ enum TurnQueueModelTests {
         return trace.states.count - 1
     }
 
-    private static func encodeEvent(_ event: QueuedEvent) -> ItfValue {
-        .tuple([.int(Int(event.node)), .int(Int(event.handler)), .list(event.payload.map { .int(Int($0)) })])
+    /// The steps of a trace, by the names that the model has for them, and its
+    /// two windows.
+    @MainActor
+    private final class Steps {
+        private static let windows = [NSObject(), NSObject()]
+        private var names: [ObjectIdentifier: Int] = [:]
+        private var made: [InputStep] = []
+
+        private static func window(_ number: Int) -> ObjectIdentifier { ObjectIdentifier(windows[number - 1]) }
+
+        func event(_ decoded: QueuedEvent) -> QueuedEvent {
+            var event = decoded
+            guard decoded.node == UInt32.max, 2...4 ~= decoded.handler else {
+                if decoded.node <= 2 { event.window = Self.window(Int(decoded.node)) }
+                return event
+            }
+            let step = InputStep(waits: decoded.handler < 4, givesKey: decoded.handler == 4) {}
+            names[ObjectIdentifier(step)] = Int(decoded.handler)
+            made.append(step)
+            return QueuedEvent(step, in: Self.window(decoded.handler == 3 ? 2 : 1))
+        }
+
+        func gesture(_ decoded: QueuedEvent) throws -> InputStep {
+            try require(made.last { $0.waits && names[ObjectIdentifier($0)] == Int(decoded.handler) }, "No such gesture waits.")
+        }
+
+        func encode(_ event: QueuedEvent) -> ItfValue {
+            let handler = event.step.flatMap { names[ObjectIdentifier($0)] } ?? Int(event.handler)
+            return .tuple([.int(Int(event.node)), .int(handler), .list(event.payload.map { .int(Int($0)) })])
+        }
     }
 
     private static func decodeEvent(_ value: ItfValue?) throws -> QueuedEvent {
@@ -93,14 +124,18 @@ enum TurnQueueModelTests {
         }
     }
 
-    private static func perform(_ state: ItfTrace.State, on queue: TurnQueue) throws -> ItfValue {
-        guard state.picks.count == (["send", "enqueue", "forget"].contains(state.action) ? 1 : 0) else {
+    private static func perform(_ state: ItfTrace.State, on queue: TurnQueue, _ steps: Steps) throws -> ItfValue {
+        guard state.picks.count == (["send", "enqueue", "place", "release", "forget"].contains(state.action) ? 1 : 0) else {
             throw ItfProblem("Unexpected MBT picks for \(state.action)")
         }
         switch state.action {
         case "init": break
-        case "send": return reply(queue.send(try decodeEvent(state.picks["event"])))
-        case "enqueue": queue.enqueue(try decodeEvent(state.picks["event"]))
+        case "send": return reply(queue.send(steps.event(try decodeEvent(state.picks["event"]))))
+        case "enqueue": queue.enqueue(steps.event(try decodeEvent(state.picks["event"])))
+        case "place": queue.place(steps.event(try decodeEvent(state.picks["event"])))
+        case "release": queue.release(try steps.gesture(try decodeEvent(state.picks["gesture"])))
+        case "beginKey": queue.beginKey()
+        case "endKey": queue.endKey()
         case "forget":
             guard let node = state.picks["node"]?.int.flatMap(UInt32.init(exactly:)) else {
                 throw ItfProblem("Invalid node in forget")
@@ -116,7 +151,7 @@ enum TurnQueueModelTests {
         case "acknowledge": queue.acknowledge()
         case "retire": queue.retire()
         case "drain":
-            return queue.drain().map { .variant("Drained", encodeEvent($0)) } ?? tag("Empty")
+            return queue.drain().map { .variant("Drained", steps.encode($0)) } ?? tag("Empty")
         default: throw ItfProblem("Unknown action \(state.action)")
         }
         return tag("Done")
@@ -227,6 +262,50 @@ enum TurnQueueModelTests {
         try check(queue.send(first) == .run, "A settled group held back the next event.")
     }
 
+    private static func answersPassAGestureTest() throws {
+        let queue = TurnQueue(), window = NSObject()
+        let gesture = InputStep(waits: true) {}, click = QueuedEvent(gesture, in: ObjectIdentifier(window))
+        var later = first
+        later.window = ObjectIdentifier(window)
+        queue.enqueue(click)
+        try check(queue.drain() == nil && queue.send(later) == .queued, "Input passed a gesture of its window.")
+        try check(queue.send(third) == .run, "A gesture held back another window.")
+        turn(queue)
+        queue.enqueue(answerA)
+        queue.enqueue(answerB)
+        for answer in [answerA, answerB] {
+            try check(queue.drain() == answer, "A gesture held back the answer that brings its row.")
+            queue.collect()
+        }
+        queue.settle()
+        queue.beginApply()
+        queue.release(gesture)
+        queue.endApply()
+        try check(queue.drain() == click, "The gesture lost its place to the input behind it.")
+        queue.beginStep()
+        queue.endStep()
+        try check(queue.drain() == later && queue.isEmpty, "The input behind the gesture was lost.")
+    }
+
+    private static func keyActsAsIfPressedNowTest() throws {
+        let queue = TurnQueue()
+        let keys = (0..<2).map { _ in QueuedEvent(InputStep(givesKey: true) {}) }
+        for key in keys { queue.enqueue(key) }
+        try check(queue.drain() == keys[0], "The first key did not come first.")
+        queue.beginKey()
+        try check(queue.send(first) == .run, "What a key does waited behind the next key.")
+        turn(queue)
+        queue.enqueue(second)
+        try check(queue.send(first) == .queued, "What a key does came out of order.")
+        for event in [second, first] {
+            try check(queue.drain() == event, "What a key does came out of order.")
+            turn(queue)
+        }
+        try check(queue.drain() == nil && queue.hasReady, "The next key came before the first had done.")
+        queue.endKey()
+        try check(queue.drain() == keys[1], "The next key was lost.")
+    }
+
     private static func removedNodeForgottenTest() throws {
         let queue = TurnQueue()
         try check(queue.send(first) == .run, "Idle send did not run.")
@@ -273,6 +352,66 @@ enum TurnQueueModelTests {
         try check(queue.drain() == ack, "The mount acknowledgment did not drain first.")
         turn(queue)
         try check(queue.drain() == first, "The event after the mount was lost.")
+    }
+
+    /// A gesture that waits for its row holds its window and nothing else.
+    /// Whatever happens, each window hears its input in order and loses none.
+    private static func heldWindows() throws {
+        var seed: UInt64 = 57
+        func draw(_ bound: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1
+            return Int(UInt32(truncatingIfNeeded: seed >> 32) % UInt32(bound))
+        }
+        let windows = [NSObject(), NSObject()].map { ObjectIdentifier($0) }
+        var held = 0, passed = 0
+        for _ in 0..<200 {
+            let queue = TurnQueue()
+            var arrived: [[UInt32]] = [[], [], []], heard: [[UInt32]] = [[], [], []]
+            var numbers: [ObjectIdentifier: UInt32] = [:], waiting: [InputStep] = []
+            var next: UInt32 = 0
+            func add(waits: Bool) {
+                let lane = draw(waits ? 2 : 3)
+                next += 1
+                arrived[lane].append(next)
+                if waits {
+                    let step = InputStep(waits: true) {}
+                    numbers[ObjectIdentifier(step)] = next
+                    waiting.append(step)
+                    queue.place(QueuedEvent(step, in: windows[lane]))
+                } else {
+                    var event = QueuedEvent(node: next, handler: 0, payload: [])
+                    event.window = lane < 2 ? windows[lane] : nil
+                    let blocked = waiting.contains { step in arrived[lane].contains(numbers[ObjectIdentifier(step)] ?? 0) }
+                    if queue.mustWait(in: event.window) { _ = queue.send(event) } else { heard[lane].append(next) }
+                    if blocked { held += 1 } else if !waiting.isEmpty { passed += 1 }
+                }
+            }
+            func hear() throws {
+                while let event = queue.drain() {
+                    let number = event.step.flatMap { numbers[ObjectIdentifier($0)] } ?? event.node
+                    try check(!waiting.contains { $0 === event.step }, "A gesture ran before its row came.")
+                    heard[event.window.map { $0 == windows[0] ? 0 : 1 } ?? 2].append(number)
+                }
+            }
+            for _ in 0..<20 {
+                switch draw(4) {
+                case 0: add(waits: true)
+                case 1 where !waiting.isEmpty: queue.release(waiting.remove(at: draw(waiting.count)))
+                default: add(waits: false)
+                }
+                if draw(2) == 0 { try hear() }
+                for lane in 0..<3 {
+                    try check(Array(arrived[lane].prefix(heard[lane].count)) == heard[lane], "Input was heard out of order: \(heard[lane]).")
+                }
+            }
+            try hear()
+            try check(heard[2] == arrived[2], "A gesture held back what belongs to no window.")
+            for step in waiting { queue.release(step) }
+            waiting = []
+            try hear()
+            try check(heard == arrived && queue.queued.isEmpty, "Input was lost.")
+        }
+        try check(held > 100 && passed > 100, "The walk held back \(held) events and let \(passed) pass.")
     }
 
     private static func seededWalk() throws {

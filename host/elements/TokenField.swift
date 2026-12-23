@@ -17,6 +17,8 @@ final class TokenField: NSTokenField {
     private var inDelegate = false
     private var correctionPending = false
     private var lastTyping = ""
+    /// Where the last tokens went in.
+    private var addedAt = 0
     /// What Undo or Redo left, until the app has it. An input method can start
     /// to compose over it first.
     private var undone: (tokens: [String], draft: String)?
@@ -179,7 +181,7 @@ final class TokenField: NSTokenField {
     private func ask(_ tokens: [String], node: Node, host: Host, event: Host.EventKind = .action) -> Bool {
         inDelegate = true
         defer { inDelegate = false }
-        host.dispatch("change", at: node, text: tokens.joined(separator: "\n"), event: event)
+        host.dispatch("change", at: node, text: tokens.joined(separator: "\n"), textInput: TextInput(at: node, edited: nil), event: event)
         return host.byView[ObjectIdentifier(self)] === node && host.canTurn()
     }
 
@@ -208,13 +210,19 @@ final class TokenField: NSTokenField {
     }
 
     func adding(_ objects: [TokenText], at index: Int, node: Node, host: Host) -> [TokenText] {
-        guard !objects.isEmpty, !writing, !inDelegate, !correctionPending,
-              editor?.hasMarkedText() != true, !host.turnQueue.applying, host.canTurn() else { return [] }
+        guard !objects.isEmpty, !writing, !inDelegate,
+              editor?.hasMarkedText() != true, host.canTurn() else { return [] }
+        // An earlier edit has yet to be answered, or its answer to be shown.
+        if correctionPending || host.turnQueue.applying || host.turnQueue.holdsText(at: node) {
+            addLater(objects, at: index, node: node, host: host)
+            return []
+        }
         let snapshot = contents
         let replaced = replacedTokens(at: index, in: snapshot)
         var old = snapshot.compactMap { ($0 as? TokenText)?.text }
         if let replaced { old.removeSubrange(replaced) }
         let start = min(max(0, index), old.count)
+        addedAt = start
         var request = old
         request.insert(contentsOf: objects.map(\.text), at: start)
         let previous = host.editingTokenField
@@ -246,10 +254,26 @@ final class TokenField: NSTokenField {
         return []
     }
 
+    /// AppKit has taken this out of the draft already, so keep it. The tokens
+    /// that come first move its place.
+    private func addLater(_ objects: [TokenText], at index: Int, node: Node, host: Host) {
+        let count = committed.count, moves = index >= addedAt
+        addedAt = index
+        host.afterInput(at: node) { [weak self, weak host, weak node] in
+            guard let host, let node else { return }
+            guard let self, host.byView[ObjectIdentifier(self)] === node else {
+                return host.ignore("change", .elementLeft, in: host.window(of: node))
+            }
+            var request = committed
+            request.insert(contentsOf: objects.map(\.text), at: min(max(0, moves ? index + request.count - count : index), request.count))
+            requestTokens(request, node: node, host: host, choosing: false)
+        }
+    }
+
     private func correctAfterCallback(node: Node, host: Host, correcting: Bool = true) {
         guard !correctionPending else { return }
         correctionPending = true
-        host.afterInput { [weak self, weak host, weak node] in
+        host.afterInput(at: node) { [weak self, weak host, weak node] in
             guard let self, let host, let node else { return }
             self.correctionPending = false
             guard host.byView[ObjectIdentifier(self)] === node else { return }
@@ -315,7 +339,7 @@ final class TokenField: NSTokenField {
         }
         guard !Self.sameToken(draft, lastTyping) else { return }
         lastTyping = draft
-        host.dispatch("typing", at: node, text: draft, event: .passing)
+        host.dispatch("typing", at: node, text: draft, textInput: TextInput(at: node, edited: nil), event: .passing)
     }
 
     func complete(_ text: String, node: Node, host: Host) -> [String] {
@@ -325,7 +349,7 @@ final class TokenField: NSTokenField {
             let previous = host.editingTokenField
             host.editingTokenField = self
             inDelegate = true
-            host.dispatch("typing", at: node, text: text)
+            host.dispatch("typing", at: node, text: text, textInput: TextInput(at: node, edited: nil))
             inDelegate = false
             host.editingTokenField = previous
         }

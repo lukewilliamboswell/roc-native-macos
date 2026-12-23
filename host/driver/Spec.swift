@@ -869,6 +869,7 @@ extension Host {
             case .failed(let reason): return .failed(reason, nil)
             case .delivered(let heard):
                 if f.count > 1, f[1] == "observe" {
+                    guard let heard else { return .failed("The key waits for a row that has not loaded. Use (await-work) before it.", nil) }
                     emit("@\(line.k) obs")
                     emit("|heard \(heard)")
                 }

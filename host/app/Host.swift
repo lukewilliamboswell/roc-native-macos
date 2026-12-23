@@ -170,6 +170,10 @@ package final class Host: NSObject {
     private var inCallback: Bool { callback == MainActorFIFO.shared.started }
     private var callback: UInt64?
     private var drainsAfterPass = false
+    /// The input that the step which runs now is about.
+    var keptInput: KeptInput?
+    /// The open requests that load rows, by the list that asked for them.
+    var loads: [UInt32: Set<ServiceRequest>] = [:]
     var stopPending = false
     private(set) var turnDepth = 0
     private var callingEngine = false
@@ -301,9 +305,14 @@ package final class Host: NSObject {
 
     /// A key or a mouse press before AppKit handles it.
     func receive(_ event: NSEvent) -> NSEvent? {
-        if !turnQueue.applying { turnQueue.endStep() }
+        if !turnQueue.applying {
+            turnQueue.endStep()
+            turnQueue.endKey()
+        }
         settleInput()
         guard event.type == .keyDown || event.type == .keyUp else { return event }
+        if let origin = event.window, origin === NSApp.keyWindow, let owner = window(for: origin),
+           keepKey(event, in: owner) { return nil }
         // A host-created Ui.alert has a native default-button fallback.
         if windows.contains(where: { $0.alertKey(event) }) { return nil }
         guard let origin = event.window, origin === NSApp.keyWindow else { return event }
@@ -325,9 +334,11 @@ package final class Host: NSObject {
     /// Do `body` when AppKit has returned from the callback that reports some
     /// input. It has its place in the queue: after the events before it, and
     /// before the next key or press.
-    func afterInput(_ body: @escaping @MainActor @Sendable () -> Void) {
+    /// `node` says which window the input was for.
+    func afterInput(at node: Node? = nil, _ body: @escaping @MainActor @Sendable () -> Void) {
         guard canTurn() else { return }
-        turnQueue.enqueue(QueuedEvent(InputStep(body)))
+        let owner = node.flatMap(window(of:)) ?? activeWindow
+        turnQueue.place(QueuedEvent(InputStep(body), in: owner.map(ObjectIdentifier.init)))
         waitForAppKit()
         drainAfterPass()
     }
@@ -399,6 +410,7 @@ package final class Host: NSObject {
         MainActorFIFO.shared.post { [weak self, pending] in
             defer {
                 pending.end(.posted)
+                self?.endLostWaits()
                 self?.settleWindowLifecycle()
             }
             if let self, !sharingTurn {
@@ -452,16 +464,22 @@ package final class Host: NSObject {
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as turn: TurnKind = .event,
               sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
-              textInput: TextInput? = nil, event kind: EventKind = .action, order: EventOrder = .immediate) {
+              textInput: TextInput? = nil, event kind: EventKind = .action, order: EventOrder = .immediate,
+              passesGestures: Bool = false) {
         guard canTurn() else { return }
         if kind == .action { endDrafts() }
         let order: EventOrder = committingDrafts ? .nextTurn : order
-        let input = node == Wire.effectNode ? nil : observeInput(queued: order == .nextTurn)
-        let event = QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
+        var event = QueuedEvent(node: node, handler: handler, payload: payload, sheetID: sheetID,
                                 popoverDismissalID: popoverDismissalID, windowEvent: windowEvent, textInput: textInput)
+        if node != Wire.effectNode {
+            // The app decides about its windows without waiting for a row.
+            event.asksRows = passesGestures
+            if windowEvent == nil, !passesGestures { event.window = (origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
+            event.input = observeInput(in: event.window, queued: order == .nextTurn)
+        }
         switch order {
         case .nextTurn:
-            turnQueue.enqueue(event)
+            turnQueue.place(event)
             // No callback of AppKit's sends the text that a click ends.
             if !committingDrafts { waitForAppKit() }
             drainAfterPass()
@@ -492,10 +510,12 @@ package final class Host: NSObject {
     func send(_ events: [QueuedEvent], as kind: TurnKind) {
         closeAnswers()
         guard canTurn(), !events.isEmpty else { return }
-        let input = observeInput()
-        if turnQueue.mustWait {
+        let window = (origin(of: events[0]) ?? activeWindow).map(ObjectIdentifier.init)
+        let input = observeInput(in: window)
+        if turnQueue.mustWait(in: window) {
             for var event in events {
                 event.input = input
+                event.window = window
                 _ = turnQueue.send(event)
             }
             if !inCallback { drain() }
@@ -545,14 +565,17 @@ package final class Host: NSObject {
         return (session, runLoop, event, window)
     }
 
-    private func observeInput(queued: Bool = false) -> Int64? {
+    private func observeInput(in target: ObjectIdentifier?, queued: Bool = false) -> Int64? {
+        let queued = queued || turnQueue.mustWait(in: target)
+        // The event that AppKit dispatches now is a later one.
+        if let keptInput { return keptInput.cause?.claim(queued: true) }
         guard let (session, runLoop, event, window) = nativeInput() else { return nil }
-        return runLoop.send(event, window: window.observationID, at: session.now(), queued: queued || turnQueue.mustWait, id: session.nextID)
+        return runLoop.send(event, window: window.observationID, at: session.now(), queued: queued, id: session.nextID)
     }
 
-    func deferListInput(in view: NSView, wheel event: NSEvent? = nil) -> ObserveRunLoop.DeferredInput? {
+    func deferInput(in native: NSWindow?, wheel event: NSEvent? = nil) -> ObserveRunLoop.DeferredInput? {
         guard let session = Observe.current, session.recordsInput, let runLoop = session.runLoop,
-              specSteps == nil, let current = runLoop.dispatchedInput, let native = view.window,
+              specSteps == nil, let current = runLoop.dispatchedInput, let native,
               let window = window(for: native) else { return nil }
         if let event {
             guard event === current, event.type == .scrollWheel else { return nil }
@@ -595,7 +618,7 @@ package final class Host: NSObject {
     enum IgnoredInput: String {
         case elementLeft = "its element left the page"
         case surfaceUnavailable = "its window, sheet or popover closed or changed"
-        case notLoaded = "its row had not loaded when something else happened"
+        case notLoaded = "its row did not load"
         case questionChanged = "the alert asks something else now"
         case cannotSelect = "the app does not let anyone select it any more"
     }
@@ -643,11 +666,16 @@ package final class Host: NSObject {
         }
         defer {
             endTicking()
+            endLostWaits()
             settleWindowLifecycle()
         }
         while true {
             let next = canTurn() ? turnQueue.next : nil
             if let next, let delivery = next.service {
+                if let answers, answers.loads != isLoad(delivery.request) {
+                    closeAnswers()
+                    continue
+                }
                 // The group can outlive this call, and has a tick of its own.
                 endTicking()
                 _ = turnQueue.drain()
@@ -659,6 +687,15 @@ package final class Host: NSObject {
                 // the element that the next one is for.
                 closeAnswers()
             } else if next != nil, let event = turnQueue.drain() {
+                if let step = event.step, step.givesKey {
+                    endTicking()
+                    turnQueue.beginKey()
+                    step.body()
+                    // AppKit has returned, as before the next key that a person presses.
+                    settleInput()
+                    turnQueue.endKey()
+                    continue
+                }
                 if let step = event.step {
                     turnQueue.beginStep()
                     step.body()
@@ -722,7 +759,7 @@ package final class Host: NSObject {
             let nested = turnDepth > 0 || syncDepth > 0 || observation?.isInCurrentRunLoop == true
             let previous = nested ? nil : observeTick(activeWindow)
             let turn = beginTurn(delivery.timer ? .timer : .event, event: event)
-            answers = AnswerGroup(turn: turn, previous: previous, nested: nested)
+            answers = AnswerGroup(turn: turn, previous: previous, nested: nested, loads: isLoad(delivery.request))
             if !nested {
                 answers?.endsWithPass = MainActorFIFO.shared.atEndOfPass { [weak self] in
                     guard let self else { return }
@@ -805,12 +842,18 @@ package final class Host: NSObject {
                 }
                 switch input {
                 case .native:
-                    send(id, listener.handler, payload, sheetID: owner.sheetID, textInput: textInput, event: kind, order: order)
+                    send(id, listener.handler, payload, sheetID: owner.sheetID, textInput: textInput, event: kind, order: order,
+                         passesGestures: type == "window")
                 case let .deferred(cause):
                     guard canTurn() else { return }
                     if kind == .action { endDrafts() }
-                    let input = cause?.claim(queued: turnQueue.mustWait)
-                    deliver(QueuedEvent(node: id, handler: listener.handler, payload: payload, input: input, sheetID: owner.sheetID), as: .event)
+                    // A gesture waits for the rows that this event asks for.
+                    let window = type == "window" ? nil : ObjectIdentifier(owner)
+                    let input = cause?.claim(queued: turnQueue.mustWait(in: window))
+                    var event = QueuedEvent(node: id, handler: listener.handler, payload: payload, input: input, sheetID: owner.sheetID)
+                    event.window = window
+                    event.asksRows = type == "window"
+                    deliver(event, as: .event)
                 }
                 return
             }
@@ -848,6 +891,8 @@ package final class Host: NSObject {
         let turn: ObserveTick.Turn?
         let previousWindow: WindowHost?
         let previousInput: Int64?
+        /// The number of the last request before this turn.
+        let requests: UInt64
         let suspended: SuspendedWork
     }
 
@@ -857,6 +902,8 @@ package final class Host: NSObject {
         let previous: ObserveTick?
         /// Whether it began inside another turn, which it cannot outlive.
         let nested: Bool
+        /// Whether its answers are those of the rows of a list.
+        let loads: Bool
         var endsWithPass = false
         var members = CountedQueue()
         var payloadBytes = 0
@@ -878,7 +925,7 @@ package final class Host: NSObject {
             pendingTurnWork.rocTurn += 1
         }
         return RunningTurn(kind: kind, layout: layout, event: event, handles: handles, tick: tick, turn: turn,
-                           previousWindow: previousWindow, previousInput: previousInput, suspended: suspended)
+                           previousWindow: previousWindow, previousInput: previousInput, requests: requests.latest, suspended: suspended)
     }
 
     private func callEngine<Result>(in running: RunningTurn, _ call: () -> Result) -> Result {
@@ -924,6 +971,8 @@ package final class Host: NSObject {
         probes.report(at: ended) { $0.turnEnded(at: $1) }
         tick?.input = running.previousInput
         eventWindow = running.previousWindow
+        followLoads(after: running.requests, askedBy: running.event.flatMap { $0.asksRows ? $0.node : nil },
+                    answered: group?.members)
         leaveTurn(running.suspended)
     }
 
@@ -1610,6 +1659,7 @@ package final class Host: NSObject {
             d.noteRemoved()
             if let id = d.id, nodes[id] === d {
                 nodes.removeValue(forKey: id)
+                loads[id] = nil
                 for event in turnQueue.forget(node: id) { ignored(event, .elementLeft, at: d, in: window) }
             }
             if let window { forgetView(d, in: window) }

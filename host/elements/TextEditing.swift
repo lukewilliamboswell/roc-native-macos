@@ -122,7 +122,7 @@ final class TextEditing {
         selectingItem = true
         changed(host: host, replacement: text)
         selectingItem = false
-        host.afterInput { [weak self, weak host] in
+        host.afterInput(at: node) { [weak self, weak host] in
             guard let self, let host, host.textEditing(self.node) === self else { return }
             self.reconcile()
         }
@@ -217,7 +217,7 @@ final class TextEditing {
         // It may run after this notification, before AppKit stores its
         // final editor value in the cell and relinquishes the editor.
         closing = true
-        host.afterInput { [weak self, weak host] in
+        host.afterInput(at: node) { [weak self, weak host] in
             self?.closing = false
             guard let self, let host, host.textEditing(self.node) === self else { return }
             // A field can regain focus with the stale cell value before
@@ -279,7 +279,7 @@ final class TextEditing {
     private func checkMark(_ active: NSTextView, host: Host) {
         guard !checkingMark else { return }
         checkingMark = true
-        host.afterInput { [weak self, weak host, weak active] in
+        host.afterInput(at: node) { [weak self, weak host, weak active] in
             guard let self else { return }
             self.checkingMark = false
             guard let host, let active, self.waiting, self.editor === active,

@@ -216,6 +216,10 @@ module list_selection_rules {
     state' = clear(s)
   }
 
+  // Input that comes while a gesture waits for its row stays behind it, in the
+  // queue of the host. So no other gesture reaches the list until then.
+  val ready = not(state.stopped) and state.pending == -1
+
   action engineMany = all {
     state.mode == "one", not(state.stopped),
     state' = { ...clear(state), asking: false, mode: "many", pending: -1, anchor: -1 },
@@ -228,7 +232,7 @@ module list_selection_rules {
     val key = at(state.held, index)
     val base = begin(state)
     all {
-      key != -1, not(state.stopped),
+      key != -1, ready,
       state' = if (kindAt(state.held, index) == "section") base
       else if (state.mode == "many") press(base, index)
       else if (index != state.highlight) { ...press(base, index), anchor: -1 }
@@ -241,14 +245,14 @@ module list_selection_rules {
     val base = begin(state)
     val dragged = min(index, last).to(max(index, last)).exclude(base.blocked)
     all {
-      state.mode == "many", not(state.stopped), index != last, dragged.contains(index),
+      state.mode == "many", ready, index != last, dragged.contains(index),
       dragged.intersect(base.quiet) == Set(),
       index < state.held.total, last < state.held.total,
       state' = send(base, "replaced", dragged, Set(), index, dragged),
     }
   }
   action userSelectPlaceholder(index) = all {
-    index >= 0, index < state.held.total, at(state.held, index) == -1, not(state.stopped),
+    index >= 0, index < state.held.total, at(state.held, index) == -1, ready,
     state' = press(begin(state), index),
   }
   action userCommandClick(index) = {
@@ -256,7 +260,7 @@ module list_selection_rules {
     val rest = base.believed.exclude(Set(index))
     val above = lowest(rest.filter(i => i > index))
     all {
-      state.mode == "many", not(state.stopped), at(state.held, index) != -1,
+      state.mode == "many", ready, at(state.held, index) != -1,
       state' = if (kindAt(state.held, index) == "section") base
       else if (app(base).contains(index))
         send(base, "changed", Set(), Set(index), if (above != -1) above else highest(rest), app(base).exclude(Set(index)))
@@ -271,7 +275,7 @@ module list_selection_rules {
       else if (base.seen != places(base.held)) -1
       else if (chosen != Set()) lastBlock(base) else edge(base, -1)
     all {
-      state.mode == "many", not(state.stopped), index >= 0, index < state.held.total, not(base.quiet.contains(index)),
+      state.mode == "many", ready, index >= 0, index < state.held.total, not(base.quiet.contains(index)),
       state' = if (kindAt(state.held, index) == "section") base
       else if (start == -1) press(base, index)
       else {
@@ -295,7 +299,7 @@ module list_selection_rules {
     val arrowed = if (start == -1) app(base).union(Set(target))
       else shiftArrowed(places(base.held), app(base), base.blocked.union(base.quiet), start, direction)
     all {
-      state.mode == "many", not(state.stopped), start == -1 or whole(base, start),
+      state.mode == "many", ready, start == -1 or whole(base, start),
       state' = if (start != -1 and end.anchor != start) { ...base, pending: -1, anchor: end.anchor }
       else if (target == -1) { ...base, pending: -1 }
       else if (shrinks) send(base, "changed", Set(), Set(end.lead), start, arrowed)
@@ -312,7 +316,9 @@ module list_selection_rules {
     val last = edge(base, direction)
     val covered = min(from, last).to(max(from, last)).exclude(base.blocked)
     all {
-      state.mode == "many", not(state.stopped), start == -1 or whole(base, start),
+      state.mode == "many", ready, start == -1 or whole(base, start),
+      // The list can't tell a heading it never saw, so its block could be longer.
+      rows.intersect(base.quiet) == Set(),
       state' = if (start == -1 or last == -1) { ...base, pending: -1 }
         else send(base, "replaced", covered, Set(), start,
           reachedEnd(places(base.held), app(base), base.blocked.union(base.quiet), start, direction)),
@@ -325,7 +331,7 @@ module list_selection_rules {
     val target = if (start == -1) edge(base, -direction) else nextFrom(base, lead, direction)
     val row = if (target == -1) (if (start == -1) -1 else lead) else target
     all {
-      state.mode == "many", not(state.stopped), row == -1 or at(state.held, row) != -1,
+      state.mode == "many", ready, row == -1 or at(state.held, row) != -1,
       row == -1 or kindAt(state.held, row) == "item",
       state' = if (row == -1) { ...base, pending: -1 } else press(base, row),
     }
@@ -340,7 +346,7 @@ module list_selection_rules {
     val wished = announced(app(base), shown, rows)
     val left = base.believed.union(added).exclude(removed).intersect(heldPlaces(base.held))
     all {
-      state.mode == "many", not(state.stopped), rows != shown,
+      state.mode == "many", ready, rows != shown,
       rows.subseteq(heldPlaces(state.held).exclude(headings(state.held))),
       state' = if (rows == Set())
         { ...expect_(base, "replaced", Set(), Set()), pending: -1, anchor: -1, deselected: true, wished: wished }
@@ -350,7 +356,7 @@ module list_selection_rules {
   }
   action userSelectAll = userSelectAllBut(Set())
   action userSelectAllBut(rows) = all {
-    state.mode == "many", not(state.stopped),
+    state.mode == "many", ready,
     val reply = begin(state)
     val asked = expect_(reply, "replaced", selectable(reply), Set())
     all {
@@ -362,7 +368,7 @@ module list_selection_rules {
     }
   }
   action userDeselect = all {
-    not(state.stopped),
+    ready,
     state' = { ...expect_(later(state), "replaced", Set(), Set()),
       pending: -1, anchor: -1, deselected: true, wished: Set() },
   }
@@ -391,7 +397,7 @@ module list_selection_rules {
   }
   action engineSelectsAway(index) = engineChangesAway(clear(state).away.union(Set(index)))
   action userActivate(index) = all {
-    not(state.stopped),
+    ready,
     state' = { ...later(state), activated: if (kindAt(state.held, index) == "section") -1 else at(state.held, index) },
   }
   // The app does what the last gesture asked, and draws it with the next table.
@@ -612,10 +618,6 @@ module list_selection_rules {
     .then(engineWindow(2, 4)).then(engineRemoveRow(0)).then(engineRemoveRow(1))
     .then(engineInsertRow(2)).then(engineInsertRow(3)).then(finish)
     .expect(state.selected == 2 and state.highlight == -1 and state.pending == -1 and allInvariants)
-  run reselectCancelsPlaceholderTest = init.then(mount).then(userSelectPlaceholder(2))
-    .then(userSelect(0)).expect(state.pending == -1 and state.highlight == 0 and state.selected == -1)
-    .then(engineInsertRow(2)).then(finish)
-    .expect(state.pending == -1 and state.highlight == 0 and state.selected == -1 and allInvariants)
   run appRefusesSelectTest = init.then(mount).then(userSelect(1))
     .expect(state.selected == 1 and state.highlight == 0 and allInvariants)
     .then(reload).then(finish).expect(state.highlight == 0 and state.selected == -1)

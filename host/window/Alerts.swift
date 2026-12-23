@@ -283,7 +283,7 @@ extension WindowHost {
             // AppKit can complete a sheet during an apply or layout. The
             // answer takes its place in the queue now and runs after that.
             host.commitDrafts()
-            host.afterInput { [weak host, weak self, weak node] in
+            host.afterInput(at: node) { [weak host, weak self, weak node] in
                 guard let host, let self, let node else { return }
                 self.answerAlert(node, id: id, host: host)
                 self.closeAlert(node, id: id, host: host)

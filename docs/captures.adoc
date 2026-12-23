@@ -319,7 +319,8 @@ event still produce one row. A native delivery queued behind a turn keeps
 its own event and receipt time through the next pass, until it runs or the
 host retires its queue. A windowed list keeps the last wheel input that
 moved its reported viewport, including motion AppKit applies after
-dispatch, or the input that selected a placeholder row. The list passes
+dispatch. A gesture that waits for a row keeps its input, and so does each
+one behind it, so the wait for the rows is part of their input waits. The list passes
 these causes to the corresponding deferred actions. When 64 inputs are
 already pending, delivery records an input with no turn, sync or paint
 milestones. A canceled deferred action produces no input row.
@@ -482,7 +483,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `display-forced` | Display requests forced by the benchmark driver after turns
 | `analysis-wake` | Times the worker that measures audio woke. The main window has the count, in `idle_work` alone
 | `text-draw` | Characters given to AppKit to draw labels with more than three paragraphs, in UTF-16 units. It is in `idle_work` alone, and no spec can bound it
-| `input-ignored` | Clicks, keys, edits and other single actions that the app could not hear, because their element had left the page, their window, sheet or popover had closed or changed, an alert had come to ask something else, a tile could no longer be selected, or a row had not loaded when the next action came. The capture has a `notice` in `logs` for each, with the event and the reason. `(expect-work (input-ignored = 0))` checks a step
+| `input-ignored` | Clicks, keys, edits and other single actions that the app could not hear, because their element had left the page, their window, sheet or popover had closed or changed, an alert had come to ask something else, a tile could no longer be selected, or the row of a click did not load. The capture has a `notice` in `logs` for each, with the event and the reason. `(expect-work (input-ignored = 0))` checks a step
 | `file-open` | Files the host opened: for a choice or a drop, in `idle_work` of the main window, and by a save, a store, a stored file that opens or a job that builds a file, in `request_work`. A read opens nothing, because the app holds the file open
 | `file-read` | Calls that read from a file, in `request_work`. One call reads at most 1 MiB
 | `file-read-bytes` | Bytes those calls read. A store or a save of a whole file reads none where the volume can clone it

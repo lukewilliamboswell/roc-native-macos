@@ -59,7 +59,15 @@ enum ListSelectionModelTests {
                 }
             }
         },
-        Case("ListSelectionModelTests.reselectCancelsPendingPlaceholder") { try reselectCancelsPendingPlaceholder() },
+        Case("ListSelectionModelTests.clickStaysBehindWaitingClick") { try clickStaysBehindWaitingClick() },
+        Case("ListSelectionModelTests.everyWaitEnds") { try everyWaitEnds() },
+        Case("ListSelectionModelTests.slowLoadKeepsItsClick") { try slowLoadKeepsItsClick() },
+        Case("ListSelectionModelTests.otherRequestsHoldNothing") { try otherRequestsHoldNothing() },
+        Case("ListSelectionModelTests.leavingKeysEndTheWait") { try leavingKeysEndTheWait() },
+        Case("ListSelectionModelTests.everyArrowCounts") { try everyArrowCounts() },
+        Case("ListSelectionModelTests.arrowGoesOnAfterASort") { try arrowGoesOnAfterASort() },
+        Case("ListSelectionModelTests.typingFollowsAWaitingClick") { try typingFollowsAWaitingClick() },
+        Case("ListSelectionModelTests.tokensFollowAWaitingClick") { try tokensFollowAWaitingClick() },
         Case("ListSelectionModelTests.nativeSelectionExposesAXRow") { try nativeSelectionExposesAXRow() },
         Case("ListSelectionModelTests.deferredWrappedRow") { try deferredSelectedRowDump(wrapped: true) },
         Case("ListSelectionModelTests.deferredSelectedRowDump") { try deferredSelectedRowDump() },
@@ -213,6 +221,8 @@ enum ListSelectionModelTests {
     private final class Run {
         let host: Host
         let box: ListBox
+        /// The job that has the rows. Without one no row would be on its way.
+        let job: ServiceRequest
         var held = Table()
         var next = Table()
         var selected: Int { box.table.selectedRowIndexes.first ?? -1 }
@@ -228,6 +238,9 @@ enum ListSelectionModelTests {
 
         init(_ host: Host, sectionHeaders: String = "auto", handlesDeselect: Bool = true) throws {
             self.host = host
+            host.requests.begin(900, kind: 0, handler: nil, allowsUpdates: false)
+            job = host.requests.open(since: 0)[0]
+            host.loads[10] = [job]
             self.sectionHeaders = sectionHeaders
             var batch: [UInt8] = [0]
             batch += AlertTests.elem("ui-list", 10, in: 0)
@@ -347,7 +360,7 @@ enum ListSelectionModelTests {
         var keeps: (IndexSet) -> IndexSet = { $0 }
         /// The number it sends with its answer, if that is late.
         var says: Int?
-        private var problem: Error?
+        private(set) var problem: Error?
 
         private func answered(_ event: QueuedEvent) -> [UInt8] {
             guard let app, [1, 3, 5, 6].contains(event.handler) else { return [] }
@@ -392,11 +405,14 @@ enum ListSelectionModelTests {
 
         /// A key as AppKit sends it, without a window that has the keyboard.
         func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
-            box.table.keyDown(with: try require(NSEvent.keyEvent(
+            let event = try require(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                 windowNumber: host.primaryWindow.window.windowNumber, context: nil, characters: "",
                 charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
-            ), "Could not make a key event."))
+            ), "Could not make a key event.")
+            if !host.keepKey(pressed: true, in: host.primaryWindow, give: { [box] in box.table.keyDown(with: event) }) {
+                box.table.keyDown(with: event)
+            }
         }
 
         /// Show rows elsewhere, with the selection the app holds.
@@ -621,19 +637,329 @@ enum ListSelectionModelTests {
         table.mouseDown(with: try event(.leftMouseDown))
     }
 
-    private static func reselectCancelsPendingPlaceholder() throws {
+    /// Input that comes before the row of a click is heard after it, whether
+    /// AppKit follows the mouse or the click changes nothing on the screen.
+    private static func clickStaysBehindWaitingClick() throws {
         for native in [false, true] {
-            try witness([("userSelectPlaceholder", 2)]) { run in
-                try check(run.box.rowModel.pendingRow == 2 && run.selected == 0,
-                          "The placeholder must be pending while the app's highlight stays put.")
-                if native { try mouseClick(row: 0, in: run) }
-                else { try run.perform("userSelect", 0) }
-                try check(run.box.rowModel.pendingRow == nil && run.events.isEmpty,
-                          "Reselecting the highlight must cancel the pending request without another event.")
+            for mode in [[], [("engineMany", 0)]] {
+                try witness(mode + [("appObeys", 0)]) { run in
+                    // AppKit follows no press in a titled window that is not key.
+                    run.host.primaryWindow.window.styleMask = [.borderless]
+                    run.giveHeight()
+                    try run.perform("userSelectPlaceholder", 2)
+                    try check(run.box.rowModel.pendingRow == 2 && run.selected == 0,
+                              "The placeholder must be pending while the app's highlight stays put.")
+                    if native { try mouseClick(row: 0, in: run) } else { try run.perform("userSelect", 0) }
+                    try check(run.box.rowModel.pendingRow == 2, "\(mode), \(native): a click ended one that waits, and \(run.host.primaryWindow.work.inputIgnored) were ignored.")
+                    try check(run.changes.isEmpty, "A click overtook one that waits: \(run.changes.map(\.node)).")
+                    try run.perform("engineInsertRow", 2)
+                    try run.perform("finish", 0)
+                    try check(run.changes.map(\.node) == [102, 100] && run.words == ["replaced", "replaced"],
+                              "\(mode), \(native): the app heard \(run.words) for \(run.changes.map(\.node)), not both clicks in order.")
+                }
+            }
+        }
+    }
+
+    private static let button: UInt32 = 200, field: UInt32 = 210
+
+    /// Click a row that is not here and then a button. Whatever becomes of the
+    /// row, the app hears the button after it.
+    private static func whileRowLoads(_ wanted: [UInt32], ignored: Int, _ problem: String, in mode: [(String, Int)] = [],
+                                      _ end: (Run) throws -> Void) throws {
+        try witness(mode) { run in
+            run.host.apply([0] + AlertTests.elem("ui-button", button, in: 0) + AlertTests.text("Done", button + 1, in: button)
+                           + Run.listen("click", 7, at: button))
+            let before = run.host.primaryWindow.work.inputIgnored
+            try run.perform("userSelectPlaceholder", 2)
+            try require(run.host.node(button).view as? NSButton, "Missing button.").performClick(nil)
+            try MainLoop.wait { run.host.pending.posted == 0 }
+            // The list asks for the rows meanwhile.
+            @MainActor func heard() -> [UInt32] { run.events.filter { $0.handler != 4 }.map(\.node) }
+            try check(heard().isEmpty && run.box.rowModel.pendingRow == 2, "The click did not wait for its row, or the button overtook it.")
+            try end(run)
+            try MainLoop.wait { run.host.pending.posted == 0 && !heard().isEmpty }
+            let counted = run.host.primaryWindow.work.inputIgnored - before
+            try check(heard() == wanted && counted == ignored,
+                      "\(problem) The app heard \(heard()), and \(counted) left a trace.")
+            try check(run.host.turnQueue.queued.isEmpty, "Input was left in the queue.")
+        }
+    }
+
+    private static func everyWaitEnds() throws {
+        for mode in [[], [("engineMany", 0)]] {
+            try whileRowLoads([102, button], ignored: 0, "The row came.", in: mode) { run in
                 try run.perform("engineInsertRow", 2)
                 try run.perform("finish", 0)
-                try check(run.selected == 0 && run.events.isEmpty,
-                          "Loading the placeholder replaced or dispatched a cancelled selection.")
+            }
+            try whileRowLoads([button], ignored: 1, "The row is a heading.", in: mode) { run in
+                try run.perform("engineInsertRow", 2)
+                try run.perform("engineSetKind", 2)
+                try run.perform("finish", 0)
+            }
+            try whileRowLoads([button], ignored: 1, "The job failed.", in: mode) { run in
+                // Other work goes on, such as the clock of a player.
+                run.host.requests.begin(901, kind: 0, handler: nil, allowsUpdates: true, watches: true)
+                run.host.requests.finish(run.job)
+                run.host.post {}
+            }
+            try whileRowLoads([button], ignored: 1, "Another question was asked.", in: mode) { run in
+                try run.perform("engineReorders", 0)
+                try run.perform("finish", 0)
+            }
+            try whileRowLoads([button], ignored: 1, "The list left the page.", in: mode) { run in
+                run.host.apply([0] + AlertTests.remove(10))
+            }
+            try whileRowLoads([button], ignored: 1, "The person quit.", in: mode) { run in
+                try check(run.host.shouldTerminate(keyWindow: nil) == .terminateNow, "A row that loads kept the app from quitting.")
+            }
+            try whileRowLoads([button], ignored: 1, "The person closed the window.", in: mode) { run in
+                try check(run.host.shouldClose(run.host.primaryWindow.window), "A row that loads kept the window open.")
+            }
+        }
+    }
+
+    /// The rows can come from a later request than the one that the list began:
+    /// its answer starts another, or the app asks again and drops it. The click
+    /// waits for that one too, and no longer.
+    private static func slowLoadKeepsItsClick() throws {
+        for replaced in [false, true] {
+            for comes in [true, false] {
+                try AlertTests.withHost(services: .builtIn, nativeKeys: true) { host in
+                    let run = try Run(host)
+                    try run.perform("engineWindow", 0)
+                    try run.perform("engineInsertRow", 0)
+                    try run.perform("engineInsertRow", 1)
+                    try run.perform("finish", 0)
+                    host.requests.finish(run.job)
+                    host.loads[10] = nil
+                    try run.perform("engineMany", 0)
+                    @MainActor func load(_ id: UInt32, after ms: UInt32) -> [UInt8] {
+                        var body: [UInt8] = []
+                        Wire.putU32(&body, ms)
+                        return ServiceTableTests.effect(id, kind: 3, body: body)
+                    }
+                    AlertTests.answer = { event in
+                        switch event.handler {
+                        case 4: return [0] + (replaced ? load(31, after: 60_000) + load(40, after: 1) : load(31, after: 1))
+                        case 31, 40:
+                            host.requests.begin(32, kind: 0, handler: nil, allowsUpdates: false)
+                            return event.handler == 40 ? [0] + ServiceTableTests.cancel(31) : []
+                        default: return []
+                        }
+                    }
+                    try run.perform("userSelectPlaceholder", 2)
+                    let what = replaced ? "replaces" : "follows"
+                    try MainLoop.wait { host.requests[32] != nil && host.pending.posted == 0 }
+                    try check(run.box.rowModel.pendingRow == 2, "The click did not wait for the load that \(what) the first.")
+                    guard comes else {
+                        host.answer(try require(host.requests[32]?.request, "No request."), tag: 0, [], last: true)
+                        try MainLoop.wait { run.box.rowModel.pendingRow == nil }
+                        try check(run.host.primaryWindow.work.inputIgnored == 1, "The load that \(what) the first had no row, and the click went without a trace.")
+                        return
+                    }
+                    try run.perform("engineInsertRow", 2)
+                    try run.perform("finish", 0)
+                    try check(run.changes.map(\.node) == [102], "The app heard \(run.changes.map(\.node)) when the row came at last.")
+                }
+            }
+        }
+    }
+
+    /// The app has requests that never end or start themselves again. None of
+    /// them brings the row, also when one ends in the same pass as the load.
+    private static func otherRequestsHoldNothing() throws {
+        for ticks in [false, true] {
+            try witness([(String, Int, Int)](), deferredWindow: false) { run in
+                let host = run.host
+                @MainActor func begin(_ id: UInt32, _ kind: UInt16 = 0) {
+                    host.requests.begin(id, kind: kind, handler: nil, allowsUpdates: false)
+                }
+                @MainActor func open(_ id: UInt32) throws -> ServiceRequest {
+                    try require(host.requests[id]?.request, "Request \(id) is not open.")
+                }
+                @MainActor func settle() throws { try MainLoop.wait { host.pending.posted == 0 } }
+                host.loads[10] = nil
+                try run.perform("engineMany", 0)
+                begin(40)
+                AlertTests.answer = { event in
+                    switch event.handler {
+                    // The page and, with `ticks`, a clock beside it.
+                    case 4:
+                        begin(31)
+                        if ticks { begin(60, TimerService.once) }
+                    case 40, 41: begin(event.handler + 1)
+                    case 60, 61: begin(event.handler + 1, TimerService.once)
+                    default: break
+                    }
+                    return []
+                }
+                try run.perform("userSelectPlaceholder", 2)
+                try settle()
+                try check(host.requests[31] != nil && run.box.rowModel.pendingRow == 2, "The click did not wait for its page.")
+                let (other, page) = (try open(40), try open(31))
+                host.answeringTogether {
+                    host.answer(other, tag: 0, [], last: true)
+                    host.answer(page, tag: 0, [], last: true)
+                }
+                try settle()
+                if ticks {
+                    try check(run.box.rowModel.pendingRow == 2, "The timer that began with the page can still lead to a load.")
+                    host.answer(try open(60), tag: 5, [], last: true, timer: true)
+                    try settle()
+                }
+                try check(run.box.rowModel.pendingRow == nil && host.primaryWindow.work.inputIgnored == 1,
+                          "The click waits for a request that doesn't load its row.")
+                AlertTests.answer = { _ in [] }
+                try run.perform("userSelectPlaceholder", 2)
+                try settle()
+                try check(run.box.rowModel.pendingRow == nil && host.primaryWindow.work.inputIgnored == 2,
+                          "A click for which nothing loads waits.")
+                try check(host.requests[41] != nil && host.requests[900] != nil && (host.requests[61] != nil) == ticks,
+                          "The other requests ended, so the case shows nothing.")
+            }
+        }
+    }
+
+    /// The load never ends. A key that quits or closes goes on at once, after
+    /// what the person typed before it. One that hides leaves all of that waiting.
+    private static func leavingKeysEndTheWait() throws {
+        let app = NSApplication.shared, previous = app.mainMenu
+        Menus.buildStandardBar(delegate: AppDelegate(spec: nil, reloadMode: nil))
+        // A later case has items with the keys of this bar.
+        defer { app.mainMenu = previous }
+        for (key, waits, ends) in [("q", false, true), ("w", false, true), ("h", false, false), ("m", false, false), ("c", true, false)] {
+            try witness([(String, Int, Int)](), deferredWindow: false) { run in
+                let owner = run.host.primaryWindow
+                // As the app makes its window.
+                owner.window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+                run.host.apply([0] + AlertTests.elem("ui-text-field", field, in: 0) + AlertTests.attr("value", "a", at: field)
+                               + Run.listen("input", 8, at: field, kind: 1))
+                var value = "a"
+                AlertTests.answer = { event in
+                    guard event.handler == 8 else { return [] }
+                    value = String(decoding: event.payload, as: UTF8.self)
+                    return [0] + AlertTests.attr("value", value, at: field)
+                }
+                try run.perform("userSelectPlaceholder", 2)
+                try check(owner.focus(run.host.node(field)), "Could not focus the field.")
+                let input = try require(run.host.node(field).view as? NSTextField, "Missing field.")
+                try require(input.currentEditor(), "The field has no editor.").selectedRange = NSRange(location: 1, length: 0)
+                for letter in ["b", "c"] { try press(letter, in: run.host) }
+                let event = try require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: owner.window.windowNumber,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: .max
+                ), "Could not make a key event.")
+                let kept = run.host.keepKey(event, in: owner)
+                try check(kept == waits, "Command-\(key) \(kept ? "waited for" : "overtook") the click.")
+                try check(run.host.requests.contains(run.job), "The load ended, so the case shows nothing.")
+                try check(value == (ends ? "abc" : "a") && owner.work.inputIgnored == (ends ? 1 : 0),
+                          "Before Command-\(key) the app heard \(value), with \(owner.work.inputIgnored) ignored.")
+            }
+        }
+    }
+
+    /// Each press moves on from where the one before it arrived.
+    private static func everyArrowCounts() throws {
+        for (mode, keys) in [([], 4), ([("engineMany", 0)], 4)] {
+            try witness(mode.map { ($0.0, $0.1, 8) } + [("engineWindow", 0, 8), ("finish", 0, 8)]) { run in
+                try run.perform("appObeys", 0)
+                try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+                for _ in 0..<keys { try run.press("ArrowDown") }
+                try check(run.box.rowModel.pendingRangeBounds != nil || run.box.rowModel.pendingRow != nil, "No key waited for a row.")
+                for row in 2...7 { try run.perform("engineInsertRow", row, 8) }
+                for index in run.next.rows.indices { run.next.rows[index].wants = run.app?.contains(index) == true }
+                try run.finish()
+                try check(run.app == [4], "\(mode): four presses of Down selected \(run.app.map(Array.init) ?? []), not the fourth row down.")
+            }
+        }
+    }
+
+    /// The person pressed a key at the selected row, wherever that is now.
+    private static func arrowGoesOnAfterASort() throws {
+        try witness([("engineMany", 0), ("userSelect", 1), ("engineSetSelected", 1), ("finish", 0)]) { run in
+            try run.key(125, [])
+            try check(run.box.rowModel.pendingRangeBounds != nil && run.changes.isEmpty, "The key did not wait for the next row.")
+            try run.perform("engineReorders", 0)
+            try run.perform("finish", 0)
+            try check(run.changes.map(\.node) == [100] && run.host.primaryWindow.work.inputIgnored == 0,
+                      "After the sort Down selected \(run.changes.map(\.node)), not the row below the selected one.")
+        }
+    }
+
+    /// Press a key as AppKit reports it. One that waits is given to it later.
+    private static func press(_ text: String, _ code: UInt16 = .max, in host: Host) throws {
+        let window = host.primaryWindow.window
+        let event = try require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code
+        ), "Could not make a key event.")
+        if !host.keepKey(event, in: host.primaryWindow), host.key(event) != nil { window.sendEvent(event) }
+    }
+
+    /// The letters come after the click and go to the field that had the focus
+    /// then, although a later click has moved it.
+    private static func typingFollowsAWaitingClick() throws {
+        try witness([(String, Int, Int)](), deferredWindow: false) { run in
+            let owner = run.host.primaryWindow
+            run.host.apply([0] + AlertTests.elem("ui-text-field", field, in: 0) + AlertTests.attr("value", "a", at: field)
+                           + Run.listen("input", 8, at: field, kind: 1))
+            var value = "a"
+            AlertTests.answer = { event in
+                guard event.handler == 8 else { return [] }
+                value = String(decoding: event.payload, as: UTF8.self)
+                return [0] + AlertTests.attr("value", value, at: field)
+            }
+            try run.perform("userSelectPlaceholder", 2)
+            try check(owner.focus(run.host.node(field)), "Could not focus the field.")
+            let input = try require(run.host.node(field).view as? NSTextField, "Missing field.")
+            try require(input.currentEditor(), "The field has no editor.").selectedRange = NSRange(location: 1, length: 0)
+            for letter in ["b", "c"] { try press(letter, in: run.host) }
+            let focus = try require(KeptFocus(in: owner), "Nothing has the focus.")
+            try check(owner.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+            run.host.keepFocus(from: focus, in: owner)
+            try MainLoop.wait { run.host.pending.posted == 0 }
+            try check(run.events.isEmpty && input.stringValue == "a", "The app heard \(run.events.map(\.node)) before the click.")
+            try run.perform("engineInsertRow", 2)
+            try run.perform("finish", 0)
+            try MainLoop.wait { run.host.pending.posted == 0 }
+            try check(run.events.map(\.node) == [102, field, field], "The app heard \(run.events.map(\.node)), not the click and each letter.")
+            try check(value == "abc" && input.stringValue == value, "The app heard \(value), and the field shows \(input.stringValue).")
+            try check(owner.window.firstResponder === run.box.table, "The keys took the focus from what the person clicked last.")
+        }
+    }
+
+    /// Each token is its own edit, whether keys type it or a menu pastes it.
+    private static func tokensFollowAWaitingClick() throws {
+        for pasted in [false, true] {
+            try witness([(String, Int, Int)](), deferredWindow: false) { run in
+                let owner = run.host.primaryWindow
+                run.host.apply([0] + AlertTests.elem("ui-token-field", field, in: 0) + AlertTests.attr("tokens", "", at: field)
+                               + Run.listen("change", 8, at: field, kind: 1))
+                var heard: [String] = []
+                AlertTests.answer = { event in
+                    guard event.handler == 8 else { return [] }
+                    let tokens = String(decoding: event.payload, as: UTF8.self)
+                    heard.append(tokens)
+                    return [0] + AlertTests.attr("tokens", tokens, at: field)
+                }
+                try run.perform("userSelectPlaceholder", 2)
+                try check(owner.focus(run.host.node(field)), "Could not focus the field.")
+                let input = try require(run.host.node(field).view as? TokenField, "Missing field.")
+                for text in ["a", ",", "b", ","] {
+                    if pasted {
+                        try require(input.editor, "The field has no editor.").insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+                    } else {
+                        try press(text, in: run.host)
+                    }
+                }
+                try MainLoop.wait { run.host.pending.posted == 0 }
+                try check(heard.isEmpty, "The app heard \(heard) before the click.")
+                try run.perform("engineInsertRow", 2)
+                try run.perform("finish", 0)
+                try MainLoop.wait { run.host.pending.posted == 0 }
+                try check(heard == ["a", "a\nb"] && input.committed == ["a", "b"],
+                          "\(pasted ? "Pasted" : "Typed") tokens reached the app as \(heard), and the field shows \(input.committed).")
             }
         }
     }
@@ -887,6 +1213,9 @@ enum ListSelectionModelTests {
                 try check(run.box.rowModel.anchorRow == nil, "A new \(name) kept an anchor to another row.")
                 try run.perform("userShiftClick", 3_000, 5_000)
                 try check(run.ranges.isEmpty, "A new \(name) selected a range from another row.")
+                // That click waits for its row, which never comes.
+                run.box.rowModel.endWait()
+                try MainLoop.wait { run.host.pending.posted == 0 }
             }
         }
     }
@@ -1864,11 +2193,13 @@ enum ListSelectionModelTests {
             var app = try run.after([]) { try $0.perform("userCommandClick", 5) }
             app = try run.after(app) { try $0.perform("userShiftClick", 500) }
             try check(app == [5], "The range did not wait for its last row: \(Array(app.prefix(5))).")
-            AlertTests.events.removeAll()
+            // Shift-click the same row again. Each click counts, so the app
+            // has to answer the first before the list reads the second.
+            run.app = app
             try run.perform("userShiftClick", 500)
             try run.show(400..<600, app)
-            app = try run.answer(app)
-            try check(app == IndexSet(5...500), "The range left \(app.count) rows when its end arrived.")
+            app = run.app ?? []
+            try check(app == IndexSet(5...500), "The range left \(app.count) rows when its end arrived: \(run.ranges) \(run.words).")
         }
     }
 

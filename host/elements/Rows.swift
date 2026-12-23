@@ -5,6 +5,8 @@ struct RowWindow: Equatable {
     let start: Int
     let count: Int
 
+    func contains(_ row: Int) -> Bool { row >= start && row < start + count }
+
     func isWithin(start: Int, count: Int) -> Bool {
         self.start >= start && self.start + self.count <= start + count
     }
@@ -46,7 +48,10 @@ protocol RowPresenter: AnyObject {
     func selectionWord(for row: Node) -> String?
     func selectionTarget(for row: Node) -> Node?
     func reportWindow(_ window: RowWindow?, for owner: Node)
-    /// Something else happened before the row of a gesture had loaded.
+    /// Keep the place of a gesture in the order of the input until `release`.
+    func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep?
+    func release(_ step: InputStep)
+    /// The row of a gesture never came, or its place means another row.
     func ignoreWaitingGesture()
 }
 
@@ -130,8 +135,6 @@ final class RowModel {
     // Retain former headers until finish can invalidate their AppKit rows.
     private var sectionRows: [ObjectIdentifier: (node: Node, index: Int)] = [:]
     private var reportQueued = false
-    private var pendingSelection: (row: Int, deliver: @MainActor @Sendable (Node) -> Void)?
-    private var selectionRevision = 0
     private(set) var selectedIndexes = IndexSet()
     private(set) var anchorRow: Int?
     private weak var anchorNode: Node?
@@ -140,14 +143,37 @@ final class RowModel {
     private var orderChanged = false
     /// Where several rows can be selected, what the list knows by position.
     var selection = ListSelection()
-    private struct RangeRequest {
+    /// A gesture that waits for rows. Later input stays behind it, so there is
+    /// never a second one.
+    @MainActor
+    private final class Waiting {
+        enum State { case waits, arrived, ended }
         let rows: ClosedRange<Int>
-        let deliver: @MainActor @Sendable () -> Void
-    }
-    private var pendingRange: RangeRequest?
+        /// A click on one row, which the rows around the viewport bring.
+        let click: (@MainActor @Sendable (Node) -> Void)?
+        /// Anything else asks for just these rows, and looks again when they
+        /// are here. A key does so too when the rows have changed places.
+        let again: (@MainActor @Sendable () -> Void)?
+        let isKey: Bool
+        var state = State.waits
+        var step: InputStep?
+        weak var row: Node?
+        weak var target: Node?
 
-    var pendingRow: Int? { pendingSelection?.row }
-    var pendingRangeBounds: ClosedRange<Int>? { pendingRange?.rows }
+        init(_ rows: ClosedRange<Int>, isKey: Bool = false, click: (@MainActor @Sendable (Node) -> Void)? = nil,
+             again: (@MainActor @Sendable () -> Void)? = nil) {
+            self.rows = rows
+            self.isKey = isKey
+            self.click = click
+            self.again = again
+        }
+    }
+    private var waiting: Waiting?
+    /// Counts how often the positions came to mean other rows.
+    private(set) var placesRevision = 0
+
+    var pendingRow: Int? { waiting.flatMap { $0.click == nil ? nil : $0.rows.lowerBound } }
+    var pendingRangeBounds: ClosedRange<Int>? { waiting.flatMap { $0.again == nil ? nil : $0.rows } }
 
     init(presenter: any RowPresenter, rebuildOnStructure: Bool = false,
          post: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void,
@@ -193,14 +219,23 @@ final class RowModel {
 
     private func report() {
         guard let owner, let presenter, isActive(owner) else { return }
-        if let pendingRange {
-            let range = pendingRange.rows
+        if let range = pendingRangeBounds {
             let want = RowWindow(start: range.lowerBound, count: range.count)
             guard !holds(range), asked != want else { return }
             asked = want
             presenter.reportWindow(want, for: owner)
         } else {
-            presenter.reportWindow(request(in: presenter.visibleRowRange()), for: owner)
+            let sent = asked
+            let wanted = request(in: presenter.visibleRowRange())
+            guard let row = pendingRow, wanted?.contains(row) != true else { return presenter.reportWindow(wanted, for: owner) }
+            // A newer request takes the place of the one that loads the row of a
+            // click. So scrolling on asks for nothing else until that row comes.
+            asked = sent
+            if let sent, sent.contains(row) { return presenter.reportWindow(nil, for: owner) }
+            let first = max(row - Self.overscan, 0)
+            let around = RowWindow(start: first, count: min(2 * Self.overscan + 1, total - first))
+            asked = around
+            presenter.reportWindow(around, for: owner)
         }
     }
 
@@ -370,11 +405,16 @@ final class RowModel {
             }
             if replacedAnchor || (anchorNode == nil && !keepsPlaces) { setAnchor(nil) }
         }
-        if stale || reordered || total < previousTotal || (replacedAnchor && pendingRange != nil) {
-            selectionChanged()
-        } else {
-            resolveSelection(owner: owner)
-            resolveRange(owner: owner)
+        let moved = stale || reordered || total < previousTotal
+        if moved { placesRevision += 1 }
+        if let waiting {
+            if moved || (replacedAnchor && waiting.again != nil) {
+                end(waiting, waiting.isKey ? .arrived : .ended)
+            } else if holds(waiting.rows) {
+                waiting.row = node(at: waiting.rows.lowerBound)
+                waiting.target = waiting.row.flatMap(presenter.selectionTarget(for:))
+                end(waiting, .arrived)
+            }
         }
         queueReport()
     }
@@ -387,30 +427,46 @@ final class RowModel {
         }
     }
 
-    private func resolveSelection(owner: Node) {
-        if let pending = pendingSelection, let row = node(at: pending.row) {
-            pendingSelection = nil
-            // A heading that arrives has nothing to select.
-            if let target = presenter?.selectionTarget(for: row) {
-                // Follow the arrived row through another batch only while
-                // its node and presented handler survive and the intent is current.
-                let revision = selectionRevision
-                post { [weak self, weak row, weak owner, weak target] in
-                    guard let self, let presenter = self.presenter else { return }
-                    guard let row, let owner, let target, self.selectionRevision == revision,
-                          row.parent === owner, self.isActive(owner), self.index(of: row) != nil,
-                          presenter.selectionTarget(for: row) === target else { return presenter.ignoreWaitingGesture() }
-                    pending.deliver(target)
-                }
-            }
-        }
+    /// The list left its window, or selects in another way now.
+    func endWait() {
+        if let waiting { end(waiting, .ended) }
     }
 
-    func selectionChanged() {
-        if pendingSelection != nil || pendingRange != nil { presenter?.ignoreWaitingGesture() }
-        pendingSelection = nil
-        pendingRange = nil
-        selectionRevision += 1
+    /// The gesture runs in its place, after this batch and before later input.
+    private func end(_ waiting: Waiting, _ state: Waiting.State) {
+        self.waiting = nil
+        waiting.state = state
+        if let step = waiting.step { presenter?.release(step) }
+    }
+
+    private func wait(_ waiting: Waiting) {
+        guard windowed, let presenter else { return }
+        endWait()
+        self.waiting = waiting
+        waiting.step = presenter.keepPlace { [weak self, weak presenter] in
+            if let self { self.run(waiting) } else { presenter?.ignoreWaitingGesture() }
+        }
+        if waiting.step == nil { self.waiting = nil } else { queueReport() }
+    }
+
+    private func run(_ waiting: Waiting) {
+        // The host ended the wait, because no row is on its way.
+        if self.waiting === waiting {
+            self.waiting = nil
+            waiting.state = .ended
+            asked = nil
+        }
+        guard waiting.state == .arrived, let owner, isActive(owner) else { presenter?.ignoreWaitingGesture(); return }
+        if let again = waiting.again {
+            again()
+            // The rows on screen can be other ones than the gesture asked for.
+            return queueReport()
+        }
+        // Follow the row through another batch only while the row and its
+        // presented handler survive. A heading has nothing to select.
+        guard let row = waiting.row, let target = waiting.target, row.parent === owner, index(of: row) != nil,
+              presenter?.selectionTarget(for: row) === target else { presenter?.ignoreWaitingGesture(); return }
+        waiting.click?(target)
     }
 
     /// The anchor's row can be outside the window, and so can the rest of a
@@ -444,9 +500,7 @@ final class RowModel {
         if windowed { observeSelection() }
     }
 
-    /// A new gesture ends one that waits for a row.
     func beginGesture() {
-        selectionChanged()
         observeSelection()
         if let anchorRow, let row = node(at: anchorRow), row !== anchorNode || presenter?.isSelectable(row) != true {
             setAnchor(nil)
@@ -457,28 +511,13 @@ final class RowModel {
         node(at: range.lowerBound) != nil && node(at: range.upperBound) != nil
     }
 
-    func requestRange(_ range: ClosedRange<Int>,
+    func requestRange(_ range: ClosedRange<Int>, isKey: Bool = false,
                       deliver: @escaping @MainActor @Sendable () -> Void) {
-        guard windowed else { return }
-        pendingRange = RangeRequest(rows: range, deliver: deliver)
-        queueReport()
-    }
-
-    private func resolveRange(owner: Node) {
-        guard let pendingRange, holds(pendingRange.rows) else { return }
-        let revision = selectionRevision
-        post { [weak self, weak owner] in
-            guard let self, let owner, self.isActive(owner), self.selectionRevision == revision,
-                  self.pendingRange != nil, self.holds(pendingRange.rows) else { return }
-            self.pendingRange = nil
-            pendingRange.deliver()
-            self.queueReport()
-        }
+        wait(Waiting(range, isKey: isKey, again: deliver))
     }
 
     func selectPlaceholder(_ row: Int, deliver: @escaping @MainActor @Sendable (Node) -> Void) {
         guard windowed, row >= 0, row < total, node(at: row) == nil else { return }
-        pendingSelection = (row, deliver)
-        queueReport()
+        wait(Waiting(row...row, click: deliver))
     }
 }

@@ -142,7 +142,7 @@ enum KeyOrderTests {
         guard case .delivered(let heard) = host.press(chord) else { throw ItfProblem("The spec refused \(chord).") }
         let hits = AlertTests.events.filter { $0.handler == shortcut }.count
         try check(heard == expected && hits == (expected ? 1 : 0),
-                  "\(name), \(chord): expected shortcut \(expected), got heard \(heard) and \(hits) turns.")
+                  "\(name), \(chord): expected shortcut \(expected), got heard \(heard == true) and \(hits) turns.")
     }
 
     private static let gestureModifiers: [(prefix: String, flags: NSEvent.ModifierFlags, wire: String)] = [

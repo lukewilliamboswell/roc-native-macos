@@ -46,7 +46,17 @@ enum RowWindowModelTests {
     private final class Posts {
         var jobs: [@MainActor @Sendable () -> Void] = []
 
+        /// The gestures whose wait ended. They run before any posted work.
+        var gestures: [@MainActor @Sendable () -> Void] = []
+
+        func runGestures() {
+            let released = gestures
+            gestures.removeAll()
+            for gesture in released { gesture() }
+        }
+
         func drain() {
+            runGestures()
             let submitted = jobs
             jobs.removeAll()
             for job in submitted { job() }
@@ -62,10 +72,9 @@ enum RowWindowModelTests {
         var scan: [Int] = []
         var displayed: [Int: UInt32] = [:]
         var total = 0
-        var measuringViewport = true
         var ignored = 0
 
-        func visibleRowRange() -> Range<Int> { measuringViewport ? visible : 0..<0 }
+        func visibleRowRange() -> Range<Int> { visible }
         func preparedRowRange() -> Range<Int> {
             guard !visible.isEmpty else { return 0..<0 }
             return max(visible.lowerBound - 4, 0)..<(visible.upperBound + 4)
@@ -85,6 +94,9 @@ enum RowWindowModelTests {
         func selectionTarget(for row: Node) -> Node? { row }
         func reportWindow(_ window: RowWindow?, for owner: Node) { request = window }
         func ignoreWaitingGesture() { ignored += 1 }
+        var posts: Posts?
+        func keepPlace(_ gesture: @escaping @MainActor @Sendable () -> Void) -> InputStep? { InputStep(waits: true, gesture) }
+        func release(_ step: InputStep) { posts?.gestures.append(step.body) }
     }
 
     @MainActor
@@ -105,7 +117,8 @@ enum RowWindowModelTests {
         var count = 0
 
         private func makeModel() -> RowModel {
-            RowModel(presenter: presenter, rebuildOnStructure: tiles, post: { [posts] in posts.jobs.append($0) },
+            presenter.posts = posts
+            return RowModel(presenter: presenter, rebuildOnStructure: tiles, post: { [posts] in posts.jobs.append($0) },
                      isActive: { _ in true })
         }
 
@@ -186,7 +199,6 @@ enum RowWindowModelTests {
         }
 
         func select(_ row: Int) {
-            rowModel.selectionChanged()
             rowModel.selectPlaceholder(row) { [weak self] node in self?.delivered = Int(node.id ?? 0) }
         }
 
@@ -218,6 +230,7 @@ enum RowWindowModelTests {
             case "useTiles":
                 tiles = true
                 presenter.visible = 0..<0
+                posts.jobs.removeAll()
                 rowModel = makeModel()
                 rowModel.viewRows(count)
                 native = try NativeReplay(tiles: true)
@@ -227,11 +240,8 @@ enum RowWindowModelTests {
             case "cleared": clear()
             case "finish":
                 finish()
-                // Deferred selection completes here; the trace's report
-                // action owns the next viewport measurement.
-                presenter.measuringViewport = false
-                posts.drain()
-                presenter.measuringViewport = true
+                // The trace's report action does the report that this posted.
+                posts.runGestures()
                 try native?.finish(rowModel, committed: committed)
             case "scroll":
                 let first = try get("first")
@@ -620,8 +630,9 @@ enum RowWindowModelTests {
         try check(run.delivered == -1, "A queued select delivered to a removed row or its replacement.")
         try check(run.presenter.ignored == 1, "A click whose row left while it waited left no trace.")
         run.select(65)
-        run.select(66)
-        try check(run.presenter.ignored == 2, "A click that a newer one replaced left no trace.")
+        run.rowModel.endWait()
+        run.posts.drain()
+        try check(run.presenter.ignored == 2, "A click whose list left its window left no trace.")
     }
 
     private static func nativeViewport() throws {

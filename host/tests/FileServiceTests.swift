@@ -178,6 +178,35 @@ enum FileServiceTests {
                 try check(ServiceTableTests.received.map(\.id) == [86], "The files were thrown away with the button's view.")
             }
         },
+        Case("FileServiceTests.dropFollowsAWaitingGesture") {
+            try ServiceTableTests.recording(.core) { host in
+                ServiceTableTests.answersOnly = false
+                host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                host.apply([0] + AlertTests.elem("ui-button", 10, in: 0))
+                let view = try require(host.node(10).view, "The button has no view."), path = "host/tests/corpus/todos-declarations.bin"
+                @MainActor func delivered() -> Int {
+                    var calls = [EngineStubCall](repeating: ROC_TEST_ASK, count: 32)
+                    let count = roc_test_engine_calls(&calls, calls.count)
+                    return calls.prefix(count).count { $0 == ROC_TEST_HANDLES }
+                }
+                let inFlight = FilesInFlight()
+                try require(host.fileService, "Missing file service.").inFlight = inFlight
+                func onTheirWay() -> Int { inFlight.active(in: 0..<UInt64.max).count }
+                // The request that loads the row of the gesture.
+                host.requests.begin(900, kind: 0, handler: nil, allowsUpdates: false)
+                host.loads[10] = Set(host.requests.open(since: 0))
+                var ran = false
+                let gesture = try require(host.keepPlace(of: view) { ran = true }, "The gesture has no place.")
+                host.deliverFiles([path], type: "drop", at: host.root)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(!ran && delivered() == 0, "The dropped file overtook a gesture that waits.")
+                try check(onTheirWay() == 1, "Quitting would not wait for the dropped file.")
+                host.release(gesture)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(ran && delivered() == 1, "The dropped file was lost behind a gesture.")
+                try MainLoop.wait { onTheirWay() == 0 }
+            }
+        },
         Case("FileServiceTests.closingTheWindowStopsOpeningItsFiles") {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")

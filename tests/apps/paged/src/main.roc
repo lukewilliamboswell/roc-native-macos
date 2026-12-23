@@ -16,9 +16,9 @@ grants = Grants.use([Grants.workers])
 main : Engine.Program(_)
 main =
 	Engine.program_store(
-		{ storage_keys: ["records"] },
+		{ storage_keys: ["records", "delete", "again", "clock"] },
 		|_| store,
-		|boot| view(U64.from_str(Engine.boot_storage(boot, "records") ?? "") ?? 1000),
+		|boot| view(U64.from_str(Engine.boot_storage(boot, "records") ?? "") ?? 1000, (if (Engine.boot_storage(boot, "delete").is_ok()) [deleting()] else []).concat(if (Engine.boot_storage(boot, "again").is_ok()) [reading_again()] else []).concat(if (Engine.boot_storage(boot, "clock").is_ok()) [counting()] else [])),
 	).with_workers([records.registration([find.registration(), keys_of.registration()])])
 
 Record : { id : U64, name : Str }
@@ -144,6 +144,7 @@ store = Engine.store(
 		range_problem: Engine.cell(NoProblem),
 		waiting: Engine.cell(no_gestures),
 		selected: Engine.cell(no_runs),
+		ticks: Engine.cell(0.U64),
 	}.Engine.Cells,
 )
 
@@ -158,6 +159,7 @@ cells : {
 	range_problem : Engine.Cell(_, [NoProblem, Unread, Changed]),
 	waiting : Engine.Cell(_, List(Gesture)),
 	selected : Engine.Cell(_, List(Runs.Run)),
+	ticks : Engine.Cell(_, U64),
 }
 cells = store.cells()
 
@@ -175,8 +177,8 @@ no_runs = []
 no_gestures : List(Gesture)
 no_gestures = []
 
-view : U64 -> Elem(Engine.StoreRoot(_))
-view = |count| Ui.vstack(
+view : U64, List(Elem(Engine.StoreRoot(_))) -> Elem(Engine.StoreRoot(_))
+view = |count, more| Ui.vstack(
 	{ padding: All(16), align: Fill, width: AtLeast(360) },
 	[
 		Ui.search_field(
@@ -205,7 +207,33 @@ view = |count| Ui.vstack(
 			|| Ui.text("The records changed. Select the range again.", {}),
 			|| Ui.empty(),
 		),
-	],
+	].concat(more),
+)
+
+## Delete says what it would remove, so that a spec can tell whether an
+## earlier click came first.
+deleting : () -> Elem(Engine.StoreRoot(_))
+deleting = || Engine.state(
+	"",
+	|deleted| Ui.vstack(
+		{},
+		[
+			Ui.text(deleted.signal(), {}),
+			Ui.shortcut([Ui.plain_key("Backspace")], { on_key: deleted.update_by(cells.selected.signal(), |_, runs| "Deleted ${Runs.count(runs).to_str()}") }),
+		],
+	),
+)
+
+## Ask for the same rows of the same records once more.
+reading_again : () -> Elem(Engine.StoreRoot(_))
+reading_again = || Ui.button("Read Again", { on_press: Engine.does([cells.attempt.update(|n| n + 1)]) })
+
+## A clock that starts its own timer again. It has nothing to do with the records.
+counting : () -> Elem(Engine.StoreRoot(_))
+counting = || Engine.watch_latest(
+	cells.ticks.signal(),
+	|_| [Engine.timer(1000)],
+	Engine.react(|_, _| [cells.ticks.update(|n| n + 1)]),
 )
 
 # tag::paged-list[]

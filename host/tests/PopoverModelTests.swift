@@ -421,6 +421,17 @@ enum PopoverModelTests {
         try MainLoop.wait { !entry.awaitingAnswer }
         appKit.performClose(nil)
         try check(nativeDismissals == escaped + 2 && appKit.isShown, "AppKit closed without the app's permission.")
+        // The person clicked a row that has not loaded, and then closed the popover.
+        host.requests.begin(900, kind: 0, handler: nil, allowsUpdates: false)
+        host.loads[11] = Set(host.requests.open(since: 0))
+        let view = try require(host.node(11).view, "Missing anchor view.")
+        let gesture = try require(host.keepPlace(of: view) {}, "The gesture has no place.")
+        appKit.performClose(nil)
+        try MainLoop.wait { host.pending.posted == 0 }
+        try check(nativeDismissals == escaped + 2, "A dismissal overtook a gesture that waits.")
+        host.release(gesture)
+        try MainLoop.wait { !entry.awaitingAnswer }
+        try check(nativeDismissals == escaped + 3 && appKit.isShown, "A dismissal behind a gesture was lost.")
         let beforeDetach = nativeDismissals
 
         let anchor = try require(host.node(11).view, "Missing anchor view.")

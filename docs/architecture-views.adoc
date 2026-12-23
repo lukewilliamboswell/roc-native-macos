@@ -319,7 +319,8 @@ out again. For a control that is left, the host reads the text itself and sends
 it as an edit when AppKit has returned, or earlier if the person does something
 else first. Until then a value from the app waits, because writing it would lose
 the edit. The note stays until the edit is sent, so a value that comes with the
-turn of another edit waits too. An edit whose control leaves the page counts as
+turn of another edit waits too, and so does one that comes while the edit
+itself waits in `TurnQueue`. An edit whose control leaves the page counts as
 `input-ignored`. Text that an input method composes is not noted, because its
 commit is reported. If a composition starts right after Undo, the host first
 sends what Undo left. A token field works in the same way. While it corrects
@@ -950,9 +951,11 @@ per pass of the run loop. As the viewport comes within half the overscan
 of the held window's edge, the model asks for a window around the visible
 rows. The overscan on each side is one screenful or 20 rows, whichever is
 larger. While the row count holds, the model suppresses an identical
-request. A placeholder selection sends the row's `select` after the
-window brings it in, while the intent and the presented node remain
-current. A shrinking table discards the pending intent.
+request. A click on a placeholder sends the row's `select` after the
+window brings it in, in its place in the order of the input
+(xref:architecture.adoc#effects-and-threads[Effects and threads]). Until then the
+model asks for no window without that row, because a newer request would take the place
+of the one that loads it. A shrinking table ends the wait.
 
 The row model reads the held rows' `selected` attributes, including
 deferred template values, when it finishes a batch. The presenter applies

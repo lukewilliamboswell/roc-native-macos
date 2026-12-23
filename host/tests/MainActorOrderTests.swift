@@ -351,7 +351,7 @@ enum MainActorOrderTests {
                 host.turnQueue.beginApply()
                 host.send(1, 1, [])
                 host.settleInput()
-                try check(AlertTests.events.isEmpty && host.turnQueue.queued == [click],
+                try check(AlertTests.events.isEmpty && host.turnQueue.queued.map(\.node) == [click.node],
                           "A press that arrived inside a turn ran a second one.")
                 host.turnQueue.endApply()
                 host.settleInput()

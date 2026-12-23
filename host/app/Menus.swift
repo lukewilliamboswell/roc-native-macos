@@ -147,6 +147,39 @@ enum Menus {
         item.action.map { standing[NSStringFromSelector($0)] != nil } ?? false
     }
 
+    enum Leaving {
+        /// What waits in the window ends first.
+        case closes
+        /// The window comes back as it is, so what waits there goes on waiting.
+        case hides
+    }
+
+    /// Whether the key takes the person away from the window.
+    static func leaving(_ event: NSEvent, from window: NSWindow) -> Leaving? {
+        guard event.type == .keyDown, let standard else { return nil }
+        for kind in [Leaving.closes, .hides] {
+            let items = standard.standing.filter { leaving($0, from: window) == kind }
+            if perform(event, by: items, using: AskedOnly()) { return kind }
+        }
+        return nil
+    }
+
+    private static func leaving(_ item: NSMenuItem, from window: NSWindow) -> Leaving? {
+        switch item.action {
+        case #selector(NSApplication.terminate(_:)): .closes
+        case #selector(NSWindow.performClose(_:)): window.styleMask.contains(.closable) ? .closes : nil
+        case #selector(NSApplication.hide(_:)), #selector(NSApplication.hideOtherApplications(_:)): .hides
+        case #selector(NSWindow.performMiniaturize(_:)): window.styleMask.contains(.miniaturizable) ? .hides : nil
+        default: nil
+        }
+    }
+
+    /// Finds the item that has a key, and runs nothing.
+    private struct AskedOnly: MenuCommands {
+        func isAvailable(_ item: NSMenuItem) -> Bool { true }
+        func perform(_ item: NSMenuItem) -> Bool { true }
+    }
+
     static func specStep(for item: NSMenuItem) -> String? {
         item.action.flatMap { standing[NSStringFromSelector($0)] ?? nil }
     }
