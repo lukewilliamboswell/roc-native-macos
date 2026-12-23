@@ -84,19 +84,48 @@ Do this one row at a time, in the order of the table. Each removes its branch an
 
 ## The host that the tests run
 
-This is a step of its own, apart from the table, and can come first. The build of the tests sets `HOST_TEST`, which is the condition of 75 places in 27 files under `host/`:
+This is a step of its own, apart from the table. The build of the tests sets `HOST_TEST`, the condition of 75 places in 27 files under `host/`. None of them needs a new switch in its place:
 
-| What the places do | Count | Where | In their place |
-|---|---|---|---|
-| Call a hook that a test set | 19 | `FileService`, `AudioAnalysis`, `Signposts`, `FileJobs`, `Drawing`, `Alerts` | A source that the test supplies, such as the file panels, or an event that the product records too |
-| Count what the code does | 20 | `HandleTable`, `WorkerSchedule`, `AudioAnalysis`, `LayoutCounts`, `FilesInFlight`, `Runtime` | A work counter in the recording where an app's author can use it. Otherwise a collection that counts, given by the test |
-| Take another path, or make something fail | 13 | `SurfaceMetal`, `Http`, `WorkerThread`, `Sheets`, `Alerts`, `Drawing`, `SqliteDatabase`, `ZigRuntime` | A source that answers with the failure: the layer, the transport, the memory for a stack |
-| Add a kind of handle that no app has | 7 | `HandleTable` | The kinds that ship. The table takes its limits as values, so a test can give small ones |
-| Read private state, or set up a case | 16 | `ObserveWriter`, `Observe`, `ObserveSampler`, `WaitBoard`, `AudioAnalysis`, `Files` and others | `@testable import` reads internal state already, so most need no condition. A set-up helper moves to `host/tests/` |
+| What the places do | Count | In their place |
+|---|---|---|
+| Read private state, or set up a case | 16 | No condition: `@testable import` reads internal state. A helper that needs no private state moves to `host/tests/` |
+| Call a hook that a test set | 19 | Edges that exist. `SavePanels` answers for the save panel, and gains the open panel. The body of a test's `FileJob` holds between two steps. `Signposts` is given its poster at `init`. In `AudioAnalysis`, a test calls the render callback later in place of holding its entry, and one closure given at `init` holds inside a run, off the audio thread |
+| Count what the code does | 20 | Plain integers under the locks that are held already, in every build. A count goes into the capture together with the bench or query that judges it, and one that nothing needs is removed. The allocation sampler records frees, so `TestHeapFrees` goes |
+| Take another path, or make something fail | 13 | `MetalSetup`, `FrameScreen` and `FrameImage` exist. A `URLProtocol` never answers. Sheets and alerts get a presenter, as popovers have in `PopoverPresenting`. The call that makes a coroutine is a value, so it can fail. The runner starts the worker threads itself |
+| Add a kind of handle that no app has | 7 | `.database`, which moves too. The table is given its limits, so the model keeps its small ones |
 
-Begin with the places that take another path, because there a test can pass over code that ships. The audio callback and the worker's scheduler run where a check of every call has a cost, so give them a source that the compiler removes when nothing supplies one, and show in a recording that they allocate nothing more.
+### One build
 
-Afterwards nothing sets `HOST_TEST`, and the host's own code is compiled once for the development host and the host tests. That needs one set of options for both, so this step also decides whether a development host is optimized, and gives it `-enable-testing`. The host tests link the same objects as an app, without `Main.swift`. The sanitizers and a release keep builds of their own.
+The development host and the host tests share the objects of the host's modules, built with `-O`, because that is what ships. The test modules stay at `-Onone`. The generic code that `-Onone` leaves in can need symbols that the catalog lacks, and calls in the frames beneath Roc that `Build.park_check` refuses.
+
+- The development host gains `-enable-testing`, which `@testable` needs, and line tables. A release has neither, so the full gate still compiles its own host.
+- `-enable-testing` keeps code that `-O` removes. If the audit then names more than a few symbols of the Swift runtime, stop and decide again. No symbol joins the catalog only to silence it.
+- The host is built without autolinking, so the link of the runner names its frameworks.
+- A debugger shows fewer variables of the host, and less exact lines in inlined frames. A failed check keeps its file and line, which come from the test modules.
+
+### Order
+
+Each lands alone, with the suites that it touches:
+
+1. The development host with `-enable-testing` and line tables, and a clean audit.
+2. `Signposts`, `Observe`, `ObserveWriter`, `ObserveSampler`, `Audio`.
+3. `HandleTable`.
+4. `SurfaceMetal`, `Drawing`.
+5. `AudioAnalysis`.
+6. `FileService`, `Files`, `Http`.
+7. `Runtime`, `ZigRuntime`, `Host.apply`.
+8. `WorkerSchedule`.
+9. `FileJobs`, `FilesInFlight`, `WaitBoard`, `WorkerThread`, `SqliteDatabase`.
+10. `LayoutCounts`, `AssetPictures`, `Popover`, `Sheets`, `Alerts`, `WindowHost`. Sheets and alerts come with row 2 of the table above.
+11. Link the runner with the shared objects, remove `HOST_TEST`, and refuse the name under `host/`.
+
+Steps 3, 5 and 8 show in a bench or a recording that the counts and the closure cost no allocation.
+
+### What stays
+
+- `HOST_TEST_ASAN` in `WorkerThread`, because Address Sanitizer must be told that frames are gone.
+- A host of their own for each sanitizer, which instruments every module.
+- The stub engine, and the runner's own entry point in place of `Main.swift`.
 
 ## The check
 
