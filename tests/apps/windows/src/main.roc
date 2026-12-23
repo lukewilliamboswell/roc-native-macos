@@ -10,7 +10,7 @@ grants = Grants.use([Grants.workers])
 main : Engine.Program(_)
 main = Engine.program_store(
 	{ storage_keys: ["window-start"] },
-	|_boot| store,
+	|_boot| store.sending([focus_sender]),
 	|boot| match Engine.boot_storage(boot, "window-start") {
 		Ok("appearance") => appearance_window()
 		Ok("multi") => document_windows(Bool.False, Bool.False)
@@ -42,7 +42,7 @@ store = Engine.store(
 		saved: Engine.cell("None"),
 		last_action: Engine.cell("No result"),
 		timer_done: Engine.cell(Bool.False),
-		focus_requests: Engine.cell(Engine.outbox({})),
+		focus_requests: Engine.outbox_cell({}),
 		first_open: Engine.cell(Bool.True),
 		second_open: Engine.cell(Bool.True),
 		first_count: Engine.cell(0.U64),
@@ -66,7 +66,7 @@ cells : {
 	saved : Engine.Cell(_, Str),
 	last_action : Engine.Cell(_, Str),
 	timer_done : Engine.Cell(_, Bool),
-	focus_requests : Engine.Cell(_, Engine.Outbox(Engine.Command)),
+	focus_requests : Engine.OutboxCell(_, Engine.Command),
 	first_open : Engine.Cell(_, Bool),
 	second_open : Engine.Cell(_, Bool),
 	first_count : Engine.Cell(_, U64),
@@ -76,6 +76,10 @@ cells : {
 	opened : Engine.Cell(_, U64),
 }
 cells = store.cells()
+
+## What moves the focus, for as long as the app runs.
+focus_sender : Engine.StoreSender(_)
+focus_sender = cells.focus_requests.sent_by(Engine.on_post(|request| [Engine.command(request)], Engine.ignore({})))
 
 view : () -> Elem(Engine.StoreRoot(_))
 view = || Engine.when(cells.show_status_bar.signal(), status_window, default_window)
@@ -202,7 +206,7 @@ body = ||
 						|_| [
 							cells.adding.set(Presented),
 							cells.timer_done.set(Bool.False),
-							cells.focus_requests.update(|outbox| outbox.post(Focus("new-name"))),
+							cells.focus_requests.post(Focus("new-name")),
 						],
 					),
 				},
@@ -211,7 +215,6 @@ body = ||
 			toggle_status_bar(),
 			Ui.text(cells.last_action.signal(), {}),
 			Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.last_action.set("Owner shortcut")]) }),
-			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
 			Engine.watch_latest(
 				cells.adding.signal(),
 				|presentation| if (presentation == Presented) [Engine.timer(50)] else [],

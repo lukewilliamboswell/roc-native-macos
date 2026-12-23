@@ -37,6 +37,46 @@ needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 `workers` report shows each task's largest peak beside its limit, and
 `(expect-workers :peak-mib-at-most N)` bounds it in a spec.
 
+A request that a person's action asks for is no longer refused because 32 others are
+in flight. It waits, and is sent when one of them ends. A post stands for such a
+request, and a turn can post several times. A spec counts those that wait with
+`(expect-waiting-effects N)`, and the `effects` report shows how long each waited.
+A subscription, such as a worker's stream, doesn't take a request's place any more.
+It has 32 places of its own, and one more is still `Refused`.
+The digests of a file count as a request.
+
+An outbox is now a field of its own kind, and the store is given what sends its posts.
+Contacts had:
+
+[source,roc]
+----
+saving: Engine.cell(Engine.outbox({})),            # a field of the store
+cells.saving.update(|box| box.post(file))          # a write
+Engine.on_post(                                    # an element of the page
+	cells.saving.signal(),
+	|file| [Files.save_file(file, { suggested_name: file.name() })],
+	Engine.react_by(cells.left_out.signal(), |left_out, _, answer| saved(left_out, answer)),
+)
+----
+
+and now has:
+
+[source,roc]
+----
+saving: Engine.outbox_cell({}),
+cells.saving.post(file)
+senders = || [                                     # store.sending(senders())
+	cells.saving.sent_by(
+		Engine.on_post(
+			|file| [Files.save_file(file, { suggested_name: file.name() })],
+			Engine.react_by(cells.left_out.signal(), |left_out, _, answer| saved(left_out, answer)),
+		),
+	),
+]
+----
+
+`Engine.outbox(sender, body)` gives a part of the page an outbox of its own.
+
 A list makes each `Engine.when` and `Engine.switch` of its rows once, and every row
 fills it in, so a row with a badge that comes and goes costs little more than one
 that always shows it. The metric `branches_filled` counts them in a spec.
@@ -299,7 +339,7 @@ The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays
 audio and draws on a surface.
 
-The engine uses wire protocol 27. To migrate an app, pass `Engine.Rows`
+The engine uses wire protocol 28. To migrate an app, pass `Engine.Rows`
 to `Engine.each` and replace `Engine.sort_by` with a `{ keep, sort }` plan.
 Interval periods use `Engine.Milliseconds`. For storage writes use
 `Engine.storage_set` and `Engine.storage_remove`. Audio uses native services,

@@ -3,8 +3,8 @@ import pf.Engine exposing [Elem, File, Signal]
 import logic.Eq
 
 ## Translate between the queue and the platform's `Audio` session.
-## `Store.send` posts commands to the outbox. `Media.session` sends them
-## and delivers playback events to `Store.heard` and status updates to
+## `Store.send` posts commands to the outbox, and `Media.sender` sends them.
+## `Media.session` delivers playback events to `Store.heard` and status updates to
 ## `Store.followed`. The `track` on a load is the queue generation, so
 ## those decisions can ignore replies for a song the listener left.
 ##
@@ -92,16 +92,19 @@ Media := [].{
 		eq: { bypass: Bool.False, preamp_db: 0, gains_db: [] },
 	}
 
-	## The sites that send commands and hear events and status: place them
+	## Sends each command that the app posts, for as long as it runs.
+	sender : () -> Engine.Sender(_, Command)
+	sender = || Engine.on_post(|command| [Audio.send(command)], Engine.ignore({}))
+
+	## The sites that load the first song and hear events and status: place them
 	## once in the window. `opening` is what the player is told when the
 	## window opens (loading the song the queue starts with), `reading` what
 	## the decisions need (the store's cells they read), `heard` the decision
 	## for an event and `followed` the one for a status.
-	session : { opening : List(Command), commands : Signal(ctx, Engine.Outbox(List(Command))), reading : Signal(ctx, s), heard : (s, Event -> List(Engine.Write(st))), followed : (s, Status -> List(Engine.Write(st))) } -> List(Elem(ctx))
+	session : { opening : List(Command), reading : Signal(ctx, s), heard : (s, Event -> List(Engine.Write(st))), followed : (s, Status -> List(Engine.Write(st))) } -> List(Elem(ctx))
 		where [ctx.store : () -> Engine.Reach(ctx, st)]
-	session = |{ opening, commands, reading, heard, followed }| [
+	session = |{ opening, reading, heard, followed }| [
 		Engine.watch(Engine.const({}), |_| opening.map(Audio.send), Engine.ignore({})),
-		Engine.on_post(commands, |sent| sent.map(Audio.send), Engine.ignore({})),
 		Engine.watch(
 			Engine.const({}),
 			|_| [Audio.events()],

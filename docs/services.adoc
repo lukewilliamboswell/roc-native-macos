@@ -202,7 +202,7 @@ one of these:
 | `DiskFull` | The disk or the user's quota is full.
 | `Unreadable` | The file changed or can't be read.
 | `Unavailable` | The disk did not accept the file, or no window is left for the panel.
-| `Refused` | The page has too many requests in flight.
+| `Refused` | The page has too many requests in flight. A save that is posted (`Engine.on_post`) waits instead and never gets this.
 |===
 +
 A save replaces the file at that place in one step. If it fails, or the app is
@@ -282,18 +282,18 @@ such as a corrupt file is an event delivered as `Ok(Failed(...))`.
 import pf.Audio
 import pf.Engine
 
-main = Engine.program_store({}, |_| store, |_| view())
+main = Engine.program_store({}, |_| store.sending(senders), |_| view())
 
-## A press posts commands, in order, to an outbox cell…
-play = Engine.handle(|_| [cells.outbox.update(|box| box.post([Play]))])
+## A press posts commands, in order, to an outbox of the store…
+play = Engine.does([cells.commands.post(Play)])
 load = Engine.handle_by(cells.track.signal(), |track, { files, .. }|
     match files.first() {
-        Ok(file) => [cells.track.set(track + 1), cells.outbox.update(|box| box.post([Load({ track: track + 1, file })]))]
+        Ok(file) => [cells.track.set(track + 1), cells.commands.post(Load({ track: track + 1, file }))]
         Err(_) => []
     })
 
-## …which one site sends.
-Engine.on_post(cells.outbox.signal(), |commands| commands.map(Audio.send), Engine.ignore({}))
+## …and the store sends them.
+senders = [cells.commands.sent_by(Engine.on_post(|command| [Audio.send(command)], Engine.ignore({})))]
 
 ## What happened, where playback stands, and (while checked) measurements.
 Engine.watch(Engine.const({}), |_| [Audio.events()], Engine.react(|_, answer| …))
@@ -512,7 +512,8 @@ thousands can wait at once. `0` lets the jobs that are running go first and keep
 the worker. A wait is at most 4,294,967,295 ms, about 49.7 days. The time counts towards the
 task's `timeout`, and a cancelled job stops waiting at once. The page and a
 preparation get `Err(WrongContext)`. An app that wants more than 32 jobs in
-flight raises its program's `max_inflight`.
+flight raises its program's `max_inflight`. Jobs that are posted beyond that wait
+for their turn.
 +
 [source,roc]
 ----
@@ -697,7 +698,9 @@ Engine.watch_latest(
   update holds no handle: a `File` in one also ends the stream with `Lost(Contract)`.
 * A new input, or a site that goes, stops the job. Updates that the page has yet to
   read are dropped then.
-* An open stream holds one of the program's `max_inflight` requests until it ends.
+* A program can have `max_inflight` streams and other subscriptions open, and as
+  many requests of other kinds beside them. One more stream is answered `Refused`,
+  also when it was posted, because a stream may never end.
 
 [#handles-in-a-message]
 === Handles in a request or an answer
@@ -722,7 +725,8 @@ The error says what happened to a handle that moves. After `NotSent(reason)` and
 * `NotSent(TooManyHandles)`: the request has more than 64 handles, or more of a
   kind than a job can hold.
 * `NotSent(TooDeep)` and `NotSent(NanKeys)`: the input cannot be encoded.
-* `Refused`: too many requests are in progress.
+* `Refused`: too many requests are in progress. A request that is posted waits
+  instead.
 
 After any other end of the request it is closed, unless the answer or the task's
 own error carries it:

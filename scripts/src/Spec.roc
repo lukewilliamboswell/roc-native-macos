@@ -353,6 +353,7 @@ Spec := [].{
 		SetMedia(Str, Bool),
 		ExpectMediaSubscriptions(Str, I64),
 		ExpectPendingEffects(I64),
+		ExpectWaitingEffects(I64),
 		ExpectInterval(I64, I64),
 		ExpectRequest(I64, List({ field : Str, value : Str })),
 		ExpectEffectState(I64, Str),
@@ -1211,7 +1212,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-answers", "await-work", "database-pages", "expect-pending-effects", "expect-waiting-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -2265,6 +2266,8 @@ step_form = |form, number, source_bytes| {
 		("expect-media-subscriptions", _) => return usage("(expect-media-subscriptions \"QUERY\" COUNT), with a non-negative count")
 		("expect-pending-effects", [Int(n, _)]) if n >= 0 => ExpectPendingEffects(n)
 		("expect-pending-effects", _) => return usage("(expect-pending-effects N)")
+		("expect-waiting-effects", [Int(n, _)]) if n >= 0 => ExpectWaitingEffects(n)
+		("expect-waiting-effects", _) => return usage("(expect-waiting-effects N)")
 		("expect-interval", [Int(ms, _), Int(n, _)]) if ms >= 1 and n >= 0 => ExpectInterval(ms, n)
 		("expect-interval", _) => return usage("(expect-interval MS N), N live intervals of that period")
 		("expect-request", [Int(n, _), .. as rest]) if n >= 1 => ExpectRequest(n, request_pairs(rest)?)
@@ -3330,7 +3333,7 @@ lowered = |op|
 		AwaitAnswer(n) => ["await-work", n.to_str()]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
 		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
-		ExpectPendingEffects(_) => ["effects"]
+		ExpectPendingEffects(_) | ExpectWaitingEffects(_) => ["effects"]
 		ExpectInterval(_, _) => ["effects"]
 		ExpectRequest(_, _) => ["effects"]
 		ExpectEffectState(_, _) => ["effects"]
@@ -3467,7 +3470,7 @@ observes = |op|
 	match op {
 		Screenshot(_) | ExpectExit | ExpectDump(_) | ExpectMenuBar(_) | ExpectTree(_, _) | ExpectAccessible(_, _) | ExpectAccessibility(_) | ExpectVisible(_) | ExpectAbsent(_) | ExpectText(_, _) | ExpectTokenList(_, _, _) | ExpectTextRange(_, _, _) | ExpectChecked(_, _) | ExpectSelected(_, _) | ExpectExpanded(_, _) | ExpectSort(_) | ExpectSplit(_, _) | ExpectDisabled(_, _) | ExpectFocused(_) | ExpectTabOrder(_) | ExpectWorkers(_) | ExpectHandles(_) | ExpectStoredFile(_, _) | ExpectNoStoredFile(_) | ExpectSavedText(_, _) => Bool.True
 		Picker(_, { set, .. }) => !set
-		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
+		ExpectMediaSubscriptions(_, _) | ExpectPendingEffects(_) | ExpectWaitingEffects(_) | ExpectInterval(_, _) | ExpectRequest(_, _) | ExpectEffectState(_, _) => Bool.True
 		ExpectWork(_) | ExpectGrowth(_) | ExpectMetricDelta(_, _) | ExpectMetricDeltaAtMost(_, _, _) | ExpectAllocationsAtMost(_) | ExpectAllocatedBytesAtMost(_) | ExpectNoNewLiveAllocations => Bool.True
 		ExpectAnnouncement(_, _, _) | ExpectAnnouncements(_) => Bool.True
 		Press({ heard: Heard(_), .. }) => Bool.True
@@ -3712,6 +3715,10 @@ expectation = |op, seen, mark| {
 				listed = pending.map(|x| "#${x.k} ${x.kind}").concat(if (e.work > 0) ["${e.work.to_str()} worker jobs"] else []).concat(if (e.files > 0) ["${e.files.to_str()} file operations"] else [])
 				Err("expected ${want.to_str()} pending effects, saw ${count.to_str()}${if (listed.is_empty()) "" else ": ${Str.join_with(listed, ", ")}"}")
 			}
+		}
+		ExpectWaitingEffects(want) => {
+			waiting = effects(lines).waiting
+			if (waiting == want.to_u64_wrap()) Ok({}) else Err("expected ${want.to_str()} posted requests to wait for a slot, saw ${waiting.to_str()}")
 		}
 		ExpectInterval(ms, want) => {
 			live = effects(lines).issued.keep_if(|x| x.kind == "interval" and x.state == "pending" and x.ms == ms.to_str()).len()
@@ -3981,17 +3988,18 @@ number_end = |bytes, at| {
 
 ## The effects the app issued in this window, and the worker jobs and
 ## file operations in flight (`work N`, `files N`).
-Effects : { issued : List({ k : Str, kind : Str, state : Str, ms : Str }), work : U64, files : U64 }
+Effects : { issued : List({ k : Str, kind : Str, state : Str, ms : Str }), work : U64, files : U64, waiting : U64 }
 
 effects : List(Str) -> Effects
 effects = |lines|
 	lines.fold(
-		{ issued: [], work: 0, files: 0 },
+		{ issued: [], work: 0, files: 0, waiting: 0 },
 		|acc, line|
 			match line.split_on(" ") {
 				["effect", k, kind, state, ms] => { ..acc, issued: acc.issued.append({ k, kind, state, ms }) }
 				["work", n] => { ..acc, work: U64.from_str(n) ?? 0 }
 				["files", n] => { ..acc, files: U64.from_str(n) ?? 0 }
+				["waiting", n] => { ..acc, waiting: U64.from_str(n) ?? 0 }
 				_ => acc
 			},
 	)

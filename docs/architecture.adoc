@@ -13,7 +13,7 @@ public control props and signatures, see xref:ui.adoc#builders[the Ui reference]
 ....
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
-    Engine -- "command stream (roc-signals wire protocol 27)" --> Host["Swift host: host/app/Host.swift"]
+    Engine -- "command stream (roc-signals wire protocol 28)" --> Host["Swift host: host/app/Host.swift"]
     Host --> Tree["One node tree and one turn queue"]
     Tree --> Main["WindowHost for the list"]
     Tree --> Card["WindowHost for a card"]
@@ -734,7 +734,7 @@ The independent `effect_records` trace includes crossings and dropped
 replies that would add no row to the author's effect history. See
 xref:checking.adoc#validate-a-model-from-real-runs[Validate a model from real runs].
 
-Protocol 27 uses two service opcodes. Integers are little-endian. An
+Protocol 28 uses six service opcodes. Integers are little-endian. An
 envelope consists of a `u32` handle count, that many `u64` tokens, a
 `u32` byte count and exactly that many payload bytes.
 
@@ -742,8 +742,22 @@ envelope consists of a `u32` handle count, that many `u64` tokens, a
   `u32` progress period in milliseconds and the envelope.
 * `SERVICE_CMD` (33) carries a `u16` kind and the envelope. It runs while
   applying the batch and has no answer.
+* `SERVICE_WAIT` (34) carries a `u64` ticket and then all that `SERVICE_FX` has
+  after its id. A post found every slot taken. `WaitingRequests` keeps the
+  request, so its bytes are encoded once.
+* `SERVICE_SEND` (35) carries that `u64` ticket and the `u64` request id. The
+  request starts as if `SERVICE_FX` had come now.
+* `SERVICE_DROP` (36) carries the `u64` ticket of a request that is never sent,
+  because its part of the page went away.
+* `NOTICE` (37) carries a sentence for the log as a string.
 * `CANCEL` (14) closes the request with the given `u64` id.
   The host rejects obsolete opcodes 13, 15, 16, 17, 19, 20 and 27.
+
+Tickets rise in the order of the posts. The engine decides which one is sent, so
+the host needs no order of its own. A waiting request that saves is an item of
+`InFlight` from the turn of its post, and keeps its number when it is sent. A
+quit therefore never sees a moment without it. When one has waited for ten seconds,
+the log names it and what is in flight.
 
 The host checks each kind against
 xref:architecture-services.adoc#grant-sealing[the sealed grants].

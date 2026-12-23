@@ -27,13 +27,13 @@ FileWire := [].{
 	## its bytes, so that equal inputs have equal bytes.
 	encode_with_handles : Str, a, WireCodec.KeyOrder -> Try({ bytes : List(U8), handles : List(HandleWire.Held) }, [TooDeep, NanKeys])
 		where [a.Sendable]
-	encode_with_handles = |name, value, order| WireCodec.encode_with_handles(name, value, order).map_ok(|{ bytes, handles }| { bytes, handles: handles.map(HandleWire.held) })
+	encode_with_handles = |name, value, order| WireCodec.encode_with_handles(name, value, order, HandleWire.no_scope).map_ok(|{ bytes, handles }| { bytes, handles: handles.map(HandleWire.held) })
 
 	## Decode a worker message's value with the handles the receiving
 	## instance holds for it (`HandleWire.in_job`, `HandleWire.on_page`).
 	decode_with_held : List(U8), List(HandleWire.Attachment) -> Try(a, WireCodec.Error)
 		where [a.Sendable]
-	decode_with_held = |bytes, handles| WireCodec.decode_with_handles(bytes, handles)
+	decode_with_held = |bytes, handles| WireCodec.decode_with_handles(bytes, handles, HandleWire.no_scope)
 }
 
 ## A payload and the handles beside it, for a value within the bound.

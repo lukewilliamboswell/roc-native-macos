@@ -12,6 +12,12 @@ package protocol ServiceHandler: RequestOwner {
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?)
     /// Whether the kind is a subscription that can answer more than once.
     func allowsUpdates(_ kind: UInt16) -> Bool
+    /// Whether it is one that can go on for good. The engine gives those slots of
+    /// their own.
+    func isSubscription(_ kind: UInt16) -> Bool
+    /// What holds a quit while a request with this body waits for a slot, if it
+    /// saves something.
+    func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim?
     /// The app is about to end: start nothing that still waits.
     func stopStarting()
     /// Quit or reload: stop everything in flight.
@@ -75,6 +81,8 @@ extension ServiceHandler {
         fatal("service command kind \(Int(kind)) is not supported by this host")
     }
     package func allowsUpdates(_ kind: UInt16) -> Bool { false }
+    package func isSubscription(_ kind: UInt16) -> Bool { allowsUpdates(kind) }
+    package func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim? { nil }
 
     package func cancel(_ id: UInt64) -> Bool { false }
     package func stopStarting() {}
@@ -118,6 +126,9 @@ package struct ServiceContext {
     package var applying: () -> Bool = { false }
     package var say: (String) -> Void = { _ in }
     package var fileService: () -> FileService? = { nil }
+    /// What held a quit while the request that starts now waited for a slot. The
+    /// caller goes on holding it.
+    package var takeQuitClaim: () -> InFlightClaim? = { nil }
     var declarations: () -> Declarations? = { nil }
     var specTime: () -> Int64? = { nil }
 
@@ -250,6 +261,49 @@ extension Host {
         return (handles, Reader(r.raw(Int(r.u32()))))
     }
 
+    /// The engine has no slot for a posted request yet. Keep it whole.
+    func waitForSlot(ticket: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        guard !requests.closed else { return }
+        if case .stop = ServicePolicy.check(kind: kind, grants: grants) { stopForGrant(kind) }
+        guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
+        guard !handler.isSubscription(kind) else { fatal("a subscription of kind \(Int(kind)) cannot wait for a slot") }
+        validateServiceHandles(handles)
+        let body = r.raw(r.remaining)
+        waiting.add(ticket, .init(
+            kind: kind, progressMS: progressMS, handles: handles, body: body, key: requests.nextKey(), since: HostClock.now(),
+            observation: Observe.current.map { EffectObservation($0, ticket: ticket, kind: kind) },
+            claim: handler.quitClaim(kind, handles: handles, Reader(body)), window: eventWindow ?? activeWindow))
+    }
+
+    /// A slot is free for the request that waited longest.
+    func sendWaiting(ticket: UInt64, id: UInt64) {
+        guard !requests.closed else { return }
+        let request = waiting.take(ticket), window = eventWindow
+        waiting.starting = (ticket, request)
+        // This turn is that of some answer, and the person asked in another window.
+        if let asked = request.window, asked.host != nil { eventWindow = asked }
+        defer {
+            waiting.starting = nil
+            eventWindow = window
+        }
+        var body = Reader(request.body)
+        effect(id: id, kind: request.kind, progressMS: request.progressMS, handles: request.handles, &body)
+        let waited = WaitingRequests.request(ticket)
+        for (list, followed) in loads where followed.contains(waited) {
+            loads[list] = followed.subtracting([waited]).union([ServiceRequest(id: id)])
+        }
+    }
+
+    func dropWaiting(ticket: UInt64) {
+        guard !requests.closed else { return }
+        waiting.drop(ticket)
+        // A held close or quit can go on.
+        post {}
+    }
+
+    /// Whether a request that the page made is still to be answered, sent or not.
+    func isOpen(_ request: ServiceRequest) -> Bool { requests.contains(request) || waiting.contains(request) }
+
     func effect(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard !requests.closed else { return }
         let decision = ServicePolicy.check(kind: kind, grants: grants)
@@ -265,21 +319,28 @@ extension Host {
             guard kind == 1, handles.isEmpty else { fatal("invalid denied HTTP request") }
             let request = HttpRequest(&r, progressMS: progressMS)
             guard r.done else { fatal("effect kind 1 has trailing bytes") }
-            requests.begin(id, kind: kind, handler: nil, allowsUpdates: false) { ticket in
-                Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket) }
+            requests.begin(id, kind: kind, handler: nil, allowsUpdates: false, key: waiting.starting?.request.key, ticket: waiting.starting?.ticket) { request in
+                observe(id, kind, request)
             }
             denyHTTP(id: id, request: request, payload: payload)
             return
         }
         guard let handler = serviceTable[kind] else { fatal("effect kind \(Int(kind)) is not supported by this host") }
         let watches = handler.allowsUpdates(kind), allowsUpdates = progressMS > 0 || watches
-        requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates, watches: watches) { ticket in
-            Observe.current.map { EffectObservation($0, id: id, kind: kind, request: ticket, allowsUpdates: allowsUpdates) }
+        requests.begin(id, kind: kind, handler: handler, allowsUpdates: allowsUpdates, watches: watches,
+                       subscribes: handler.isSubscription(kind), key: waiting.starting?.request.key, ticket: waiting.starting?.ticket) { request in
+            observe(id, kind, request, allowsUpdates: allowsUpdates)
         }
         held?.asked(id: id, kind: kind)
         requests[id]?.work?.count(.requestBytes, by: r.remaining)
         handler.start(id: id, kind: kind, progressMS: progressMS, handles: handles, &r)
         guard r.done else { fatal("effect kind \(Int(kind)) has trailing bytes") }
+    }
+
+    /// A request that waited goes on in the records of its wait.
+    private func observe(_ id: UInt64, _ kind: UInt16, _ request: ServiceRequest, allowsUpdates: Bool = false) -> EffectObservation? {
+        if let waited = waiting.starting?.request.observation { return EffectObservation(sending: waited, request: request, allowsUpdates: allowsUpdates) }
+        return Observe.current.map { EffectObservation($0, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates) }
     }
 
     private func stopForGrant(_ kind: UInt16) -> Never {
@@ -355,6 +416,7 @@ extension Host {
     func teardownEffects() {
         guard !requests.closed else { return }
         requests.teardown()
+        waiting.teardown()
         dropServiceDeliveries()
         held?.cancelAll()
         for handler in serviceTable.teardownHandlers { handler.teardown() }

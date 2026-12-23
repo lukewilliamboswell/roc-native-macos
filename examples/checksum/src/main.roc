@@ -25,18 +25,15 @@ grants = Grants.use([Grants.workers])
 expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
-main = Engine.program_store({}, |_| store, |_| view()).with_workers([look_up.registration(), report.registration()])
+main = Engine.program_store({}, |_| store.sending(senders()), |_| view()).with_workers([look_up.registration(), report.registration()])
 
 ## A fresh ID distinguishes two files with the same name. Completed rows
 ## retain only the name, size and outcome, so Clear can discard them all.
 Entries : Table(U64, Verdict.Row)
 
-## Downloads that arrived one after another. The first has the ID `first`, and
-## each one after it has the next.
+## Downloads that arrived together. The first has the ID `first`, and each one
+## after it has the next.
 Drop : { first : U64, files : List(File) }
-
-no_drop : Drop
-no_drop = { first: 0, files: [] }
 
 ## A fresh edit replaces the list, and a fresh list replaces a paste. The
 ## page keeps the list's file, and what it says about the files on the page.
@@ -59,13 +56,11 @@ store = Engine.store(
 		tally: Engine.cell(Verdict.no_files),
 		input: Engine.cell(Typed("")),
 		refused: Engine.cell(0.U64),
-		waiting: Engine.cell(no_drop),
-		asking: Engine.cell([]),
-		hashing: Engine.cell(Engine.outbox({})),
+		hashing: Engine.outbox_cell({}),
 		looking: Engine.cell(Nothing),
-		reporting: Engine.cell(Engine.outbox({})),
-		saving: Engine.cell(Engine.outbox({})),
-		focus: Engine.cell(Engine.outbox({})),
+		reporting: Engine.outbox_cell({}),
+		saving: Engine.outbox_cell({}),
+		focus: Engine.outbox_cell({}),
 		message: Engine.cell(""),
 	}.Engine.Cells,
 )
@@ -82,16 +77,18 @@ cells : {
 	tally : Engine.Cell(_, Verdict.Counts),
 	input : Engine.Cell(_, Input),
 	refused : Engine.Cell(_, U64),
-	waiting : Engine.Cell(_, Drop),
-	asking : Engine.Cell(_, List(File)),
-	hashing : Engine.Cell(_, Engine.Outbox(U64)),
+	hashing : Engine.OutboxCell(_, Drop),
 	looking : Engine.Cell(_, Looking),
-	reporting : Engine.Cell(_, Engine.Outbox(List(U8))),
-	saving : Engine.Cell(_, Engine.Outbox(File)),
-	focus : Engine.Cell(_, Engine.Outbox(Engine.Command)),
+	reporting : Engine.OutboxCell(_, List(U8)),
+	saving : Engine.OutboxCell(_, File),
+	focus : Engine.OutboxCell(_, Engine.Command),
 	message : Engine.Cell(_, Str),
 }
 cells = store.cells()
+
+## The rows and what they are compared with.
+compared : () -> Signal(Engine.StoreRoot(_), Board)
+compared = || { all: cells.entries.rows.signal(), source: cells.input.signal().map(comparison).map(|decision| decision.source) }.Signal
 
 ## The native text field stays mounted while values and outcomes change.
 view : () -> Elem(Engine.StoreRoot(_))
@@ -102,8 +99,8 @@ view = || {
 	source = check.map(|decision| decision.source)
 	tally = cells.tally.signal()
 	ready = tally.map2(source, can_save)
-	board = { all: entries, source }.Signal
-	selection = { next: cells.next.signal(), board, counts: tally, input }.Signal
+	board = compared()
+	selection = { next: cells.next.signal(), board, input }.Signal
 	Ui.form(
 		{
 			on_submit: Engine.handle_by({ board, counts: tally }.Signal, |held, _| request_report(held)),
@@ -180,26 +177,11 @@ view = || {
 					on_key: Engine.handle(
 						|key| {
 							request = if (key.heard == Ui.command_key("o")) Focus("open") else SelectText("expected")
-							[cells.focus.update(|box| box.post(request))]
+							[cells.focus.post(request)]
 						},
 					),
 				},
 			),
-			Engine.on_post(cells.focus.signal(), |command| [Engine.command(command)], Engine.ignore({})),
-			# tag::file-hash[]
-			# One request at a time, for every file that waits. The request holds
-			# the files, so the page lets them go with the first answer. Clear
-			# changes `first`, and the host then stops reading them.
-			Engine.remount_on(
-				cells.first.signal(),
-				|| Engine.on_post_by(
-					cells.hashing.signal(),
-					cells.asking.signal(),
-					|files, _| [Engine.sha256(files)],
-					Engine.react_by({ board, counts: tally, waiting: cells.waiting.signal() }.Signal, digested),
-				),
-			),
-			# end::file-hash[]
 			# A list can take long to read, so the job stops when its answer is of no use.
 			Engine.watch_latest(
 				cells.looking.signal(),
@@ -209,31 +191,44 @@ view = || {
 				},
 				Engine.react_by({ board, input }.Signal, looked_up),
 			),
-			Engine.on_post(
-				cells.reporting.signal(),
-				|bytes| [report.ask(bytes)],
-				Engine.react(
-					|_, result| match result {
-						Ok(file) => [
-							cells.reporting.set(Engine.outbox({})),
-							cells.saving.update(|box| box.post(file)),
-							cells.message.set(""),
-						]
-						Err(_) => [cells.reporting.set(Engine.outbox({})), cells.message.set("Could not prepare the report, so try saving fewer files.")]
-					},
-				),
-			),
-			# tag::save-report[]
-			Engine.on_post(
-				cells.saving.signal(),
-				|file| [Files.save_file(file, { suggested_name: file.name() })],
-				# The outbox lets the report go once the panel has its answer.
-				Engine.react(|_, answer| [cells.saving.set(Engine.outbox({}))].concat(report_saved(answer))),
-			),
-			# end::save-report[]
 		],
 	)
 }
+
+## What sends each outbox, for as long as the app runs.
+senders : () -> List(Engine.StoreSender(_))
+senders = || [
+	cells.focus.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
+	# tag::file-hash[]
+	# One request for each drop. Clear changes `first`, and the host then stops
+	# reading the files that it was asked for before.
+	cells.hashing.sent_by(
+		Engine.on_post(
+			|{ files, .. }| [Engine.sha256(files)],
+			Engine.react_by({ board: compared(), counts: cells.tally.signal() }.Signal, digested),
+		).restarted_by(cells.first.signal()),
+	),
+	# end::file-hash[]
+	cells.reporting.sent_by(
+		Engine.on_post(
+			|bytes| [report.ask(bytes)],
+			Engine.react(
+				|_, result| match result {
+					Ok(file) => [cells.saving.post(file), cells.message.set("")]
+					Err(_) => [cells.message.set("Could not prepare the report, so try saving fewer files.")]
+				},
+			),
+		),
+	),
+	# tag::save-report[]
+	cells.saving.sent_by(
+		Engine.on_post(
+			|file| [Files.save_file(file, { suggested_name: file.name() })],
+			Engine.react(|_, answer| report_saved(answer)),
+		),
+	),
+	# end::save-report[]
+]
 
 ## Say whether the report was saved, and what to do if it was not. The user
 ## who cancels knows that, so the app stays quiet.
@@ -357,8 +352,8 @@ is_list = |name| {
 
 ## Assign each accepted download an identity before the requests start.
 ## Only one publisher list can set the current expectations at a time.
-receive : { next : U64, board : Board, counts : Verdict.Counts, input : Input }, Engine.Received -> List(Engine.Write(_))
-receive = |{ next, board, counts, input }, { files, refused }| {
+receive : { next : U64, board : Board, input : Input }, Engine.Received -> List(Engine.Write(_))
+receive = |{ next, board, input }, { files, refused }| {
 	lists = files.keep_if(|file| is_list(file.name()))
 	downloads = files.drop_if(|file| is_list(file.name()))
 	# A new list is asked about every file, and the current one about names
@@ -372,29 +367,20 @@ receive = |{ next, board, counts, input }, { files, refused }| {
 		}
 		_ => []
 	}
-	take_list(board, lists).concat(asked).concat(take_downloads(counts, { first: next, files: downloads })).concat([cells.refused.set(refused), cells.message.set("")])
+	take_list(board, lists).concat(asked).concat(take_downloads({ first: next, files: downloads })).concat([cells.refused.set(refused), cells.message.set("")])
 }
 
 names_of : List(File) -> List(Str)
 names_of = |files| files.map(|file| file.name())
 
-## A drop of a list alone leaves the files as they are. A drop that comes while
-## the host reads an earlier one waits with those before it. A program may have
-## only so many requests at once, and nothing that the user dropped is refused.
-take_downloads : Verdict.Counts, Drop -> List(Engine.Write(_))
-take_downloads = |counts, drop| if (drop.files.is_empty()) [] else [
+## A drop of a list alone leaves the files as they are.
+take_downloads : Drop -> List(Engine.Write(_))
+take_downloads = |drop| if (drop.files.is_empty()) [] else [
 	cells.tally.update(|held| { ..held, reading: held.reading + drop.files.len() }),
 	cells.entries.rows.update(|held| added(held, drop)),
 	cells.next.set(drop.first + drop.files.len()),
-].concat(if (counts.reading == 0) ask_for(drop) else [cells.waiting.update(|before| joined(before, drop))])
-
-## The post names the files by their first ID, because the request keeps it.
-ask_for : Drop -> List(Engine.Write(_))
-ask_for = |{ first, files }| [cells.asking.set(files), cells.hashing.update(|box| box.post(first))]
-
-## IDs count up, so the files of two drops have IDs in one run.
-joined : Drop, Drop -> Drop
-joined = |before, drop| if (before.files.is_empty()) drop else { ..before, files: before.files.concat(drop.files) }
+	cells.hashing.post(drop),
+]
 
 ## A new list takes the place of the old one before it is read.
 take_list : Board, List(File) -> List(Engine.Write(_))
@@ -430,7 +416,7 @@ added = |held, { first, files }| held.apply(files.map_with_index(|file, index| P
 ## Release the pending reads, and stop looking for names in the list. The next ID
 ## becomes the first one, and the digests asked for under the old one end with it.
 clear : U64 -> List(Engine.Write(_))
-clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.looking.set(Nothing), cells.waiting.set(no_drop), cells.asking.set([]), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
+clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.looking.set(Nothing)]
 
 refusal : U64 -> Str
 refusal = |count| match count {
@@ -439,26 +425,19 @@ refusal = |count| match count {
 	_ => "Could not open ${count.to_str()} items. Add files, not folders, and at most 4,096 files at once."
 }
 
-## What is known when an answer comes.
-Checking : { board : Board, counts : Verdict.Counts, waiting : Drop }
-
 ## Take the results that are ready, in one write for the rows and one for the
-## count. The host can finish the files in any order. The last answer asks for
-## the files that arrived meanwhile.
-digested : Checking, U64, Try(List(Engine.Digested), [Refused]) -> List(Engine.Write(_))
-digested = |{ board: { all, source }, counts, waiting }, first, answer| {
-	asked = counts.reading - waiting.files.len()
+## count. The host can finish the files in any order.
+digested : { board : Board, counts : Verdict.Counts }, Drop, Try(List(Engine.Digested), [Refused]) -> List(Engine.Write(_))
+digested = |{ board: { all, source }, counts }, { first, files }, answer| {
 	ready = match answer {
 		Ok(answered) => answered.map(|{ index, digest }| { id: first + index, outcome: outcome_of(digest) })
-		Err(Refused) => (0.U64).until(asked).map(|index| { id: first + index, outcome: outcome_of(Err(Refused)) }).collect()
+		Err(Refused) => files.map_with_index(|_, index| { id: first + index, outcome: outcome_of(Err(Refused)) })
 	}
 	rows = with_outcomes(all, ready)
 	[
 		cells.entries.rows.update(|held| held.apply(rows.map(|{ id, row }| Put(id, row)))),
 		cells.tally.set(rows.fold(counts, |sum, { row, .. }| Verdict.settled(sum, row, source))),
-	].concat(
-		if (ready.len() == asked and !waiting.files.is_empty()) ask_for(waiting).append(cells.waiting.set(no_drop)) else [cells.asking.set([])],
-	)
+	]
 }
 
 ## The host reads the file that was chosen, even when it has moved. It refuses
@@ -561,7 +540,7 @@ request_report = |{ board: { all, source }, counts }| {
 	}
 	rows = all.to_list().sort_with(|a, b| a.key.order_relative_to(b.key)).map(|entry| entry.row)
 	match Verdict.format_report(rows, source) {
-		Ok(bytes) => [cells.reporting.update(|box| box.post(bytes)), cells.message.set("Preparing Checksums.csv…")]
+		Ok(bytes) => [cells.reporting.post(bytes), cells.message.set("Preparing Checksums.csv…")]
 		Err(_) => [cells.message.set("Could not encode the report as CSV.")]
 	}
 }

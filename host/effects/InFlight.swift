@@ -27,6 +27,9 @@ package final class InFlight: Sendable {
         /// A job whose task says that a quit lets it finish (`on_quit`), from
         /// its request until the page has had its turn for the answer.
         case saving
+        /// A save whose request waits until another one ends, by the name that
+        /// the person knows.
+        case waits(String?)
         /// A call to the system that must not be cut off, such as one that
         /// starts or stops the audio output. Nothing is lost with it.
         case systemCall
@@ -72,6 +75,11 @@ package final class InFlight: Sendable {
             state.active[state.next] = (item, job, false)
             return state.next
         }
+    }
+
+    /// The item is known better now, and keeps its number.
+    fileprivate func become(_ item: Item, _ job: FileJob?, _ id: UInt64) {
+        state.withLock { if $0.active[id] != nil { $0.active[id]?.item = item; $0.active[id]?.job = job } }
     }
 
     package func beginCall() -> UInt64 { begin(.systemCall) }
@@ -142,14 +150,23 @@ package final class InFlight: Sendable {
 /// person gave, or a job that saves.
 package final class InFlightClaim: Sendable {
     private let files: InFlight
-    private let id: UInt64
+    let id: UInt64
+    /// False once another holder ends the item.
+    private let owned = Mutex(true)
 
     package init(_ item: InFlight.Item, in files: InFlight, _ job: FileJob? = nil) {
         self.files = files
         id = files.begin(item, job)
     }
 
-    package func end() { files.end(id) }
+    package func end() { if owned.withLock({ $0 }) { files.end(id) } }
+
+    /// The item goes on as `item` under the same number, which the caller ends.
+    func pass(on item: InFlight.Item, _ job: FileJob? = nil) -> UInt64 {
+        owned.withLock { $0 = false }
+        files.become(item, job, id)
+        return id
+    }
 
     deinit { end() }
 }

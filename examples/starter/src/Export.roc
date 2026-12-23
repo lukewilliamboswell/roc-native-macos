@@ -52,14 +52,13 @@ Export := [].{
 			Engine.react(|_, answer| Store.exported(answer)),
 		)
 
-	## The site that offers each exported file to the save panel, and says
-	## whether it was saved. Every post is a new value, so each export saves.
-	saving : () -> Elem(ctx)
-		where [ctx.store : () -> Engine.Reach(ctx, _)]
+	## Offers each exported file to the save panel, and says whether it was saved.
+	saving : () -> Engine.StoreSender(_)
 	saving = ||
-		Engine.on_post(
-			Store.cells.presets.saving.signal(),
-			|file| [Files.save_file(file, { suggested_name: file.name() })],
-			Engine.react(|_, answer| Store.export_saved(answer)),
+		Store.cells.presets.saving.sent_by(
+			Engine.on_post(
+				|file| [Files.save_file(file, { suggested_name: file.name() })],
+				Engine.react(|_, answer| Store.export_saved(answer)),
+			),
 		)
 }

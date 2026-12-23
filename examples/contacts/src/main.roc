@@ -88,14 +88,14 @@ store = Engine.store(
 		directory_open: Engine.cell(Bool.True),
 		cards: Engine.cell(Cards.empty),
 		drafts: Engine.table(Table.empty({})),
-		raise_card: Engine.cell(Engine.outbox({})),
-		importing: Engine.cell(Engine.outbox({})),
+		raise_card: Engine.outbox_cell({}),
+		importing: Engine.outbox_cell({}),
 		read: Engine.cell(Idle),
 		unsure: Engine.cell(Known),
-		saving: Engine.cell(Engine.outbox({})),
+		saving: Engine.outbox_cell({}),
 		left_out: Engine.cell(0),
 		leaving: Engine.cell(Dismissed),
-		quitting: Engine.cell(Engine.outbox({})),
+		quitting: Engine.outbox_cell({}),
 		notice: Engine.cell(""),
 	}.Engine.Cells,
 )
@@ -112,14 +112,14 @@ cells : {
 	directory_open : Engine.Cell(_, Bool),
 	cards : Engine.Cell(_, Cards),
 	drafts : Engine.Cell(_, Table(Str, Editor)),
-	raise_card : Engine.Cell(_, Engine.Outbox(Str)),
-	importing : Engine.Cell(_, Engine.Outbox(Import)),
+	raise_card : Engine.OutboxCell(_, Str),
+	importing : Engine.OutboxCell(_, Import),
 	read : Engine.Cell(_, Ui.Progress),
 	unsure : Engine.Cell(_, Outcome),
-	saving : Engine.Cell(_, Engine.Outbox(File)),
+	saving : Engine.OutboxCell(_, File),
 	left_out : Engine.Cell(_, U64),
 	leaving : Engine.Cell(_, Ui.AlertPresentation),
-	quitting : Engine.Cell(_, Engine.Outbox(Engine.Command)),
+	quitting : Engine.OutboxCell(_, Engine.Command),
 	notice : Engine.Cell(_, Str),
 }
 cells = store.cells()
@@ -127,7 +127,7 @@ cells = store.cells()
 ## The number of the book is 1 until a person starts a new one beside a
 ## damaged one.
 start : Engine.Boot -> Engine.Store(_, _)
-start = |boot| store.with_initial(cells.book, U64.from_str(Engine.boot_storage(boot, "book") ?? "") ?? 1)
+start = |boot| store.with_initial(cells.book, U64.from_str(Engine.boot_storage(boot, "book") ?? "") ?? 1).sending(senders())
 
 ## Change what the desk asks for or keeps.
 at_desk : (Desk(Sqlite.Db) -> Desk(Sqlite.Db)) -> List(Engine.Write(_))
@@ -151,7 +151,6 @@ view = || {
 				cells.cards.signal().map(|cards| Engine.Rows.distinct(cards.keys(), Cards.name)),
 				|opened| card_window(opened.item(), drafts.select()),
 			),
-			Engine.on_post(cells.raise_card.signal(), |name| [Engine.command(Focus(name))], Engine.ignore({})),
 		].concat(effect_sites()),
 	)
 }
@@ -269,7 +268,7 @@ open_questions = || cells.desk.signal().map2(
 )
 
 leave : Engine.Command -> List(Engine.Write(_))
-leave = |command| [cells.leaving.set(Dismissed), cells.quitting.update(|box| box.post(command))]
+leave = |command| [cells.leaving.set(Dismissed), cells.quitting.post(command)]
 
 ## Shown when the person closes the directory or quits with open questions. Every
 ## card was asked by then. If somebody typed in one since, the app stays, and that
@@ -819,8 +818,8 @@ edit_contact = |cards, chosen| match chosen {
 editor_of : Book.Row -> Editor
 editor_of = |{ contact, .. }| { ..blank_editor, title: contact.name, prior: Prior(contact), draft: contact.draft(), tags: contact.tags }
 
-## Show the cards that one answer brings. An outbox takes one post a turn, and
-## only the last card comes to the front, so that is the only one to raise.
+## Show the cards that one answer brings. Only the last card comes to the front,
+## so that is the only one to raise.
 show_found : Cards, List(Book.Row) -> List(List(Engine.Write(_)))
 show_found = |cards, found| {
 	is_open = |{ id, .. }| cards.keys().contains(Contact(id))
@@ -835,7 +834,7 @@ open_editor : Cards, Cards.Key, Editor -> List(Engine.Write(_))
 open_editor = |cards, key, draft| {
 	name = Cards.name(key)
 	if cards.keys().contains(key) {
-		[cells.raise_card.update(|box| box.post(name))]
+		[cells.raise_card.post(name)]
 	} else {
 		action = match key {
 			Blank => New
@@ -899,7 +898,6 @@ effect_sites = || [
 	# The jobs save what waits, and a quit waits for them. This is for what
 	# failed or nobody knows, and for what is typed in an open card.
 	Engine.guard_leave({ desk: cells.desk.signal(), questions: open_questions(), typed: has_changes() }.Engine.Signal.map(|{ desk, questions, typed }| desk.waiting() > 0 or !questions.is_empty() or typed)),
-	Engine.on_post(cells.quitting.signal(), |command| [Engine.command(command)], Engine.ignore({})),
 	Engine.watch_latest(
 		{ job: cells.desk.signal().map(|desk| desk.job()), book: cells.book.signal() }.Engine.Signal,
 		|{ job, book }| match job {
@@ -909,15 +907,6 @@ effect_sites = || [
 		Engine.react_by({ cards: cells.cards.signal(), desk: cells.desk.signal(), drafts: cells.drafts.signal() }.Engine.Signal, |{ cards, desk, drafts }, _, result| answered(cards, desk, drafts, result)),
 	),
 	Engine.watch_changes(cells.book.signal(), |number| [Engine.command(Engine.storage_set(Local, { key: "book", value: number.to_str() }))], Engine.ignore({})),
-	# tag::import-site[]
-	Engine.on_post_by(
-		cells.importing.signal(),
-		cells.book.signal(),
-		|book, { file, first }| [Shelf.import_cards.ask({ name: Shelf.name_of(book), file, first })],
-		Engine.react(|asked, answer| imported(asked, answer))
-			.with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [cells.read.set(share_of(done, total))])),
-	),
-	# end::import-site[]
 	Engine.watch_latest(
 		{ export: cells.desk.signal().map(|desk| desk.exporting()), book: cells.book.signal() }.Engine.Signal,
 		|{ export, book }| match export {
@@ -926,14 +915,35 @@ effect_sites = || [
 		},
 		Engine.react(|_, answer| exported(answer)),
 	),
-	Engine.on_post(
-		cells.saving.signal(),
-		|file| [Files.save_file(file, { suggested_name: file.name() })],
-		Engine.react_by(cells.left_out.signal(), |left_out, _, answer| saved(left_out, answer)),
-	),
 ]
 
 # end::contact-worker-sites[]
+
+# tag::contact-senders[]
+## What sends each outbox, for as long as the app runs.
+senders : () -> List(Engine.StoreSender(_))
+senders = || [
+	cells.raise_card.sent_by(Engine.on_post(|name| [Engine.command(Focus(name))], Engine.ignore({}))),
+	cells.quitting.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
+	# tag::import-site[]
+	cells.importing.sent_by(
+		Engine.on_post_by(
+			cells.book.signal(),
+			|book, { file, first }| [Shelf.import_cards.ask({ name: Shelf.name_of(book), file, first })],
+			Engine.react(|asked, answer| imported(asked, answer))
+				.with_progress({ every_ms: 100 }, Engine.react_progress(|_, { done, total, .. }| [cells.read.set(share_of(done, total))])),
+		),
+	),
+	# end::import-site[]
+	cells.saving.sent_by(
+		Engine.on_post(
+			|file| [Files.save_file(file, { suggested_name: file.name() })],
+			Engine.react_by(cells.left_out.signal(), |left_out, _, answer| saved(left_out, answer)),
+		),
+	),
+]
+
+# end::contact-senders[]
 
 ## Take the rows and the database back, and send what came up meanwhile. A job
 ## that ended without the database has closed it, and the next one opens it.
@@ -981,7 +991,7 @@ receive = |{ desk, unsure }, { files, refused }|
 		match files {
 			[file] => {
 				(waiting, first) = desk.import_from(file.size())
-				[cells.desk.set(waiting), cells.importing.update(|box| box.post({ file, first })), cells.read.set(Indeterminate), cells.notice.set("Importing vCard…")]
+				[cells.desk.set(waiting), cells.importing.post({ file, first }), cells.read.set(Indeterminate), cells.notice.set("Importing vCard…")]
 			}
 			[] => []
 			_ => [cells.notice.set("Could not import multiple files at once, so choose one vCard.")]
@@ -1019,7 +1029,7 @@ still_open = |before| match before {
 
 import_again : Outcome -> List(Engine.Write(_))
 import_again = |ended| match ended {
-	Unsure(asked) => at_desk(|desk| desk.import_again()).concat([cells.importing.update(|box| box.post(asked)), cells.unsure.set(AskedAgain(asked)), cells.read.set(Indeterminate), cells.notice.set("Importing vCard…")])
+	Unsure(asked) => at_desk(|desk| desk.import_again()).concat([cells.importing.post(asked), cells.unsure.set(AskedAgain(asked)), cells.read.set(Indeterminate), cells.notice.set("Importing vCard…")])
 	_ => []
 }
 
@@ -1042,7 +1052,7 @@ request_export = |kind| at_desk(|desk| desk.export(kind)).append(cells.notice.se
 exported : Try({ file : File, left_out : U64 }, Worker.Error([CannotEncode, TooLarge, NotRead])) -> List(Engine.Write(_))
 exported = |answer| at_desk(|desk| desk.export_over()).concat(
 	match answer {
-		Ok({ file, left_out }) => [cells.saving.update(|box| box.post(file)), cells.left_out.set(left_out), cells.notice.set("")]
+		Ok({ file, left_out }) => [cells.saving.post(file), cells.left_out.set(left_out), cells.notice.set("")]
 		Err(_) => [cells.notice.set("The contacts could not be exported.")]
 	},
 )

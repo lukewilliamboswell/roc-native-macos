@@ -161,6 +161,19 @@ package final class FileService: ServiceHandler {
     /// Digests end when each file has its result, and until then the request
     /// takes an answer for those that are ready.
     package func allowsUpdates(_ kind: UInt16) -> Bool { kind == 13 }
+    package func isSubscription(_ kind: UInt16) -> Bool { false }
+
+    /// The person sees no panel yet, so the notice names the file.
+    package func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim? {
+        var r = r
+        switch kind {
+        case 61, 63: return storedFiles.claimWaiting()
+        case 65:
+            r.skip(16)
+            return InFlightClaim(.waits(r.str()), in: inFlight)
+        default: return nil
+        }
+    }
 
     private func startDigests(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard progressMS == 0 else { fatal("a digest request expects no progress") }
@@ -226,7 +239,7 @@ package final class FileService: ServiceHandler {
         case 62: .read
         default: .remove
         }
-        storedFiles.submit(operation, key, observing: observation, counting: work) { [weak self] outcome, timing in
+        storedFiles.submit(operation, key, claimed: context.takeQuitClaim(), observing: observation, counting: work) { [weak self] outcome, timing in
             MainActorFIFO.shared.post {
                 defer {
                     work?.recordLate()
@@ -389,7 +402,7 @@ package final class FileService: ServiceHandler {
         }
         let owner = window.owner?.host?.eventWindow ?? window.owner
         saves[id] = Save(request: request, entry: entry, start: start, length: length, name: name,
-                         handle: handle, asked: inFlight.begin(.asked(name)), owner: ServiceWindow(owner))
+                         handle: handle, asked: context.takeQuitClaim()?.pass(on: .asked(name)) ?? inFlight.begin(.asked(name)), owner: ServiceWindow(owner))
         waitingSaves.append(id)
         // The panel opens after the turn, which may be closing a sheet.
         context.post(for: context.requests[id]?.work) { [weak self] in self?.nextSave() }

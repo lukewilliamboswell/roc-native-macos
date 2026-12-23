@@ -191,7 +191,7 @@ changed cells.
   asked for by sites that watch a signal (`Engine.watch_latest`,
   `Engine.watch_changes`, `Engine.on_post`), and their answers come back as
   writes (`Engine.react`). Decisions post player commands to the `media`
-  outbox with `Store.send`, at most once a turn; `Media.session` sends them.
+  outbox with `Store.send`, and `Media.sender` sends them.
 * Rules that need no window go in `logic/`. Use `expect` and
   `roc run macos star --check` to check them. The modules in
   `src/` import that package.

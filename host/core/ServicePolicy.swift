@@ -39,6 +39,24 @@ package enum ServicePolicy {
         "snapshot": .audio, "history": .audio, "eq": .audio, "sources": .audio,
     ]
 
+    /// What a sentence for the developer calls a request.
+    package static func name(of kind: UInt16) -> String {
+        switch kind {
+        case 1: "HTTP request"
+        case 2, 17: "storage read"
+        case 3: "timer"
+        case 8: "worker job"
+        case 13: "file digests"
+        case 14: "file URL"
+        case 61: "file store"
+        case 62: "stored file"
+        case 63: "file removal"
+        case 65: "file save"
+        case 185: "kept worker input"
+        default: "request kind \(Int(kind))"
+        }
+    }
+
     package static func check(kind: UInt16, grants: GrantTable) -> Decision {
         switch authorities[kind] {
         case nil: return .unknown

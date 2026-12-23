@@ -18,7 +18,7 @@ grants = Grants.use([Grants.workers])
 ## file's lines prepared for repeated searches.
 main : Engine.Program(_)
 main =
-	Engine.program_store({}, |_boot| store, |_boot| view())
+	Engine.program_store({}, |_boot| store.sending(senders), |_boot| view())
 		.with_workers([
 			band.registration(),
 			crasher.registration(),
@@ -26,6 +26,8 @@ main =
 			slow.registration(),
 			late.registration(),
 			march.registration(),
+			lasting.registration(),
+			saved.registration(),
 			inspect.registration(),
 			lines.registration([find.registration()]),
 		])
@@ -74,6 +76,21 @@ march = Worker.task({
 		Ok(steps)
 	},
 })
+
+## A sum that a part of the page asks for and that goes on without it.
+lasting : Worker.Task(U64, U64, Worker.Never)
+lasting = Worker.task({ name: "roc-native-macos.example/workers/lasting", run!: |n| Ok(sum_squares(n)), on_dispose: Keep })
+
+## Stores a number as a file, which a quit waits for.
+saved : Worker.Task(U64, U64, [NotStored])
+saved = Worker.task({ name: "roc-native-macos.example/workers/saved", run!: |n| store_number!(n).map_err(|_| NotStored), on_quit: Finish })
+
+store_number! : U64 => Try(U64, [TooLarge, NotStored])
+store_number! = |n| {
+	file = Files.build!({ name: "saved.txt", mime: Mime("text/plain") })
+	file.append!("saved".to_utf8())?
+	Files.store!("saved-${n.to_str()}", file.finish!()).map_ok(|_| n).map_err(|_| NotStored)
+}
 
 ## What a job learns about a file: its size, its lines, its FNV-1a hash,
 ## and a report it wrote, a new file the page can read and save.
@@ -155,6 +172,10 @@ store = Engine.store(
 		query: Engine.cell(""),
 		found: Engine.cell(""),
 		saving: Engine.cell(NotYet),
+		part: Engine.cell(Bool.False),
+		posted: Engine.cell(0.U64),
+		answered: Engine.cell([]),
+		posts: Engine.outbox_cell({}),
 	}.Engine.Cells,
 )
 
@@ -189,8 +210,41 @@ cells : {
 	query : Engine.Cell(_, Str),
 	found : Engine.Cell(_, Str),
 	saving : Engine.Cell(_, [NotYet, Save(File, U64)]),
+	part : Engine.Cell(_, Bool),
+	posted : Engine.Cell(_, U64),
+	answered : Engine.Cell(_, List(Str)),
+	posts : Engine.OutboxCell(_, [Sum(U64), Saved(U64)]),
 }
 cells = store.cells()
+
+## More posts than the app may have requests in flight. Each has its own turn
+## to be sent, and says when it was answered.
+senders : List(Engine.StoreSender(_))
+senders = [
+	cells.posts.sent_by(
+		Engine.on_post(
+			|post| match post {
+				Sum(n) => [named(n.to_str(), squares.ask(n))]
+				Saved(n) => [named("saved ${n.to_str()}", saved.ask(n))]
+			},
+			Engine.react(|_, answer| [logged(answer)]),
+		),
+	),
+]
+
+## Only its name matters of a job here.
+named : Str, Engine.Ask(U64, Worker.Error(e)) -> Engine.Ask(Str, Str)
+named = |name, ask| ask.map_ok(|_| name).map_err(|why| "${name} ${ended(why)}")
+
+logged : Try(Str, Str) -> Engine.Write(_)
+logged = |answer| cells.answered.update(
+	|all| all.append(
+		match answer {
+			Ok(name) => name
+			Err(why) => why
+		},
+	),
+)
 
 # ------------------------------------------------------------------ view
 
@@ -213,11 +267,12 @@ view = ||
 				cells.tab.signal(),
 				{
 					label: "Worker test",
-					choices: Ui.choices(["Mandelbrot", "Lab", "March"]),
+					choices: Ui.choices(["Mandelbrot", "Lab", "March", "Posts"]),
 					on_change: Engine.handle(|choice| [cells.tab.set(choice)]),
 					page: |name| match name {
 						"Lab" => lab()
 						"March" => march_page()
+						"Posts" => posts()
 						_ => mandelbrot()
 					},
 				},
@@ -446,6 +501,43 @@ lab = || {
 		],
 	)
 }
+
+## Many posts in one turn, and a part of the page with posts of its own.
+posts : () -> Elem(Engine.StoreRoot(_))
+posts = || {
+	count = cells.posted.signal()
+	many = |label, how_many, post| Ui.button(
+		label,
+		{ on_press: Engine.handle_by(count, |n, _| [cells.posted.set(n + how_many)].concat(upto(how_many).map(|i| cells.posts.post(post(n + i + 1))))) },
+	)
+	Ui.vstack(
+		{ spacing: 10, align: Fill },
+		[
+			Ui.hstack(
+				{ spacing: 8 },
+				[
+					many("Post 32", 32, |n| Sum(n)),
+					many("Post 40", 40, |n| Sum(n)),
+					many("Save 40", 40, |n| Saved(n)),
+					Ui.button("Show or hide the part", { on_press: Engine.does([cells.part.update(|shown| !shown)]) }),
+				],
+			),
+			Engine.when(cells.part.signal(), part, || Ui.empty()),
+			Ui.text(cells.answered.signal().map(|all| if (all.is_empty()) "No answers yet" else "Answered: ${Str.join_with(all, " ")}"), { overflow: Wrap, width: Fill }),
+		],
+	)
+}
+
+## Its first request stops with it, and its second one goes on.
+part : () -> Elem(Engine.StoreRoot(_))
+part = ||
+	Engine.outbox(
+		Engine.on_post(
+			|_| [named("stopped", squares.ask(1)), named("kept", lasting.ask(1))],
+			Engine.react(|_, answer| [logged(answer)]),
+		),
+		|outbox| Ui.button("Post from the part", { on_press: outbox.post({}) }),
+	)
 
 ## A button and what its last job came to.
 

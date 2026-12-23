@@ -181,6 +181,7 @@ extension Host {
             }
             emit("|work \(serviceTable[8]?.jobsInFlight ?? 0)")
             emit("|files \(fileService?.jobsInFlight ?? 0)")
+            emit("|waiting \(waiting.count)")
         default:
             return nil
         }

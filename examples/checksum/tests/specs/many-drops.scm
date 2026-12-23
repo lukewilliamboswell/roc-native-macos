@@ -1,6 +1,6 @@
-; More drops than an app may have requests, while the digests of the first are on
-; their way. The files wait in order, one request asks for them all, and each
-; gets its own digest. The first drop has one file more than an answer can hold.
+; More drops than an app may have requests in flight. The posts of the last four
+; wait for a slot, and each file gets its own digest. The first drop has one file
+; more than an answer can hold.
 (test "many-drops"
   (setup
     (hold-answers))
@@ -42,7 +42,8 @@
     (drop "tests/fixtures/Guide.txt")
     (drop "tests/fixtures/Map.txt")
     (expect-visible (text "0 of 292 match"))
-    (expect-pending-effects 1)
+    (expect-pending-effects 32)
+    (expect-waiting-effects 4)
     (await-work)
     (expect-visible (text "0 of 292 match"))
     (expect-handles :file 0)

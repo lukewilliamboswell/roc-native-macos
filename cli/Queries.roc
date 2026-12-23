@@ -5,7 +5,7 @@ Queries := [].{
 
 	## The only version of a capture these queries read.
 	capture_schema : Str
-	capture_schema = "14"
+	capture_schema = "15"
 
 	Entry : { name : Str, filename : Str, sql : Str }
 	all : List(Entry)
@@ -784,14 +784,19 @@ sql_effects =
 	\\-- Check evidence_reason to see whether the host recorded this family.
 	\\-- Per effect kind:
 	\\--
+	\\--   slot wait   waiting -> requested  a post, while as many requests are in
+	\\--                                   flight as the app may have
 	\\--   queue wait  queued -> started     waiting for a worker
 	\\--   run         started -> completed  the work itself
 	\\--   delivery    completed -> delivered  waiting for the UI thread's turn
-	\\--   total       requested -> delivered
+	\\--   total       requested -> delivered, or from waiting on
 	\\--
 	\\-- Kinds are the platform's service numbers. A page that reloads counts its
 	\\-- effect_ids from 1 again, and request tells them apart. A command has a negative
 	\\-- capture-local effect_id and no delivery.
+	\\--
+	\\-- A post that waits has the number of its ticket as its effect_id, from 2^52 on,
+	\\-- and gets its own when it is sent.
 	\\--
 	\\-- Timers and other effects that never visit a worker have no queue wait
 	\\-- or run. Percentiles are nearest rank.
@@ -814,8 +819,8 @@ sql_effects =
 	\\),
 	\\lifecycle AS (
 	\\    SELECT
-	\\        effect_id,
 	\\        MAX(kind) AS kind,
+	\\        MIN(CASE WHEN event = 'waiting' THEN ts_ns END) AS waiting,
 	\\        MIN(CASE WHEN event = 'requested' THEN ts_ns END) AS requested,
 	\\        MIN(CASE WHEN event = 'queued' THEN ts_ns END) AS queued,
 	\\        MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
@@ -825,10 +830,11 @@ sql_effects =
 	\\    GROUP BY request
 	\\),
 	\\latencies (kind, ord, metric, v) AS (
-	\\    SELECT kind, 1, 'queue wait', started - queued FROM lifecycle WHERE started IS NOT NULL AND queued IS NOT NULL
+	\\    SELECT kind, 0, 'slot wait', requested - waiting FROM lifecycle WHERE requested IS NOT NULL AND waiting IS NOT NULL
+	\\    UNION ALL SELECT kind, 1, 'queue wait', started - queued FROM lifecycle WHERE started IS NOT NULL AND queued IS NOT NULL
 	\\    UNION ALL SELECT kind, 2, 'run', completed - started FROM lifecycle WHERE completed IS NOT NULL AND started IS NOT NULL
 	\\    UNION ALL SELECT kind, 3, 'delivery', delivered - completed FROM lifecycle WHERE delivered IS NOT NULL AND completed IS NOT NULL
-	\\    UNION ALL SELECT kind, 4, 'total', delivered - requested FROM lifecycle WHERE delivered IS NOT NULL AND requested IS NOT NULL
+	\\    UNION ALL SELECT kind, 4, 'total', delivered - COALESCE(waiting, requested) FROM lifecycle WHERE delivered IS NOT NULL AND requested IS NOT NULL
 	\\),
 	\\ranked AS (
 	\\    SELECT
@@ -884,7 +890,7 @@ sql_effects =
 	\\LEFT JOIN report AS r ON 1
 	\\ORDER BY r.kind, r.ord;
 	\\
-	\\-- 2. Outcomes by kind: how many were requested, finished, cancelled or
+	\\-- 2. Outcomes by kind: how many waited for a slot, were requested, finished, cancelled or
 	\\--    timed out, and how many are still open at the end of the capture.
 	\\WITH
 	\\wanted (family) AS (SELECT 'effects'),
@@ -903,8 +909,8 @@ sql_effects =
 	\\),
 	\\per_effect AS (
 	\\    SELECT
-	\\        effect_id,
 	\\        MAX(kind) AS kind,
+	\\        MAX(event = 'waiting') AS waited,
 	\\        MAX(event = 'requested') AS requested,
 	\\        MAX(event = 'completed') AS completed,
 	\\        MAX(event = 'completed' AND outcome = 'ok') AS ok,
@@ -921,6 +927,7 @@ sql_effects =
 	\\    SELECT
 	\\        kind,
 	\\        COUNT(*) AS effects,
+	\\        SUM(waited) AS waited,
 	\\        SUM(requested) AS requested,
 	\\        SUM(completed) AS completed,
 	\\        SUM(ok) AS ok,
@@ -939,7 +946,7 @@ sql_effects =
 	\\LEFT JOIN report AS r ON 1
 	\\ORDER BY r.kind;
 	\\
-	\\-- 3. The 20 effects that took longest from request to delivery.
+	\\-- 3. The 20 effects that took longest from the request or the start of its wait to delivery.
 	\\WITH
 	\\wanted (family) AS (SELECT 'effects'),
 	\\evidence AS (
@@ -957,8 +964,9 @@ sql_effects =
 	\\),
 	\\lifecycle AS (
 	\\    SELECT
-	\\        effect_id,
+	\\        MIN(effect_id) AS effect_id,
 	\\        MAX(kind) AS kind,
+	\\        MIN(CASE WHEN event = 'waiting' THEN ts_ns END) AS waiting,
 	\\        MIN(CASE WHEN event = 'requested' THEN ts_ns END) AS requested,
 	\\        MIN(CASE WHEN event = 'queued' THEN ts_ns END) AS queued,
 	\\        MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
@@ -975,16 +983,17 @@ sql_effects =
 	\\        effect_id,
 	\\        kind,
 	\\        ROUND(requested / 1000000.0, 2) AS requested_ms,
+	\\        ROUND((requested - waiting) / 1000000.0, 2) AS slot_wait_ms,
 	\\        ROUND((started - queued) / 1000000.0, 2) AS queue_wait_ms,
 	\\        ROUND((completed - started) / 1000000.0, 2) AS run_ms,
 	\\        ROUND((delivered - completed) / 1000000.0, 2) AS delivery_ms,
-	\\        ROUND((delivered - requested) / 1000000.0, 2) AS total_ms,
+	\\        ROUND((delivered - COALESCE(waiting, requested)) / 1000000.0, 2) AS total_ms,
 	\\        outcome,
 	\\        requested_in_turn,
 	\\        turn_id AS delivered_in_turn
 	\\    FROM lifecycle
 	\\    WHERE delivered IS NOT NULL AND requested IS NOT NULL
-	\\    ORDER BY delivered - requested DESC
+	\\    ORDER BY delivered - COALESCE(waiting, requested) DESC
 	\\    LIMIT 20
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.*

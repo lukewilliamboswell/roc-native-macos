@@ -664,6 +664,7 @@ app cancels it at zero.
 | Expectation | Holds when
 
 | `(expect-pending-effects N)` | `N` HTTP requests, timers, worker jobs and file operations are waiting to be answered (intervals are not counted: see `expect-interval`)
+| `(expect-waiting-effects N)` | `N` posts wait until another request ends, because as many are in flight as the program's `max_inflight` allows
 | `(expect-interval MS N)` | `N` intervals of that period are live
 | `(expect-request N :method "GET" :url "…")` | effect `N` is an HTTP request with those fields, any of `:method, :url, :body` and `:timeout` (in milliseconds, 0 for none)
 | `(expect-cancelled N)` | the app cancelled effect `N`

@@ -8,8 +8,8 @@ import Engine
 ##
 ## The platform supplies a native playback service. An app that plays audio
 ##
-## - sends commands with `Audio.send(cmd)` from an effect plan (an
-##   `Engine.on_post` site for a user's action);
+## - sends commands with `Audio.send(cmd)` from an effect plan (for a
+##   user's action, that of an outbox with `Engine.on_post`);
 ## - follows `Audio.events()` for what happened (a source loaded, failed
 ##   or played to its end), `Audio.status({ every_ms })` for where playback
 ##   stands, and `Audio.analysis({ every_ms })` for measurements, each from

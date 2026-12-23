@@ -74,7 +74,7 @@ enum EffectRecordsModelTests {
         }
         var keys: Set<String> = ["id"]
         switch action {
-        case .effect:
+        case .wait, .effect:
             keys.insert("kind")
             guard let kind = step.picks["kind"]?.int, UInt16(exactly: kind) != nil else {
                 throw ItfProblem("Invalid service kind")

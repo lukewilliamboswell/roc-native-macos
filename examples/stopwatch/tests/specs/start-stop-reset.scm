@@ -16,7 +16,7 @@
     ; Measured with both clocks mounted, native initial focus, and the packaged face.
     ; TODO(slow-lambda-sets)
     (expect-allocations-at-most :dev 37)
-    (expect-allocated-bytes-at-most :dev 8284)
+    (expect-allocated-bytes-at-most :dev 8436)
     (click (button "Lap"))
     (advance-time 750)
     (tick-interval 47)

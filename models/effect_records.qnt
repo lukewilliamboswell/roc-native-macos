@@ -30,10 +30,18 @@ module effect_records_machine {
   pure def row(f: Flight, phase: str, event: str): Flight =
     { ...f, phase: phase, rows: f.rows.append(event) }
 
-  action begin(id, kind, command) = all {
+  // A posted request waits until the engine has a slot for it. It is sent
+  // later as any other, or dropped before that.
+  action wait(id, kind) = all {
     flight(id).phase == "fresh",
+    kind >= 0 and kind <= 65535 and kind != 102,
+    update(id, row({ ...fresh, kind: kind }, "waiting", "waiting")),
+  }
+  action begin(id, kind, command) = all {
+    val f = flight(id)
+    f.phase == "fresh" or (f.phase == "waiting" and f.kind == kind and not(command)),
     kind >= 0 and kind <= 65535,
-    update(id, row({ ...fresh, kind: kind, command: command }, "asked", "requested")),
+    update(id, row({ ...flight(id), kind: kind, command: command }, "asked", "requested")),
   }
   action effect(id, kind) = begin(id, kind, kind == 102)
   action startWork(id) = {
@@ -117,10 +125,10 @@ module effect_records_machine {
     }
   }
   pure def cancel(f: Flight): Flight =
-    if (live(f)) row(f, "cancelled", "cancelled") else { ...f, phase: "cancelled" }
+    if (live(f) or f.phase == "waiting") row(f, "cancelled", "cancelled") else { ...f, phase: "cancelled" }
   pure def cancellable(f: Flight): bool =
     not(f.command) and not(f.crossed and live(f)) and
-      (live(f) or Set("answered", "timedOut").contains(f.phase))
+      (live(f) or Set("waiting", "answered", "timedOut").contains(f.phase))
   action cancelEffect(id) = all {
     cancellable(flight(id)),
     update(id, cancel(flight(id))),
@@ -138,6 +146,9 @@ module effect_records_machine {
   }
 
   action step = any {
+    nondet id = ids.oneOf()
+    nondet kind = Set(1, 3, 8, 13, 65).oneOf()
+    wait(id, kind),
     nondet id = ids.oneOf()
     nondet kind = Set(1, 3, 8, 13, 65, 102, 184).oneOf()
     effect(id, kind),
@@ -178,9 +189,10 @@ module effect_records_machine {
   pure def ordered(rows: List[str]): bool = rows.indices().forall(i => {
     val before = rows.slice(0, i)
     val event = rows[i]
-    if (i == 0) event == "requested"
-    else if (event == "queued") before == List("requested")
-    else if (event == "started") before == List("requested", "queued")
+    if (i == 0) event == "requested" or event == "waiting"
+    else if (event == "requested") before == List("waiting")
+    else if (event == "queued") before[i - 1] == "requested"
+    else if (event == "started") before[i - 1] == "queued"
     else if (event == "progress" or terminal.contains(event)) count(before, terminal) == 0
     else if (event == "delivered")
       Set("completed", "timed-out").contains(before[i - 1]) and i == rows.length() - 1
@@ -221,9 +233,16 @@ module effect_records_rules {
       args[2] >= 0 and args[2] <= 5
   action same = origin' = origin
   action capture_effect(args) = all {
-    argsMatch(args) and args[2] == 0,
-    records::begin(1, args[1], args[0] < 0), same,
+    val waited = records::flight(1).phase == "waiting"
+    if (waited) args.length() == 3 and args[0] > 0 and args[0] < origin[1] and args[1] == origin[2]
+    else argsMatch(args),
+    args[2] == 0,
+    records::begin(1, args[1], args[0] < 0),
+    origin' = origin.replaceAt(1, args[0]),
   }
+  // The row has the number of the ticket, and a request that waited gets its id
+  // when it is sent.
+  action capture_wait(args) = all { argsMatch(args) and args[2] == 0, records::wait(1, args[1]), same }
   action capture_startWork(args) = all { argsMatch(args) and args[2] == 0, records::startWork(1), same }
   action capture_post(args) = all { argsMatch(args) and args[2] == 0, records::post(1), same }
   action capture_progress(args) = all { argsMatch(args) and args[2] == 0, records::progress(1), same }
@@ -248,6 +267,16 @@ module effect_records_rules {
 
 module effect_records {
   import effect_records_machine(IDS = 3).*
+
+  run waitedForASlotTest = init
+    .then(wait(1, 8)).then(wait(2, 65)).then(wait(3, 1))
+    .then(effect(1, 8)).then(startWork(1)).then(post(1))
+    .then(cancelEffect(2)).then(teardownEffects(3))
+    .expect(flight(1).rows == List("waiting", "requested", "queued", "started") and
+      flight(2).rows == List("waiting", "cancelled") and
+      flight(3).rows == List("waiting", "cancelled") and allInvariants)
+
+  run waitsOnceTest = init.then(effect(1, 8)).then(wait(1, 8)).fail()
 
   run cancelRacesCompletionTest = init
     .then(effect(1, 13)).then(startWork(1)).then(post(1))

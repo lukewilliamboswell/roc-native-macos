@@ -47,10 +47,29 @@ package struct ObservedEffect: Sendable {
         }
     }
 
+    /// A request that waits for a slot has no id yet. Its records have the number
+    /// of its ticket, above every id.
+    init(_ session: Observe, ticket: UInt64, kind: UInt16) {
+        self.session = session
+        key = session.nextID()
+        id = Self.firstTicket + Int64(ticket)
+        self.kind = kind
+        instance = "effect-\(key)"
+        requestCapture = nil
+    }
+
+    /// The same request, now that it is sent and has its id.
+    init(sending waited: ObservedEffect, request: ServiceRequest, allowsUpdates: Bool) {
+        (session, key, id, kind, instance) = (waited.session, waited.key, Int64(request.id), waited.kind, waited.instance)
+        requestCapture = session.requestCapture(key: key, request: request, kind: kind, allowsUpdates: allowsUpdates)
+    }
+
+    private static let firstTicket: Int64 = 1 << 52
+
     package func now() -> Int64 { session.now() }
 
     enum Event: String, Sendable {
-        case requested, queued, started, progress, completed, delivered, cancelled
+        case waiting, requested, queued, started, progress, completed, delivered, cancelled
         case timedOut = "timed-out"
     }
 

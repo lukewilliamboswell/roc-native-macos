@@ -3,6 +3,8 @@
 package struct ServiceRequest: Hashable, Sendable {
     package let id: UInt64
 
+    package init(id: UInt64) { self.id = id }
+
     /// The derived one links a runtime symbol that the catalog doesn't have.
     package func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

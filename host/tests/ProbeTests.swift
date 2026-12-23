@@ -76,7 +76,7 @@ enum ProbeTests {
                 "First display disagrees with the recorded interval at a half-tenth.")
         },
         Case("ProbeTests.reportsTheBatchAndLayoutInOrder") {
-            // Protocol 27: mount one text node, then change its text.
+            // Protocol 28: mount one text node, then change its text.
             var batch: [UInt8] = [0, 8]
             for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
             batch.append(0)

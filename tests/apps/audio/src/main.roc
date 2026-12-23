@@ -12,7 +12,7 @@ grants = Grants.use([Grants.audio])
 ## and level measurement. The app posts commands and reads back status.
 ## Escape Assets demonstrates rejection of paths outside `assets/`.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+main = Engine.program_store({}, |_boot| store.sending([sender]), |_boot| view())
 
 ## The initial playback status, before the host reports its own.
 idle : Audio.Status
@@ -22,8 +22,8 @@ store = Engine.store(
 	Player,
 	{
 
-		## The commands a press posts, which the `on_post` site sends.
-		outbox: Engine.cell(Engine.outbox({})),
+		## The commands that a press posts (`sender`).
+		outbox: Engine.outbox_cell({}),
 		track: Engine.cell(0.U64),
 		name: Engine.cell(""),
 		status: Engine.cell(idle),
@@ -37,7 +37,7 @@ store = Engine.store(
 
 # TODO(open-top-level)
 cells : {
-	outbox : Engine.Cell(_, Engine.Outbox(List(Audio.Command))),
+	outbox : Engine.OutboxCell(_, Audio.Command),
 	track : Engine.Cell(_, U64),
 	name : Engine.Cell(_, Str),
 	status : Engine.Cell(_, Audio.Status),
@@ -49,9 +49,13 @@ cells : {
 }
 cells = store.cells()
 
-## Post commands for the `on_post` site to send in order.
+## What sends each command, for as long as the app runs.
+sender : Engine.StoreSender(_)
+sender = cells.outbox.sent_by(Engine.on_post(|command| [Audio.send(command)], Engine.ignore({})))
+
+## Post commands, which are sent in order.
 send : List(Audio.Command) -> List(Engine.Write(_))
-send = |commands| [cells.outbox.update(|box| box.post(commands))]
+send = |commands| commands.map(|command| cells.outbox.post(command))
 
 caption : Ui.TextProps
 caption = { style: Caption1, color: SecondaryLabel }
@@ -146,8 +150,6 @@ view = || {
 				),
 			),
 			Ui.text(cells.event.signal(), caption),
-			# The commands each press posted, sent in order.
-			Engine.on_post(cells.outbox.signal(), |commands| commands.map(Audio.send), Engine.ignore({})),
 			# What happened, and where playback stands, for the window's life.
 			Engine.watch(Engine.const({}), |_| [Audio.events()], Engine.react_by(cells.ended.signal(), happened)),
 			Engine.watch(

@@ -47,6 +47,17 @@ final class WorkService: ServiceHandler {
 
     func allowsUpdates(_ kind: UInt16) -> Bool { kind == 184 }
 
+    /// What `startWork` reads, up to the rule for a quit.
+    func quitClaim(_ kind: UInt16, handles: [UInt64], _ r: Reader) -> InFlightClaim? {
+        guard kind == 8 else { return nil }
+        var r = r
+        r.skip(Int(r.u32()))
+        r.skip(Int(r.u32()))
+        r.skip(4 + 16 * handles.count(where: { HandleKind.of($0) == .file }))
+        r.skip(8)
+        return r.u8() == 2 ? InFlightClaim(.saving, in: inFlight) : nil
+    }
+
     // MARK: Worker services 8, 184 and 185
 
     /// A stream has a byte for its keep rule before this.
@@ -156,7 +167,7 @@ final class WorkService: ServiceHandler {
     /// Until the page has had its turn for the end of the job. That turn can
     /// begin the next one, and so the quit goes on waiting.
     private func holdQuit(for job: WorkJob) {
-        saving[job.id] = (job, InFlightClaim(.saving, in: inFlight))
+        saving[job.id] = (job, context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight))
         context.requests.whenOver(job.request) { [weak self] in
             // A cancelled job that finishes can still save.
             if job.finishingClaim == nil { self?.letQuit(job) }

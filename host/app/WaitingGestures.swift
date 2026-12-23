@@ -53,15 +53,16 @@ extension Host {
         guard pending.posted == 0, press == nil, canTurn(), !turnQueue.applying, !turnQueue.performing, !turnQueue.collecting else { return }
         let gestures = turnQueue.waiting()
         guard !gestures.isEmpty, !turnQueue.hasReady else { return }
-        for step in gestures where step.list.flatMap({ loads[$0] })?.contains(where: requests.contains) != true { release(step) }
+        for step in gestures where step.list.flatMap({ loads[$0] })?.contains(where: isOpen) != true { release(step) }
     }
 
     /// Note at the end of a turn which open requests load the rows of a list.
     /// They are those that began in the turn where it asked. When one of them
     /// was answered, or gave way to another, those that began in that turn follow
-    /// it. No other request counts, so a gesture waits only for its own rows. A
-    /// timer can lead to a load, but one that only starts a timer again does not.
-    func followLoads(after latest: UInt64, askedBy list: UInt32?, answered: CountedQueue?) {
+    /// it. No other request counts, so a gesture waits only for its own rows. An
+    /// older post, to which an answer gave its slot, began in the turn that posted
+    /// it. A timer can lead to a load, but one that only starts a timer again does not.
+    func followLoads(after latest: (sent: UInt64, waiting: UInt64), askedBy list: UInt32?, answered: CountedQueue?) {
         guard list != nil || !loads.isEmpty else { return }
         var answers: Set<ServiceRequest> = [], timers: Set<ServiceRequest> = []
         if var answered {
@@ -71,15 +72,17 @@ extension Host {
                 if delivery.timer { timers.insert(delivery.request) }
             }
         }
-        let begun = requests.open(since: latest)
+        func begun(besides kind: UInt16? = nil) -> Set<ServiceRequest> {
+            waiting.open(since: latest.waiting, besides: kind).union(requests.open(since: latest.sent, ticket: latest.waiting, besides: kind))
+        }
         for (other, followed) in loads where other != list {
-            let open = followed.filter(requests.contains)
+            let open = followed.filter(isOpen)
             guard open.count < followed.count || !followed.isDisjoint(with: answers) else { continue }
             let onlyTimers = followed.subtracting(open).union(followed.intersection(answers)).isSubset(of: timers)
-            follow(open.union(onlyTimers ? requests.open(since: latest, besides: TimerService.once) : begun), for: other)
+            follow(open.union(begun(besides: onlyTimers ? TimerService.once : nil)), for: other)
         }
         guard let list, nodes[list] != nil else { return }
-        follow((loads[list] ?? []).filter(requests.contains).union(begun), for: list)
+        follow((loads[list] ?? []).filter(isOpen).union(begun()), for: list)
     }
 
     /// The answers of a list's loads don't share a turn with others. What begins

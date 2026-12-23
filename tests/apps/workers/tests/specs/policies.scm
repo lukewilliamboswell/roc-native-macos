@@ -24,7 +24,7 @@
                        (vstack :views 2
                          (hstack :views 3
                            (spacer)
-                           (segmented :items ("Mandelbrot" "Lab" "March") :selected "Lab")
+                           (segmented :items ("Mandelbrot" "Lab" "March" "Posts") :selected "Lab")
                            (spacer))
                          (vstack :views 6
                            (hstack :views 2

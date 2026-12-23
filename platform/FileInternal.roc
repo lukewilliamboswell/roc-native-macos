@@ -254,7 +254,7 @@ FileInternal := [].{
 				kind: 13,
 				payload: $payload,
 				handles: files.map(|file| file.blob),
-				policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: Subscription, exclusive: 0 },
+				policy: { dispose: Cancel, supersede: Cancel, keep_current: Allow, delivery: Parts, exclusive: 0 },
 				local_refusal: None,
 			},
 			digests_answer(files.len()),

@@ -57,14 +57,12 @@ replaced. If its contents change in place, a read answers `Unreadable`.
 Checksum then says so in the row, and choosing the file again checks it as
 it is now.
 
-One request for digests can name every file that the page holds. The engine
-answers `Refused` to requests past the program's `max_inflight`, which is 32
-unless you set it, and a user can drop files again before the first digests
-arrive. Checksum keeps those files in order and asks for all of them when the
-request that runs has ended, so it never has a second one to be refused. Do the
-same for every request that a user's action makes and that can still run when
-the action is repeated. A request that is cancelled, or whose element goes
-away, ends at once.
+Checksum asks for the digests of each drop with a post, so a person can drop files
+again before the first digests arrive. A post is never refused because too many
+requests are in flight. When the program's `max_inflight` of them are, 32 unless
+you set it, the post waits and is sent as soon as another request ends, in the
+order in which they were made. So an app needs no queue of its own for what
+a person asks for.
 
 [#reads-at-once]
 === How many files are read at once

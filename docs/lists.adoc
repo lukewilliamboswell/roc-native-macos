@@ -322,6 +322,14 @@ xref:files.adoc#export-csv[Export a table as CSV] for the CSV format.
 include::../examples/contacts/src/main.roc[tag=contact-worker-sites]
 ----
 
+A request that a click asks for is posted to an outbox of the store. Give the
+store what sends each outbox when the app starts:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-senders]
+----
+
 [specs="tests/apps/builders/tests/specs/outline.scm"]
 [#show-a-tree]
 == Show a tree

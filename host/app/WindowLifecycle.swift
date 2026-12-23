@@ -77,8 +77,8 @@ struct WindowLifecycle {
         return true
     }
 
-    func shouldCancel(hasSheet: Bool, saving: Bool) -> Bool {
-        if case .asking = hold { return !hasSheet && !saving }
+    func shouldCancel(hasSheet: Bool, saving: @autoclosure () -> Bool) -> Bool {
+        if case .asking = hold { return !hasSheet && !saving() }
         return false
     }
 
@@ -390,6 +390,7 @@ extension Host {
     /// does not run.
     func finishWork(_ action: @escaping @MainActor () -> Void) -> Bool {
         for handler in serviceTable.handlers { handler.stopStarting() }
+        waiting.letQuit()
         StoredFiles.current.close()
         return quitWait.finish(action)
     }
@@ -462,7 +463,7 @@ extension Host {
         guard pending.posted == fileService?.openSelections ?? 0, !lifecycle.leaving else { return }
         // A sheet in a different document cannot answer this request.
         if lifecycle.shouldCancel(hasSheet: askedWindow?.hasAttachedSheet == true,
-                                  saving: fileService?.hasSaveWork == true) {
+                                  saving: fileService?.hasSaveWork == true || waiting.hasSaves(since: quitWait.settled)) {
             if !waitForSaves() { endAsking() }
         }
     }

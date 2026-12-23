@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged, Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Payloads, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged, Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -61,6 +61,7 @@ Bench := [].{
 		("jobs", Jobs),
 		("answers", Answers),
 		("payloads", Payloads),
+		("posts", Posts),
 		("kept", Kept),
 		("stream", Streams(OneLong)),
 		("streams", Streams(ManyShort)),
@@ -111,13 +112,13 @@ Bench := [].{
 	}
 
 	## One row an item, keyed from zero, with a count of its changes. Readers, text,
-	## tags, jobs, answers, a kept input, streams, reports, a job's memory, handles, files, stored files, databases and connections are sized directly and need no rows, inserts
+	## tags, jobs, answers, posts, a kept input, streams, reports, a job's memory, handles, files, stored files, databases and connections are sized directly and need no rows, inserts
 	## starts empty, and a paged list makes only the rows it is asked for.
 	items : Config -> Engine.Table(U64, U64)
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
-			Readers | LongText | MixedText | Tags | Jobs | Clocks | Answers | Payloads | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged | Database(_) | DatabaseBook | Tcp(_) => 0
+			Readers | LongText | MixedText | Tags | Jobs | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged | Database(_) | DatabaseBook | Tcp(_) => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})

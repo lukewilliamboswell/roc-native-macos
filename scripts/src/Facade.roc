@@ -45,7 +45,7 @@ Facade := [].{
 	## The commit of roc-signals that an engine named by a path is built from.
 	## To try another engine, commit it there and name that commit here.
 	engine_commit : Str
-	engine_commit = "8e159ebe8760d0d33706777cece8d54df546acba"
+	engine_commit = "f99073aa4063574bd63819712d7ad1cc7d1dc133"
 
 	## Whether the checkout in `dir` is what `engine_commit` says: `head` is
 	## its commit, and `changes` what `git status` lists below `engine/`.

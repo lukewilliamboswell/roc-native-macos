@@ -13,21 +13,25 @@ grants = Grants.none
 gallery_page : Engine.Boot -> Str
 gallery_page = |boot| Engine.boot_storage(boot, "gallery-page") ?? (Engine.boot_env(boot, "MACOS_GALLERY_PAGE") ?? "")
 
+## The store that a page starts with.
+start : Engine.Boot -> Engine.Store(_, _)
+start = |boot| match gallery_page(boot) {
+	"list-sections" => store.with_initial(cells.sample_rows.rows, long_section({})).after([cells.sample_rows.selection.select([1])])
+	"table-tiles" => store.with_initial(cells.sample_rows.rows, long_section({}))
+	"quick-rows" => store.with_initial(cells.sample_rows.rows, long_section({})).with_initial(cells.chosen, [1]).after([cells.sample_rows.selection.select([1])])
+	"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
+	"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
+	"list-long" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
+	"sorted-edit" | "lost-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
+	_ => store
+}
+
 ## Explore native controls, text styles, semantic colours and layout. Hover over a swatch to see its colour name, or try Command-N and
 ## Command-K from any tab.
 main : Engine.Program(_)
 main = Engine.program_store(
 	{ media: queries, storage_keys: ["gallery-page"], env_vars: ["MACOS_GALLERY_PAGE"] },
-	|boot| match gallery_page(boot) {
-		"list-sections" => store.with_initial(cells.sample_rows.rows, long_section({})).after([cells.sample_rows.selection.select([1])])
-		"table-tiles" => store.with_initial(cells.sample_rows.rows, long_section({}))
-		"quick-rows" => store.with_initial(cells.sample_rows.rows, long_section({})).with_initial(cells.chosen, [1]).after([cells.sample_rows.selection.select([1])])
-		"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
-		"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
-		"list-long" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
-		"sorted-edit" | "lost-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
-		_ => store
-	},
+	|boot| start(boot).sending([focus_sender]),
 	|boot| match gallery_page(boot) {
 		"system-facts" => facts_gallery(boot)
 		"editing" => editing_gallery()
@@ -109,7 +113,7 @@ store = Engine.store(
 		focus_reverse: Engine.cell(Bool.False),
 		focus_row_order: Engine.cell(Bool.False),
 		focus_draft: Engine.cell(Bool.False),
-		focus_requests: Engine.cell(Engine.outbox({})),
+		focus_requests: Engine.outbox_cell({}),
 		grid_optional: Engine.cell(Bool.False),
 		grid_name: Engine.cell(""),
 		grid_company: Engine.cell(""),
@@ -167,7 +171,7 @@ cells : {
 	focus_reverse : Engine.Cell(_, Bool),
 	focus_row_order : Engine.Cell(_, Bool),
 	focus_draft : Engine.Cell(_, Bool),
-	focus_requests : Engine.Cell(_, Engine.Outbox(Engine.Command)),
+	focus_requests : Engine.OutboxCell(_, Engine.Command),
 	grid_optional : Engine.Cell(_, Bool),
 	grid_name : Engine.Cell(_, Str),
 	grid_company : Engine.Cell(_, Str),
@@ -180,6 +184,10 @@ cells : {
 	deleted : Engine.Cell(_, Str),
 }
 cells = store.cells()
+
+## What moves the focus, for as long as the app runs.
+focus_sender : Engine.StoreSender(_)
+focus_sender = cells.focus_requests.sent_by(Engine.on_post(|request| [Engine.command(request)], Engine.ignore({})))
 
 toggles : () -> Elem(Engine.StoreRoot(_))
 toggles = || {
@@ -425,7 +433,6 @@ view = |boot|
 					page: |name| page(name, boot),
 				},
 			),
-			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
 			Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| [cells.presses.update(|n| n + 1)]) }),
 			Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_key| [cells.presses.set(0)]) }),
 		],
@@ -1015,7 +1022,7 @@ panes = ||
 				},
 			),
 			# end::controlled-split[]
-			Ui.shortcut([Ui.command_key("p")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("preview")))]) }),
+			Ui.shortcut([Ui.command_key("p")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("preview"))]) }),
 			Ui.hstack(
 				{ spacing: 10 },
 				[
@@ -1070,14 +1077,14 @@ focus_behaviour = || {
 				|| Ui.text_field("", { label: "Mounted this turn", placeholder: "Mounted this turn", on_input: Engine.handle(|_| []), focus_name: Named("new-draft") }),
 				|| Ui.empty(),
 			),
-			Ui.shortcut([Ui.command_key("j")], { on_key: Engine.handle(|_| [cells.focus_draft.set(Bool.True), cells.focus_requests.update(|box| box.post(Focus("new-draft")))]) }),
-			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("notes")))]) }),
-			Ui.shortcut([Ui.command_key("d")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("can-disable")))]) }),
-			Ui.shortcut([Ui.command_key("u")], { on_key: Engine.handle(|_| [cells.focus_visible.set(Bool.False), cells.focus_requests.update(|box| box.post(Focus("can-hide")))]) }),
-			Ui.shortcut([Ui.command_key("l")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(SelectText("after-list")))]) }),
-			Ui.shortcut([Ui.command_key("b")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Blur("notes")))]) }),
-			Ui.shortcut([Ui.command_key("1")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("Focus row 1")))]) }),
-			Ui.shortcut([Ui.command_key("2")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("focus-list")))]) }),
+			Ui.shortcut([Ui.command_key("j")], { on_key: Engine.handle(|_| [cells.focus_draft.set(Bool.True), cells.focus_requests.post(Focus("new-draft"))]) }),
+			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("notes"))]) }),
+			Ui.shortcut([Ui.command_key("d")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("can-disable"))]) }),
+			Ui.shortcut([Ui.command_key("u")], { on_key: Engine.handle(|_| [cells.focus_visible.set(Bool.False), cells.focus_requests.post(Focus("can-hide"))]) }),
+			Ui.shortcut([Ui.command_key("l")], { on_key: Engine.handle(|_| [cells.focus_requests.post(SelectText("after-list"))]) }),
+			Ui.shortcut([Ui.command_key("b")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Blur("notes"))]) }),
+			Ui.shortcut([Ui.command_key("1")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("Focus row 1"))]) }),
+			Ui.shortcut([Ui.command_key("2")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("focus-list"))]) }),
 		],
 	)
 }
@@ -1993,8 +2000,7 @@ visible_labels = || Engine.state(
 			Ui.slider(Engine.const(4), { label: "Volume", label_placement: Above, range: { min: 0, max: 10 }, on_input: Engine.does([]) }),
 			Ui.button("Rename", { on_press: field.update(|_| { name: "  Display name  ", help: "Updated help" }) }),
 			Ui.button("Blank", { on_press: field.update(|_| { name: " \t \u(200E)", help: "" }) }),
-			Engine.on_post(cells.focus_requests.signal(), |request| [Engine.command(request)], Engine.ignore({})),
-			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.update(|box| box.post(Focus("visible-notes")))]) }),
+			Ui.shortcut([Ui.command_key("e")], { on_key: Engine.handle(|_| [cells.focus_requests.post(Focus("visible-notes"))]) }),
 		],
 	),
 )

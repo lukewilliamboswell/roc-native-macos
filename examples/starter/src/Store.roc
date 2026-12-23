@@ -25,7 +25,7 @@ import "../assets/polymorphic-defunctionalization.lrc" as default_lrc : Str
 ## `Engine.handle_by` for an event or `Engine.react` for an effect reply.
 ## Check the result in an expect with `Store.store.after(writes).read(cell)`.
 ##
-## Group playback commands in one `Store.send` per turn. Keep reusable
+## `Store.send` posts playback commands, which `Media.sender` sends. Keep reusable
 ## widgets independent of this store by passing them values and handlers.
 ## https://lukewilliamboswell.github.io/roc-native-macos/get-started.html#work-on-the-starter
 Store := [Music].{
@@ -82,8 +82,8 @@ Store := [Music].{
 			playback: {
 				player: Engine.cell({ ..Media.stopped, generation: Queue.generation(Store.first_queue) }),
 
-				## The commands for the player this turn (`Store.send`).
-				media: Engine.cell(Engine.outbox({})),
+				## The commands for the player (`Store.send`, `Media.sender`).
+				media: Engine.outbox_cell({}),
 				queue: Engine.cell(Store.first_queue),
 				volume: Engine.cell(Prefs.defaults.volume),
 				measured: Engine.cell({ track: 0.U64, db: -60.I64 }),
@@ -130,7 +130,7 @@ Store := [Music].{
 				exporting: Engine.cell(NotExporting),
 
 				## The file an export built, for the save panel (`Export.saving`).
-				saving: Engine.cell(Engine.outbox({})),
+				saving: Engine.outbox_cell({}),
 			}.Engine.Cells,
 
 			## The window, its panels, and leaving it.
@@ -140,7 +140,7 @@ Store := [Music].{
 				presented: Engine.cell(Store.initial_presentation),
 				panel: Engine.cell("Hide Panels"),
 				leave: Engine.cell(Leave.initial),
-				exit_commands: Engine.cell(Engine.outbox({})),
+				exit_commands: Engine.outbox_cell({}),
 
 				## One line about the last thing that happened.
 				notice: Engine.cell("Press Play for the default song, or drop your own songs here with their .lrc or .txt lyrics."),
@@ -155,7 +155,7 @@ Store := [Music].{
 	cells : {
 		playback : {
 			player : Engine.Cell(_, Media.Player),
-			media : Engine.Cell(_, Engine.Outbox(List(Media.Command))),
+			media : Engine.OutboxCell(_, Media.Command),
 			queue : Engine.Cell(_, Queue(Track)),
 			volume : Engine.Cell(_, I64),
 			measured : Engine.Cell(_, { track : U64, db : I64 }),
@@ -180,13 +180,13 @@ Store := [Music].{
 			editor : Engine.Cell(_, Editor),
 			importing : Engine.Cell(_, Importing),
 			exporting : Engine.Cell(_, Exporting),
-			saving : Engine.Cell(_, Engine.Outbox(File)),
+			saving : Engine.OutboxCell(_, File),
 		},
 		window : {
 			presented : Engine.Cell(_, Ui.WindowState),
 			panel : Engine.Cell(_, Str),
 			leave : Engine.Cell(_, Leave.State),
-			exit_commands : Engine.Cell(_, Engine.Outbox(List(Engine.Command))),
+			exit_commands : Engine.OutboxCell(_, Engine.Command),
 			notice : Engine.Cell(_, Str),
 		},
 	}
@@ -259,10 +259,9 @@ Store := [Music].{
 	opening : List(Media.Command)
 	opening = [Media.load(Queue.generation(Store.first_queue), Store.default.file)]
 
-	## The writes that post `commands` to the player. Post at most once a
-	## turn: a decision that sends several commands sends one list.
+	## The writes that post `commands` to the player, which gets them in order.
 	send : List(Media.Command) -> List(Engine.Write(_))
-	send = |commands| if (commands.is_empty()) [] else [Store.cells.playback.media.update(|box| box.post(commands))]
+	send = |commands| commands.map(|command| Store.cells.playback.media.post(command))
 
 	# ------------------------------------------------------------ the queue
 
@@ -766,7 +765,7 @@ Store := [Music].{
 		}
 
 	cancel_close : () -> List(Engine.Write(_))
-	cancel_close = || [Store.cells.window.leave.set(Open), Store.cells.window.exit_commands.update(|box| box.post([App.cancel_quit()]))]
+	cancel_close = || [Store.cells.window.leave.set(Open), Store.cells.window.exit_commands.post(App.cancel_quit())]
 
 	## Persist the library and chosen preset before the window closes.
 	## If the draft fails validation, keep its text and release the held quit.
@@ -778,14 +777,10 @@ Store := [Music].{
 		match Store.prepare_save(mine, editor, SaveOnClose) {
 			Ok({ mine: kept, saved: preset }) =>
 				[
-					Store.cells.window.exit_commands.update(
-						|box| box.post([
-							Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage(kept) }),
-							Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..choices, preset: preset.id }) }),
-							App.quit_now(),
-						]),
-					),
-				]
+					Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage(kept) }),
+					Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..choices, preset: preset.id }) }),
+					App.quit_now(),
+				].map(|command| Store.cells.window.exit_commands.post(command))
 			Err(problems) => Store.cancel_close().concat([
 				Store.cells.presets.editor.set({ ..editor, problems }),
 				Store.cells.window.panel.set("Editor"),
@@ -857,7 +852,7 @@ Store := [Music].{
 	exported : Try(File, _) -> List(Engine.Write(_))
 	exported = |answer|
 		match answer {
-			Ok(file) => [Store.cells.presets.saving.update(|box| box.post(file)), Store.cells.window.notice.set("")]
+			Ok(file) => [Store.cells.presets.saving.post(file), Store.cells.window.notice.set("")]
 			Err(_) => [Store.cells.window.notice.set("The preset could not be exported.")]
 		}
 
@@ -898,7 +893,7 @@ expect {
 		and Queue.generation(kept) == Queue.generation(queue)
 		and after.read(Store.cells.playback.player) == player
 		and after.read(Store.cells.presets.chosen) == Library.scope.id
-		and after.read(Store.cells.playback.media).last() == before.read(Store.cells.playback.media).last()
+		and after.posted(Store.cells.playback.media) == before.posted(Store.cells.playback.media)
 		and after.read(Store.cells.window.notice) == "Remove a song from the full queue to start the Sync Test."
 }
 
@@ -935,7 +930,7 @@ expect {
 ## bypass to the player.
 expect {
 	after = Store.store.after(Store.band_set(Eq.flat, 2, -45))
-	after.read(Store.cells.playback.eq).bands.get(2) == Ok(-45) and after.read(Store.cells.playback.media).last() == Posted(Media.equalize(Eq.with_band(Eq.flat, 2, -45)))
+	after.read(Store.cells.playback.eq).bands.get(2) == Ok(-45) and after.posted(Store.cells.playback.media) == Media.equalize(Eq.with_band(Eq.flat, 2, -45))
 }
 
 ## Ember Tunnel, edited as text from blank and saved: chosen, and kept in
@@ -966,11 +961,11 @@ expect {
 	preset = { ..Library.ember_tunnel, id: "user.aurora", name: "Aurora" }
 	editor = { ..Store.editing(Library.ember_tunnel), name: "Aurora" }
 	after = Store.store.after(Store.save_and_close({ state: Asking, mine: [], editor, prefs: Prefs.defaults }))
-	after.read(Store.cells.window.exit_commands).last() == Posted([
+	after.posted(Store.cells.window.exit_commands) == [
 		Engine.storage_set(Local, { key: Store.presets_key, value: Library.to_storage([preset]) }),
 		Engine.storage_set(Local, { key: Store.prefs_key, value: Prefs.encode({ ..Prefs.defaults, preset: preset.id }) }),
 		App.quit_now(),
-	])
+	]
 }
 
 ## A failed save keeps the bad text and sends only Cancel Quit.
@@ -981,7 +976,7 @@ expect {
 	Store.unsaved(editor)
 		and after.read(Store.cells.presets.editor) == editor
 		and after.read(Store.cells.window.leave) == Open
-		and after.read(Store.cells.window.exit_commands).last() == Posted([App.cancel_quit()])
+		and after.posted(Store.cells.window.exit_commands) == [App.cancel_quit()]
 }
 
 ## Both Save As and Save on Quit keep a valid draft with an invalid save name.
@@ -994,7 +989,7 @@ expect {
 		and save_as.read(Store.cells.presets.editor) == kept
 		and quit.read(Store.cells.window.leave) == Open
 		and quit.read(Store.cells.presets.editor) == kept
-		and quit.read(Store.cells.window.exit_commands).last() == Posted([App.cancel_quit()])
+		and quit.posted(Store.cells.window.exit_commands) == [App.cancel_quit()]
 }
 
 ## A built-in cannot be deleted, nor its name taken.
@@ -1026,5 +1021,5 @@ expect {
 	offsets = [{ output: "BuiltIn", ms: 20 }]
 	heard = Store.store.after(Store.output_heard({ output: { name: "", uid: "" }, offsets }, status))
 	again = Store.output_heard({ output: speakers, offsets }, { ..status, visual_offset_ms: 20 })
-	heard.read(Store.cells.playback.output) == speakers and heard.read(Store.cells.playback.media).last() == Posted([VisualOffset(20)]) and again.len() == 0
+	heard.read(Store.cells.playback.output) == speakers and heard.posted(Store.cells.playback.media) == [VisualOffset(20)] and again.len() == 0
 }

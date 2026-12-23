@@ -12,7 +12,7 @@
     (advance-time 0)
     (mark-metrics)
     (await-work 32)
-    (expect-allocations-at-most :dev 42)
+    (expect-allocations-at-most :dev 43)
     (expect-growth linear)
     (expect-work (roc-turn = 1))
     (await-work)

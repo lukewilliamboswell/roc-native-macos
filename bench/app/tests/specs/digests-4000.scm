@@ -8,11 +8,11 @@
   (steps
     (mark-metrics)
     (files (file-button "Digest files…") "tests/fixtures/note.txt" :times 4000)
-    (expect-allocated-bytes-at-most :dev 1892472)
+    (expect-allocated-bytes-at-most :dev 1892608)
     (expect-work (view-create = 0) (main-wake = 0))
     (mark-metrics)
     (await-work)
     (expect-work (view-create = 0) (attr-apply <= 2) (main-wake = 16))
     (expect-metric-delta turns 16)
-    (expect-allocated-bytes-at-most :dev 418464)
+    (expect-allocated-bytes-at-most :dev 1016904)
     (expect-visible (text "All digested"))))

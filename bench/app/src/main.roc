@@ -16,10 +16,10 @@ import pf.Worker
 ## that a cost which grows faster than the size is found (README.adoc).
 main : Engine.Program(_)
 main = Engine.program_store(
-	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight: 4096 },
+	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight },
 	|boot| {
 		config = Bench.from_boot(boot)
-		filled = store.with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.page.shown, config.scenario != Windows)
+		filled = store.sending(senders).with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
 			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
 			MixedText => filled.with_initial(cells.page.text, Bench.mixed_prose(config.size))
@@ -51,6 +51,7 @@ store = Engine.store(
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
 		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), whole: Engine.cell(NoFile) }.Engine.Cells,
 		asked_database: Engine.cell(NoStep),
+		posts: Engine.outbox_cell({}),
 	}.Engine.Cells,
 )
 
@@ -74,6 +75,7 @@ cells : {
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
+	posts : Engine.OutboxCell(_, {}),
 }
 cells = store.cells()
 
@@ -230,6 +232,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Jobs => jobs(size)
 	Answers => answers(size)
 	Payloads => payloads(size)
+	Posts => posts(size)
 	Kept => kept_rows(size)
 	Streams(OneLong) => streams([{ stream: 0, updates: size }])
 	Streams(ManyShort) => streams((0.U64).until(size).map(|stream| { stream, updates: 100 }).collect())
@@ -825,6 +828,31 @@ count_people = Worker.task({ name: "bench/app/people/count", run!: |all| Ok(all.
 
 make_people : Worker.Task(U64, List(Person), Worker.Never)
 make_people = Worker.task({ name: "bench/app/people/make", run!: |count| Ok(persons(count)) })
+
+max_inflight : U64
+max_inflight = 4096
+
+## All slots but one have a timer that never ends. "Post" posts `size` requests in
+## one turn, so all but the first wait, and each answer frees the slot for one more.
+posts : U64 -> Elem(Engine.StoreRoot(_))
+posts = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.button("Post", { on_press: Engine.does(List.repeat(cells.posts.post({}), size)), size: Small }),
+		Ui.text(cells.page.round.signal().map(|count| if (count == size) "All answered" else "Not all answered"), {}),
+		Engine.watch_latest(Engine.const({}), |_| List.repeat(Engine.timer(2_000_000_000), max_inflight - 1), Engine.ignore({})),
+	],
+)
+
+senders : List(Engine.StoreSender(_))
+senders = [
+	cells.posts.sent_by(
+		Engine.on_post(
+			|_| [echo.ask(1)],
+			Engine.react(|_, _| [cells.page.round.update(|count| count + 1)]),
+		),
+	),
+]
 
 ## "Keep" gives the host the number of rows and a text of 4 KiB, which a question must
 ## not carry again, and the first question has a job make

@@ -14,7 +14,7 @@ grants = Grants.use([Grants.workers])
 ## Keep Open holds each file for a second longer than the one after it.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view()).with_workers([look.registration(), begun.registration([in_parts.registration()])])
+main = Engine.program_store({}, |_boot| store.sending([keep_open]), |_boot| view()).with_workers([look.registration(), begun.registration([in_parts.registration()])])
 
 ## The file whose details the app is showing.
 Selected : [Nothing, Picked(File)]
@@ -34,7 +34,7 @@ store = Engine.store(
 		parts: Engine.cell(NoFile),
 		in_parts: Engine.cell(""),
 		save: Engine.cell(NotYet),
-		opened: Engine.cell(Engine.outbox({})),
+		opened: Engine.outbox_cell({}),
 		saved: Engine.cell(""),
 	}.Engine.Cells,
 )
@@ -50,7 +50,7 @@ cells : {
 	parts : Engine.Cell(_, Parts),
 	in_parts : Engine.Cell(_, Str),
 	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
-	opened : Engine.Cell(_, Engine.Outbox({})),
+	opened : Engine.OutboxCell(_, {}),
 	saved : Engine.Cell(_, Str),
 }
 cells = store.cells()
@@ -69,6 +69,17 @@ theme = {
 	panel: { border: Line({ color: Separator, width: 1 }), width: Fill },
 }
 
+## Only a request's own answer names its file, so after Clear each file stays open
+## until its timer fires, the last file's first.
+keep_open : Engine.StoreSender(_)
+keep_open = cells.opened.sent_by(
+	Engine.on_post_by(
+		cells.files.signal(),
+		|held, _| held.map_with_index(|file, index| Engine.timer((held.len() - index).to_u32_wrap() * 1_000).map_ok(|_| file.name())),
+		Engine.ignore({}),
+	),
+)
+
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
 	selected = cells.selected.signal()
@@ -82,7 +93,7 @@ view = || {
 					Ui.text("File inspector", { style: Title2, weight: Semibold }),
 					Ui.spacer(),
 					Ui.file_button("Choose Files…", { on_files: Engine.handle(received), icon: Symbol("doc.badge.plus") }),
-					Ui.button("Keep Open", { on_press: Engine.does([cells.opened.update(|box| box.post({}))]), enabled: files.map(|held| !held.is_empty()) }),
+					Ui.button("Keep Open", { on_press: Engine.does([cells.opened.post({})]), enabled: files.map(|held| !held.is_empty()) }),
 					Ui.button("Clear", { on_press: Engine.handle(|_| [cells.files.set([]), cells.selected.set(Nothing), cells.refused.set(0)]), enabled: files.map(|held| !held.is_empty()) }),
 				],
 			),
@@ -237,14 +248,6 @@ view = || {
 						Err(why) => [cells.saved.set("Not saved: ${Str.inspect(why)}.")]
 					},
 				),
-			),
-			# Only a request's own answer names its file, so after Clear each file
-			# stays open until its timer fires, the last file's first.
-			Engine.on_post_by(
-				cells.opened.signal(),
-				files,
-				|held, _| held.map_with_index(|file, index| Engine.timer((held.len() - index).to_u32_wrap() * 1_000).map_ok(|_| file.name())),
-				Engine.ignore({}),
 			),
 		],
 	)

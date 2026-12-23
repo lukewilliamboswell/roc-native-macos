@@ -4,7 +4,7 @@
 /// (Copyright © 2026 Luke Boswell, UPL 1.0). See LICENSE.
 enum ObserveSchema {
     /// `check -- tool --update` copies this to the tool, which reads no other.
-    static let version = "14"
+    static let version = "15"
     static let create = """
         CREATE TABLE metadata (
             key TEXT PRIMARY KEY,
@@ -245,7 +245,7 @@ enum ObserveSchema {
             thread_id INTEGER NOT NULL REFERENCES threads (id),
             effect_id INTEGER NOT NULL,
             kind INTEGER NOT NULL,
-            event TEXT NOT NULL CHECK (event IN ('requested', 'queued', 'started', 'progress', 'completed', 'delivered', 'cancelled', 'timed-out')),
+            event TEXT NOT NULL CHECK (event IN ('waiting', 'requested', 'queued', 'started', 'progress', 'completed', 'delivered', 'cancelled', 'timed-out')),
             ts_ns INTEGER NOT NULL,
             bytes INTEGER NOT NULL,
             outcome TEXT,

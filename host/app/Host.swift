@@ -114,7 +114,8 @@ package final class Host: NSObject {
         if documents.count == 1, documents[0].sheets.ordered.isEmpty { return documents }
         return documents + documents.flatMap { $0.sheets.ordered.map(\.content) }
     }
-    private(set) var eventWindow: WindowHost?
+    /// The window of the input whose turn it is.
+    var eventWindow: WindowHost?
     let root = Node(.element("ui-vstack"))
     var nodes: [UInt32: Node] = [:]
     private(set) var refs: [UInt32: Node] = [:]
@@ -264,12 +265,16 @@ package final class Host: NSObject {
             applying: { [weak self] in self?.turnQueue.applying == true },
             say: { [weak self] line in self?.say(line) },
             fileService: { [weak self] in self?.fileService },
+            takeQuitClaim: { [weak self] in self?.waiting.starting?.request.claim },
             declarations: { [weak self] in self?.engine.bootDeclarations },
             specTime: { [weak self] in self?.specSteps?.clock.now }
         )
         serviceTable = services.build(context: context, window: ServiceWindow(host: self))
         bench?.attach(self)
     }
+
+    /// What the page posted, and the engine has no slot for yet.
+    private(set) lazy var waiting = WaitingRequests(requests, say: { [weak self] in self?.say($0) })
 
     var liveTimerCount: Int { requests.taskCount(for: [3, 4]) }
     var mediaService: MediaService? { serviceTable?[16] as? MediaService }
@@ -307,7 +312,7 @@ package final class Host: NSObject {
         defer { endTick(previous) }
         activatePage(self)
         let v = engine.version
-        if v != 27 { fatal("engine speaks protocol \(v), this host speaks 27") }
+        if v != 28 { fatal("engine speaks protocol \(v), this host speaks 28") }
         // A spec mounts with its own virtual clock and environment.
         timed(.mount) {
             engine.mount(now: specSteps?.clock.now, specEnvironment: specSteps?.environment, grants: grants) { queries in
@@ -999,8 +1004,8 @@ package final class Host: NSObject {
         let turn: ObserveTick.Turn?
         let previousWindow: WindowHost?
         let previousInput: Int64?
-        /// The number of the last request before this turn.
-        let requests: UInt64
+        /// The number of the last request before this turn, and the last ticket.
+        let requests: (sent: UInt64, waiting: UInt64)
         let suspended: SuspendedWork
     }
 
@@ -1034,7 +1039,7 @@ package final class Host: NSObject {
             pendingTurnWork.rocTurn += 1
         }
         return RunningTurn(kind: kind, layout: layout, event: event, handles: handles, tick: tick, turn: turn,
-                           previousWindow: previousWindow, previousInput: previousInput, requests: requests.latest, suspended: suspended)
+                           previousWindow: previousWindow, previousInput: previousInput, requests: (requests.latest, waiting.latest), suspended: suspended)
     }
 
     private func callEngine<Result>(in running: RunningTurn, _ call: () -> Result) -> Result {
@@ -1406,6 +1411,21 @@ package final class Host: NSObject {
                 let kind = r.u16()
                 var envelope = serviceEnvelope(&r)
                 serviceCommand(kind: kind, handles: envelope.handles, &envelope.body)
+            case 34: // SERVICE_WAIT ticket kind progress_ms handles body
+                let ticket = r.u64(), kind = r.u16(), progressMS = r.u32()
+                trace("SERVICE_WAIT ticket \(ticket) kind \(Int(kind))")
+                var envelope = serviceEnvelope(&r)
+                waitForSlot(ticket: ticket, kind: kind, progressMS: progressMS, handles: envelope.handles, &envelope.body)
+            case 35: // SERVICE_SEND ticket id
+                let ticket = r.u64(), id = r.u64()
+                trace("SERVICE_SEND ticket \(ticket) id \(id)")
+                sendWaiting(ticket: ticket, id: id)
+            case 36: // SERVICE_DROP ticket
+                let ticket = r.u64()
+                trace("SERVICE_DROP ticket \(ticket)")
+                dropWaiting(ticket: ticket)
+            case 37: // NOTICE text
+                say(r.str())
             default:
                 fatal("command \(op) is not supported by this host")
             }

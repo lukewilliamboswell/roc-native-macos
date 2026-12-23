@@ -153,6 +153,7 @@ CaptureModels := [].{
 	effect_action : Str, List(I64) -> [Valid, Malformed, Unknown]
 	effect_action = |action, args| match action {
 		"effect"
+		| "wait"
 		| "startWork"
 		| "post"
 		| "progress"

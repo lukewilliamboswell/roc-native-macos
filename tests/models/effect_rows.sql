@@ -16,6 +16,7 @@ WITH arguments AS (
       FROM arguments
 ), public_events AS (
     SELECT *, CASE action
+               WHEN 'wait' THEN 'waiting'
                WHEN 'effect' THEN 'requested'
                WHEN 'startWork' THEN 'queued'
                WHEN 'post' THEN 'started'
@@ -32,7 +33,7 @@ WITH arguments AS (
 ), expected AS (
     SELECT row_number() OVER (PARTITION BY instance ORDER BY seq) AS ordinal,
            instance, seq, effect_id, kind, event, thread_id,
-           CASE WHEN event IN ('requested', 'delivered') THEN turn_id ELSE 0 END AS turn_id,
+           CASE WHEN event IN ('waiting', 'requested', 'delivered') THEN turn_id ELSE 0 END AS turn_id,
            CASE WHEN event IN ('completed', 'timed-out', 'cancelled') THEN
                CASE code WHEN 0 THEN 'ok' WHEN 1 THEN 'cancelled' WHEN 2 THEN 'timeout'
                          WHEN 3 THEN 'failed' WHEN 4 THEN 'lost-crash' WHEN 5 THEN 'lost-memory' END
@@ -57,7 +58,7 @@ SELECT 'Unexpected thread for effect transition ' || r.seq
 UNION ALL
 SELECT 'Missing request turn for effect transition ' || r.seq
   FROM expected r LEFT JOIN turns t ON t.id = r.turn_id
- WHERE r.event = 'requested' AND t.id IS NULL
+ WHERE r.event IN ('waiting', 'requested') AND t.id IS NULL
 UNION ALL
 SELECT 'Missing or early answer turn for effect transition ' || r.seq
   FROM expected r

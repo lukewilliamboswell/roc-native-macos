@@ -16,7 +16,7 @@ grants = Grants.use([Grants.audio])
 ## for measuring audio and picture sync. Chart exposes its three bars as
 ## VoiceOver images with a shared summary.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+main = Engine.program_store({}, |_boot| store.sending([sender]), |_boot| view())
 
 store = Engine.store(
 	Visualizer,
@@ -33,7 +33,7 @@ store = Engine.store(
 		## playback the commands a press posts (`outbox`) drive.
 		preset: Engine.cell("Liquid Drift"),
 		shading: Engine.cell(""),
-		outbox: Engine.cell(Engine.outbox({})),
+		outbox: Engine.outbox_cell({}),
 		track: Engine.cell(0.U64),
 		song: Engine.cell(""),
 		playback: Engine.cell(idle),
@@ -51,7 +51,7 @@ cells : {
 	status : Engine.Cell(_, Str),
 	preset : Engine.Cell(_, Str),
 	shading : Engine.Cell(_, Str),
-	outbox : Engine.Cell(_, Engine.Outbox(List(Audio.Command))),
+	outbox : Engine.OutboxCell(_, Audio.Command),
 	track : Engine.Cell(_, U64),
 	song : Engine.Cell(_, Str),
 	playback : Engine.Cell(_, Audio.Status),
@@ -219,9 +219,7 @@ gallery = || {
 			),
 			Ui.text(cells.shading.signal(), note),
 			Ui.text(preset.map(Presets.ranges), note),
-			# The commands each press posted, sent in order, and where
-			# playback stands, while the gallery is shown.
-			Engine.on_post(cells.outbox.signal(), |commands| commands.map(Audio.send), Engine.ignore({})),
+			# Where playback stands, while the gallery is shown.
 			Engine.watch(
 				Engine.const({}),
 				|_| [Audio.status({ every_ms: 250 })],
@@ -236,9 +234,13 @@ gallery = || {
 	)
 }
 
-## Post commands for the `on_post` site to send in order.
+## What sends each command, for as long as the app runs.
+sender : Engine.StoreSender(_)
+sender = cells.outbox.sent_by(Engine.on_post(|command| [Audio.send(command)], Engine.ignore({})))
+
+## Post commands, which are sent in order.
 send : List(Audio.Command) -> List(Engine.Write(_))
-send = |commands| [cells.outbox.update(|box| box.post(commands))]
+send = |commands| commands.map(|command| cells.outbox.post(command))
 
 ## A chosen file: loaded as the next track, and played.
 chose : U64, Engine.Received -> List(Engine.Write(_))

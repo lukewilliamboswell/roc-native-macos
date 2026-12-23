@@ -104,7 +104,7 @@ HostEffects := [].{
 	storage_remove = |store, key| text_command(if (store == Local) 103 else 105, key)
 }
 
-ask : U16, List(U8), { disposal : [Cancel, Keep], delivery : [OneShot, Subscription, OneShotWithProgress] }, (EngineHost.ServiceOutcome -> Try(output, error)) -> Engine.Ask(output, error)
+ask : U16, List(U8), { disposal : [Cancel, Keep], delivery : [OneShot, Parts, Subscription, OneShotWithProgress] }, (EngineHost.ServiceOutcome -> Try(output, error)) -> Engine.Ask(output, error)
 ask = |kind, payload, { disposal, delivery }, read| EngineHost.service_ask(
 	{
 		kind,
@@ -122,7 +122,7 @@ read_key = |kind, key| ask(kind, ServiceWire.put_str([], key), { disposal: Keep,
 text_command : U16, Str -> Engine.Command
 text_command = |kind, value| EngineHost.service_command({ kind, payload: ServiceWire.put_str([], value), handles: [] })
 
-clock : U16, U32, [OneShot, Subscription, OneShotWithProgress] -> Engine.Ask(I64, [Refused, Unavailable])
+clock : U16, U32, [OneShot, Parts, Subscription, OneShotWithProgress] -> Engine.Ask(I64, [Refused, Unavailable])
 clock = |kind, delay, delivery| {
 	if delay > 2147483647 {
 		label = if (delivery == Subscription) "Interval" else "Timer"

@@ -32,6 +32,8 @@ package struct Reader {
         return bytes[at..<(at + n)]
     }
 
+    package mutating func skip(_ n: Int) { _ = slice(n) }
+
     package mutating func str() -> String { String(decoding: slice(Int(u32())), as: UTF8.self) }
 
     /// `namespace:u8 [uri:str] prefix:str local:str`; the host uses the local name.

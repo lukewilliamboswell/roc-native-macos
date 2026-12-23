@@ -932,6 +932,50 @@ enum WindowOwnershipModelTests {
                 try check(replies == [false] && service.openSelections == 1, "A drop that was given up still held the quit.")
             }
         },
+        Case("WindowOwnershipModelTests.aWaitingSaveCanBeGivenUp") {
+            try ServiceTableTests.recording(.core) { host in
+                let service = try require(host.fileService, "Missing file service."), files = InFlight()
+                let timer = FileJobTests.Timer()
+                service.inFlight = files
+                host.quitWait = QuitWait(for: files, later: timer.later) { _, answered in QuitAtOnce(answered) }
+                var replies: [Bool] = []
+                host.replyToTermination = { replies.append($0) }
+                host.apply([0, 25, 1] + declaredWindow() + WaitingRequestsTests.wait(1, kind: 65, body: saveBody("a.csv", size: 0)))
+                try check(host.shouldTerminate(keyWindow: nil) == .terminateLater, "Quit did not wait for a save without a slot.")
+                for _ in 0..<2 {
+                    try MainLoop.wait { timer.isSet }
+                    try timer.fire()
+                }
+                // The guard asks next. The app decides nothing, so the quit ends as usual.
+                try MainLoop.wait { !replies.isEmpty }
+                try check(replies == [false] && host.waiting.count == 1, "A save that was given up still held the quit.")
+            }
+        },
+        Case("WindowOwnershipModelTests.aWaitingSaveKeepsItsWindow") {
+            for closes in [false, true] {
+                try ServiceTableTests.recording(.core) { host in
+                    host.apply(twoDocuments())
+                    let files = try require(host.fileService, "Missing file service.")
+                    let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing save fixture.")
+                    let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save token.")
+                    defer { host.pageHandles.releaseUnsent(box) }
+                    let panels = NotedFilePanels(NativeFilePanels())
+                    files.filePanels = panels
+                    let active = try require(host.activeWindow, "No window is active.")
+                    let asked = try require(host.documentWindows.first { $0 !== active }, "There is no other window.")
+                    host.eventWindow = asked
+                    host.apply([0] + WaitingRequestsTests.wait(1, kind: 65, handles: [RocBoxU64.value(of: box)], body: saveBody("a.csv", size: entry.size)))
+                    host.eventWindow = nil
+                    if closes { host.apply([0] + AlertTests.remove(asked === host.documentWindows[0] ? 10 : 20)) }
+                    host.apply([0] + WaitingRequestsTests.send(1, as: 9))
+                    try MainLoop.wait { !panels.saves.isEmpty }
+                    try check(host.eventWindow == nil && panels.saves.last?.window === (closes ? active : asked).window,
+                              closes ? "A save whose window has closed has no panel over the active one." : "The panel is over a window where nobody asked for it.")
+                    panels.saves.last?.panel.cancel(nil)
+                    try MainLoop.wait { !files.hasSaveWork }
+                }
+            }
+        },
         Case("WindowOwnershipModelTests.guardedQuitRoutesToEditedWindowTest") {
             var run = QuitWalk()
             run.perform("guard", 1)
@@ -1020,6 +1064,14 @@ enum WindowOwnershipModelTests {
 
     private static func declaredWindow() -> [UInt8] {
         AlertTests.elem("ui-window", 1, in: 0) + listener(1, handler: 90, type: "close-request")
+    }
+
+    private static func saveBody(_ name: String, size: UInt64) -> [UInt8] {
+        var body: [UInt8] = []
+        Wire.putU64(&body, 0)
+        Wire.putU64(&body, size)
+        Wire.putStr(&body, name)
+        return body
     }
 
     private static func appCommand(_ command: WindowLifecycle.Command) -> [UInt8] {

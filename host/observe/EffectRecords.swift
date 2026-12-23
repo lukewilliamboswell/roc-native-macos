@@ -6,11 +6,11 @@ import Synchronization
 /// result describes a queue crossing without reopening a cancelled one.
 package struct EffectRecords {
     enum Phase: String {
-        case fresh, asked, queued, running, answered, timedOut, cancelled, delivered
+        case fresh, waiting, asked, queued, running, answered, timedOut, cancelled, delivered
     }
 
     package enum Action: String {
-        case effect, startWork, post, progress, finishHttp, complete, workerReplied
+        case wait, effect, startWork, post, progress, finishHttp, complete, workerReplied
         case timedOut, cancelEffect, send, teardownEffects, resultPosted, resultDelivered
     }
 
@@ -20,7 +20,10 @@ package struct EffectRecords {
     /// queued for Roc drops the delivery but never supplies a second outcome.
     mutating func apply(_ action: Action) -> ObservedEffect.Event? {
         switch (phase, action) {
-        case (.fresh, .effect):
+        case (.fresh, .wait):
+            phase = .waiting
+            return .waiting
+        case (.fresh, .effect), (.waiting, .effect):
             phase = .asked
             return .requested
         case (.asked, .startWork):
@@ -41,7 +44,8 @@ package struct EffectRecords {
         case (.answered, .send), (.timedOut, .send):
             phase = .delivered
             return .delivered
-        case (.asked, .cancelEffect), (.queued, .cancelEffect), (.running, .cancelEffect),
+        case (.waiting, .cancelEffect), (.waiting, .teardownEffects),
+             (.asked, .cancelEffect), (.queued, .cancelEffect), (.running, .cancelEffect),
              (.asked, .teardownEffects), (.queued, .teardownEffects), (.running, .teardownEffects):
             phase = .cancelled
             return .cancelled
@@ -115,13 +119,30 @@ package struct EffectJob: Sendable {
 package final class EffectObservation: Sendable {
     package let token: ObservedEffect
     /// Held while a row is written, so that rows and transitions have one order.
-    private let records = Mutex(EffectRecords())
+    private let records: Mutex<EffectRecords>
     /// When the work of an accepted result ended.
     @MainActor private var workEnded: Int64?
 
     @MainActor package init(_ session: Observe, id: UInt64?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
+        records = Mutex(EffectRecords())
         token = ObservedEffect(session, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates)
         session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
+        step(.effect)
+    }
+
+    /// A posted request waits for a slot from now on.
+    @MainActor package init(_ session: Observe, ticket: UInt64, kind: UInt16) {
+        records = Mutex(EffectRecords())
+        token = ObservedEffect(session, ticket: ticket, kind: kind)
+        session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
+        step(.wait)
+    }
+
+    /// The request of `waited` is sent now.
+    @MainActor package init(sending waited: EffectObservation, request: ServiceRequest, allowsUpdates: Bool) {
+        let state = waited.records.withLock { $0 }
+        records = Mutex(state)
+        token = ObservedEffect(sending: waited.token, request: request, allowsUpdates: allowsUpdates)
         step(.effect)
     }
 
@@ -130,7 +151,7 @@ package final class EffectObservation: Sendable {
         records.withLock { records in
             token.transition(action, outcome: outcome)
             guard let event = records.apply(action) else { return }
-            let turn = event == .requested || event == .delivered ? token.session.currentTurn : 0
+            let turn = event == .waiting || event == .requested || event == .delivered ? token.session.currentTurn : 0
             let terminal = event == .completed || event == .cancelled || event == .timedOut
             token.record(event, at: at, turn: turn, bytes: bytes, outcome: terminal ? outcome : nil)
         }

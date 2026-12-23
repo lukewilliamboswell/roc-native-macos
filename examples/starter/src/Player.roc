@@ -84,7 +84,6 @@ Player := [].{
 				# Use the same unsaved signal for the dot and the app-wide quit guard.
 				Engine.guard_leave(unsaved),
 				Export.site(),
-				Export.saving(),
 				Media.measuring({ player: Store.cells.playback.player.signal(), heard: |reading| [Store.cells.playback.measured.set(reading)] }),
 				Media.output({ reading: { output: Store.cells.playback.output.signal(), offsets: Store.cells.playback.offsets.signal() }.Signal.map(|s| s), heard: Store.output_heard }),
 			]
@@ -94,7 +93,6 @@ Player := [].{
 				.concat(
 					Media.session({
 						opening: Store.opening,
-						commands: Store.cells.playback.media.signal(),
 						reading: Store.queue_and_player(),
 						heard: Store.heard,
 						followed: Store.followed,
@@ -425,12 +423,15 @@ Player := [].{
 				|text| [Engine.command(Engine.storage_set(Local, { key: Store.prefs_key, value: text }))],
 				Engine.ignore({}),
 			),
-			Engine.on_post(
-				Store.cells.window.exit_commands.signal(),
-				|commands| commands.map(Engine.command),
-				Engine.ignore({}),
-			),
 		]
+
+	## What sends each outbox of the store, for as long as the app runs.
+	senders : () -> List(Engine.StoreSender(_))
+	senders = || [
+		Store.cells.playback.media.sent_by(Media.sender()),
+		Export.saving(),
+		Store.cells.window.exit_commands.sent_by(Engine.on_post(|command| [Engine.command(command)], Engine.ignore({}))),
+	]
 
 	prefs_signal : () -> Signal(Engine.StoreRoot(_), Prefs.Choices)
 	prefs_signal = || { lyrics: Store.cells.lyrics.lyrics_on.signal(), lyric_size: Store.cells.lyrics.lyric_size.signal(), chosen: Store.cells.presets.chosen.signal(), volume: Store.cells.playback.volume.signal(), eq: Store.cells.playback.eq.signal(), offsets: Store.cells.playback.offsets.signal() }.Signal.map(Store.prefs)

@@ -355,24 +355,34 @@ def check_effect_reuse(capture):
             (1, "requested", 7000000, None, 11),
             (1, "timed-out", 8000000, "timeout", 0),
             (1, "delivered", 8000000, None, 12),
+            (3, "waiting", 0, None, 7),
+            (3, "requested", 5000000, None, 8),
+            (3, "completed", 5500000, "ok", 0),
+            (3, "delivered", 6500000, None, 13),
+            (8, "waiting", 1000000, None, 7),
+            (8, "cancelled", 2000000, "cancelled", 0),
         ]
         db.executemany(
             "INSERT INTO effects(id,thread_id,effect_id,request,kind,event,ts_ns,bytes,outcome,turn_id) "
-            "VALUES(?,?,1,?,?,?,?,0,?,?)",
-            [(i, thread, 1 if i < 4 else 2 if i < 9 else 3, *event) for i, event in enumerate(events, start=1)],
+            "VALUES(?,?,?,?,?,?,?,0,?,?)",
+            [(i, thread, 2**52 + i if event[1] == "waiting" else 1, sum(i >= first for first in (1, 4, 9, 12, 16)), *event)
+             for i, event in enumerate(events, start=1)],
         )
         db.execute("DELETE FROM request_work")
         db.execute("UPDATE measurement_status SET status = 'complete', reason = '' WHERE family = 'request_work'")
         timings, counts, longest, work = reports(db, "effects")
         assert [r["op"] for r in work] == [None] and work[0]["evidence_status"] == "complete", work
-        assert [(r["kind"], r["requested"], r["delivered"]) for r in counts] == [(1, 2, 2), (13, 1, 1)], counts
-        assert counts[0]["timed_out"] == 1 and counts[1]["failed"] == 1, counts
+        assert [(r["kind"], r["requested"], r["delivered"]) for r in counts] == [(1, 2, 2), (3, 1, 1), (8, 0, 0), (13, 1, 1)], counts
+        assert counts[0]["timed_out"] == 1 and counts[3]["failed"] == 1, counts
+        assert [(r["waited"], r["cancelled"], r["still_open"]) for r in counts] == [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 0, 0)], counts
+        assert [(r["kind"], r["effects"], r["max_ms"]) for r in timings if r["metric"] == "slot wait"] == [(3, 1, 5.0)], timings
         assert [(r["kind_name"], r["p95_ms"]) for r in timings if r["metric"] == "total"] == [
-            ("http", 2.0), ("file digest", 4.0)
+            ("http", 2.0), ("timer", 6.5), ("file digest", 4.0)
         ], timings
         assert [(r["requested_in_turn"], r["delivered_in_turn"], r["outcome"]) for r in longest] == [
-            (9, 10, "failed"), (7, 8, "ok"), (11, 12, "timeout")
+            (8, 13, "ok"), (9, 10, "failed"), (7, 8, "ok"), (11, 12, "timeout")
         ], longest
+        assert (longest[0]["effect_id"], longest[0]["slot_wait_ms"], longest[0]["total_ms"]) == (1, 5.0, 6.5), longest
         # The third request did nothing, so the median of its kind is zero.
         db.executemany("INSERT INTO request_work(request,part,op,count) VALUES(?,?,?,?)",
                        [(1, "request", "main-wake", 4), (2, "after-end", "file-read", 2),

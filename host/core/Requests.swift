@@ -32,6 +32,8 @@ package final class Requests {
         let allowsUpdates: Bool
         /// It tells the app of something until the app cancels it, such as a clock.
         let watches: Bool
+        /// It can go on for good, so the engine counts it apart from the others.
+        let subscribes: Bool
         package let observation: (any RequestObservation)?
         package let work: RequestWork?
         var recordEnd: ((String) -> Void)? = nil
@@ -44,6 +46,8 @@ package final class Requests {
         /// What the request is, by its cause: the answers whose turn asked for
         /// it and its place among what that turn asked for.
         let key: UInt64
+        /// Its ticket, if it waited for a slot.
+        let ticket: UInt64?
         /// How much the turns of its answers have asked for.
         let asks = Asks()
     }
@@ -79,31 +83,36 @@ package final class Requests {
     package var latest: UInt64 { lastID }
 
     /// The requests that began after this number, are still open and end by
-    /// themselves, besides those of one kind.
-    package func open(since number: UInt64, besides kind: UInt16? = nil) -> [ServiceRequest] {
-        flights.values.filter { $0.request.id > number && !$0.watches && $0.kind != kind }.map(\.request)
+    /// themselves, besides those of one kind. One that waited began with its ticket.
+    package func open(since number: UInt64, ticket: UInt64 = 0, besides kind: UInt16? = nil) -> [ServiceRequest] {
+        flights.values.filter { $0.request.id > number && !$0.watches && $0.kind != kind && $0.ticket.map { $0 > ticket } != false }.map(\.request)
     }
 
     package func contains(_ request: ServiceRequest) -> Bool { flights[request.id] != nil }
 
     package func begin(_ id: UInt64, kind: UInt16, handler: (any RequestOwner)?, allowsUpdates: Bool,
-               watches: Bool = false, observe: (ServiceRequest) -> (any RequestObservation)? = { _ in nil }) {
+               watches: Bool = false, subscribes: Bool = false, key: UInt64? = nil, ticket: UInt64? = nil, observe: (ServiceRequest) -> (any RequestObservation)? = { _ in nil }) {
         precondition(!closed)
         guard id > lastID else { fatal("the engine used the request id \(id) again") }
         lastID = id
         let request = ServiceRequest(id: id)
         let startedAt = HostClock.now(), observation = observe(request)
-        let key: UInt64
-        if let cause {
-            cause.asks.count += 1
-            key = SeededBytes.key(cause.key, cause.asks.count)
-        } else {
-            key = JobTimes.rootKey()
-        }
         flights[id] = Flight(request: request, kind: kind, handler: handler, startedAt: startedAt,
-                             allowsUpdates: allowsUpdates, watches: watches, observation: observation, work: countedWork(for: observation), key: key)
+                             allowsUpdates: allowsUpdates, watches: watches, subscribes: subscribes, observation: observation, work: countedWork(for: observation), key: key ?? nextKey(), ticket: ticket)
         effectCountChanged(1)
         probes.report { $0.requestStarted(id: id, kind: kind, at: startedAt) }
+    }
+
+    /// The key of the next thing that this turn asks for.
+    package func nextKey() -> UInt64 {
+        guard let cause else { return JobTimes.rootKey() }
+        cause.asks.count += 1
+        return SeededBytes.key(cause.key, cause.asks.count)
+    }
+
+    /// How many requests of each kind take one of the slots that posts wait for.
+    package func slotsByKind() -> [UInt16: Int] {
+        flights.values.reduce(into: [:]) { if !$1.subscribes { $0[$1.kind, default: 0] += 1 } }
     }
 
     /// Run the turn of the answers to `answered`: what it asks for has them

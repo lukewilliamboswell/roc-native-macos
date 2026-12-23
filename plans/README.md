@@ -20,7 +20,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-125 plans: 32 small, 59 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+124 plans: 32 small, 58 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
@@ -65,7 +65,7 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 7 | 4 | 2 | 1 |
+| 3. Engine 0.10.0, grants, observatory | 6 | 4 | 1 | 1 |
 | 4. Apps and native UI | 18 | 6 | 7 | 5 |
 | 5. Files, desktop and security | 32 | 7 | 21 | 4 |
 | 6. Workers, network and media | 36 | 8 | 16 | 12 |
@@ -97,7 +97,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 | 287 | [Draw the vector pictures of an app on the picture queue](foundation/21-draw-vector-pictures-on-the-queue.md) | foundation | S |  |
 | 286 | [Name a damaged picture when an app is built](tooling/19-check-packaged-pictures.md) | tooling | S |  |
-| 295 | [Let a post wait for a free request slot](foundation/25-let-a-post-wait-for-a-slot.md) | foundation | M |  |
 
 ### 4. Apps and native UI
 

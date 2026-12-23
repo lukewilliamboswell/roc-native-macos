@@ -14,13 +14,16 @@ struct QuitNotice: Equatable {
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
     static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
-        var given = 0, saves = false
+        var given = 0, saves = false, waits = false
         var written: [String?] = []
         for item in items {
             switch item {
             case .given: given += 1
             case .asked, .systemCall: break
             case .saved(let name): written.append(name)
+            case .waits(let name):
+                written.append(name)
+                waits = true
             case .stored, .storedByJob: written.append(nil)
             case .saving: saves = true
             }
@@ -37,7 +40,7 @@ struct QuitNotice: Equatable {
         } else {
             (title, done, lost) = ("\(files(written)) are still being saved.", "they are saved", "the files are not saved")
         }
-        let late = saves && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
+        let late = waits || saves && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
         let state = responding ? "\(app) quits when \(done)." : late
         return .init(title: title, detail: "\(state) If you quit now, \(lost).", buttons: canStay ? [.quitAnyway, .cancel] : [.quitAnyway])
     }
@@ -122,7 +125,7 @@ final class QuitWait {
     private var afterAlert: (() -> Void)?
     private var looking = false
     /// This quit has waited for the files before this one, or was told not to.
-    private var settled: UInt64 = 0
+    private(set) var settled: UInt64 = 0
     /// The app is certain to end, and nothing more is accepted.
     private var ending = false
     private var callsGivenUp = false
@@ -260,7 +263,7 @@ final class QuitWait {
         let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving): break
+        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving), (.failed, .waits): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break

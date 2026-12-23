@@ -119,7 +119,7 @@ enum HostSplitTests {
         var stub = EngineStubResults()
         stub.keys = .ownedBytes(keys)
         stub.grantsCall = { .ownedBytes([0, 0, 0, 0, 0]) }
-        stub.version = 27
+        stub.version = 28
         stub.`init` = InitForHost(cmds: .ownedBytes(batch), state: state, work: .empty)
         stub.event = EventForHost(cmds: .empty, state: state, work: .empty)
         stub.handles = HandlesForHost(cmds: .empty, state: state, work: .empty)
@@ -127,14 +127,14 @@ enum HostSplitTests {
     }
 
     static let cases: [Case] = [
-        Case("HostSplitTests.rejectsLegacyProtocol", fatalMessage: "engine speaks protocol 23, this host speaks 27") {
+        Case("HostSplitTests.rejectsLegacyProtocol", fatalMessage: "engine speaks protocol 23, this host speaks 28") {
             var stub = mountStub()
             stub.version = 23
             roc_test_engine_set_results(stub)
             makeHost().start()
         },
         Case("HostSplitTests.mountBatchDumpsWindow") {
-            // Protocol 27: element 1 under the root, followed by its text.
+            // Protocol 28: element 1 under the root, followed by its text.
             var batch: [UInt8] = [0, 8]
             for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
             batch.append(0)

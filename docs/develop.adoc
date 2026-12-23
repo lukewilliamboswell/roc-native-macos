@@ -288,7 +288,7 @@ release workflow.
   builds the whole store again at each reference to `cells`, even if every
   cell's type is known. The annotation lets Roc build the store once, at
   compile time.
-  Without the annotation, a list or an outbox that the app does not fill yet
+  Without the annotation, a list that the app does not fill yet
   can also crash the build with `SIGSEGV` in `boxy_lowering`.
 * Group the cells of a store by feature, with a record inside the record:
   `{ search: { text: Engine.cell(""), results: Engine.cell([]) }.Engine.Cells, … }.Engine.Cells`,
@@ -299,8 +299,10 @@ release workflow.
   groups of 8. List the cells that change most often first, in the store and in
   each group: Music lists `player` and `media` first in `playback`, because every
   playback button writes them.
-* Post to an outbox at most once a turn: a decision that sends several
-  commands sends one list.
+* An outbox is a field of the store that `Engine.outbox_cell({})` describes, and
+  `Store.sending` says what sends its posts. A decision can post as often as it
+  needs to, to several outboxes, and all of it is sent in that order when the turn
+  ends.
 * `Engine.watch` and `Engine.watch_changes` never cancel what they asked
   for. Anything that must stop or restart when its value changes (an
   interval, a timer, a file read a newer one supersedes) belongs under

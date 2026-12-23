@@ -1,4 +1,4 @@
-// Requests in host/core/Requests.swift and TurnQueue, protocol 27.
+// Requests in host/core/Requests.swift and TurnQueue, protocol 28.
 // External producers post in FIFO order. The main actor accepts a frame
 // into TurnQueue while it is applying a batch, and a turn drains that queue.
 module service_requests_machine {

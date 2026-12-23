@@ -13,6 +13,7 @@ module effect_records_capture {
     if (row.name == "restore") rules::restore(row.args)
     else if (row.name == "checkpoint") rules::checkpoint
     else if (row.name == "matches") all { rules::matches(row.args), rules::checkpoint }
+    else if (row.name == "wait") rules::capture_wait(row.args)
     else if (row.name == "effect") rules::capture_effect(row.args)
     else if (row.name == "startWork") rules::capture_startWork(row.args)
     else if (row.name == "post") rules::capture_post(row.args)

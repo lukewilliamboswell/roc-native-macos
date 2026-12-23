@@ -51,7 +51,7 @@ main =
 	# Initialize the settings in Store.start and keep them up to date in Player.
 	Engine.program_store(
 		{ storage_keys: [Store.presets_key, Store.prefs_key], media: SystemFacts.queries },
-		Store.start,
+		|boot| Store.start(boot).sending(Player.senders()),
 		|_boot| Player.view(),
 	)
 		.with_workers([Export.task.registration(), Words.read.registration(), Editor.load.registration()])
