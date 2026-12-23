@@ -4,6 +4,7 @@
 import AppKit
 import HostCore
 import HostObserve
+import RocABI
 
 struct ListColumn {
     let key: String
@@ -195,6 +196,9 @@ struct ListPlace {
         if let node { return rows.index(of: node) }
         return revision == rows.placesRevision ? index : nil
     }
+
+    /// A row that left the held rows of a longer list still has its place there.
+    func keepsPlace(in rows: RowModel) -> Bool { revision == rows.placesRevision }
 }
 
 @MainActor
@@ -355,6 +359,19 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var selectable = true
     // Each gesture has a number, which the engine's answer names.
     private var gestures = 0
+    /// The app has yet to decide the last gesture, which can take a worker's
+    /// answer. The later input of the window waits behind it.
+    private(set) var isUndecided = false
+    private weak var undecided: InputStep?
+    /// Where the last step went to. The app can decide the next one at once if it
+    /// has that row, and asks a worker for every step if it hasn't.
+    private var arriving: ListPlace?
+    private var undecidedUntil: UInt64 = 0
+    private var isStep = false
+    private var undecidedTimer: Timer?
+    /// A person thinks that a window is broken when it hears nothing for so long,
+    /// and a worker that is well has read a list many times over.
+    private static let longestDecision: UInt64 = 5_000_000_000
     private var answeredRow: Int?
     private var focusSyncQueued = false
     private var focusViewport = 0..<0
@@ -846,6 +863,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             liveWheelScroll = false
             reportInput = nil
             rowModel.endWait()
+            decide()
         }
     }
 
@@ -1797,17 +1815,60 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// Send a gesture on the row that the user saw at a place. An open edit and
     /// the input that waits have their turns first, and can move the row.
     fileprivate func send(_ verb: String, at place: ListPlace? = nil, by steps: Int64? = nil) {
-        host?.finishEdit()
-        guard let host, let owner = selectionOwner else { return }
-        var words = [String(gestures + 1), owner.attrs["view-order"] ?? "0", verb]
-        if let place {
-            // The turn can also take the row away.
-            guard let index = position(of: place.node, from: place.index), index >= 0, index < rowModel.total else { return ignoreClick() }
-            words.append(String(index))
+        host?.inOrder(of: self) { [self] in
+            guard let host, let owner = selectionOwner else { return ignoreClick() }
+            var order = owner.attrs["view-order"] ?? "0", at: Int?
+            if let place {
+                at = place.index(in: rowModel)
+                if at == nil, owner.attrs["view-order"] == nil {
+                    // The app has to say that this means no row any more.
+                    (at, order) = (place.index, place.keepsPlace(in: rowModel) ? "0" : "1")
+                }
+                guard let at, at >= 0, order == "1" || at < rowModel.total else { return ignoreClick() }
+            }
+            gestures += 1
+            isUndecided = owner.attrs["view-order"] == nil
+            isStep = steps != nil
+            let words = [String(gestures), order, verb] + [at.map(String.init), steps.map(String.init)].compactMap { $0 }
+            host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
+            if isUndecided { waitForDecision() }
         }
-        if let steps { words.append(String(steps)) }
-        gestures += 1
-        host.dispatch("gesture", at: owner, text: words.joined(separator: " "))
+    }
+
+    private func waitForDecision() {
+        // The host also ends the wait, when nothing is left that can answer.
+        undecided = host?.keepPlace(of: self) { [weak self] in
+            self?.undecided = nil
+            self?.decide()
+        }
+        guard undecided != nil else { return isUndecided = false }
+        undecidedUntil = zl_clock() + Self.longestDecision
+        let timer = Timer(timeInterval: HostClock.seconds(Self.longestDecision), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endOverdueDecision() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        undecidedTimer = timer
+    }
+
+    /// The input behind the last gesture goes on.
+    private func decide() {
+        isUndecided = false
+        arriving = nil
+        undecidedTimer?.invalidate()
+        undecidedTimer = nil
+        guard let step = undecided else { return }
+        undecided = nil
+        host?.release(step)
+    }
+
+    /// A job that never ends must not leave the window deaf. A command behind the
+    /// gesture then finds that the selection still waits.
+    func endOverdueDecision() {
+        guard undecided != nil, zl_clock() >= undecidedUntil, let host else { return }
+        guard isUndecided else { return decide() }
+        (ownerWindow ?? host.primaryWindow).work.gestureOverdue += 1
+        Observe.current?.log("notice", "The app did not decide a gesture on a list within 5 seconds, so the input behind it went on.")
+        decide()
     }
 
     /// A click that needs no drag. AppKit follows any other, unless the row has
@@ -1911,13 +1972,19 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         // A view made again for the same list has sent none of the old ones.
         answeredRow = number == gestures && words.count == 2 ? Int(words[1]) : nil
+        if number == gestures { isUndecided = false }
     }
 
     /// Show the row that a gesture went to, once the batch's rows are in place.
     func showAnswer() {
-        guard let row = answeredRow else { return }
-        answeredRow = nil
-        if row < rowCount { table.scrollRowToVisible(row) }
+        if let row = answeredRow {
+            answeredRow = nil
+            if row < rowCount { table.scrollRowToVisible(row) }
+            if isStep, undecided != nil { arriving = ListPlace(row, in: rowModel) }
+        }
+        guard !isUndecided, undecided != nil else { return }
+        if let arriving, arriving.keepsPlace(in: rowModel), arriving.index < rowModel.total, rowModel.node(at: arriving.index) == nil { return }
+        decide()
     }
 
     private var handlesDeselect: Bool { selectionOwner?.listeners["deselect"] != nil }

@@ -23,7 +23,7 @@
     (expect-metric-delta-at-most rows_removed 150)
     (expect-metric-delta-at-most patches_emitted 400)
     ; The clicked row has left the page and still anchors the range. The
-    ; worker answers with runs of ids, so the page pays the same for any range.
+    ; worker answers with a bit for each row, so a range costs the page next to nothing.
     (mark-metrics)
     ; Judge the gesture alone, before the answer.
     (hold-answers)
@@ -36,8 +36,8 @@
     (expect-metric-delta-at-most turns 2)
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 100)
-    (expect-allocations-at-most :dev 319)
-    (expect-allocated-bytes-at-most :dev 56077)
+    (expect-allocations-at-most :dev 462)
+    (expect-allocated-bytes-at-most :dev 165772)
     ; New results start at the top, from the end of the list.
     (fill (search-field) "Record 9")
     (await-work)

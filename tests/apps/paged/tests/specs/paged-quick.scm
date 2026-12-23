@@ -4,6 +4,8 @@
     (worker-pool 1)
     (local-storage "records" "1000")
     (local-storage "delete" "yes"))
+  ; The list asks for rows further on while others load.
+  (expect-jobs :cancelled 4)
   (steps
     (await-work)
     (focus (list "Records"))
@@ -17,7 +19,7 @@
       (press "Backspace"))
     (await-work)
     (expect-visible (text "3 selected"))
-    (expect-visible (text "Deleted 3"))
+    (expect-visible (text "Deleted 3 from 200"))
     (scroll 0)
     (await-work)
     (select (list-row 2))
@@ -85,6 +87,7 @@
     (await-work)
     (expect-visible (text "1 selected"))
     (expect-selected (list-row 62) true)
-    ; Two pages served all the presses. The first five were for the steps before.
-    (expect-workers :answered 7)
+    ; Two pages served all the presses, with one job each for the press that left
+    ; the rows before them and one for the rows. The others are of the steps above.
+    (expect-workers :answered 11)
     (expect-work (input-ignored = 0))))

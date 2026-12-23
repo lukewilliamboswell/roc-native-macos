@@ -2,24 +2,32 @@ app [grants, main] { pf: platform "../../../../platform/main.roc" }
 
 import pf.Engine exposing [Elem]
 import pf.Grants
+import pf.RowSet
+import pf.System
 import pf.Ui
 import pf.Worker
-import Runs
 
 grants = Grants.use([Grants.workers])
 
 ## A long list whose rows stay in a worker. The page holds the rows near
-## those in sight and asks the worker for others as the user scrolls. It
-## selects records by id, and a worker finds the ids of a range.
+## those in sight and asks the worker for others as the user scrolls. The
+## selection is a `RowSet`, and the worker decides what the page can't.
 ## `records` in local storage sets how many rows the worker prepares.
 ## *Change Records* takes the first record away and adds one at the end.
 main : Engine.Program(_)
 main =
 	Engine.program_store(
-		{ storage_keys: ["records", "delete", "again", "clock"] },
+		{ storage_keys: ["records", "delete", "again", "clock", "next", "single"] },
 		|_| store,
-		|boot| view(U64.from_str(Engine.boot_storage(boot, "records") ?? "") ?? 1000, (if (Engine.boot_storage(boot, "delete").is_ok()) [deleting()] else []).concat(if (Engine.boot_storage(boot, "again").is_ok()) [reading_again()] else []).concat(if (Engine.boot_storage(boot, "clock").is_ok()) [counting()] else [])),
-	).with_workers([records.registration([find.registration(), keys_of.registration()])])
+		|boot| {
+			flag = |key, part| if (Engine.boot_storage(boot, key).is_ok()) [part()] else []
+			view(
+				U64.from_str(Engine.boot_storage(boot, "records") ?? "") ?? 1000,
+				if (Engine.boot_storage(boot, "single").is_ok()) One else Many,
+				[flag("delete", deleting), flag("again", reading_again), flag("clock", counting), flag("next", selecting_next)].join(),
+			)
+		},
+	).with_workers([records.registration([find.registration(), choose.registration()])])
 
 Record : { id : U64, name : Str }
 
@@ -32,7 +40,7 @@ Prepared : { version : U64, all : List(Record) }
 ## Everything that decides which records are shown and in what order.
 Question : { search : Str, order : [Oldest, Newest] }
 
-Page : { question : Question, version : U64, total : U64, start : U64, records : List(Record) }
+Page : Ui.ListPage(Question, Record)
 
 Failure : [DiskUnavailable]
 
@@ -51,41 +59,26 @@ find = records.task({
 	on_cancel: Finish,
 })
 
-## A gesture over several rows names positions. One on a single row names a
-## record.
-Gesture : [Rows(Ui.PageRanges(Question)), One({ id : U64, change : Ui.SelectChange })]
-
-## Positions mean records only under their question and version. Refuse a
-## range from another version, whose positions can name other records now, and
-## keep the gestures that name a record. Answer with runs of ids, so that a
-## long range stays a short answer.
-keys_of : Worker.PreparedTask(Source, Prepared, List(Gesture), { changes : List(Runs.Change), refused : Bool }, Failure)
-keys_of = records.task({
-	name: "roc-native-macos.fixture/paged/keys-of",
-	run!: |data, gestures| {
-		current = gestures.keep_if(
-			|gesture| match gesture {
-				Rows({ version, .. }) => version == data.version
-				One(_) => True
+## Decide the gestures that wait. Any line of the list is here, so read only the
+## ones asked for, and say which version they are from.
+choose : Worker.PreparedTask(Source, Prepared, { chosen : RowSet(Question), search : Str }, RowSet.Applied(Question), Failure)
+choose = records.task({
+	name: "roc-native-macos.fixture/paged/choose",
+	run!: |data, { chosen, search }| {
+		# Stand in for a job that never ends.
+		_ = if (search == "stuck") System.sleep!(3_600_000) else Ok({})
+		chosen.applied!(
+			|{ question, start, count, .. }| if (search == "fail") Err(DiskUnavailable) else {
+				found = matches(data.all, question)
+				Ok({ version: data.version, total: found.len(), lines: found.sublist({ start, len: count }).map(line_of) })
 			},
 		)
-		Ok({ changes: current.map(|gesture| ids_of(data, gesture)), refused: current.len() < gestures.len() })
 	},
 	on_cancel: Finish,
 })
 
-ids_of : Prepared, Gesture -> Runs.Change
-ids_of = |{ all, .. }, gesture| match gesture {
-	One({ id, change }) => Runs.one(id, change)
-	Rows({ question, change, .. }) => {
-		found = matches(all, question)
-		ids = |windows| Runs.of_ids(windows.map(|{ start, count }| found.sublist({ start, len: count }).map(|{ id, .. }| id)).join())
-		match change {
-			Replaced(rows) => Replaced(ids(rows))
-			Changed({ added, removed }) => Changed({ added: ids(added), removed: ids(removed) })
-		}
-	}
-}
+line_of : Record -> RowSet.Line
+line_of = |{ id, .. }| Row(id)
 
 page_of : Prepared, Question, Engine.Window -> Page
 page_of = |{ version, all }, question, window| {
@@ -93,7 +86,7 @@ page_of = |{ version, all }, question, window| {
 	total = found.len()
 	# A window past the end of a shorter list gives its last rows.
 	start = U64.min(window.start, total - U64.min(window.count, total))
-	{ question, version, total, start, records: found.sublist({ start, len: window.count }) }
+	{ question, version, total, start, rows: found.sublist({ start, len: window.count }) }
 }
 
 # end::records[]
@@ -124,13 +117,10 @@ everything = { search: "", order: Oldest }
 
 expect {
 	page = page_of(records_at(10), everything, { start: 4, count: 3 })
-	page.total == 10 and page.start == 4 and page.records.map(|{ id, .. }| id) == [4, 5, 6]
+	page.total == 10 and page.start == 4 and page.rows.map(|{ id, .. }| id) == [4, 5, 6]
 }
-expect page_of(records_at(10), { search: "Record 7", order: Oldest }, { start: 4, count: 3 }).records == [{ id: 7, name: "Record 7" }]
+expect page_of(records_at(10), { search: "Record 7", order: Oldest }, { start: 4, count: 3 }).rows == [{ id: 7, name: "Record 7" }]
 expect page_of(records_at(2), { search: "none", order: Newest }, { start: 4, count: 3 }).total == 0
-# The same positions are other records in another order.
-expect ids_of(records_at(10), Rows({ question: everything, version: 0, total: 10, change: Changed({ added: [{ start: 1, count: 2 }], removed: [{ start: 4, count: 1 }] }) })) == Changed({ added: [{ first: 1, count: 2 }], removed: [{ first: 4, count: 1 }] })
-expect ids_of(records_at(10), Rows({ question: { search: "", order: Newest }, version: 0, total: 10, change: Replaced([{ start: 1, count: 2 }]) })) == Replaced([{ first: 7, count: 2 }])
 
 store = Engine.store(
 	Paged,
@@ -141,9 +131,8 @@ store = Engine.store(
 		attempt: Engine.cell(0.U64),
 		page: Engine.cell(no_page),
 		page_failed: Engine.cell(Bool.False),
-		range_problem: Engine.cell(NoProblem),
-		waiting: Engine.cell(no_gestures),
-		selected: Engine.cell(no_runs),
+		choice_problem: Engine.cell(NoProblem),
+		chosen: Engine.cell(no_rows),
 		ticks: Engine.cell(0.U64),
 	}.Engine.Cells,
 )
@@ -156,9 +145,8 @@ cells : {
 	attempt : Engine.Cell(_, U64),
 	page : Engine.Cell(_, Page),
 	page_failed : Engine.Cell(_, Bool),
-	range_problem : Engine.Cell(_, [NoProblem, Unread, Changed]),
-	waiting : Engine.Cell(_, List(Gesture)),
-	selected : Engine.Cell(_, List(Runs.Run)),
+	choice_problem : Engine.Cell(_, [NoProblem, Unread, Changed]),
+	chosen : Engine.Cell(_, RowSet(Question)),
 	ticks : Engine.Cell(_, U64),
 }
 cells = store.cells()
@@ -169,16 +157,13 @@ first_window : Engine.Window
 first_window = { start: 0, count: 64 }
 
 no_page : Page
-no_page = { question: everything, version: 0, total: 0, start: 0, records: [] }
+no_page = { question: everything, version: 0, total: 0, start: 0, rows: [] }
 
-no_runs : List(Runs.Run)
-no_runs = []
+no_rows : RowSet(Question)
+no_rows = RowSet.none()
 
-no_gestures : List(Gesture)
-no_gestures = []
-
-view : U64, List(Elem(Engine.StoreRoot(_))) -> Elem(Engine.StoreRoot(_))
-view = |count, more| Ui.vstack(
+view : U64, [One, Many], List(Elem(Engine.StoreRoot(_))) -> Elem(Engine.StoreRoot(_))
+view = |count, selects, more| Ui.vstack(
 	{ padding: All(16), align: Fill, width: AtLeast(360) },
 	[
 		Ui.search_field(
@@ -188,11 +173,11 @@ view = |count, more| Ui.vstack(
 		Ui.button("Reverse", { on_press: Engine.does([cells.question.update(|question| { ..question, order: if (question.order == Oldest) Newest else Oldest })]) }),
 		Ui.button("Change Records", { on_press: Engine.does([cells.version.update(|version| version + 1)]) }),
 		pages(count),
-		range_keys(count),
-		list(),
-		Ui.text(cells.selected.signal().map(|runs| "${Runs.count(runs).to_str()} selected"), {}),
+		choosing(count),
+		list(selects),
+		Ui.text(cells.chosen.signal().map(|set| "${set.count().to_str()} selected"), {}),
 		Engine.when(
-			cells.page_failed.signal().map2(cells.range_problem.signal(), |page, range| page or range == Unread),
+			cells.page_failed.signal().map2(cells.choice_problem.signal(), |page, choice| page or choice == Unread),
 			|| Ui.hstack(
 				{},
 				[
@@ -203,15 +188,15 @@ view = |count, more| Ui.vstack(
 			|| Ui.empty(),
 		),
 		Engine.when(
-			cells.range_problem.signal().map(|problem| problem == Changed),
-			|| Ui.text("The records changed. Select the range again.", {}),
+			cells.choice_problem.signal().map(|problem| problem == Changed),
+			|| Ui.text("The records changed. Select the record again.", {}),
 			|| Ui.empty(),
 		),
 	].concat(more),
 )
 
 ## Delete says what it would remove, so that a spec can tell whether an
-## earlier click came first.
+## earlier click came first. The line below says whether one still waits.
 deleting : () -> Elem(Engine.StoreRoot(_))
 deleting = || Engine.state(
 	"",
@@ -219,9 +204,37 @@ deleting = || Engine.state(
 		{},
 		[
 			Ui.text(deleted.signal(), {}),
-			Ui.shortcut([Ui.plain_key("Backspace")], { on_key: deleted.update_by(cells.selected.signal(), |_, runs| "Deleted ${Runs.count(runs).to_str()}") }),
+			Ui.text(cells.chosen.signal().map(|set| if (set.is_waiting()) "Waiting" else "Settled"), {}),
+			Ui.shortcut(
+				[Ui.plain_key("Backspace")],
+				{
+					on_key: deleted.update_by(
+						cells.chosen.signal(),
+						|_, set| match set.rows() {
+							Ok(rows) => "Deleted ${set.count().to_str()} from ${(rows.runs().first() ?? { first: 0, count: 0 }).first.to_str()}"
+							Err(Waiting) => "Nothing deleted"
+						},
+					),
+				},
+			),
 		],
 	),
+)
+
+## The app selects the next record itself. The list doesn't scroll to it.
+selecting_next : () -> Elem(Engine.StoreRoot(_))
+selecting_next = || Ui.button(
+	"Select Next",
+	{
+		on_press: Engine.does([
+			cells.chosen.update(
+				|set| match set.rows() {
+					Ok(rows) => set.only(RowSet.Rows.of(rows.runs().map(|{ first, .. }| first + 1)))
+					Err(Waiting) => set
+				},
+			),
+		]),
+	},
 )
 
 ## Ask for the same rows of the same records once more.
@@ -251,103 +264,40 @@ pages = |count| Engine.watch_latest(
 	),
 )
 
-list : () -> Elem(Engine.StoreRoot(_))
-list = || {
-	chosen = { page: cells.page.signal(), runs: cells.selected.signal(), waiting: cells.waiting.signal() }.Engine.Signal.map(shown_on)
-	# Derived, so that a change works the ids out once and not in every row.
-	Engine.derive(
-		chosen,
-		|ids| Ui.paged_list(
-			{
-				label: "Records",
-				# From the answer, so the list moves when the new rows arrive.
-				filter: cells.page.signal().map(|{ question, .. }| question.search),
-				on_deselect: Handled(Engine.does([cells.selected.set(no_runs), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)])),
-			},
-			{
-				page: cells.page.signal().map(
-					|{ question, version, total, start, records: held }| {
-						question,
-						version,
-						total,
-						start,
-						rows: Engine.Rows.distinct(held, |{ id, .. }| id.to_str()),
-					},
-				),
-				on_window: Engine.handle(|asked| [cells.wanted.set(asked)]),
-				selection: Many({ count: cells.selected.signal().map(Runs.count), on_select_range: Engine.handle(|asked| [cells.waiting.update(|gestures| gestures.append(Rows(asked)))]) }),
-			},
-			|record| Ui.row(
-				{
-					selected: record.item().map2(ids.lift_row(), |{ id, .. }, held| if (held.contains(id)) Selected else Unselected),
-					on_select: Engine.handle_by(
-						record.item().map2(cells.waiting.signal(), |{ id, .. }, gestures| (id, gestures.is_empty())),
-						|(id, settled), change|
-							if change == Replaced {
-								# A new selection drops the gestures still being read.
-								[cells.selected.set([{ first: id, count: 1 }]), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)]
-							} else if settled {
-								[cells.selected.update(|runs| Runs.apply(runs, Runs.one(id, change)))]
-							} else {
-								# Gestures take effect in the order the user made them.
-								[cells.waiting.update(|gestures| gestures.append(One({ id, change })))]
-							},
-					),
-				},
-				[Ui.text(record.item().map(|{ name, .. }| name), {})],
-			),
-		),
+list : [One, Many] -> Elem(Engine.StoreRoot(_))
+list = |selects| {
+	selecting = {
+		chosen: cells.chosen.signal(),
+		line: line_of,
+		on_gesture: Engine.handle(|gesture| [cells.chosen.update(|set| set.asked(gesture)), cells.choice_problem.set(NoProblem)]),
+	}
+	Ui.paged_list(
+		{
+			label: "Records",
+			# From the answer, so the list moves when the new rows arrive.
+			filter: cells.page.signal().map(|{ question, .. }| question.search),
+		},
+		{
+			page: cells.page.signal(),
+			key: |{ id, .. }| id.to_str(),
+			on_window: Engine.handle(|asked| [cells.wanted.set(asked)]),
+			selection: if (selects == Many) SelectMany(selecting) else SelectOne(selecting),
+		},
+		|record| Ui.table_row({}, [Ui.text(record.item().map(|{ name, .. }| name), {})]),
 	)
 }
 
-## The ids to show as selected on this page. The gestures that wait for the
-## worker count too, so the list shows what the user did at once.
-shown_on : { page : Page, runs : List(Runs.Run), waiting : List(Gesture) } -> List(U64)
-shown_on = |{ page: { question, version, start, records: held, .. }, runs, waiting }| {
-	# Each record looks through only the runs that reach this page.
-	near = Runs.near(runs, held.map(|{ id, .. }| id))
-	rows = held.map_with_index(|{ id, .. }, index| { id, place: start + index, on: Runs.contains(near, id) })
-	# One pass over the page for each gesture, in the order the user made them.
-	waiting
-		.fold(
-			rows,
-			|before, gesture| match gesture {
-				One({ id, change }) => before.map(|row| if (row.id == id) { ..row, on: change != Removed } else row)
-				Rows(range) if range.question == question and range.version == version => match range.change {
-					Replaced(windows) => {
-						only = places(windows)
-						before.map(|row| { ..row, on: Runs.contains(only, row.place) })
-					}
-					Changed({ added, removed }) => {
-						(more, fewer) = (places(added), places(removed))
-						before.map(|row| { ..row, on: Runs.contains(more, row.place) or (row.on and !Runs.contains(fewer, row.place)) })
-					}
-				}
-				Rows({ change: Replaced(_), .. }) => before.map(|row| { ..row, on: Bool.False })
-				Rows(_) => before
-			},
-		)
-		.keep_if(|{ on, .. }| on)
-		.map(|{ id, .. }| id)
-}
-
-places : List(Engine.Window) -> List(Runs.Run)
-places = |windows| windows.map(|{ start, count }| { first: start, count })
-
-## Turn the gestures into ids in the worker that holds the rows. They wait
-## until they are read, so a failure loses none of the selection.
-range_keys : U64 -> Elem(Engine.StoreRoot(_))
-range_keys = |count| Engine.watch_latest(
-	{ waiting: cells.waiting.signal(), version: cells.version.signal(), attempt: cells.attempt.signal() }.Engine.Signal,
-	|{ waiting, version, .. }| if (waiting.is_empty()) [] else [keys_of.ask({ init: Value({ count, version }), input: waiting })],
+## Ask the worker while gestures wait. They stay in the set until they are
+## decided, so a failure loses none, and the next click asks again for all.
+choosing : U64 -> Elem(Engine.StoreRoot(_))
+choosing = |count| Engine.watch_latest(
+	{ chosen: cells.chosen.signal(), version: cells.version.signal(), search: cells.question.signal().map(|{ search, .. }| search), attempt: cells.attempt.signal() }.Engine.Signal,
+	|{ chosen, version, search, .. }| if (chosen.is_waiting()) [choose.ask({ init: Value({ count, version }), input: { chosen, search } })] else [],
 	Engine.react(
 		|_, answer| match answer {
-			Ok({ changes, refused }) => [
-				cells.selected.update(|held| changes.fold(held, Runs.apply)),
-				cells.waiting.set(no_gestures),
-				cells.range_problem.set(if (refused) Changed else NoProblem),
-			]
-			Err(_) => [cells.range_problem.set(Unread)]
+			Ok(Applied(set)) => [cells.chosen.update(|here| here.answered(set)), cells.choice_problem.set(NoProblem)]
+			Ok(RowsChanged(set)) => [cells.chosen.update(|here| here.answered(set)), cells.choice_problem.set(Changed)]
+			Err(_) => [cells.choice_problem.set(Unread)]
 		},
 	),
 )

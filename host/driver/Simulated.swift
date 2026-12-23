@@ -145,6 +145,7 @@ extension Host {
         guard serviceTable[8]?.moveClock(by: UInt64(ms)) ?? true else { return .failed("advance-time moves the clock of worker jobs by at most 146 years in all", nil) }
         if let problem = held.advanceTime(by: ms, deliver: deliverHeld) { return .failed(problem, nil) }
         serviceTable[8]?.endOverdue()
+        endOverdueDecisions()
         guard computing != nil else { return .next }
         if let problem = await awaitComputing(nil) { return .failed(problem, nil) }
         if serviceTable[8]?.watchedEnded == true {

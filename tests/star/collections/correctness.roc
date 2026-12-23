@@ -3,11 +3,27 @@ app [target] {
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
+import GestureCases
 import pf.ListWords
 import star.Fuzz
 import star.Star
 
 target = Star.suite([
+	Fuzz.target_with!({
+		name: "gestures-agree",
+		generator: {
+			events: Fuzz.list({ kind: Fuzz.u8, a: Fuzz.u64_in(0, 1023), b: Fuzz.u64_in(0, 1023) }.Fuzz, 12),
+			page: { start: Fuzz.u64_in(0, 12), count: Fuzz.u64_in(0, 12) }.Fuzz,
+		}.Fuzz,
+		test!: |session| {
+			wrong = GestureCases.agree!(session)
+			if (wrong.is_empty()) Fuzz.keep else crash Str.join_with(wrong, "\n")
+		},
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "a-drag-from-a-heading", revision: "1", make: || { events: [{ kind: 8, a: 9, b: 0 }, { kind: 12, a: 0, b: 0 }], page: { start: 3, count: 6 } } }),
+		],
+	}),
 	Fuzz.target_with({
 		name: "column-words",
 		generator: Fuzz.map2(Fuzz.str, Fuzz.u64, |heading, width| { heading, width: (width % 4294967296).to_u32_wrap() }),

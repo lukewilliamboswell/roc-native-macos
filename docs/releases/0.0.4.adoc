@@ -162,9 +162,7 @@ app. Remove the app's own selected keys and its handlers for them:
 `cells.table.selection`, `Engine.selected_in` and `Engine.handle_shown` replace them.
 
 `Ui.list` selects one row at a time. For several rows use a `table_list`.
-A `Ui.paged_list` takes `selection` in its `Ui.PageSource`, with a `Ui.PageRanges`
-for the rows of a Shift-click or a drag, `Replaced(rows)` or
-`Changed({ added, removed })`. A row's `on_select` now receives a
+A row's `on_select` now receives a
 `Ui.SelectChange`. A handler for a single selection can ignore it.
 
 Shift-Option-Up and Shift-Option-Down in a `table_list` keep the other selected rows, as a
@@ -189,8 +187,12 @@ Pass a list's search text, or whatever else decides which rows it shows, as
 Use `Ui.paged_list` for rows the page doesn't hold, such as those in a
 worker's database. Supply one page at a time: the question it answers, the
 version of the data, the total, the position of its first row and the rows. The list asks for more as
-the user scrolls, and names the rows of a Shift-click by position,
-question and version.
+the user scrolls. Its template returns a `Ui.table_row`.
+
+A `Ui.paged_list` that selects rows takes `SelectOne` or `SelectMany` with a `RowSet`,
+which holds the selected rows and the gestures that only the worker can decide. Every click
+and arrow key counts, also on a row that has not loaded. See
+xref:../ui.adoc#paged-list-selection[Rows of a paged list].
 
 Click a `Ui.editable_text` label to edit it in place. To-Do uses it
 to rename tasks without losing their notes or reminders.

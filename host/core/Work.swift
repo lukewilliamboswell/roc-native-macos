@@ -4,7 +4,7 @@ import Synchronization
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
-    case analysisWake, textDraw, inputIgnored
+    case analysisWake, textDraw, inputIgnored, gestureOverdue
     case fileOpen, fileRead, fileReadBytes, updateSent, updateGiven, updateWait, progressMade, progressGiven, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode, requestBytes, shortcutVisit, rowHeight
     case databaseStep, databasePrepare, databaseRow
     case tcpReceive, tcpReceiveBytes, tcpSend, tcpSendBytes, lineCopyBytes, lineSearchBytes
@@ -33,6 +33,7 @@ package enum WorkOp: Int, CaseIterable {
         case .analysisWake: "analysis-wake"
         case .textDraw: "text-draw"
         case .inputIgnored: "input-ignored"
+        case .gestureOverdue: "gesture-overdue"
         case .fileOpen: "file-open"
         case .fileRead: "file-read"
         case .fileReadBytes: "file-read-bytes"
@@ -93,6 +94,8 @@ package struct WorkCounters {
     package var textDraw: Int64 = 0
     /// What a person did that the app could not hear any more.
     package var inputIgnored: Int64 = 0
+    /// Gestures on a list that the app took too long to decide.
+    package var gestureOverdue: Int64 = 0
     /// Files the host opened for the app.
     package var fileOpen: Int64 = 0
     /// Calls that read from a file.
@@ -220,6 +223,7 @@ package struct WorkCounters {
             case .analysisWake: analysisWake
             case .textDraw: textDraw
             case .inputIgnored: inputIgnored
+            case .gestureOverdue: gestureOverdue
             case .fileOpen: fileOpen
             case .fileRead: fileRead
             case .fileReadBytes: fileReadBytes
@@ -272,6 +276,7 @@ package struct WorkCounters {
             case .analysisWake: analysisWake = newValue
             case .textDraw: textDraw = newValue
             case .inputIgnored: inputIgnored = newValue
+            case .gestureOverdue: gestureOverdue = newValue
             case .fileOpen: fileOpen = newValue
             case .fileRead: fileRead = newValue
             case .fileReadBytes: fileReadBytes = newValue

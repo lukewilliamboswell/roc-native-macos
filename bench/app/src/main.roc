@@ -4,6 +4,7 @@ import Bench exposing [Config]
 import pf.Engine exposing [Elem, File, Signal, State]
 import pf.Files
 import pf.Grants
+import pf.RowSet
 import pf.Sqlite
 import pf.System
 import pf.Cmd
@@ -29,7 +30,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), endless.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), choose_rows.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
@@ -47,7 +48,7 @@ store = Engine.store(
 			text: Engine.cell(""),
 		}.Engine.Cells,
 		ticking: Engine.cell(Bool.False),
-		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), spans: Engine.cell([]) }.Engine.Cells,
+		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), chosen: Engine.cell(RowSet.none()) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
 		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), whole: Engine.cell(NoFile) }.Engine.Cells,
@@ -71,7 +72,7 @@ cells : {
 		text : Engine.Cell(_, Str),
 	},
 	ticking : Engine.Cell(_, Bool),
-	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), spans : Engine.Cell(_, List(Engine.Window)) },
+	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), chosen : Engine.Cell(_, RowSet({})) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
 	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
@@ -153,7 +154,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	TableRows => table_rows()
 	Heights(InSight) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_in_sight()])
 	Heights(Whole) => Ui.vstack({ spacing: 4, align: Fill, width: Fill }, [add_page(), heights_whole()])
-	Paged => paged_rows(size)
+	Paged(order) => paged_rows(size, order)
 	Outline => outline_rows()
 	Tiles => tile_rows()
 	Breadth => Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])
@@ -487,50 +488,46 @@ table_rows = || {
 }
 
 ## Rows of a collection the page never holds. Each request makes its page
-## from the positions asked for, as a worker would read them.
-paged_rows : U64 -> Elem(Engine.StoreRoot(_))
-paged_rows = |total| {
-	chosen_count = cells.paged.spans.signal().map(|spans| spans.fold(0, |sum, { count, .. }| sum + count))
-	Ui.vstack(
-		{ spacing: 4, align: Fill, width: Fixed(520) },
-		[
-			Ui.paged_list(
-				{
-					label: "Bench pages",
-					opening_height: 420,
-					sort: Engine.const(Unsorted),
+## from the positions asked for, as a worker would read them. A job decides the
+## gestures that reach further.
+paged_rows : U64, [Sorted, Shuffled] -> Elem(Engine.StoreRoot(_))
+paged_rows = |total, order| Ui.vstack(
+	{ spacing: 4, align: Fill, width: Fixed(520) },
+	[
+		Ui.paged_list(
+			{
+				label: "Bench pages",
+				opening_height: 420,
+				sort: Engine.const(Unsorted),
+			},
+			{
+				page: cells.paged.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, { total, order }) }),
+				key: U64.to_str,
+				on_window: Engine.handle(|window| [cells.paged.wanted.set(window), cells.paged.windows.update(|count| count + 1)]),
+				selection: SelectMany({ chosen: cells.paged.chosen.signal(), line: |id| Row(id), on_gesture: Engine.handle(|gesture| [cells.paged.chosen.update(|set| set.asked(gesture))]) }),
+			},
+			|entry| Ui.table_row({}, [Ui.text(entry.item().map(|id| Bench.label(id, 0)), {})]),
+		),
+		Engine.watch_latest(
+			cells.paged.chosen.signal(),
+			|chosen| if (chosen.is_waiting()) [choose_rows.ask({ chosen, total, order })] else [],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(Applied(set)) | Ok(RowsChanged(set)) => [cells.paged.chosen.update(|here| here.answered(set))]
+					Err(_) => []
 				},
-				{
-					page: cells.paged.wanted.signal().map(|window| { question: {}, version: 0, total, start: window.start, rows: Bench.page(window, total) }),
-					on_window: Engine.handle(|window| [cells.paged.wanted.set(window), cells.paged.windows.update(|count| count + 1)]),
-					selection: Many({ count: chosen_count, on_select_range: Engine.handle(|{ change, .. }| [cells.paged.spans.update(|spans| Bench.with_rows(spans, change))]) }),
-				},
-				page_row,
 			),
-			Ui.text(chosen_count.map(|count| "${count.to_str()} selected"), {}),
-			Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
-		],
-	)
-}
+		),
+		Ui.text(cells.paged.chosen.signal().map(|chosen| "${chosen.count().to_str()} selected"), {}),
+		Ui.text(cells.paged.windows.signal().map(|count| "${count.to_str()} windows asked"), {}),
+	],
+)
 
-page_row : Engine.RowRef(Engine.StoreRoot(_), U64) -> Elem(Engine.Row(Engine.StoreRoot(_), U64))
-page_row = |entry| {
-	item = entry.item()
-	Ui.row(
-		{
-			selected: item.map2(cells.paged.spans.signal().lift_row(), |id, spans| if (Bench.in_spans(spans, id)) Selected else Unselected),
-			on_select: Engine.handle_by(
-				item,
-				|id, change| match change {
-					Replaced => [cells.paged.spans.set([{ start: id, count: 1 }])]
-					Added => [cells.paged.spans.update(|spans| Bench.with_span(spans, { start: id, count: 1 }))]
-					Removed => [cells.paged.spans.update(|spans| Bench.without(spans, { start: id, count: 1 }))]
-				},
-			),
-		},
-		[Ui.text(item.map(|id| Bench.label(id, 0)), {})],
-	)
-}
+choose_rows : Worker.Task({ chosen : RowSet({}), total : U64, order : [Sorted, Shuffled] }, RowSet.Applied({}), {})
+choose_rows = Worker.task({
+	name: "bench/app/choose-rows",
+	run!: |{ chosen, total, order }| chosen.applied!(|{ start, count, .. }| Ok({ version: 0, total, lines: Bench.page({ start, count }, { total, order }).map(|id| Row(id)) })),
+})
 
 ## One folder that holds every other row. Toggle closes and opens it.
 outline_rows : () -> Elem(Engine.StoreRoot(_))
@@ -1359,10 +1356,11 @@ database_book = |size| Engine.state(
 			Ui.paged_list(
 				{ label: "Book", width: Fixed(420), height: Fixed(300) },
 				{
-					page: st.signal().map(|{ shown: { version, total, start, rows: held }, .. }| { question: {}, version, total, start, rows: Engine.Rows.distinct(held, |{ id, .. }| id.to_str()) }),
+					page: st.signal().map(|{ shown: { version, total, start, rows: held }, .. }| { question: {}, version, total, start, rows: held }),
+					key: |{ id, .. }| id.to_str(),
 					on_window: st.set_value(|book, window| ask_for(book, See(window))),
 				},
-				|entry| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(entry.item().map(|{ name, .. }| name), {})]),
+				|entry| Ui.table_row({}, [Ui.text(entry.item().map(|{ name, .. }| name), {})]),
 			),
 			Engine.watch_latest(
 				st.signal().map(|{ ask, .. }| ask),

@@ -440,6 +440,35 @@ The expect passes, but the diagnostic makes the command exit with status
 `Spec.roc` copies before renaming the chord decoder.
 This is [roc#14152](https://github.com/roc-lang/roc/issues/14152), which is open.
 
+## A mistake in a module of the platform crashes the check
+
+- Name: `broken-platform-module`
+- Seen with: 0.1.0
+- Marked in: nothing
+- Upstream: none found for this program.
+  [roc#14186](https://github.com/roc-lang/roc/issues/14186), which is open, has
+  the same crash in place of a syntax error.
+
+`roc check` can crash where it should report a mistake. It needs a mistake in a
+module that the platform exposes and other modules use. In the same program
+outside a platform the mistake is reported. Replace all of
+`platform/RowSet.roc` with these two lines and run the command.
+
+```roc
+	size : U64,
+}.{
+```
+
+```sh
+roc check platform/main.roc
+```
+
+It exits 139 with `SIGSEGV` in `post-check boxy_lowering`. A smaller mistake can
+do the same. One was a record that names a field before the record it
+extends, `{ start, ..found }`. Correct code isn't affected, so nothing works
+around it. Take the last change back, or check the module by itself in another
+directory, to see the message.
+
 ## A cached test run crashes on a type that is not declared
 
 - Name: `cached-undeclared-type`
@@ -653,7 +682,8 @@ the program above.
   `tests/apps/stored-files/src/main.roc`, `tests/apps/streams/src/main.roc`,
   `tests/apps/surface/src/main.roc`, `tests/apps/tcp/src/main.roc`,
   `tests/apps/windows/src/main.roc`, `tests/apps/worker-waits/src/main.roc`,
-  `tests/apps/workers/src/main.roc`, `tests/star/ui/BuilderCost.roc`
+  `tests/apps/workers/src/main.roc`,
+  `tests/star/collections/GestureCases.roc`, `tests/star/ui/BuilderCost.roc`
 - Upstream: no issue found.
   [roc#13549](https://github.com/roc-lang/roc/pull/13549), merged on 2026-11-26
   and not in 0.1.0, evaluates such a value once.

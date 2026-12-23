@@ -1,5 +1,6 @@
 ; The page never holds these rows. Mounting, scrolling and choosing a range
-; cost one page of rows, however many there are. Each step stays clear of the
+; cost one page of rows, however many there are, and a job reads the rows of the
+; range. Each step stays clear of the
 ; last row, where a page has fewer rows to make.
 (test "paged"
   (setup
@@ -23,12 +24,13 @@
     ; The first row has left the page and still anchors the range.
     (mark-metrics)
     (select (list-row 8000) :shift)
+    (await-work)
     (expect-growth constant)
     (expect-visible (text "8000 selected"))
     (expect-metric-delta-at-most turns 2)
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 100)
-    (expect-allocations-at-most :dev 225)
+    (expect-allocations-at-most :dev 505)
     (scroll (list 1) 4000)
     (expect-growth constant)
     (expect-selected (list-row 4001) true)

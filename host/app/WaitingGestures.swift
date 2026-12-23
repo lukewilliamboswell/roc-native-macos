@@ -81,8 +81,20 @@ extension Host {
             let onlyTimers = followed.subtracting(open).union(followed.intersection(answers)).isSubset(of: timers)
             follow(open.union(begun(besides: onlyTimers ? TimerService.once : nil)), for: other)
         }
-        guard let list, nodes[list] != nil else { return }
-        follow((loads[list] ?? []).filter(isOpen).union(begun()), for: list)
+        guard let list, let node = nodes[list] else { return }
+        var open = (loads[list] ?? []).filter(isOpen).union(begun())
+        // An app that does one job at a time asks for the gesture only once the job
+        // before it has ended. A stream, a watch and a timer end nothing like that.
+        if (node.view as? ListBox)?.isUndecided == true, begun(besides: TimerService.once).isEmpty {
+            open.formUnion(waiting.open(since: 0, besides: TimerService.once))
+            open.formUnion(requests.open(since: 0, besides: TimerService.once))
+        }
+        follow(open, for: list)
+    }
+
+    /// What a spec's clock has made overdue.
+    func endOverdueDecisions() {
+        for list in turnQueue.waiting().compactMap(\.list) { (nodes[list]?.view as? ListBox)?.endOverdueDecision() }
     }
 
     /// The answers of a list's loads don't share a turn with others. What begins

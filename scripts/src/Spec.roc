@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, GestureOverdue, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -1450,6 +1450,7 @@ known_counters = [
 	{ name: "display-forced", counter: DisplayForced, varies: ByWork },
 	{ name: "analysis-wake", counter: AnalysisWake, varies: ByWork },
 	{ name: "input-ignored", counter: InputIgnored, varies: ByWork },
+	{ name: "gesture-overdue", counter: GestureOverdue, varies: ByWork },
 	{ name: "file-open", counter: FileOpen, varies: ByWork },
 	{ name: "file-read", counter: FileRead, varies: ByWork },
 	{ name: "file-read-bytes", counter: FileReadBytes, varies: ByWork },

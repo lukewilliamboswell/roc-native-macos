@@ -863,10 +863,11 @@ flowchart LR
   when nothing in the queue can run. Once it is about to exit, those last turns open no
   alert, sheet or popover, because nobody could answer it.
 . *Answers that follow one another share a turn.* See <<shared-answers>>.
-. *A gesture can wait for a row, and holds its window.* A `table_list` sends the
-  row's position at once, loaded or not. In a `paged_list` or a tile grid only
-  the row can say what a click or an arrow key means. When it has not
-  loaded, the gesture keeps its place in `TurnQueue`, as a step that waits
+. *A gesture can wait for a row or a decision, and holds its window.* A `table_list` sends the
+  row's position at once, loaded or not, and has the answer in the same turn. A `paged_list` sends it at once
+  too, but its app can need a job to decide it. In a tile grid only
+  the row can say what a click or an arrow key means. When the row has not
+  loaded or the app has not decided, the gesture keeps its place in `TurnQueue`, as a step that waits
   (`host/app/WaitingGestures.swift`). What else the person does in that window stays
   behind it, because it can depend on what the gesture selects. The answers of
   services, the list's request for rows, and the input of other windows pass.
@@ -903,8 +904,13 @@ The wait lasts as long as a request that loads the row is open: one
   another answer begins isn't taken for a load. When none is open any more, the gesture runs with its row, or
   counts as `input-ignored` without it. When the list leaves, it
   counts too. When the order, the total or the question changes, a click
-  counts, and an arrow key goes on from the selected row. There is no time limit in the host. An app that wants one
-  sets the timeout of its job. Closing the window and quitting end the wait first,
+  counts, and an arrow key goes on from the selected row. There is no time limit in the host for a row. An app that wants one
+  sets the timeout of its job. The wait for a decision ends in the same way, with two differences. An app can do one
+  job at a time, and ask for the gesture only once an older job has ended. So when the gesture's turn began no
+  request, it waits for every open request that ends by itself, and for what those lead to. A stream, a subscription and
+  a timer don't count. And after five seconds the input goes on in any case, because a job that never
+  ends must not leave the window deaf. `gesture-overdue` counts that. A command then finds that the selection still waits.
+  Closing the window and quitting end the wait first,
   and deliver what stands behind it. So do the keys for both. The
   keys that hide the app or minimize the window work at once too, and leave the rest waiting.
 . *A removed node has no input.* The engine reuses node ids. When a batch

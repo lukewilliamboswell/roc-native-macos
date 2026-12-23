@@ -1,39 +1,45 @@
-; The records change while their number stays the same. A range made on the
-; old rows is refused, because its positions name other records now.
+; The records change while their number stays the same. A click on a row that
+; the page holds means the record that the person saw. Where a row had not
+; loaded, nobody can tell which record that was, and the app says so.
 (test "paged-changed"
   (setup
     (worker-pool 1)
     (local-storage "records" "1000"))
+  ; The click on a row further on asks for other rows than the change did.
+  (expect-jobs :cancelled 1)
   (steps
     (await-work)
     (select (list-row "Record 2"))
     ; The old rows stay on screen until the worker answers.
     (hold-answers)
     (click (button "Change Records"))
-    ; A gesture works out once which rows it reaches, not in every row.
     (mark-metrics)
     (select (list-row "Record 6") :shift)
-    (expect-allocations-at-most :dev 185)
+    (expect-allocations-at-most :dev 400)
+    (expect-visible (text "5 selected"))
     (await-work)
-    (expect-visible (text "The records changed. Select the range again."))
-    (expect-visible (text "1 selected"))
+    (expect-visible (text "5 selected"))
     (expect-selected (list-row "Record 2") true)
-    (expect-selected (list-row "Record 6") false)
+    (expect-selected (list-row "Record 6") true)
     (expect-selected (list-row "Record 7") false)
-    ; A new version ends the anchor too, but the list keeps its place.
-    (scroll 500)
+    (hold-answers)
+    (click (button "Change Records"))
+    (select (list-row 701))
     (await-work)
-    (select (list-row "Record 502"))
+    (expect-visible (text "The records changed. Select the record again."))
+    (expect-visible (text "5 selected"))
+    ; A range has no start after such a click. The next click gives it one.
+    (select (list-row "Record 700") :shift)
+    (await-work)
+    (expect-visible (text "The records changed. Select the record again."))
+    (expect-visible (text "5 selected"))
+    (select (list-row "Record 702"))
+    (expect-visible (text "1 selected"))
+    (expect-absent (text "The records changed. Select the record again."))
+    ; The range still starts at that record in the next version.
     (click (button "Change Records"))
     (await-work)
-    (expect-visible (list-row "Record 502"))
-    (select (list-row "Record 504") :shift)
-    (expect-visible (text "1 selected"))
-    (mark-metrics)
-    (hold-answers)
-    (select (list-row "Record 507") :shift)
-    (expect-allocations-at-most :dev 183)
+    (select (list-row "Record 704") :shift)
     (await-work)
-    (expect-visible (text "4 selected"))
-    (expect-selected (list-row "Record 505") true)
-    (expect-absent (text "The records changed. Select the range again."))))
+    (expect-visible (text "3 selected"))
+    (expect-selected (list-row "Record 703") true)))

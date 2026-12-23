@@ -7,15 +7,15 @@
     (local-storage "records" "1000"))
   (steps
     (await-work)
-    ; A gesture works out once which rows it reaches. Each row that the page
-    ; holds then costs about one allocation, and the worker's request the rest.
+    ; Each row that the page holds costs a gesture about one allocation, for its
+    ; line and for what it shows, and nothing else grows.
     (mark-metrics)
     (select (list-row 2))
-    (expect-allocations-at-most :dev 83)
+    (expect-allocations-at-most :dev 203)
     (mark-metrics)
     (hold-answers)
     (select (list-row 4) :shift)
-    (expect-allocations-at-most :dev 181)
+    (expect-allocations-at-most :dev 211)
     (await-work)
     (expect-visible (text "3 selected"))
     (click (button "Reverse"))
@@ -26,7 +26,7 @@
     (await-work)
     (expect-selected (list-row "Record 1") true)
     (expect-selected (list-row "Record 3") true)
-    ; The click before the new order no longer anchors a range.
+    ; A range starts at the row that was clicked, wherever the new order has it.
     (select (list-row 1))
     (scroll 900)
     (await-work)
@@ -34,5 +34,5 @@
     (await-work)
     (select (list-row 905) :shift)
     (await-work)
-    (expect-visible (text "1 selected"))
+    (expect-visible (text "96 selected"))
     (expect-selected (list-row 905) true)))

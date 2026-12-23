@@ -101,14 +101,15 @@ Engine.watch_latest(
 **The hold always ends.** Any of these ends it, and the held input goes on in its order:
 
 - The list gets the answer to its gesture, also if that is `RowsChanged`.
-- No request that the gesture led to is open any more. That covers a task that failed, one that was stopped, an app that never asked, and an answer after which gestures still wait. The host already ends the wait for a row in this way.
+- No request that could still decide it is open any more. That covers a task that failed, one that was stopped, an app that never asked, and an answer after which gestures still wait. If the gesture's own turn began no request, any request that ends by itself counts, because an app can do one job at a time. A stream, a subscription and a timer don't count.
+- Five seconds have passed. A job that never ends must not leave the window deaf. `gesture-overdue` counts it, and `findings` names it.
 - The list leaves its window, or the window closes.
 
 **When a job fails or is stopped,** its gestures are still in the set, and go with the next ask. A new gesture changes the set, so the watch asks again. An answer settles every gesture that it was asked about, so the set can't ask for ever by itself.
 
 **When the data has changed,** a place names another row than the one the person saw. A gesture on a loaded row carries its number and still counts. One on a row that hasn't loaded can't be decided, and nothing is guessed. `applied!` then answers `RowsChanged`, which an author has to match, and the app says so. A Shift-click after it selects nothing until the next plain click, because its range would start at a row that nobody meant. A new order or search is no such change, because the gesture carries its question.
 
-**The app's own changes stand.** `only` ends the gestures before it, and a late answer to them is ignored. `without` is applied again to a late answer.
+**The app's own changes stand.** `only` and `without` keep their place behind the gestures that wait, and show at once. The answer to those gestures doesn't undo them. Neither changes `opened`, and a double-click that waits still opens its row.
 
 **When the row where a range starts is no longer selected,** the range starts at the last block of selected rows, or at the first row if none is selected. That is the engine's rule.
 
@@ -139,15 +140,16 @@ on_press: Engine.handle_by(cells.chosen.signal(), |set, _| match set.rows() {
 
 ## The steps
 
-1. `RowSet` with its fixed cases, `paged_list` for one row and for many, `tests/apps/paged` on it, and `paged` in `bench/app` with a shuffled order. This can land first.
-2. Contacts, if the shuffled case meets the target of a turn. If it doesn't, Contacts keeps its temporary table, and this plan is changed before anything is built.
-3. Remove what nothing uses then: `on_select_range`, `on_select_all`, `count`, and the reading of blocks. `ListSelection.swift` and its model stay as far as `Ui.list` needs them.
+`RowSet` with its fixed cases, `paged_list`, `tests/apps/paged` and the bench are done. What is left:
+
+1. Contacts. A turn with a range over a million rows in a shuffled order meets its target, so the temporary table can go.
+2. Remove what nothing uses then: `Ui.paged_ranges`, `on_select_range`, `on_select_all`, `count`, and the reading of blocks. `ListSelection.swift` and its model stay as far as `Ui.list` needs them.
 
 `table_tiles` is not part of this. It selects one tile at a time, and two clicks on unloaded tiles within one turn are nothing that a person does.
 
 ## Tests
 
-One file has the fixed cases: the lines, the selection, a gesture and what it leaves. A star suite runs each through a `table_list` and through `RowSet`, the latter also with every window of the lines that the page could hold. Where a case differs on purpose, the file says so. The suite also covers a job that fails, gestures made while it runs, and `only` and `without` before a late answer.
+One file has the fixed cases: the lines, the selection, a gesture and what it leaves. A star suite runs each through a `table_list` and through `RowSet`, the latter also with several windows of the lines on the page. Where a case differs on purpose, the file says so. A campaign compares the two on random sessions. The suite also covers a job that fails, gestures made while it runs, and `only` and `without` before a late answer.
 
 A host test for each way in which the hold ends shows that the held input goes on in its order, and that Delete then finds `Waiting`.
 
@@ -180,6 +182,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] `tests/apps/paged` and Contacts have no queue, fold or runs of their own for the selection, and Contacts has no table of selected people.
 - [ ] "Keep the rows in a worker" in the manual needs only two tasks, a `RowSet` and the list.
 - [ ] `count`, `on_select_range` and `on_select_all` are gone, with a line in the release notes.
-- [ ] `paged` in `bench/app` is `constant` on the page at its three sizes, up to a million rows, also for a long range in a shuffled order.
+- [ ] `paged` in `bench/app` is `constant` on the page at its three sizes, up to a million rows, also for a long range. In a shuffled order only the bits of the set grow.
 - [ ] `docs/ui.adoc` says at `Ui.list` and `Ui.table_list` when to choose a paged list instead.
 - [ ] Its captures show that it is efficient, as "Performance" asks.

@@ -435,7 +435,7 @@ Sight : { question : Book.Question, version : U64, total : U64, start : U64, lin
 
 people_list : Signal(ctx, Sight), Signal(ctx, { ids : List(U64), chosen : U64 }) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-people_list = |sight, marks| Ui.paged_list(
+people_list = |sight, marks| Ui.paged_ranges(
 	{
 		label: "Contacts",
 		# From the answer, so the list goes to its top when the rows of a

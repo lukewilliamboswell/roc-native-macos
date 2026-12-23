@@ -1135,7 +1135,19 @@ list sends a `toggle` for each row that changed. Otherwise the new rows replace 
 selection. The list never shows a highlight of its own: it takes back AppKit's and
 shows the rows whose `selected` is true.
 
-In a `Ui.paged_list` with `selection: Many`, each gesture asks for one change of the whole selection, and
+A `Ui.paged_list` sends the same gestures, with 0 for the order. The app gives them to its `RowSet`, whose
+`answer_word` comes back as `gesture-answer`: the number of the last gesture that is decided, and
+the place of the row that it went to. A row that left while the gesture waited has no place
+any more, and then the order is 1, so that the `RowSet` can say that the rows changed. The list
+is undecided until the answer names its last gesture. After an arrow key it also waits for the
+row that it went to, because the app can decide the next key at once with that row and
+needs a job without it.
+
+`RowSet` applies the rules of the engine's `Gestures` to the lines that it can see. Both must
+pass the same cases, in `tests/star/collections/gesture-cases.tsv`, and the campaign compares them on
+random sessions.
+
+In a `Ui.paged_ranges`, which Contacts still uses, each gesture asks for one change of the whole selection, and
 the app applies it to the rows it has selected outside the window too. AppKit
 applies its rules to its own highlights, which lack those rows, so the list
 applies the same rules itself. `ListSelection` keeps what the list knows by

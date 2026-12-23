@@ -98,7 +98,7 @@ them with `Ui.paged_list`.
 
 Prepare the rows with a `Worker.preparation`. One of its tasks answers a
 question with a page: the question, the version of the data, the total, the position of the first row
-and the rows. Another turns the positions of a selection into ids.
+and the rows. Another decides the clicks that the page can't.
 
 [source,roc]
 ----
@@ -131,31 +131,15 @@ try again.
 Typing to select searches only the rows the list holds. Offer a search field,
 and let the worker search all of them.
 
-Keep a selection by id. A Shift-click sends positions with the question and
-version of the page on screen, even while a newer question waits for its
-answer. The worker answers with the ids of the rows the user saw. If its
-data has changed since, it refuses the range, and the app asks the user to
-select again.
+Keep the selection in a `RowSet`, a set of ids. The rows on the page decide most
+clicks and arrow keys, which then show at once. A click on a row that has not loaded, or a
+range that ends there, waits in the set for the worker. Send it the whole set while
+`is_waiting`. A failure loses no click, because the set still has them, and the next click asks
+again for all.
 
-A gesture on one row needs no answer, but it can follow a range that waits for
-one. Keep the gestures in a list and apply them in the order the user made them.
-Until then show each row as the waiting gestures leave it. Send the worker all
-the gestures that wait in one job, as here, and change the selection once with
-its answer. If each gesture changes it in turn, or the rows don't show what
-waits, the range ends, and the next Shift-click can start at another row or act as
-a plain click.
-
-A signal made with `map` is worked out again in every row that reads it. The ids
-to show as selected depend on the whole page, so work them out once: put
-`Engine.derive` around the list, as here, and let the rows read its result. Make
-the other signals of the list inside its body, from their cells.
-
-A range can cover every row, so don't send the page an id for each. This
-worker joins neighbouring ids into runs. The page adds the runs in one pass
-and each row looks through only those that reach the page. Ids without
-neighbours, such as random ones, make no runs. With those, keep the ranges
-themselves, send them along with each question, and have the worker mark the
-selected rows in its answer.
+The worker compares the version that the user saw with its own. If its data has changed and
+the row had not loaded, it answers `RowsChanged`, and the app asks the user to select again.
+See xref:ui.adoc#paged-list-selection[Rows of a paged list].
 
 [specs="examples/contacts/tests/specs/sections.scm"]
 [#group-rows]
@@ -206,7 +190,7 @@ keys when the user presses *Delete*:
 include::../tests/apps/builders/src/main.roc[tag=delete-shown]
 ----
 
-In a paged list the positions of a selection go to the job that has the rows. See
+In a paged list the selection is a `RowSet`, and a job that has the rows acts on it. See
 xref:lists.adoc#keep-rows-in-a-worker[Keep the rows in a worker].
 
 xref:ui.adoc#list-table-selection[Rows of a table] lists every gesture.

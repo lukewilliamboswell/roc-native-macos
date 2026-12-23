@@ -23,6 +23,6 @@
     (await-work)
     (expect-text (search-field "Find records") "9")
     (expect-visible (text "2 selected"))
-    (expect-absent (text "Deleted 2"))
+    (expect-absent (text "Deleted 2 from 2"))
     (expect-visible (list-row "Record 9"))
     (expect-work (input-ignored = 0))))

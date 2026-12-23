@@ -1,5 +1,6 @@
 import pf.Engine
 import pf.ProgramCore
+import pf.RowSet
 import pf.Ui
 import star.Star
 import time.ClockTime
@@ -60,8 +61,9 @@ BuilderCost := [].{
 		case("table_list", (178, 23115, 405), || Ui.table_list({ label: "Table" }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({}, []))),
 		case("table_list opening_height", (180, 24111, 441), || Ui.table_list({ label: "Table", opening_height: 200 }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({}, []))),
 		case("table_row spacing", (180, 24363, 427), || Ui.table_list({ label: "Table" }, SelectOne({ table: rows }), { query: Engine.const({}), plan }, |_, _| Ui.table_row({ spacing: 12 }, []))),
-		case("paged_list", (84, 14227, 421), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), on_window: Engine.handle(|_| []) }, page_row)),
-		case("paged_list opening_height", (86, 14403, 457), || Ui.paged_list({ label: "Pages", opening_height: 200 }, { page: Engine.const(no_page), on_window: Engine.handle(|_| []) }, page_row)),
+		case("paged_list", (45, 10130, 378), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), key: U64.to_str, on_window: Engine.handle(|_| []) }, |_| Ui.table_row({}, []))),
+		case("paged_list selection", (69, 14447, 456), || Ui.paged_list({ label: "Pages" }, { page: Engine.const(no_page), key: U64.to_str, on_window: Engine.handle(|_| []), selection: SelectMany({ chosen: Engine.const(RowSet.none()), line: |id| Row(id), on_gesture: Engine.handle(|_| []) }) }, |_| Ui.table_row({}, []))),
+		case("paged_ranges", (84, 14227, 421), || Ui.paged_ranges({ label: "Pages" }, { page: Engine.const(no_ranges), on_window: Engine.handle(|_| []) }, page_row)),
 		case("row", (15, 2267, 113), || Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])),
 		case("row spacing", (17, 2686, 141), || Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []), spacing: 12 }, [])),
 		case("outline_row", (27, 4483, 205), || Ui.outline_row({ depth: Engine.const(0), disclosure: Engine.const(Leaf), on_disclose: Engine.handle(|_| []), selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])),
@@ -302,7 +304,9 @@ rows = store.cells()
 plan : {} -> Engine.QueryPlan(U64, U64, U64)
 plan = |_| { keep: |_, _| Bool.True, sort: |key, _| key }
 
-no_page = { question: {}, version: 0, total: 0, start: 0, rows: Engine.Rows.distinct([], U64.to_str) }
+no_page = { question: {}, version: 0, total: 0, start: 0, rows: [] }
+
+no_ranges = { question: {}, version: 0, total: 0, start: 0, rows: Engine.Rows.distinct([], U64.to_str) }
 
 page_row = |_| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])
 

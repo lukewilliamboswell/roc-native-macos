@@ -16,6 +16,8 @@
 --           freeze    over its freeze time in targets.sql: the app looks stuck
 --           miss      over its target: a person may notice the delay
 --           work      native operations out of proportion to the change
+--           held      the app took too long to decide what a click or a key on
+--                     a list means, and the window heard nothing meanwhile
 --           limit     a limit that nothing needs, or whose turn never ran
 -- place     The turn, in the order the app ran them: 'event 3' is its third
 --           event and 'mount 2' its first reload. Look turn_id up in turns.
@@ -426,6 +428,11 @@ report (verdict, finding, place, turn_id, sync_id, measured, value, target, time
                 FROM size_requests AS q WHERE q.sync_id = s.id ORDER BY q.count DESC, q.id LIMIT 1), '') ELSE '' END, 1
     FROM findings AS f JOIN syncs AS s ON s.id = f.sync_id
     LEFT JOIN updates AS u ON u.id = s.id LEFT JOIN named AS n ON n.nth = u.nth
+    UNION ALL
+    SELECT 'look', 'held', COALESCE('after ' || (SELECT place FROM named WHERE start_ns < w.end_ns ORDER BY nth DESC LIMIT 1), 'the start'), NULL, NULL,
+        'gesture on a list', w.count, NULL, NULL, 'waiting', NULL, 'the app had not decided it after 5 s, so the input behind it went on', 3
+    FROM (SELECT end_ns, count FROM idle_work WHERE op = 'gesture-overdue'
+        UNION ALL SELECT s.end_ns, k.count FROM sync_work AS k JOIN syncs AS s ON s.id = k.sync_id WHERE k.op = 'gesture-overdue') AS w
     UNION ALL
     SELECT 'fails', 'limit', l.place, NULL, NULL, replace(l.measure, '-', ' '), NULL, NULL, NULL, NULL, NULL, 'its limit names a turn that never ran', 0
     FROM limits AS l WHERE l.place NOT IN (SELECT place FROM named)

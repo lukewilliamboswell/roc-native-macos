@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged, Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged([Sorted, Shuffled]), Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Behind, Clocks, Answers, Payloads, Posts, Kept, Streams([OneLong, ManyShort]), Reports([OneBusy, ManyCalm]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), ProgramLines, Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -34,7 +34,8 @@ Bench := [].{
 		("table", TableRows),
 		("heights", Heights(InSight)),
 		("heights-whole", Heights(Whole)),
-		("paged", Paged),
+		("paged", Paged(Sorted)),
+		("paged-shuffled", Paged(Shuffled)),
 		("outline", Outline),
 		("tiles", Tiles),
 		("breadth", Breadth),
@@ -120,7 +121,7 @@ Bench := [].{
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views | Shortcuts | Keymaps => 1
-			Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
+			Readers | LongText | MixedText | Tags | Jobs | Behind | Clocks | Answers | Payloads | Posts | Kept | Streams(_) | Reports(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | ReadFile | Inserts | Paged(_) | Database(_) | DatabaseBook | Tcp(_) | ProgramLines => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})
@@ -161,23 +162,13 @@ Bench := [].{
 		sort: |key, _| if (!query.reverse) key else if (key == 1) 0 else U64.highest - key,
 	}
 
-	## The items of one page of a list that the page never holds.
-	page : Engine.Window, U64 -> Engine.Rows(U64)
-	page = |{ start, count }, total| Engine.Rows.distinct(U64.min(start, total).until(U64.min(start + count, total)).fold(List.with_capacity(count), List.append), U64.to_str)
-
-	## Positions chosen, as runs, so a selection of any size stays small.
-	in_spans : List(Engine.Window), U64 -> Bool
-	in_spans = |spans, id| spans.any(|{ start, count }| id >= start and id < start + count)
-
-	## A range can cover rows already chosen that have left the page, so take
-	## them out before adding it.
-	with_span : List(Engine.Window), Engine.Window -> List(Engine.Window)
-	with_span = |spans, span| Bench.without(spans, span).append(span)
-
-	with_rows : List(Engine.Window), Ui.RangeChange(List(Engine.Window)) -> List(Engine.Window)
-	with_rows = |spans, change| match change {
-		Replaced(rows) => rows
-		Changed({ added, removed }) => added.fold(removed.fold(spans, Bench.without), Bench.with_span)
+	## The rows of a list that the page never holds, at the places of a window.
+	## A shuffled list has each number once too, far from those beside it.
+	page : Engine.Window, { total : U64, order : [Sorted, Shuffled] } -> List(U64)
+	page = |{ start, count }, { total, order }| {
+		from = U64.min(start, total)
+		size = U64.min(count, total - from)
+		List.repeat({}, size).map_with_index(|_, index| if (order == Sorted) from + index else (from + index) * 7919 % total)
 	}
 
 	## How many of `total` rows are selected. Near all of them it counts those
@@ -204,23 +195,6 @@ Bench := [].{
 		} else {
 			"${count.to_str()} held"
 		}
-
-	without : List(Engine.Window), Engine.Window -> List(Engine.Window)
-	without = |spans, cut| {
-		cut_end = cut.start + cut.count
-		spans.fold(
-			[],
-			|kept, { start, count }| {
-				end = start + count
-				if end <= cut.start or start >= cut_end {
-					kept.append({ start, count })
-				} else {
-					before = if (start < cut.start) kept.append({ start, count: cut.start - start }) else kept
-					if (end > cut_end) before.append({ start: cut_end, count: end - cut_end }) else before
-				}
-			},
-		)
-	}
 
 	label : U64, U64 -> Str
 	label = |key, value| if (value == 0) "Item ${key.to_str()}" else "Item ${key.to_str()} is ${value.to_str()}"
@@ -299,5 +273,8 @@ expect {
 }
 expect [(0, 0), (2000, 2000), (1998, 2000), (1, 2000)].map(|(count, total)| Bench.chosen_text(count, total)) == ["0 selected", "All selected", "All but 2 selected", "1 selected"]
 expect [16, 17, 15].map(|count| Bench.held_text(count, 16)) == ["All held", "One more held", "15 held"]
-expect Bench.without([{ start: 2, count: 3 }], { start: 3, count: 1 }) == [{ start: 2, count: 1 }, { start: 4, count: 1 }]
-expect Bench.with_span([{ start: 1, count: 1 }, { start: 8, count: 4 }], { start: 1, count: 9 }) == [{ start: 10, count: 2 }, { start: 1, count: 9 }]
+expect Bench.page({ start: 8, count: 5 }, { total: 10, order: Sorted }) == [8, 9]
+expect {
+	rows = Bench.page({ start: 0, count: 100 }, { total: 100, order: Shuffled })
+	Bench.page({ start: 40, count: 2 }, { total: 100, order: Shuffled }) == rows.sublist({ start: 40, len: 2 }) and Bench.page({ start: 0, count: 100 }, { total: 100, order: Sorted }).all(|row| rows.contains(row))
+}

@@ -1,6 +1,7 @@
 import Engine exposing [Elem, Handler, HandlerOf, Signal]
 import ListWords
 import ProgramCore
+import RowSet
 import ServiceWire
 import UiWords
 import engine.EngineHost
@@ -809,8 +810,8 @@ Ui := [].{
 	## such as the search text, the chosen mailbox or both joined. The list
 	## goes to its first row when it changes, and keeps its place in any other
 	## change. Leave the sort order out of it.
-	## `on_deselect` is for a `list` and a `paged_list`, whose app keeps the
-	## selection. A `table_list` stops with a message if it is given one.
+	## `on_deselect` is for a `list`, whose app hears of each row by itself. A
+	## `table_list` or a `paged_list` stops with a message if it is given one.
 	ListProps(ctx) := {
 		label : Signal(ctx, Str),
 		columns : Columns ?? OneColumn,
@@ -921,20 +922,33 @@ Ui := [].{
 	## owner of the data counts up at every change, or 0 for data that never
 	## changes. Take them all from the same answer. Two questions are compared
 	## on every answer, so keep them small.
-	ListPage(q, item) : { question : q, version : U64, total : U64, start : U64, rows : Engine.Rows(item) }
+	ListPage(q, item) : { question : q, version : U64, total : U64, start : U64, rows : List(item) }
 
-	## What a `paged_list` draws, how it asks for more, and how many rows the
-	## user can select. `on_window` gets the rows wanted around those in sight.
+	## What a `paged_list` draws and how it asks for more. `key` names a row on the
+	## page, and a second row with the same key is left out. `on_window` gets the
+	## rows wanted around those in sight. `selection` says whether the user can
+	## select one row or any number, and without it the rows only show something.
 	PageSource(ctx, q, item) := {
 		page : Signal(ctx, ListPage(q, item)),
+		key : (item -> Str),
 		on_window : HandlerOf(ctx, Engine.Window),
-		selection : ListSelection(PageSelection(ctx, q)) ?? One,
+		selection : [Unselectable, SelectOne(PageSelecting(ctx, q, item)), SelectMany(PageSelecting(ctx, q, item))] ?? Unselectable,
 	}
 
-	## A `list` whose rows live outside the page, such as in a database that a
+	## The selection of a `paged_list`. The app keeps it as a `RowSet`, because the
+	## list doesn't know the rows outside its page. `line` gives the number of a
+	## row, or says that it is a heading. `on_gesture` gets each click and key press,
+	## and passes it to `RowSet.asked`.
+	PageSelecting(ctx, q, item) := {
+		chosen : Signal(ctx, RowSet(q)),
+		line : (item -> RowSet.Line),
+		on_gesture : HandlerOf(ctx, RowSet.Gesture(q)),
+	}
+
+	## A list whose rows live outside the page, such as in a database that a
 	## worker reads. The app holds one page of rows and the list shows empty
 	## rows of the same height around it. Memory, commands and turns follow the
-	## page, whatever the total.
+	## page, whatever the total. The template returns a `table_row`.
 	##
 	## `on_window` asks for the rows around those in sight when scrolling
 	## nears the edge of the page. Keep the asked window in a cell and make it
@@ -942,6 +956,10 @@ Ui := [].{
 	## so load the first page yourself. Keep the last page when a job fails.
 	## Take `filter` from the question answered, so that the list goes to the
 	## top when the new rows arrive.
+	##
+	## The keys, clicks and commands of the window wait while `chosen` does not know
+	## yet what a gesture means, for at most 5 seconds.
+	##
 	## Typing to select searches only the rows the list holds, so offer a
 	## search field that asks the source.
 	## VoiceOver names the control from `props.label` and reads the total.
@@ -949,25 +967,78 @@ Ui := [].{
 	## ```roc
 	## Ui.paged_list(
 	##     { label: "Contacts", filter: page.map(|{ question, .. }| question.search) },
-	##     { page, on_window: Engine.handle(|asked| [cells.wanted.set(asked)]) },
-	##     |contact| row(contact),
+	##     {
+	##         page,
+	##         key: |{ id, .. }| id.to_str(),
+	##         on_window: Engine.handle(|asked| [cells.wanted.set(asked)]),
+	##         selection: SelectMany({
+	##             chosen: cells.chosen.signal(),
+	##             line: |{ id, .. }| Row(id),
+	##             on_gesture: Engine.handle(|gesture| [cells.chosen.update(|set| set.asked(gesture))]),
+	##         }),
+	##     },
+	##     |contact| Ui.table_row({}, [Ui.text(contact.item().map(|{ name, .. }| name), {})]),
 	## )
 	## ```
-	paged_list : ListProps(ctx), PageSource(ctx, q, item), (Engine.RowRef(ctx, item) -> Elem(Engine.Row(ctx, item))) -> Elem(ctx)
+	paged_list : ListProps(ctx), PageSource(ctx, q, item), (Engine.RowRef(ctx, item) -> TableRow(Engine.Row(ctx, item))) -> Elem(ctx)
 		where [q.is_eq : q, q -> Bool, item.is_eq : item, item -> Bool]
-	paged_list = |props, { page, on_window, selection }, template|
+	paged_list = |props, { page, key, on_window, selection }, template| {
+		match props.on_deselect {
+			Ignored => {}
+			Handled(_) => crash "Ui.paged_list: a click beside the rows is a gesture like any other, so use on_gesture in place of on_deselect"
+		}
+		(mode, attrs) = match selection {
+			Unselectable => ("none", [])
+			SelectOne(selecting) => ("one", gesture_attrs(selecting, page))
+			SelectMany(selecting) => ("many", gesture_attrs(selecting, page))
+		}
+		drawn = |record| {
+			chosen = match selection {
+				Unselectable => Unselectable
+				SelectOne(selecting) | SelectMany(selecting) => {
+					line = selecting.line
+					Selectable(
+						Engine.attr_s(
+							"selected",
+							record.item().map2(
+								selecting.chosen.lift_row(),
+								|item, set| ListWords.selected_word(
+									match line(item) {
+										Row(number) if set.contains(number) => Selected
+										_ => Unselected
+									},
+								),
+							),
+						),
+					)
+				}
+			}
+			table_row_elem(template(record), chosen)
+		}
 		Engine.element(
 			"ui-list",
-			list_attrs(props, ListWords.selection_mode_word(selection))
-				.append(Engine.attr_s("window-start", page.map(|{ start, .. }| start.to_str())))
-				.append(Engine.attr_s("view-rows", page.map(|{ total, .. }| total.to_str())))
-				.append(Engine.on("window", on_window.from_payload_by(Engine.const({}), |_, asked| ListWords.window_of(asked) ?? crash "Ui.paged_list: invalid window \"${asked}\"")))
-				|> add_page_selection(selection, page),
-			[
-				# A new marker tells the host that positions now mean other rows.
-				Engine.remount_on(page.map(|{ question, version, .. }| { question, version }), || Engine.element("ui-list-question", [], [])),
-				Engine.each(page.map(|{ rows, .. }| rows), template),
-			],
+			page_attrs(props, mode, page, on_window).concat(attrs),
+			[page_marker(page), Engine.each(page.map(|{ rows, .. }| Engine.Rows.distinct(rows, key)), drawn)],
+		)
+	}
+
+	## The `paged_list` of an app that turns positions into keys itself. It goes when
+	## Contacts and the bench use a `RowSet`.
+	RangePage(q, item) : { question : q, version : U64, total : U64, start : U64, rows : Engine.Rows(item) }
+
+	RangeSource(ctx, q, item) := {
+		page : Signal(ctx, RangePage(q, item)),
+		on_window : HandlerOf(ctx, Engine.Window),
+		selection : ListSelection(PageSelection(ctx, q)) ?? One,
+	}
+
+	paged_ranges : ListProps(ctx), RangeSource(ctx, q, item), (Engine.RowRef(ctx, item) -> Elem(Engine.Row(ctx, item))) -> Elem(ctx)
+		where [q.is_eq : q, q -> Bool, item.is_eq : item, item -> Bool]
+	paged_ranges = |props, { page, on_window, selection }, template|
+		Engine.element(
+			"ui-list",
+			page_attrs(props, ListWords.selection_mode_word(selection), page, on_window) |> add_page_selection(selection, page),
+			[page_marker(page), Engine.each(page.map(|{ rows, .. }| rows), template)],
 		)
 
 	## Whether a row in a list is an item or a section header.
@@ -1013,9 +1084,9 @@ Ui := [].{
 			kids,
 		)
 
-	## How a row of a `table_list` looks. The list says which rows are selected
+	## How a row of a `table_list` or a `paged_list` looks. The list says which rows are selected
 	## and handles their clicks. A `SectionHeader` can't be selected, and the
-	## table's `selectable` must say the same.
+	## table's `selectable` or the page's `line` must say the same.
 	TableRowProps(ctx) := {
 		kind : Signal(ctx, RowKind) ?? Engine.const(Item),
 		spacing : U32 ?? 8,
@@ -1023,10 +1094,10 @@ Ui := [].{
 		align : VerticalAlign ?? Center,
 	}
 
-	## A row for the template of a `table_list`.
+	## A row for the template of a `table_list` or a `paged_list`.
 	TableRow(ctx) :: { attrs : List(Engine.Attr(ctx)), kids : List(Elem(ctx)) }
 
-	## A row of a `table_list`, with its children laid out as in `row`.
+	## A row of a `table_list` or a `paged_list`, with its children laid out as in `row`.
 	table_row : TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)
 	table_row = |props, kids| {
 		attrs: horizontal_attrs({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }, List.with_capacity(3))
@@ -4312,13 +4383,39 @@ selecting_view = |{ table, on_change, on_activate }, view_of, template| {
 	)
 }
 
+## What a `paged_list` says about its page.
+page_attrs = |props, mode, page, on_window| list_attrs(props, mode)
+	.append(Engine.attr_s("window-start", page.map(|{ start, .. }| start.to_str())))
+	.append(Engine.attr_s("view-rows", page.map(|{ total, .. }| total.to_str())))
+	.append(Engine.on("window", on_window.from_payload_by(Engine.const({}), |_, asked| ListWords.window_of(asked) ?? crash "Ui.paged_list: invalid window \"${asked}\"")))
+
+## A new marker tells the host that positions now mean other rows.
+page_marker = |page| Engine.remount_on(page.map(|{ question, version, .. }| { question, version }), || Engine.element("ui-list-question", [], []))
+
+## Listen for each gesture, and answer the last one that is decided. The lines
+## of the page go with it, read in the turn that delivers it.
+gesture_attrs : Ui.PageSelecting(ctx, q, item), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
+gesture_attrs = |{ chosen, line, on_gesture }, page| [
+	Engine.attr_s("gesture-answer", chosen.map(RowSet.answer_word)),
+	Engine.on(
+		"gesture",
+		on_gesture.from_payload_by(
+			page,
+			|{ question, version, total, start, rows }, word| RowSet.gesture(
+				ListWords.parse_gesture(word) ?? crash "Ui.paged_list: unknown gesture ${Str.inspect(word)}",
+				{ question, version, total, start, lines: rows.map(line) },
+			),
+		),
+	),
+]
+
 count_attr : Engine.Signal(ctx, U64) -> Engine.Attr(ctx)
 count_attr = |count| Engine.attr_s("selected-count", count.map(U64.to_str))
 
 ## Listen for one event with the positions of all the rows in a gesture.
 ## The event also carries the question and version of the page on screen,
 ## read in the turn that delivers it.
-add_page_selection : List(Engine.Attr(ctx)), Ui.ListSelection(Ui.PageSelection(ctx, q)), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
+add_page_selection : List(Engine.Attr(ctx)), Ui.ListSelection(Ui.PageSelection(ctx, q)), Engine.Signal(ctx, Ui.RangePage(q, item)) -> List(Engine.Attr(ctx))
 add_page_selection = |attrs, selection, page| match selection {
 	One => attrs
 	Many({ count, on_select_range, on_select_all }) => add_handler(attrs, "select-all", on_select_all).append(count_attr(count)).append(

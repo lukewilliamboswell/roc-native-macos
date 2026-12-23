@@ -522,7 +522,7 @@ package final class Host: NSObject {
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as turn: TurnKind = .event,
               sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
               textInput: TextInput? = nil, edit: ControlEdit? = nil, event kind: EventKind = .action, order: EventOrder = .immediate,
-              passesGestures: Bool = false) {
+              passesGestures: Bool = false, asksRows: Bool = false) {
         guard canTurn() else { return }
         if kind == .action, windowEvent == nil { personActs(in: sheetID.flatMap(sheetWindow) ?? nodes[node].flatMap(window(of:))) }
         if kind == .action { endDrafts() }
@@ -532,7 +532,7 @@ package final class Host: NSObject {
         if node != Wire.effectNode {
             // The app decides about its windows without waiting for a row.
             event.isAction = kind == .action
-            event.asksRows = passesGestures
+            event.asksRows = passesGestures || asksRows
             if windowEvent == nil, !passesGestures { event.window = (origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
             event.input = observeInput(in: event.window, queued: order == .nextTurn)
         }
@@ -956,7 +956,9 @@ package final class Host: NSObject {
                 switch input {
                 case .native:
                     send(id, listener.handler, payload, sheetID: owner.sheetID, textInput: textInput, edit: edit, event: kind, order: order,
-                         passesGestures: type == "window")
+                         passesGestures: type == "window",
+                         // The input behind it waits for what this asks a worker.
+                         asksRows: type == "gesture" && node.attrs["view-order"] == nil)
                 case let .deferred(cause):
                     guard canTurn() else { return }
                     if kind == .action { endDrafts() }

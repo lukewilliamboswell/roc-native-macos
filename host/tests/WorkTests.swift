@@ -112,7 +112,7 @@ enum WorkTests {
             }
         },
         Case("WorkTests.judgesEveryCounter") {
-            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
+            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored, .gestureOverdue,
                                        .fileOpen, .fileRead, .fileReadBytes, .updateSent, .updateGiven, .updateWait, .progressMade, .progressGiven, .mainWake, .wakeWithoutTurn, .windowClose, .queueVisit, .readersTested, .pictureDecode, .requestBytes, .shortcutVisit, .rowHeight,
                                        .databaseStep, .databasePrepare, .databaseRow, .tcpReceive, .tcpReceiveBytes, .tcpSend, .tcpSendBytes,
                                        .lineCopyBytes, .lineSearchBytes]

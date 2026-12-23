@@ -1,5 +1,6 @@
 import AppKit
 @testable import HostCore
+import RocABI
 @testable import HostTestSupport
 @testable import RocHost
 
@@ -15,7 +16,9 @@ enum ListGestureTests {
     /// towards it during a drag.
     private static let few = 6
 
-    static let cases: [Case] = [
+    static let cases: [Case] = End.allCases.map { end in
+        Case("ListGestureTests.decisionEnds.\(end)") { try decisionEnds(end) }
+    } + [
         Case("ListGestureTests.keysAreSentOneByOne") {
             try withList(keys: true) { host, box in
                 try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
@@ -203,11 +206,71 @@ enum ListGestureTests {
         },
     ]
 
-    private static func withList(selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
+    /// How the wait for the app's decision on a gesture of a `paged_list` ends.
+    private enum End: CaseIterable {
+        case answered, nothingAsked, onlyAStreamOpen, taskFailed, jobBefore, listLeaves, limit
+    }
+
+    private static func decisionEnds(_ end: End) throws {
+        try withList(ordered: false) { host, box in
+            let requests = host.requests
+            @MainActor func open() -> Bool { host.loads[list] != nil }
+            switch end {
+            case .onlyAStreamOpen: requests.begin(900, kind: 184, handler: nil, allowsUpdates: true, watches: true, subscribes: true)
+            case .nothingAsked, .listLeaves: break
+            case .limit:
+                zl_hold(1)
+                fallthrough
+            case .answered, .taskFailed, .jobBefore: requests.begin(900, kind: 8, handler: nil, allowsUpdates: false)
+            }
+            defer { if end == .limit { zl_hold(0) } }
+            box.select(row: 900, gesture: .plain)
+            try check(box.isUndecided, "The list did not wait for the app.")
+            var ran: [Int] = []
+            for key in 1...2 {
+                try check(host.keepKey(named: "keydown", in: host.primaryWindow) { ran.append(key) }, "Key \(key) overtook the gesture.")
+            }
+            let ends = end != .nothingAsked && end != .onlyAStreamOpen
+            if ends && end != .listLeaves {
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(open() && ran.isEmpty, "The window did not wait for a job that can answer.")
+            }
+            switch end {
+            case .nothingAsked, .onlyAStreamOpen: break
+            case .answered: host.apply([0] + AlertTests.attr("gesture-answer", "1 900", at: list))
+            case .taskFailed: requests.finish(try require(requests[900], "The task is gone.").request)
+            case .jobBefore:
+                // The app asks for the gesture in the turn that ends the job before it.
+                let before = (sent: requests.latest, waiting: host.waiting.latest)
+                requests.finish(try require(requests[900], "The job is gone.").request)
+                requests.begin(901, kind: 8, handler: nil, allowsUpdates: false)
+                host.followLoads(after: before, askedBy: nil, answered: nil)
+                host.post {}
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(ran.isEmpty, "The window did not wait for the job that the first one led to.")
+                requests.finish(try require(requests[901], "The task is gone.").request)
+            case .listLeaves: host.apply([0] + AlertTests.remove(list))
+            case .limit:
+                try check(zl_skip(4_999) != 0, "The clock did not move.")
+                host.endOverdueDecisions()
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(ran.isEmpty && host.primaryWindow.work.gestureOverdue == 0, "The wait ended before its limit.")
+                try check(zl_skip(1) != 0, "The clock did not move.")
+                host.endOverdueDecisions()
+            }
+            host.post {}
+            try MainLoop.wait { host.pending.posted == 0 }
+            try check(ran == [1, 2] && !box.isUndecided, "The keys behind the gesture ran as \(ran).")
+            try check(host.primaryWindow.work.gestureOverdue == (end == .limit ? 1 : 0), "The wait was counted wrongly.")
+            if end != .listLeaves { try expect(["only 900"]) }
+        }
+    }
+
+    private static func withList(ordered: Bool = true, selection: String = "many", columns: Bool = false, listens: Bool = true, keys: Bool = false, rows: Int = total, _ run: (Host, ListBox) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
             var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
             for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200"), ("window-start", "0"),
-                                  ("view-rows", String(rows)), ("view-order", "1")] {
+                                  ("view-rows", String(rows))] + (ordered ? [("view-order", "1")] : []) {
                 batch += AlertTests.attr(name, value, at: list)
             }
             if listens { batch += listen("gesture", at: list) }
