@@ -313,21 +313,36 @@ enum TokenFieldModelTests {
             try check(closed > 3 * line, "Twelve tokens left the closed field \(closed) points high, and one line has \(line).")
             f.host.apply([0] + Fixture.tokens(["a"]))
             try check(height() == line, "One token left the closed field \(height()) points high.")
-            _ = try f.focus()
+            let editor = try f.focus()
             try check(height() == line, "The open field is \(height()) points high, not \(line).")
-            for word in ["several ", "longer ", "words ", "that ", "wrap"] { try f.type(word) }
-            let typed = height()
-            try check(typed > line, "Typing onto a second line left the field \(typed) points high.")
-            let editor = try require(f.field.editor, "The field lost its editor.")
             let manager = try require(editor.layoutManager, "The editor has no layout."), container = try require(editor.textContainer, "The editor has no container.")
-            manager.ensureLayout(for: container)
-            let shown = manager.usedRect(for: container).height
-            try check(typed >= shown && typed < shown + line, "The editor's text is \(shown) points high in a field of \(typed).")
+            /// AppKit's own height of what the open editor shows.
+            @MainActor func shown() -> CGFloat {
+                manager.ensureLayout(for: container)
+                return manager.usedRect(for: container).height
+            }
+            let around = line - shown()
+            @MainActor func checkEditor(_ what: String) throws {
+                let field = height(), wanted = shown() + around
+                try check(field > line, "\(what) left the field \(field) points high.")
+                try check(abs(field - wanted) < 1, "\(what) made the field \(field) points high, and its editor needs \(wanted).")
+            }
+            for word in ["several ", "longer ", "words ", "that ", "wrap"] { try f.type(word) }
+            try checkEditor("Typing onto a second line")
             try f.type(",")
+            f.host.apply([0] + Fixture.tokens(["a"]))
+            try check(height() == line, "One token left the open field \(height()) points high, not \(line).")
+            let composed = "a composition that needs a second line"
+            editor.setMarkedText(composed, selectedRange: NSRange(location: composed.utf16.count, length: 0), replacementRange: editor.selectedRange())
+            try check(editor.hasMarkedText(), "The editor should compose.")
+            try checkEditor("A composition onto a second line")
+            editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: editor.markedRange())
+            try check(!editor.hasMarkedText() && height() == line, "The end of the composition left the field \(height()) points high.")
             // The app writes its own tokens while the editor stays open.
             f.host.apply([0] + Fixture.tokens(many))
-            try check(f.field.editor != nil, "The write should leave the editor open.")
+            try check(f.field.editor === editor, "The write should leave the editor open.")
             try check(height() == closed, "Twelve tokens make the open field \(height()) points high and the closed one \(closed).")
+            try checkEditor("Twelve tokens")
             f.host.apply([0] + Fixture.tokens(["a"]))
             try check(height() == line, "One token left the open field \(height()) points high, not \(line).")
         },

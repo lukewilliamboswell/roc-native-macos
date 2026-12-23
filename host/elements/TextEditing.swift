@@ -420,7 +420,9 @@ extension Host {
                 guard !control.applyingHostWrite, undone || !control.composing else { return }
                 if undone { control.undid(edited.string) }
                 expectEdit(of: node)
-            } else if (node.view as? TokenField)?.writing == false {
+            } else if let field = node.view as? TokenField, !field.writing {
+                // AppKit asks for no new size while an input method composes.
+                field.invalidateIntrinsicContentSize()
                 expectEdit(of: node)
             }
         }
