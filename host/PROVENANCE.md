@@ -163,6 +163,19 @@ supply the two kinds of gap. The catalog lists the three class references
 and two identifier constants under AppKit. On the linked host test runner,
 `nm -um` reports AppKit as the provider of all five references.
 
+The host hears each change of an editor's text from its
+[NSTextStorage](https://developer.apple.com/documentation/appkit/nstextstorage),
+and finds the editor through
+[NSTextContentStorage](https://developer.apple.com/documentation/appkit/nstextcontentstorage),
+[NSTextLayoutManager](https://developer.apple.com/documentation/appkit/nstextlayoutmanager) and
+[NSTextContainer](https://developer.apple.com/documentation/appkit/nstextcontainer),
+or through [NSLayoutManager](https://developer.apple.com/documentation/appkit/nslayoutmanager)
+when AppKit has changed the editor to TextKit 1. The catalog lists these five
+classes and the notification under AppKit, which documents them. On the linked
+arm64 host test runner, which doesn't link the private framework that shares
+these classes with AppKit, `nm -m` reports AppKit as the provider of all six
+references.
+
 ## What is never read
 
 The producer reads no Apple SDK headers, `.tbd` files, framework binaries,

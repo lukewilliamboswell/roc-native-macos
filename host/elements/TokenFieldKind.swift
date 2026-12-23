@@ -73,14 +73,21 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
         guard let host else { return false }
         guard let field = n.view as? TokenField else { return false }
         if name == "tokens" {
-            field.applyTokens(value, driven: host.specSteps != nil)
+            field.applyTokens(value, driven: host.specSteps != nil, waits: host.holdsEdit(n, named: field.unheard))
             return true
         }
         return host.applyField(field, n, name, value)
     }
 
+    func unmount(_ n: Node, in window: WindowHost) {
+        host?.forgetEdit(of: n, named: (n.view as? TokenField)?.unheard, in: window)
+    }
+
+    func recycle(_ n: Node, in window: WindowHost) { unmount(n, in: window) }
+
     func detach(_ n: Node) {
-        (n.view as? TokenField)?.delegate = nil
+        guard let field = n.view as? TokenField else { return }
+        field.delegate = nil
     }
 
     private func tokenNode(_ field: NSTokenField) -> Node? { host?.byView[ObjectIdentifier(field)] }

@@ -253,6 +253,7 @@ extension Host {
         guard !committingDrafts else { return }
         committingDrafts = true
         defer { committingDrafts = false }
+        hearText()
         for owner in windows { owner.commitComposedText(using: self) }
         let open = openEditors
         openEditors.removeAll()
@@ -269,7 +270,7 @@ extension Host {
 
     /// Whether the app has not heard all that the person typed.
     var typing: Bool {
-        !openEditors.isEmpty || !turnQueue.queued.isEmpty || windows.contains { $0.composing != nil }
+        !openEditors.isEmpty || !unheardText.isEmpty || !turnQueue.queued.isEmpty || windows.contains { $0.composing != nil }
     }
 }
 

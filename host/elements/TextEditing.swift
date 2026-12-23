@@ -78,6 +78,11 @@ final class TextEditing {
     private(set) var toldRange = NSRange(location: 0, length: 0)
     private(set) var waiting = false
     private(set) var applyingHostWrite = false
+    /// The focus left during a composition, and AppKit may still store its text.
+    private var closing = false
+    /// What Undo or Redo left, until the app has it. An input method can start
+    /// to compose over it first.
+    private var undone: (text: String, range: NSRange?)?
     private weak var focusedEditor: NSTextView?
     private var selectingItem = false
     private var checkingMark = false
@@ -88,6 +93,15 @@ final class TextEditing {
         if let field = node.view as? NSTextField { return field.currentEditor() as? NSTextView }
         return (node.view as? NSScrollView)?.documentView as? NSTextView
     }
+
+    private var text: String { editor?.string ?? (node.view as? NSTextField)?.stringValue ?? "" }
+
+    /// Text that an input method composes is no edit until it commits, and
+    /// AppKit reports that.
+    var composing: Bool { waiting || closing }
+
+    /// The name of an edit that the app hasn't got.
+    var unheard: String? { matches(text) ? nil : hasSelection ? "edit" : "input" }
 
     private var hasSelection: Bool { node.attrs["selection"] != nil }
 
@@ -131,6 +145,7 @@ final class TextEditing {
             }
         }
         toldText = value
+        undone = nil
         focusedEditor = active
         guard let active else {
             if let field, !matches(field.stringValue) { field.stringValue = value }
@@ -165,6 +180,9 @@ final class TextEditing {
         toldRange = active.selectedRange()
     }
 
+    /// The app's value waits for the person's edit.
+    func wait() { waiting = true }
+
     func begin() {
         guard hasSelection, let active = editor, focusedEditor !== active, matches(active.string) else { return }
         reconcile()
@@ -178,38 +196,57 @@ final class TextEditing {
         // Only the text-change callback can tell us about a real commit.
         // It may run after this notification, before AppKit stores its
         // final editor value in the cell and relinquishes the editor.
+        closing = true
         host.post { [weak self, weak host] in
+            self?.closing = false
             guard let self, let host, host.textEditing(self.node) === self else { return }
             // A field can regain focus with the stale cell value before
             // this runs. Leave a newer edit or selection alone.
             if let active = self.editor, !self.waiting, self.matches(active.string) { return }
-            self.reconcile()
+            host.settle(self)
         }
     }
 
     /// Commit an edit before applying any value deferred during composition.
     func changed(host: Host, replacement: String? = nil) {
         guard !applyingHostWrite, !host.turnQueue.applying, host.canTurn() else { return }
+        host.heard(node)
         let active = editor
         if active?.hasMarkedText() == true {
-            waiting = true
+            composes(host: host)
             return
         }
-        let text = replacement ?? active?.string ?? (node.view as? NSTextField)?.stringValue ?? ""
+        let text = replacement ?? self.text
+        undone = nil
         guard !matches(text) else {
             if waiting { reconcile() }
             return
         }
-        toldText = text
         waiting = false
         focusedEditor = active
-        let range = active?.selectedRange() ?? NSRange(location: text.utf16.count, length: 0)
+        tell(text, range: active?.selectedRange(), host: host)
+    }
+
+    /// The app's value waits, but what the person did before does not. Sending
+    /// that must not end the composition.
+    private func composes(host: Host) {
+        waiting = true
+        guard let (text, range) = undone else { return }
+        undone = nil
+        if !matches(text) { tell(text, range: range, host: host, event: .passing) }
+    }
+
+    func undid(_ text: String) { undone = (text, nil) }
+
+    private func tell(_ text: String, range: NSRange?, host: Host, event: Host.EventKind = .action) {
+        toldText = text
+        let range = range ?? NSRange(location: text.utf16.count, length: 0)
         toldRange = range
         if hasSelection {
             let word = ScalarSelection(range: range, in: text).word
-            host.dispatchText("edit", at: node, text: word + "\n" + text)
+            host.dispatchText("edit", at: node, text: word + "\n" + text, event: event)
         } else {
-            host.dispatchText("input", at: node, text: text)
+            host.dispatchText("input", at: node, text: text, event: event)
         }
     }
 
@@ -224,7 +261,7 @@ final class TextEditing {
             self.checkingMark = false
             guard let host, let active, self.waiting, self.editor === active,
                   host.textEditing(self.node) === self, !active.hasMarkedText() else { return }
-            self.reconcile()
+            host.settle(self)
         }
     }
 
@@ -232,14 +269,17 @@ final class TextEditing {
         guard !applyingHostWrite, !host.turnQueue.applying, host.canTurn(),
               active === editor else { return }
         if active.hasMarkedText() {
-            waiting = true
+            host.heard(node)
+            composes(host: host)
             checkMark(active, host: host)
             return
         }
-        // AppKit may first announce the new selection of a keystroke.
-        // Wait for the edit notification to send both changes together.
+        // AppKit first announces the new selection of a keystroke. The edit
+        // sends both changes together, and `hearText` sends it if AppKit doesn't.
         guard matches(active.string) else {
+            if let undone { self.undone = (undone.text, active.selectedRange()) }
             if waiting { checkMark(active, host: host) }
+            if !composing { host.expectEdit(of: node) }
             return
         }
         if waiting || (hasSelection && focusedEditor !== active) {
@@ -282,8 +322,8 @@ extension Host {
     func updateText(_ node: Node) {
         if turnQueue.applying {
             dirtyText.insert(ObjectIdentifier(node))
-        } else {
-            textEditing(node)?.reconcile()
+        } else if let control = textEditing(node) {
+            settle(control)
         }
     }
 
@@ -291,16 +331,106 @@ extension Host {
         guard !dirtyText.isEmpty else { return }
         let dirty = dirtyText
         dirtyText.removeAll()
-        for id in dirty { textControls[id]?.reconcile() }
+        for id in dirty { if let control = textControls[id] { settle(control) } }
     }
 
-    func dispatchText(_ kind: String, at node: Node, text: String) {
+    /// Writing the app's text would lose an edit that it hasn't got. The turn
+    /// of that edit settles the control.
+    fileprivate func settle(_ control: TextEditing) {
+        if holdsEdit(control.node, named: control.unheard) { control.wait() } else { control.reconcile() }
+    }
+
+    func holdsEdit(_ node: Node, named type: @autoclosure () -> String?) -> Bool {
+        unheardText.contains { $0 === node } && type() != nil
+    }
+
+    func dispatchText(_ kind: String, at node: Node, text: String, event: EventKind = .action) {
         let id = ObjectIdentifier(node)
         dirtyText.insert(id)
-        dispatch(kind, at: node, text: text)
+        dispatch(kind, at: node, text: text, event: event)
         // A node without a listener runs no turn to flush the edit. One that
         // waits in the queue flushes it when it runs.
         if turnQueue.queued.isEmpty, dirtyText.remove(id) != nil { textControls[id]?.reconcile() }
+    }
+
+    /// Every change of an editor's text comes through its storage, whoever made
+    /// it. A storage off the main thread belongs to no editor.
+    @objc nonisolated func textWasStored(_ note: Notification) {
+        guard Thread.isMainThread, let storage = note.object as? NSTextStorage,
+              storage.editedMask.contains(.editedCharacters) else { return }
+        nonisolated(unsafe) let edited = storage
+        MainActor.assumeIsolated {
+            let content = edited.textStorageObserver as? NSTextContentStorage
+            let container = content?.textLayoutManagers.first?.textContainer ?? edited.layoutManagers.first?.textContainers.first
+            guard let editor = container?.textView, let node = editedNode(of: editor) else { return }
+            if let control = textEditing(node) {
+                // No report follows an Undo, even while an input method is leaving.
+                let undone = editor.undoManager.map { $0.isUndoing || $0.isRedoing } ?? false
+                guard !control.applyingHostWrite, undone || !control.composing else { return }
+                if undone { control.undid(edited.string) }
+                expectEdit(of: node)
+            } else if (node.view as? TokenField)?.writing == false {
+                expectEdit(of: node)
+            }
+        }
+    }
+
+    /// AppKit reports most edits at once, and that report takes the node out
+    /// again. It reports no Undo or Redo of a TextKit 2 editor. Whatever is
+    /// left becomes an edit when AppKit has returned, or before anything that
+    /// the person does next.
+    func expectEdit(of node: Node) {
+        guard !unheardText.contains(where: { $0 === node }) else { return }
+        unheardText.append(node)
+        hearTextLater()
+    }
+
+    func hearTextLater() {
+        guard !hearsTextLater else { return }
+        hearsTextLater = true
+        post { [weak self] in
+            self?.hearsTextLater = false
+            self?.hearText()
+        }
+    }
+
+    func heard(_ node: Node) {
+        if !unheardText.isEmpty { unheardText.removeAll { $0 === node } }
+    }
+
+    /// The control leaves the page before the app got its last edit.
+    func forgetEdit(of node: Node, named type: @autoclosure () -> String?, in window: WindowHost) {
+        guard unheardText.contains(where: { $0 === node }) else { return }
+        heard(node)
+        if let type = type() { ignore(type, .elementLeft, in: window) }
+    }
+
+    /// A note stays until its edit is on the way: the turn of one edit can
+    /// bring a value for a control whose edit is still to come. Sending an edit
+    /// comes back here, and must not send a later one first.
+    ///
+    /// This doesn't post itself again for a note that is left, because one that
+    /// nothing takes would then keep the main thread busy. The end of a batch
+    /// and a token field's correction each see to theirs.
+    func hearText() {
+        guard !unheardText.isEmpty, !hearingText, !turnQueue.applying, canTurn() else { return }
+        hearingText = true
+        defer { hearingText = false }
+        for node in unheardText where unheardText.contains(where: { $0 === node }) {
+            if let control = textEditing(node) {
+                control.changed(host: self)
+            } else if let field = node.view as? TokenField {
+                field.changed(node: node, host: self, ending: false)
+            } else {
+                heard(node)
+                ignore("input", .elementLeft, in: window(of: node))
+            }
+        }
+    }
+
+    private func editedNode(of editor: NSTextView) -> Node? {
+        let source = (editor.isFieldEditor ? editor.delegate as? NSView : editor) ?? editor
+        return byView[ObjectIdentifier(source)]
     }
 
     func fieldChange(_ note: Notification) -> TextEditing? {
@@ -310,8 +440,7 @@ extension Host {
 
     @objc private func selectionMoved(_ note: Notification) {
         guard let editor = note.object as? NSTextView else { return }
-        let source = (editor.isFieldEditor ? editor.delegate as? NSView : editor) ?? editor
-        guard let node = byView[ObjectIdentifier(source)] else { return }
+        guard let node = editedNode(of: editor) else { return }
         textEditing(node)?.selected(editor, host: self)
     }
 }

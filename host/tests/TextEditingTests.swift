@@ -207,7 +207,7 @@ enum TextEditingTests {
                 let active = try require(f.editor, "The field must still be focused.")
                 try check(active.string == "pending" && active.selectedRange() == NSRange(location: 0, length: 2)
                           && !f.editing.waiting && f.events.count == (cancel ? 0 : 1),
-                          "Refocus must recover the deferred text and range after a commit or cancellation.")
+                          "Refocus after a \(cancel ? "cancellation" : "commit") shows \(active.string) at \(active.selectedRange()), and the app heard \(f.events).")
             }
         },
         Case("TextEditingTests.canonicalSpellingChangesOffsets") {

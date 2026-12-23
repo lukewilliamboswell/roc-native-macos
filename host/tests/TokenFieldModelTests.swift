@@ -445,6 +445,26 @@ enum TokenFieldModelTests {
                 try f.checkTokens(["a", "b", "c"], "A token typed right after a refused edit was lost.")
             }
         },
+        Case("TokenFieldModelTests.anUnreportedEditSurvivesACorrection") {
+            try withField { f in
+                try f.type("draft")
+                f.reply = { _ in [] }
+                let editor = try f.focus(), storage = try require(editor.textStorage, "The editor has no storage.")
+                storage.deleteCharacters(in: NSRange(location: 0, length: 1))
+                editor.didChangeText()
+                // Like Undo, this tells nobody. The refused deletion is still shown.
+                storage.replaceCharacters(in: (editor.string as NSString).range(of: "draft"), with: "other")
+                let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                           windowNumber: f.host.primaryWindow.window.windowNumber, context: nil,
+                                           characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8)
+                _ = f.host.receive(try require(key, "Could not synthesize a key."))
+                try check(f.typing == ["draft", "other"], "Before the next key the app heard \(f.typing).")
+                try finishPosted(f)
+                try f.checkTokens(["a", "b"], "The refused deletion was not corrected.")
+                try check(f.typing == ["draft", "other"] && editor.string.hasSuffix("other"),
+                          "After the correction the field shows \(editor.string), and the app heard \(f.typing).")
+            }
+        },
         Case("TokenFieldModelTests.quitDuringABatchKeepsTheHalfTypedToken") {
             try withField { f in
                 _ = try f.focus()

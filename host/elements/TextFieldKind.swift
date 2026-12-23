@@ -57,6 +57,12 @@ final class TextFieldKind: ElementHandler, ElementKind, NSComboBoxDelegate, NSSe
         return host.applyField(field, n, name, value)
     }
 
+    func unmount(_ n: Node, in window: WindowHost) {
+        host?.forgetEdit(of: n, named: host?.textEditing(n)?.unheard, in: window)
+    }
+
+    func recycle(_ n: Node, in window: WindowHost) { unmount(n, in: window) }
+
     func detach(_ n: Node) {
         guard let host else { return }
         host.forgetTextControl(n)

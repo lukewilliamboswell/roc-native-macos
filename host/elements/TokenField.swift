@@ -13,7 +13,7 @@ final class TokenField: NSTokenField {
     private var shown: [String] = []
     private var readingEditor = false
     private var layingOut = false
-    private var writing = false
+    private(set) var writing = false
     private var inDelegate = false
     private var correctionPending = false
     private var lastTyping = ""
@@ -96,6 +96,12 @@ final class TokenField: NSTokenField {
 
     var isTyping: Bool { editor?.hasMarkedText() == true || (editor != nil && !drafts.isEmpty) }
 
+    /// The name of an edit that the app hasn't got.
+    var unheard: String? {
+        if !committed.elementsEqual(shown, by: Self.sameToken) { return "change" }
+        return Self.sameToken(editor.flatMap { activeDraft(in: $0) }?.text ?? "", lastTyping) ? nil : "typing"
+    }
+
     private func activeDraft(in editor: NSTextView) -> (text: String, after: Int, end: Int)? {
         let caret = editor.selectedRange().location
         var precedingText = 0
@@ -126,9 +132,10 @@ final class TokenField: NSTokenField {
         return clean.isEmpty ? nil : TokenText(clean)
     }
 
-    func applyTokens(_ value: String?, driven: Bool) {
+    /// `waits`: the turn of an edit that the app hasn't got shows the tokens.
+    func applyTokens(_ value: String?, driven: Bool, waits: Bool) {
         accepted = Host.suggestions(value)
-        reconcile(driven: driven)
+        if !waits { reconcile(driven: driven) }
     }
 
     private func reconcile(driven: Bool, correcting: Bool = false, discardDraft: Bool = false) {
@@ -243,13 +250,21 @@ final class TokenField: NSTokenField {
             guard let self, let host, let node else { return }
             self.correctionPending = false
             guard host.byView[ObjectIdentifier(self)] === node else { return }
+            // An edit made since then comes first. It can bring its own correction.
+            if host.holdsEdit(node, named: self.unheard) {
+                self.changed(node: node, host: host, ending: false)
+            } else {
+                host.heard(node)
+            }
             self.reconcile(driven: host.specSteps != nil, correcting: correcting)
         }
     }
 
     func changed(node: Node, host: Host, ending: Bool) {
-        guard !writing, !inDelegate, !correctionPending, editor?.hasMarkedText() != true,
-              !host.turnQueue.applying, host.canTurn() else { return }
+        guard !writing, !inDelegate, !correctionPending, !host.turnQueue.applying, host.canTurn() else { return }
+        host.heard(node)
+        // AppKit reports the commit of a composition.
+        guard editor?.hasMarkedText() != true else { return }
         let previous = host.editingTokenField
         host.editingTokenField = self
         defer { host.editingTokenField = previous }

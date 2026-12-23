@@ -309,6 +309,22 @@ a delegate notification for the same edit. The host observes selection
 changes only from the active editor. If the text has already changed, the
 edit carries both changes. An ordinary field never sends a selection event.
 
+AppKit doesn't report every change of the text. In an editor with TextKit 2,
+with which all of these controls start, Undo and Redo announce only a selection.
+AppKit can change an editor to TextKit 1 at any time. Every
+change goes through the editor's `NSTextStorage`, so the host observes that and
+notes the control in `unheardText`. The usual report comes at once and takes it
+out again. For a control that is left, the host reads the text itself and sends
+it as an edit when AppKit has returned, or earlier if the person does something
+else first. Until then a value from the app waits, because writing it would lose
+the edit. The note stays until the edit is sent, so a value that comes with the
+turn of another edit waits too. An edit whose control leaves the page counts as
+`input-ignored`. Text that an input method composes is not noted, because its
+commit is reported. If a composition starts right after Undo, the host first
+sends the text that Undo left. A token field works in the same way. While it corrects
+tokens that the app refused, a new edit waits for that correction. An editable label needs none of
+this, because it reads its whole text when the edit ends.
+
 Each batch marks the fields whose value or selection changed. A turn
 started by a field also marks it, so an empty reply can refuse an edit.
 While `hasMarkedText()` is true the host leaves the editor alone and

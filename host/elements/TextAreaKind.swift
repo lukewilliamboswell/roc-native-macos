@@ -48,6 +48,12 @@ final class TextAreaKind: ElementHandler, ElementKind, NSTextViewDelegate {
         return true
     }
 
+    func unmount(_ n: Node, in window: WindowHost) {
+        host?.forgetEdit(of: n, named: host?.textEditing(n)?.unheard, in: window)
+    }
+
+    func recycle(_ n: Node, in window: WindowHost) { unmount(n, in: window) }
+
     func detach(_ n: Node) {
         guard let host else { return }
         host.forgetTextControl(n)

@@ -128,6 +128,10 @@ package final class Host: NSObject {
     var dirty: [Node] = []
     var textControls: [ObjectIdentifier: TextEditing] = [:]
     var dirtyText = Set<ObjectIdentifier>()
+    /// Text controls whose text changed and whose edit the app has not got yet.
+    var unheardText: [Node] = []
+    var hearsTextLater = false
+    var hearingText = false
     private var dirtySurfaceAccessibility: [ObjectIdentifier: DrawingSurface] = [:]
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
@@ -260,6 +264,8 @@ package final class Host: NSObject {
         guard !turnQueue.retired else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(sheetEnded(_:)),
                                                name: NSWindow.didEndSheetNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(textWasStored(_:)),
+                                               name: NSTextStorage.didProcessEditingNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(popoverOwnerClosed(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(childWindowOcclusionChanged(_:)),
@@ -289,6 +295,7 @@ package final class Host: NSObject {
     /// person has just aimed at.
     func settleInput() {
         guard betweenTurns else { return }
+        hearText()
         if !turnQueue.queued.isEmpty { drain() }
     }
 
@@ -1057,6 +1064,7 @@ package final class Host: NSObject {
         // Freeze this batch before a layout or probe calls into another turn.
         announcer.endBatch { pendingAnnouncements.append(($0, $1, $2)) }
         turnQueue.endApply()
+        if !unheardText.isEmpty { hearTextLater() }
         // The engine accepts no other event before this one, and layout can send some.
         if acknowledge { turnQueue.acknowledge() }
         probes.report { $0.batchApplied(commands: commandCount, nodesChanged: max(0, dirty.count - dirtyBefore), at: $1) }

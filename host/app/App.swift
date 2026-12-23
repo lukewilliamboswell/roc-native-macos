@@ -388,10 +388,12 @@ extension Host {
         menuMirror.retire()
         // AppKit can retain controls across reload. Release their targets,
         // delegates and observers while the old hierarchy is still intact.
+        unheardText.removeAll()
         root.walk { node in node.elementKind?.detach(node) }
         byView.removeAll()
         teardownEffects()
         NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: nil)
         textControls.removeAll()
         dirtyText.removeAll()
         bench?.detach(self)

@@ -475,6 +475,10 @@ an input method to commit its text and preserves an active composition
 during app updates. Returning no change from a handler now rejects the
 edit. Rewriting text clears the editor's Undo history.
 
+Undo and Redo in a text field, a text area and a token field now reach the app
+as edits. Before, the control showed the earlier text and the app kept the later
+one.
+
 `Ui.status_text` and `Ui.announce` tell VoiceOver about a change without
 moving focus. Specs gain `expect-announcement` and `expect-announcements`.
 

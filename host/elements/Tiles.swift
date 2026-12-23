@@ -362,6 +362,8 @@ final class TilesBox: Box, RowPresenter, RowContainer, NSCollectionViewDataSourc
         host?.post { [weak self] in
             guard let self, let host = self.host, let owner = self.owner else { return }
             self.releaseQueued = false
+            // An edit in a tile that has scrolled away is still to be sent.
+            host.hearText()
             let released = self.releasing.values
             self.releasing.removeAll(keepingCapacity: true)
             for row in released where row.parent === owner { host.releaseTileViews(row) }

@@ -3571,6 +3571,10 @@
           "evidence": "NSScrollView.willStartLiveScrollNotification, the AppKit notification for user scrolling (https://developer.apple.com/documentation/appkit/nsscrollview/willstartlivescrollnotification)"
         },
         {
+          "name": "_NSTextStorageDidProcessEditingNotification",
+          "evidence": "AppKit NSTextStorage.didProcessEditingNotification, observed for every change of an editor's text (https://developer.apple.com/documentation/appkit/nstextstorage/didprocesseditingnotification)"
+        },
+        {
           "name": "_NSTextViewDidChangeSelectionNotification",
           "evidence": "AppKit NSTextView.didChangeSelectionNotification, observed for a field editor's selection changes (https://developer.apple.com/documentation/appkit/nstextview/didchangeselectionnotification)"
         },
@@ -3739,6 +3743,10 @@
           "evidence": "the Objective-C class NSImageView (https://developer.apple.com/documentation/appkit/nsimageview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSLayoutManager",
+          "evidence": "the Objective-C class NSLayoutManager (https://developer.apple.com/documentation/appkit/nslayoutmanager)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSLevelIndicator",
           "evidence": "the AppKit NSLevelIndicator class referenced by InputLevelIndicator (https://developer.apple.com/documentation/appkit/nslevelindicator). The pinned arm64 and x86_64 builds of host/elements/NumberControls.swift reference this symbol (nm -um NumberControls.o)."
         },
@@ -3847,12 +3855,28 @@
           "evidence": "the Objective-C class NSTableView (https://developer.apple.com/documentation/appkit/nstableview)"
         },
         {
+          "name": "_OBJC_CLASS_$_NSTextContainer",
+          "evidence": "the Objective-C class NSTextContainer (https://developer.apple.com/documentation/appkit/nstextcontainer)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTextContentStorage",
+          "evidence": "the Objective-C class NSTextContentStorage (https://developer.apple.com/documentation/appkit/nstextcontentstorage)"
+        },
+        {
           "name": "_OBJC_CLASS_$_NSTextField",
           "evidence": "the Objective-C class NSTextField (https://developer.apple.com/documentation/appkit/nstextfield)"
         },
         {
           "name": "_OBJC_CLASS_$_NSTextFieldCell",
           "evidence": "the Objective-C class NSTextFieldCell (https://developer.apple.com/documentation/appkit/nstextfieldcell)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTextLayoutManager",
+          "evidence": "the Objective-C class NSTextLayoutManager (https://developer.apple.com/documentation/appkit/nstextlayoutmanager)"
+        },
+        {
+          "name": "_OBJC_CLASS_$_NSTextStorage",
+          "evidence": "the Objective-C class NSTextStorage (https://developer.apple.com/documentation/appkit/nstextstorage)"
         },
         {
           "name": "_OBJC_CLASS_$_NSTextView",
