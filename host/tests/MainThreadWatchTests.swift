@@ -204,7 +204,7 @@ enum MainThreadWatchTests {
         },
         // macOS gives a thread that is queued for a core the state of one that
         // runs, and it is ready to work.
-        Case("MainThreadWatchTests.queuedCountsAsWorking") {
+        Case("MainThreadWatchTests.readsEachRunState") {
             for (run, state) in [(TH_STATE_RUNNING, MainThreadWatch.State.working), (TH_STATE_WAITING, .waiting),
                                  (TH_STATE_UNINTERRUPTIBLE, .waiting), (TH_STATE_STOPPED, .unknown), (TH_STATE_HALTED, .unknown)] {
                 try check(ObserveSampler.state(run) == state, "The state \(run) of macOS was read as \(ObserveSampler.state(run)).")
@@ -218,8 +218,69 @@ enum MainThreadWatchTests {
             let blocked = watchedThread { release.wait() }
             defer { release.signal() }
             try MainLoop.wait { ObserveSampler.threadState(blocked) == .waiting }
+            for _ in 0..<30 {
+                let state = ObserveSampler.threadState(blocked)
+                try check(state == .waiting, "A thread that stayed blocked was read as \(state).")
+            }
+        },
+        Case("MainThreadWatchTests.aQueuedThreadReadsAsWorking") {
+            // Work of the lowest priority runs on some of the cores at most.
+            // With one thread more than those, one is always in the queue.
+            let counters = (0...backgroundCores()).map { _ in Counter() }
+            defer { for counter in counters { counter.stop() } }
+            var states: [MainThreadWatch.State] = []
+            try MainLoop.wait {
+                for counter in counters {
+                    if let state = counter.stateInQueue() { states.append(state) }
+                }
+                return !states.isEmpty
+            }
+            try check(states.allSatisfy { $0 == .working }, "Queued threads were read as \(states).")
         },
     ]
+
+    /// The cores that take work of the lowest priority: the efficiency cores,
+    /// or all of them on a Mac that has no such kind.
+    private static func backgroundCores() -> Int {
+        var count: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("hw.perflevel1.logicalcpu", &count, &size, nil, 0) == 0, count > 0 else {
+            return ProcessInfo.processInfo.activeProcessorCount
+        }
+        return Int(count)
+    }
+
+    /// A thread that only counts, so it stands still only when no core runs it.
+    private final class Counter: Sendable {
+        private let count = Atomic<Int>(0)
+        private let stopped = Atomic<Bool>(false)
+        private let port = Atomic<mach_port_t>(0)
+
+        init() {
+            let thread = Thread { [self] in
+                port.store(pthread_mach_thread_np(pthread_self()), ordering: .relaxed)
+                count.add(1, ordering: .relaxed)
+                // Lowered only now, so a busy Mac doesn't keep it from beginning.
+                pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0)
+                while !stopped.load(ordering: .relaxed) { count.add(1, ordering: .relaxed) }
+            }
+            thread.start()
+        }
+
+        /// The state that macOS gives while the count stands still on both
+        /// sides of the question, or nil when the thread ran or has not begun.
+        func stateInQueue() -> MainThreadWatch.State? {
+            let before = count.load(ordering: .relaxed)
+            guard before > 0 else { return nil }
+            let start = HostClock.now()
+            let state = ObserveSampler.threadState(port.load(ordering: .relaxed))
+            while HostClock.elapsed(from: start, to: HostClock.now()) < 100_000 {}
+            return count.load(ordering: .relaxed) == before ? state : nil
+        }
+
+        /// Its port is not read after this.
+        func stop() { stopped.store(true, ordering: .relaxed) }
+    }
 
     /// Start a thread and give its port. The body must keep it alive for as
     /// long as the port is read.
