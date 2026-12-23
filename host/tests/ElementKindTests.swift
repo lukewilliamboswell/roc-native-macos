@@ -47,13 +47,13 @@ enum ElementKindTests {
             Case("ElementKindTests." + fixture.name, process: assets(for: fixture.name)) { try exercise(fixture) }
         }
         for fixture in fixtures {
-            for (name, compare) in [("removedAttributes", removedAttributesGoBack), ("usualWords", usualWordsChangeNothing)] {
-                cases.append(Case("ElementKindTests.\(name).\(fixture.name)", process: assets(for: fixture.name)) {
-                    let page = Page()
-                    defer { page.close() }
-                    try compare(fixture, page)
-                })
-            }
+            // Both compare with the same elements, so one page shows them once.
+            cases.append(Case("ElementKindTests.leftOut." + fixture.name, process: assets(for: fixture.name)) {
+                let page = Page()
+                defer { page.close() }
+                try usualWordsChangeNothing(fixture, page)
+                try removedAttributesGoBack(fixture, page)
+            })
         }
         for fixture in fixtures {
             cases.append(Case("ElementKindTests.answersAsInItsWindow." + fixture.name, process: assets(for: fixture.name)) { try answersAsInItsWindow(fixture) })
@@ -441,25 +441,29 @@ enum ElementKindTests {
     /// A control that is measured before it joins a window, as in a new cell,
     /// has the size there that AppKit gives it in the window.
     private static func answersAsInItsWindow(_ fixture: Fixture) throws {
-        let all = fixture.layout, natural = fixture.layout.filter { $0.0 != "size" }
-        for (words, scale) in [(all, 1), (all, 2), (natural, 1), (natural, 2)] as [([(String, String)], CGFloat)] {
-            let host = HostSplitTests.makeHost()
-            defer { host.stop() }
-            let node = insert(host, fixture.name, in: parent(of: fixture.name, in: host))
-            for (name, value) in words { host.setAttr(node, name, value) }
-            guard let view = node.view, let item = node.item, case .leaf = item.content else { return }
-            view.removeFromSuperview()
-            item.forgetAll()
-            let region = RegionView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
-            region.hold(view, item)
-            let outside = [item.measure(), item.measure(200)]
-            let window = ScaledWindow(scale, width: 400, height: 200)
-            window.contentView?.addSubview(region)
-            region.layoutSubtreeIfNeeded()
-            let joined = [item.measure(), item.measure(200)]
-            item.forgetAll()
-            try check(joined == [item.measure(), item.measure(200)],
-                      "\(fixture.name) kept \(joined) from outside its window (\(outside)), and it is \(item.measure()). AppKit answers for it, so it has to say that it asks its window.")
+        let page = Page(), natural = fixture.layout.filter { $0.0 != "size" }
+        defer { page.close() }
+        for words in natural.count == fixture.layout.count ? [natural] : [fixture.layout, natural] {
+            for scale in [1, 2] as [CGFloat] {
+                let isLeaf = try page.show({ insert($0, fixture.name, in: parent(of: fixture.name, in: $0)) }) { host, node in
+                    for (name, value) in words { host.setAttr(node, name, value) }
+                    guard let view = node.view, let item = node.item, case .leaf = item.content else { return false }
+                    view.removeFromSuperview()
+                    item.forgetAll()
+                    let region = RegionView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+                    region.hold(view, item)
+                    let outside = [item.measure(), item.measure(200)]
+                    let window = ScaledWindow(scale, width: 400, height: 200)
+                    window.contentView?.addSubview(region)
+                    region.layoutSubtreeIfNeeded()
+                    let joined = [item.measure(), item.measure(200)]
+                    item.forgetAll()
+                    try check(joined == [item.measure(), item.measure(200)],
+                              "\(fixture.name) kept \(joined) from outside its window (\(outside)), and it is \(item.measure()). AppKit answers for it, so it has to say that it asks its window.")
+                    return true
+                }
+                if !isLeaf { return }
+            }
         }
     }
 
@@ -501,34 +505,56 @@ enum ElementKindTests {
     /// Ui.roc leaves an attribute out when its word is the usual one, so an
     /// element with that word and one without the attribute are the same: beside
     /// the other attributes of the fixture, some of which show only together, and
-    /// alone, because one can hide another. Another word must show, or the
+    /// without them, because one can hide another. Another word must show, or the
     /// comparison would pass whatever the host takes for a missing attribute.
     private static func usualWordsChangeNothing(_ fixture: Fixture, _ page: Page) throws {
         let usual = try usualWords.get(), needed = always(fixture.name)
         let own = fixture.layout + fixture.paint + fixture.model
         let alone = own.filter { needed.contains($0.0) }
-        let bare = try mounted(page, fixture, alone)
-        var unseen: [String] = []
-        for (name, given) in own.filter({ !needed.contains($0.0) }) + (bare.framed ? frame : []) {
-            guard let word = usualKey(fixture.name, name).flatMap({ usual[$0] }) else { continue }
+        let bare = try page.look(fixture, alone)
+        let frame = bare.framed ? frame : []
+        func usualWord(_ name: String) -> String? { usualKey(fixture.name, name).flatMap { usual[$0] } }
+        func compare(_ rest: Words, _ words: Words, _ beside: String) throws {
+            let what = "\(fixture.name) with " + words.map { "\($0.0) \(Host.quote($0.1))" }.joined(separator: ", ")
+            // First, or it could show what the words left in the page.
+            let absent = try page.look(fixture, rest)
+            let present = try mounted(page, fixture, rest + words)
+            // Each word alone names the one at fault. If none differs, what all of
+            // them showed is still a failure.
+            if words.count > 1, present != absent { for word in words { try compare(rest, [word], beside) } }
+            try same(present, absent, what + beside, "without it")
+        }
+        // Without the others, one element has all usual words, except a word whose
+        // effect depends on whether another attribute is there.
+        var together: Words = [], unseen: [String] = []
+        for (name, given) in own.filter({ !needed.contains($0.0) }) + frame {
+            guard let word = usualWord(name) else { continue }
             let other = unusualWord(fixture.name, name) ?? (given == word ? nil : given)
-            var few = alone, others = own.filter { $0.0 != name }
+            var few = alone, full = own
             // Regions are in the picture that the label names.
             if fixture.name == "ui-surface", name == "regions" { few.append(("label", "Drawing")) }
             if fixture.name == "ui-list", name == "sort" {
                 // A list sorts by a column that it has.
                 let columns = ("columns", "many\nname\t100\t40\t180\tleading\tresizable\tsortable\tName")
                 few.append(columns)
-                others = others.map { $0.0 == "columns" ? columns : $0 }
+                full = full.map { $0.0 == "columns" ? columns : $0 }
             }
-            var seen = false
-            for (rest, absent) in [(few, few.count == alone.count ? bare : try mounted(page, fixture, few)), (others, try mounted(page, fixture, others))] {
-                let what = "\(fixture.name) with \(name) \(Host.quote(word))" + (rest.count == few.count ? " alone" : "")
-                try same(try mounted(page, fixture, rest + [(name, word)]), absent, what, "without it")
-                if !seen, let other { seen = try mounted(page, fixture, rest + [(name, other)], unlike: absent) != absent }
-            }
-            if !seen { unseen.append(name) }
+            // A size sets the font only if no attribute of the font is there.
+            let dependsOnOthers = fixture.name == "ui-editable-text" && name == "size"
+            if few.count == alone.count, !dependsOnOthers { together.append((name, word)) } else { try compare(few, [(name, word)], " alone") }
+            let others = full.filter { $0.0 != name }, isOwn = others.count < full.count
+            if isOwn { try compare(others, [(name, word)], "") }
+            guard let other else { unseen.append(name); continue }
+            let absent = try page.look(fixture, others)
+            // The whole fixture is the same for each of its attributes.
+            let changed = isOwn && other == given ? try page.look(fixture, full) : try mounted(page, fixture, others + [(name, other)], unlike: absent)
+            if changed != absent { continue }
+            let without = try page.look(fixture, few)
+            if try mounted(page, fixture, few + [(name, other)], unlike: without) == without { unseen.append(name) }
         }
+        if !together.isEmpty { try compare(alone, together, " alone") }
+        let usualFrame = frame.compactMap { name, _ in usualWord(name).map { (name, $0) } }
+        if !usualFrame.isEmpty { try compare(own, usualFrame, "") }
         try check(unseen.isEmpty, "Another word for \(unseen) of \(fixture.name) shows nowhere, so say in Mounted.state what the host makes of it, or in unusualWord what the word is.")
     }
 
@@ -540,11 +566,13 @@ enum ElementKindTests {
         // What a model reads is here too if Ui.roc can leave it out. A fixed frame
         // would hide what another attribute does to the size.
         let own = fixture.layout + fixture.paint + fixture.model.filter { needed.contains($0.0) || usualKey(fixture.name, $0.0) != nil }
-        let framed = try mounted(page, fixture, own.filter { needed.contains($0.0) }).framed
+        let framed = try page.look(fixture, own.filter { needed.contains($0.0) }).framed
         // Ui.tiles takes the places of its tiles as plain values, so they stay.
         let lasting: Set<String> = fixture.name == "ui-tiles" ? ["spacing", "line-spacing", "padding"] : []
         for (name, word) in own + (framed ? frame : []) where !needed.contains(name) && !lasting.contains(name) {
             let others = own.filter { $0.0 != name }
+            // First, or it could show what the attribute left in the page.
+            let never = try page.look(fixture, others)
             // Each view is new and not drawn before, because AppKit moves some
             // controls from what they drew to their new state in steps.
             let removed = try mounted(page, fixture, others + [(name, word)]) { element in
@@ -555,7 +583,7 @@ enum ElementKindTests {
                 element.place()
                 try check(shownButtons(in: view) == buttons - 1, "The button that clears a search is there with \(buttons) buttons before and \(shownButtons(in: view)) after.")
             }
-            try same(removed, try mounted(page, fixture, others), "\(fixture.name) once \(name) is removed", "if it never had it")
+            try same(removed, never, "\(fixture.name) once \(name) is removed", "if it never had it")
         }
     }
 
@@ -572,6 +600,8 @@ enum ElementKindTests {
     @MainActor private final class Page {
         private(set) var host = HostSplitTests.makeHost()
         private var fresh: [String] = []
+        /// Elements that others are compared with, by their words.
+        private var looks: [[String]: Look] = [:]
 
         init() { fresh = traces }
 
@@ -590,6 +620,15 @@ enum ElementKindTests {
                 }
             }
             return try look(host, node)
+        }
+
+        /// How the fixture's element looks with `words`. Several comparisons ask.
+        func look(_ fixture: Fixture, _ words: Words) throws -> Look {
+            let key = words.flatMap { [$0.0, $0.1] }
+            if let look = looks[key] { return look }
+            let look = try mounted(self, fixture, words)
+            looks[key] = look
+            return look
         }
 
         func close() { host.stop() }
