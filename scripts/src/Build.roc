@@ -545,6 +545,9 @@ Build := [].{
 	beneath_roc : List(Str)
 	beneath_roc = ["WorkerThread.o", "RocGlueWorkers.o"]
 
+	worker_entries : List(Str)
+	worker_entries = ["_roc_engine_ask", "_roc_engine_forget", "_roc_engine_prepare", "_roc_engine_work"]
+
 	thread_affine : List(Str)
 	thread_affine = ["__objc_autoreleasePoolPush", "_objc_autoreleasePoolPush", "_os_unfair_lock_lock", "_pthread_getspecific", "_pthread_self", "_OBJC_CLASS_$_NSThread"]
 
@@ -584,6 +587,15 @@ Build := [].{
 					if symbol.starts_with("_zl_") or symbol.starts_with("_roc_task_") or symbol.starts_with("_roc_wait_") or symbol.starts_with("_roc_stream_") or symbol.contains("WorkerContext") or symbol.contains("RocHosted") {
 						return Err("${object} imports ${symbol}, but page runtime and glue must link without worker services.")
 					}
+				}
+				# A hosted function that called Roc would put a host frame, with what
+				# it holds, below Roc code that can give way.
+				if Build.worker_entries.contains(symbol) and object != "RocGlueWorkers.o" {
+					return Err("${object} imports ${symbol}, but only the guarded glue may enter Roc in a worker.")
+				}
+				# Swift writes a repeated word once, as in `Roc.workForA7Guarded`.
+				if symbol.contains("3RocO") and ["askFor", "forgetFor", "prepareFor", "workFor"].any(|entry| symbol.contains(entry)) and !Build.beneath_roc.contains(object) {
+					return Err("${object} imports ${symbol}, but only the worker's loop may enter Roc in a worker.")
 				}
 				if Build.parking.contains(symbol) or symbol.starts_with("_roc_wait_") or symbol.starts_with("_roc_stream_") {
 					return Err("${object} imports ${symbol}, but only a C or Zig frame may park a coroutine.")
@@ -1465,6 +1477,9 @@ expect {
 		and Build.park_check([lock], ["Instance.o"]) == Err("Instance.o imports _os_unfair_lock_lock, but a Swift frame below Roc cannot rely on the current thread.")
 		and Build.park_check([lock, "Instance.o: _zl_current", ""], ["Other.o"]) == Ok({})
 		and Build.park_check(["unexpected nm format"], []).is_err()
+		and Build.park_check(["HostedSqlite.o: _roc_engine_work"], []) == Err("HostedSqlite.o imports _roc_engine_work, but only the guarded glue may enter Roc in a worker.")
+		and Build.park_check(["HostedSqlite.o: _$s8HostCore3RocO07workForA7GuardedySo0C4ListaSg"], []).is_err()
+		and Build.park_check(["RocGlueWorkers.o: _roc_engine_work", "WorkerThread.o: _$s8HostCore3RocO07workForA7GuardedySo0C4ListaSg"], Build.beneath_roc) == Ok({})
 		and Build.park_check(["Signposts.o: __os_signpost_emit_with_name_impl"], []).is_ok()
 		and Build.park_check(["build/host-x64mac/Signposts.o: __os_signpost_unreviewed"], []).is_err()
 }

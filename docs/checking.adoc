@@ -430,12 +430,16 @@ Join commands into one batch with `commandBatch` instead of a long chain of
 `+`, which the compiler takes seconds to check. The full plain run also
 runs `zig build test` against the C interface for the current architecture.
 One of its tests stops jobs while they wake, and sends stop signals to code that
-none may end. `--bench` runs that test alone, with 500 rounds of races in place of
-100 and 20,000 signals in place of 500. It counts the signals that the jobs'
-threads take, not those that it sends.
-On arm64 it then builds the jobs in `tests/switch`, which are Roc code, for
-development and to ship, and has them give way in the middle of their
-instructions. Their answers and allocations must stay the same.
+none may end. On arm64 the run also builds the jobs in `tests/switch`, which are
+Roc code, and has them give way in the middle of their instructions. Their answers
+and allocations must stay the same.
+
+`--bench` runs only the longer of these. It stops jobs in 500 rounds of races in
+place of 100, with 20,000 signals in place of 500. It counts the signals that the
+jobs' threads take, not those that it sends. It has C jobs give way
+200,000 times in place of 20,000. It builds the Roc jobs as an app ships, and also
+with Roc's interpreter, where no job may give way.
+
 The test runner replaces the app's
 `Main.swift` and a C stub provides the engine entry points. Sanitizer
 instrumentation and runtimes are confined to these test executables.

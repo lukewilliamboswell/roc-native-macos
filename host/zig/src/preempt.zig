@@ -48,7 +48,7 @@ const room = 64 * 1024;
 /// From the handler, which found the task in Roc's code. False when the task
 /// stays where it is.
 pub fn begin(task: *Task, thread: *stops.Thread, machine: *stops.Machine, context_bytes: usize) bool {
-    if (thread.want.load(.acquire) != thread.run.load(.monotonic)) return false;
+    if (stops.interprets or thread.want.load(.acquire) != thread.run.load(.monotonic)) return false;
     const sp: usize = switch (builtin.cpu.arch) {
         .aarch64 => machine.sp,
         else => machine.rsp,

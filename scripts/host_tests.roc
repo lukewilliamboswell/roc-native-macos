@@ -76,7 +76,14 @@ run! = |args| {
 
 	{ version: zig, .. } = ZigBuild.check!("")?
 	if mode == Bench {
-		return if (chosen == Default) ZigBuild.bench!(target) else Err("Give --bench without --sanitize, because the Zig searches run in the plain build.")
+		if chosen != Default {
+			return Err("Give --bench without --sanitize, because the Zig searches run in the plain build.")
+		}
+		return report([
+			{ name: "long searches of the Zig runtime", result: ran(ZigBuild.bench!(target)) },
+			{ name: "switches of Roc's code, as an app ships", result: ran(check_switches!(target, Speed)) },
+			{ name: "no switches in Roc's interpreter", result: ran(check_switches!(target, Interpreter)) },
+		])
 	}
 	sanitizers = Build.host_test_sanitizers(mode, chosen)
 	# What a compile reads beside its sources. The driver's records hold the
@@ -118,7 +125,7 @@ run! = |args| {
 		# Run the C interface stress and panic tests once, in the plain pass.
 		$outcomes = $outcomes.concat([
 			{ name: "Zig tests", result: ran(ZigBuild.test!(target)) },
-			{ name: "switches of Roc's code", result: ran(check_switches!(target)) },
+			{ name: "switches of Roc's code", result: ran(check_switches!(target, Dev)) },
 			{ name: "imports", result: ran(check_imports!(target)) },
 			{ name: "refused code", result: ran(check_concurrency!(target, diagnostics)) },
 		])
@@ -186,12 +193,13 @@ expect {
 expect report([{ name: "a", result: Failed("One case.") }, { name: "b", result: Passed }, { name: "c", result: DidNotRun("No build.") }]) == Err("not everything passed.\na: failed. One case.\nb: passed\nc: did not run. No build.")
 
 ## Interrupt real Roc code in the middle of its instructions, as a preemption
-## does, in a build for development and in one to ship. The host's code gets the
-## section that it has in an app, so that only Roc's is interrupted.
-check_switches! : Build.HostTarget => Try({}, Str)
-check_switches! = |target| {
+## does. The host's code gets the section that it has in an app, so that only
+## Roc's is interrupted. An interpreter uses thread-local storage, so no job may
+## give way there.
+check_switches! : Build.HostTarget, [Dev, Speed, Interpreter] => Try({}, Str)
+check_switches! = |target, profile| {
 	if target.roc != "arm64mac" {
-		return Ok({})
+		return Stdout.line!("NOT RUN switches of Roc's code: they need an arm64 Mac.").map_err(|_| "Could not print what did not run.")
 	}
 	library = ZigBuild.switch_host!(target)?
 	bytes = Path.read_bytes!(Path.utf8(library)) ? |_| "Could not read ${library}."
@@ -199,15 +207,14 @@ check_switches! = |target| {
 	inputs = "tests/switch/targets/${target.roc}"
 	Path.create_all!(Path.utf8(inputs)) ? |_| "Could not create ${inputs}."
 	Path.write_bytes!(Path.utf8("${inputs}/libhost.a"), host.bytes) ? |_| "Could not write ${inputs}/libhost.a."
-	builds = [("dev", []), ("speed", ["--specialize=no"])].map(
-		|(opt, more)| {
-			program = "${Build.zig_dir(target, Plain)}/switch-${opt}"
-			build = Jobs.step("roc", ["build", "--opt=${opt}"].concat(more).concat(["--output=${program}", "tests/switch/main.roc"]))
-			{ name: "Roc's code, ${opt}", steps: [build, Jobs.step(program, [])] }
-		},
-	)
-	# Each run wants the cores for itself.
-	Jobs.check(Jobs.run!(1, builds)?)
+	(name, flags, switches) = match profile {
+		Dev => ("dev", ["--opt=dev"], "20000")
+		Speed => ("speed", ["--opt=speed", "--specialize=no"], "20000")
+		Interpreter => ("interpreter", ["--opt=interpreter"], "0")
+	}
+	program = "${Build.zig_dir(target, Plain)}/switch-${name}"
+	build = Jobs.step("roc", ["build"].concat(flags).concat(["--output=${program}", "tests/switch/main.roc"]))
+	Jobs.check(Jobs.run!(1, [{ name: "switches of Roc's code, ${name}", steps: [build, Jobs.step(program, [switches])] }])?)
 }
 
 ## Every interface is on disk by now, as in any build after the first. Check

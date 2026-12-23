@@ -45,10 +45,17 @@ struct job {
     zl_task *handle;
     volatile uint64_t turns;
     atomic_bool running, enough, over;
-    // The registers were right after it went on on another thread.
+    // It went on on another thread, and what it had was right.
     atomic_bool moved;
 };
 
+enum { executors = 3 };
+
+__attribute__((unused)) static uint64_t thread_id(void) {
+    uint64_t id;
+    check(pthread_threadid_np(NULL, &id) == 0, "read the thread's number");
+    return id;
+}
 __attribute__((unused)) static void begin(struct job *job, zl_step step) {
     memset(job, 0, sizeof *job);
     job->handle = zl_spawn(step, job, &job->guard);
@@ -64,6 +71,33 @@ __attribute__((unused)) static void end(struct job *job) {
     atomic_store(&job->enough, true);
     await(&job->over, "end of a job");
     zl_drop(job->handle);
+}
+
+__attribute__((unused)) static uint8_t host_job(void *context) {
+    struct job *job = context;
+    check(_setjmp(job->guard) == 0, "a job in host code went to its guard");
+    atomic_store(&job->running, true);
+    while (!atomic_load(&job->enough)) ++job->turns;
+    atomic_store(&job->over, true);
+    return 0;
+}
+
+// A job that gives way goes behind one that is ready, which takes its executor.
+// Then only another executor is free, so it goes on on another thread. The caller
+// has all executors but two held.
+__attribute__((unused)) static void move(struct job *moved, zl_step step) {
+    static struct job holds, takes;
+    begin(&holds, host_job);
+    await(&holds.running, "start of a job");
+    begin(moved, step);
+    await(&moved->running, "start of a job");
+    begin(&takes, host_job);
+    while (test_slices(moved->handle) == 0) test_slice(moved->handle), usleep(20);
+    await(&takes.running, "start of the job behind");
+    end(&holds);
+    await(&moved->moved, "move to another thread");
+    end(moved);
+    end(&takes);
 }
 
 // More jobs than executors, so nearly every one goes on beside another, and

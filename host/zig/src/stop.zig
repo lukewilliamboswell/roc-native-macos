@@ -59,6 +59,9 @@ pub var fixed: [2]Range = @splat(.{ .start = 0, .end = 0 });
 const Generated = struct { range: Range, next: ?*const Generated };
 var generated = std.atomic.Value(?*const Generated).init(null);
 var generates = false;
+/// Whether the code section of the app is Roc's interpreter. It uses thread-local
+/// storage, so a job there can be stopped but cannot go on on another thread.
+pub var interprets = false;
 /// The memory that holds the host's own code and libSystem's, which is never
 /// unloaded. A stopped job in host code is mostly in one of these.
 var hosts: [2]Range = @splat(.{ .start = 0, .end = 0 });
@@ -72,6 +75,7 @@ pub fn init() void {
     // The run shims export this. Their own code is no job's, and it may hold
     // locks, so it never counts as Roc's.
     generates = std.c.dlsym(run_mode_only, "roc_entrypoint") != null;
+    interprets = std.c.dlsym(run_mode_only, "roc_entrypoint_from_image") != null and !generates;
     findCode();
     if (generates) {
         for (&hosts, [_]usize{ @intFromPtr(&handle), @intFromPtr(&std.c.getpid) }) |*range, pc| {

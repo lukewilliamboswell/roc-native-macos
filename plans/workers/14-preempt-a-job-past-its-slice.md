@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), tests/tool/roc_code.py (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
 ---
 
 Once this lands, jobs that only compute share the executors with every
@@ -18,8 +18,8 @@ ran at all. Windows shares its worker threads with 10 ms slices
 A second spike built preemption in its bench host on one arm64 Mac. Every woken
 job ran within about a slice, and the computing jobs finished as many rounds as
 before. That spike left a frame of the kernel on the job's stack. This plan does
-not. The first two steps below have been built. Their tests pass on arm64, with C jobs
-and with Roc's.
+not. The first two steps below have been built, and two of the three checks of the third.
+Their tests pass on arm64, with C jobs and with Roc's.
 The rest of the design has been reviewed and has not been built.
 
 There is no author-facing API (`Worker.TaskProps` is unchanged).
@@ -121,7 +121,7 @@ Rules of the switch:
 - **A signal can end the app while a job gives way.** The report puts back the default
   action of every signal that it handles, so a trap in the same moment on another thread
   can be what ends the process. The report has been written by then and names the first.
-- **The handler refuses** when `want` does not name this run, when nothing is ready
+- **The handler refuses** in a program with Roc's interpreter, when `want` does not name this run, when nothing is ready
   any more, when the next instruction is not Roc's, and when less than 64 KiB of the
   stack is left. The first recording in Swift can go through the runtime, `malloc`
   and lazy binding, and a job's stack is 64 MiB, so the limit costs nothing.
@@ -139,7 +139,7 @@ Rules of the switch:
 
 Every word that Roc keeps below its stack pointer must be within the red zone. Until
 now an interrupted job was always thrown away, so nothing has relied on that yet. The
-second step below tests it.
+third step below checks it in the compiled code.
 
 ## When the timer looks
 
@@ -159,6 +159,14 @@ consistent, and whichever side sees both conditions tells the timer. If only the
 wake-up looked, it could see one executor free and say nothing. That executor could then take
 another job, every executor would be busy, and the ready job would wait for ever.
 `Task.stop` and `onThread` already work in this way.
+
+**`prepare` and `forget` give way too.** Refusing there would be no simpler: the handler
+would need a new mark from Swift, and a `prepare!` that loads and sorts much data is the
+job that computes longest, so everything behind it would wait. By reading, both calls are
+safe to park. `prepare`, and the `forget` that comes before it, are called from the same
+Swift function as `work`, which parks today. The other `forget` is a short function of its
+own. Each empties `held` before the call, so no access to it is open. No lock and no
+autorelease pool is held, and what the call writes to is a local variable.
 
 **One state for each task decides when it is counted.** A task is running, waiting or
 ready, in one atomic word. Only the change from waiting to ready adds to `ready`, and
@@ -198,16 +206,32 @@ Each step decides whether the next one is worth taking.
    registers and the vector state, a switch to another thread, a stop while away, a
    stack with too little room, a signal in host code, stops at any point of the switch,
    and a trap that is not the switch's.
-2. **Real Roc code, interrupted and continued**, on arm64, in `tests/switch`. Built. It
-   runs in a dev build and in one to ship (`--opt=speed --specialize=no`). The answer, the job's allocations and its bytes are the same as
-   without a preemption, for a job that computes and for one that allocates in a tight
-   loop. A million switches in each build changed nothing. Lost vectors and a lost
-   register are caught. A red zone of nothing is not, so Roc's code in these jobs keeps
-   no word there that it needs. The C jobs of step 1 hold that rule.
-3. **Thread-local storage.** A job can go on on another thread, and code that took the
-   address of a thread-local before the switch would use the old thread's. Look at the
-   compiled output of our own apps for any reference to one, in Roc's code and its
-   builtins. Then let the build check it, beside `Build.park_check`, so that it stays so.
+2. **Real Roc code, interrupted and continued**, on arm64, in `tests/switch`. Built. A
+   routine run builds it for development. `test-host -- --bench` builds it as an app ships
+   (`--opt=speed --specialize=no`), and with the interpreter. The answer of each job, which
+   counts every byte that it made, its allocations and its bytes are those of a call that
+   nothing interrupts. The jobs compute, allocate in a tight loop, recurse 10,000 calls
+   deep, sort, fill dictionaries, read numbers from text and call boxed functions. Each
+   also goes on on another thread 20 times by force, and one crashes after it gave way.
+3. **What the switch relies on**, each with the check that holds it. The first two are
+   built.
+   - *No code that can be interrupted uses thread-local storage or keeps a word below the
+     red zone.* `tests/tool/roc_code.py` reads the machine code of each program that the
+     stage `matrix` builds: all of the section where Roc's code is, so also its builtins
+     and what the compiler adds. It asks that the same search finds thread-locals in the
+     host's code. An address below the stack pointer that is first made in another register
+     is not seen. Every compiled program passes. The interpreter does use thread-local
+     storage, so no job gives way in a program that has one (`interprets` in
+     `host/zig/src/stop.zig`). Under `roc main.roc` only generated code counts as Roc's,
+     never the shim's.
+   - *No hosted function calls back into Roc.* Otherwise Roc's code could be interrupted
+     above a host frame that holds a lock. `Build.park_check` lets only `RocGlueWorkers.o`
+     import the four entries of a worker, and only `WorkerThread.o` the functions around
+     them.
+   - *Swift's frames below `prepare` and `forget` may be parked.* These two calls have never
+     been, because no effect may wait in them. A slice in them is allowed, see below. A host
+     test of step 4 has a job give way inside each and go on on another thread, in the plain
+     build.
 4. **Slices in the timer thread**: the slots, the state of each task, `ready`, `busy`,
    the search for generated code, the counts, and the model.
 5. **Fewer executors.** The pool starts `2 * limit + 2` today, because a woken job that
@@ -302,6 +326,13 @@ has no AVX-512, copying the state that both sizes have is enough. Only CI's
 land with this check open. This file and its row stay until the tests of the switch have
 passed there. If they fail, the fault is fixed here.
 
+The Roc jobs of step 2 do fail under Rosetta, which is no Intel Mac. The trap works there,
+and jobs went on 186 times. Then the process ended with SIGILL at the first instruction of
+the system's `_sigtramp`, called from Roc's code. That is how it looks when the system
+cannot write a signal's frame, but here the frame goes on the signal stack. The cause is
+not known. Look for it first on the Intel runner. If it shows there too, the switch must
+stay off on Intel until it is found.
+
 ## Documentation
 
 - `docs/architecture-services.adoc`, "Workers" (explanation): a section "Slices" with the
@@ -335,7 +366,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] No job is parked with a kernel's frame on its stack.
 - [ ] The switch passes with C jobs, and with real Roc code in a dev build and in a speed build, on arm64.
-- [ ] The build checks that an app's compiled code refers to no thread-local storage.
+- [ ] The three conditions of step 3 hold, each by its check.
 - [ ] Both sides publish first and then look, and each task has one state that decides when it is counted. `models/worker_preempt.qnt` holds both, with the invariants and witnesses above, and captures of the specs are accepted.
 - [ ] A preempted job keeps its place in the pool, and its time away is recorded as ready and not as waiting.
 - [ ] Jobs are also preempted under `roc main.roc`.

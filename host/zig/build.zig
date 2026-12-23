@@ -85,13 +85,13 @@ pub fn build(b: *std.Build) void {
     });
     test_step.dependOn(&b.addRunArtifact(units).step);
 
+    const bench_step = b.step("bench", "Search longer for a stop or a switch that comes at the wrong moment");
     // Thread Sanitizer cannot follow a jump out of a signal handler.
     if (!sanitize_thread) {
         // Rounds of races, and signals that nobody asked for. 100 rounds try each
         // gap of the races both ways.
         const few = [_][]const u8{ "100", "500" };
         const many = [_][]const u8{ "500", "20000" };
-        const bench_step = b.step("bench", "Search longer for a stop that comes at the wrong moment");
         for ([_]*std.Build.Step{ test_step, bench_step }, [_][2][]const u8{ few, many }) |step, counts| {
             const stops = b.addRunArtifact(tests);
             stops.has_side_effects = true;
@@ -149,11 +149,13 @@ pub fn build(b: *std.Build) void {
     // Its jobs are in the assembly of arm64. Neither sanitizer follows the switch.
     if (target.result.cpu.arch == .aarch64 and !sanitize_thread) {
         b.step("switches", "Build the test of a job's switch").dependOn(&b.addInstallArtifact(switches, .{}).step);
-        const switching = b.addRunArtifact(switches);
-        switching.has_side_effects = true;
-        switching.addArg(b.option([]const u8, "switches", "How often the test has jobs give way") orelse "20000");
-        switching.expectExitCode(0);
-        test_step.dependOn(&switching.step);
+        for ([_]*std.Build.Step{ test_step, bench_step }, [_][]const u8{ "20000", "200000" }) |step, count| {
+            const switching = b.addRunArtifact(switches);
+            switching.has_side_effects = true;
+            switching.addArg(count);
+            switching.expectExitCode(0);
+            step.dependOn(&switching.step);
+        }
     }
 
     const startup_failure = b.addRunArtifact(tests);

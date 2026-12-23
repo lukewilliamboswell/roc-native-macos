@@ -123,7 +123,8 @@ import src/TestCost
 ##   `interpreter` (which builds only for the native target) for the other
 ##   Mac targets, `x64v1mac` among them: linked, and run too where this Mac
 ##   runs them (`x64v1mac` under Rosetta, or on an Intel Mac). Its programs
-##   go to `build/matrix/`. `matrix --update` builds only each app's first
+##   go to `build/matrix/`. Roc's code in each may use no thread-local storage and
+##   no word below the red zone, because a job can go on on another thread. `matrix --update` builds only each app's first
 ##   build that runs and rewrites its dumps from it.
 ## - `bundle`: the platform bundle from the inputs `build` made, and an
 ##   author's first steps against it with the app tool: `init`,
@@ -1981,8 +1982,12 @@ matrix! = |update, colour| {
 			shown = "${subject.name} ${Str.join_with(flags, " ")}"
 			build_start = Monotonic.now!()
 			built = Cmd.new("roc").args(["build", "src/main.roc", "--output=${program}"].concat(flags).map(OsStr.from_str)).cwd(Path.utf8(dir)).stdin(Null).run!()?
+			# A job can give way at any instruction of Roc's code.
+			movable = if (built.status == Exited(0)) run!("python3", ["tests/tool/roc_code.py", program])? else []
 			outcome = if built.status != Exited(0) {
 				Err("roc build ${Str.join_with(flags, " ")} failed (${Str.inspect(built.status)}):\n${Str.from_utf8_lossy(built.stdout_bytes)}${Str.from_utf8_lossy(built.stderr_bytes)}")
+			} else if !movable.is_empty() {
+				Err(Str.join_with(movable, "\n  "))
 			} else if build.run {
 				var $failed = []
 				var $recorded = Bool.False

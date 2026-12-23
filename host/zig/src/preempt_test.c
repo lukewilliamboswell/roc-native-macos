@@ -93,12 +93,6 @@ static void turn_and_check(uint64_t *seed) {
 #error "write the registers of Intel for the open check of plans/workers/14"
 #endif
 
-static uint64_t thread_id(void) {
-    uint64_t id;
-    check(pthread_threadid_np(NULL, &id) == 0, "read the thread's number");
-    return id;
-}
-
 static uint8_t register_job(void *context) {
     struct job *job = context;
     uint64_t seed = (uint64_t)(uintptr_t)job | 1;
@@ -122,16 +116,7 @@ static uint8_t counting_job(void *context) {
     return 0;
 }
 
-static uint8_t host_job(void *context) {
-    struct job *job = context;
-    check(_setjmp(job->guard) == 0, "a job in host code went to its guard");
-    atomic_store(&job->running, true);
-    while (!atomic_load(&job->enough)) ++job->turns;
-    atomic_store(&job->over, true);
-    return 0;
-}
-
-enum { executors = 3, stack = 1024 * 1024, room = 64 * 1024 };
+enum { stack = 1024 * 1024, room = 64 * 1024 };
 
 // It leaves a little less of its stack than the switch asks for.
 static uint8_t narrow_job(void *context) {
@@ -205,7 +190,7 @@ static void registers(uint64_t wanted) {
     // Those without an executor can only end once the others let go.
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) atomic_store(&many[i].enough, true);
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) end(&many[i]);
-    fprintf(stderr, "switches %llu, on another thread %llu\n", (unsigned long long)all, (unsigned long long)moved);
+    printf("switches %llu, on another thread %llu\n", (unsigned long long)all, (unsigned long long)moved);
 }
 
 // A stop comes at any point of the switch: while the job computes or is away, and
@@ -228,30 +213,6 @@ static uint64_t stops_among_slices(unsigned rounds) {
         for (unsigned i = 0; i < sizeof many / sizeof *many; i++) zl_drop(many[i].handle);
     }
     return gave_way;
-}
-
-// A job that gives way goes behind one that is ready, which takes its executor.
-// Then only another executor is free, so it goes on on another thread.
-static void move_each_time(void) {
-    enum { rounds = 200 };
-    static struct job always, holds, takes, moved;
-    begin(&always, host_job);
-    await(&always.running, "start of a job");
-    for (unsigned i = 0; i < rounds; i++) {
-        begin(&holds, host_job);
-        await(&holds.running, "start of a job");
-        begin(&moved, register_job);
-        await(&moved.running, "start of a job");
-        begin(&takes, host_job);
-        while (test_slices(moved.handle) == 0) test_slice(moved.handle), usleep(20);
-        await(&takes.running, "start of the job behind");
-        end(&holds);
-        await(&moved.moved, "move to another thread");
-        end(&moved);
-        end(&takes);
-    }
-    end(&always);
-    fprintf(stderr, "moved each time in %u rounds\n", rounds);
 }
 
 // Holds every executor but one, or lets a job be away while something happens.
@@ -285,10 +246,16 @@ int main(int argc, char **argv) {
     check(zl_start(executors, stack) == 1, "start the runtime");
     test_code(&jobs_start, &jobs_end);
     registers(wanted);
-    move_each_time();
+    static struct job always, moved;
+    begin(&always, host_job);
+    await(&always.running, "start of a job");
+    enum { forced = 200 };
+    for (unsigned i = 0; i < forced; i++) move(&moved, register_job);
+    end(&always);
+    printf("moved each time in %u rounds\n", forced);
     const unsigned rounds = (unsigned)(wanted / 200) + 1;
     const uint64_t among = stops_among_slices(rounds);
-    fprintf(stderr, "stops %u, among %llu switches\n", rounds * (unsigned)(sizeof many / sizeof *many), (unsigned long long)among);
+    printf("stops %u, among %llu switches\n", rounds * (unsigned)(sizeof many / sizeof *many), (unsigned long long)among);
 
     static struct job job;
     begin(&job, host_job);

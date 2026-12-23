@@ -30,7 +30,7 @@ Repo := [].{
 	smoke_omits : List({ stage : Str, part : [Whole, Part], what : Str })
 	smoke_omits = [
 		{ stage: "build", part: Part, what: "the host for the other architecture, the audit of the compiler's run shims, and the bundles of the examples and fixture apps" },
-		{ stage: "host-tests", part: Part, what: "Thread Sanitizer and Address Sanitizer builds, and the long searches of the Zig worker runtime" },
+		{ stage: "host-tests", part: Part, what: "Thread Sanitizer and Address Sanitizer builds, the long searches of the Zig worker runtime, and Roc jobs that give way as an app ships" },
 		{ stage: "star", part: Part, what: "the campaigns and the growth ceilings" },
 		{ stage: "examples", part: Part, what: "the recorder, symbol and run-mode checks" },
 		{ stage: "bench", part: Whole, what: "the stress benches at each of their sizes" },
@@ -1196,7 +1196,7 @@ expect Repo.not_run(Bench, ["build", "models"]).contains("models: what a smoke r
 ## each reduced stage and each stage it skipped.
 expect Repo.smoke_omits.all(|omit| Repo.stages.contains(omit.stage)) and Repo.not_run(Full, Repo.stages) == []
 expect Repo.stages.all(|stage| Repo.smoke_stages.contains(stage) or Repo.not_run(Smoke, Repo.smoke_stages).contains("${stage}: all of it"))
-expect Repo.not_run(Smoke, ["host-tests"]).contains("host-tests: Thread Sanitizer and Address Sanitizer builds, and the long searches of the Zig worker runtime") and Repo.not_run(Smoke, ["host-tests"]).contains("star: all of it")
+expect Repo.not_run(Smoke, ["host-tests"]).contains("host-tests: Thread Sanitizer and Address Sanitizer builds, the long searches of the Zig worker runtime, and Roc jobs that give way as an app ships") and Repo.not_run(Smoke, ["host-tests"]).contains("star: all of it")
 
 expect Repo.times([{ stage: "pins", ms: 4_200 }, { stage: "host-tests", ms: 125_800 }]) == ["  pins            4.2s    3%", "  host-tests     2m05s   96%", "  total          2m10s  100%"]
 
