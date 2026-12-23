@@ -110,7 +110,7 @@ run! = |args| {
 		$builds = $builds.append(test_build!(target, host_sources, test_sources, generated, sanitizer, jobs, { headers, facts })?)
 	}
 	built = Jobs.run!(heavy, $builds)?
-	var $outcomes = []
+	var $outcomes = [{ name: "clock reads and recorder switches", result: ran(check_timings!()) }]
 	if mode == RunAll and sanitizers.contains(Plain) and build_of(built, runner_path(Plain)) == Built {
 		# Run the C interface stress and panic tests once, in the plain pass.
 		$outcomes = $outcomes.concat([
@@ -134,6 +134,11 @@ run! = |args| {
 
 runner_path : Build.Sanitizer -> Str
 runner_path = |sanitizer| "${Build.host_test_build(sanitizer).dir}/runner"
+
+## The check of the sources that stage `pins` runs too, so that an author sees
+## it here first.
+check_timings! : () => Try({}, Str)
+check_timings! = || Jobs.check(Jobs.run!(1, [{ name: "timings", steps: [Jobs.step("python3", ["tests/tool/host_timings.py"])] }])?)
 
 ## A build that is missing from the list never started, because one before it
 ## failed.
