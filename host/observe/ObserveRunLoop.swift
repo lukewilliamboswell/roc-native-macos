@@ -208,7 +208,10 @@ package final class ObserveRunLoop {
                 case .entry: self?.activity(.entry, at: at)
                 case .afterWaiting: self?.activity(.afterWaiting, at: at)
                 case .beforeTimers: self?.activity(.beforeTimers, at: at)
-                case .beforeWaiting: self?.activity(.beforeWaiting, at: at)
+                case .beforeWaiting:
+                    self?.activity(.beforeWaiting, at: at)
+                    // A loop inside another runs before the pool of the outer pass drains.
+                    if self?.loops.last?.nested != true { RemovedNodes.settle() }
                 case .exit: self?.activity(.exit, at: at)
                 default: break
                 }

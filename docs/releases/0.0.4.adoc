@@ -289,6 +289,9 @@ when the writer needs time to keep up.
 keep working and share the recorder's measurements.
 `roc run macos record SPEC` records a `(demo …)` spec as a GIF or PNG frames.
 
+`roc run macos test --observe` also fails a spec when nodes that the engine
+removed are still in memory at its end, which is a fault of the platform.
+
 `roc run macos test --observe` fails a spec whose recording has a freeze. A
 spec accepts one until its cause is fixed with `(limits …)`. A test that ends
 worker jobs badly declares them with `(expect-jobs …)`, and `test --observe`

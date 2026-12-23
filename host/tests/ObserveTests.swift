@@ -205,6 +205,8 @@ enum ObserveTests {
                                 changed: 0, structure: 0, removed: 0, full: true, mount: false,
                                 arrange: 0, layout: 5, paths: String(repeating: "x", count: 65536), views: 0, work: work)
                 tick.finish()
+                session.writer.endNodes(.init(removed: 9, kept: 2))
+                session.writer.endNodes(.init(removed: 12, kept: 12)) // A second exit request keeps the first count.
                 try check(session.writer.stop() == .complete, "Recording failed after dropping a sync.")
                 let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
@@ -212,6 +214,7 @@ enum ObserveTests {
                     ("SELECT COUNT(*) FROM findings", "0"),
                     ("SELECT dropped FROM measurement_status WHERE family='findings' AND status='partial' AND rows_recorded=0", "1"),
                     ("SELECT sync_id FROM sync_work WHERE op='layout-pass' AND count=1", String(retained)),
+                    ("SELECT group_concat(value) FROM (SELECT value FROM metadata WHERE key IN ('nodes_removed', 'nodes_kept') ORDER BY key DESC)", "9,2"),
                     ("SELECT COUNT(*) FROM sync_work", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE family IN ('syncs', 'sync_work') AND status='partial' AND rows_recorded=1 AND dropped=1", "2"),
                     ("SELECT COUNT(*) FROM gaps WHERE family='syncs' AND dropped=1", "1"),

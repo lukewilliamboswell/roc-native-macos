@@ -541,6 +541,10 @@ final class ObserveDatabase: ObserveSink {
             if let cutoff = final.allocationWorkloadCutoff {
                 try metadata("alloc_workload_cutoff_ns", String(cutoff))
             }
+            if let nodes = final.nodes {
+                try metadata("nodes_removed", String(nodes.removed))
+                try metadata("nodes_kept", String(nodes.kept))
+            }
             if !deferringCompletion {
                 if state == .complete, try buildDetailIndexes() { state = .outputLimit }
                 try metadata("final_state", state.rawValue)

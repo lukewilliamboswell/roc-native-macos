@@ -1245,6 +1245,7 @@ package final class Host: NSObject {
                 d.elementKind?.unmount(d, in: window)
             }
             d.parent = nil
+            d.noteRemoved()
             if let id = d.id, nodes[id] === d { nodes.removeValue(forKey: id) }
             if let window { forgetView(d, in: window) }
             if !documentKeys.isEmpty { documentKeys.removeAll { $0 === d } }

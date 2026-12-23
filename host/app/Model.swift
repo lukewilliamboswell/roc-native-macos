@@ -1,6 +1,7 @@
 // The node tree mirroring what the engine built.
 
 import AppKit
+import HostCore
 
 // MARK: - The node tree
 
@@ -113,7 +114,18 @@ final class Node {
     weak var sheetWindow: WindowHost?
     weak var documentWindow: WindowHost?
 
+    /// The mark of `RemovedNodes` once the engine has removed the node.
+    private var removed: UInt32 = 0
+
     init(_ kind: Kind) { self.kind = kind }
+
+    deinit {
+        if removed != 0 { RemovedNodes.free(removed) }
+    }
+
+    func noteRemoved() {
+        if removed == 0 { removed = RemovedNodes.remove() }
+    }
 
     var name: String? { if case .element(let n) = kind { return n } else { return nil } }
 

@@ -28,6 +28,13 @@ UNION ALL
 SELECT 'clean_shutdown', 'Its app did not shut down cleanly.'
 WHERE (SELECT value FROM metadata WHERE key = 'clean_shutdown') IS NOT '1'
 UNION ALL
+-- They are counted at a clean end. A kept node is one that the engine removed.
+SELECT 'nodes_kept', CASE
+    WHEN n.kept IS NULL THEN 'Its recording does not say whether the nodes that the engine removed were freed.'
+    ELSE n.kept || ' of ' || n.removed || ' nodes that the engine removed are still in memory, which is a fault of the platform.' END
+FROM (SELECT (SELECT value FROM metadata WHERE key = 'nodes_kept') AS kept, (SELECT value FROM metadata WHERE key = 'nodes_removed') AS removed) AS n
+WHERE n.kept IS NOT '0' AND (SELECT value FROM metadata WHERE key = 'final_state') = 'complete'
+UNION ALL
 SELECT 'pressure', 'Its recording was made without `lossless`, so it could lose events.'
 WHERE (SELECT value FROM metadata WHERE key = 'pressure') IS NOT 'wait'
 UNION ALL

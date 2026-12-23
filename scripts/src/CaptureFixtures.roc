@@ -48,6 +48,8 @@ CaptureFixtures := [].{
 			("Its recording has a row", "PRAGMA foreign_keys=OFF; UPDATE turns SET tick_id=2;"),
 			("Its recording did not end, and its final state is open.", "UPDATE metadata SET value='open' WHERE key='final_state';"),
 			("Its app did not shut down", "DELETE FROM metadata WHERE key='clean_shutdown';"),
+			("2 of 9 nodes that the engine removed are still in memory", "UPDATE metadata SET value='2' WHERE key='nodes_kept';"),
+			("Its recording does not say whether the nodes", "DELETE FROM metadata WHERE key='nodes_kept';"),
 			("Its recording was made without", "UPDATE metadata SET value='drop' WHERE key='pressure';"),
 			("Its recorder left no record", "DELETE FROM recorder_health;"),
 			("Its recorder could not write", "UPDATE recorder_health SET writer_failed=1;"),

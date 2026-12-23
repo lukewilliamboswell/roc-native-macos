@@ -220,6 +220,9 @@ package final class Observe: Sendable {
         if allocationSampler != nil { writer.endAllocationWorkload(at: now()) }
     }
 
+    /// Closing the page lets go of every node, so count before it.
+    package func endNodes() { writer.endNodes(RemovedNodes.count) }
+
     package func stop(crashed: Bool = false, diagnostic: String? = nil) {
         if Thread.isMainThread {
             MainActor.assumeIsolated {

@@ -85,7 +85,7 @@ error, not a silent skip.
 | `host/` | Generated Swift and C glue, the linker catalog and its provenance. `bridging.h` includes the Roc ABI and Zig C interface and wraps the fixed arguments for exclusive `openat` capture creation. `module.modulemap` gives it to Swift as the module `RocABI`.
 | `host/abi/` | Roc entry points, the engine bridge and runtime symbols.
 | `host/app/` | App startup, the page engine and its command stream, nodes and templates.
-| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes and native counters in `Work.swift`.
+| `host/core/` | The wire reader and writer, keymaps and key tables, boot declarations, HTTP requests and failures, spec step parsing, `HeldEffects` (the `held_effects` model), `TurnQueue`, handle tables, worker preparation keys, startup settings, the monotonic host clock, probes, the count of removed nodes that are still in memory, and native counters in `Work.swift`.
 | `host/window/` | `WindowHost`, shared look parsers in `Look.swift`, layout and arrangement in `Layout.swift`, frames, hover and key handling.
 | `host/elements/` | `ElementRegistry.swift`, one `*Kind.swift` per native element kind, shared control helpers in `ControlLook.swift` and the specialised views and models they use.
 | `host/effects/` | Dispatch and the HTTP, timer, storage, file, worker and window handlers.

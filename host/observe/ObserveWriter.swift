@@ -40,6 +40,7 @@ struct ObserveFinal {
     let rocPeakBytes: Int64
     let timedAudio: Bool
     var allocationWorkloadCutoff: Int64?
+    var nodes: RemovedNodes.Count?
 }
 
 struct ObserveBatch {
@@ -515,6 +516,7 @@ package final class ObserveWriter: @unchecked Sendable {
     private var crashRequested = false
     private var limitReached = false
     private let allocationWorkloadCutoff = Atomic<Int64>(-1)
+    private let nodes = Mutex<RemovedNodes.Count?>(nil)
     private let clock: ObserveQuitClock
 
     static let quitTallySize = ObserveBatch.headerSize + 15 * MemoryLayout<Int64>.size
@@ -693,6 +695,11 @@ package final class ObserveWriter: @unchecked Sendable {
     // Teardown can still produce raw rows while the writer drains.
     func endAllocationWorkload(at cutoff: Int64) {
         _ = allocationWorkloadCutoff.compareExchange(expected: -1, desired: cutoff, ordering: .relaxed)
+    }
+
+    /// A second exit request keeps the first count.
+    func endNodes(_ count: RemovedNodes.Count) {
+        nodes.withLock { $0 = $0 ?? count }
     }
 
     /// A single monotonic budget includes notices, the summary and byte
@@ -893,6 +900,7 @@ package final class ObserveWriter: @unchecked Sendable {
     private func addDetailFinalization(_ final: inout ObserveFinal) {
         let cutoff = allocationWorkloadCutoff.load(ordering: .relaxed)
         if cutoff >= 0 { final.allocationWorkloadCutoff = cutoff }
+        final.nodes = nodes.withLock { $0 }
         // A waiter may be signaling the writer before it notices close.
         // Let it acquire the writer mutex without blocking finalization.
         guard let detailLane else { return }

@@ -330,6 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 extension Host {
     func stopForExit() {
         Observe.current?.endAllocationWorkload()
+        Observe.current?.endNodes()
         stop()
     }
 

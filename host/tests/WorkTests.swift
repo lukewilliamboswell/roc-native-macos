@@ -168,6 +168,22 @@ enum WorkTests {
                 }
             }
         },
+        Case("WorkTests.removedNodesCountOnceTheirPassEnds") {
+            var tally = RemovedNodes.Tally()
+            let first = tally.remove(), second = tally.remove()
+            tally.free(first)
+            try check(tally.count == .init(), "A node counted in the pass that removed it.")
+            tally.settle()
+            try check(tally.count == .init(removed: 2, kept: 1), "The node still in memory was not counted.")
+            let third = tally.remove()
+            try check(third != second && first != 0, "Nodes of two passes have one mark.")
+            tally.free(third)
+            try check(tally.count.kept == 1, "A node of the running pass took one off the earlier ones.")
+            tally.free(second)
+            tally.settle()
+            tally.settle()
+            try check(tally.count == .init(removed: 3, kept: 0), "A freed node still counts as kept.")
+        },
         Case("WorkTests.saturationIsPerCounter") {
             var before = WorkCounters()
             before[.viewRemove] = Int64.max
