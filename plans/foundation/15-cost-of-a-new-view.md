@@ -17,8 +17,6 @@ The engine holds the cost of each part of a view in its gate `mount-cost`, with 
 - **Defaults are sent.** A stack sends seven attributes that nobody set, and a button about as many. The host already uses the same values when an attribute is absent (`Host.configure` in `StackKind.swift`), and it applies each one that is sent. `Ui.text` leaves out most of its defaults.
 - **Constants that are signals are mapped.** A prop such as `enabled` is a signal, and its default is a constant one, which each builder maps to a word.
 
-`grid` in `bench/app` stops at 640 cells, because changing 1,600 in one turn is on the edge of a freeze.
-
 ## The change
 
 - **Send only what was set.** Each builder leaves out an attribute whose value is its default, as `Ui.text` does. When a prop is a signal, the attribute is sent, because it can change. A constant signal counts as a fixed value: for that, `EngineHost` in roc-signals gets one function that says whether a signal is constant and gives its value.
@@ -43,14 +41,12 @@ The parts have their limits in the engine. A builder with every default sends at
 - A screen in `tests/apps/builders` shows each builder that takes its props as a signal twice: once with every default, and once with a signal that varies and holds the same values, which are always sent. The spec compares the two. It stays, because it is what keeps the defaults of `Ui.roc` and of the host the same.
 - A spec scrolls a list in which every second row sets a prop, so that a view that is used again shows no value of the row before.
 - The specs of `tests/apps/builders` keep their trees and frames.
-- `grid` in `bench/app` runs at 100, 400 and 1,600 cells again. A mount of 1,600 is no freeze any more, but changing them all is on the edge of one, and nearly all of that time is in the engine. A new cell costs 100 allocations and about 15,800 bytes, and a changed one 14 allocations and about 2,800 bytes. If changing them all is still on the edge when the other steps are done, it gets a plan of its own.
 - A signal prop that starts at its default and changes, and one that returns to its default, both show in the view.
 
 ## Order
 
 1. Defaults in `Ui.roc`, with the comparison screen and the list spec.
 2. The constant signals, which need the engine function.
-3. The larger grid.
 
 ## Performance
 

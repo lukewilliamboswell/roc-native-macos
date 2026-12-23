@@ -101,7 +101,8 @@ that will remove it.
   time in one turn.
 * `grid` stops at 640 cells for now. A page may well show 1,600, but changing them
   all in one turn is on the edge of a freeze, nearly all of it in the engine.
-  `plans/foundation/15-cost-of-a-new-view.md` takes it back to 100, 400 and 1,600.
+  `plans/foundation/24-change-many-views-cheaply.md` takes it back to 100, 400 and
+  1,600.
 * `churn` stops at 192 rows for now, because a turn that makes the views of more
   is a long freeze, nearly all of it in AppKit's own controls
   (`plans/foundation/16-open-and-close-a-panel.md`). It starts at 24, because
