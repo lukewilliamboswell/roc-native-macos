@@ -696,6 +696,29 @@ def check_findings(capture, directory):
         db.execute("DELETE FROM main_thread")
         row_of_turns(1, 6)
 
+        # AppKit waits for the window server to close a window. Work is held
+        # to the time of any other turn.
+        def closed(milliseconds, worked, engine=0, windows=1):
+            set_turn(db, turn, milliseconds, engine)
+            db.execute("UPDATE turns SET cpu_ns=? WHERE id=?", (worked * MS, turn["id"]))
+            db.execute("DELETE FROM main_thread")
+            db.execute("INSERT INTO main_thread VALUES (1, ?1, ?1+?2, 0, ?3, ?4, 'event', ?5, ?2-?5, 0, 0, 0)",
+                       (turn["start_ns"], milliseconds * MS, turn["tick_id"], turn["id"], worked * MS))
+            db.execute("DELETE FROM idle_work WHERE id=8000000")
+            if windows:
+                db.execute("INSERT INTO idle_work SELECT 8000000, thread_id, 1, start_ns+1, 'window-close', ? FROM turns WHERE id=?", (windows, turn["id"]))
+            return [(r["verdict"], r["measured"], r["value"]) for r in reports(db, "findings")[0] if r["turn_id"] == turn["id"] and r["measured"] != "main thread"]
+
+        assert closed(800, 40) == [("look", "mount or window", "800.0 ms")], "the wait is a miss"
+        assert closed(800, 200) == [("fails", "whole turn", "200.0 ms"), ("look", "mount or window", "800.0 ms")]
+        assert closed(300, 140) == [("look", "mount or window", "300.0 ms")]
+        assert closed(1100, 40) == [("fails", "mount or window", "1100.0 ms")]
+        assert closed(300, 280, engine=270)[0][:2] == ("fails", "engine and Roc"), "a slow handler is one in this turn too"
+        assert closed(90, 80) == []
+        assert closed(800, 40, windows=0) == [("fails", "whole turn", "800.0 ms")], "no other turn may wait so long"
+        db.execute("DELETE FROM main_thread")
+        row_of_turns(1, 6)
+
         poll = db.execute("SELECT id, start_ns, end_ns FROM ticks WHERE kind='poll' ORDER BY start_ns DESC LIMIT 1").fetchone()
         columns = [row[1] for row in db.execute("PRAGMA table_info(ticks)")]
         turns = [row[1] for row in db.execute("PRAGMA table_info(turns)")]
@@ -759,7 +782,10 @@ def check_findings(capture, directory):
         # Drawing that an input or a turn led to counts by the pass.
         assert loops(150, dispatched=1, count=1, measured="run loop pass") == [("look", "miss")]
         assert loops(90, dispatched=1, measured="run loop pass") == [], "each pass counts by itself"
+        assert loops(1300, dispatched=1, count=1, measured="run loop pass") == [("fails", "freeze")], "no input wait has it"
+        db.execute("INSERT INTO input_waits SELECT 5000000, start_ns, end_ns, cpu_ns FROM ticks WHERE id=5000000")
         assert loops(1300, dispatched=1, count=1, measured="run loop pass") == [], "its input wait reports it"
+        db.execute("DELETE FROM input_waits WHERE id=5000000")
         loops(1, count=0)
 
         sync = db.execute("SELECT id FROM syncs ORDER BY id LIMIT 1").fetchone()["id"]
@@ -812,6 +838,12 @@ def check_rises(capture, directory):
         assert took(121, 319) == {("fails", "slower", "whole turn")}
         assert took(200, 160) == {("known", "still slow", "whole turn")}
         assert took(200, 161) == set(), "a shorter freeze is still a freeze"
+        for schema in ("main", "other"):
+            db.execute(f"INSERT INTO {schema}.idle_work SELECT 8000000, thread_id, 1, start_ns+1, 'window-close', 1 FROM {schema}.turns WHERE id=?", (turn["id"],))
+        assert took(16, 32) == {("fails", "new miss", "whole turn")}, "work to close a window rises as in any turn"
+        db.execute("UPDATE other.turns SET cpu_ns=? WHERE id=?", (6 * MS, turn["id"]))
+        db.execute("DELETE FROM main.idle_work WHERE id=8000000")
+        db.execute("DELETE FROM other.idle_work WHERE id=8000000")
         took(6, 6)
 
         def counted(a, b, column="alloc_calls"):

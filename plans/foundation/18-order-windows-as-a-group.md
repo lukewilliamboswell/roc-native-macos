@@ -16,11 +16,14 @@ Opening or closing many windows in one turn costs the same for each window. Toda
 
 In samples of the main thread with 384 windows, 730 of 773 samples of opening were in `_doOrderWindow:`, and 697 of 777 of closing. In `bench/app`'s `windows` scenario the time of both turns grows with about the square of the windows or faster. The engine's part and its allocations grow in proportion, so no count shows this today.
 
+Opening also costs much more of the main thread's own time for each window than closing does. A bare AppKit program spends part of that on making a window (see [the first window](20-show-the-first-window-within-its-target.md)). Which part is the host's isn't known. So `findings` holds a turn that closes a window to the usual time for what the thread itself works, and one that opens a window only to the longer time of `mount or window`.
+
 ## The change
 
 * The host collects the windows that one turn opens and closes, and orders them in one step at the end of the turn. Their order on the screen and the key window stay as they are now.
 * First find what public AppKit offers for it, with a small AppKit program that has no host code. If AppKit has no way to order several windows at once, report that program to Apple, and make the plan about what is left: ordering in only the windows that can be seen.
 * The capture records how many times a turn orders windows, as `window-order` in `sync_work`.
+* Measure how much of opening a window is the host's own work, beside that program, and move or remove what is. Then `findings` holds a turn that opens a window to the same time as one that closes it.
 
 ## Tests
 

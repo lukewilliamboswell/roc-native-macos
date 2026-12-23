@@ -482,6 +482,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `file-read-bytes` | Bytes those calls read
 | `main-wake` | Times the main thread ran something for a request after the turn that made it, in `request_work`: a task or a job that starts, a timer, a sample, a report of progress or a result. Several can run in one wake. When one run serves several requests, the first of them has the count, so for subscriptions read `total` and not `p50`
 | `wake-without-turn` | Times a timer or a callback of the host ran and changed nothing. The main window has the count, in `idle_work` alone, and no spec can bound it
+| `window-close` | Windows that the host closed. No update of a window follows its close, so `idle_work` has the row, at the time of the close
 |===
 
 The counters describe host operations. `constraint-pass` and
@@ -503,7 +504,7 @@ work, so `sync_work` leaves it out and `idle_work` records it. Each
 start of the next, or to the window's close. The first one covers the
 window's setup, before any turn. It gives the window, the time it ended,
 one of `constraint-pass`, `size-request`, `analysis-wake`, `text-draw`,
-`file-open` and `wake-without-turn`, and its positive count. The sentry does not judge these
+`file-open`, `wake-without-turn` and `window-close`, and its positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
 
@@ -580,12 +581,19 @@ numbers, for this query and for `rises`.
 | Measured | Target | Freeze | What it covers
 | engine and Roc | 10 ms | 100 ms | The app's handlers and the engine, before the window changes
 | whole turn | 16 ms | 160 ms | One frame at 60 Hz, with commands applied and views laid out
-| mount or window | 100 ms | 1,000 ms | A mount or reload, or a turn that opens a window
+| mount or window | 100 ms | 1,000 ms | A mount or reload, or a turn that opens a window or closes one
 | main thread | 100 ms | 1,000 ms | A tick, less a slow turn already listed for it
 | input wait | 100 ms | 1,000 ms | All that ran from one look at input to the next, less what is already listed
-| run loop pass | 100 ms | 1,000 ms | What AppKit and the system did in one pass besides its ticks, such as drawing a window. A pass of over 1,000 ms is reported as an input wait.
+| run loop pass | 100 ms | 1,000 ms | What AppKit and the system did in one pass besides its ticks, such as drawing a window. A pass that is part of an input wait of over 1,000 ms is reported there instead.
 | unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up until one is asked for. Layout that never settles shows here. A pass of over 1,000 ms is reported as an input wait.
 |===
+
+A turn that closes a window waits for the window server. AppKit asks it several
+questions about each window that it closes, such as which space the window is
+on, and stops the main thread until each is answered. How long that takes
+depends on what else the Mac draws, so such a turn has the longer times of
+`mount or window`. What the main thread itself works in it is still a freeze
+from 160 ms, as in any other turn. That row says `whole turn`.
 
 An xref:captures.adoc#input-waits[input wait] catches many short turns that run
 one after another. A person waits for all of them, although each is fast.

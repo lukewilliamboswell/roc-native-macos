@@ -102,9 +102,13 @@ updated AS MATERIALIZED (
         MIN(CASE u.longest WHEN 1 THEN u.id END) AS sync_id
     FROM updates AS u JOIN named AS n ON n.nth = u.nth WHERE u.end_ns <= n.end_ns GROUP BY n.nth
 ),
+-- AppKit asks the window server about a window that it closes, and waits.
+closing AS MATERIALIZED (
+    SELECT DISTINCT n.id FROM idle_work AS w JOIN named AS n ON w.end_ns >= n.start_ns AND w.end_ns <= n.end_ns WHERE w.op = 'window-close'
+),
 long_turns AS (
     SELECT n.*, COALESCE(u.layout, 0) AS layout, COALESCE(u.arrange, 0) AS arrange, u.sync_id,
-        n.kind = 'mount' OR COALESCE(u.opens, 0) AS opens
+        n.kind = 'mount' OR COALESCE(u.opens, 0) AS opens, n.id IN (SELECT id FROM closing) AS closes, MIN(n.total, n.cpu) AS worked
     FROM named AS n LEFT JOIN updated AS u ON u.nth = n.nth WHERE n.total > (SELECT MIN(target_ns) FROM targets)
 ),
 compared_turns AS MATERIALIZED (
@@ -117,13 +121,15 @@ compared_turns AS MATERIALIZED (
 -- the whole turn then has a row only when the rest of it may be one too. A
 -- turn that is no freeze has one row, for what is furthest over its target.
 measured_turns AS (
-    SELECT *, 'mount or window' AS measured, cost AS took, most_cost AS at_most, 0 AS besides FROM compared_turns WHERE opens
+    SELECT *, 'mount or window' AS measured, cost AS took, most_cost AS at_most, 0 AS besides FROM compared_turns WHERE opens OR closes
     UNION ALL
     SELECT *, 'engine and Roc', engine_cost, most_engine_cost, 0 FROM compared_turns
-    WHERE NOT opens AND (engine_may OR engine_first AND most_cost <= whole_freeze)
+    WHERE NOT opens AND (engine_may OR engine_first AND NOT closes AND most_cost <= whole_freeze)
     UNION ALL
-    SELECT *, 'whole turn', cost - frozen, most_cost - frozen, frozen FROM compared_turns
-    WHERE NOT opens AND (most_cost - frozen > whole_freeze OR NOT engine_may AND NOT engine_first)
+    -- Only the wait to close a window has the longer time. What the thread
+    -- itself works is held to the freeze of any other turn.
+    SELECT *, 'whole turn', CASE WHEN closes THEN worked ELSE cost END - frozen, CASE WHEN closes THEN worked ELSE most_cost END - frozen, frozen FROM compared_turns
+    WHERE NOT opens AND (CASE WHEN closes THEN worked ELSE most_cost END - frozen > whole_freeze OR NOT closes AND NOT engine_may AND NOT engine_first)
 ),
 judged_turns AS MATERIALIZED (
     SELECT m.*, g.target_ns AS target, g.freeze_ns AS freeze FROM measured_turns AS m JOIN targets AS g ON g.measure = m.measured
@@ -277,7 +283,10 @@ judged_passes AS MATERIALIZED (
     -- AppKit lays out and draws after the ticks of a pass, and no turn has
     -- that time.
     SELECT g.measure, p.id, p.end_ns, p.cpu, 1, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
-    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns AND p.cpu <= g.freeze_ns
+    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns
+        AND NOT EXISTS (SELECT 1 FROM input_waits AS w WHERE w.start_ns < p.end_ns AND w.end_ns > p.start_ns
+            AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
+            AND +w.id IN (SELECT id FROM judged_waits WHERE at_most > freeze))
 ),
 -- The last turn before each of these passes and waits.
 before (measure, id, at_ns, nth) AS MATERIALIZED (

@@ -1180,9 +1180,13 @@ sql_findings =
 	\\        MIN(CASE u.longest WHEN 1 THEN u.id END) AS sync_id
 	\\    FROM updates AS u JOIN named AS n ON n.nth = u.nth WHERE u.end_ns <= n.end_ns GROUP BY n.nth
 	\\),
+	\\-- AppKit asks the window server about a window that it closes, and waits.
+	\\closing AS MATERIALIZED (
+	\\    SELECT DISTINCT n.id FROM idle_work AS w JOIN named AS n ON w.end_ns >= n.start_ns AND w.end_ns <= n.end_ns WHERE w.op = 'window-close'
+	\\),
 	\\long_turns AS (
 	\\    SELECT n.*, COALESCE(u.layout, 0) AS layout, COALESCE(u.arrange, 0) AS arrange, u.sync_id,
-	\\        n.kind = 'mount' OR COALESCE(u.opens, 0) AS opens
+	\\        n.kind = 'mount' OR COALESCE(u.opens, 0) AS opens, n.id IN (SELECT id FROM closing) AS closes, MIN(n.total, n.cpu) AS worked
 	\\    FROM named AS n LEFT JOIN updated AS u ON u.nth = n.nth WHERE n.total > (SELECT MIN(target_ns) FROM targets)
 	\\),
 	\\compared_turns AS MATERIALIZED (
@@ -1195,13 +1199,15 @@ sql_findings =
 	\\-- the whole turn then has a row only when the rest of it may be one too. A
 	\\-- turn that is no freeze has one row, for what is furthest over its target.
 	\\measured_turns AS (
-	\\    SELECT *, 'mount or window' AS measured, cost AS took, most_cost AS at_most, 0 AS besides FROM compared_turns WHERE opens
+	\\    SELECT *, 'mount or window' AS measured, cost AS took, most_cost AS at_most, 0 AS besides FROM compared_turns WHERE opens OR closes
 	\\    UNION ALL
 	\\    SELECT *, 'engine and Roc', engine_cost, most_engine_cost, 0 FROM compared_turns
-	\\    WHERE NOT opens AND (engine_may OR engine_first AND most_cost <= whole_freeze)
+	\\    WHERE NOT opens AND (engine_may OR engine_first AND NOT closes AND most_cost <= whole_freeze)
 	\\    UNION ALL
-	\\    SELECT *, 'whole turn', cost - frozen, most_cost - frozen, frozen FROM compared_turns
-	\\    WHERE NOT opens AND (most_cost - frozen > whole_freeze OR NOT engine_may AND NOT engine_first)
+	\\    -- Only the wait to close a window has the longer time. What the thread
+	\\    -- itself works is held to the freeze of any other turn.
+	\\    SELECT *, 'whole turn', CASE WHEN closes THEN worked ELSE cost END - frozen, CASE WHEN closes THEN worked ELSE most_cost END - frozen, frozen FROM compared_turns
+	\\    WHERE NOT opens AND (CASE WHEN closes THEN worked ELSE most_cost END - frozen > whole_freeze OR NOT closes AND NOT engine_may AND NOT engine_first)
 	\\),
 	\\judged_turns AS MATERIALIZED (
 	\\    SELECT m.*, g.target_ns AS target, g.freeze_ns AS freeze FROM measured_turns AS m JOIN targets AS g ON g.measure = m.measured
@@ -1355,7 +1361,10 @@ sql_findings =
 	\\    -- AppKit lays out and draws after the ticks of a pass, and no turn has
 	\\    -- that time.
 	\\    SELECT g.measure, p.id, p.end_ns, p.cpu, 1, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
-	\\    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns AND p.cpu <= g.freeze_ns
+	\\    WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns
+	\\        AND NOT EXISTS (SELECT 1 FROM input_waits AS w WHERE w.start_ns < p.end_ns AND w.end_ns > p.start_ns
+	\\            AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
+	\\            AND +w.id IN (SELECT id FROM judged_waits WHERE at_most > freeze))
 	\\),
 	\\-- The last turn before each of these passes and waits.
 	\\before (measure, id, at_ns, nth) AS MATERIALIZED (
@@ -1933,7 +1942,8 @@ sql_idle_work =
 	\\-- AppKit to draw long labels, whenever it drew them. It follows what a window
 	\\-- shows, and never the length of a text. file-open counts the files opened
 	\\-- for a choice or a drop. wake-without-turn counts the times a timer or a
-	\\-- callback of the host ran and changed nothing.
+	\\-- callback of the host ran and changed nothing. window-close has a row for
+	\\-- each window that closed, at the time of the close.
 	\\-- Only macOS captures record this table.
 	\\
 	\\-- The 20 largest counts, with the turn that ended each one.
@@ -2282,14 +2292,15 @@ sql_rises =
 	\\        COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
 	\\    FROM statuses
 	\\),
-	\\turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, effect_id) AS MATERIALIZED (
+	\\turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, effect_id, worked) AS MATERIALIZED (
 	\\    SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
 	\\        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
 	\\        MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)),
 	\\        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
 	\\            WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
 	\\        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
-	\\        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER)
+	\\        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
+	\\        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
 	\\    FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
 	\\    LEFT JOIN (SELECT turn_id, SUM(waiting_ns) AS waited, SUM(engine_waiting_ns) AS engine_waited FROM main.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
 	\\    UNION ALL
@@ -2299,7 +2310,8 @@ sql_rises =
 	\\        CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
 	\\            WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
 	\\        t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
-	\\        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER)
+	\\        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
+	\\        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
 	\\    FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
 	\\    LEFT JOIN (SELECT turn_id, SUM(waiting_ns) AS waited, SUM(engine_waiting_ns) AS engine_waited FROM other.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
 	\\),
@@ -2374,7 +2386,8 @@ sql_rises =
 	\\named AS MATERIALIZED (
 	\\    SELECT p.a_id, p.b_id, p.answer, a.place AS a_place, b.place AS b_place, a.kind,
 	\\        CASE WHEN a.place = b.place THEN b.place ELSE b.place || ' (before, ' || a.place || ')' END AS shown,
-	\\        a.total AS a_total, b.total AS b_total, a.engine AS a_engine, b.engine AS b_engine, a.rest AS a_rest, b.rest AS b_rest
+	\\        a.total AS a_total, b.total AS b_total, a.engine AS a_engine, b.engine AS b_engine, a.rest AS a_rest, b.rest AS b_rest,
+	\\        a.worked AS a_worked, b.worked AS b_worked
 	\\    FROM partners AS p JOIN turned AS a ON a.side = 'a' AND a.id = p.a_id JOIN turned AS b ON b.side = 'b' AND b.id = p.b_id
 	\\),
 	\\-- The counters that both recordings have. A recording names its counters in
@@ -2452,10 +2465,18 @@ sql_rises =
 	\\openings AS (
 	\\    SELECT DISTINCT place FROM updates WHERE side = 'b' AND opens
 	\\),
+	\\-- Only the wait of a turn that closes a window has the longer time, as in
+	\\-- findings.sql.
+	\\closings AS (
+	\\    SELECT DISTINCT t.place FROM other.idle_work AS w JOIN turned AS t ON t.side = 'b' AND w.end_ns >= t.start_ns AND w.end_ns <= t.end_ns
+	\\    WHERE w.op = 'window-close' AND t.place NOT IN openings
+	\\),
 	\\-- The rest of a tick is what its longest turn leaves.
 	\\timed (place, turn_id, answer, what, a, b) AS MATERIALIZED (
 	\\    SELECT shown, b_id, answer, CASE WHEN opens THEN 'mount or window' ELSE 'whole turn' END, a_total, b_total
-	\\    FROM (SELECT *, kind = 'mount' OR b_place IN openings AS opens FROM named)
+	\\    FROM (SELECT *, kind = 'mount' OR b_place IN openings OR b_place IN closings AS opens FROM named)
+	\\    UNION ALL
+	\\    SELECT shown, b_id, answer, 'whole turn', a_worked, b_worked FROM named WHERE kind <> 'mount' AND b_place IN closings
 	\\    UNION ALL
 	\\    SELECT shown, b_id, answer, 'engine and Roc', a_engine, b_engine FROM named WHERE kind <> 'mount' AND b_place NOT IN openings
 	\\    UNION ALL

@@ -565,6 +565,8 @@ final class WindowHost {
         // Its views count here until the last of them is gone.
         LayoutCounts.charging(self) {
             detach()
+            work.windowClose += 1
+            Observe.current?.recordClose(window: observationID)
             window.close()
         }
         steps?.retiredWork.add(work)

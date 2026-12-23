@@ -66,14 +66,15 @@ evidence AS (
         COALESCE(group_concat(CASE WHEN status IS NOT 'complete' THEN side || ' ' || family || '=' || COALESCE(status, 'no status row') END, '; '), 'every family is complete') AS evidence_reason
     FROM statuses
 ),
-turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, effect_id) AS MATERIALIZED (
+turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, tick_id, start_ns, end_ns, effect_id, worked) AS MATERIALIZED (
     SELECT 'a', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
         MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
         MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)),
         CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
             WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
         t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
-        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER)
+        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
+        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
     FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
     LEFT JOIN (SELECT turn_id, SUM(waiting_ns) AS waited, SUM(engine_waiting_ns) AS engine_waited FROM main.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
     UNION ALL
@@ -83,7 +84,8 @@ turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, 
         CASE ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id)
             WHEN 1 THEN MAX(k.cpu_ns - k.suspended_cpu_ns - MAX(t.cpu_ns) OVER (PARTITION BY t.tick_id), 0) END,
         t.alloc_calls, t.alloc_bytes, t.command_bytes, t.tick_id, t.start_ns, t.end_ns,
-        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER)
+        CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
+        MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
     FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
     LEFT JOIN (SELECT turn_id, SUM(waiting_ns) AS waited, SUM(engine_waiting_ns) AS engine_waited FROM other.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
 ),
@@ -158,7 +160,8 @@ arrivals (differ) AS MATERIALIZED (
 named AS MATERIALIZED (
     SELECT p.a_id, p.b_id, p.answer, a.place AS a_place, b.place AS b_place, a.kind,
         CASE WHEN a.place = b.place THEN b.place ELSE b.place || ' (before, ' || a.place || ')' END AS shown,
-        a.total AS a_total, b.total AS b_total, a.engine AS a_engine, b.engine AS b_engine, a.rest AS a_rest, b.rest AS b_rest
+        a.total AS a_total, b.total AS b_total, a.engine AS a_engine, b.engine AS b_engine, a.rest AS a_rest, b.rest AS b_rest,
+        a.worked AS a_worked, b.worked AS b_worked
     FROM partners AS p JOIN turned AS a ON a.side = 'a' AND a.id = p.a_id JOIN turned AS b ON b.side = 'b' AND b.id = p.b_id
 ),
 -- The counters that both recordings have. A recording names its counters in
@@ -236,10 +239,18 @@ jobs (task, what, floor, a_jobs, b_jobs, a, b) AS (
 openings AS (
     SELECT DISTINCT place FROM updates WHERE side = 'b' AND opens
 ),
+-- Only the wait of a turn that closes a window has the longer time, as in
+-- findings.sql.
+closings AS (
+    SELECT DISTINCT t.place FROM other.idle_work AS w JOIN turned AS t ON t.side = 'b' AND w.end_ns >= t.start_ns AND w.end_ns <= t.end_ns
+    WHERE w.op = 'window-close' AND t.place NOT IN openings
+),
 -- The rest of a tick is what its longest turn leaves.
 timed (place, turn_id, answer, what, a, b) AS MATERIALIZED (
     SELECT shown, b_id, answer, CASE WHEN opens THEN 'mount or window' ELSE 'whole turn' END, a_total, b_total
-    FROM (SELECT *, kind = 'mount' OR b_place IN openings AS opens FROM named)
+    FROM (SELECT *, kind = 'mount' OR b_place IN openings OR b_place IN closings AS opens FROM named)
+    UNION ALL
+    SELECT shown, b_id, answer, 'whole turn', a_worked, b_worked FROM named WHERE kind <> 'mount' AND b_place IN closings
     UNION ALL
     SELECT shown, b_id, answer, 'engine and Roc', a_engine, b_engine FROM named WHERE kind <> 'mount' AND b_place NOT IN openings
     UNION ALL

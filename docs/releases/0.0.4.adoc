@@ -464,6 +464,8 @@ Graphics and `on_shader` hears `Fallback`.
 A capture says where the start of an app spends its time, until its first window
 is drawn: `macos.roc observe CAPTURE launch`.
 
+Specs and captures count the windows that closed as `window-close`.
+
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 
 New: `Ui.disclosure`, `Ui.group_box`.

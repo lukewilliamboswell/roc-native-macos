@@ -92,7 +92,7 @@ enum WorkTests {
         },
         Case("WorkTests.judgesEveryCounter") {
             let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
-                                       .fileOpen, .fileRead, .fileReadBytes, .mainWake, .wakeWithoutTurn]
+                                       .fileOpen, .fileRead, .fileReadBytes, .mainWake, .wakeWithoutTurn, .windowClose]
             var seed: UInt64 = 0x51ac
             for index in 0..<2048 {
                 seed = seed &* 6364136223846793005 &+ 1

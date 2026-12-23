@@ -262,6 +262,7 @@ enum WindowOwnershipModelTests {
                 let removed = WorkCounters.delta(from: edit, to: host.specWork(steps))
                 try check(removed.viewRemove > 0 && host.specWork(steps).rocTurn >= edit.rocTurn,
                           "Removing a document lost the work of the window that closed.")
+                try check(removed.windowClose == 1, "Removing a document closed \(removed.windowClose) windows.")
                 try MainLoop.wait { host.ownership.lastActivated === first }
                 try check(AlertTests.events.map(\.handler) == [220, 210], "Closing the active document lost its successor's activation.")
             }
