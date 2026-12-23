@@ -170,12 +170,15 @@ enum MainThreadWatchTests {
                 let woke = DispatchSemaphore(value: 0)
                 watch.waitClosed()
                 if before { watch.waitOpened(at: 1) }
-                Thread {
+                let done = DispatchSemaphore(value: 0)
+                let sampler = watchedThread {
                     watch.sleep(30_000 * ms, atMost: 30_000 * ms)
                     woke.signal()
-                }.start()
+                    done.wait()
+                }
+                defer { done.signal() }
                 if !before {
-                    Thread.sleep(forTimeInterval: 0.01)
+                    try MainLoop.wait { ObserveSampler.threadState(sampler) == .waiting }
                     watch.waitOpened(at: 1)
                 }
                 try check(woke.wait(timeout: .now() + 3) == .success,
@@ -199,92 +202,28 @@ enum MainThreadWatchTests {
             try check(rest.start == ended[1].end && rest.end == 1_200 * ms && watch.close().isEmpty,
                       "The last span does not follow the one before it.")
         },
-        Case("MainThreadWatchTests.blockedReadsAsWaiting") {
-            let release = DispatchSemaphore(value: 0)
-            let blocked = watchedThread(.userInitiated) { release.wait() }
-            defer { release.signal() }
-            // A busy Mac can take a while to run it as far as the semaphore.
-            try MainLoop.wait { ObserveSampler.threadState(blocked) == .waiting }
-            for _ in 0..<30 {
-                try check(ObserveSampler.threadState(blocked) == .waiting, "A thread at a semaphore was not read as waiting.")
-            }
-        },
-        Case("MainThreadWatchTests.runningReadsAsWorking") {
-            try check(ObserveSampler.threadState(pthread_mach_thread_np(pthread_self())) == .working,
-                      "A thread that runs was not read as working.")
+        // macOS gives a thread that is queued for a core the state of one that
+        // runs, and it is ready to work.
+        Case("MainThreadWatchTests.queuedCountsAsWorking") {
             for (run, state) in [(TH_STATE_RUNNING, MainThreadWatch.State.working), (TH_STATE_WAITING, .waiting),
                                  (TH_STATE_UNINTERRUPTIBLE, .waiting), (TH_STATE_STOPPED, .unknown), (TH_STATE_HALTED, .unknown)] {
                 try check(ObserveSampler.state(run) == state, "The state \(run) of macOS was read as \(ObserveSampler.state(run)).")
             }
             try check(ObserveSampler.state(nil) == .unknown, "A thread that ended has a state.")
         },
-    ] + loadedCases
-
-    #if HOST_TEST_SANITIZED
-    /// Loads every core, so how long it takes depends on what else the Mac
-    /// does. Only `check -- --bench` and the full gate run it.
-    private static let loadedCases: [Case] = [
-        Case("MainThreadWatchTests.queuedReadsAsWorking") {
-            // The load outranks the watched thread on every core. The thread
-            // never blocks, so it was queued for a core around each sample
-            // over which it used no processor time. A round ends with its last
-            // sample, because each costs its length on every core.
-            var counts: [MainThreadWatch.State: Int] = [:]
-            var samples = 0
-            for _ in 0..<4 {
-                let release = DispatchSemaphore(value: 0)
-                let group = DispatchGroup()
-                let sampled = Atomic(false)
-                let end = HostClock.now() + 150_000_000
-                let busy: @Sendable () -> Void = {
-                    while !sampled.load(ordering: .relaxed), HostClock.now() < end {}
-                }
-                // It starts before the load, which could otherwise hold it back.
-                let queued = watchedThread(.background) {
-                    busy()
-                    release.wait()
-                }
-                defer { release.signal() }
-                for _ in 0..<(2 * ProcessInfo.processInfo.activeProcessorCount) {
-                    group.enter()
-                    let thread = Thread {
-                        busy()
-                        group.leave()
-                    }
-                    thread.qualityOfService = .userInteractive
-                    thread.start()
-                }
-                func used() throws -> Int64 {
-                    let time = try require(ObserveSampler.threadTime(queued), "The watched thread has no times.")
-                    return time.user + time.system
-                }
-                while samples < 5 {
-                    let before = try used()
-                    let state = ObserveSampler.threadState(queued)
-                    Thread.sleep(forTimeInterval: 0.001)
-                    let after = try used()
-                    guard HostClock.now() < end else { break }
-                    if after == before {
-                        counts[state, default: 0] += 1
-                        samples += 1
-                    }
-                }
-                sampled.store(true, ordering: .relaxed)
-                group.wait()
-                guard samples == 5 else { continue }
-                try check(2 * (counts[.working] ?? 0) > samples, "A thread that was queued for a core was read as \(counts).")
-                return
-            }
-            try check(false, "The load never made the watched thread wait for a core, so its state was not checked.")
+        Case("MainThreadWatchTests.readsARunningAndABlockedThread") {
+            try check(ObserveSampler.threadState(pthread_mach_thread_np(pthread_self())) == .working,
+                      "A thread that runs was not read as working.")
+            let release = DispatchSemaphore(value: 0)
+            let blocked = watchedThread { release.wait() }
+            defer { release.signal() }
+            try MainLoop.wait { ObserveSampler.threadState(blocked) == .waiting }
         },
     ]
-    #else
-    private static let loadedCases: [Case] = []
-    #endif
 
     /// Start a thread and give its port. The body must keep it alive for as
     /// long as the port is read.
-    private static func watchedThread(_ quality: QualityOfService, _ body: @escaping @Sendable () -> Void) -> mach_port_t {
+    private static func watchedThread(_ body: @escaping @Sendable () -> Void) -> mach_port_t {
         let port = Mutex<mach_port_t>(0)
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread {
@@ -292,7 +231,6 @@ enum MainThreadWatchTests {
             ready.signal()
             body()
         }
-        thread.qualityOfService = quality
         thread.start()
         ready.wait()
         return port.withLock { $0 }

@@ -740,10 +740,10 @@ the system started for the app. The recorder's threads are left out.
 
 macOS reports a thread that is ready but queued for a processor as running, and
 one that is blocked as waiting. Apple does not document how it reports a queued
-thread. This was observed on macOS 26.3.1, and the host tests
-`queuedReadsAsWorking` and `blockedReadsAsWaiting` fail on a version that
-reports either in another way. The first loads every core, so only
-`check -- --bench` and the full gate run it.
+thread. This was observed on macOS 26.3.1. The host test
+`readsARunningAndABlockedThread` fails on a version that reports a running or a
+blocked thread in another way. No test queues a thread for a core, because it
+would need a load on every core and could still miss.
 
 [#capture-spec-work]
 == Measured spec steps
