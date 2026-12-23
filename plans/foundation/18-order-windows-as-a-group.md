@@ -16,7 +16,7 @@ Opening or closing many windows in one turn costs the same for each window. Toda
 
 In samples of the main thread with 384 windows, 730 of 773 samples of opening were in `_doOrderWindow:`, and 697 of 777 of closing. In `bench/app`'s `windows` scenario the time of both turns grows with about the square of the windows or faster. The engine's part and its allocations grow in proportion, so no count shows this today.
 
-Opening also costs much more of the main thread's own time for each window than closing does. A bare AppKit program spends part of that on making a window (see [the first window](20-show-the-first-window-within-its-target.md)). Which part is the host's isn't known. So `findings` holds a turn that closes a window to the usual time for what the thread itself works, and one that opens a window only to the longer time of `mount or window`.
+Opening also costs much more of the main thread's own time for each window than closing does. A bare AppKit program spends part of that on making a window (see [the first window](../../docs/captures.adoc)). Which part is the host's isn't known. So `findings` holds a turn that closes a window to the usual time for what the thread itself works, and one that opens a window only to the longer time of `mount or window`.
 
 ## The change
 

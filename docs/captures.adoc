@@ -601,6 +601,15 @@ numbers, for this query and for `rises`.
 | unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up until the main thread rests for more than half of the time and something asks for a pass. Layout that never settles shows here, also while a timer runs, and so does a wait that returns again and again. When passes that something asked for come between them without rest, as in a long scroll, the unasked ones still add up, because nothing asked for that work. What a pass shares with an input wait of over 1,000 ms is reported there instead.
 |===
 
+The first mount takes longer than any later turn of the same size, which is why
+its target is higher. AppKit prepares what all windows share when it makes the
+first one, and what all controls of a kind share when it makes the first of
+them. A second window needs none of that. The host can't do this work earlier,
+because AppKit makes windows and controls on the main thread alone, and the
+start would then only take that time before the turn. What stays with the app is
+the number of views on its first page and the work of its Roc code. The query
+xref:captures.adoc#capture-launch[`launch`] tells the two apart.
+
 A turn that closes a window waits for the window server. AppKit asks it several
 questions about each window that it closes, such as which space the window is
 on, and stops the main thread until each is answered. How long that takes
@@ -915,6 +924,14 @@ name that begins with `first-` is an element, such as `first-ui-button`, and
 times the first view of its kind with its attributes. AppKit prepares what
 all controls of a kind share when it makes the first of them. A later turn, a
 reload and a second window have no such spans.
+
+What the first window doesn't need runs apart from it: a serial queue decodes
+xref:architecture.adoc#host-pictures[pictures], and another
+xref:architecture-media.adoc#audio[starts the audio engine]. The standard menus
+come before the window all the same. The first turn puts the page's menus among
+them, and without them the window would stand beside an empty menu bar, and a
+Command key pressed then would do nothing. The page's services come first too,
+because the first turn can use them.
 
 [#capture-allocations]
 == Allocation totals

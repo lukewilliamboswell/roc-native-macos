@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-135 plans: 30 small, 66 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+134 plans: 30 small, 65 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -58,7 +58,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 9 | 4 | 2 | 3 |
-| 4. Apps and native UI | 22 | 6 | 9 | 7 |
+| 4. Apps and native UI | 21 | 6 | 8 | 7 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 39 | 6 | 20 | 13 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
@@ -105,7 +105,6 @@ Split the list's row model first, then give each element kind one file, so every
 | 285 | [Select everything without a list of its rows](collections/19-select-everything-without-a-list.md) | collections | L |  |
 | 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 2 |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
-| 284 | [Show the first window of an app within its target](foundation/20-show-the-first-window-within-its-target.md) | foundation | M |  |
 | 277 | [Run the same host code in a spec as for a person](foundation/19-test-what-you-fly.md) | foundation | L |  |
 | 244 | [Bench a paged list at a million records, a canvas and coalesced effects](collections/14-bench-a-million-records.md) | collections | S |  |
 | 251 | [Order the windows of one turn as a group](foundation/18-order-windows-as-a-group.md) | foundation | S |  |
