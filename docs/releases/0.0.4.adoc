@@ -593,3 +593,7 @@ counts are the files opened, the calls and bytes read and the times the main
 thread woke, with those after a cancellation apart. `effects` shows the median
 and the largest of each kind. File
 requests now show the wait for a place apart from the time they ran.
+
+Recordings count the readers that the engine went over in each turn, as
+`readers_tested` in `turns` and as the counter `readers-tested`, which
+`(expect-work …)` can bound. The version of a recording's tables is now 14.

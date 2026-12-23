@@ -52,11 +52,34 @@ void roc_engine_drop(RocBox state, RocList commands, RocList work) {
     if (current.dropCall) current.dropCall(state, commands, work);
 }
 
+// The work record: how many counters follow, then the counters. The word before
+// the bytes is zero, as for `batch`.
+enum { READERS_TESTED = 57 };
+static struct {
+    _Alignas(16) intptr_t header[2];
+    uint8_t bytes[sizeof(uint32_t) + (READERS_TESTED + 1) * sizeof(uint64_t)];
+} work_record;
+static uint64_t readers_each, readers_tested;
+
+void roc_test_engine_readers(uint64_t each) {
+    readers_each = each;
+    readers_tested = 0;
+}
+
+static RocList worked(void) {
+    const uint32_t counters = READERS_TESTED + 1;
+    memcpy(work_record.bytes, &counters, sizeof(counters));
+    memcpy(work_record.bytes + sizeof(counters) + READERS_TESTED * sizeof(uint64_t), &readers_tested, sizeof(readers_tested));
+    return (RocList){ work_record.bytes, sizeof(work_record.bytes), sizeof(work_record.bytes) };
+}
+
 EventForHost roc_engine_event(RocBox state, RocList commands, RocList work,
                               uint32_t node, uint32_t handler, RocList payload) {
     EngineStubResults current = record(ROC_TEST_EVENT);
     if (current.eventCommands) current.eventCommands(node, handler, payload, &current.event.cmds);
     if (current.eventCall) current.eventCall(node, handler, payload);
+    readers_tested += readers_each;
+    if (readers_each) current.event.work = worked();
     return current.event;
 }
 
@@ -90,6 +113,7 @@ RocBox roc_engine_collect(RocBox state, uint32_t request, RocList record_bytes, 
     EngineStubResults current = record(ROC_TEST_COLLECT);
     if (current.eventCommands) current.eventCommands(node, request, record_bytes, &current.event.cmds);
     join(current.event.cmds);
+    readers_tested += readers_each;
     if (handles.length) {
         if (current.handlesCall) current.handlesCall(node, request, record_bytes, handles);
     } else if (current.eventCall) {
@@ -102,6 +126,7 @@ SettleForHost roc_engine_settle(RocBox state, RocList commands, RocList work) {
     EngineStubResults current = record(ROC_TEST_SETTLE);
     current.event.cmds = (RocList){ batched ? batch.bytes : NULL, batched, batched };
     batched = 0;
+    if (readers_each) current.event.work = worked();
     return current.event;
 }
 

@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit
+    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested
 
     package var name: String {
         switch self {
@@ -38,6 +38,7 @@ package enum WorkOp: Int, CaseIterable {
         case .wakeWithoutTurn: "wake-without-turn"
         case .windowClose: "window-close"
         case .queueVisit: "queue-visit"
+        case .readersTested: "readers-tested"
         }
     }
 }
@@ -86,6 +87,8 @@ package struct WorkCounters {
     /// Events and answers taken from the queue of turns or from a group of
     /// answers, or looked at there (`CountedQueue`).
     package var queueVisit: Int64 = 0
+    /// Readers that the engine went over to find those that a turn reached.
+    package var readersTested: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -155,6 +158,7 @@ package struct WorkCounters {
             case .wakeWithoutTurn: wakeWithoutTurn
             case .windowClose: windowClose
             case .queueVisit: queueVisit
+            case .readersTested: readersTested
             }
         }
         set {
@@ -188,6 +192,7 @@ package struct WorkCounters {
             case .wakeWithoutTurn: wakeWithoutTurn = newValue
             case .windowClose: windowClose = newValue
             case .queueVisit: queueVisit = newValue
+            case .readersTested: readersTested = newValue
             }
         }
     }

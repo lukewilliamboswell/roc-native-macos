@@ -95,9 +95,9 @@ enum ObserveSummaryTests {
                 free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
                 SELECT n,1,1,'deliver',1,n*1000000+1,0,0,0,0,0,0,0,0,0,0,0,0,0,0 FROM times;
             INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
-                payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,answers,effect_id,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns)
-                VALUES(2,2,1,'event',42,8,2,67050002,0,0,0,0,0,0,0,0,0,0,0,0,0),
-                      (1,1,1,'event',41,7,1,67050001,0,0,0,0,0,0,0,0,0,0,0,0,0);
+                payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,answers,effect_id,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns,readers_tested)
+                VALUES(2,2,1,'event',42,8,2,67050002,0,0,0,0,0,0,0,0,0,0,0,0,0,0),
+                      (1,1,1,'event',41,7,1,67050001,0,0,0,0,0,0,0,0,0,0,0,0,0,0);
             """)
         if !change.isEmpty { try db.execute(change) }
         let actual = try ObserveSummary(db: db).render()

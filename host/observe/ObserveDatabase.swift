@@ -279,11 +279,11 @@ final class ObserveDatabase: ObserveSink {
             let tickStart = try record.integer()
             try ensureTick(tick, thread, window, tickStart)
             var numbers = [thread, at, tick]
-            for _ in 0..<16 { numbers.append(try record.integer()) }
+            for _ in 0..<17 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
-                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,answers,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns,effect_id)
-                VALUES(?4,?3,?1,?20,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,CASE WHEN ?15>0 THEN ?6 ELSE 0 END)
+                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,answers,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns,readers_tested,effect_id)
+                VALUES(?4,?3,?1,?21,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,CASE WHEN ?15>0 THEN ?6 ELSE 0 END)
                 """, numbers, [try record.text()])
         case .syncs:
             var numbers = [thread, at]

@@ -14,13 +14,17 @@ final class EngineInstance {
     private var cmds = RocList.empty
     private var work = RocList.empty
     private(set) var dropped = false
+    /// The readers that all calls together went over, and those of them that
+    /// a turn has counted.
+    private var readersTested: Int64 = 0
+    private var countedReadersTested: Int64 = 0
 
     static let effectNode = Wire.effectNode
 
     var version: UInt32 { Roc.versionForHost() }
 
     /// The last turn's work record, as bytes (`count:u32 (counter:u64)*`,
-    /// then the cleanups that ran). The host never reads the counters: a
+    /// then the cleanups that ran). The host reads only the readers tested: a
     /// spec's `metrics` step prints them for the tool to decode.
     var workRecord: [UInt8] { work.bytes }
 
@@ -106,6 +110,26 @@ final class EngineInstance {
         state = step.state
         cmds = step.cmds
         work = step.work
+        readersTested = Self.readersTestedCounter(of: work)
         return cmds.bytes
+    }
+
+    /// The readers that the engine went over since the last turn that asked.
+    /// Answers that share a turn are counted together, when `settle` ends it.
+    func takeReadersTested() -> Int64 {
+        defer { countedReadersTested = readersTested }
+        return readersTested - countedReadersTested
+    }
+
+    /// `readers_tested`, counter 57 of the engine's work record. It is read in
+    /// place, because every turn needs it and the record has many more.
+    private static func readersTestedCounter(of record: RocList) -> Int64 {
+        guard let base = record.elements, record.length > 0 else { return 0 }
+        let index = 57
+        let at = 4 + 8 * index
+        guard record.length >= at + 8, base.loadUnaligned(as: UInt32.self) > index else {
+            fatal("the engine's work record has no counter \(index)")
+        }
+        return base.loadUnaligned(fromByteOffset: at, as: Int64.self)
     }
 }

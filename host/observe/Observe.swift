@@ -498,7 +498,7 @@ package final class ObserveTick {
     /// `answers` is how many service answers shared the turn, and `payloadBytes`
     /// what they brought. An event of its own brings its payload.
     package func finishTurn(_ turn: Turn, engineDone: Int64, engineCPU: Int64? = nil, event: QueuedEvent?, handles: Bool, answers: Int = 0,
-                    payloadBytes: Int? = nil, bytes: Int,
+                    payloadBytes: Int? = nil, bytes: Int, readers: Int64 = 0,
                     layout: Bool, totals: [UInt8: CommandTotals] = [:],
                     appliedAt: Int64? = nil, endedAt: UInt64 = HostClock.now()) {
         let cpu = HostClock.threadCPU()
@@ -523,7 +523,7 @@ package final class ObserveTick {
             Int64(event?.handler ?? 0), end, elapsed, applied, Int64(payloadBytes ?? event?.payload.count ?? 0),
             Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs, Int64(answers),
             cpu - turn.cpu, (engineCPU ?? cpu) - turn.cpu,
-            turnEffects.started, turnEffects.ns,
+            turnEffects.started, turnEffects.ns, readers,
         ], [Self.kind(event, handles: handles)])
         turnEffects = turn.outerEffects
         // Nested layouts can finish their own turn first. Keep each batch's

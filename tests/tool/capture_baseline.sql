@@ -6,8 +6,8 @@ INSERT INTO ticks (id,thread_id,window_id,kind,start_ns,end_ns,turn_ns,apply_ns,
                    effects_started,effects_completed,alloc_bytes,alloc_calls,free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
 VALUES (1,1,1,'deliver',0,40,5,5,30,20,10,0,0,0,0,0,0,0,1,0);
 INSERT INTO turns (id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,payload_bytes,
-                   command_bytes,coalesced,alloc_bytes,alloc_calls,answers,effect_id,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns)
-VALUES (1,1,1,'mount',0,0,0,10,5,5,0,0,0,0,0,0,0,10,5,0,0);
+                   command_bytes,coalesced,alloc_bytes,alloc_calls,answers,effect_id,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns,readers_tested)
+VALUES (1,1,1,'mount',0,0,0,10,5,5,0,0,0,0,0,0,0,10,5,0,0,0);
 INSERT INTO syncs (id,thread_id,tick_id,start_ns,end_ns,turns,command_bytes,changed,structure,removed,full_sync,is_mount,
                    layout_ns,arrange_ns,paint_ns,changed_paths)
 VALUES (1,1,1,10,40,1,0,1,1,0,1,1,20,0,10,1);

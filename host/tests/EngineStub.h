@@ -47,6 +47,9 @@ typedef struct {
 // Stored results are borrowed. The test owns any memory they reference.
 void roc_test_engine_set_results(EngineStubResults results);
 void roc_test_engine_reset(void);
+// From now on each event and each collected answer goes over this many readers.
+// Like the engine's, the work record that ends a turn has the sum of all turns.
+void roc_test_engine_readers(uint64_t each);
 
 // Copy the first recorded calls into a caller-owned buffer.
 size_t roc_test_engine_calls(EngineStubCall *_Nullable out, size_t capacity);

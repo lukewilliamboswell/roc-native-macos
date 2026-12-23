@@ -15,7 +15,9 @@ enum AnswerGroupTests {
         Case("AnswerGroupTests.answersShareOneTurn") {
             try AlertTests.withHost { host in
                 host.apply([0] + AlertTests.elem("ui-vstack", 10, in: 0))
-                let answers = try begin(1...40, in: host)
+                let answers = try begin(1...41, in: host)
+                roc_test_engine_readers(3)
+                defer { roc_test_engine_readers(0) }
                 AlertTests.answer = { [0] + AlertTests.text("\($0.handler)", 100 + $0.handler, in: 10) }
                 @MainActor func work(_ body: () throws -> Void) rethrows -> WorkCounters {
                     let before = host.primaryWindow.work
@@ -24,10 +26,13 @@ enum AnswerGroupTests {
                 }
                 let one = work { answers[0]() }
                 let many = try work {
-                    try during(host) { host.answeringTogether { answers.dropFirst().forEach { $0() } } }
+                    try during(host) { host.answeringTogether { answers[1..<40].forEach { $0() } } }
                         .expect(Array(repeating: ROC_TEST_COLLECT, count: 39) + [ROC_TEST_SETTLE])
                 }
-                try check(AlertTests.events.map(\.handler) == Array(1...40), "The answers came in another order.")
+                let last = work { answers[40]() }
+                try check(AlertTests.events.map(\.handler) == Array(1...41), "The answers came in another order.")
+                try check([one, many, last].map(\.readersTested) == [3, 3 * 39, 3],
+                          "The turns counted \([one, many, last].map(\.readersTested)) readers for 1, 39 and 1 answers that go over 3 each.")
                 try check(one.rocTurn == 1 && many.rocTurn == 1 && many.layoutPass <= one.layoutPass,
                           "39 answers took \(many.rocTurn) turns and \(many.layoutPass) layout passes, and one took \(one.layoutPass).")
                 try check(many.queueVisit == 2 * 39, "The host looked at \(many.queueVisit) entries for 39 answers.")

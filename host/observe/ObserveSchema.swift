@@ -4,7 +4,7 @@
 /// (Copyright © 2026 Luke Boswell, UPL 1.0). See LICENSE.
 enum ObserveSchema {
     /// `check -- tool --update` copies this to the tool, which reads no other.
-    static let version = "13"
+    static let version = "14"
     static let create = """
         CREATE TABLE metadata (
             key TEXT PRIMARY KEY,
@@ -95,7 +95,8 @@ enum ObserveSchema {
             cpu_ns INTEGER NOT NULL,
             engine_cpu_ns INTEGER NOT NULL,
             effects_started INTEGER NOT NULL,
-            effects_start_ns INTEGER NOT NULL
+            effects_start_ns INTEGER NOT NULL,
+            readers_tested INTEGER NOT NULL
         );
 
         CREATE TABLE logs (

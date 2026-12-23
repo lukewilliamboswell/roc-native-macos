@@ -5,7 +5,7 @@ Queries := [].{
 
 	## The only version of a capture these queries read.
 	capture_schema : Str
-	capture_schema = "13"
+	capture_schema = "14"
 
 	Entry : { name : Str, filename : Str, sql : Str }
 	all : List(Entry)
@@ -3340,7 +3340,7 @@ sql_turns =
 	\\    SELECT
 	\\        kind, node, handler,
 	\\        end_ns - start_ns AS v,
-	\\        command_bytes, payload_bytes, alloc_bytes, alloc_calls, coalesced, answers,
+	\\        command_bytes, payload_bytes, alloc_bytes, alloc_calls, readers_tested, coalesced, answers,
 	\\        ROW_NUMBER() OVER (PARTITION BY kind, node, handler ORDER BY end_ns - start_ns) AS rn,
 	\\        COUNT(*) OVER (PARTITION BY kind, node, handler) AS n
 	\\    FROM turns
@@ -3357,7 +3357,8 @@ sql_turns =
 	\\        SUM(command_bytes) AS command_bytes,
 	\\        SUM(payload_bytes) AS payload_bytes,
 	\\        SUM(alloc_bytes) AS alloc_bytes,
-	\\        SUM(alloc_calls) AS alloc_calls
+	\\        SUM(alloc_calls) AS alloc_calls,
+	\\        SUM(readers_tested) AS readers_tested
 	\\    FROM ranked
 	\\    GROUP BY kind, node, handler
 	\\),
@@ -3380,7 +3381,8 @@ sql_turns =
 	\\        g.command_bytes,
 	\\        g.payload_bytes,
 	\\        CASE WHEN allocation.measured THEN g.alloc_bytes END AS alloc_bytes,
-	\\        CASE WHEN allocation.measured THEN g.alloc_calls END AS alloc_calls
+	\\        CASE WHEN allocation.measured THEN g.alloc_calls END AS alloc_calls,
+	\\        g.readers_tested
 	\\    FROM grouped AS g, everything, allocation
 	\\    ORDER BY g.total DESC
 	\\    LIMIT 40

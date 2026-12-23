@@ -898,6 +898,12 @@ package final class Host: NSObject {
         if let tick, let input = tick.input, let turn, let observedEnd {
             tick.session.runLoop?.engineEnded(input: input, turn: turn.id, at: observedEnd)
         }
+        let readers = engine.takeReadersTested()
+        if let owner = eventWindow ?? activeWindow {
+            owner.work.readersTested += readers
+        } else {
+            pendingTurnWork.readersTested += readers
+        }
         pageHandles.flushRouteTraces()
         var totals: [UInt8: CommandTotals] = [:]
         LayoutCounts.charging(eventWindow ?? activeWindow) {
@@ -909,7 +915,7 @@ package final class Host: NSObject {
             tick.finishTurn(turn, engineDone: observedEnd, engineCPU: engineCPU, event: running.event, handles: running.handles,
                             answers: group?.members.count ?? 0,
                             payloadBytes: group?.payloadBytes,
-                            bytes: batch.count, layout: running.layout, totals: totals, appliedAt: applied, endedAt: ended)
+                            bytes: batch.count, readers: readers, layout: running.layout, totals: totals, appliedAt: applied, endedAt: ended)
         }
         probes.report(at: ended) { $0.turnEnded(at: $1) }
         tick?.input = running.previousInput

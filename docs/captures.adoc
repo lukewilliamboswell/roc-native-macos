@@ -422,7 +422,7 @@ otherwise `0`. `alloc_bytes` counts requested bytes for this turn's
 allocations and reallocations. `alloc_calls` counts its `roc_alloc` calls.
 `effects_started` counts the requests and commands the turn started, and
 `effects_start_ns` is the time the host took to start them, which is part of
-`apply_ns`.
+`apply_ns`. `readers_tested` is the turn's part of the counter `readers-tested`.
 
 [#capture-syncs]
 == Window updates
@@ -490,6 +490,7 @@ its own work. A dropped sync takes all its work rows with it.
 | `wake-without-turn` | Times a timer or a callback of the host ran and changed nothing. The main window has the count, in `idle_work` alone, and no spec can bound it
 | `window-close` | Windows that the host closed. No update of a window follows its close, so `idle_work` has the row, at the time of the close
 | `queue-visit` | Events and answers that the host took from the queue of turns or from a group of answers, or looked at there. An event that runs at once never waits and has none. An answer has two, however many wait with it. More for each answer when more wait means that something searches the queue for each
+| `readers-tested` | Changing texts, attributes and nested parts of the page that the engine went over to find those that a write reaches. It goes over all of a block or a row with 32 or fewer of them. A larger one has an index, so the count follows the readers of the write and not the width of the page
 |===
 
 The counters describe host operations. `constraint-pass` and
