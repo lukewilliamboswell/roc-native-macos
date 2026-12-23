@@ -74,8 +74,11 @@ run! = |args| {
 	machine = (Cmd.new("uname").args(["-m"]).capture!() ?? "").trim()
 	target = Build.host_targets.find_first(|t| t.swift.starts_with("${machine}-")) ? |_| "Unsupported host architecture ${Str.inspect(machine)}."
 
-	sanitizers = Build.host_test_sanitizers(mode, chosen)
 	{ version: zig, .. } = ZigBuild.check!("")?
+	if mode == Bench {
+		return if (chosen == Default) ZigBuild.bench!(target) else Err("Give --bench without --sanitize, because the Zig searches run in the plain build.")
+	}
+	sanitizers = Build.host_test_sanitizers(mode, chosen)
 	# What a compile reads beside its sources. The driver's records hold the
 	# checkout's path.
 	headers = Files.sources!(["host"])?.keep_if(|path| path.ends_with(".h") or HostModules.is_module_map(path))
@@ -295,7 +298,7 @@ run_tests! : Str, List((Str, Str)), Build.Mode => Try({}, Str)
 run_tests! = |output, runtime, mode| {
 	runner = runtime.fold(Cmd.new(OsStr.from_str(output)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
 	selected = match mode {
-		RunAll => runner
+		RunAll | Bench => runner
 		ListOnly => runner.args(["--list"])
 		Filter(value) => runner.args(["--filter", OsStr.from_str(value)])
 		TraceDir(path) | BuiltTraceDir(path) => runner.args(["--traces", OsStr.from_str(path)])

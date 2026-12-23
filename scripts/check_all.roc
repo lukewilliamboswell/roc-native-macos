@@ -87,7 +87,7 @@ import src/TestCost
 ##   `scripts/src/` match the tool's, no spec that `init` gives to a new
 ##   app expects the example's name, `roc test` on the tool, and the
 ##   tool's variant selection tests and Checksum bundle metadata.
-## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests.
+## - `host-tests`: plain, Thread Sanitizer and Address Sanitizer builds of the Swift host unit tests, and the tests of the Zig worker runtime.
 ## - `test`: `roc test` on the platform root, each fixture app and each example (its
 ##   `src/main.roc`, which also runs its logic package's
 ##   `expect`s), plus negative checks for app declarations and host behavior.
@@ -433,6 +433,9 @@ run_stage! = |stage, tier, link_inputs, update, colour|
 			var $problems = []
 			for sanitizer in host_sanitizers(tier) {
 				$problems = $problems.concat(run!("roc-stable", ["scripts/host_tests.roc", "--", "--sanitize", sanitizer])?)
+			}
+			if tier != Smoke {
+				$problems = $problems.concat(run!("roc-stable", ["scripts/host_tests.roc", "--", "--bench"])?)
 			}
 			Ok($problems)
 		}

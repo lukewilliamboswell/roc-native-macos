@@ -10,7 +10,8 @@ name: Deep check
 #   models   a long search of each Quint model with a fresh seed, its replay,
 #            and every transition of the captured runs
 #   intel    the gate's stages that build and run, on an Intel Mac
-#            (macos-15-intel) with the same hosts, and the plain host tests:
+#            (macos-15-intel) with the same hosts, the plain host tests and the
+#            long search of the worker runtime:
 #            the glue the Intel `roc` generates, the stub audit of the hosts
 #            and of the Intel `roc`'s own run shims, every example and fixture
 #            app built natively for Intel and its specs run, the matrix, and
@@ -158,3 +159,5 @@ jobs:
       - run: roc-stable scripts/check_all.roc -- glue build test star examples fixtures models matrix bundle
       - if: ${{ !cancelled() }}
         run: roc-stable scripts/host_tests.roc -- --sanitize none
+      - if: ${{ !cancelled() }}
+        run: roc-stable scripts/host_tests.roc -- --bench

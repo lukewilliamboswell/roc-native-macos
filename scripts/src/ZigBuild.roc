@@ -37,6 +37,10 @@ ZigBuild := [].{
 	test! : Build.HostTarget => Try({}, Str)
 	test! = |target| run!(target, Plain, ["test"])
 
+	## Run the library's long searches, which no smoke run does.
+	bench! : Build.HostTarget => Try({}, Str)
+	bench! = |target| run!(target, Plain, ["bench"])
+
 	## A runtime built apart from every other, to compare two hosts.
 	private! : Build.HostTarget, Str => Try(Str, Str)
 	private! = |target, dir| {

@@ -136,18 +136,20 @@ Build := [].{
 	## The host runner accepts a single selection. A trace directory is
 	## supplied by the model stage, which runs the registered replay cases.
 	## With `--built` it replays them in the runner as it is, which the caller
-	## has just built.
-	Mode : [RunAll, Filter(Str), ListOnly, TraceDir(Str), BuiltTraceDir(Str)]
+	## has just built. `--bench` runs the long searches of the worker runtime
+	## and no Swift test.
+	Mode : [RunAll, Bench, Filter(Str), ListOnly, TraceDir(Str), BuiltTraceDir(Str)]
 
 	parse_mode : List(Str) -> Try(Mode, [UnknownFlag(Str), MissingFilter, MissingTraceDir, UnexpectedArg(Str)])
 	parse_mode = |args|
 		match args {
 			[] => Ok(RunAll)
+			["--bench"] => Ok(Bench)
 			["--list"] => Ok(ListOnly)
 			["--filter", value] if !value.is_empty() and !value.starts_with("--") => Ok(Filter(value))
 			["--traces", path] if !path.is_empty() and !path.starts_with("--") => Ok(TraceDir(path))
 			["--traces", path, "--built"] if !path.is_empty() and !path.starts_with("--") => Ok(BuiltTraceDir(path))
-			["--list", extra, ..] => Err(UnexpectedArg(extra))
+			[flag, extra, ..] if flag == "--list" or flag == "--bench" => Err(UnexpectedArg(extra))
 			[flag, _, extra, ..] if flag == "--filter" or flag == "--traces" => Err(UnexpectedArg(extra))
 			["--filter", ..] => Err(MissingFilter)
 			["--traces", ..] => Err(MissingTraceDir)
@@ -1283,7 +1285,7 @@ expect Build.toolchain_check(test_pin, { version: "26.3", build: "17C529", swift
 expect Build.toolchain_check(test_pin, newer, "yes").is_err()
 
 ## The runner defaults to all cases and accepts only one selection.
-expect Build.parse_mode([]) == Ok(RunAll) and Build.parse_mode(["--list"]) == Ok(ListOnly)
+expect Build.parse_mode([]) == Ok(RunAll) and Build.parse_mode(["--bench"]) == Ok(Bench) and Build.parse_mode(["--bench", "extra"]) == Err(UnexpectedArg("extra")) and Build.parse_mode(["--list"]) == Ok(ListOnly)
 
 ## Filter and replay keep their arguments intact.
 expect Build.parse_mode(["--filter", "ReaderTests"]) == Ok(Filter("ReaderTests")) and Build.parse_mode(["--traces", "build/traces"]) == Ok(TraceDir("build/traces")) and Build.parse_mode(["--traces", "build/traces", "--built"]) == Ok(BuiltTraceDir("build/traces")) and Build.parse_mode(["--built"]) == Err(UnknownFlag("--built"))

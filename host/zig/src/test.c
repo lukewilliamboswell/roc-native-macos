@@ -543,7 +543,38 @@ static void run_jobs(zl_step step, unsigned count) {
     }
 }
 
-static void stops(unsigned strays) {
+static struct sigaction stop_action;
+static atomic_uint taken;
+static void count_stop(int signal, siginfo_t *info, void *context) {
+    atomic_fetch_add(&taken, 1);
+    stop_action.sa_sigaction(signal, info, context);
+}
+
+// Signals that a thread has not taken yet become one, so this counts what the
+// jobs' threads took and not what was sent.
+static void send_strays(unsigned count) {
+    check(sigaction(SIGUSR1, NULL, &stop_action) == 0, "find the stop's handler");
+    struct sigaction counting = stop_action;
+    counting.sa_sigaction = count_stop;
+    check(sigaction(SIGUSR1, &counting, NULL) == 0, "count what the handler takes");
+    const unsigned before = atomic_load(&taken);
+    unsigned last = before;
+    uint64_t moved = milliseconds();
+    for (unsigned i = 0, now; (now = atomic_load(&taken)) - before < count; i++) {
+        if (now != last) {
+            last = now;
+            moved = milliseconds();
+        }
+        // A slow machine still takes one now and then.
+        check(milliseconds() - moved < 30000, "for 30 seconds no job took a stray signal");
+        pthread_kill(atomic_load(&jobs[i % executors].thread), SIGUSR1);
+    }
+    check(sigaction(SIGUSR1, &stop_action, NULL) == 0, "put the stop's handler back");
+}
+
+// `races` is even, because half of the jobs are woken before they are stopped.
+// `strays` is how many stop signals jobs take in code that none may end.
+static void stops(unsigned races, unsigned strays) {
     generate(0);
     images[1] = images[0];
     // The jobs' stacks are small, so that `narrow_job` soon fills one.
@@ -599,30 +630,27 @@ static void stops(unsigned strays) {
     zl_drop(jobs[0].handle);
     zl_drop(later.handle);
 
-    unsigned raced = 0;
     const uint64_t races_began = milliseconds();
     // On a busy machine a thread takes longer to wake, so the gaps grow until
     // each came first often enough.
-    for (unsigned round = 0; round < 500 || atomic_load(&woken) < 100 || atomic_load(&stopped_first) < 100; round++) {
-        check(round < 500 || milliseconds() - races_began < 30000, "in 30 seconds of races, jobs never woke before their stops and after them 100 times each");
+    for (unsigned round = 0; round < races || atomic_load(&woken) < 100 || atomic_load(&stopped_first) < 100; round++) {
+        check(round < races || milliseconds() - races_began < 30000, "in 30 seconds of races, jobs never woke before their stops and after them 100 times each");
         for (unsigned i = 0; i < executors; i++) starts[i] = zl_event_new();
         run_jobs(racing_job, executors);
         for (unsigned i = 0; i < executors; i++) {
             if (round % 2 == 0) zl_event_set(starts[i]);
             // From nothing to longer than a thread takes to wake.
-            for (volatile unsigned gap = (round / 2 % 50 * 500) << (round / 500 < 8 ? round / 500 : 8); gap > 0; gap--) {}
+            for (volatile unsigned gap = (round / 2 % 50 * 500) << (round / races < 8 ? round / races : 8); gap > 0; gap--) {}
             zl_cancel(jobs[i].handle);
             if (round % 2 == 1) zl_event_set(starts[i]);
         }
         completed += executors;
-        raced += executors;
         wait_for_completed(completed);
         for (unsigned i = 0; i < executors; i++) {
             zl_drop(jobs[i].handle);
             zl_event_free(starts[i]);
         }
     }
-    fprintf(stderr, "of %u jobs, %u woke first and %u were stopped first\n", raced, atomic_load(&woken), atomic_load(&stopped_first));
 
     static struct computing starved;
     starved.handle = zl_spawn(starved_job, &starved, &starved.guard);
@@ -632,7 +660,7 @@ static void stops(unsigned strays) {
     usleep(100 * 1000);
     check(!atomic_load(&starved.unwound), "every thread was taken");
     for (unsigned i = 0; i < executors; i++) zl_cancel(jobs[i].handle);
-    for (unsigned i = 0; i < strays; i++) pthread_kill(atomic_load(&jobs[i % executors].thread), SIGUSR1);
+    send_strays(strays);
     atomic_store(&host_done, true);
     completed += executors + 1;
     wait_for_completed(completed);
@@ -644,7 +672,7 @@ static void stops(unsigned strays) {
 
     atomic_store(&host_done, false);
     run_jobs(unstopped_job, executors);
-    for (unsigned i = 0; i < strays; i++) pthread_kill(atomic_load(&jobs[i % executors].thread), SIGUSR1);
+    send_strays(strays);
     atomic_store(&host_done, true);
     completed += executors;
     wait_for_completed(completed);
@@ -656,8 +684,8 @@ int main(int argc, char **argv) {
         stress();
     } else if (argc == 2 && strcmp(argv[1], "waits") == 0) {
         waits();
-    } else if (argc == 3 && strcmp(argv[1], "stops") == 0) {
-        stops((unsigned)strtoul(argv[2], NULL, 10));
+    } else if (argc == 4 && strcmp(argv[1], "stops") == 0) {
+        stops((unsigned)strtoul(argv[2], NULL, 10), (unsigned)strtoul(argv[3], NULL, 10));
     } else if (argc == 2 && strcmp(argv[1], "nested") == 0) {
         check(zl_start(1, 0) == 1, "start the nested submission child");
         (void)zl_spawn(nest, NULL, NULL);

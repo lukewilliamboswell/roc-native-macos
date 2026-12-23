@@ -85,11 +85,19 @@ pub fn build(b: *std.Build) void {
 
     // Thread Sanitizer cannot follow a jump out of a signal handler.
     if (!sanitize_thread) {
-        const stops = b.addRunArtifact(tests);
-        stops.has_side_effects = true;
-        stops.addArgs(&.{ "stops", b.option([]const u8, "stray-signals", "Stop signals that the test sends to jobs in host code") orelse "200000" });
-        stops.expectExitCode(0);
-        test_step.dependOn(&stops.step);
+        // Rounds of races, and signals that nobody asked for. 100 rounds try each
+        // gap of the races both ways.
+        const few = [_][]const u8{ "100", "500" };
+        const many = [_][]const u8{ "500", "20000" };
+        const bench_step = b.step("bench", "Search longer for a stop that comes at the wrong moment");
+        for ([_]*std.Build.Step{ test_step, bench_step }, [_][2][]const u8{ few, many }) |step, counts| {
+            const stops = b.addRunArtifact(tests);
+            stops.has_side_effects = true;
+            stops.addArg("stops");
+            stops.addArgs(&counts);
+            stops.expectExitCode(0);
+            step.dependOn(&stops.step);
+        }
     }
 
     const startup_failure = b.addRunArtifact(tests);
