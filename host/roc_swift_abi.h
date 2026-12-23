@@ -115,6 +115,10 @@ RocList roc_engine_work(RocList, RocList);
 
 // Hosted symbols: the host defines them (RocGlueHosted.swift exports each one
 // and forwards it through the worker hooks); compiled Roc calls them.
+void *_Nonnull roc_cmd_boxed(uint64_t arg0); // CmdHost.boxed! : U64 => Box(U64)
+uint8_t roc_cmd_close_input(uint64_t arg0); // CmdHost.close_input! : U64 => U8
+uint8_t roc_cmd_kill(uint64_t arg0); // CmdHost.kill! : U64 => U8
+RocList roc_cmd_spawn(RocList arg0); // CmdHost.spawn! : List(U8) => List(U8)
 RocList roc_job_clock_monotonic(void); // JobInputHost.clock_monotonic! : {} => List(U8)
 RocList roc_job_clock_now(void); // JobInputHost.clock_now! : {} => List(U8)
 RocList roc_job_random_bytes(uint64_t arg0); // JobInputHost.random_bytes! : U64 => List(U8)
@@ -140,7 +144,11 @@ uint8_t roc_tcp_close(uint64_t arg0); // TcpHost.close! : U64 => U8
 
 // Hosted functions that wait: the worker runtime defines them (host/zig).
 uint8_t roc_stream_emit(RocList arg0); // StreamHost.emit! : List(U8) => U8
+RocList roc_wait_cmd_line(uint64_t arg0); // CmdHost.line! : U64 => List(U8)
 RocList roc_wait_cmd_output(RocList arg0); // CmdHost.output! : List(U8) => List(U8)
+RocList roc_wait_cmd_read(uint64_t arg0, uint8_t arg1); // CmdHost.read! : U64, U8 => List(U8)
+RocList roc_wait_cmd_wait(uint64_t arg0); // CmdHost.wait! : U64 => List(U8)
+RocList roc_wait_cmd_write(uint64_t arg0, RocList arg1); // CmdHost.write! : U64, List(U8) => List(U8)
 uint8_t roc_wait_look_again(uint64_t arg0, uint64_t arg1); // WaitHost.look_again! : U64, U64 => U8
 uint8_t roc_wait_read(void); // WaitHost.read! : {} => U8
 uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8

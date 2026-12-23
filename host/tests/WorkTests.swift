@@ -115,7 +115,7 @@ enum WorkTests {
             let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
                                        .fileOpen, .fileRead, .fileReadBytes, .updateSent, .updateGiven, .updateWait, .progressMade, .progressGiven, .mainWake, .wakeWithoutTurn, .windowClose, .queueVisit, .readersTested, .pictureDecode, .requestBytes, .shortcutVisit, .rowHeight,
                                        .databaseStep, .databasePrepare, .databaseRow, .tcpReceive, .tcpReceiveBytes, .tcpSend, .tcpSendBytes,
-                                       .tcpLineCopyBytes, .tcpLineSearchBytes]
+                                       .lineCopyBytes, .lineSearchBytes]
             var seed: UInt64 = 0x51ac
             for index in 0..<2048 {
                 seed = seed &* 6364136223846793005 &+ 1

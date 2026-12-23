@@ -509,8 +509,8 @@ its own work. A dropped sync takes all its work rows with it.
 | `tcp-receive-bytes` | Bytes that the job read from connections
 | `tcp-send` | Pieces that a job gave macOS to send. One has at most 64 KiB
 | `tcp-send-bytes` | Bytes of those pieces
-| `tcp-line-copy-bytes` | Bytes that line reads put together or moved, before the copy that the job gets
-| `tcp-line-search-bytes` | Bytes in which line reads looked for the end of a line
+| `line-copy-bytes` | Bytes that line reads of connections and programs put together or moved, before the copy that the job gets
+| `line-search-bytes` | Bytes in which these line reads looked for the end of a line
 | `window-close` | Windows that the host closed. No update of a window follows its close, so `idle_work` has the row, at the time of the close
 | `queue-visit` | Events and answers that the host took from the queue of turns or from a group of answers, or looked at there. An event that runs at once never waits and has none. An answer has two, however many wait with it. More for each answer when more wait means that something searches the queue for each
 | `request-bytes` | Bytes of the requests that the page sent to services and workers, without their handles. Roc encodes them on the main thread, so data that a worker could load for itself shows here. `request_work` has them for each request

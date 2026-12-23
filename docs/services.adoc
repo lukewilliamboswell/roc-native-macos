@@ -873,7 +873,7 @@ it is, with its spaces, quotes and `$`.
 
 | `Cmd.new(path)`
 | A command for the program at an absolute path. The functions below add to it, and
-nothing starts until `output!`.
+nothing starts until `output!` or `spawn!`.
 | `command.args(list)`
 | Adds arguments. Put `"--"` before one that a person or a server wrote, if the program
 knows it, or the program can take it for an option.
@@ -891,7 +891,55 @@ the output, in the order in which they were written.
 reads both streams at the same time and holds up to 16 MiB of each. Unless you call
 `stderr`, the errors are in `stderr`. A program can leave another one running that has its
 output too, and then `output!` waits for the end of both.
+| `command.spawn!()`
+| Starts it and answers with a `Process`, to read the output while it runs or to write to
+it. Unless you call `stderr`, the errors are discarded.
 |===
+
+A `Process` has these functions:
+
+[cols="2,3",options="header"]
+|===
+| Function | What it does
+
+| `process.stdout_lines()`
+| The output as a `Stream` of `Str`, a line at a time and without its `\n` or `\r\n`. A
+failure is the last item. A line has at most 1 MiB before its `\n`. You can stop in the
+middle and go on later.
+| `process.stdout()`
+| The output as a `Stream` of at most 64 KiB at a time.
+| `process.stderr()`
+| The errors in the same way, for a command with `stderr(Pipe)`.
+| `process.write!(bytes)`
+| Writes to its input, and waits until the pipe has every byte.
+| `process.close_input!()`
+| Ends its input. Many programs, such as `sort`, answer only then.
+| `process.wait!()`
+| Its `exit`, once it has ended.
+| `process.kill!()`
+| Ends it and what it started at once with `SIGKILL`, so it can put nothing in order. What
+it wrote can still be read.
+|===
+
+A last line without a `\n` is a line like the others, because many programs leave it out.
+That differs from <<tcp,`Tcp`>>, where it is `Unended`. Whether the output is whole is for `wait!`
+to say: `Exited(0)` is a program that came to its end, and `Signalled(9)` one that was
+killed, perhaps in the middle of a line.
+
+A pipe holds 64 KiB. When it is full, the program waits for a reader, and a program that
+waits doesn't end:
+
+* Read the output before you call `wait!`.
+* Choose `stderr(Pipe)` only to read both streams, and only when one of them stays short.
+  To have both in full, use `output!`, or `MergeStdout` for one stream.
+* Write a long input in parts and read in between, if the program answers while it reads.
+
+A program that reads its input to the end, such as `cat` or `sort`, ends only after
+`close_input!`. Call it before `wait!`, or `wait!` never answers.
+
+The program is killed when nothing holds its `Process` any more, so keep it until `wait!`
+answers. A `Process` stays in the job that started it: a job that answers with one is
+`Lost(Contract)`.
 
 `exit` is `Exited(status)` or `Signalled(signal)`. A program says with a status other than 0
 that something failed, and that is no error of `output!`.
@@ -925,6 +973,18 @@ other handles of a job take from its 256 too.
 | `TooLarge({ limit })` | It wrote more than 16 MiB to one stream, and was killed.
 | `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)`, such as 7 for
 arguments that are too long. `NoFixture` is a spec without `(live-effects cmd)`.
+|===
+
+[cols="1,3",options="header"]
+|===
+| Error of a stream, `write!` or `wait!` | Meaning
+
+| `Closed` | Only from `write!`: the program reads no more, or its input was closed.
+| `TooLarge({ limit })` | A line is longer than 1 MiB. What came of it is still there for
+`stdout`.
+| `BadUtf8` | A line is not UTF-8 text. `stdout_lines` goes on with the line behind it when
+you call it again.
+| `Unavailable(cause)` | Another failure, as above.
 |===
 
 [#sqlite]

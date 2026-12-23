@@ -6,6 +6,7 @@ import pf.Files
 import pf.Grants
 import pf.Sqlite
 import pf.System
+import pf.Cmd
 import pf.Tcp
 import pf.Ui
 import pf.Worker
@@ -28,9 +29,9 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), reporter.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration(), count_lines.registration()])
 
-grants = Grants.use([Grants.workers, Grants.sqlite, Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
+grants = Grants.use([Grants.workers, Grants.sqlite, Grants.cmd({ programs: ["/usr/bin/seq"] }), Grants.tcp({ endpoints: (0.U16).until(16).map(|server| Exact("127.0.0.1", 47_017 + server)).collect() })])
 
 store = Engine.store(
 	Stress,
@@ -182,6 +183,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Database(grows) => database(grows, size)
 	DatabaseBook => database_book(size)
 	Tcp(way) => connections(way, size)
+	ProgramLines => program_lines(size)
 	Tags => Ui.vstack(
 		{ spacing: 4 },
 		[
@@ -1199,6 +1201,36 @@ connected_to! = |number, line| {
 	connection.write!("${line}\n".to_utf8()) ? |problem| Talk(problem)
 	Ok(connection)
 }
+
+# --------------------------------------------------------------- programs
+
+## "Open" starts a job that reads what a program writes as fast as it can.
+program_lines : U64 -> Elem(Engine.StoreRoot(_))
+program_lines = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		Ui.text(cells.page.text.signal(), {}),
+		Engine.watch_latest(
+			cells.page.open.signal(),
+			|open| if (open) [count_lines.ask(size)] else [],
+			Engine.react(|_, answer| [cells.page.text.set(if (answer == Ok(size)) "All read" else Str.inspect(answer))]),
+		),
+	],
+)
+
+count_lines : Worker.Task(U64, U64, [Start(Cmd.RunError), Line(Cmd.LineError)])
+count_lines = Worker.task({
+	name: "bench/app/count-lines",
+	run!: |size| {
+		program = Cmd.new("/usr/bin/seq").args([size.to_str()]).spawn!() ? |problem| Start(problem)
+		var $count = 0.U64
+		for! line in program.stdout_lines() {
+			_ = line ? |problem| Line(problem)
+			$count = $count + 1
+		}
+		Ok($count)
+	},
+})
 
 # --------------------------------------------------------------- databases
 

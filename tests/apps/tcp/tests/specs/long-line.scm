@@ -5,4 +5,4 @@
     (click (button "A long line"))
     (await-work)
     (expect-visible (text "1 lines of 1048575 bytes"))
-    (expect-work (tcp-line-search-bytes = 1048576))))
+    (expect-work (line-search-bytes = 1048576))))

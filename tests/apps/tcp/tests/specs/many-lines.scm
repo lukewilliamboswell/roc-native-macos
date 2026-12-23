@@ -5,4 +5,4 @@
     (click (button "Many lines"))
     (await-work)
     (expect-visible (text "1000 lines of 39000 bytes"))
-    (expect-work (tcp-receive-bytes = 40000) (tcp-line-search-bytes = 40000))))
+    (expect-work (tcp-receive-bytes = 40000) (line-search-bytes = 40000))))

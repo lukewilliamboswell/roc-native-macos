@@ -19,6 +19,9 @@ main =
 			say.registration(),
 			show.registration(),
 			ends.registration(),
+			listing.registration(),
+			talking.registration(),
+			killed.registration(),
 			refused.registration(),
 			held.registration(),
 			prepared.registration([ask_prepared.registration()]),
@@ -26,11 +29,11 @@ main =
 
 # tag::say[]
 ## The program gets the text as it is, because no shell reads it.
-say : Worker.Task(Str, List(Str), Cmd.RunError)
+say : Worker.Task(Str, List(Str), Problem)
 say = Worker.task({
 	name: "roc-native-macos.fixture/cmd/say",
 	run!: |text| {
-		done = Cmd.new("/bin/echo").args([text]).output!()?
+		done = Cmd.new("/bin/echo").args([text]).output!() ? |problem| Start(problem)
 		Ok([Str.from_utf8_lossy(done.stdout).trim()])
 	},
 })
@@ -38,32 +41,94 @@ say = Worker.task({
 # end::say[]
 
 ## A file that a person dropped, by its path.
-show : Worker.Task(Engine.File, List(Str), Cmd.RunError)
+show : Worker.Task(Engine.File, List(Str), Problem)
 show = Worker.task({
 	name: "roc-native-macos.fixture/cmd/show",
 	run!: |file| {
-		done = Cmd.new("/bin/cat").args(["--"]).arg_file(file).output!()?
+		done = Cmd.new("/bin/cat").args(["--"]).arg_file(file).output!() ? |problem| Start(problem)
 		Ok([Str.inspect(done.exit), Str.from_utf8_lossy(done.stdout).trim()])
 	},
 })
 
 ## A status and a signal are both answers, and each setting reaches the program.
-ends : Worker.Task({}, List(Str), Cmd.RunError)
+ends : Worker.Task({}, List(Str), Problem)
 ends = Worker.task({
 	name: "roc-native-macos.fixture/cmd/ends",
 	run!: |_| {
 		script = |text| Cmd.new("/bin/sh").args(["-c", text])
-		failed = script("echo out; echo err >&2; exit 3").output!()?
-		merged = script("echo out; echo err >&2").stderr(MergeStdout).output!()?
-		killed = script("kill -KILL $$").output!()?
-		set = script("echo \"$NAME\"; pwd").env({ name: "NAME", value: "a b" }).cwd("/usr").output!()?
-		Ok([failed, merged, killed, set].map(|{ exit, stdout, stderr }| "${Str.inspect(exit)} ${Str.inspect(Str.from_utf8_lossy(stdout))} ${Str.inspect(Str.from_utf8_lossy(stderr))}"))
+		failed = script("echo out; echo err >&2; exit 3").output!() ? |problem| Start(problem)
+		merged = script("echo out; echo err >&2").stderr(MergeStdout).output!() ? |problem| Start(problem)
+		signalled = script("kill -KILL $$").output!() ? |problem| Start(problem)
+		set = script("echo \"$NAME\"; pwd").env({ name: "NAME", value: "a b" }).cwd("/usr").output!() ? |problem| Start(problem)
+		Ok([failed, merged, signalled, set].map(|{ exit, stdout, stderr }| "${Str.inspect(exit)} ${Str.inspect(Str.from_utf8_lossy(stdout))} ${Str.inspect(Str.from_utf8_lossy(stderr))}"))
+	},
+})
+
+# tag::lines[]
+## Take each line as the program writes it, and then ask how it ended.
+listing : Worker.Task(Str, List(Str), Problem)
+listing = Worker.task({
+	name: "roc-native-macos.fixture/cmd/listing",
+	run!: |script| {
+		program = Cmd.new("/bin/sh").args(["-c", script]).spawn!() ? |problem| Start(problem)
+		var $lines = []
+		for! line in program.stdout_lines() {
+			$lines = $lines.append(line ? |problem| Line(problem))
+		}
+		exit = program.wait!() ? |problem| Talk(problem)
+		Ok($lines.append(Str.inspect(exit)))
+	},
+})
+
+# end::lines[]
+
+## Write to a program and read each answer, end its input, and see it end.
+talking : Worker.Task(List(Str), List(Str), Problem)
+talking = Worker.task({
+	name: "roc-native-macos.fixture/cmd/talking",
+	run!: |questions| {
+		program = Cmd.new("/bin/cat").spawn!() ? |problem| Start(problem)
+		var $answers = []
+		for question in questions {
+			program.write!("${question}\n".to_utf8()) ? |problem| Write(problem)
+			for! line in program.stdout_lines() {
+				$answers = $answers.append(line ? |problem| Line(problem))
+				break
+			}
+		}
+		_ = program.close_input!()
+		exit = program.wait!() ? |problem| Talk(problem)
+		closed = program.write!(['a'])
+		Ok($answers.concat([Str.inspect(exit), Str.inspect(closed)]))
+	},
+})
+
+## What it wrote before the kill can still be read.
+killed : Worker.Task({}, List(Str), Problem)
+killed = Worker.task({
+	name: "roc-native-macos.fixture/cmd/killed",
+	run!: |_| {
+		program = Cmd.new("/bin/sh").args(["-c", "echo err >&2; echo out; sleep 600"]).stderr(Pipe).spawn!() ? |problem| Start(problem)
+		var $errors = []
+		for! chunk in program.stderr() {
+			$errors = $errors.concat(chunk ? |problem| Talk(problem))
+			if $errors.contains('\n') {
+				break
+			}
+		}
+		for! line in program.stdout_lines() {
+			_ = line ? |problem| Line(problem)
+			break
+		}
+		_ = program.kill!()
+		exit = program.wait!() ? |problem| Talk(problem)
+		Ok([Str.from_utf8_lossy($errors).trim(), Str.inspect(exit)])
 	},
 })
 
 ## Commands that the host turns down before it starts anything, and one that a spec
 ## without programs turns down.
-refused : Worker.Task({}, List(Str), Cmd.RunError)
+refused : Worker.Task({}, List(Str), Problem)
 refused = Worker.task({
 	name: "roc-native-macos.fixture/cmd/refused",
 	run!: |_| {
@@ -81,17 +146,17 @@ refused = Worker.task({
 })
 
 ## It runs until the job is stopped.
-held : Worker.Task({}, List(Str), Cmd.RunError)
+held : Worker.Task({}, List(Str), Problem)
 held = Worker.task({
 	name: "roc-native-macos.fixture/cmd/held",
 	run!: |_| {
-		done = Cmd.new("/bin/sleep").args(["600"]).output!()?
+		done = Cmd.new("/bin/sleep").args(["600"]).output!() ? |problem| Start(problem)
 		Ok([Str.inspect(done.exit)])
 	},
 })
 
 ## A preparation starts no program.
-prepared : Worker.Preparation({}, Str, Cmd.RunError)
+prepared : Worker.Preparation({}, Str, Problem)
 prepared = Worker.preparation({
 	name: "roc-native-macos.fixture/cmd/prepared",
 	prepare!: |_| Ok(Str.inspect(Cmd.new("/bin/echo").output!().map_ok(|_| "Ran"))),
@@ -101,7 +166,9 @@ ask_prepared = prepared.task({ name: "roc-native-macos.fixture/cmd/prepared/ask"
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Saying, Showing(Engine.File), Ending, Refused, Held, Preparing]
+Problem : [Start(Cmd.RunError), Talk(Cmd.IoError), Write(Cmd.WriteError), Line(Cmd.LineError)]
+
+Scene : [Nothing, Saying, Showing(Engine.File), Ending, Listing(Str), Talking, Killing, Refused, Held, Preparing]
 
 store = Engine.store(
 	Programs,
@@ -135,6 +202,10 @@ view = || Ui.vstack(
 			},
 		),
 		Ui.button("Ends", { on_press: ask_for(Ending) }),
+		Ui.button("Lines", { on_press: ask_for(Listing("printf 'one\\n\\nlast'")) }),
+		Ui.button("Not text", { on_press: ask_for(Listing("printf 'one\\n\\377\\n'")) }),
+		Ui.button("Talk", { on_press: ask_for(Talking) }),
+		Ui.button("Kill", { on_press: ask_for(Killing) }),
 		Ui.button("Refused", { on_press: ask_for(Refused) }),
 		Ui.button("Hold", { on_press: ask_for(Held) }),
 		Ui.button("In a preparation", { on_press: ask_for(Preparing) }),
@@ -146,18 +217,21 @@ view = || Ui.vstack(
 
 ask_for = |scene| Engine.handle(|_| [cells.scene.set(scene), cells.told.set([])])
 
-plan : Scene -> List(Engine.Ask(List(Str), Worker.Error(Cmd.RunError)))
+plan : Scene -> List(Engine.Ask(List(Str), Worker.Error(Problem)))
 plan = |scene| match scene {
 	Nothing => []
 	Saying => [say.ask("$HOME; \"it's\" *")]
 	Showing(file) => [show.ask(file)]
 	Ending => [ends.ask({})]
+	Listing(script) => [listing.ask(script)]
+	Talking => [talking.ask(["a", "b"])]
+	Killing => [killed.ask({})]
 	Refused => [refused.ask({})]
 	Held => [held.ask({})]
 	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }
 
-received : Scene, Try(List(Str), Worker.Error(Cmd.RunError)) -> List(Engine.Write(_))
+received : Scene, Try(List(Str), Worker.Error(Problem)) -> List(Engine.Write(_))
 received = |_, result| [
 	cells.told.set(
 		match result {

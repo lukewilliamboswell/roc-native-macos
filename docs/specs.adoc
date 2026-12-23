@@ -836,7 +836,7 @@ expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12
 `file-read`, `file-read-bytes`, `update-sent`, `update-given`, `update-wait`,
 `progress-made`, `progress-given`, `database-step`, `database-prepare`,
 `database-row`, `tcp-receive`, `tcp-receive-bytes`, `tcp-send`, `tcp-send-bytes`,
-`tcp-line-copy-bytes`, `tcp-line-search-bytes` and `main-wake`. Work counts
+`line-copy-bytes`, `line-search-bytes` and `main-wake`. Work counts
 when the main thread hears of it, with an answer, an update or the end of the
 request, for the action that is running then. What another thread has done for a
 request that has yet to answer is in no action, because that would depend on how
@@ -916,7 +916,7 @@ count the most that the design allows for each of the size:
 
 The count then fails when it is above that at any of the three sizes, and its
 growth isn't judged. The other counts of the step are still judged as `linear`.
-Only `main-wake`, `tcp-receive` and `tcp-line-copy-bytes` take such a limit, because
+Only `main-wake`, `tcp-receive` and `line-copy-bytes` take such a limit, because
 every other count depends on the work alone. How often a job asks for bytes, and how
 often a line read moves them, depends on how many have come by then. These counts
 can't have a limit on their growth in the same step.

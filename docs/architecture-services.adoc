@@ -972,7 +972,8 @@ of <<tcp,TCP>> does, with a loop in `host/zig/src/cmd.zig` and the same
   is granted, and looks in no `PATH`.
 * *The kernel's pipe is the only buffer.* A read takes what is there without a wait. When
   there is nothing, `kqueue` tells the job of more. A program that nobody reads stops at
-  a full pipe. `output!` empties both pipes in turn, so neither can hold up the other.
+  a full pipe. A line read keeps what is behind the line in a `LineBuffer`, as for TCP, and
+  takes a last line without its `\n` as a line. `output!` empties both pipes in turn, so neither can hold up the other.
 * *One thread watches every program.* `ProcessWatch` has one `kqueue` for the ends of all
   programs and for the pipes that a job waits for. It starts with the first program.
 * *A number is used only while it is the program's.* macOS gives the number of a program to

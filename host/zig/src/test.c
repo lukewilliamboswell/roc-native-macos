@@ -76,6 +76,10 @@ void zl_host_tcp_read(uint64_t token, uint64_t max) { check(token == 7 && max ==
 void zl_host_tcp_write(uint64_t token, RocList bytes) { check(token == 7 && bytes.length == 3, "a write brings its bytes"); }
 void zl_host_tcp_line(uint64_t token) { check(token == 7, "a line names its connection"); }
 void zl_host_cmd_output(RocList request) { check(request.length == 3, "the command reaches its host"); }
+void zl_host_cmd_read(uint64_t token, uint8_t stream) { check(token == 7 && stream == 1, "the program and its stream reach their host"); }
+void zl_host_cmd_line(uint64_t token) { check(token == 7, "the program reaches its host"); }
+void zl_host_cmd_write(uint64_t token, RocList bytes) { check(token == 7 && bytes.length == 3, "the bytes reach their host"); }
+void zl_host_cmd_wait(uint64_t token) { check(token == 7, "the program reaches its host"); }
 zl_event *zl_host_call_next(uint64_t *wait_ms) {
     if (zl_current() == NULL || tcp_steps == 3 || ++tcp_steps == 3) return NULL;
     if (tcp_steps == 2) zl_event_set(peer_event);
@@ -255,6 +259,8 @@ static uint8_t wait_on_a_held_clock(void *context) {
     check(roc_wait_tcp_connect(list).length == 5 && tcp_steps == 3, "a call goes on until it has its answer");
     check(milliseconds() - start >= 19 && atomic_load(&parked_for_peer), "a held clock changed the wait for a peer");
     check(roc_wait_tcp_read(7, 9).length == 5 && roc_wait_tcp_write(7, list).length == 5 && roc_wait_cmd_output(list).length == 5, "a call answers");
+    check(roc_wait_cmd_read(7, 1).length == 5 && roc_wait_cmd_line(7).length == 5 &&
+          roc_wait_cmd_write(7, list).length == 5 && roc_wait_cmd_wait(7).length == 5, "a call of a program answers");
     zl_event_free(peer_event);
     return 0;
 }

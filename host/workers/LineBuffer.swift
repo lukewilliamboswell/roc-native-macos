@@ -1,8 +1,8 @@
 import RocABI
 
-/// What a connection's line reads hold, in one piece of memory that doubles, so
-/// that a peer that sends a byte at a time costs no object for each. The
-/// connection's lock guards it.
+/// What the line reads of a connection or a program hold, in one piece of memory that
+/// doubles, so that one that sends a byte at a time costs no object for each. Its owner
+/// guards it.
 struct LineBuffer: ~Copyable {
     private var memory: UnsafeMutableRawPointer?
     private var capacity = 0
@@ -39,7 +39,7 @@ struct LineBuffer: ~Copyable {
     /// The first bytes, which stay as they are until the next `grow` or `clear`.
     func bytes(_ count: Int) -> UnsafeRawBufferPointer { UnsafeRawBufferPointer(start: memory! + start, count: count) }
 
-    /// The first bytes were read. Nothing is kept for a connection that holds none.
+    /// The first bytes were read. Nothing is kept while there are none.
     mutating func drop(_ taken: Int) {
         start += taken
         count -= taken

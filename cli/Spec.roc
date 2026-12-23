@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, TcpLineCopyBytes, TcpLineSearchBytes]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, UpdateSent, UpdateGiven, UpdateWait, ProgressMade, ProgressGiven, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, RequestBytes, ShortcutVisit, RowHeight, DatabaseStep, DatabasePrepare, DatabaseRow, TcpReceive, TcpReceiveBytes, TcpSend, TcpSendBytes, LineCopyBytes, LineSearchBytes]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -1469,8 +1469,8 @@ known_counters = [
 	{ name: "tcp-receive-bytes", counter: TcpReceiveBytes, varies: ByWork },
 	{ name: "tcp-send", counter: TcpSend, varies: ByWork },
 	{ name: "tcp-send-bytes", counter: TcpSendBytes, varies: ByWork },
-	{ name: "tcp-line-copy-bytes", counter: TcpLineCopyBytes, varies: ByThreads },
-	{ name: "tcp-line-search-bytes", counter: TcpLineSearchBytes, varies: ByWork },
+	{ name: "line-copy-bytes", counter: LineCopyBytes, varies: ByThreads },
+	{ name: "line-search-bytes", counter: LineSearchBytes, varies: ByWork },
 ]
 
 work_counter_name : Spec.WorkCounter -> Str

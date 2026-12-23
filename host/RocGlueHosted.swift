@@ -6,6 +6,26 @@ import RocABI
 /// meets in its `RocHosted` type; the exports below are the symbols
 /// compiled Roc calls, and each forwards to it.
 package protocol RocHostedFunctions {
+    /// `CmdHost.boxed! : U64 => Box(U64)` (`roc_cmd_boxed`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func cmdHostBoxed(_ arg0: UInt64) -> UnsafeMutableRawPointer
+
+    /// `CmdHost.close_input! : U64 => U8` (`roc_cmd_close_input`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func cmdHostCloseInput(_ arg0: UInt64) -> UInt8
+
+    /// `CmdHost.kill! : U64 => U8` (`roc_cmd_kill`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func cmdHostKill(_ arg0: UInt64) -> UInt8
+
+    /// `CmdHost.spawn! : List(U8) => List(U8)` (`roc_cmd_spawn`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func cmdHostSpawn(_ arg0: RocList) -> RocList
+
     /// `JobInputHost.clock_monotonic! : {} => List(U8)` (`roc_job_clock_monotonic`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -116,6 +136,30 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func tcpHostClose(_ arg0: UInt64) -> UInt8
 
+}
+
+@_cdecl("roc_cmd_boxed")
+public func roc_cmd_boxed_export(_ arg0: UInt64) -> UnsafeMutableRawPointer {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_cmd_boxed` needs Grants.workers in the app's grants") }
+    return hosted.cmdHostBoxed(arg0)
+}
+
+@_cdecl("roc_cmd_close_input")
+public func roc_cmd_close_input_export(_ arg0: UInt64) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_cmd_close_input` needs Grants.workers in the app's grants") }
+    return hosted.cmdHostCloseInput(arg0)
+}
+
+@_cdecl("roc_cmd_kill")
+public func roc_cmd_kill_export(_ arg0: UInt64) -> UInt8 {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_cmd_kill` needs Grants.workers in the app's grants") }
+    return hosted.cmdHostKill(arg0)
+}
+
+@_cdecl("roc_cmd_spawn")
+public func roc_cmd_spawn_export(_ arg0: RocList) -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_cmd_spawn` needs Grants.workers in the app's grants") }
+    return hosted.cmdHostSpawn(arg0)
 }
 
 @_cdecl("roc_job_clock_monotonic")

@@ -34,6 +34,59 @@ enum CmdTests {
                 try check(output("/usr/bin/yes") == CmdAnswer.tooLarge(16 << 20), "A program that writes for ever was not ended.")
             }
         },
+        Case("CmdTests.linesOfAProgram") {
+            try run { _ in
+                try check(try lines("printf 'one\\r\\n\\nthree\\nlast'") == ["one", "", "three", "last"] && lines("printf 'one\\n'") == ["one"] && lines(":") == [], "The lines are others.")
+                // A line that comes in parts, and one of the most bytes that a line can have.
+                try check(try lines("printf a; sleep 0.1; printf 'b\\nc'") == ["ab", "c"], "A line was cut in two.")
+                let long = try JobProgram("head -c 1048576 /dev/zero; echo; head -c 1048577 /dev/zero; echo")
+                try check(long.line().count == 1 + 1_048_576, "A line of the most bytes is too long.")
+                try check(long.line() == CmdAnswer.tooLarge(1 << 20), "A line has no limit.")
+                var left = 0
+                while case let part = long.read(), part != [48] { left += part.count - 1 }
+                try check(left == 1_048_578, "A read has \(left) bytes of the line that was too long.")
+                // A read goes on where the lines stopped.
+                let both = try JobProgram("printf 'one\\ntwo\\nthree'")
+                try check(both.line() == [0] + Array("one".utf8) && both.read() == [0] + Array("two\nthree".utf8), "Bytes between lines and reads were lost.")
+            }
+        },
+        Case("CmdTests.talkWithAProgram") {
+            try run { _ in
+                let program = try JobProgram("cat")
+                for text in ["a\n", "b\n"] {
+                    try check(program.write(Array(text.utf8)) == [0], "A write failed.")
+                    try check(program.line() == [0] + Array(text.utf8.dropLast()), "The answer is another.")
+                }
+                try check(program.closeInput() == 0 && program.line() == [48], "The input did not end.")
+                try check(program.end() == [0, 0, 0] && program.end() == [0, 0, 0], "The end changed.")
+                try check(program.write([1]) == [48], "A write reached a closed input.")
+                // More than a pipe holds, to one that starts late.
+                let late = try JobProgram("sleep 0.1; wc -c")
+                try check(late.write([UInt8](repeating: 1, count: 3_000_000)) == [0], "A long write failed.")
+                _ = late.closeInput()
+                try check(String(decoding: late.line().dropFirst(), as: UTF8.self).contains("3000000"), "A long write lost bytes.")
+                // One that has gone reads nothing, and its signal must not reach the app.
+                let gone = try JobProgram("exit 4")
+                try check(gone.end() == [0, 0, 4] && gone.write([1]) == [48], "A write to nobody succeeded.")
+                let killed = try JobProgram("echo a; sleep 60")
+                try check(killed.line() == [0, UInt8(ascii: "a")] && killed.kill() == 0, "It was not killed.")
+                try check(killed.line() == [48] && killed.end() == [0, 1, 9] && killed.kill() == 0, "A kill has another end.")
+                let errors = try JobProgram("echo err >&2; echo out", errors: 0)
+                try check(errors.read(1) == [0] + Array("err\n".utf8) && errors.read() == [0] + Array("out\n".utf8), "The streams are mixed up.")
+            }
+        },
+        Case("CmdTests.mostProgramsOfAJob") {
+            try run { _ in
+                var running = try (0..<16).map { _ in try JobProgram("sleep 60") }
+                try check(rocWait(roc_cmd_spawn(.ownedBytes(request("/bin/sleep", ["60"])))) == CmdAnswer.tooManyProcesses(16), "A job runs more than \(running.count) programs.")
+                // One that nobody holds is killed while the job goes on.
+                running.removeLast()
+                running.append(try JobProgram("sleep 60"))
+                let isKilled = DispatchTime.now() + 5
+                while ProcessWatch.count > 16, DispatchTime.now() < isKilled { usleep(1000) }
+                try check(ProcessWatch.count == 16, "A program that was dropped still runs.")
+            }
+        },
         Case("CmdTests.whatIsRefused") {
             try run { _ in
                 for path in ["/bin/ls", "/BIN/echo", "/bin/../bin/echo", "/bin//echo", "echo", "", "/bin/echo\0"] {
@@ -176,6 +229,40 @@ private func request(_ program: String, _ arguments: [String] = [], folder: Stri
 
 private func output(_ program: String, _ arguments: [String] = [], folder: String? = nil, errors: UInt8 = 0, variables: [(String, String)] = []) -> [UInt8] {
     rocWait(roc_wait_cmd_output(.ownedBytes(request(program, arguments, folder: folder, errors: errors, variables: variables))))
+}
+
+/// What the platform's `Cmd.Process` does, on the job's coroutine. The box goes with
+/// the last reference, as Roc's does.
+private final class JobProgram {
+    private let token: UInt64
+    private let box: UnsafeMutableRawPointer
+
+    init(_ script: String, errors: UInt8 = 1) throws {
+        let answer = rocWait(roc_cmd_spawn(.ownedBytes(request("/bin/sh", ["-c", script], errors: errors))))
+        try check(answer.count == 9 && answer[0] == 0, "\(script) did not start: \(answer)")
+        var input = Reader(Array(answer.dropFirst()))
+        token = input.u64()
+        box = roc_cmd_boxed(token)
+    }
+
+    deinit { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
+
+    func line() -> [UInt8] { rocWait(roc_wait_cmd_line(token)) }
+    func read(_ stream: UInt8 = 0) -> [UInt8] { rocWait(roc_wait_cmd_read(token, stream)) }
+    func write(_ bytes: [UInt8]) -> [UInt8] { rocWait(roc_wait_cmd_write(token, .ownedBytes(bytes))) }
+    func end() -> [UInt8] { rocWait(roc_wait_cmd_wait(token)) }
+    func closeInput() -> UInt8 { roc_cmd_close_input(token) }
+    func kill() -> UInt8 { roc_cmd_kill(token) }
+}
+
+private func lines(_ script: String) throws -> [String] {
+    let program = try JobProgram(script)
+    var lines: [String] = []
+    while case let line = program.line(), line != [48] {
+        try check(line.first == 0, "A line is \(line)")
+        lines.append(String(decoding: line.dropFirst(), as: UTF8.self))
+    }
+    return lines
 }
 
 /// The answer about a program that exited with `status`.

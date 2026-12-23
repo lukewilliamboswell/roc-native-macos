@@ -151,6 +151,10 @@ void zl_host_tcp_line(uint64_t token);
 
 // They begin a call of platform/CmdHost.roc.
 void zl_host_cmd_output(RocList request);
+void zl_host_cmd_read(uint64_t token, uint8_t stream);
+void zl_host_cmd_line(uint64_t token);
+void zl_host_cmd_write(uint64_t token, RocList bytes);
+void zl_host_cmd_wait(uint64_t token);
 
 // The hosted functions of platform/TcpHost.roc that wait.
 RocList roc_wait_tcp_connect(RocList request);
@@ -160,6 +164,10 @@ RocList roc_wait_tcp_line(uint64_t token);
 
 // The hosted functions of platform/CmdHost.roc that wait.
 RocList roc_wait_cmd_output(RocList request);
+RocList roc_wait_cmd_read(uint64_t token, uint8_t stream);
+RocList roc_wait_cmd_line(uint64_t token);
+RocList roc_wait_cmd_write(uint64_t token, RocList bytes);
+RocList roc_wait_cmd_wait(uint64_t token);
 
 // Where the first of these bytes is in a text, or `count` when it has none.
 uint64_t zl_find(const uint8_t *text, uint64_t count, uint8_t byte);

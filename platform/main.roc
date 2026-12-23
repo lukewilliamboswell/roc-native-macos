@@ -27,6 +27,10 @@ platform ""
 		"roc_engine_work": work_for_host!,
 	}
 	hosted {
+		"roc_cmd_boxed": CmdHost.boxed!,
+		"roc_cmd_close_input": CmdHost.close_input!,
+		"roc_cmd_kill": CmdHost.kill!,
+		"roc_cmd_spawn": CmdHost.spawn!,
 		"roc_grant_register_audio": Hosted.register_audio!,
 		"roc_grant_register_cmd": Hosted.register_cmd!,
 		"roc_grant_register_http": Hosted.register_http!,
@@ -56,7 +60,11 @@ platform ""
 		"roc_task_stored": Hosted.stored!,
 		"roc_tcp_boxed": TcpHost.boxed!,
 		"roc_tcp_close": TcpHost.close!,
+		"roc_wait_cmd_line": CmdHost.line!,
 		"roc_wait_cmd_output": CmdHost.output!,
+		"roc_wait_cmd_read": CmdHost.read!,
+		"roc_wait_cmd_wait": CmdHost.wait!,
+		"roc_wait_cmd_write": CmdHost.write!,
 		"roc_wait_look_again": WaitHost.look_again!,
 		"roc_wait_read": WaitHost.read!,
 		"roc_wait_sleep": WaitHost.sleep!,

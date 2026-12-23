@@ -25,7 +25,15 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
     private(set) var number: pid_t = 0
     private var input: Int32 = -1, output: Int32 = -1, errors: Int32 = -1
 
-    enum Stream { case output, errors }
+    /// What a read asks for, which is all that a pipe holds.
+    static let piece = 64 << 10
+
+    enum Stream: UInt8 { case output = 0, errors }
+
+    /// What line reads took from the output and no line has given yet, and how much of it
+    /// was searched for an end.
+    private var lines = LineBuffer()
+    private var searched = 0
 
     /// How it ended, or nil while it runs.
     var exit: ProcessExit? { life.withLock { $0.exit } }
@@ -158,6 +166,7 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
     func close() {
         for end in [input, output, errors] where end >= 0 { Darwin.close(end) }
         (input, output, errors) = (-1, -1, -1)
+        lines.clear()
         act { $0.close() }
     }
 
@@ -173,16 +182,115 @@ final class ChildProcess: ExclusiveResource, @unchecked Sendable {
 
     /// Read into `buffer` what the program has written.
     func read(_ stream: Stream, into buffer: UnsafeMutableRawBufferPointer) -> Read {
-        let end = stream == .output ? output : errors
+        guard stream == .output, lines.count > 0 else { return readPipe(stream == .output ? output : errors, into: buffer) }
+        let count = min(lines.count, buffer.count)
+        buffer.copyMemory(from: lines.bytes(count))
+        lines.drop(count)
+        searched = 0
+        return .bytes(count)
+    }
+
+    private func readPipe(_ end: Int32, into buffer: UnsafeMutableRawBufferPointer) -> Read {
         guard end >= 0 else { return .ended }
         while true {
             let count = Darwin.read(end, buffer.baseAddress, buffer.count)
             if count > 0 { return .bytes(count) }
-            if count < 0, __error().pointee == EINTR { continue }
             if count == 0 { return .ended }
-            guard __error().pointee == EAGAIN, ProcessWatch.ask(end, EVFILT_READ, of: number) else { return .failed(__error().pointee) }
-            return .wait
+            let problem = __error().pointee
+            if problem == EINTR { continue }
+            guard problem == EAGAIN else { return .failed(problem) }
+            return ProcessWatch.ask(end, EVFILT_READ, of: number) ? .wait : .failed(__error().pointee)
         }
+    }
+
+    enum Line {
+        /// A line of so many bytes and what ends it. `takeLine` copies them.
+        case line(Int, ending: Int)
+        case tooLarge
+        case ended
+        case failed(Int32)
+        case wait
+    }
+
+    /// The next line of the output, with at most `most` bytes before its `\n`. The last
+    /// one needs no `\n`.
+    func line(most: Int, counting work: RequestWork?) -> Line {
+        while true {
+            let limit = min(lines.count, most + 1)
+            if searched < limit {
+                let next = lines.ending(searched..<limit)
+                work?.count(.lineSearchBytes, by: (next ?? limit) - searched)
+                if let next {
+                    let ending = next > 1 && lines.bytes(next)[next - 2] == UInt8(ascii: "\r") ? 2 : 1
+                    return .line(next - ending, ending: ending)
+                }
+                searched = limit
+            }
+            // Those bytes stay for a read.
+            if limit > most { return .tooLarge }
+            switch readMore(counting: work) {
+            case .bytes: continue
+            case .ended: return lines.count > 0 ? .line(lines.count, ending: 0) : .ended
+            case .failed(let code): return .failed(code)
+            case .wait: return .wait
+            }
+        }
+    }
+
+    private func readMore(counting work: RequestWork?) -> Read {
+        withUnsafeTemporaryAllocation(byteCount: Self.piece, alignment: 1) { buffer in
+            let read = readPipe(output, into: buffer)
+            if case .bytes(let count) = read {
+                var copied = count
+                lines.grow(by: count, copied: &copied).copyMemory(from: buffer.baseAddress!, byteCount: count)
+                work?.count(.lineCopyBytes, by: copied)
+            }
+            return read
+        }
+    }
+
+    /// Copy the line that `line` found, and drop it.
+    func takeLine(_ count: Int, ending: Int, to target: UnsafeMutableRawPointer) {
+        if count > 0 { target.copyMemory(from: lines.bytes(count).baseAddress!, byteCount: count) }
+        lines.drop(count + ending)
+        searched = 0
+    }
+
+    enum Written {
+        case all
+        /// The program reads no more, or its input was closed.
+        case closed
+        case failed(Int32)
+        case wait
+    }
+
+    /// What one call writes to a program that keeps up. The rest goes after a wait, which
+    /// lets other jobs have the thread and ends a job that was stopped.
+    private static let part = 1 << 20
+
+    /// `sent` counts what the pipe took, across the calls of one write.
+    func write(_ bytes: UnsafeRawBufferPointer, sent: inout Int) -> Written {
+        guard input >= 0 else { return .closed }
+        let limit = min(bytes.count, sent + Self.part)
+        while sent < limit {
+            let count = Darwin.write(input, bytes.baseAddress! + sent, limit - sent)
+            if count >= 0 {
+                sent += count
+                continue
+            }
+            let problem = __error().pointee
+            if problem == EINTR { continue }
+            if problem == EPIPE { return .closed }
+            guard problem == EAGAIN else { return .failed(problem) }
+            break
+        }
+        if sent == bytes.count { return .all }
+        return ProcessWatch.ask(input, EVFILT_WRITE, of: number) ? .wait : .failed(__error().pointee)
+    }
+
+    func closeInput() {
+        if input >= 0 { Darwin.close(input) }
+        input = -1
     }
 }
 

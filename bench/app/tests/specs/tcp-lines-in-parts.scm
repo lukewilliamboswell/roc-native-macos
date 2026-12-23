@@ -10,6 +10,6 @@
   (steps
     (click (button "Open"))
     (await-work)
-    (expect-growth linear (tcp-receive <= 1 :times size) (tcp-line-copy-bytes <= 64 :times size))
+    (expect-growth linear (tcp-receive <= 1 :times size) (line-copy-bytes <= 64 :times size))
     (expect-visible (text "All answered"))
     (expect-handles :connection 0)))

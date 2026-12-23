@@ -235,8 +235,8 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
             let line = shared.lines.bytes(count)
             return (step, count > 1 && line[count - 2] == UInt8(ascii: "\r") ? 2 : 1)
         }
-        work?.count(.tcpLineCopyBytes, by: copied)
-        work?.count(.tcpLineSearchBytes, by: looked)
+        work?.count(.lineCopyBytes, by: copied)
+        work?.count(.lineSearchBytes, by: looked)
         switch step {
         case .take(let count): return .line(count - ending, ending: ending)
         case .last(let count): return .unended(count)
