@@ -47,6 +47,10 @@ package final class InFlight: Sendable {
         var next: UInt64 = 0
         /// An item stays here until the main thread has heard how it ended.
         var active: [UInt64: (item: Item, job: FileJob?, ended: Bool)] = [:]
+        /// How a quit that waits for an item has it go before others.
+        var hurries: [UInt64: Hurry] = [:]
+        /// A quit waits, so what begins now goes first too.
+        var quitWaits = false
         #if HOST_TEST
         var lists = 0
         var callWaits = 0
@@ -82,6 +86,30 @@ package final class InFlight: Sendable {
         state.withLock { if $0.active[id] != nil { $0.active[id]?.item = item; $0.active[id]?.job = job } }
     }
 
+    package typealias Hurry = @MainActor @Sendable () -> Void
+
+    /// `hurry` runs once, when a quit waits for the item.
+    @MainActor
+    fileprivate func hurry(_ id: UInt64, with hurry: @escaping Hurry) {
+        let isNow = state.withLock { state in
+            if !state.quitWaits { state.hurries[id] = hurry }
+            return state.quitWaits
+        }
+        if isNow { hurry() }
+    }
+
+    /// A quit begins to wait, or it was taken back.
+    @MainActor
+    func quitWaits(_ waits: Bool) {
+        let hurries = state.withLock { state in
+            state.quitWaits = waits
+            guard waits else { return [Hurry]() }
+            defer { state.hurries = [:] }
+            return state.hurries.sorted { $0.key < $1.key }.map(\.value)
+        }
+        for hurry in hurries { hurry() }
+    }
+
     package func beginCall() -> UInt64 { begin(.systemCall) }
     package func endCall(_ id: UInt64) { end(id) }
 
@@ -106,6 +134,7 @@ package final class InFlight: Sendable {
         let first = state.withLock { state in
             guard state.active[id]?.ended == false else { return false }
             state.active[id]?.ended = true
+            state.hurries[id] = nil
             if let waiter = state.callsEnded, !state.hasCall {
                 state.callsEnded = nil
                 waiter.signal()
@@ -167,6 +196,10 @@ package final class InFlightClaim: Sendable {
         files.become(item, job, id)
         return id
     }
+
+    /// `hurry` runs once a quit waits for the item, which can then go before others.
+    @MainActor
+    package func whenQuitWaits(_ hurry: @escaping InFlight.Hurry) { files.hurry(id, with: hurry) }
 
     deinit { end() }
 }

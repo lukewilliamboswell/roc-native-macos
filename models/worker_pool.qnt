@@ -14,7 +14,8 @@
 // checked together can have pools of different sizes.
 module worker_pool_machine {
   // A job without a worker is waiting. Key 0 is a job without a preparation.
-  type Job = { key: int, finish: bool, finishing: bool, worker: int }
+  // One that is `first` goes before those that are not, because a quit waits for it.
+  type Job = { key: int, first: bool, finish: bool, finishing: bool, worker: int }
   // Wait is that of its order: 0 before its first wait, 1 while parked, 2 while parked
   // in a pool that has no room for one more, 3 once it has waited and runs, and 4 once
   // it has run past its slice. Each order and each wake begins a new turn.
@@ -125,7 +126,7 @@ module worker_pool_machine {
   pure def pumped(p: Pool): Pool = trimmed(p.queue.foldl(p, placed))
 
   pure def submitted(p: Pool, j: int, key: int, finish: bool): Pool = {
-    ...p, jobs: p.jobs.put(j, { key: key, finish: finish, finishing: false, worker: 0 }),
+    ...p, jobs: p.jobs.put(j, { key: key, first: false, finish: finish, finishing: false, worker: 0 }),
     queue: p.queue.append(j),
   }
   pure def evict(p: Pool, w: int): Pool = tidy(emit({
@@ -198,6 +199,21 @@ module worker_pool_machine {
     val counted = { ...p, counts: { ...p.counts, timedOut: p.counts.timedOut + 1 } }
     if (isWaiting(p, j)) dequeue(counted, j) else stop(counted, j)
   }
+  // A job goes before all that do not, and those keep their order. One that waits for a
+  // state gets a copy of its own, `key`, because the holder's job may never end.
+  pure def goneFirst(p: Pool, j: int, key: int): Pool = {
+    val job = p.jobs.get(j)
+    val waits = isWaiting(p, j)
+    val rest = without(p.queue, j)
+    val order = rest.select(k => p.jobs.get(k).first and k < j).append(j)
+      .concat(rest.select(k => p.jobs.get(k).first and k > j)).concat(rest.select(k => not(p.jobs.get(k).first)))
+    val own = waits and job.key != 0
+    val moved = { ...p, jobs: p.jobs.set(j, { ...job, first: true, key: if (own) key else job.key }),
+      queue: if (waits) order else p.queue, revoked: if (own) p.revoked.union(Set(key)) else p.revoked }
+    if (waits) trimmed(settled(moved, job.key)) else moved
+  }
+  // The app is certain to end, and nothing waits for this job.
+  pure def quitted(p: Pool, j: int): Pool = stop(p, j)
   pure def released(p: Pool, key: int): Pool =
     trimmed(settled({ ...p, revoked: p.revoked.union(Set(key)) }, key))
   pure def tornDown(p: Pool): Pool = {
@@ -207,7 +223,7 @@ module worker_pool_machine {
 
   // A worker's thread: idle (0), with an order it has not taken (1), running
   // it (2), done with it (3), or with its answer posted (4).
-  // It is asleep while a hosted function waits. Mail is what it posted about
+  // Began is the turn of its order. It is asleep while a hosted function waits. Mail is what it posted about
   // its waits, before any answer, and gone says that its coroutine ended.
   // The board has one note for each worker, the newest. In one turn the end of the
   // slice comes after the start and before a wait, whichever is said first.
@@ -216,7 +232,7 @@ module worker_pool_machine {
   pure def noted(mail: List[Mail], note: Mail): List[Mail] =
     if (mail == List() or rank(note) > rank(mail[0])) List(note) else mail
   type Thread = { phase: int, mode: str, job: int, holds: int, lost: bool, stop: bool, gone: bool,
-    asleep: bool, past: bool, turn: int, mail: List[Mail] }
+    asleep: bool, past: bool, began: int, turn: int, mail: List[Mail] }
 
   var pool: Pool
   var threads: int -> Thread
@@ -246,11 +262,11 @@ module worker_pool_machine {
   pure def carryOut(ts: int -> Thread, out: Set[Command]): int -> Thread = {
     val started = out.filter(c => c.mode == "start").fold(ts, (acc, c) => acc.put(c.worker,
       { phase: 0, mode: "", job: 0, holds: 0, lost: false, stop: false, gone: false,
-        asleep: false, past: false, turn: 0, mail: List() }))
+        asleep: false, past: false, began: 0, turn: 0, mail: List() }))
     out.filter(c => c.mode != "start").fold(started, (acc, c) => {
       val t = acc.get(c.worker)
       acc.set(c.worker, if (c.mode == "stop") { ...t, stop: true }
-        else { ...t, phase: 1, mode: c.mode, job: c.job, past: false, turn: c.turn })
+        else { ...t, phase: 1, mode: c.mode, job: c.job, past: false, began: c.turn, turn: c.turn })
     })
   }
   action main(after, due) = all {
@@ -277,12 +293,25 @@ module worker_pool_machine {
       inWait(after, 0).union(inWait(after, 3)).union(lettingGo(after)).size() + before.leaving > 2 * after.limit + 1,
     },
   }
+  // A job that goes first waits, and not for a state, while another one starts.
+  pure def overtakes(before: Pool, after: Pool): bool =
+    after.queue.select(j => after.jobs.get(j).first and holdersOf(after, after.jobs.get(j).key) == Set()).length() > 0 and
+      before.queue.select(j => not(before.jobs.get(j).first)).length() > after.queue.select(j => not(after.jobs.get(j).first)).length()
   // It reads all mail first, whoever asked for the pump.
   action pump = all { not(pool.closed), threads.keys().forall(w => threads.get(w).mail == List()), main(pumped(current), false),
-    answers' = answers, revokedJobs' = revokedJobs, wrong' = if (crowds(current, pumped(current))) wrong.union(Set("start")) else wrong }
+    answers' = answers, revokedJobs' = revokedJobs, wrong' = if (crowds(current, pumped(current))) wrong.union(Set("start"))
+      else if (overtakes(current, pumped(current))) wrong.union(Set("order")) else wrong }
   action cancel(j) = all {
     j.in(pool.jobs.keys()), not(pool.jobs.get(j).finishing),
     main(cancelled(current, j), true), finishJob(j),
+  }
+  action goesFirst(j) = all {
+    j.in(pool.jobs.keys()), not(pool.jobs.get(j).first),
+    main(goneFirst(current, j, pool.jobs.get(j).key + 100), true), quiet,
+  }
+  action quits(j) = all {
+    j.in(pool.jobs.keys()), not(isWaiting(pool, j)), not(pool.jobs.get(j).first),
+    main(quitted(current, j), true), finishJob(j),
   }
   action timedOut(j) = all {
     j.in(pool.jobs.keys()), not(pool.jobs.get(j).finishing),
@@ -342,7 +371,7 @@ module worker_pool_machine {
   // The worker's own coroutine.
   action posts(w, after) = all {
     threads' = threads.set(w, after), pool' = pool, pumpDue' = pumpDue, quiet,
-    listens' = listens, told' = (told or (listens and threads.get(w).mail == List() and after.mail != List())),
+    listens' = listens, told' = (told or (listens and after.mail != threads.get(w).mail)),
   }
   action worker(w, phase, after) = all { w.in(threads.keys()), threads.get(w).phase == phase, judged' = judged, posts(w, after) }
   action admit(w) = all { w.in(threads.keys()), not(threads.get(w).stop),
@@ -362,6 +391,17 @@ module worker_pool_machine {
   action wake(w) = all { w.in(threads.keys()), threads.get(w).asleep,
     worker(w, 2, { ...threads.get(w), asleep: false, past: false, turn: threads.get(w).turn + 1,
       mail: threads.get(w).mail.noted({ at: "resumed", turn: threads.get(w).turn + 1 }) }) }
+  // It let its thread go without a wait that the pool counts: a sleep of nothing, or the
+  // read of a piece that came at once. The pool hears of each, so that no turn of this
+  // job is taken for one of the next. Only the first tells it something, so only that
+  // one sends a message.
+  action yields(w) = all { w.in(threads.keys()), threads.get(w).phase == 2, threads.get(w).mode != "forget", not(threads.get(w).asleep), not(threads.get(w).stop),
+    {
+      val t = threads.get(w)
+      val after = { ...t, past: false, turn: t.turn + 1, mail: t.mail.noted({ at: "resumed", turn: t.turn + 1 }) }
+      all { threads' = threads.set(w, after), pool' = pool, pumpDue' = pumpDue, quiet, listens' = listens, judged' = judged,
+        told' = (told or (listens and t.turn == t.began)) }
+    } }
   // The timer thread sees it once a turn, also for a worker that lets a state go. It says
   // so later, when the job may wait, have woken or be over.
   action pass(w) = all { w.in(threads.keys()), pool.slices, threads.get(w).phase == 2, not(threads.get(w).asleep), not(threads.get(w).past),
@@ -413,6 +453,7 @@ module worker_pool_machine {
   val invPlaceKept = inWait(pool, 4).forall(w => pool.jobs.keys().contains(pool.workers.get(w).job)
     and pool.jobs.get(pool.workers.get(w).job).worker == w)
   val invStartsLeaveAThread = not("start".in(wrong))
+  val invFirstGoFirst = not("order".in(wrong))
   val invLeavingAgrees = pool.closed or pool.leaving == threads.keys().exclude(pool.workers.keys()).size()
   // Once the pool has read what a worker posted, it knows whether it waits.
   val invWaitsAgree = pool.workers.keys().filter(w => pool.workers.get(w).job != 0 or pool.workers.get(w).forgetting).forall(w => or {
@@ -468,13 +509,16 @@ module worker_pool_machine {
   })
   // A wait that matters is never left unread.
   val invWaitsAreHeard = pumpDue or pool.closed or told or not(heeds(pool))
-    or threads.keys().forall(w => threads.get(w).mail == List())
+    or threads.keys().forall(w => threads.get(w).mail == List() or isKnown(w))
+  // What a job said without a message leaves the pool's decision as it is.
+  def isKnown(w) = threads.get(w).mail[0].at == "resumed" and
+    (not(w.in(pool.workers.keys())) or pool.workers.get(w).wait != 0 and pool.workers.get(w).turn >= threads.get(w).began)
   val invNothingAfterTeardown = pool.closed implies
     pool.jobs.keys() == Set() and pool.workers.keys() == Set() and pool.queue == List()
   val invCountersAgree = pool.closed or pool.counts.started == pool.workers.keys().size() + pool.counts.stopped + pool.counts.retired
   val allInvariants = and {
     invOneOutcome, invNoAnswerAfterCancel, invSlots, invRoomForWoken, invPlaceKept, invLeavingAgrees, invWaitsAgree, invPlacesAgree, invWorkersAgree, invHeldState,
-    invReleasedStateGoes, invStoppedWorkerLeftPool, invNoStarvedQueue, invWaitsForAFirstSlice, invStartsLeaveAThread, invWaitsAreHeard, invNothingAfterTeardown, invCountersAgree,
+    invReleasedStateGoes, invStoppedWorkerLeftPool, invNoStarvedQueue, invWaitsForAFirstSlice, invStartsLeaveAThread, invFirstGoFirst, invWaitsAreHeard, invNothingAfterTeardown, invCountersAgree,
   }
 }
 
@@ -496,24 +540,25 @@ module worker_pool_rules {
     val c = p.counts
     val start = List(p.limit, bit(p.slices), c.started, c.answered, c.lost, c.stopped, c.timedOut, c.dropped, c.retired,
       p.leaving, p.jobs.keys().size())
-    val jobs = ordered(p.jobs.keys()).foldl(start,
+    val jobs = ordered(p.jobs.keys().filter(j => p.jobs.get(j).first)).concat(ordered(p.jobs.keys().filter(j => not(p.jobs.get(j).first)))).foldl(start,
       (out, j) => { val job = p.jobs.get(j)
-        out.concat(List(j, job.key, bit(job.finish), bit(job.finishing), job.worker)) })
+        out.concat(List(j, job.key, bit(job.first), bit(job.finish), bit(job.finishing), job.worker)) })
     ordered(p.workers.keys()).foldl(jobs.append(p.workers.keys().size()),
       (out, w) => { val worker = p.workers.get(w)
         out.concat(List(w, worker.job, worker.key, bit(worker.forgetting), worker.wait, worker.turn)) })
       .concat(counted(p.idle)).concat(counted(p.holders)).concat(counted(ordered(p.revoked)))
   }
   pure def decode(data: List[int]): machine::Pool = {
-    val jobsEnd = 11 + data[10] * 5
+    val jobsEnd = 11 + data[10] * 6
     val workersEnd = jobsEnd + 1 + data[jobsEnd] * 6
     val holdersAt = workersEnd + 1 + data[workersEnd]
     val revokedAt = holdersAt + 1 + data[holdersAt]
-    val jobs = 0.range(data[10]).foldl(Map(), (acc, i) => { val p = 11 + i * 5
-      acc.put(data[p], { key: data[p + 1], finish: data[p + 2] == 1, finishing: data[p + 3] == 1, worker: data[p + 4] }) })
+    val jobs = 0.range(data[10]).foldl(Map(), (acc, i) => { val p = 11 + i * 6
+      acc.put(data[p], { key: data[p + 1], first: data[p + 2] == 1, finish: data[p + 3] == 1, finishing: data[p + 4] == 1, worker: data[p + 5] }) })
     { ...machine::fresh(data[0], WAITING, data[1] == 1), jobs: jobs, leaving: data[9],
       // A job is numbered as it is submitted, so this is their order.
-      queue: ordered(jobs.keys().filter(j => jobs.get(j).worker == 0)),
+      queue: ordered(jobs.keys().filter(j => jobs.get(j).worker == 0 and jobs.get(j).first))
+        .concat(ordered(jobs.keys().filter(j => jobs.get(j).worker == 0 and not(jobs.get(j).first)))),
       workers: 0.range(data[jobsEnd]).foldl(Map(), (acc, i) => { val p = jobsEnd + 1 + i * 6
         acc.put(data[p], { job: data[p + 1], key: data[p + 2], forgetting: data[p + 3] == 1,
           wait: data[p + 4], turn: data[p + 5] }) }),
@@ -542,6 +587,10 @@ module worker_pool_rules {
   action capture_forgot(args) = all { native.workers.get(args[0]).forgetting, become(machine::letGo(native, args[0])) }
   action capture_cancel(args) = all { live(args[0]), become(machine::cancelled(native, args[0])) }
   action capture_timedOut(args) = all { live(args[0]), become(machine::expired(native, args[0])) }
+  // The second number is the job's own copy of its state, if it waits for one.
+  action capture_goFirst(args) = all { native.jobs.keys().contains(args[0]), not(native.jobs.get(args[0]).first),
+    become(machine::goneFirst(native, args[0], args[1])) }
+  action capture_quit(args) = all { running(args[0]), not(native.jobs.get(args[0]).first), become(machine::quitted(native, args[0])) }
   action capture_overran(args) = all {
     running(args[0]), native.jobs.get(args[0]).finishing, become(machine::stop(native, args[0])),
   }
@@ -580,13 +629,13 @@ module worker_pool {
         submit(nextJob, key, finish) },
       all { pumpDue, pump },
       all { pool.jobs.keys() != Set(), nondet j = pool.jobs.keys().oneOf() any {
-        all { rare == 1, any { cancel(j), timedOut(j) } }, overran(j) } },
+        all { rare == 1, any { cancel(j), timedOut(j), quits(j) } }, all { rare == 2, goesFirst(j) }, overran(j) } },
       all { rare < 3, nondet key = Set(1, 2).oneOf() release(key) },
       all { judged != Set(), nondet note = judged.oneOf() say(note) },
       all { nextJob > 3, rare == 2, teardown },
       all { threads.keys() != Set(), nondet w = threads.keys().oneOf() any {
         admit(w), all { rare < 5, finished(w) }, all { rare == 1, any { faulted(w), refused(w) } }, postAnswer(w), retired(w), deliver(w),
-        park(w), pass(w), wake(w), deliverWait(w), left(w) } },
+        park(w), yields(w), pass(w), wake(w), deliverWait(w), left(w) } },
     }
   }
 
@@ -754,6 +803,35 @@ module worker_pool {
     .then(submit(4, 0, false)).then(park(1)).then(deliverWait(1))
     .expect(pool.workers.get(1).wait == 2 and pool.idle == List() and pool.counts.retired == 1 and allInvariants)
 
+  // A quit waits for the last of four jobs. It starts before those asked for earlier.
+  run goesBeforeEarlierJobsTest = open(1, 1)
+    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(submit(3, 0, false)).then(submit(4, 0, true)).then(pump)
+    .then(goesFirst(4)).then(pump).expect(pool.queue == List(4, 2, 3) and allInvariants)
+    .then(admit(1)).then(turns(1)).then(pump).expect(pool.jobs.get(4).worker == 2 and pool.queue == List(2, 3) and allInvariants)
+    .then(quits(1)).expect(pool.counts.stopped == 1 and pool.jobs.keys() == Set(2, 3, 4) and allInvariants)
+
+  // The worker with its state computes for good, so a job that goes first prepares its own.
+  run goesFirstWithItsOwnStateTest = open(1, 1)
+    .then(submit(1, 1, false)).then(pump).then(admit(1)).then(submit(2, 1, true)).then(turns(1)).then(pump)
+    .expect(pool.queue == List(2)).then(goesFirst(2)).then(pump)
+    .expect(pool.jobs.get(2).worker == 2 and pool.workers.get(2).key == 101 and allInvariants)
+    .then(runs(2)).then(deliver(2)).expect(pool.workers.get(2).forgetting and allInvariants)
+
+  // A job let its thread go twice without a wait that counts. The timer then says that
+  // its slice is over, which arrives when the worker has the next job. That job's own
+  // wait is still heard.
+  run lateNoteAfterYieldsTest = open(1, 1)
+    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(yields(1)).then(yields(1)).then(pass(1))
+    .then(finished(1)).then(postAnswer(1)).then(deliverWait(1)).then(deliver(1)).then(pump)
+    .expect(pool.jobs.get(2).worker == 1 and pool.workers.get(1).turn == 4)
+    .then(say({ worker: 1, turn: 3 })).then(deliverWait(1)).expect(pool.workers.get(1).wait == 0)
+    .then(admit(1)).then(park(1)).then(deliverWait(1)).expect(pool.workers.get(1).wait == 1 and allInvariants)
+
+  // One that only yields is known to be past its start, so the next job starts.
+  run yieldingJobHoldsNothingUpTest = open(1, 1)
+    .then(submit(1, 0, false)).then(submit(2, 0, false)).then(pump).then(admit(1)).then(yields(1)).expect(told).then(deliverWait(1)).then(pump)
+    .expect(pool.jobs.get(2).worker == 2 and allInvariants).then(yields(1)).expect(threads.get(1).mail != List() and allInvariants)
+
   // A state that takes long to let go leaves its place, also behind an endless job.
   run longForgetLeavesItsPlaceTest = open(1, 1)
     .then(submit(1, 1, false)).then(pump).then(release(1)).then(runs(1)).then(deliver(1))
@@ -792,7 +870,7 @@ module worker_pool {
   run captureTest = recorded::restore(List(2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     .then(recorded::capture_submit(List(7, 1, 0))).then(recorded::capture_submit(List(9, 1, 1)))
     .then(recorded::capture_pump(List())).then(recorded::capture_release(List(1)))
-    .expect(recorded::matches(List(2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 7, 1, 0, 0, 1, 9, 1, 1, 0, 0,
+    .expect(recorded::matches(List(2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 7, 1, 0, 0, 0, 1, 9, 1, 0, 1, 0, 0,
       1, 1, 7, 1, 0, 0, 1, 0, 0, 1, 1)))
     .then(recorded::capture_past(List(1, 1))).then(recorded::capture_parked(List(1))).then(recorded::capture_resumed(List(1, 2)))
     .expect(recorded::native.workers.get(1).wait == 3 and recorded::native.workers.get(1).turn == 2)
@@ -802,7 +880,7 @@ module worker_pool {
     .expect(recorded::matches(List(2, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 4, 0, 0, 0)))
 
   run snapshotRoundTripTest = {
-    val data = List(2, 0, 8, 9, 1, 3, 2, 4, 3, 1, 3, 4, 0, 0, 0, 4, 6, 2, 1, 0, 0, 8, 2, 0, 0, 0,
+    val data = List(2, 0, 8, 9, 1, 3, 2, 4, 3, 1, 3, 6, 2, 1, 1, 0, 0, 4, 0, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0,
       2, 4, 4, 0, 0, 1, 2, 5, 0, 1, 0, 0, 7, 0, 1, 5, 1, 2)
     recorded::restore(data).expect(recorded::matches(data))
   }

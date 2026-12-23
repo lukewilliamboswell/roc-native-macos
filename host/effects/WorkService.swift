@@ -167,12 +167,20 @@ final class WorkService: ServiceHandler {
     /// Until the page has had its turn for the end of the job. That turn can
     /// begin the next one, and so the quit goes on waiting.
     private func holdQuit(for job: WorkJob) {
-        saving[job.id] = (job, context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight))
+        let claim = context.takeQuitClaim() ?? InFlightClaim(.saving, in: inFlight)
+        saving[job.id] = (job, claim)
+        claim.whenQuitWaits { [weak self, weak job] in
+            if let self, let job { goFirst(job) }
+        }
         context.requests.whenOver(job.request) { [weak self] in
             // A cancelled job that finishes can still save.
             if job.finishingClaim == nil { self?.letQuit(job) }
         }
     }
+
+    /// Whether a quit still waits for a job.
+    var isSaving: Bool { !saving.isEmpty }
+    func saves(_ job: WorkJob) -> Bool { saving[job.id] != nil }
 
     func letQuit(_ job: WorkJob) { saving.removeValue(forKey: job.id)?.claim.end() }
 

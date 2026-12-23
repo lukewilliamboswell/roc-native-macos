@@ -25,6 +25,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
         Case("WorkerWaitTests.aJobAfterAnUnheardWaitStarts", aJobAfterAnUnheardWaitStarts),
+        Case("WorkerWaitTests.aLateNoteIsOfItsOwnRun", aLateNoteIsOfItsOwnRun),
         Case("WorkerWaitTests.heldAnswersComeInTheOrderOfTheRequests", heldAnswersComeInTheOrderOfTheRequests),
         Case("WorkerWaitTests.aHeldClockAloneEndsWaits", aHeldClockAloneEndsWaits),
         Case("WorkerWaitTests.aMessageOnItsWayIsNoRest", aMessageOnItsWayIsNoRest),
@@ -64,7 +65,7 @@ enum WorkerWaitTests {
     }
 
     /// A job that waits until `roc_test_wake(index)`. Its request is `index + 1`.
-    static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false, file: UInt64? = nil) -> [UInt8] {
+    static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false, saves: Bool = false, file: UInt64? = nil) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, "wait")
         Wire.putU32(&body, 4)  // input byte count
@@ -75,7 +76,7 @@ enum WorkerWaitTests {
         }
         Wire.putU32(&body, timeout)
         Wire.putU32(&body, 0)  // memory limit
-        body += [1, 1, preparing ? 1 : 0]  // quit, cancel, preparation
+        body += [saves ? 2 : 1, 1, preparing ? 1 : 0]  // quit, cancel, preparation
         if preparing {
             Wire.putStr(&body, "prepare")
             Wire.putU32(&body, 4)  // its share of the input
@@ -298,6 +299,30 @@ enum WorkerWaitTests {
             for index in 0..<3 { roc_test_wake(UInt32(index)) }
             try wait("A job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 3 }
             roc_test_waits_end()
+        }
+    }
+
+    /// The timer thread saw that a job was past its slice, and says so when the worker
+    /// has the next one. That job must still be able to say that it waits.
+    private static func aLateNoteIsOfItsOwnRun() throws {
+        try withService(job: roc_test_napping_job) { host, service in
+            service.work.schedule.limit = 1
+            service.holdClock()
+            defer { zl_hold(0) }
+            // It lets its thread go 50 times without a wait that counts.
+            roc_test_naps_begin(0)
+            host.apply([0] + start(50, id: 1), layout: false)
+            try wait("The first job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 1 }
+            roc_test_naps_begin(20)
+            host.apply([0] + start(1, id: 2), layout: false)
+            service.pumpWork()
+            let worker = try require(service.work.workers.values.first, "The worker has gone.")
+            try check(service.work.workers.count == 1, "The next job got another worker.")
+            worker.past(turn: 51)
+            service.heedWaits()
+            try wait("The wait of the next job was taken for an earlier one: \(service.updatedJobSummary())") { service.isAtRest() }
+            try check(service.restingWork == .waitsForClock && service.moveClock(by: 20), "The next job does not sleep.")
+            try wait("The next job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 2 }
         }
     }
 

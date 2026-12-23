@@ -140,10 +140,11 @@ final class JobFiles {
     func nextPiece() -> OpaquePointer? { reading?.next() }
 
     /// The job lets its thread go until its piece comes. `note` hears when the
-    /// job also gives up its place in the pool, and when it goes on after that.
-    func parksForPiece(_ note: @escaping @Sendable (_ parked: Bool) -> Void) { reading?.wait?.parks(note) }
+    /// job also gives up its place in the pool.
+    func parksForPiece(_ note: @escaping @Sendable () -> Void) { reading?.wait?.parks(note) }
 
-    func resumesWithPiece() { reading?.wait?.resumes() }
+    /// Whether it had given up its place.
+    func resumesWithPiece() -> Bool { reading?.wait?.resumes() ?? false }
 
     /// The bytes that `read` asked for, or none when the file changed or could
     /// not be read.
@@ -291,7 +292,7 @@ private final class StoredAnswer: Sendable {
 private final class PieceWait: Sendable {
     private struct State {
         /// Set while the job waits.
-        var note: (@Sendable (Bool) -> Void)?
+        var note: (@Sendable () -> Void)?
         var isStalled = false
         var isNoted = false
 
@@ -300,12 +301,12 @@ private final class PieceWait: Sendable {
         mutating func noteStall() {
             guard isStalled, !isNoted, let note else { return }
             isNoted = true
-            note(true)
+            note()
         }
     }
     private let state = Mutex(State())
 
-    func parks(_ note: @escaping @Sendable (Bool) -> Void) {
+    func parks(_ note: @escaping @Sendable () -> Void) {
         state.withLock { state in
             state.note = note
             state.noteStall()
@@ -319,10 +320,11 @@ private final class PieceWait: Sendable {
         }
     }
 
-    func resumes() {
+    /// Whether the pool was told of a stall.
+    func resumes() -> Bool {
         state.withLock { state in
-            if state.isNoted { state.note?(false) }
             state.note = nil
+            return state.isNoted
         }
     }
 }

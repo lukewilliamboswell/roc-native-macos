@@ -480,8 +480,13 @@ in that build. The worker tests run in all three builds.
 Mark a case that needs a new object at the address of a freed one with
 `sanitizerSkip: .reusedAddress`. Only the Address Sanitizer build skips it.
 
-lldb stops at every signal. Before you continue an app that stops worker jobs,
-run `process handle SIGUSR1 -s false -n false -p true`.
+lldb stops at every signal. Before you continue an app that stops worker jobs, or
+whose jobs give way after a slice, run
+`process handle SIGUSR1 SIGILL -s false -n false -p true`. A job that goes on after
+a slice also executes an instruction that no processor has. To let that pass, run
+`settings set platform.plugin.darwin.ignored-exceptions EXC_BAD_INSTRUCTION` before you
+start the app. A real fault of that kind then ends the app with the host's report and does not
+stop in lldb.
 
 In a Thread Sanitizer report, compare the first host frame in each
 access stack to find the two operations on the same address, then use

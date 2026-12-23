@@ -33,6 +33,9 @@ comptime {
     checkExport("zl_spawn", runtime.spawn);
     checkExport("zl_wake", runtime.wake);
     checkExport("zl_place", timers.place);
+    checkExport("zl_place_first", timers.placeAhead);
+    checkExport("zl_go_first", runtime.goFirst);
+    checkExport("zl_keep", runtime.keep);
     checkExport("zl_gives_way", stop.givesWay);
     checkExport("zl_cancel", runtime.cancel);
     checkExport("zl_sleep", wait.sleep);

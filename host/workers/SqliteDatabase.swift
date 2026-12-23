@@ -65,6 +65,16 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     var transaction: Transaction { !hasBegun ? .none : sqlite3_get_autocommit(db) == 0 ? .open : .undone }
     /// The rows that jobs still read.
     private var streams: [SqliteRows] = []
+    /// Whether another connection can wait for this one: for its transaction, or without
+    /// a write-ahead log also for a statement that is at a row.
+    private var hasWriters = false, hasReaders = false
+    /// Another job can wait for this connection now. So the job that has it keeps its
+    /// thread also after its slice, until this ends.
+    private var isInTheWay = false {
+        didSet {
+            if isInTheWay != oldValue { WorkerContext.current?.pointee.thread.keepsThread(isInTheWay) }
+        }
+    }
     /// The app's statement is compiled, and does not run yet.
     private var isCompiling = false
 
@@ -101,11 +111,14 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
             if readOnly {
                 // Read the header now, so a file that is no database fails here.
                 try execute("PRAGMA schema_version")
+                if still == nil { hasReaders = try journalMode() != "wal" }
             } else if path != ":memory:" {
                 // The system's build syncs no commit in this mode unless asked,
                 // and its syncs stop at the drive's own cache unless asked.
                 try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON")
                 let mode = try journalMode()
+                hasWriters = true
+                hasReaders = mode != "wal"
                 if mode != "wal", Self.withoutLog.withLock({ $0.insert(path).inserted }) {
                     fputs("roc-native-macos: \(path) keeps no write-ahead log (its journal mode is \(mode)), so its readers and its writer wait for each other\n", __stderrp)
                 }
@@ -156,6 +169,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// long.
     func close() {
         for rows in streams { end(rows) }
+        // The rest of a transaction ends with the connection, and no code of the job's
+        // comes before that.
+        isInTheWay = false
         guard let session = Observe.current else {
             sqlite3_close_v2(db)
             return
@@ -198,8 +214,13 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// a malformed one is a fault of the host's.
     func run(_ request: UnsafeRawBufferPointer) -> [UInt8] {
         let answer = perform(request)
+        lookWhoWaits()
         // What SQLite read can mix two versions of the file, and so can its error.
         return isChanged ? Self.answer(.fileChanged) : answer
+    }
+
+    fileprivate func lookWhoWaits() {
+        isInTheWay = (hasWriters || hasReaders) && sqlite3_get_autocommit(db) == 0 || hasReaders && streams.contains { $0.statement != nil }
     }
 
     private func perform(_ request: UnsafeRawBufferPointer) -> [UInt8] {
@@ -385,6 +406,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         _ = input.u8()
         isDenied = false
         isVacuum = false
+        defer { lookWhoWaits() }
         do throws(Failure) {
             if mustUndo { _ = try rollback() }
             if transaction == .undone { throw .refused(.undone) }
@@ -409,6 +431,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// The next piece of the rows, as an answer.
     fileprivate func read(_ rows: SqliteRows) -> [UInt8] {
         isDenied = false
+        defer { lookWhoWaits() }
         do throws(Failure) {
             let piece = try next(rows)
             if isChanged { throw .fileChanged }
@@ -707,7 +730,11 @@ final class SqliteRows: ExclusiveResource, @unchecked Sendable {
     }
 
     /// The database can have closed before.
-    func close() { if !isOver { database.end(self) } }
+    func close() {
+        guard !isOver else { return }
+        database.end(self)
+        database.lookWhoWaits()
+    }
 }
 
 /// Pieces of rows in a temporary file, each after its length.

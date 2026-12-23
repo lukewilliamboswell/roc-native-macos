@@ -101,6 +101,14 @@ pub fn wake(task: ?*c.zl_task, place: u64, order: u64) callconv(.c) void {
     timers.order(Task.of(task), place, order);
 }
 
+pub fn goFirst(task: ?*c.zl_task) callconv(.c) void {
+    timers.goFirst(Task.of(task));
+}
+
+pub fn keep(on: u8) callconv(.c) void {
+    timers.keep(running() orelse @panic("zl_keep requires a worker coroutine"), on != 0);
+}
+
 pub fn cancel(task: ?*c.zl_task) callconv(.c) void {
     Task.of(task).stop();
 }

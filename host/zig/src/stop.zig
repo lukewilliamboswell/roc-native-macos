@@ -71,7 +71,7 @@ pub var gives_way = false;
 /// The interpreter keeps things in a thread's storage, so it cannot go on on
 /// another thread. The frames of a run shim are below the code that it generates,
 /// and may hold as much. No Intel Mac has run the switch
-/// (plans/workers/14-preempt-a-job-past-its-slice.md, "Open check: Intel").
+/// (docs/architecture-services.adoc, "The switch").
 fn mayGiveWay(arch: std.Target.Cpu.Arch, in: Program) bool {
     return arch == .aarch64 and in == .compiled;
 }

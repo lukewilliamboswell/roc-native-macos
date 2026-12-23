@@ -113,12 +113,14 @@ pub const Turns = struct {
         return true;
     }
 
-    /// Whether a task is to give way and has not yet.
-    pub fn isAsking(turns: *const Turns) bool {
-        for (turns.threads[0..turns.count]) |turn| {
-            if (turn.asked) return true;
-        }
-        return false;
+    /// Give it another place and age. What follows from that is up to `next`.
+    pub fn move(turns: *Turns, turn: *Turn, place: u64, age: u64) void {
+        if (turn.at == .queued) turns.line.remove(turn);
+        if (turn.at == .aside) turns.aside.remove(turn);
+        turn.place = place;
+        turn.age = age;
+        if (turn.at == .queued) turns.line.add(turn);
+        if (turn.at == .aside) turns.aside.add(turn);
     }
 
     /// The next thing to do, until there is none. Ask after every change.
@@ -303,12 +305,13 @@ test "the turns are those of the plain rule after any steps" {
         var jobs: [40]Turn = @splat(.{});
         var plain_jobs: [40]Turn = @splat(.{});
         const plain: Plain = .{ .limit = limit, .slices = slices, .jobs = &plain_jobs };
-        var place: u64 = 1;
+        const first = 1 << 20;
+        var place: u64 = first;
         for (0..4000) |_| {
             const i = choose.uintLessThan(usize, jobs.len);
             const turn = &jobs[i];
             const other = &plain_jobs[i];
-            switch (choose.uintLessThan(u32, 24)) {
+            switch (choose.uintLessThan(u32, 25)) {
                 0...7 => if (turn.at == .away) {
                     // A place can be older than those in line, as that of a job from the pool.
                     const age = if (turn.age != 0 and choose.boolean()) turn.age else place;
@@ -335,6 +338,11 @@ test "the turns are those of the plain rule after any steps" {
                     turns.leave(turn);
                     other.at = .away;
                     other.lent = false;
+                } else continue,
+                23 => if (turn.at != .away and turn.age >= first) {
+                    turns.move(turn, turn.place -| first, turn.age - first);
+                    other.place = turn.place;
+                    other.age = turn.age;
                 } else continue,
                 else => {
                     var used: usize = 0;

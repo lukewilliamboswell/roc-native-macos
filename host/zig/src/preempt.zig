@@ -6,7 +6,7 @@ const stops = @import("stop.zig");
 const Task = @import("wait.zig").Task;
 
 // How a job that computes past its slice gives way
-// (plans/workers/14-preempt-a-job-past-its-slice.md). The handler of `stop.zig` copies
+// (docs/architecture-services.adoc, "The switch"). The handler of `stop.zig` copies
 // the registers of Roc's code into the task and has the thread go on in `away`,
 // on the job's stack. Ordinary code cannot set all registers and also jump, so
 // `away` ends with an instruction that no processor has, and the handler of that

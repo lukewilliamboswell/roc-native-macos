@@ -47,21 +47,21 @@ final class WaitBoard: Sendable {
     /// Look at this before `take`: a job that has just gone on is in the changes.
     var noneElsewhere: Bool { elsewhere.load(ordering: .sequentiallyConsistent) == 0 }
 
-    /// Whether the caller must tell the main thread to take the changes.
+    /// Whether the caller must tell the main thread to take the changes. A `quiet` note
+    /// changes nothing that the main thread would do, so it waits for another.
     @inline(never)
-    func note(_ note: WorkerSchedule.Note, on worker: WorkerSchedule.WorkerID, looks: Bool = false) -> Bool {
+    func note(_ note: WorkerSchedule.Note, on worker: WorkerSchedule.WorkerID, looks: Bool = false, quiet: Bool = false) -> Bool {
         state.withLock { state in
             if let place = state.places[worker] {
                 if !looks { state.changes[place].onlyLooked = false }
-                if note.isNewer(than: state.changes[place].note) {
-                    state.changes[place].note = note
-                    state.changes[place].looks = note.at == .parked && looks
-                }
-                return false
+                guard note.isNewer(than: state.changes[place].note) else { return false }
+                state.changes[place].note = note
+                state.changes[place].looks = note.at == .parked && looks
+                return !quiet && state.listens && tell(&state)
             }
             state.places[worker] = state.changes.count
             state.changes.append(Change(worker: worker, note: note, looks: note.at == .parked && looks, onlyLooked: looks))
-            return state.listens && tell(&state)
+            return !quiet && state.listens && tell(&state)
         }
     }
 

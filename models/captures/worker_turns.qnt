@@ -20,6 +20,7 @@ module worker_turns_capture {
     else if (row.name == "gave") rules::capture_gave(row.args)
     else if (row.name == "lend") rules::capture_lend(row.args)
     else if (row.name == "stop") rules::capture_stop(row.args)
+    else if (row.name == "first") rules::capture_first(row.args)
     else if (row.name == "given") rules::capture_given(row.args)
     else if (row.name == "asked") rules::capture_asked(row.args)
     else if (row.name == "dealt") rules::capture_dealt(row.args)

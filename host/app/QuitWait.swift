@@ -164,6 +164,7 @@ final class QuitWait {
             guard left > 0 else { return false }
             wait = Wait(items: items, canStay: canStay, finish: finish, left: left)
         }
+        files.quitWaits(true)
         lookLater()
         return true
     }
@@ -206,6 +207,7 @@ final class QuitWait {
     }
 
     private func forget() {
+        files.quitWaits(false)
         settled = 0
         savesGivenUp = 0
         asked = nil

@@ -17,6 +17,9 @@ enum WorkerSliceTests {
         Case("WorkerSliceTests.preparationsAndReleasesMove", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, preparationsAndReleasesMove),
         Case("WorkerSliceTests.aStopEndsAPreparationThatIsAway", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aStopEndsAPreparationThatIsAway),
         Case("WorkerSliceTests.aJobThatIsAwayIsNotAtRest", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aJobThatIsAwayIsNotAtRest),
+        Case("WorkerSliceTests.aSaveGoesBeforeEndlessJobs", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aSaveGoesBeforeEndlessJobs),
+        Case("WorkerSliceTests.aCertainQuitStopsWhatDoesNotSave", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aCertainQuitStopsWhatDoesNotSave),
+        Case("WorkerSliceTests.aTimeoutEndsAJobInTheLine", process: .own(threads: 1), sanitizerSkip: .coroutineStackSwitch, aTimeoutEndsAJobInTheLine),
         Case("WorkerSliceTests.jobsComeAfterThePage", jobsComeAfterThePage),
     ]
 
@@ -95,6 +98,93 @@ enum WorkerSliceTests {
             try MainLoop.wait { ended != nil }
             try check(ended == .timedOut, "The wait for all work ended while a job was away.")
             host.apply([0] + ServiceTableTests.cancel(1) + ServiceTableTests.cancel(2), layout: false)
+            try MainLoop.wait { service.isAtRest() && service.work.schedule.leaving == 0 }
+        }
+    }
+
+    /// An endless job, and a younger one that gave way to it after its slice.
+    private static func withJobAway(_ younger: (Host) throws -> [UInt8], _ body: (Host, WorkService) throws -> Void) throws {
+        try WorkerWaitTests.withService(job: roc_test_computing_job) { host, service in
+            service.work.schedule.limit = 1
+            service.holdClock()
+            defer { zl_hold(0) }
+            roc_test_computing_begin(false)
+            host.apply([0] + WorkerWaitTests.start(0) + (try younger(host)), layout: false)
+            for computing in 1...2 {
+                try MainLoop.wait { service.computing() == computing && roc_test_computing_begun() == computing }
+                try check(service.moveClock(by: 10), "The clock did not move.")
+            }
+            try MainLoop.wait { service.work.tally.preempted == 1 && service.computing() == 2 }
+            try body(host, service)
+            host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+            try MainLoop.wait { service.isAtRest() && service.work.schedule.leaving == 0 }
+        }
+    }
+
+    private static func aSaveGoesBeforeEndlessJobs() throws {
+        let files = InFlight()
+        try withJobAway({ host in
+            (host.serviceTable[8] as? WorkService)?.inFlight = files
+            return WorkerWaitTests.start(1, saves: true)
+        }) { host, service in
+            let quit = QuitWait(for: files, ask: nil)
+            var ends: [Bool] = []
+            try check(quit.begin(canStay: true) { ends.append($0) }, "The quit did not wait for the save.")
+            host.apply([0] + WorkerWaitTests.start(1, id: 3, saves: true), layout: false)
+            try check(service.work.jobs[3]?.goesFirst == true && service.work.jobs[1]?.goesFirst == false, "A save that began during the quit waits behind an endless job.")
+            roc_test_computing_end()
+            try MainLoop.wait { ends == [true] }
+            try MainLoop.wait { ServiceTableTests.received.count == 2 }
+            try check(ServiceTableTests.received.map(\.id) == [2, 3] && service.work.schedule.running == 1, "The saves ended as \(ServiceTableTests.received.map(\.id)).")
+        }
+    }
+
+    private static func aCertainQuitStopsWhatDoesNotSave() throws {
+        let files = InFlight()
+        try withJobAway({ host in
+            (host.serviceTable[8] as? WorkService)?.inFlight = files
+            return WorkerWaitTests.start(1, saves: true)
+        }) { _, service in
+            service.stopStarting()
+            try check(service.work.schedule.counts.stopped == 1 && service.isSaving, "The endless job goes on, or the save does not.")
+            roc_test_computing_end()
+            try MainLoop.wait { !service.isSaving && service.work.schedule.leaving == 0 }
+            try check(service.work.schedule.counts.answered == 1, "The save did not end.")
+        }
+    }
+
+    /// A job woke behind first slices that have every thread, and its time is over.
+    private static func aTimeoutEndsAJobInTheLine() throws {
+        try WorkerWaitTests.withService(job: roc_test_computing_job) { host, service in
+            service.work.schedule.limit = 1
+            service.holdClock()
+            roc_test_waits_begin()
+            defer {
+                roc_test_waits_end()
+                zl_hold(0)
+            }
+            roc_test_computing_begin(true)
+            host.apply([0] + WorkerWaitTests.start(1, id: 1, timeout: 1_000), layout: false)
+            try MainLoop.wait {
+                service.heedWaits()
+                return service.work.schedule.asleep == 1
+            }
+            for id in 2...3 {
+                host.apply([0] + WorkerWaitTests.start(0, id: UInt64(id)), layout: false)
+                try MainLoop.wait { roc_test_computing_begun() == id - 1 }
+                if id == 2 { try check(service.moveClock(by: 10), "The clock did not move.") }
+            }
+            let end = try require(service.work.jobs[1], "The job has gone.").end(after: 1_000)
+            roc_test_wake(1)
+            try MainLoop.wait {
+                service.heedWaits()
+                return service.work.schedule.asleep == 0
+            }
+            service.endOverdue(at: end)
+            try MainLoop.wait { service.work.schedule.leaving == 0 }
+            try check(roc_test_computing_begun() == 2 && service.work.schedule.counts.timedOut == 1, "The job went on after its time: \(service.updatedJobSummary())")
+            try check(ServiceTableTests.received.map(\.id) == [1] && ServiceTableTests.received[0].bytes == Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true), "The job had another end.")
+            host.apply([0] + ServiceTableTests.cancel(2) + ServiceTableTests.cancel(3), layout: false)
             try MainLoop.wait { service.isAtRest() && service.work.schedule.leaving == 0 }
         }
     }

@@ -13,6 +13,12 @@ enum WorkerPoolModelTests {
         n == 0 ? nil : PrepKey(name: "\(n)", input: .value([], ranges: [UInt64(n), 0, 0]))
     }
 
+    /// Its number in the model, where a state of its own has the key's and 100 more.
+    private nonisolated static func number(of group: WorkerSchedule.GroupID, in schedule: WorkerSchedule) -> Int {
+        guard let key = schedule.key(of: group).flatMap({ Int($0.name) }) else { return 0 }
+        return schedule.isOwn(group) ? key + 100 : key
+    }
+
     /// A schedule and the commands of its last step, as the model names them.
     private struct Run {
         var schedule: WorkerSchedule
@@ -63,6 +69,8 @@ enum WorkerPoolModelTests {
             case "pump": pump()
             case "cancel": let id = try job(); _ = try end { $0.cancel(id) }
             case "timedOut": let id = try job(); _ = try end { $0.timedOut(id) }
+            case "goesFirst": out = schedule.goFirst(try job())
+            case "quits": let id = try job(); _ = try end { $0.quit(id).map { (.running($0.0), $0.1) } }
             case "overran": let id = try job(); _ = try end { $0.overran(id) }
             case "release": out = schedule.release([UInt64(try number("key"))])
             case "teardown":
@@ -99,14 +107,14 @@ enum WorkerPoolModelTests {
             case "left":
                 schedule.left()
                 out = []
-            case "admit", "finished", "faulted", "refused", "postAnswer", "retired", "park", "wake", "pass", "say": break
+            case "admit", "finished", "faulted", "refused", "postAnswer", "retired", "park", "yields", "wake", "pass", "say": break
             default: throw ItfProblem("Unknown worker-pool action \(step.action)")
             }
         }
 
         var state: ItfValue {
             let view = schedule.view, counts = schedule.counts
-            func key(_ group: WorkerSchedule.GroupID) -> ItfValue { .int(schedule.key(of: group).flatMap { Int($0.name) } ?? 0) }
+            func key(_ group: WorkerSchedule.GroupID) -> ItfValue { .int(WorkerPoolModelTests.number(of: group, in: schedule)) }
             func command(_ mode: String, _ worker: Int, _ job: UInt64?, _ turn: UInt64 = 0) -> ItfValue {
                 .record(["mode": .text(mode), "worker": .int(worker), "job": .int(Int(job ?? 0)), "turn": .int(Int(turn))])
             }
@@ -114,7 +122,7 @@ enum WorkerPoolModelTests {
                 "limit": .int(schedule.limit), "cap": .int(schedule.waitingCap),
                 "slices": .bool(schedule.slices), "leaving": .int(schedule.leaving),
                 "jobs": .map(Dictionary(uniqueKeysWithValues: view.jobs.map { job in
-                    (.int(Int(job.id)), .record(["key": key(job.group), "finish": .bool(job.finish),
+                    (.int(Int(job.id)), .record(["key": key(job.group), "first": .bool(job.isFirst), "finish": .bool(job.finish),
                                                  "finishing": .bool(job.finishing), "worker": .int(job.worker ?? 0)]))
                 })),
                 "queue": .list(view.jobs.filter { $0.worker == nil }.map { .int(Int($0.id)) }),
@@ -178,7 +186,7 @@ enum WorkerPoolModelTests {
     /// The same rules without an index: each step looks through every job and
     /// worker.
     private struct Scan {
-        struct Job { let id: UInt64, key: Int, finish: Bool; var finishing = false, worker: Int? }
+        struct Job { let id: UInt64; var key: Int; let finish: Bool; var isFirst = false, finishing = false, worker: Int? }
         struct Worker {
             let id: Int
             var job: UInt64?, key = 0, forgetting = false, idleSince = 0, wait = WorkerSchedule.Wait.never, turn: UInt64 = 0
@@ -308,6 +316,17 @@ enum WorkerPoolModelTests {
             return trim()
         }
 
+        mutating func goFirst(_ id: UInt64) -> [Command] {
+            var job = jobs.remove(at: jobs.firstIndex { $0.id == id }!)
+            job.isFirst = true
+            if job.worker == nil, job.key != 0 {
+                job.key += 100
+                revoked.insert(job.key)
+            }
+            jobs.insert(job, at: jobs.firstIndex { !$0.isFirst || $0.id > id } ?? jobs.count)
+            return job.worker == nil ? letGo() : []
+        }
+
         mutating func end(_ id: UInt64) -> [Command] {
             let job = jobs.remove(at: jobs.firstIndex { $0.id == id }!)
             guard let worker = job.worker else { return letGo() }
@@ -319,13 +338,13 @@ enum WorkerPoolModelTests {
 
         func matches(_ schedule: WorkerSchedule) -> Bool {
             let view = schedule.view
-            func key(_ group: WorkerSchedule.GroupID) -> Int { schedule.key(of: group).flatMap { Int($0.name) } ?? 0 }
+            func key(_ group: WorkerSchedule.GroupID) -> Int { WorkerPoolModelTests.number(of: group, in: schedule) }
             func order(_ holds: Bool) -> [Int] {
                 workers.filter { $0.job == nil && !$0.forgetting && ($0.key != 0) == holds }
                     .sorted { $0.idleSince < $1.idleSince }.map(\.id)
             }
             let sameJobs = view.jobs.elementsEqual(jobs) {
-                $0.id == $1.id && key($0.group) == $1.key && $0.finishing == $1.finishing && $0.worker == $1.worker
+                $0.id == $1.id && key($0.group) == $1.key && $0.isFirst == $1.isFirst && $0.finishing == $1.finishing && $0.worker == $1.worker
             }
             let sameWorkers = view.workers.elementsEqual(workers) {
                 $0.id == $1.id && $0.job == $1.job && key($0.group) == $1.key && $0.forgetting == $1.forgetting
@@ -372,7 +391,7 @@ enum WorkerPoolModelTests {
                 (got, want) = (schedule.heard(note, from: worker.id), scan.heard(note, worker.id))
             }
             let busy = scan.workers.filter { $0.job != nil }, live = scan.jobs.filter { !$0.finishing }
-            switch draw(20) {
+            switch draw(22) {
             case 0...3 where scan.jobs.count < crowd:
                 action = "submit"
                 let key = draw(keys + 1), finish = draw(2) == 0
@@ -434,6 +453,14 @@ enum WorkerPoolModelTests {
                 action = "past"
                 // It can be late, and then the run is over or the job waits.
                 hear(.past, worker, worker.turn - UInt64(draw(2)))
+            case 20:
+                guard let job = scan.jobs.filter({ !$0.isFirst }).randomElement(draw), draw(3) == 0 else { continue }
+                action = "go first"
+                (got, want) = (schedule.goFirst(job.id), scan.goFirst(job.id))
+            case 21:
+                guard let job = scan.jobs.filter({ $0.worker != nil && !$0.isFirst }).randomElement(draw), draw(8) == 0 else { continue }
+                action = "quit"
+                (got, want) = (try require(schedule.quit(job.id), "Quit failed at step \(step).").1, scan.end(job.id))
             case 15:
                 guard scan.leaving > 0 else { continue }
                 action = "left"
@@ -449,7 +476,7 @@ enum WorkerPoolModelTests {
             try check(Set(got) == Set(want) && got.count == want.count, "Seed \(seed), step \(step): \(action) gave \(got), not \(want).")
             try check(scan.matches(schedule), "Seed \(seed), step \(step): the schedule differs after \(action).")
         }
-        try reached.requireAll(["pump", "submit", "answered", "forgot", "cancel", "release", "time", "parked", "resumed", "left"] + (slices ? ["past"] : []))
+        try reached.requireAll(["pump", "submit", "answered", "forgot", "cancel", "release", "time", "parked", "resumed", "left", "go first", "quit"] + (slices ? ["past"] : []))
         retired += schedule.counts.retired
         try check(schedule.teardown().count == scan.workers.count && schedule.live == 0 && schedule.waiting == 0 && schedule.nextDeadline == nil,
                   "Teardown left work behind.")
@@ -483,6 +510,8 @@ enum WorkerPoolModelTests {
             _ = try require(schedule.cancel(UInt64(id)), "A waiting job was lost.")
         }
         record("cancel", n / 8)
+        for id in (n - n / 8)..<n { _ = schedule.goFirst(UInt64(id)) }
+        record("go first", n / 8)
         for _ in 0..<(n / 8) {
             let end = try require(schedule.nextDeadline, "No deadline is left.")
             let id = try require(schedule.due(at: end), "No job is due.")
@@ -749,6 +778,30 @@ enum WorkerPoolModelTests {
             run.submit(4, 1)
             run.pump()
             try check(run.out == [.run(3, on: 2, .work, turn: 2), .run(4, on: 1, .ask, turn: 2)], "A wanted state was replaced: \(run.out)")
+        },
+        Case("WorkerPoolModelTests.goesBeforeEarlierJobsTest") {
+            var run = Run(limit: 1)
+            for id in 1...4 { run.submit(UInt64(id), finish: id == 4) }
+            run.pump()
+            try check(run.schedule.goFirst(4).isEmpty && run.schedule.goFirst(4).isEmpty, "Going first gave commands.")
+            run.pass(1)
+            run.pump()
+            try check(run.out == [.start(2), .run(4, on: 2, .work, turn: 1)], "An earlier job started first: \(run.out)")
+            try check(run.schedule.quit(1)?.1 == [.stop(1, job: 1)] && run.schedule.quit(2) == nil, "The quit did not stop the job that runs, or stopped one that waits.")
+        },
+        Case("WorkerPoolModelTests.goesFirstWithItsOwnStateTest") {
+            var run = Run(limit: 1)
+            run.submit(1, 1)
+            run.pump()
+            run.submit(2, 1, finish: true)
+            run.pass(1)
+            run.pump()
+            try check(run.out.isEmpty, "A second worker prepared a state that one held.")
+            _ = run.schedule.goFirst(2)
+            run.pump()
+            try check(run.out == [.start(2), .run(2, on: 2, .prepare, turn: 1)], "The job waited for a state on a busy worker: \(run.out)")
+            _ = run.answer(2, by: 2, held: true)
+            try check(run.out == [.forget(2, turn: 2)], "The second state stayed: \(run.out)")
         },
         Case("WorkerPoolModelTests.longForgetLeavesItsPlaceTest") {
             var run = Run(limit: 1)

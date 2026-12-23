@@ -61,8 +61,10 @@ var others: Heap = .{};
 var held = std.atomic.Value(u64).init(0);
 /// How far the clock was moved ahead of the Mac's.
 var ahead = std.atomic.Value(u64).init(0);
-/// The places in line. Whoever asks for a job takes one, and so does each wake.
-var places = std.atomic.Value(u64).init(0);
+/// The places in line. Whoever asks for a job takes one, and so does each wake. A task
+/// that goes before all others has places that are lower by `first_place`.
+var places = std.atomic.Value(u64).init(first_place);
+const first_place = 1 << 40;
 pub var turns: turn.Turns = .{ .limit = 1, .slices = false };
 /// Tasks that have a thread now, whose wake-up a thread that computes on would keep
 /// to itself. The timer thread sends it.
@@ -127,7 +129,12 @@ pub fn mark() callconv(.c) u64 {
 pub fn settled(since: u64) callconv(.c) u8 {
     mutex.lock();
     defer mutex.unlock();
-    if (to_send != null or turns.isAsking()) return 0;
+    if (to_send != null) return 0;
+    for (turns.threads[0..turns.count]) |turn_| {
+        // One that keeps its thread changes nothing before the clock moves.
+        const task: *Task = @fieldParentPtr("turn", turn_);
+        if (turn_.asked and !task.keeps) return 0;
+    }
     if (waits.first()) |entry| {
         if (entry.due <= clock()) return 0;
     }
@@ -200,6 +207,44 @@ pub fn place() callconv(.c) u64 {
     return places.fetchAdd(1, .monotonic) + 1;
 }
 
+/// The place of a task that goes before all others.
+pub fn placeAhead(from: u64) callconv(.c) u64 {
+    return if (from >= first_place) from - first_place else from;
+}
+
+fn nextPlace(task: *const Task) u64 {
+    return if (task.turn.age < first_place) placeAhead(place()) else place();
+}
+
+/// The step of the task goes before those of all others, now and after each wait.
+pub fn goFirst(task: *Task) void {
+    mutex.lock();
+    defer mutex.unlock();
+    if (task.over or task.stopped.load(.acquire)) return;
+    if (task.next) |*next| {
+        next.place = placeAhead(next.place);
+        next.age = placeAhead(next.age);
+    }
+    const at = placeAhead(task.turn.place);
+    const age = placeAhead(task.turn.age);
+    if (age == task.turn.age) return;
+    if (task.turn.at != .away) say(c.ZL_TURN_FIRST, task, at, age);
+    turns.move(&task.turn, at, age);
+    deal(.another);
+}
+
+/// While `on`, the task does not give way, because others wait for what it holds.
+pub fn keep(task: *Task, on: bool) void {
+    mutex.lock();
+    defer mutex.unlock();
+    if (task.keeps == on) return;
+    task.keeps = on;
+    if (on or !(task.turn.asked or task.turn.lent)) return;
+    task.nudges = 0;
+    cancel(&task.nudge);
+    add(&task.nudge, coro.now());
+}
+
 /// The next step of the task is in line from now, or once it has ended this one.
 /// `number` is that of the run that begins.
 pub fn order(task: *Task, at: u64, number: u64) void {
@@ -214,7 +259,7 @@ fn ready(task: *Task) void {
 }
 
 fn wakes(task: *Task) Task.Next {
-    return .{ .place = place(), .age = task.turn.age, .run = task.run + 1, .woke = true };
+    return .{ .place = nextPlace(task), .age = task.turn.age, .run = task.run + 1, .woke = true };
 }
 
 fn queue(task: *Task, next: Task.Next) void {
@@ -246,7 +291,7 @@ pub fn leave(task: *Task, why: enum { waits, waited, yields }) void {
     switch (why) {
         .waits => {},
         .waited => task.next = wakes(task),
-        .yields => task.next = .{ .place = place(), .age = task.turn.age, .run = task.run },
+        .yields => task.next = .{ .place = nextPlace(task), .age = task.turn.age, .run = task.run },
     }
     if (!task.stopped.load(.acquire)) if (task.next) |next| enter(task, next);
     deal(.leaving);
@@ -256,7 +301,7 @@ pub fn leave(task: *Task, why: enum { waits, waited, yields }) void {
 pub fn isToGiveWay(task: *Task) bool {
     mutex.lock();
     defer mutex.unlock();
-    return task.turn.at == .past and (task.turn.asked or task.turn.lent);
+    return !task.keeps and task.turn.at == .past and (task.turn.asked or task.turn.lent);
 }
 
 /// The task has let its thread go, and goes on when its turn comes. One that need not
@@ -382,6 +427,8 @@ fn sliceEnded(task: *Task) void {
 
 fn nudge(task: *Task) void {
     if (!task.turn.asked and !task.turn.lent) return;
+    // `keep` asks it once more.
+    if (task.keeps) return;
     if (task.nudges > 0) _ = task.refusals.fetchAdd(1, .monotonic);
     stop.slice(task);
     const pause = @min(longest_nudge_ms, @as(u64, 1) << @min(task.nudges, 3));

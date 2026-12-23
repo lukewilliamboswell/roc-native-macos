@@ -214,6 +214,10 @@ final class WorkerThread: @unchecked Sendable {
         zl_wake(task, place, message.turn)
     }
 
+    /// The job that it has goes before all others, also when it wakes.
+    @MainActor
+    func goFirst() { if let task { zl_go_first(task) } }
+
     /// Stop this worker. Its job unwinds, wherever it is
     /// (docs/architecture-services.adoc, "Stopping a job"). The coroutine then
     /// discards its instance and ends. Nothing it answers afterwards is
@@ -275,6 +279,7 @@ final class WorkerThread: @unchecked Sendable {
     private func carryOut(_ message: WorkerMessage) {
         noteThread()
         turn = message.turn
+        ordered = turn
         switch message {
         case .forget:
             let start = observation?.now()
@@ -350,6 +355,8 @@ final class WorkerThread: @unchecked Sendable {
     /// The number of the worker's run. The thread that ends a wait writes it, while
     /// the coroutine has none.
     private var turn: UInt64 = 0
+    /// The number of the run that began with the order.
+    private var ordered: UInt64 = 0
     /// Why the coroutine has let its thread go, one of `ZL_PARK_*`.
     private var parkedAs = UInt32(ZL_PARK_WAIT)
 
@@ -371,9 +378,7 @@ final class WorkerThread: @unchecked Sendable {
         case ZL_PARK_SLICE: tally.gaveWay()
         case ZL_PARK_READ:
             publishHeapUsage()
-            files.parksForPiece { [self, turn] parked in
-                note(parked ? .init(.parked, turn: turn) : .init(.resumed, turn: turn + 1))
-            }
+            files.parksForPiece { [self, turn] in note(.init(.parked, turn: turn)) }
         default:
             publishHeapUsage()
             note(.init(.parked, turn: turn), looks: kind == ZL_PARK_LOOK)
@@ -385,11 +390,15 @@ final class WorkerThread: @unchecked Sendable {
     func woke(turn: UInt64) {
         self.turn = turn
         timing?.becomesReady()
-        switch parkedAs {
-        case ZL_PARK_YIELD, ZL_PARK_SLICE: break
-        case ZL_PARK_READ: files.resumesWithPiece()
-        default: note(.init(.resumed, turn: turn), looks: parkedAs == ZL_PARK_LOOK)
+        // Each end of a wait has a note, or the pool would take this run for a later job's.
+        // One that the pool did not count as waiting tells it something only the first
+        // time: that the job is past the start for which others wait.
+        let isKnown = switch parkedAs {
+        case ZL_PARK_YIELD: turn > ordered + 1
+        case ZL_PARK_READ: !files.resumesWithPiece() && turn > ordered + 1
+        default: false
         }
+        note(.init(.resumed, turn: turn), looks: parkedAs == ZL_PARK_LOOK, quiet: isKnown)
     }
 
     /// The first slice of the run is over. The timer thread calls this at any time
@@ -404,11 +413,21 @@ final class WorkerThread: @unchecked Sendable {
         if parkedAs == ZL_PARK_PEER { waits.waitsElsewhere(false) }
     }
 
-    private func note(_ note: WorkerSchedule.Note, looks: Bool = false) {
-        if waits.note(note, on: seq, looks: looks) { reply(self, .board) }
+    private func note(_ note: WorkerSchedule.Note, looks: Bool = false, quiet: Bool = false) {
+        if waits.note(note, on: seq, looks: looks, quiet: quiet) { reply(self, .board) }
     }
 
     func wantsPlace(_ request: DatabasePlaces.Request) { reply(self, .wantsPlace(request)) }
+
+    /// How many things the job has for which other jobs wait.
+    private var inTheWay = 0
+
+    /// The job has one more of these, or one less. While it has any it does not give
+    /// way, or the others would wait for as long as older jobs compute.
+    func keepsThread(_ on: Bool) {
+        inTheWay += on ? 1 : -1
+        if inTheWay == (on ? 1 : 0) { zl_keep(on ? 1 : 0) }
+    }
 
     /// The thread in the recording. It changes when the job wakes.
     private var thread: Int64 = 0

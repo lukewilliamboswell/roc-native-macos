@@ -43,12 +43,22 @@ zl_task *zl_spawn(zl_step step __attribute__((swift_attr("@Sendable"))), void *c
 
 // A place in the line for a thread. One that was taken earlier comes first.
 uint64_t zl_place(void);
+// The same place among those that go before all others.
+uint64_t zl_place_first(uint64_t place);
 
 // From any thread: the task takes another step, once its turn comes. A wake is
 // never lost: one that arrives during a step leads to a step after it. place is
 // from zl_place, which the host took when it was asked for this. order is the
 // number of the run that begins, and each end of a wait adds one to it.
 void zl_wake(zl_task *task, uint64_t place, uint64_t order);
+
+// From any thread: the step that the task is in, or that is in line, goes before
+// those of all other tasks from now on, also after each of its waits.
+void zl_go_first(zl_task *task);
+
+// Only in a task: while on is 1 it keeps its thread after its slice, because others
+// wait for something that it holds. It counts as one in a long call of the host.
+void zl_keep(uint8_t on);
 
 // From any thread: ends the task's wait, and each later one, with
 // ZL_WAIT_STOPPED. It also wakes the task. If the task is in Roc's own code, it
@@ -141,7 +151,7 @@ void zl_host_woke(void *context, uint64_t order);
 void zl_host_past(void *context, uint64_t order);
 // Defined by the host, which records the turns (models/worker_turns.qnt). These too
 // run on any thread and must not call this runtime. A step has the number of its task.
-// ZL_TURN_ENTER has its place in line and its age, and ZL_TURN_GIVEN where it is now,
+// ZL_TURN_ENTER and ZL_TURN_FIRST have its place in line and its age, and ZL_TURN_GIVEN where it is now,
 // 1 in a first slice and 2 past it. zl_host_turns has the whole state: the
 // limit, whether tasks give way, how many tasks there are, and six numbers for each.
 #define ZL_TURN_ENTER 0u
@@ -150,9 +160,10 @@ void zl_host_past(void *context, uint64_t order);
 #define ZL_TURN_GAVE 3u
 #define ZL_TURN_LEND 4u
 #define ZL_TURN_STOP 5u
-#define ZL_TURN_GIVEN 6u
-#define ZL_TURN_ASKED 7u
-#define ZL_TURN_DEALT 8u
+#define ZL_TURN_FIRST 6u
+#define ZL_TURN_GIVEN 7u
+#define ZL_TURN_ASKED 8u
+#define ZL_TURN_DEALT 9u
 uint8_t zl_host_records_turns(void);
 void zl_host_turn(uint8_t step, uint64_t task, uint64_t place, uint64_t age);
 void zl_host_turns(const int64_t *values, uint64_t count);

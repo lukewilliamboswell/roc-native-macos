@@ -95,7 +95,9 @@ package struct WorkerSchedule {
     package static let maxLimit = 31
 
     private struct Job {
-        let group: GroupID
+        var group: GroupID
+        /// It goes before those that do not, whoever was asked for earlier.
+        var isFirst = false
         let finish: Bool
         /// When it is stopped. A cancelled job that finishes always has one.
         var deadline: UInt64?
@@ -126,8 +128,10 @@ package struct WorkerSchedule {
         let key: PrepKey?
         var first: JobID?, last: JobID?
         var holder: WorkerID?
-        /// The page released one of the key's files.
+        /// The page released one of the key's files, or the state is one of `ownGroups`.
         var revoked = false
+        /// For jobs that go first, whatever became of the worker that others wait for.
+        var isOwn = false
     }
 
     typealias GroupID = UInt64
@@ -152,6 +156,9 @@ package struct WorkerSchedule {
     private var groupIDs: [PrepKey: GroupID] = [:]
     private var groupsOfToken: [UInt64: Set<GroupID>] = [:]
     private var nextGroup: GroupID = 1
+    /// Where jobs wait that go first: without a preparation, and for a state of their own.
+    private var firstPlain: GroupID?
+    private var ownGroups: [PrepKey: GroupID] = [:]
 
     /// Workers that wait for a job and hold no state.
     private var idle: [WorkerID] = []
@@ -217,6 +224,7 @@ package struct WorkerSchedule {
     /// The job of a worker that has one.
     package func job(on worker: WorkerID) -> JobID? { workers[worker]?.job }
     package func isFinishing(_ id: JobID) -> Bool { jobs[id]?.finishing == true }
+    package func worker(of id: JobID) -> WorkerID? { jobs[id]?.worker }
     /// Whether the job has a place on a worker.
     package func isRunning(_ id: JobID) -> Bool { jobs[id].map { $0.worker != nil } ?? false }
 
@@ -229,18 +237,76 @@ package struct WorkerSchedule {
         if record != nil, steps == nil { save() }
         let group = key.map { intern($0) } ?? Self.plain
         defer { note("submit", [Int64(id), Int64(group), finish ? 1 : 0]) }
-        let last = groups[group]!.last
-        jobs[id] = Job(group: group, finish: finish, deadline: deadline, lastEnd: lastEnd, pumps: pumps, previous: last)
+        jobs[id] = Job(group: group, finish: finish, deadline: deadline, lastEnd: lastEnd, pumps: pumps)
         if let deadline { deadlines.insert(id, at: deadline) }
+        queue(id)
+    }
+
+    /// The job goes before all that were not told so. One that waits for a state on a
+    /// busy worker gets a state of its own, because that worker's job may never end.
+    package mutating func goFirst(_ id: JobID) -> [Command] {
+        guard !closed, let job = jobs[id], !job.isFirst else { return [] }
+        jobs[id]!.isFirst = true
+        let old = job.group, new = job.worker == nil ? firstGroup(of: old) : old, number = recorded(new)
+        defer { note("goFirst", [Int64(id), number]) }
+        guard job.worker == nil else { return [] }
+        let wasFirst = groups[old]!.first == id
+        unlink(id)
+        jobs[id]!.group = new
+        queue(id)
+        return leftGroup(old, wasFirst: wasFirst)
+    }
+
+    /// A job that waited is no longer in the group.
+    private mutating func leftGroup(_ id: GroupID, wasFirst: Bool) -> [Command] {
+        if wasFirst { offer(id) }
+        // It can be the last that kept a released state, or that wanted one.
+        var commands = letGo(id)
+        if let holder = groups[id]?.holder { noteUnwanted(holder) }
+        collect(id)
+        trim(&commands)
+        if ready.count > 2 * groups.count + 64 { ready.keep(isReady) }
+        if askable.count > 2 * groups.count + 64 { askable.keep(isAskable) }
+        return commands
+    }
+
+    private mutating func firstGroup(of id: GroupID) -> GroupID {
+        let key = groups[id]!.key
+        if let found = key.map({ ownGroups[$0] }) ?? firstPlain { return found }
+        let new = nextGroup
+        nextGroup += 1
+        groups[new] = Group(key: key, revoked: key != nil, isOwn: true)
+        if let key { ownGroups[key] = new } else { firstPlain = new }
+        return new
+    }
+
+    private mutating func freeOwn(_ key: PrepKey, of group: GroupID) {
+        if ownGroups[key] == group { ownGroups.removeValue(forKey: key) }
+    }
+
+    /// Put a job that waits in its group, in the order of the requests. That is at the
+    /// end, but for a job that goes first after a later one did.
+    private mutating func queue(_ id: JobID) {
+        let group = jobs[id]!.group
+        var previous = groups[group]!.last, next: JobID?
+        while let later = previous, later > id { (previous, next) = (jobs[later]!.previous, later) }
+        jobs[id]!.previous = previous
+        jobs[id]!.next = next
         waiting += 1
-        groups[group]!.last = id
-        if let last {
-            jobs[last]!.next = id
+        if let next { jobs[next]!.previous = id } else { groups[group]!.last = id }
+        if let previous {
+            jobs[previous]!.next = id
         } else {
             groups[group]!.first = id
             offer(group)
         }
     }
+
+    /// The order in which jobs start.
+    private func rank(_ id: JobID) -> UInt64 { jobs[id]?.isFirst == true ? id : id | 1 << 63 }
+
+    /// Its number in the recording, where every job without a preparation has 0.
+    private func recorded(_ group: GroupID) -> Int64 { groups[group]?.key == nil ? 0 : Int64(group) }
 
     /// Hand waiting jobs to workers, in the order in which they were asked for. A job
     /// goes to the worker that holds its state, and waits while that one is busy. A
@@ -252,7 +318,7 @@ package struct WorkerSchedule {
         var commands: [Command] = []
         while mayStart {
             let asks = nextAskable(), starts = nextReady()
-            if let (group, id) = asks, id < starts?.1 ?? .max {
+            if let (group, id) = asks, rank(id) < starts.map({ rank($0.1) }) ?? .max {
                 askable.removeFirst()
                 let holder = groups[group]!.holder!
                 workers[holder]!.restsSince = nil
@@ -260,7 +326,7 @@ package struct WorkerSchedule {
             } else if let (group, id) = starts {
                 ready.removeFirst()
                 let worker = freeWorker(&commands)
-                if group == Self.plain {
+                if groups[group]!.key == nil {
                     place(id, on: worker, .work, &commands)
                     offer(group)
                 } else {
@@ -384,6 +450,14 @@ package struct WorkerSchedule {
         return (.running(worker), [stop(worker)])
     }
 
+    /// The app is certain to end, and nothing waits for this job. It holds no thread
+    /// against those that save.
+    package mutating func quit(_ id: JobID) -> (WorkerID, [Command])? {
+        guard let worker = jobs[id]?.worker else { return nil }
+        defer { note("quit", [Int64(id)]) }
+        return (worker, [stop(worker)])
+    }
+
     /// The page released these files. No state that was made from one stays,
     /// except to answer the jobs that are already here.
     package mutating func release(_ tokens: [UInt64]) -> [Command] {
@@ -403,7 +477,9 @@ package struct WorkerSchedule {
     /// The preparation of `group` failed. Its key is free for a later job, and
     /// what its worker holds goes once the jobs that wait now are answered.
     private mutating func giveUp(_ group: GroupID) {
-        guard let found = groups[group], let key = found.key, !found.revoked else { return }
+        guard let found = groups[group], let key = found.key else { return }
+        if found.isOwn { return freeOwn(key, of: group) }
+        guard !found.revoked else { return }
         freeKey(key, of: group)
         groups[group]!.revoked = true
         note("release", [Int64(group)])
@@ -609,6 +685,10 @@ package struct WorkerSchedule {
     private mutating func collect(_ id: GroupID) {
         guard let group = groups[id], let key = group.key, group.first == nil, group.holder == nil else { return }
         _ = groups.removeValue(forKey: id)
+        if group.isOwn {
+            freeOwn(key, of: id)
+            return
+        }
         freeKey(key, of: id)
         for token in key.tokens {
             groupsOfToken[token]?.remove(id)
@@ -620,24 +700,24 @@ package struct WorkerSchedule {
     private mutating func offer(_ id: GroupID) {
         guard let group = groups[id], let first = group.first else { return }
         if let holder = group.holder {
-            if workers[holder]!.job == nil { askable.insert(id, at: first) }
+            if workers[holder]!.job == nil { askable.insert(id, at: rank(first)) }
         } else {
-            ready.insert(id, at: first)
+            ready.insert(id, at: rank(first))
         }
     }
 
     private func isReady(_ entry: (key: UInt64, value: GroupID)) -> Bool {
-        groups[entry.value]?.first == entry.key && groups[entry.value]?.holder == nil
+        groups[entry.value]?.first.map(rank) == entry.key && groups[entry.value]?.holder == nil
     }
 
     private func isAskable(_ entry: (key: UInt64, value: GroupID)) -> Bool {
-        guard let group = groups[entry.value], group.first == entry.key, let holder = group.holder else { return false }
+        guard let group = groups[entry.value], group.first.map(rank) == entry.key, let holder = group.holder else { return false }
         return workers[holder]!.job == nil
     }
 
     private mutating func nextAskable() -> (GroupID, JobID)? {
         while let first = askable.first {
-            if isAskable(first) { return (first.value, first.key) }
+            if isAskable(first) { return (first.value, first.key & ~(1 << 63)) }
             askable.removeFirst()
         }
         return nil
@@ -645,7 +725,7 @@ package struct WorkerSchedule {
 
     private mutating func nextReady() -> (GroupID, JobID)? {
         while let first = ready.first {
-            if isReady(first) { return (first.value, first.key) }
+            if isReady(first) { return (first.value, first.key & ~(1 << 63)) }
             ready.removeFirst()
         }
         return nil
@@ -657,15 +737,7 @@ package struct WorkerSchedule {
         unlink(id)
         _ = jobs.removeValue(forKey: id)
         trimDeadlines()
-        if wasFirst { offer(group) }
-        // The last job that kept a released state is gone, or that wanted one.
-        var commands = letGo(group)
-        if let holder = groups[group]?.holder { noteUnwanted(holder) }
-        collect(group)
-        trim(&commands)
-        if ready.count > 2 * groups.count + 64 { ready.keep(isReady) }
-        if askable.count > 2 * groups.count + 64 { askable.keep(isAskable) }
-        return commands
+        return leftGroup(group, wasFirst: wasFirst)
     }
 
     private mutating func unlink(_ id: JobID) {
@@ -682,9 +754,9 @@ package struct WorkerSchedule {
 
 extension WorkerSchedule {
     struct View: Equatable {
-        struct Job: Equatable { let id: JobID, group: GroupID, finish: Bool, finishing: Bool, worker: WorkerID? }
+        struct Job: Equatable { let id: JobID, group: GroupID, isFirst: Bool, finish: Bool, finishing: Bool, worker: WorkerID? }
         struct Worker: Equatable { let id: WorkerID, job: JobID?, group: GroupID, forgetting: Bool, wait: Wait, turn: UInt64 }
-        /// In order of id, so those without a worker are the queue.
+        /// In the order in which they start, so those without a worker are the queue.
         let jobs: [Job]
         let workers: [Worker]
         let idle: [WorkerID]
@@ -695,7 +767,7 @@ extension WorkerSchedule {
     /// Reads every job and worker, so a capture takes one now and then.
     var view: View {
         return View(
-            jobs: jobs.sorted { $0.key < $1.key }.map { .init(id: $0.key, group: $0.value.group, finish: $0.value.finish, finishing: $0.value.finishing, worker: $0.value.worker) },
+            jobs: jobs.map { (rank($0.key), $0) }.sorted { $0.0 < $1.0 }.map(\.1).map { .init(id: $0.key, group: GroupID(recorded($0.value.group)), isFirst: $0.value.isFirst, finish: $0.value.finish, finishing: $0.value.finishing, worker: $0.value.worker) },
             workers: workers.sorted { $0.key < $1.key }.map { .init(id: $0.key, job: $0.value.job, group: $0.value.group, forgetting: $0.value.forgetting, wait: $0.value.wait, turn: $0.value.turn) },
             idle: idle,
             holders: workers.compactMap { id, worker in worker.restsSince.map { ($0, id) } }.sorted { $0.0 < $1.0 }.map(\.1),
@@ -703,6 +775,8 @@ extension WorkerSchedule {
     }
 
     func key(of group: GroupID) -> PrepKey? { groups[group]?.key }
+    /// Whether it is a state that only jobs that go first use.
+    func isOwn(_ group: GroupID) -> Bool { groups[group]?.isOwn == true }
 
     /// The caller has made the transition and not yet published it.
     private mutating func note(_ action: String, _ args: @autoclosure () -> [Int64]) {
@@ -723,7 +797,7 @@ extension WorkerSchedule {
         var state = Self.totals(limit: limit, slices: slices, counts: counts, leaving: leaving)
         state.append(Int64(view.jobs.count))
         for job in view.jobs {
-            state += [Int64(job.id), Int64(job.group), job.finish ? 1 : 0, job.finishing ? 1 : 0, Int64(job.worker ?? 0)]
+            state += [Int64(job.id), Int64(job.group), job.isFirst ? 1 : 0, job.finish ? 1 : 0, job.finishing ? 1 : 0, Int64(job.worker ?? 0)]
         }
         state.append(Int64(view.workers.count))
         for worker in view.workers {

@@ -18,6 +18,8 @@ module worker_turns_machine {
   const LIMIT: int
   const SLICES: bool
   pure val JOBS = 1.to(6)
+  // How much lower the tickets of a job are that goes before all others.
+  pure val AHEAD = 1000
   pure val THREADS = if (SLICES) LIMIT + 1 else 2 * LIMIT + 1
   // "asked" waits in the pool. "first" and "past" have a thread, "queued" and "aside"
   // wait for one. "asleep" waits in a hosted function, and "leaving" was stopped on
@@ -145,7 +147,8 @@ module worker_turns_machine {
   // Whoever ends the wait puts it in line. The pool hears of it before it has a thread.
   action wakes(j) = all {
     j.in(jobs.keys()), jobs.get(j).at == "asleep", arrival' = arrival + 1,
-    becomes(jobs.setBy(j, job => { ...job, at: "queued", ticket: arrival, turn: job.turn + 1 }), came.set(j, arrival)),
+    val ticket = if (jobs.get(j).age > 0) arrival else arrival - AHEAD
+    becomes(jobs.setBy(j, job => { ...job, at: "queued", ticket: ticket, turn: job.turn + 1 }), came.set(j, ticket)),
     posts({ job: j, turn: jobs.get(j).turn + 1, at: "woken" }),
   }
   action passes(j) = all {
@@ -155,6 +158,12 @@ module worker_turns_machine {
   action givesWay(j) = all {
     j.in(jobs.keys()), jobs.get(j).at == "past", jobs.get(j).asked or jobs.get(j).lent, arrival' = arrival,
     become(jobs.setBy(j, job => { ...job, at: "aside", lent: false })), silent,
+  }
+  // A quit waits for it. It goes before the others in the line, in the pool and past
+  // its slice, and stays there when it wakes.
+  action goesFirst(j) = all {
+    j.in(jobs.keys()), jobs.get(j).at != "over", jobs.get(j).age > 0, not(j.in(forgets)), arrival' = arrival,
+    becomes(jobs.setBy(j, job => { ...job, age: job.age - AHEAD, ticket: job.ticket - AHEAD }), came.setBy(j, time => time - AHEAD)), silent,
   }
   // It was asked for a whole slice, and never was in Roc's code.
   action stuck(j) = all {
@@ -187,7 +196,7 @@ module worker_turns_machine {
     nondet rare = oneOf(1.to(8))
     any {
       ask(j), pump, sleeps(j), wakes(j), passes(j), givesWay(j), stuck(j), all { rare < 3, evict(j) },
-      all { rare == 1 or jobs.keys().contains(j) and jobs.get(j).at == "leaving", ends(j) }, all { rare == 1, stop(j) },
+      all { rare == 1 or jobs.keys().contains(j) and jobs.get(j).at == "leaving", ends(j) }, all { rare == 1, stop(j) }, all { rare == 1, goesFirst(j) },
     }
   }
 
@@ -214,6 +223,8 @@ module worker_turns_machine {
   val before = queue.union(at(jobs, "first")).filter(j => jobs.get(j).turn == 0 and not(j.in(forgets)))
   val invPoolWaitsForEarlier = due or waiting.forall(j => or {
     before.exists(k => jobs.get(k).age < jobs.get(j).age),
+    // One that goes first waits at most for the first slices of those that started.
+    jobs.get(j).age <= 0 and before != Set(),
     saw(seen, Set("fresh", "leaving")).size() >= 2 * LIMIT + 1,
     not(SLICES) and saw(seen, Set("fresh", "woken", "forget", "leaving")).size() > LIMIT,
   })
@@ -229,10 +240,8 @@ module worker_turns_machine {
   // give way, or was stopped, still has another's. One that comes back from a long
   // call of the host can find two first slices in its place. It waits for
   // one, and no other first slice comes before it.
-  val invOldestRun = not(passedOver) and (aside == Set() or asked != Set() or held(jobs, "leaving") != Set() or and {
-    held(jobs, "past").forall(j => aside.forall(k => jobs.get(j).age < jobs.get(k).age)),
-    held(jobs, "past").size() == LIMIT or held(jobs, "first").size() > 1,
-  })
+  val invOldestRun = not(passedOver) and (asked != Set() or held(jobs, "leaving") != Set()
+    or aside.intersect(oldest(jobs)) == Set() or held(jobs, "first").size() > 1)
   // The oldest of them is never asked, and nobody is while there is room for all.
   val invOldestIsLeft = asked.forall(j => spent.filter(k => jobs.get(k).age < jobs.get(j).age).size() >= LIMIT)
   val invAloneIsLeft = spent.size() <= LIMIT implies asked == Set()
@@ -249,6 +258,9 @@ module worker_turns_rules {
   import worker_turns_machine(LIMIT = LIMIT, SLICES = (SLICES == 1)) as machine
 
   var line: int -> machine::Job
+  // Places in line start here, and those of jobs that go before all others at 0
+  // (`first_place` in timers.zig).
+  pure val FIRST = 1099511627776
   pure val PLACES = List("queued", "first", "past", "aside", "leaving")
 
   action become(js) = all {
@@ -281,6 +293,10 @@ module worker_turns_rules {
   action capture_stop(args) = all { isAt(args[0], Set("first", "past")),
     become(line.setBy(args[0], job => { ...job, at: "leaving", asked: false,
       lent: job.lent or SLICES == 1 and machine::lent(line).size() < LIMIT })) }
+  // It goes before all others from now on.
+  action capture_first(args) = all { line.keys().contains(args[0]), line.get(args[0]).age >= FIRST,
+    args[2] == line.get(args[0]).age - FIRST, args[1] == if (line.get(args[0]).ticket >= FIRST) line.get(args[0]).ticket - FIRST else line.get(args[0]).ticket,
+    become(line.setBy(args[0], job => { ...job, ticket: args[1], age: args[2] })) }
   // It has a thread now, for a first slice or to go on.
   action capture_given(args) = all { isAt(args[0], Set("queued", "aside")),
     machine::dealt(line).get(args[0]).at == PLACES[args[1]],
@@ -346,6 +362,17 @@ module worker_turns {
   run longHostCallLendsAThreadTest = init.then(start(1)).then(start(2)).then(turns(1)).then(turns(2)).then(start(3)).then(turns(3))
     .then(start(4)).then(stuck(3)).expect(jobs.get(4).at == "first" and allInvariants)
     .then(givesWay(3)).expect(aside == Set(3) and allInvariants)
+
+  // A quit waits for the youngest, which is away behind two endless jobs. It has a
+  // thread from then on, also after it has slept.
+  run firstBeforeEndlessJobsTest = init.then(start(1)).then(start(2)).then(turns(1)).then(turns(2)).then(start(3)).then(turns(3)).then(givesWay(3))
+    .expect(aside == Set(3)).then(goesFirst(3)).expect(jobs.get(3).at == "aside" and asked == Set(2) and allInvariants)
+    .then(givesWay(2)).expect(held(jobs, "past") == Set(1, 3) and aside == Set(2) and allInvariants)
+    .then(sleeps(3)).then(wakes(3)).then(passes(3)).expect(asked == Set(2)).then(givesWay(2))
+    .expect(held(jobs, "past") == Set(1, 3) and asked == Set() and allInvariants)
+  run firstInThePoolTest = one::init.then(one::ask(1)).then(one::pump).then(one::ask(2)).then(one::ask(3)).then(one::goesFirst(3)).then(one::pump)
+    .expect(one::waiting == Set(2, 3)).then(one::passes(1)).then(one::pump)
+    .expect(one::jobs.get(3).at == "first" and one::waiting == Set(2) and one::allInvariants)
 
   run stoppedInEachPlaceTest = init.then(start(1)).then(start(2)).then(turns(1)).then(turns(2)).then(start(3)).then(turns(3)).then(givesWay(3))
     .then(start(4)).then(start(5)).then(stop(5)).then(stop(3)).expect(waiting == Set() and aside == Set() and allInvariants)

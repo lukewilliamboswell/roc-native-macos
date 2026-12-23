@@ -456,6 +456,9 @@ the interpreter, a job keeps its thread as before. A spec ends slices by its own
 clock with `(advance-time MS :computing N)` and `(await-work :computing N)`, and
 `(expect-workers :preempted N)` counts them. Capture schema 15 adds `gave_way`, `refusals` and `ready_ns`
 to `worker_jobs` and drops the empty table `preempt_ticker`, and `workers` shows them.
+A job in a `Sqlite.transaction!` keeps its thread until the transaction ends. A quit has the jobs with `on_quit: Finish` go before all
+others. A spec that needs slices starts with `(require-slices)`. Where this Mac has no slices, no Metal device
+or no real audio and video timing, `test` now lists a spec that requires it as not run, and no longer as passed.
 See xref:../architecture-services.adoc#slices[Slices].
 
 A cancelled or timed-out worker job now stops within about 20 ms, even in a

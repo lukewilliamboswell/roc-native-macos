@@ -48,6 +48,8 @@ pub const Task = struct {
     /// Armed while it is to give way, and how often it was asked.
     nudge: timers.Entry = .{ .due_to = .nudge },
     nudges: u8 = 0,
+    /// It holds what others wait for, and so gives way only after that.
+    keeps: bool = false,
     /// Armed while the task is stopped and on a thread.
     pursuit: timers.Entry = .{ .due_to = .interrupt },
     /// It needs no signal any more, because its job has unwound.

@@ -25,7 +25,11 @@ final class WorkJob {
     var looks = false
     private let performed = zl_clock()
     /// Its place in the line for a thread, from when the page asked for it.
-    let place = zl_place()
+    private(set) var place = zl_place()
+    /// A quit waits for it, so it goes before all that nobody waits for then.
+    var goesFirst = false {
+        didSet { if goesFirst { place = zl_place_first(place) } }
+    }
     let timing: WorkerJobTiming?
     /// Where the job counts what it does, or nil when nobody asks.
     let work: RequestWork?
@@ -149,9 +153,19 @@ extension WorkService {
         work.schedule.submit(id, key: job.prepared?.key, finish: finish,
                              deadline: job.deadline,
                              lastEnd: job.end(after: WorkPool.maxTimeoutMs))
+        if job.goesFirst { perform(work.schedule.goFirst(id)) }
         setTimer()
         // After the batch: a CANCEL later in it still wins over a free worker.
         pumpSoon(for: job)
+    }
+
+    /// A quit waits for the job, wherever it is by now.
+    func goFirst(_ job: WorkJob) {
+        guard !job.goesFirst else { return }
+        job.goesFirst = true
+        guard work.jobs[job.request.id] === job else { return }
+        perform(work.schedule.goFirst(job.request.id))
+        if let worker = work.schedule.worker(of: job.request.id) { work.workers[worker]?.goFirst() } else { pumpSoon(for: job) }
     }
 
     private func pumpSoon(for job: WorkJob) {
@@ -655,6 +669,15 @@ extension WorkService {
     func stopStarting() {
         work.closed = true
         letQuitWithoutPage()
+        // Only those that save still matter to anybody.
+        guard isSaving else { return }
+        for (id, job) in work.jobs where !saves(job) {
+            guard let (worker, commands) = work.schedule.quit(id) else { continue }
+            forgetReports(of: job)
+            work.requested.removeValue(forKey: id)
+            left(job, .running(worker), commands, "stopped by the quit", outcome: .cancelled)
+        }
+        setTimer()
     }
 
     /// Teardown: every worker is stopped and every waiting job dropped;

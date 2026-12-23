@@ -228,6 +228,33 @@ RocList roc_test_endless_job(RocList job, RocList handles) {
     for (volatile uint64_t turns = 0;; ++turns) {}
 }
 
+// Index 0 never ends. Any other waits for its event if it is told to, and then
+// computes until the test lets it end.
+static atomic_bool computing_waits, computing_ends;
+static atomic_uint begun;
+void roc_test_computing_begin(bool waits) {
+    atomic_store(&computing_waits, waits);
+    atomic_store(&computing_ends, false);
+    atomic_store(&begun, 0);
+}
+void roc_test_computing_end(void) { atomic_store(&computing_ends, true); }
+uint32_t roc_test_computing_begun(void) { return atomic_load(&begun); }
+
+__attribute__((noinline, section("__ROC_TEXT,__text,regular,pure_instructions")))
+static void compute_until(atomic_bool *ends) {
+    while (!atomic_load_explicit(ends, memory_order_relaxed)) {}
+}
+
+RocList roc_test_computing_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    uint32_t index = take_index(job);
+    if (index != 0 && atomic_load(&computing_waits)) answer[4] = wait_for(index);
+    atomic_fetch_add(&begun, 1);
+    if (index == 0) (void)roc_test_endless_job(job, handles);
+    compute_until(&computing_ends);
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
 // Drop each box of a job's handles, and the list.
 static void drop_handles(RocList handles) {
     if (!handles.elements) return;

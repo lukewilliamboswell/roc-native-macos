@@ -67,7 +67,7 @@ public func workerPast(_ context: UnsafeMutableRawPointer?, _ turn: UInt64) {
 public func workerRecordsTurns() -> UInt8 { Observe.current?.recordsSteps == true ? 1 : 0 }
 
 /// By `ZL_TURN_*`, each with how many numbers it has.
-private let turnSteps: [(String, Int)] = [("enter", 3), ("leave", 1), ("over", 1), ("gave", 1), ("lend", 1), ("stop", 1), ("given", 2), ("asked", 1), ("dealt", 0)]
+private let turnSteps: [(String, Int)] = [("enter", 3), ("leave", 1), ("over", 1), ("gave", 1), ("lend", 1), ("stop", 1), ("first", 3), ("given", 2), ("asked", 1), ("dealt", 0)]
 
 @_cdecl("zl_host_turn")
 public func workerTurn(_ step: UInt8, _ task: UInt64, _ place: UInt64, _ age: UInt64) {

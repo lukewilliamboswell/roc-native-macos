@@ -728,9 +728,18 @@ Anywhere else the signal does nothing and is sent again after 1, 2, 4 and then
 every 8 ms. No frame of the kernel stays on the job's stack.
 A long call of the host:: Such a job cannot give way. After a whole slice it no longer
 counts, and another job gets a thread in its place.
+What others wait for:: A job in a `Sqlite.transaction!` keeps other jobs from writing. It does not
+give way until the transaction ends, because older jobs may never end, and then nobody could
+write. After its slice another job gets a thread in its place too. The same holds for a job
+that is at a row of a database without a write-ahead log.
+What a quit waits for:: A job with `on_quit: Finish` goes before all others once a quit
+waits for it: in the pool, in the line and past its slice. If it waits for a prepared state on
+a busy worker, it prepares its own. Once the app is certain to end, the jobs that nobody
+waits for are stopped.
 What the pool hears:: That a slice is over, as it hears of waits: a note on the
 `WaitBoard`. Each note has the number of the job's run, which goes up at every wake, so a
-late note counts for nothing.
+late note counts for nothing. A wake that tells the pool nothing new also leaves its note, but
+sends the main thread no message.
 What a recording has:: At standard and full detail, each step of the line and of the threads as a
 transition of `worker_turns`: who came, was given a thread, was asked to give way, did so, or
 left. `models/worker_turns.qnt` has the rule, and `blueprint run test-models -- validate`
@@ -741,6 +750,28 @@ a job stays in its slice until `(advance-time …)`, however slow the Mac is.
 Where no job gives way:: On an Intel Mac, and when an app runs with the interpreter, a job keeps
 its thread until it waits or ends. The pool then counts woken jobs too, starts at most
 one job above its limit, and has `2 * limit + 1` threads for all of them.
+
+[#slice-switch]
+===== The switch
+
+`SIGUSR1` serves a stop and a slice, and the handler looks for a stop first
+(`host/zig/src/stop.zig`, `preempt.zig`). It copies the thread and vector registers of
+Roc's code into the job's `Task`, and the thread goes on in `away`, below the red zone of the job's
+stack. This function lets the thread go and comes back on one that the job was
+given. It ends with an instruction that no processor has. The handler of that trap puts
+the registers back, because ordinary code cannot set all of them and also jump. It knows the trap by
+its address, and any other stays a crash. A signal that the thread sends to itself would do
+the same, but its `pthread_kill` would never return, and no document says that this is safe. A
+breakpoint would stop lldb, which cannot be told to let one pass.
+
+* Roc's code may be anywhere when it stops, such as in the middle of a
+reference count. Nothing else touches the instance until the job goes on.
+* What Roc keeps for a thread, or below the red zone, would be lost. The check
+of the compiled code (`tests/tool/roc_code.py`) refuses a compiler that does either.
+* No job gives way on an Intel Mac, because no test of the switch has passed on one.
+Under Rosetta it ended with `SIGILL` after 186 switches, and the cause is not known. On a
+real Intel Mac, `build/zig/switch-dev` with `anyway` as its second argument runs the switch all the same.
+`tests/tool/roc_code.py` has to learn to read Intel programs before the switch is on there.
 
 [#streams]
 ==== Streams
@@ -1214,8 +1245,10 @@ handler itself takes no lock and allocates nothing.
 The handler runs on the stack that zio gives each executor for faults. macOS
 ends the process with SIGILL when it cannot write the frame of a signal. On the
 jobs' own stacks that happened now and then in the runtime's stress test, whose
-jobs used little of them, and the reason is not known. The plan "Preempt a job
-that computes past its slice" has what was ruled out. A nearly full stack would
+jobs used little of them: in 7 of 121 runs, and in none of 60 with the executor's
+signal stack. The reason is not known. It was not frames that pile up, a stack
+pointer between two stacks, a stack given back, or pages that are not committed or
+that nothing has touched. A nearly full stack would
 end the process in the same way, and the stress test holds that it no longer does.
 
 The handler always returns, and the job then jumps. A jump out of the handler

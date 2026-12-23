@@ -3,6 +3,7 @@
 #define ROC_TEST_ENGINE_STUB_H
 
 #include "../bridging.h"
+#include <stdbool.h>
 
 typedef enum {
     ROC_TEST_ASK,
@@ -70,6 +71,12 @@ PrepareForHost roc_test_failing_preparation(RocList job, RocList handles);
 uint8_t roc_test_preparation_status(void);
 // A job that never ends by itself, in the segment of Roc's own code.
 RocList roc_test_endless_job(RocList job, RocList handles);
+// Job 0 never ends. Any other waits for its event first, if `waits`, and then computes
+// until `roc_test_computing_end`. `roc_test_computing_begun` counts those that compute.
+RocList roc_test_computing_job(RocList job, RocList handles);
+void roc_test_computing_begin(bool waits);
+void roc_test_computing_end(void);
+uint32_t roc_test_computing_begun(void);
 // A preparation that crashes, never ends or gives a state, as the last four
 // bytes of its input say, with memory for its state already taken.
 enum { ROC_TEST_CRASHES, ROC_TEST_ENDLESS, ROC_TEST_PREPARES };

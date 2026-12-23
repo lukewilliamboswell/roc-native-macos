@@ -28,6 +28,8 @@ main =
 			copied.registration(),
 			read_while_written.registration(),
 			transactions.registration(),
+			computed.registration(),
+			spin.registration(),
 			filled.registration(),
 			write_large.registration(),
 			keep.registration(),
@@ -185,6 +187,51 @@ held = Worker.task({
 		)
 	},
 })
+
+## Compute for longer than a slice in a transaction, whose end the others wait for, and
+## then without end.
+computed : Worker.Task({}, List(Str), Problem)
+computed = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/computed",
+	run!: |_| {
+		db = Sqlite.open_app_db!({ name: "visits" }) ? |problem| Open(problem)
+		create_schema!(db) ? |problem| Query(problem)
+		turns = db.transaction!(
+			|open| {
+				_ = open.execute!({ sql: "INSERT INTO visits (note) VALUES ('Computed')" }) ? |problem| Query(problem)
+				start = now_ms!()
+				var $turns = 0.U64
+				while now_ms!() < start + 5_000 {
+					$turns = $turns + 1
+				}
+				Ok($turns)
+			},
+		) ? |problem| match problem {
+			Db(error) => Query(error)
+			User(error) => error
+		}
+		Ok(never_ends(turns))
+	},
+})
+
+now_ms! : () => I64
+now_ms! = || System.read_wall_clock!() ?? 0
+
+## Neither allocates nor calls the host, so only a stop ends it.
+spin : Worker.Task(U64, List(Str), Problem)
+spin = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/spin",
+	run!: |start| Ok(never_ends(start)),
+})
+
+never_ends : U64 -> List(Str)
+never_ends = |start| {
+	var $n = start + 2
+	while $n != 1 {
+		$n = if ($n > 1_000) 2 else $n + 1
+	}
+	[]
+}
 
 ## With a transaction and a stream open, take this many MiB, and then an hour.
 filled : Worker.Task(U64, List(Str), Problem)
@@ -427,7 +474,7 @@ endless_kept = Worker.task({
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64), Writing]
+Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64), Writing, Computing]
 
 ## A job that writes beside one that keeps the database busy. The first look
 ## finds the busy one, the second answers while the other waits, and then the
@@ -498,6 +545,7 @@ view = ||
 			Ui.button("Fill 1 MiB", { on_press: ask_for(Filling(1)) }),
 			Ui.button("Fill 16 MiB", { on_press: ask_for(Filling(16)) }),
 			Ui.button("Write a large note", { on_press: ask_for(Writing) }),
+			Ui.button("Compute in a transaction", { on_press: ask_for(Computing) }),
 			Ui.button("Hold a transaction", { on_press: Engine.handle(|_| [cells.beside.set(Transaction)]) }),
 			Ui.button("Write beside a writer", { on_press: Engine.handle(|_| [cells.beside.set(FirstLook)]) }),
 			Ui.button("Keep a database", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| { ..kept, ask: Keep })]) }),
@@ -561,6 +609,8 @@ plan = |scene| match scene {
 	Transacting => [transactions.ask({})]
 	Filling(mib) => [filled.ask(mib)]
 	Writing => [write_large.ask({})]
+	# An older job never ends, and a younger one writes.
+	Computing => [spin.ask(2), computed.ask({}), visit.ask({}).map_ok(|rows| rows.to_list().map(|row| Str.inspect(row)))]
 	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }
 

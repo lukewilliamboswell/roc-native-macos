@@ -19,6 +19,8 @@ module worker_pool_capture {
     else if (row.name == "forgot") rules::capture_forgot(row.args)
     else if (row.name == "cancel") rules::capture_cancel(row.args)
     else if (row.name == "timedOut") rules::capture_timedOut(row.args)
+    else if (row.name == "goFirst") rules::capture_goFirst(row.args)
+    else if (row.name == "quit") rules::capture_quit(row.args)
     else if (row.name == "overran") rules::capture_overran(row.args)
     else if (row.name == "parked") rules::capture_parked(row.args)
     else if (row.name == "resumed") rules::capture_resumed(row.args)

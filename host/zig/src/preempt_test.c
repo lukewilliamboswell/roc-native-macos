@@ -90,7 +90,7 @@ static void turn_and_check(uint64_t *seed) {
     check((after.control & toward_zero) == toward_zero, "the rounding of floating point changed");
 }
 #else
-#error "write the registers of Intel for the open check of plans/workers/14"
+#error "write the registers of Intel before jobs give way there"
 #endif
 
 static uint8_t register_job(void *context) {
@@ -278,12 +278,65 @@ static void turns(void) {
     for (unsigned i = 0; i < 2 * limit + 1; i++) end(&line[i]);
 }
 
+// It holds what others wait for until it has had enough, and then computes on.
+static atomic_bool released;
+static uint8_t keeping_job(void *context) {
+    struct job *job = context;
+    zl_keep(1);
+    atomic_store(&job->running, true);
+    if (_setjmp(job->guard) == 0) {
+        count_until(&job->turns, &job->enough);
+        zl_keep(0);
+        count_until(&job->turns, &released);
+    }
+    atomic_store(&job->over, true);
+    return 0;
+}
+
+static void await_slices(struct job *job, uint32_t wanted, const char *what) {
+    for (unsigned ms = 0; test_slices(job->handle) < wanted; ms++) {
+        check(ms < 30000, "no %s in 30 seconds", what);
+        usleep(1000);
+    }
+    check(test_slices(job->handle) == wanted, "%s: %u times", what, test_slices(job->handle));
+}
+
+// One that holds something keeps its thread, and gives way as soon as it has let go.
+// One that goes first then has the thread of an older one.
+static void keeps_and_goes_first(void) {
+    static struct job elder[limit], keeping, late;
+    atomic_store(&released, false);
+    zl_hold(1);
+    for (unsigned i = 0; i < limit; i++) begin(&elder[i], counting_job), await(&elder[i].running, "start of a job");
+    begin(&keeping, keeping_job), await(&keeping.running, "start of a job");
+    begin(&late, counting_job);
+    zl_skip(10);
+    ask_often(&keeping, 1000);
+    check(test_slices(keeping.handle) == 0 && !atomic_load(&late.running), "a job gave way with what others wait for");
+    check(zl_settled(zl_mark()), "a job that keeps its thread was due");
+    zl_skip(10);
+    await(&late.running, "first slice beside a job that keeps its thread");
+    check(test_slices(keeping.handle) == 0, "a job gave way with what others wait for");
+    atomic_store(&keeping.enough, true);
+    await_slices(&keeping, 1, "a job that had let go gave way");
+
+    zl_go_first(keeping.handle);
+    await_slices(&elder[limit - 1], 1, "an older job gave way to the first");
+    atomic_store(&released, true);
+    await(&keeping.over, "end of the job that goes first");
+    for (unsigned i = 0; i < limit; i++) end(&elder[i]);
+    end(&late);
+    zl_drop(keeping.handle);
+    zl_hold(0);
+}
+
 int main(int argc, char **argv) {
     const uint64_t wanted = argc > 1 ? strtoull(argv[1], NULL, 10) : 20000;
     faults();
     check(zl_start(limit, stack) == 1, "start the runtime");
     test_code(&jobs_start, &jobs_end);
     turns();
+    keeps_and_goes_first();
     registers(wanted);
     static struct job moved;
     enum { forced = 200 };
