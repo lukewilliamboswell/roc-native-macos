@@ -3,7 +3,7 @@ title: Keep a TCP connection open between jobs
 area: network
 kind: feature
 size: S
-depends_on: ["Open TCP and TLS connections from a worker job with `Tcp`", "Move a handle between the page and a job", Replay TCP connections from fixtures in specs, "Validate logs of real host runs against the Quint models"]
+depends_on: ["Open TCP and TLS connections from a worker job with `Tcp`", "Move a handle between the page and a job", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
 touches: [platform/Tcp.roc, host/effects/Tcp.swift, host/core/TcpState.swift, host/workers/Workers.swift, host/tests/, models/tcp_connection.qnt, tests/star/tcp/, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/tcp, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc]
 ---
@@ -44,13 +44,13 @@ Sending a `Connection` moves it (`Sending.moves` on `HandleKind` `24`). The send
 
 The move itself, the ledger of who holds a handle and what happens to a handle in a request cancelled while queued, belong to "Move a handle between the page and a job". This issue is what a connection adds.
 
-- The `TcpState` record (`host/core/TcpState.swift`) travels with the handle: its inbox, its outstanding receive and what the peer did. Bytes that arrive while the page or a queued request holds the connection stay in the inbox for the next job. Once the inbox holds 1 MiB no further receive is issued, so TCP's own flow control holds the server back.
+- The `TcpState` record (`host/core/TcpState.swift`) travels with the handle: what a receive left unread, its outstanding receive and what the peer did. No receive starts while the page or a queued request holds the connection, so bytes that arrive meanwhile stay with macOS, and TCP holds the server back.
 - A completion sets the connection's event (`zl_event_set`), and only the job that holds the connection can be parked at it. While no job holds it nothing is parked: the result waits in `TcpState` and the event stays set, and the next holder's first call checks the record under lock before calling `zl_event_wait`. The holder is changed under the record's lock on the thread that performs the move.
-- A connection with a call in flight is pinned, and "Move a handle between the page and a job" sends no pinned resource. A job cannot be inside a call on a connection and answer with it at once, so for the host such a send is a fatal error and not an answer. A receive that a timed-out read left outstanding is not a call in flight: the connection moves with it, and its bytes reach the inbox for the next holder.
-- The peer may end the connection while the page holds it. The next job's read drains the inbox and answers `Closed`, and the app connects again.
+- A connection with a call in flight is pinned, and "Move a handle between the page and a job" sends no pinned resource. A job cannot be inside a call on a connection and answer with it at once, so for the host such a send is a fatal error and not an answer. A receive that a timed-out read left outstanding is not a call in flight: the connection moves with it, and its bytes are for the next holder.
+- The peer may end the connection while the page holds it. The next job's read gives what is left and then answers `Closed`, and the app connects again.
 - A stop of the job that used to hold a connection does not cancel it. A stop of the job that holds it now force-cancels it (`nw_connection_force_cancel`), and the page's cell then holds a dead handle.
 - Calling `read!`, `write!`, `start_tls!`, `close!`, or draining `chunks`/`lines` on the page (or inside `prepare!`) answers `WrongContext` (`254`). When the page drops a connection, `close()` runs on the closing queue and calls `nw_connection_cancel`, which does not wait.
-- A connection that arrives in a job counts toward that job's 16 (`NotSent(TooManyHandles)` if a request has more than 16, and the page keeps them) and stays inside the app's 64.
+- A connection that arrives in a job counts towards that job's limit and the app's (`NotSent(TooManyHandles)` if a request has more than a job can hold, and the page keeps them). Both limits are network/06's.
 - The deadlines are per call, so a connection that waited an hour in a cell has its full `io_timeout` for the next read.
 
 A connection opened with `upgrade: StartTls` moves in either `PlainUpgradable` or `Protected` phase (`Upgrading` is impossible because `start_tls!` pins the slot). No symbol joins the catalog.
@@ -63,7 +63,7 @@ Quint. `models/tcp_connection.qnt` gains a holder (`Page`, a queued request or a
 - `invWakeGoesToHolder`: only the job that holds a connection is ever parked at its event, and a completion that finds no job parked leaves the event set and its result in the record;
 - `invNoMoveWhilePinned`: a connection moves only while no call is in flight on it, and it may move with a receive outstanding;
 - `invBytesInOrderOnce` across moves: what successive holders read, taken together, is a prefix of what the peer sent;
-- `invIdleInboxBounded`: while no job holds the connection, the inbox stays within its bound and at most one receive is outstanding;
+- `invIdleBounded`: while no job holds the connection, no receive starts, at most one is outstanding, and what is kept stays within one receive;
 - `invStopHitsCurrentHolder`: a stop set on a job cancels only connections that job holds;
 - `invCancelledRequestCloses`: a connection in a request cancelled while queued is cancelled once.
 
@@ -75,14 +75,14 @@ roc-star. `tests/star/tcp/correctness.roc` gains one property: a generated recor
 
 ## Tests
 
-Every connection in these specs of `tests/apps/tcp` is replayed from a fixture.
+These specs of `tests/apps/tcp` run with `(live-effects tcp)` against the server of the gate. Where a line below says fixture, that server plays the part.
 
 - `(expect-connections :open 1)` is a new expectation that reads how many connections the host holds open.
 - A fixture with two requests and two responses in one `connection` block: the spec checks twice and expects one open connection and the second response.
 - A fixture whose block ends after the first response: the second check shows `Closed`, then reconnects with the next block.
 - A spec stops a check mid-read and expects no open connection, and tests dropping a `Connection` on the page (`(expect-connections :open 0)`).
 - The fixture sends a `Connection` and then uses its own copy, and shows `Closed`.
-- `host/tests/TcpTests.swift` covers receiving bytes while the connection rests on the page, sending >16 `Connection` handles in one request (`NotSent(TooManyHandles)`, and the page keeps them), and moving a `StartTls` connection both before and after upgrade.
+- `host/tests/TcpTests.swift` covers receiving bytes while the connection rests on the page, sending more `Connection` handles in one request than a job can hold (`NotSent(TooManyHandles)`, and the page keeps them), and moving a `StartTls` connection both before and after upgrade.
 
 ## Documentation
 
@@ -98,14 +98,14 @@ This ships with a fixture and no example. The fixture `tests/apps/tcp` gains Sen
 
 ## Decisions
 
-- Allow moving connections that have an outstanding `nw_connection_receive`, while forbidding moves when a call is pinned. Network.framework cannot cancel a single receive independently of closing the connection, so an unpinned receive left behind by a timed-out `read!` travels safely in `TcpState` into the inbox for the next holder, whereas an active call pins the slot and cannot move.
+- Allow moving connections that have an outstanding `nw_connection_receive`, while forbidding moves when a call is pinned. Network.framework cannot cancel a single receive independently of closing the connection, so an unpinned receive left behind by a timed-out `read!` travels in `TcpState` to the next holder, whereas an active call pins the slot and cannot move.
 
 ## Performance
 
-- **What can grow:** requests sent on one connection, bytes waiting while the page holds it and connections held. Moving one must cost the same whatever its inbox holds, and a resting connection costs no thread, turn or wakeup.
-- **Record:** the reuse, closed and cancel specs in `tests/apps/tcp`. Add a scenario in `bench/app` that sends 1, 10 and 100 requests on one kept connection, and one that holds 1, 8 and 64 idle.
-- **Expected cost:** one connect for the session, checked with `(expect-connections :open 1)`. Each request is one job and one answer turn with one handle moved, and the hundredth allocates what the first did. The inbox stops at 1 MiB and is never copied by a move.
-- **Look for:** the inbox copied on each move, a new event or queue for each holder, and a reconnect after every superseded request.
+- **What can grow:** requests sent on one connection, bytes waiting while the page holds it and connections held. Moving one must cost the same whatever it keeps, and a resting connection costs no thread, turn or wakeup.
+- **Record:** the reuse, closed and cancel specs in `tests/apps/tcp`. Add a scenario in `bench/app` that sends 1, 10 and 100 requests on one kept connection, and one that holds 1, 16 and 256 idle.
+- **Expected cost:** one connect for the session, checked with `(expect-connections :open 1)`. Each request is one job and one answer turn with one handle moved, and the hundredth allocates what the first did. What it keeps is under 64 KiB and is never copied by a move.
+- **Look for:** kept bytes copied on each move, a new event or queue for each holder, and a reconnect after every superseded request.
 - **Queries:** `workers`, `turns`, `allocations`, `resources` (threads and CPU at rest) and `transitions` for connects and moves.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
@@ -113,7 +113,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Tcp.Connection` exposes derived `is_eq : _`, `encoder_for`, and `parser_for` matching `HandleWire` for handle kind `24` (`Sending.moves`).
-- [ ] `host/effects/Tcp.swift`, `host/core/TcpState.swift`, and `host/workers/Workers.swift` reject moving pinned connections (`Lost(Contract)`), enforce the 16-per-job / 64-per-app caps on move, preserve buffered inbox bytes and outstanding receives across moves, support moving `StartTls` connections in `PlainUpgradable` or `Protected` phases, return `Closed` on use-after-move and `WrongContext` (`254`) on page calls, and cancel without blocking on page drop.
+- [ ] `host/effects/Tcp.swift`, `host/core/TcpState.swift`, and `host/workers/Workers.swift` reject moving pinned connections (`Lost(Contract)`), enforce the limits of a job and of the app on a move, preserve kept bytes and outstanding receives across moves, support moving `StartTls` connections in `PlainUpgradable` or `Protected` phases, return `Closed` on use-after-move and `WrongContext` (`254`) on page calls, and cancel without blocking on page drop.
 - [ ] `models/tcp_connection.qnt` passes `quint test` and `quint run --mbt` (all 7 new invariants and 6 witnesses); `host/tests/TcpConnectionModelTests.swift` and `host/tests/TcpTests.swift` pass under plain/ASan/TSan; capture validation passes on loopback host tests and `tests/apps/tcp`.
 - [ ] `tests/star/tcp/{correctness,perf}.roc` (`max_growth: Linear`), `cli/Spec.roc` / `scripts/src/Spec.roc` (`expect-connections`), and `tests/apps/tcp` specs pass; `docs/services.adoc`, `docs/connections.adoc`, `docs/specs.adoc`, `docs/architecture-services.adoc`, and release notes are updated; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
