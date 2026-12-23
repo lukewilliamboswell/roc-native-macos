@@ -17,7 +17,7 @@ main = Engine.program_store(
 	{ storage_keys: [Bench.scenario_key, Bench.size_key], max_inflight: 4096 },
 	|boot| {
 		config = Bench.from_boot(boot)
-		filled = store.with_initial(cells.page.items.rows, Bench.items(config)).with_initial(cells.page.shown, config.scenario != Windows)
+		filled = store.with_initial(cells.items.rows, Bench.items(config)).with_initial(cells.page.shown, config.scenario != Windows)
 		match config.scenario {
 			LongText => filled.with_initial(cells.page.text, Bench.prose(config.size))
 			MixedText => filled.with_initial(cells.page.text, Bench.mixed_prose(config.size))
@@ -33,8 +33,8 @@ grants = Grants.use([Grants.workers, Grants.sqlite])
 store = Engine.store(
 	Stress,
 	{
+		items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
 		page: {
-			items: Engine.selectable_table({ rows: Engine.Table.empty({}), selectable: |_, _| Bool.True }),
 			query: Engine.cell({ reverse: Bool.False, evens: Bool.False, search: "" }),
 			selected: Engine.cell(Nobody),
 			round: Engine.cell(0.U64),
@@ -56,8 +56,8 @@ store = Engine.store(
 ## 0.1.0 then builds the store again at each reference to `cells`.
 # TODO(open-top-level)
 cells : {
+	items : Engine.SelectableTable(_, U64, U64),
 	page : {
-		items : Engine.SelectableTable(_, U64, U64),
 		query : Engine.Cell(_, Bench.Query),
 		selected : Engine.Cell(_, [Nobody, Picked(U64)]),
 		round : Engine.Cell(_, U64),
@@ -86,7 +86,7 @@ view = |config| match config.scenario {
 					{
 						title: key.map(|id| Title("Window ${id.to_str()}")),
 						startup: { size: Size({ width: 320, height: 200 }) },
-						close: Handle(Engine.handle_by(key, |id, _| [cells.page.items.rows.update(|table| table.remove(id))])),
+						close: Handle(Engine.handle_by(key, |id, _| [cells.items.rows.update(|table| table.remove(id))])),
 					},
 					Ui.text(item_label(key, item), {}),
 				),
@@ -111,9 +111,9 @@ bench_window = |config| Ui.window(
 			Ui.hstack(
 				{ spacing: 6 },
 				[
-					command("Change one", [cells.page.items.rows.update(Bench.change_one)]),
-					command("Change tenth", [cells.page.items.rows.update(Bench.change_tenth)]),
-					command("Change all", [cells.page.items.rows.update(Bench.change_all), cells.page.round.update(|n| n + 1)]),
+					command("Change one", [cells.items.rows.update(Bench.change_one)]),
+					command("Change tenth", [cells.items.rows.update(Bench.change_tenth)]),
+					command("Change all", [cells.items.rows.update(Bench.change_all), cells.page.round.update(|n| n + 1)]),
 					command("Reorder", [cells.page.query.update(|query| { ..query, reverse: !query.reverse })]),
 					command("Filter", [cells.page.query.update(|query| { ..query, evens: !query.evens })]),
 					command("Toggle", [cells.page.shown.update(Bool.not)]),
@@ -133,7 +133,7 @@ command = |caption, writes| Ui.button(Engine.const(caption), { enabled: Engine.c
 ## Every row in the query's order, all of them mounted.
 rows : _ -> Elem(Engine.StoreRoot(_))
 rows = |template| Engine.table_view(
-	cells.page.items.rows,
+	cells.items.rows,
 	{ query: cells.page.query.signal(), plan: Bench.plan, window: Engine.const(Engine.every_row) },
 	template,
 )
@@ -154,8 +154,8 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Inserts => Ui.vstack(
 		{ spacing: 4 },
 		[
-			Ui.button("Insert all", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.items.rows.set(Bench.inserted(size))]) }),
-			Ui.text(cells.page.items.rows.signal().map(|table| "${table.len().to_str()} rows"), {}),
+			Ui.button("Insert all", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.rows.set(Bench.inserted(size))]) }),
+			Ui.text(cells.items.rows.signal().map(|table| "${table.len().to_str()} rows"), {}),
 		],
 	)
 	LongText => long_text(320, |round| Bench.prose(size + round))
@@ -176,7 +176,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Windows => Ui.text("Every row has its own window.", {})
 	Sheet => Ui.sheet(
 		{ presentation: cells.page.open.signal().map(|open| if (open) Presented else Dismissed), on_cancel: Engine.does([cells.page.open.set(Bool.False)]), label: "Bench sheet" },
-		Ui.vstack({ spacing: 2, padding: All(12) }, [Ui.button("Close", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.open.set(Bool.False)]) }), Ui.button("Change first", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.items.rows.update(Bench.change_one)]) }), rows(|key, item| Ui.text(item_label(key, item), {}))]),
+		Ui.vstack({ spacing: 2, padding: All(12) }, [Ui.button("Close", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.page.open.set(Bool.False)]) }), Ui.button("Change first", { enabled: Engine.const(Bool.True), on_press: Engine.does([cells.items.rows.update(Bench.change_one)]) }), rows(|key, item| Ui.text(item_label(key, item), {}))]),
 	)
 	Popover => Ui.popover(
 		{
@@ -191,7 +191,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 		{ columns: FixedColumns(32), width: Fixed(640) },
 		[rows(|key, item| Ui.asset_image_s("tile.png", key.map2(item.signal(), |id, value| Ui.AssetImageProps.{ description: Described(Bench.label(id, value)), width: Fixed(16), height: Fixed(16), scaling: if (value % 2 == 0) Fit else Stretch })))],
 	)
-	Surface => Ui.surface(cells.page.items.rows.signal().map(Bench.marks), { description: Described({ label: Engine.const("Bench drawing") }), width: Fixed(480), height: Fixed(320) })
+	Surface => Ui.surface(cells.items.rows.signal().map(Bench.marks), { description: Described({ label: Engine.const("Bench drawing") }), width: Fixed(480), height: Fixed(320) })
 	Churn => Engine.when(
 		cells.page.shown.signal(),
 		|| Ui.vstack(
@@ -304,11 +304,11 @@ list_rows = || {
 			Engine.watch_latest(
 				cells.ticking.signal(),
 				|on| if (on) [Engine.interval(100)] else [],
-				Engine.react(|_, _| [cells.page.items.rows.update(Bench.change_three)]),
+				Engine.react(|_, _| [cells.items.rows.update(Bench.change_three)]),
 			),
 			Ui.table_list(
 				{ label: "Bench rows", opening_height: 420, sort: Engine.const(Unsorted) },
-				SelectOne({ table: cells.page.items }),
+				SelectOne({ table: cells.items }),
 				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|key, item| Ui.table_row(
 					{},
@@ -316,7 +316,7 @@ list_rows = || {
 				),
 			),
 			Engine.selected_in(
-				cells.page.items,
+				cells.items,
 				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|{ only, .. }| Ui.text(
 					only.map(
@@ -335,7 +335,7 @@ list_rows = || {
 ## Three columns, a sort, and a selection of many rows.
 table_rows : () -> Elem(Engine.StoreRoot(_))
 table_rows = || {
-	chosen_count = cells.page.items.selection.len_with_hidden()
+	chosen_count = cells.items.selection.len_with_hidden()
 	Ui.vstack(
 		{ spacing: 4, align: Fill, width: Fixed(520) },
 		[
@@ -351,7 +351,7 @@ table_rows = || {
 					sort: cells.page.query.signal().map(|query| if (query.reverse) Descending("key") else Ascending("key")),
 					on_sort: Handled(Engine.handle(|asked| [cells.page.query.update(|query| { ..query, reverse: asked == Descending("key") })])),
 				},
-				SelectMany({ table: cells.page.items }),
+				SelectMany({ table: cells.items }),
 				{ query: cells.page.query.signal(), plan: Bench.plan },
 				|key, item| Ui.table_row(
 					{},
@@ -362,7 +362,7 @@ table_rows = || {
 					],
 				),
 			),
-			Ui.text(chosen_count.map2(cells.page.items.rows.signal().map(|table| table.len()), Bench.chosen_text), {}),
+			Ui.text(chosen_count.map2(cells.items.rows.signal().map(|table| table.len()), Bench.chosen_text), {}),
 		],
 	)
 }
@@ -421,7 +421,7 @@ outline_rows = || {
 	Ui.outline(
 		{ label: "Bench outline", opening_height: 420, height: Fixed(420) },
 		Engine.table_view(
-			cells.page.items.rows,
+			cells.items.rows,
 			{
 				query: cells.page.query.signal().map2(folder, |query, open| { query, open }),
 				plan: |{ query, open }| {
@@ -455,7 +455,7 @@ tile_rows = || {
 			on_deselect: Handled(Engine.does([cells.page.selected.set(Nobody)])),
 		},
 		{
-			table: cells.page.items.rows,
+			table: cells.items.rows,
 			view: { query: cells.page.query.signal(), plan: Bench.plan },
 			tile: |key, item| Ui.tile(
 				{ selected: selected.lift().select(), on_select: Engine.handle_by(key, |id, _| [cells.page.selected.set(Picked(id))]) },
@@ -471,7 +471,7 @@ tile_rows = || {
 ## text, and Change all also writes the text of every level.
 nest : U64 -> Elem(Engine.StoreRoot(_))
 nest = |depth| {
-	innermost = Ui.text(cells.page.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {})
+	innermost = Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {})
 	(0.U64).until(depth).fold(
 		innermost,
 		|inside, level| Ui.vstack({ spacing: 0 }, [inside, Ui.text(cells.page.round.signal().map(|round| if (round == 0) "." else "${level.to_str()}.${round.to_str()}"), {})]),
@@ -504,7 +504,7 @@ wrapped_text : U64 -> Elem(Engine.StoreRoot(_))
 wrapped_text = |size| Ui.vstack(
 	{ spacing: 4 },
 	[
-		Ui.text(cells.page.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {}),
+		Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {}),
 		Ui.text(cells.page.round.signal().map(|round| Bench.prose(size + round)), { overflow: Wrap, width: Fixed(500) }),
 	],
 )
@@ -516,7 +516,7 @@ combo = || Ui.combo_box(
 	cells.page.text.signal(),
 	{
 		label: "Options",
-		suggestions: cells.page.items.rows.signal().map(|table| table.to_list().map(|{ key, row }| Bench.label(key, row))),
+		suggestions: cells.items.rows.signal().map(|table| table.to_list().map(|{ key, row }| Bench.label(key, row))),
 		on_input: Engine.handle(|typed| [cells.page.text.set(typed)]),
 	},
 )
@@ -533,7 +533,7 @@ form_fields = || Ui.form(
 						Ui.text(key.map(|id| "Field ${id.to_str()}"), {}),
 						Ui.text_field(
 							item.signal().map(U64.to_str),
-							{ label: key.map(|id| "Field ${id.to_str()}"), enabled: Engine.const(Bool.True), on_input: Engine.handle_by(key, |id, typed| [cells.page.items.rows.update(|table| table.update(id, |value| U64.from_str(typed) ?? value))]) },
+							{ label: key.map(|id| "Field ${id.to_str()}"), enabled: Engine.const(Bool.True), on_input: Engine.handle_by(key, |id, typed| [cells.items.rows.update(|table| table.update(id, |value| U64.from_str(typed) ?? value))]) },
 						),
 					]),
 				),
@@ -1039,7 +1039,7 @@ timers = || Engine.when(
 						Engine.watch(
 							key,
 							|id| [Engine.interval(if (id == 0) 250 else 1000)],
-							Engine.react_by(key, |id, _, _| [cells.page.items.rows.update(|table| table.update(id, |value| value + 1))]),
+							Engine.react_by(key, |id, _, _| [cells.items.rows.update(|table| table.update(id, |value| value + 1))]),
 						),
 					],
 				),
