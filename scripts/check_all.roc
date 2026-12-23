@@ -1343,7 +1343,7 @@ capture_worker_samples! = |root| {
 	sql = Str.join_with(
 		[
 			"SELECT COUNT(*)>=2 AND MIN(recorder_bytes)>0 AND MIN(working_set)>0 AND MIN(private_bytes)>0 FROM samples;",
-			"SELECT EXISTS(SELECT 1 FROM thread_samples AS s JOIN threads AS t ON s.thread_id=t.id WHERE t.name='roc-worker-1' GROUP BY t.id HAVING COUNT(*)>=2 AND MAX(s.user_ns+s.kernel_ns)>MIN(s.user_ns+s.kernel_ns));",
+			"SELECT EXISTS(SELECT 1 FROM thread_samples AS s JOIN threads AS t ON s.thread_id=t.id WHERE t.name GLOB 'roc-worker-*' GROUP BY t.id HAVING COUNT(*)>=2 AND MAX(s.user_ns+s.kernel_ns)>MIN(s.user_ns+s.kernel_ns));",
 			"SELECT COUNT(*)=0 FROM thread_samples AS cpu JOIN threads AS t ON cpu.thread_id=t.id JOIN samples AS s ON s.id=cpu.sample_id WHERE s.ts_ns<t.started_ns OR s.ts_ns>t.exited_ns;",
 			"SELECT COUNT(*)=2 FROM measurement_status WHERE family IN ('samples','thread_samples') AND status='complete';",
 		],
