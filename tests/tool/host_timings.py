@@ -176,7 +176,7 @@ def verify_grid(db, output):
     print("PASS Grid stats and trace agree with the recorded ticks and turns")
 
 
-def run_bench(setup, steps, capture, **settings):
+def run_bench(program, setup, steps, capture, **settings):
     """Drive the built bench app through one spec that is not kept as a file."""
     wire = subprocess.check_output([
         "roc-stable", "scripts/lower_spec.roc", "--",
@@ -185,14 +185,14 @@ def run_bench(setup, steps, capture, **settings):
     env = {key: value for key, value in os.environ.items()
            if key not in ("ROC_STORAGE_SUITE", "ROC_BENCH", "ROC_TRACE", "ROC_POISON")}
     env.update(settings, ROC_HOST_OBSERVE=f"lossless,to={capture}")
-    return subprocess.run(["bench/app/app", "--spec", "bench/app"], env=env, input=wire, text=True,
+    return subprocess.run([program, "--spec", "bench/app"], env=env, input=wire, text=True,
                           timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
-def grid():
+def grid(program):
     with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as tmp:
         capture = Path(tmp) / "grid.db"
-        run = run_bench('(live-effects) (local-storage "bench-scenario" "grid") (local-storage "bench-size" "400")',
+        run = run_bench(program, '(live-effects) (local-storage "bench-scenario" "grid") (local-storage "bench-size" "400")',
                         '(wait 100) (sweep 40 60 200 150 12 5) (wait 700) (stats)', capture,
                         ROC_BENCH="1", ROC_TRACE="1", ROC_POISON="1")
         try:
@@ -240,13 +240,13 @@ def verify_rows(db, output, forced, count):
     assert first_display[0].endswith(f"| shown layout {ms(layout)} display {ms(display)}"), first_display
 
 
-def rows():
+def rows(program):
     with tempfile.TemporaryDirectory(dir=Path("build").resolve()) as tmp:
         for forced in (True, False):
             scrolls = "(scroll 30) (scroll 70) (scroll 160) (scroll 0)"
             steps = f'(phase "scroll") {scrolls} (stats)' if forced else scrolls
             capture = Path(tmp) / f"rows-{forced}.db"
-            run = run_bench('(live-effects) (local-storage "bench-scenario" "list") (local-storage "bench-size" "200")',
+            run = run_bench(program, '(live-effects) (local-storage "bench-scenario" "list") (local-storage "bench-size" "200")',
                             steps, capture, **({"ROC_BENCH": "1"} if forced else {}))
             try:
                 run.check_returncode()
@@ -260,8 +260,9 @@ def rows():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--bench"]:
-        grid()
-        rows()
+    if sys.argv[1:2] == ["--bench"]:
+        program = sys.argv[2]
+        grid(program)
+        rows(program)
     else:
         check_sources()

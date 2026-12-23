@@ -56,7 +56,7 @@ Repo := [].{
 	## Whether a run writes, runs or removes the apps' programs, or writes
 	## captures. Two such runs in one checkout must take turns.
 	shares_programs : List(Str) -> Bool
-	shares_programs = |chosen| chosen.any(|stage| ["build", "test", "examples", "fixtures", "bench"].contains(stage))
+	shares_programs = |chosen| chosen.any(|stage| ["build", "test", "examples", "fixtures", "bench", "models"].contains(stage))
 
 	## Every stage and part of a stage that this run did not cover.
 	not_run : Tier, List(Str) -> List(Str)
@@ -994,10 +994,24 @@ Repo := [].{
 	app_binary : Str -> Str
 	app_binary = |name| if (name == "assets") "assets-fixture" else name
 
-	## Whose programs a spec stage runs. A run that records builds its own,
-	## where a smoke run keeps them.
+	## Whose programs a stage runs: the `build` stage's when the run has one,
+	## and otherwise its own, where a smoke run keeps them.
 	program_tier : Tier, Bool -> Tier
-	program_tier = |tier, update| if (update) Smoke else tier
+	program_tier = |tier, built| if (built) tier else Smoke
+
+	## `--link-inputs DIR` apart from what `Repo.selection` reads.
+	link_inputs : List(Str) -> Try({ link_inputs : Str, args : List(Str) }, [NoDirectory])
+	link_inputs = |args|
+		match args {
+			[] => Ok({ link_inputs: "", args: [] })
+			["--link-inputs", dir, .. as rest] if !dir.starts_with("--") => Repo.link_inputs(rest).map_ok(|found| { ..found, link_inputs: dir })
+			["--link-inputs", ..] => Err(NoDirectory)
+			[first, .. as rest] => Repo.link_inputs(rest).map_ok(|found| { ..found, args: [first].concat(found.args) })
+		}
+
+	## What `scripts/build.roc` takes for them.
+	link_args : Str -> List(Str)
+	link_args = |dir| if (dir.is_empty()) [] else ["--link-inputs", dir]
 
 	## An app's own program: the shipped build beside its sources, or a smoke
 	## run's, kept apart so that neither tier can test the other's.
@@ -1151,9 +1165,12 @@ expect Repo.selection(["--", "examples", "--update"]) == Ok({ stages: ["examples
 expect Repo.selection(["test", "build"]) == Ok({ stages: ["build", "test"], update: Bool.False, tier: Full })
 expect Repo.selection(["bogus"]) == Err(Unknown("bogus"))
 
-## `--update` records from the programs it built, not from a full build's.
-expect Repo.app_program(Repo.program_tier(Full, Bool.True), "examples/counter", "src/main.roc").output == "build/smoke/examples/counter/counter"
-expect Repo.app_program(Repo.program_tier(Full, Bool.False), "examples/counter", "src/main.roc").output == "examples/counter/counter"
+## A run without `build` runs what it builds itself, not an earlier full
+## build's.
+expect Repo.app_program(Repo.program_tier(Full, Bool.False), "examples/counter", "src/main.roc").output == "build/smoke/examples/counter/counter"
+expect Repo.app_program(Repo.program_tier(Full, Bool.True), "examples/counter", "src/main.roc").output == "examples/counter/counter"
+expect Repo.link_inputs(["examples", "--link-inputs", "build/li"]) == Ok({ link_inputs: "build/li", args: ["examples"] })
+expect Repo.link_inputs(["--link-inputs"]) == Err(NoDirectory) and Repo.link_args("") == []
 
 ## A smoke run takes stage names in any position and keeps the gate's order.
 expect Repo.selection(["--smoke"]) == Ok({ stages: Repo.smoke_stages, update: Bool.False, tier: Smoke })

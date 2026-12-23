@@ -151,12 +151,11 @@ Every example, fixture app and bench keeps its tests as an app does, under
 `tests/fixtures/`, named relative to the example, and its
 roc-star suites in `tests/star/`. Every example has at least one
 test spec that `Spec.portable` accepts. `blueprint run examples` runs each spec from the example's
-directory against the built app (`EXAMPLES="todos mandelbrot"` runs only
-those examples'), with a 120-second deadline. A new example needs a spec:
+directory against the app, which it builds first (`EXAMPLES="todos mandelbrot"`
+runs only those examples'), with a 120-second deadline. A new example needs a spec:
 write it with `(expect-dump _)` where a dump helps, run
 `blueprint run examples -- --update`, and review the dumps it wrote before
-committing them. It builds the host and the apps it records, so it needs no
-earlier build, and `EXAMPLES` limits it to those apps. The `specs` stage of `check` parses every spec, on any
+committing them. The `specs` stage of `check` parses every spec, on any
 system. The examples' specs and an app's (`roc run macos test`) are run by the
 same modules, `cli/Spec.roc` and `cli/SpecRun.roc`, which the scripts copy
 byte for byte, so `roc run macos test` in an example's directory runs the

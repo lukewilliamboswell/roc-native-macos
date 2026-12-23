@@ -68,7 +68,7 @@ jobs:
       - name: Build the host, examples and fixture apps against the candidate
         run: blueprint run build -- --link-inputs build/link-inputs
       - name: Run example and fixture specs against it
-        run: blueprint run check -- examples fixtures
+        run: blueprint run check -- examples fixtures --link-inputs build/link-inputs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: link-input-candidate
@@ -116,7 +116,7 @@ jobs:
       - name: Build examples and fixture apps for Intel against the candidate
         run: roc-stable scripts/build.roc -- --link-inputs build/link-inputs
       - name: Run example and fixture specs against it
-        run: roc-stable scripts/check_all.roc -- examples fixtures
+        run: roc-stable scripts/check_all.roc -- examples fixtures --link-inputs build/link-inputs
 
   assemble:
     name: Attest and hand over the exact candidate

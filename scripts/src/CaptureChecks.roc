@@ -3,6 +3,7 @@ import cli.Env
 import cli.OsStr
 import cli.Path
 import cli.Random
+import SmokeBuild
 import SpecCase
 import Repo
 import SpecRun
@@ -31,7 +32,7 @@ CaptureChecks := [].{
 		CaptureChecks.check_rows!(thread_frames, frame_rows_sql)?
 		var $paths = [plain, thread, effects, thread_effects, frames, thread_frames]
 		var $worker_file = ""
-		for (app_dir, name) in [
+		required_specs = [
 			("examples/starter", "plain"),
 			("examples/starter", "shaders"),
 			("tests/apps/surface", "bands-metal"),
@@ -48,7 +49,18 @@ CaptureChecks := [].{
 			("tests/apps/workers", "quit"),
 			("tests/apps/worker-resources", "internal"),
 			("tests/apps/worker-waits", "naps"),
-		] {
+		]
+		# Build each app that has a recording to make.
+		wanted = required_specs.keep_if(|(app_dir, name)| !recorded.contains(SpecCase.metadata(root, app_dir, "tests/specs/${name}.scm").capture_path)).map(|(app_dir, _)| app_dir)
+		benches = if (mode == Full) ["bench/app"] else []
+		missing = Set.from_list(wanted.concat(benches)).to_list()
+		if !missing.is_empty() {
+			problems = SmokeBuild.apps!("", missing.map(|found| { dir: found, entry: "src/main.roc" })) ? |_| "Could not build the apps to record."
+			if !problems.is_empty() {
+				return Err(Str.join_with(problems, "\n"))
+			}
+		}
+		for (app_dir, name) in required_specs {
 			paths = app_dir.split_on("/")
 			app_name = paths.last() ?? ""
 			# Only paths from this invocation can supply gate captures. The
@@ -58,7 +70,7 @@ CaptureChecks := [].{
 				saved
 			} else {
 				fresh = "${dir}/${paths.first() ?? ""}-${app_name}-${name}.db"
-				CaptureChecks.spec!(root, app_dir, app_name, name, fresh)?
+				CaptureChecks.spec!(root, app_dir, name, fresh)?
 				fresh
 			}
 			if app_dir == "tests/apps/workers" and name == "file" {
@@ -93,7 +105,7 @@ CaptureChecks := [].{
 		if mode == Full {
 			for name in ["grid@100", "list@1000", "jobs@8"] {
 				path = "${dir}/bench-${name}.db"
-				CaptureChecks.spec!(root, "bench/app", "app", name, path)?
+				CaptureChecks.spec!(root, "bench/app", name, path)?
 				$paths = $paths.append(path)
 			}
 		}
@@ -220,15 +232,13 @@ CaptureChecks := [].{
 		}
 	}
 
-	spec! : Str, Str, Str, Str, Str => Try({}, Str)
-	spec! = |root, app_dir, name, spec_name, path| {
+	spec! : Str, Str, Str, Str => Try({}, Str)
+	spec! = |root, app_dir, spec_name, path| {
 		dir = "${root}/${app_dir}"
 		spec = "tests/specs/${spec_name}.scm"
-		program = "${dir}/${Repo.app_binary(name)}"
-		if !(Path.exists!(Path.utf8(program)) ?? Bool.False) {
-			return Err("Build ${app_dir} before collecting its model capture.")
-		}
-		run = SpecRun.run!({ program, dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [("ROC_HOST_OBSERVE", "lossless,to=${path}")] }) ? |_| "Could not collect a capture from ${app_dir}/${spec}."
+		built = Repo.app_program(Smoke, app_dir, "src/main.roc").output
+		env = SpecCase.assets!(root, app_dir, built).append(("ROC_HOST_OBSERVE", "lossless,to=${path}"))
+		run = SpecRun.run!({ program: "${root}/${built}", dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env }) ? |_| "Could not collect a capture from ${app_dir}/${spec}."
 		match run.outcome {
 			Passed => Ok({})
 			Failed(problems) => Err("${app_dir}/${spec} failed during capture collection.\n${Str.join_with(problems, "\n")}")

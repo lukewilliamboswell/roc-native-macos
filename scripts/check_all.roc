@@ -32,6 +32,7 @@ import src/Upstream
 import src/Spec
 import src/SpecCase
 import src/SpecFile
+import src/SmokeBuild
 import src/SpecRun
 import src/Release
 import src/Files
@@ -50,9 +51,12 @@ import src/TestCost
 ## `--update` writes what a stage records, says so, and runs no more of the
 ## stage than writing takes, so it is not a check: `manual` and `tool` only
 ## generate their files, `matrix` builds each app once, and `examples`,
-## `fixtures` and `bench` run their specs to record them. Those three bring
-## the host up to date first and record from programs they build where a
-## smoke run keeps its own, so they need no earlier build.
+## `fixtures` and `bench` run their specs to record them.
+##
+## A run without the `build` stage runs nothing that an earlier run built:
+## `test`, `examples`, `fixtures` and `bench` bring this Mac's host up to date
+## and build what they run where a smoke run keeps its programs
+## (`SmokeBuild`). `--link-inputs DIR` builds against candidate linker inputs.
 ##
 ## - `pins`: only the scripts pin a compiler, and they pin `roc-stable`
 ##   (`roc-policy check` and `roc-policy check-pins` check the repository
@@ -127,7 +131,13 @@ import src/TestCost
 ## The package compiler is the `roc` on PATH, pinned by Blueprint.
 main! : List(OsStr) => Try({}, _)
 main! = |raw_args| {
-	args = raw_args.map(OsStr.display)
+	{ link_inputs, args } = match Repo.link_inputs(raw_args.map(OsStr.display)) {
+		Ok(found) => found
+		Err(NoDirectory) => {
+			note!("give --link-inputs the directory of a candidate")
+			return Err(Exit(2))
+		}
+	}
 	chosen = match Repo.selection(args) {
 		Ok(selection) => selection
 		Err(Unknown(name)) => {
@@ -153,6 +163,9 @@ main! = |raw_args| {
 		note!("== BENCH RUN: the expensive checks alone, not the gate")
 	}
 	colour = { out: colour!(1), err: colour!(2) }
+	built = chosen.stages.contains("build")
+	# Whose programs the specs run.
+	programs = Repo.program_tier(chosen.tier, built)
 	var $problems = []
 	var $recorded = []
 	var $writer_ns = 0.U64
@@ -187,11 +200,12 @@ main! = |raw_args| {
 		skipped = $unbuilt and Repo.needs_build(chosen.tier).contains(stage)
 		attempt = match stage {
 			_ if skipped => Ok(CaptureRun.none(["SKIPPED because build failed"]))
-			"examples" => examples!(chosen.tier, chosen.update, colour.out)
-			"fixtures" => app_specs!(Fixtures, chosen.tier, chosen.update, colour.out)
-			"bench" => bench!(chosen.tier, chosen.update, colour.out)
+			"test" => test!(chosen.tier, built, link_inputs).map_ok(CaptureRun.none)
+			"examples" => examples!(chosen.tier, built, link_inputs, chosen.update, colour.out)
+			"fixtures" => app_specs!(Fixtures, chosen.tier, built, link_inputs, chosen.update, colour.out)
+			"bench" => bench!(chosen.tier, built, link_inputs, chosen.update, colour.out)
 			"models" => models!(chosen.tier, if ($tested) ["--built"] else [], if ($unbuilt) Err(BuildFailed) else Ok($recorded.map(|item| item.capture_path))).map_ok(CaptureRun.none)
-			_ => run_stage!(stage, chosen.tier, chosen.update, colour.out).map_ok(CaptureRun.none)
+			_ => run_stage!(stage, chosen.tier, link_inputs, chosen.update, colour.out).map_ok(CaptureRun.none)
 		}
 		# A stage that cannot run is a failed stage, and the rest still run.
 		batch = match attempt {
@@ -211,7 +225,7 @@ main! = |raw_args| {
 		$kept = $kept.concat(batch.kept)
 		# A spec that failed stopped early, so its times say nothing more.
 		finished = recorded.drop_if(|run| batch.problems.any(|problem| problem.contains("${run.example.split_on("/").last() ?? ""}/${run.spec}: ")))
-		judged = judge_times!(chosen.tier, set, finished)?
+		judged = judge_times!(programs, set, finished)?
 		# Queries for individual workloads use these same recordings.
 		# Diagnose an incomplete recording before querying its measurements.
 		extra = if (chosen.update or judged.any(|item| !CaptureTimes.is_whole(item))) [] else check_workloads!(recorded)?
@@ -381,8 +395,8 @@ models! = |tier, runner, recordings| {
 	}
 }
 
-run_stage! : Str, Repo.Tier, Bool, Bool => Try(List(Str), _)
-run_stage! = |stage, tier, update, colour|
+run_stage! : Str, Repo.Tier, Str, Bool, Bool => Try(List(Str), _)
+run_stage! = |stage, tier, link_inputs, update, colour|
 	match stage {
 		"pins" => pins!()
 		"engine" => {
@@ -411,7 +425,7 @@ run_stage! = |stage, tier, update, colour|
 				if (problems.is_empty()) render_manual!() else Ok(problems)
 			}
 		"glue" => run!("roc-stable", ["scripts/build.roc", "--", "glue", "--check"])
-		"build" => if (tier == Full) build!() else dev_build!()
+		"build" => if (tier == Full) build!(link_inputs) else dev_build!(link_inputs)
 		"host-tests" => {
 			clear_slowest!()?
 			var $problems = []
@@ -420,7 +434,6 @@ run_stage! = |stage, tier, update, colour|
 			}
 			Ok($problems)
 		}
-		"test" => test!(tier)
 		"star" => run!(
 			"roc-stable",
 			["scripts/star.roc", "--", "test"].concat(
@@ -705,34 +718,14 @@ manual! = || {
 	Ok(Manual.check({ files: $files, evidence, stages: Repo.stages, tracked_specs: $tracked_specs }))
 }
 
-build! : () => Try(List(Str), _)
-build! = || run_with!(Cmd.new("roc-stable").args(["scripts/build.roc"]).env("ROC", "roc"), "scripts/build.roc")
+build! : Str => Try(List(Str), _)
+build! = |link_inputs| run_with!(Cmd.new("roc-stable").args(["scripts/build.roc", "--"].concat(Repo.link_args(link_inputs)).map(OsStr.from_str)).env("ROC", "roc"), "scripts/build.roc")
 
 ## The platform and every app in the dev profile, without the bundles.
-dev_build! : () => Try(List(Str), _)
-dev_build! = || {
-	problems = smoke_build!(apps!()?.map(|(parent, found)| { dir: "${parent}/${found.name}", entry: found.entry }))?
+dev_build! : Str => Try(List(Str), _)
+dev_build! = |link_inputs| {
+	problems = SmokeBuild.apps!(link_inputs, apps!()?.map(|(parent, found)| { dir: "${parent}/${found.name}", entry: found.entry }))?
 	clear_leftovers!()?
-	Ok(problems)
-}
-
-## This Mac's host, compiled incrementally, and these apps' smoke programs.
-smoke_build! : List({ dir : Str, entry : Str }) => Try(List(Str), _)
-smoke_build! = |wanted| {
-	unmade = run_with!(Cmd.new("roc-stable").args(["scripts/build.roc", "--", "--platform", "--native"]).env("ROC", "roc"), "scripts/build.roc -- --platform --native")?
-	if !unmade.is_empty() {
-		return Ok(unmade)
-	}
-	var $programs = []
-	var $selections = []
-	for { dir, entry } in wanted {
-		$selections = $selections.append(VariantFiles.select_in!(dir, BuildCmd, DefaultVariant)?)
-		$programs = $programs.append(Repo.app_program(Smoke, dir, entry))
-	}
-	problems = programs!($programs)?
-	for selection in $selections {
-		VariantFiles.verify!(selection)?
-	}
 	Ok(problems)
 }
 
@@ -812,10 +805,17 @@ scripts! = || {
 	Ok($problems.concat(HostModules.module_map_problems(HostModules.clang, $maps)))
 }
 
-test! : Repo.Tier => Try(List(Str), _)
-test! = |tier| {
+test! : Repo.Tier, Bool, Str => Try(List(Str), _)
+test! = |tier, built, link_inputs| {
+	if !built {
+		# The stops build their own programs, and link them with this host.
+		unbuilt = SmokeBuild.apps!(link_inputs, [])?
+		if !unbuilt.is_empty() {
+			return Ok(unbuilt)
+		}
+	}
 	var $problems = run!("roc", ["test", "platform/main.roc"])?
-	$problems = $problems.concat(declaration_checks!(tier)?)
+	$problems = $problems.concat(declaration_checks!(Repo.program_tier(tier, built))?)
 	var $tests = []
 	var $selections = []
 	for (parent, app_entry) in apps!()? {
@@ -856,9 +856,10 @@ declaration_checks! = |tier| {
 
 ## Counter grants no optional services. Inspect the linked executable so
 ## an accidental reference from any always-linked file fails the gate.
-check_counter_symbols! : () => Try(List(Str), _)
-check_counter_symbols! = || {
-	output = Cmd.new("nm").args(["-U", "examples/counter/counter"]).stdin(Null).run!()?
+check_counter_symbols! : Repo.Tier => Try(List(Str), _)
+check_counter_symbols! = |place| {
+	made = built_app!(place, "examples/counter")?
+	output = Cmd.new("nm").args(["-U", made.program].map(OsStr.from_str)).stdin(Null).run!()?
 	if output.status != Exited(0) {
 		return Ok(["nm failed inspecting Counter: ${Str.from_utf8_lossy(output.stderr_bytes)}"])
 	}
@@ -914,14 +915,16 @@ check_workloads! = |runs| {
 ## The benches under `bench/`: build each one, then run its specs. A spec
 ## with `sizes` runs once at each, and the tool judges how its counts grow
 ## from one recording to the next.
-bench! : Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
-bench! = |tier, update, colour| {
+bench! : Repo.Tier, Bool, Str, Bool, Bool => Try(CaptureRun.Stage, _)
+bench! = |tier, built, link_inputs, update, colour| {
 	dirs = tracked!(["bench"])?.keep_if(|path| path.ends_with("/src/main.roc")).map(|path| path.drop_suffix("/src/main.roc"))
 	root = Env.cwd!().map_ok(|cwd| cwd.display()) ?? "."
-	unbuilt = if update {
-		smoke_build!(dirs.map(|dir| { dir, entry: "src/main.roc" }))?
+	place = Repo.program_tier(tier, built)
+	# No `build` stage makes the benches, only what they link.
+	unbuilt = if built {
+		programs!(dirs.map(|dir| Repo.app_program(place, dir, "src/main.roc")))?
 	} else {
-		programs!(dirs.map(|dir| Repo.app_program(tier, dir, "src/main.roc")))?
+		SmokeBuild.apps!(link_inputs, dirs.map(|dir| { dir, entry: "src/main.roc" }))?
 	}
 	if !unbuilt.is_empty() {
 		return Ok(CaptureRun.none(unbuilt))
@@ -933,13 +936,15 @@ bench! = |tier, update, colour| {
 	}
 	var $problems = []
 	metrics = measuring!()
-	runs = $specs.map(|{ dir, spec }| spec_case(dir, spec, Repo.program_tier(tier, update), if (update) Update else Built, metrics))
+	runs = $specs.map(|{ dir, spec }| spec_case(dir, spec, place, if (update) Update else Built, metrics))
 	done = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
 	$problems = done.problems
 	if tier == Full and !update {
-		$problems = $problems.concat(check_sentry!("bench/app", "app", "sentry/wasteful", Bool.True)?)
-		$problems = $problems.concat(allocation_rates!()?)
-		$problems = $problems.concat(run!("python3", ["tests/tool/host_timings.py", "--bench"])?)
+		$problems = $problems.concat(check_sentry!(place, "bench/app", "sentry/wasteful", Bool.True)?)
+		$problems = $problems.concat(allocation_rates!(place)?)
+		made = built_app!(place, "bench/app")?
+		timings = made.env.fold(Cmd.new("python3").args(["tests/tool/host_timings.py", "--bench", made.program].map(OsStr.from_str)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
+		$problems = $problems.concat(run_with!(timings, "python3 tests/tool/host_timings.py --bench")?)
 	}
 	Ok({ problems: $problems, ran: $specs.map(|{ dir, spec }| SpecCase.metadata(root, dir, spec)), kept: done.kept })
 }
@@ -948,10 +953,11 @@ bench! = |tier, update, colour| {
 ## sample allocations. The default rate must lose nothing and estimate the
 ## live heap within a tenth, and a lossless recording of every call must
 ## hold every call.
-allocation_rates! : () => Try(List(Str), _)
-allocation_rates! = || {
+allocation_rates! : Repo.Tier => Try(List(Str), _)
+allocation_rates! = |place| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/bench/app"
+	made = built_app!(place, "bench/app")?
 	jobs = "WITH jobs AS (SELECT j.id, j.thread_id, a.allocs+a.reallocs+a.frees AS calls, a.allocs, a.frees, a.allocated_bytes-a.released_bytes AS live FROM worker_jobs AS j JOIN alloc_totals AS a ON a.thread_id=j.thread_id AND a.turn_id=j.id WHERE j.task='bench/app/churn' AND j.outcome='ok')"
 	churned = "(SELECT COUNT(DISTINCT thread_id)=8 AND MIN(allocs)>=500 AND MIN(frees)>=500 FROM jobs) AND EXISTS (SELECT 1 FROM allocations)"
 	estimated = "(SELECT SUM(a.weight*a.bytes-a.prior_weight*COALESCE(a.prior_bytes,0)) FROM jobs AS j JOIN allocations AS a ON a.thread_id=j.thread_id AND a.turn_id=j.id)"
@@ -963,7 +969,7 @@ allocation_rates! = || {
 	var $problems = []
 	for { detail, rate, holds } in cases {
 		path = "${root}/build/jobs-allocations-${Random.seed_u64!()?.to_str()}.db"
-		run = SpecRun.run!({ program: "${dir}/app", dir, spec: "tests/specs/jobs@8.scm", update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: [("ROC_HOST_OBSERVE", "${detail},to=${path}")] })?
+		run = SpecRun.run!({ program: made.program, dir, spec: "tests/specs/jobs@8.scm", update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env: made.env.append(("ROC_HOST_OBSERVE", "${detail},to=${path}")) })?
 		read = allocation_query!(path, "${jobs} SELECT ${churned}, ${holds}, (SELECT value FROM metadata WHERE key='alloc_sample_rate');")?
 		if run.outcome == Passed and read == "1|1|${rate}\n" {
 			allocation_pass!(path, "eight jobs recorded their allocations with ${detail}")?
@@ -980,8 +986,8 @@ examples_found! : () => Try(List({ name : Str, entry : Str }), _)
 examples_found! = || Ok(Release.examples(tracked!(["examples"])?))
 
 ## Check the whole collection before running any selected specs.
-examples! : Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
-examples! = |tier, update, colour| {
+examples! : Repo.Tier, Bool, Str, Bool, Bool => Try(CaptureRun.Stage, _)
+examples! = |tier, built, link_inputs, update, colour| {
 	paths = tracked!(["examples", Repo.fixture_apps])?
 	names = Release.examples(paths).map(|found| found.name)
 	example_names = names.fold(Set.empty(), |set, name| set.insert(name))
@@ -1042,13 +1048,13 @@ examples! = |tier, update, colour| {
 	} else if rendered_table != manual {
 		return Ok(CaptureRun.none(["Update the generated example tables with `blueprint run examples -- --update`."]))
 	}
-	app_specs!(Examples, tier, update, colour)
+	app_specs!(Examples, tier, built, link_inputs, update, colour)
 }
 
 ## The same driver and recording rules apply to shipped examples and
 ## checkout-only fixtures. Only the counter also exercises Roc run mode.
-app_specs! : [Examples, Fixtures], Repo.Tier, Bool, Bool => Try(CaptureRun.Stage, _)
-app_specs! = |kind, tier, update, colour| {
+app_specs! : [Examples, Fixtures], Repo.Tier, Bool, Str, Bool, Bool => Try(CaptureRun.Stage, _)
+app_specs! = |kind, tier, built, link_inputs, update, colour| {
 	(parent, variable, apps) = match kind {
 		Examples => ("examples", "EXAMPLES", examples_found!()?)
 		Fixtures => (Repo.fixture_apps, "FIXTURES", Release.fixtures(tracked!([Repo.fixture_apps])?))
@@ -1064,13 +1070,13 @@ app_specs! = |kind, tier, update, colour| {
 		return Ok(CaptureRun.none(["No apps with src/main.roc were found under ${parent}."]))
 	}
 	selected = apps.keep_if(|found| only.is_empty() or only.contains(found.name))
-	# A run that records builds what it records from.
-	if update {
-		unbuilt = smoke_build!(selected.map(|found| { dir: "${parent}/${found.name}", entry: found.entry }))?
+	if !built {
+		unbuilt = SmokeBuild.apps!(link_inputs, selected.map(|found| { dir: "${parent}/${found.name}", entry: found.entry }))?
 		if !unbuilt.is_empty() {
 			return Ok(CaptureRun.none(unbuilt))
 		}
 	}
+	place = Repo.program_tier(tier, built)
 	cwd = Env.cwd!()?.display()
 	var $cases = []
 	var $problems = []
@@ -1085,21 +1091,21 @@ app_specs! = |kind, tier, update, colour| {
 	}
 	note!("Running ${$cases.len().to_str()} specs${if (update) ", rewriting their dumps and allocation bounds" else ""}")
 	metrics = measuring!()
-	runs = $cases.map(|{ example, name, .. }| spec_case("${parent}/${example}", name, Repo.program_tier(tier, update), if (update) Update else Built, metrics))
+	runs = $cases.map(|{ example, name, .. }| spec_case("${parent}/${example}", name, place, if (update) Update else Built, metrics))
 	$ran = runs.map(|{ dir, spec, .. }| SpecCase.metadata(cwd, dir, spec))
 	done = SpecCase.run_all!(Jobs.machine!().light, runs, colour)?
 	$problems = $problems.concat(done.problems)
 	# Roc's run mode, which `roc build` never exercises: a run shim import
 	# the stubs lack fails this link.
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("counter")) {
-		$problems = $problems.concat(check_counter_symbols!()?)
-		$problems = $problems.concat(capture_counter!()?)
-		$problems = $problems.concat(check_sentry!("examples/counter", "counter", "increment", Bool.False)?)
-		$problems = $problems.concat(capture_counter_allocations!()?)
+		$problems = $problems.concat(check_counter_symbols!(place)?)
+		$problems = $problems.concat(capture_counter!(place)?)
+		$problems = $problems.concat(check_sentry!(place, "examples/counter", "increment", Bool.False)?)
+		$problems = $problems.concat(capture_counter_allocations!(place)?)
 		$problems = $problems.concat(run!("python3", ["tests/tool/counter_demo.py"])?)
 		match $cases.find_first(|case| case.example == "counter") {
 			Ok(spec) => {
-				$problems = $problems.concat(run_mode!("examples/counter", spec.name, tier)?)
+				$problems = $problems.concat(run_mode!("examples/counter", spec.name, place)?)
 			}
 			Err(_) => {
 				$problems = $problems.append("the counter has no spec to run through `roc src/main.roc`")
@@ -1107,23 +1113,24 @@ app_specs! = |kind, tier, update, colour| {
 		}
 	}
 	if kind == Examples and tier == Full and !update and only.is_empty() {
-		$problems = $problems.concat(capture_surface_frames!()?)
+		$problems = $problems.concat(capture_surface_frames!(place)?)
 	}
 	if kind == Examples and tier == Full and !update and (only.is_empty() or only.contains("starter")) {
 		root = Env.cwd!()?.display()
 		dir = "${root}/examples/starter"
-		skipped = Cmd.new(OsStr.from_str("${dir}/starter")).cwd(Path.utf8(dir)).timeout(Duration.seconds(10)).args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
+		made = built_app!(place, "examples/starter")?
+		skipped = command!(made).cwd(Path.utf8(dir)).timeout(Duration.seconds(10)).args(["--spec", "."]).env("ROC_AV_TIMING", "0").stdin(Bytes("roc-spec 1\n1\trequire-av-timing\n".to_utf8())).run!()?
 		if skipped.status != Exited(0) or Str.from_utf8_lossy(skipped.stdout_bytes) != "@1 skip ROC_AV_TIMING is not 1\n@done\n" {
 			$problems = $problems.append("a skipped spec did not flush @1 skip and @done and exit 0")
 		}
 	}
 	if kind == Fixtures and !update and names.contains("files") and (only.is_empty() or only.contains("files")) {
-		$problems = $problems.concat(spec_stdin!(tier)?)
+		$problems = $problems.concat(spec_stdin!(place)?)
 	}
 	# Run mode generates Roc's code in memory, so a stop finds it another way.
 	if kind == Fixtures and !update and names.contains("worker-waits") and (only.is_empty() or only.contains("worker-waits")) {
-		$problems = $problems.concat(run_mode!("${Repo.fixture_apps}/worker-waits", "tests/specs/endless.scm", tier)?)
-		$problems = $problems.concat(check_code_sections!(Repo.app_program(tier, "${Repo.fixture_apps}/worker-waits", "src/main.roc").output)?)
+		$problems = $problems.concat(run_mode!("${Repo.fixture_apps}/worker-waits", "tests/specs/endless.scm", place)?)
+		$problems = $problems.concat(check_code_sections!(Repo.app_program(place, "${Repo.fixture_apps}/worker-waits", "src/main.roc").output)?)
 	}
 	# The bare program must have the same menu name through both spec runners.
 	if kind == Fixtures and !update and names.contains("menus") and (only.is_empty() or only.contains("menus")) {
@@ -1143,17 +1150,18 @@ app_specs! = |kind, tier, update, colour| {
 ## the first click and uses the mark immediately before it.
 ## The fixture drives the clock, so this requires neither a display refresh
 ## nor a Metal device. An explicit Metal request can fall back to Core Graphics.
-capture_surface_frames! : () => Try(List(Str), _)
-capture_surface_frames! = || {
+capture_surface_frames! : Repo.Tier => Try(List(Str), _)
+capture_surface_frames! = |place| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/tests/apps/surface"
+	made = built_app!(place, "tests/apps/surface")?
 	query = Path.read_utf8!(Path.utf8("observatory/queries/frames.sql"))?
 	for name in ["bands", "bands-metal"] {
 		spec = "tests/specs/${name}.scm"
 		nonce = Random.seed_u64!()?.to_str()
 		path = "${root}/build/${name}-frames-${nonce}.db"
-		env = [("ROC_HOST_OBSERVE", "standard,lossless,to=${path}"), ("ROC_SURFACE_RENDERER", "cg")]
-		run = SpecRun.run!({ program: "${dir}/surface", dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env })?
+		env = made.env.concat([("ROC_HOST_OBSERVE", "standard,lossless,to=${path}"), ("ROC_SURFACE_RENDERER", "cg")])
+		run = SpecRun.run!({ program: made.program, dir, spec, update: Bool.False, bounds: Judged, metrics: Bool.False, failure_shot: NoFailureShot, args: [], env })?
 		if run.outcome != Passed or !run.stderr.contains("\n  frames ") {
 			return Ok(["Surface ${name} failed to record a frame summary in ${path}: ${Str.inspect(run.outcome)}"])
 		}
@@ -1182,9 +1190,9 @@ capture_surface_frames! = || {
 	Ok([])
 }
 
-capture_counter_allocations! : () => Try(List(Str), _)
-capture_counter_allocations! = || {
-	capture = allocation_capture!("examples/counter", "counter", "work", Bool.True, [("ROC_POISON", "1")])?
+capture_counter_allocations! : Repo.Tier => Try(List(Str), _)
+capture_counter_allocations! = |place| {
+	capture = allocation_capture!(place, "examples/counter", "work", Bool.True, [("ROC_POISON", "1")])?
 	metrics = match capture.outcome {
 		Measured(lines) => (lines.find_first(|line| line.contains(": allocations ")) ?? "").split_on(": allocations ").last() ?? ""
 		_ => return Ok(["Counter work did not print metrics for ${capture.path}."])
@@ -1412,14 +1420,15 @@ check_code_sections! = |program| {
 	}
 }
 
-allocation_capture! : Str, Str, Str, Bool, List((Str, Str)) => Try({ path : Str, outcome : SpecRun.Outcome }, _)
-allocation_capture! = |app_path, binary, name, metrics, env| {
+allocation_capture! : Repo.Tier, Str, Str, Bool, List((Str, Str)) => Try({ path : Str, outcome : SpecRun.Outcome }, _)
+allocation_capture! = |place, app_path, name, metrics, env| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/${app_path}"
+	made = built_app!(place, app_path)?
 	nonce = Random.seed_u64!()?.to_str()
 	path = "${root}/build/${name}-allocations-${nonce}.db"
 	spec = "tests/specs/${name}.scm"
-	run = SpecRun.run!({ program: "${dir}/${binary}", dir, spec, update: Bool.False, bounds: Judged, metrics, failure_shot: NoFailureShot, args: [], env: env.append(("ROC_HOST_OBSERVE", "summary,lossless,to=${path}")) })?
+	run = SpecRun.run!({ program: made.program, dir, spec, update: Bool.False, bounds: Judged, metrics, failure_shot: NoFailureShot, args: [], env: env.concat(made.env).append(("ROC_HOST_OBSERVE", "summary,lossless,to=${path}")) })?
 	SpecCase.check_peak!(path, run.stderr) ? |message| AllocationQueryFailed(message)
 	Ok({ path, outcome: run.outcome })
 }
@@ -1447,10 +1456,12 @@ allocation_pass! = |path, message| {
 
 ## A repeated write to the same label counts as one changed node. Drive
 ## the real bench in both modes, then compare it with an ordinary app.
-check_sentry! : Str, Str, Str, Bool => Try(List(Str), _)
-check_sentry! = |app_path, program, spec, expensive| {
+check_sentry! : Repo.Tier, Str, Str, Bool => Try(List(Str), _)
+check_sentry! = |place, app_path, spec, expensive| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/${app_path}"
+	made = built_app!(place, app_path)?
+	program = Repo.app_binary(app_path.split_on("/").last() ?? "")
 	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/${spec}.scm"))?
 	steps = match Spec.parse(text) {
 		Ok(parsed) => Spec.lower(parsed)
@@ -1459,7 +1470,7 @@ check_sentry! = |app_path, program, spec, expensive| {
 	nonce = Random.seed_u64!()?.to_str()
 	work = Path.utf8("${root}/build/sentry-${nonce}")
 	Path.create_all!(work)?
-	run = Cmd.new(OsStr.from_str("${dir}/${program}")).cwd(work).args(["--spec", dir].map(OsStr.from_str)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
+	run = command!(made).cwd(work).args(["--spec", dir].map(OsStr.from_str)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
 	if expensive {
 		alone = run.env("ROC_HOST_OBSERVE", "sentry,to=none").run!()?
 		report = Str.from_utf8_lossy(alone.stderr_bytes)
@@ -1495,10 +1506,11 @@ check_sentry! = |app_path, program, spec, expensive| {
 
 ## Record the actual increment spec and read it with an external SQLite
 ## client, including the path used by an independent run after shutdown.
-capture_counter! : () => Try(List(Str), _)
-capture_counter! = || {
+capture_counter! : Repo.Tier => Try(List(Str), _)
+capture_counter! = |place| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/examples/counter"
+	made = built_app!(place, "examples/counter")?
 	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/increment.scm"))?
 	steps = match Spec.parse(text) {
 		Ok(parsed) => Spec.lower(parsed)
@@ -1506,7 +1518,7 @@ capture_counter! = || {
 	}
 	nonce = Random.seed_u64!()?.to_str()
 	path = "${root}/build/counter-${nonce}.db"
-	program = Cmd.new(OsStr.from_str("${dir}/counter")).cwd(Path.utf8(dir)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
+	program = command!(made).cwd(Path.utf8(dir)).args(["--spec", "."]).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
 	observe = program.env("ROC_HOST_OBSERVE", OsStr.from_str("lossless,to=${path}"))
 	first = observe.run!()?
 	if first.status != Exited(0) or !Str.from_utf8_lossy(first.stdout_bytes).ends_with("@done\n") {
@@ -1551,7 +1563,7 @@ capture_counter! = || {
 	if read.status != Exited(0) or Str.from_utf8_lossy(read.stdout_bytes) != "ok\ncomplete\nwait\n1\n4\n1\n4\n0\n1\n1\n0\n0\n${count}\ncomplete\n2\n4\n0\n" {
 		$problems = $problems.append("unexpected counter capture ${path}: ${Str.from_utf8_lossy(read.stdout_bytes)}${Str.from_utf8_lossy(read.stderr_bytes)}")
 	}
-	$problems = $problems.concat(check_signposts!(dir, steps, "${root}/build/signposts-${nonce}")?)
+	$problems = $problems.concat(check_signposts!(made, dir, steps, "${root}/build/signposts-${nonce}")?)
 	if $problems.is_empty() {
 		for suffix in ["-shm", "-wal", ""] {
 			file = Path.utf8("${path}${suffix}")
@@ -1566,11 +1578,11 @@ capture_counter! = || {
 
 ## A real spec must complete with both sinks, or with just Instruments.
 ## Give the fileless run its own empty cwd to catch even a literal "none".
-check_signposts! : Str, Str, Str => Try(List(Str), _)
-check_signposts! = |dir, steps, scratch| {
+check_signposts! : BuiltApp, Str, Str, Str => Try(List(Str), _)
+check_signposts! = |made, dir, steps, scratch| {
 	work = Path.utf8(scratch)
 	Path.create_all!(work)?
-	program = Cmd.new(OsStr.from_str("${dir}/counter")).cwd(work).args(["--spec", dir].map(OsStr.from_str)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
+	program = command!(made).cwd(work).args(["--spec", dir].map(OsStr.from_str)).timeout(Duration.seconds(20)).stdin(Bytes(steps.to_utf8()))
 	alone = program.env("ROC_HOST_OBSERVE", "signposts,to=none").run!()?
 	if alone.status != Exited(0) or !Str.from_utf8_lossy(alone.stdout_bytes).ends_with("@done\n") or Str.from_utf8_lossy(alone.stderr_bytes).contains("observatory") or !Path.list!(work)?.is_empty() {
 		return Ok(["the fileless signpost run failed or recorded a capture: ${Str.from_utf8_lossy(alone.stderr_bytes)}"])
@@ -1778,13 +1790,13 @@ spec_stdin! : Repo.Tier => Try(List(Str), _)
 spec_stdin! = |tier| {
 	root = Env.cwd!()?.display()
 	dir = "${root}/${Repo.fixture_apps}/files"
-	stdin_program = "${root}/${Repo.app_program(tier, "${Repo.fixture_apps}/files", "src/main.roc").output}"
+	made = built_app!(tier, "${Repo.fixture_apps}/files")?
 	text = Path.read_utf8!(Path.utf8("${dir}/tests/specs/inspect.scm"))?
 	steps = match Spec.parse(text) {
 		Ok(parsed) => Spec.lower(parsed)
 		Err(problem) => return Ok(["files fixture spec stdin could not be checked: ${problem.message}"])
 	}
-	command = Cmd.new(OsStr.from_str(stdin_program)).timeout(Duration.seconds(10))
+	command = command!(made).timeout(Duration.seconds(10))
 	from_root = command.cwd(Path.utf8(dir)).args(["--spec", "."]).stdin(Bytes(steps.to_utf8())).run!()?
 	from_src = command.cwd(Path.utf8("${dir}/src")).args(["--spec", ".."]).stdin(Bytes(steps.to_utf8())).run!()?
 	stdout = Str.from_utf8_lossy(from_root.stdout_bytes)
@@ -1949,6 +1961,20 @@ run_spec! = |dir, spec, tier, how|
 spec_case : Str, Str, Repo.Tier, [Built, Update, RunMode], Bool -> SpecCase.Run
 spec_case = |dir, spec, tier, how, metrics|
 	{ dir, spec, program: Repo.app_program(tier, dir, "src/main.roc").output, bounds: Spec.bounds(Repo.profile), metrics, how }
+
+## An app's program in `place`, and what it needs to find its assets there.
+BuiltApp : { program : Str, env : List((Str, Str)) }
+
+built_app! : Repo.Tier, Str => Try(BuiltApp, _)
+built_app! = |place, dir| {
+	root = Env.cwd!()?.display()
+	path = Repo.app_program(place, dir, "src/main.roc").output
+	Ok({ program: "${root}/${path}", env: SpecCase.assets!(root, dir, path) })
+}
+
+## A command that runs a built app.
+command! : BuiltApp => Cmd.Command
+command! = |made| made.env.fold(Cmd.new(OsStr.from_str(made.program)), |command, (name, value)| command.env(OsStr.from_str(name), OsStr.from_str(value)))
 
 ## Run a spec through `roc src/main.roc`.
 run_mode! : Str, Str, Repo.Tier => Try(List(Str), _)

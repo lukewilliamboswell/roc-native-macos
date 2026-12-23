@@ -151,9 +151,7 @@ SpecCase := [].{
 		}
 		recording = SpecCase.metadata(root, dir, spec)
 		observe = if (how == RunMode) [] else [SpecCase.settings(recording)]
-		# A smoke program is not beside its app's assets.
-		apart = !program.starts_with("${dir}/")
-		assets = if (apart and (Path.is_dir!(Path.utf8("${dir}/assets")) ?? Bool.False)) [("ROC_ASSETS", "${root}/${dir}/assets")] else []
+		assets = SpecCase.assets!(root, dir, program)
 		(runner, args) = if (how == RunMode) ("roc", ["src/main.roc"]) else ("${root}/${program}", [])
 		# Give the effects fixture a synthetic process value so the spec must isolate it.
 		env = if dir == "tests/apps/effects" {
@@ -165,6 +163,14 @@ SpecCase := [].{
 		}
 		app_dir = "${root}/${dir}"
 		Ok(Begun(SpecRun.start!({ program: runner, dir: app_dir, spec, update: how == Update, bounds, metrics: how != RunMode and metrics, failure_shot: NoFailureShot, args, env: env.concat(assets).concat(observe) }, Path.utf8("${app_dir}/${spec}"))?))
+	}
+
+	## Where `program` finds the assets of the app in `dir`: a smoke program is
+	## not beside them.
+	assets! : Str, Str, Str => List((Str, Str))
+	assets! = |root, dir, program| {
+		apart = !program.starts_with("${dir}/")
+		if (apart and (Path.is_dir!(Path.utf8("${dir}/assets")) ?? Bool.False)) [("ROC_ASSETS", "${root}/${dir}/assets")] else []
 	}
 
 	end! : Run, [Unbuilt(Str), Begun([Ended(SpecRun.Result), Started(SpecRun.Running)])] => Try({ verdict : Verdict, held : List(Spec.Held) }, _)
