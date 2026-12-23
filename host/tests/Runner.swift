@@ -213,7 +213,7 @@ enum Runner {
             if arguments.count == 2 {
                 let name = arguments[1]
                 if arguments[0] == "--filter" {
-                    let matches = cases.filter { $0.name.contains(name) }
+                    let matches = (cases + selfChecks).filter { $0.name.contains(name) }.sorted { $0.name < $1.name }
                     if matches.isEmpty { die("No host test cases match '\(name)'.") }
                     return matches
                 }

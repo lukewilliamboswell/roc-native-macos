@@ -59,14 +59,13 @@ enum RunnerTests {
             try check(result.reason == .exit && result.status == 1 && !result.timedOut, "An unmatched filter did not exit with status 1.")
             try check(result.errorText == "No host test cases match 'no-such-host-test'.\n", "An unmatched filter omitted its diagnostic.")
         },
-        Case("RunnerTests.selfChecksRequireWholeSuite", process: .own) {
-            let name = "RunnerTests.killsTimedOutChild"
+        Case("RunnerTests.filtersChooseSelfChecks", process: .own) {
+            let name = "RunnerTests.unmatchedFilterFails"
             let direct = try ChildRun.run(["--case", name])
             try check(direct.reason == .exit && direct.status == 1 &&
                       direct.errorText.contains("No host test case named"), "A direct case selected a subprocess self-check.")
             let filtered = try ChildRun.run(["--filter", name])
-            try check(filtered.reason == .exit && filtered.status == 1 &&
-                      filtered.errorText.contains("No host test cases match"), "A filter selected a subprocess self-check.")
+            try check(filtered.reason == .exit && filtered.status == 0, "A filter left out a self-check.\n\(filtered.errorText)")
         },
         Case("RunnerTests.rejectsExitZeroAsFatal", process: .own) {
             try rejectsFatal(exitZeroFixture, diagnostic: "Child exited 0")
