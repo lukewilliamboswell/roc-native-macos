@@ -133,6 +133,8 @@ The default template is Music. It includes a README for the new app, a
 
 A menu item's key now reaches its item before a `Ui.shortcut` on the same
 chord. A `press` step with an unknown modifier fails when the spec is read.
+A `press` step now reaches a menu item whose key is a letter with Shift, such as
+Redo. With Command or Control held it types the character that a keyboard types.
 Declare menus with `Ui.menu_bar` and share a `Ui.Command` between them.
 Breaking: `Ui.command` is renamed `Ui.command_key`.
 

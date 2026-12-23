@@ -18,6 +18,27 @@ enum KeymapTests {
             try check(control.characters == "\u{1}" && control.ignoringModifiers == "a" && control.name == "a",
                       "Control-A confused characters with the logical key.")
         },
+        // What AppKit gives for the same keys of a keyboard with the ANSI layout.
+        Case("KeymapTests.specKeysTypeWhatAKeyboardTypes") {
+            let control: UInt8 = 1, option: UInt8 = 2, shift: UInt8 = 4, command: UInt8 = 8
+            for (modifiers, keys) in [
+                (command, [("z", "z", "z"), ("/", "/", "/")]),
+                (command | shift, [("z", "z", "Z"), ("/", "/", "?"), ("2", "2", "@")]),
+                (control, [("z", "\u{1A}", "z"), ("[", "\u{1B}", "["), ("\\", "\u{1C}", "\\"), ("]", "\u{1D}", "]"),
+                           ("-", "\u{1F}", "-"), ("2", "2", "2"), ("6", "6", "6"), ("/", "/", "/")]),
+                (control | shift, [("z", "\u{1A}", "Z"), ("[", "\u{1B}", "{"), ("\\", "\u{1C}", "|"), ("]", "\u{1D}", "}"),
+                                   ("-", "\u{1F}", "_"), ("2", "\0", "@"), ("6", "\u{1E}", "^"), ("/", "/", "?")]),
+            ] {
+                // Command and Option change nothing in what Control types.
+                for more in modifiers & control == 0 ? [0] : [0, command, option, command | option] {
+                    for (name, typed, shifted) in keys {
+                        let key = Keymap.specKey(name, flags: modifiers | more)
+                        try check(key.characters == typed && key.ignoringModifiers == shifted && key.name == shifted,
+                                  "The key \(name) with the modifiers \(modifiers | more) is \(key).")
+                    }
+                }
+            }
+        },
 
         Case("KeymapTests.namedAndPhysicalCodes") {
             try check(Keymap.namedKeys[76] == "Enter", "The keypad Enter key did not decode.")

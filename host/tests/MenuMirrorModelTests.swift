@@ -344,6 +344,7 @@ enum MenuMirrorModelTests {
         Case("MenuMirrorModelTests.onlyMovedItemsGoIn") { try onlyMovedItemsGoIn() },
         Case("MenuMirrorModelTests.templateMovesRouteToClone") { try templateMovesRouteToClone() },
         Case("MenuMirrorModelTests.deleteKeyEquivalents") { try deleteKeyEquivalents() },
+        Case("MenuMirrorModelTests.shiftTellsLettersApart") { try shiftTellsLettersApart() },
         Case("MenuMirrorModelTests.unmodifiedBackspaceIsFatal", fatalMessage: "invalid menu key \"Backspace\"") {
             try invalidDeleteKey("Backspace", modifiers: "-----")
         },
@@ -564,6 +565,35 @@ enum MenuMirrorModelTests {
             }
             if step % 40 == 20 { window.insertItem(withTitle: "AppKit \(step)", action: nil, keyEquivalent: "", at: draw(window.numberOfItems + 1)) }
             try check(window.items.first { $0 === zoom } != nil && window.items.contains { $0.title == "Bring All to Front" }, "A standing item left the menu.")
+        }
+    }
+
+    /// A spec's key reaches the item that a keyboard's key reaches.
+    private static func shiftTellsLettersApart() throws {
+        try AlertTests.withHost { host in
+            var batch = menuBatch("Letters")
+            for (id, map) in [(UInt32(3), "pa----P1:n"), (4, "pa--S-P1:n")] {
+                batch += AlertTests.elem("ui-menu-item", id, in: 2) + AlertTests.attr("title", "Item \(id)", at: id)
+                batch += AlertTests.attr("keymap-down", map, at: id) + [11]
+                Wire.putU32(&batch, id)
+                Wire.putU32(&batch, id)
+                Wire.putStr(&batch, "select")
+                batch.append(0)
+                Wire.putU32(&batch, 0)
+            }
+            host.apply(batch)
+            let menu = try require(host.menuMirror.item(host.node(2))?.submenu, "Missing the app's menu.")
+            for (flags, id) in [(NSEvent.ModifierFlags.command, UInt32(3)), ([.command, .shift], 4)] {
+                let key = Keymap.specKey("n", flags: Menus.keyFlags(flags))
+                let event = try require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                                         windowNumber: 0, context: nil, characters: key.characters,
+                                                         charactersIgnoringModifiers: key.ignoringModifiers, isARepeat: false,
+                                                         keyCode: key.keyCode ?? .max), "Could not create a key event.")
+                AlertTests.events.removeAll()
+                try check(Menus.performKeyEquivalent(event, in: menu, using: AppKitMenuCommands()), "No item took the key.")
+                let heard = AlertTests.events.map(\.handler)
+                try check(heard == [id], "The items \(heard) heard the key of item \(id).")
+            }
         }
     }
 

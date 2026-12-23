@@ -189,31 +189,50 @@ package struct Keymap {
         let keyCode: UInt16?
         let logical: String
         let characters: String
+        var withoutShift: String?
         if let letter = asciiLetter(name) {
             let upper = String(UnicodeScalar(letter - 32))
             keyCode = codes.first { $0.value == "Key" + upper }?.key
             logical = shifted ? upper : name
             characters = logical
+            withoutShift = String(UnicodeScalar(letter))
         } else if let symbol = symbolKeys.first(where: { $0.plain == name || $0.shifted == name }) {
             keyCode = symbol.code
             logical = shifted ? symbol.shifted : name
             characters = logical
+            withoutShift = symbol.plain
         } else {
             keyCode = name == "Enter" ? 36 : namedKeys.first { $0.value == name }?.key
             logical = name
             characters = name == "Tab" && shifted ? "\u{19}" : namedCharacters(name)
         }
 
+        // A keyboard leaves Shift out of what it types with Control or Command.
+        // What Option types depends on the keyboard's layout.
         let typed: String
-        if flags & 1 != 0, characters == " " {
-            typed = "\0"
-        } else if flags & 1 != 0, let letter = asciiLetter(characters) {
-            typed = String(UnicodeScalar(letter & 31))
+        if flags & 1 != 0, let withoutShift {
+            typed = withControl(withoutShift, shifted: shifted)
+        } else if shifted, flags & 10 == 8, let withoutShift {
+            typed = withoutShift
         } else {
             typed = characters
         }
         return SpecKey(name: logical, code: keyCode.map(Self.keyCode) ?? name, keyCode: keyCode,
                        characters: typed, ignoringModifiers: characters)
+    }
+
+    private static func withControl(_ key: String, shifted: Bool) -> String {
+        if let letter = asciiLetter(key) { return String(UnicodeScalar(letter & 31)) }
+        switch key {
+        case " ": return "\0"
+        case "2" where shifted: return "\0"
+        case "6" where shifted: return "\u{1E}"
+        case "[": return "\u{1B}"
+        case "\\": return "\u{1C}"
+        case "]": return "\u{1D}"
+        case "-": return "\u{1F}"
+        default: return key
+        }
     }
 
     /// The name of a key that AppKit gives as a control or function character.

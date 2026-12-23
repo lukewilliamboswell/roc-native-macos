@@ -230,8 +230,14 @@ enum Menus {
         enabledMenu.autoenablesItems = false
         let actions = MenuKeyActions(commands)
         for item in eligible {
+            // AppKit finds a letter with Shift by its capital in every key event,
+            // and by the small letter only in one that a keyboard made.
+            var key = item.keyEquivalent
+            if item.keyEquivalentModifierMask.contains(.shift), let letter = Keymap.asciiLetter(key) {
+                key = String(UnicodeScalar(letter - 32))
+            }
             let equivalent = enabledMenu.addItem(withTitle: item.title, action: #selector(MenuKeyActions.run(_:)),
-                                                 keyEquivalent: item.keyEquivalent)
+                                                 keyEquivalent: key)
             equivalent.keyEquivalentModifierMask = item.keyEquivalentModifierMask
             equivalent.target = actions
             equivalent.representedObject = item
