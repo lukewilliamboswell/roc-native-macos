@@ -19,4 +19,9 @@ WaitHost := [].{
 	## Wait until the stored-file operation that this job asked for last has
 	## ended (`Hosted.store!` and the others). Answers 0.
 	stored! : () => U8
+
+	## Wait until the range that this job asked for last has been read
+	## (`Hosted.read!` and `Hosted.append_file!`). Answers 0. A preparation may
+	## wait here.
+	read! : () => U8
 }

@@ -27,7 +27,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), named_people.registration([page_of_people.registration()])])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), named_people.registration([page_of_people.registration()])])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -48,7 +48,7 @@ store = Engine.store(
 		paged: { wanted: Engine.cell({ start: 0, count: 100 }), windows: Engine.cell(0.U64), spans: Engine.cell([]) }.Engine.Cells,
 		tags: Engine.cell([]),
 		handles: { held: Engine.cell([]), asked: Engine.cell({ round: 0.U64, files: [] }) }.Engine.Cells,
-		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile) }.Engine.Cells,
+		files: { pile: Engine.cell(no_files), reading: Engine.cell(NoFile), whole: Engine.cell(NoFile) }.Engine.Cells,
 		asked_database: Engine.cell(NoStep),
 	}.Engine.Cells,
 )
@@ -71,7 +71,7 @@ cells : {
 	paged : { wanted : Engine.Cell(_, Engine.Window), windows : Engine.Cell(_, U64), spans : Engine.Cell(_, List(Engine.Window)) },
 	tags : Engine.Cell(_, List(Str)),
 	handles : { held : Engine.Cell(_, List(File)), asked : Engine.Cell(_, { round : U64, files : List(File) }) },
-	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]) },
+	files : { pile : Engine.Cell(_, Pile), reading : Engine.Cell(_, [NoFile, ReadIt(File)]), whole : Engine.Cell(_, [NoFile, ReadIt(File)]) },
 	asked_database : Engine.Cell(_, [NoStep, Filling, Asking]),
 }
 cells = store.cells()
@@ -231,6 +231,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Files => held_files(size)
 	StoreFile => stored_file(size)
 	StoreMany => stored_files(size)
+	ReadFile => read_file(size)
 	Wasteful => wasteful()
 }
 
@@ -1073,12 +1074,12 @@ held_files = |size| Ui.vstack(
 		Engine.watch_changes(
 			cells.files.reading.signal(),
 			|wanted| match wanted {
-				ReadIt(file) => [file.read_bytes({})]
+				ReadIt(file) => [read_whole.ask(file)]
 				NoFile => []
 			},
 			Engine.react(
 				|_, result| match result {
-					Ok(bytes) => [cells.page.text.set("${bytes.len().to_str()} bytes")]
+					Ok(bytes) => [cells.page.text.set("${bytes.to_str()} bytes")]
 					Err(_) => [cells.page.text.set("Unreadable")]
 				},
 			),
@@ -1221,13 +1222,74 @@ store_files = Worker.task({
 	},
 })
 
-## A file of so many blocks of 64 KiB.
+## A job reads the built file, whole or in chunks. The page gets a number and
+## the first line, whatever the size of the file.
+read_file : U64 -> Elem(Engine.StoreRoot(_))
+read_file = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		command("Build", [cells.page.round.update(|round| round + 1)]),
+		Ui.button("Read in chunks", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.reading.set(last_of(pile))]) }),
+		Ui.button("Read whole", { enabled: Engine.const(Bool.True), on_press: Engine.handle_by(cells.files.pile.signal(), |pile, _| [cells.files.whole.set(last_of(pile))]) }),
+		Engine.watch_changes(
+			cells.page.round.signal(),
+			|_| [build_file.ask(size)],
+			Engine.react(
+				|_, answer| match answer {
+					Ok(file) => [cells.files.pile.set(with_files(no_files, { files: [file], refused: 0 })), cells.page.text.set("Built")]
+					Err(_) => [cells.page.text.set("Not built")]
+				},
+			),
+		),
+		Engine.watch_changes(
+			cells.files.reading.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [read_chunks.ask(file)]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer == Ok({ bytes: size * 65536, lines: size })) "Every chunk arrived" else "Not read")]),
+		),
+		Engine.watch_changes(
+			cells.files.whole.signal(),
+			|wanted| match wanted {
+				ReadIt(file) => [read_whole.ask(file)]
+				NoFile => []
+			},
+			Engine.react(|_, answer| [cells.page.text.set(if (answer == Ok(size * 65536)) "Whole file arrived" else "Not read")]),
+		),
+		Ui.text(cells.page.text.signal(), {}),
+	],
+)
+
+read_whole : Worker.Task(File, U64, [Unreadable, TooLarge])
+read_whole = Worker.task({
+	name: "bench/app/read-whole",
+	run!: |file| Ok(file.contents!({ max_bytes: 67_108_864 })?.len()),
+})
+
+## Count the bytes and the line ends of a file.
+read_chunks : Worker.Task(File, { bytes : U64, lines : U64 }, [Unreadable])
+read_chunks = Worker.task({
+	name: "bench/app/read-chunks",
+	run!: |file| {
+		var $bytes = 0.U64
+		var $lines = 0.U64
+		for! chunk in file.chunks() {
+			part = chunk?
+			$bytes = $bytes + part.len()
+			$lines = $lines + part.count_if(|byte| byte == '\n')
+		}
+		Ok({ bytes: $bytes, lines: $lines })
+	},
+})
+
+## A file of so many blocks of 64 KiB. Each block is one line.
 build_file : Worker.Task(U64, File, [Unwritable])
 build_file = Worker.task({
 	name: "bench/app/build-file",
 	run!: |count| {
 		out = Files.build!({ name: "built.bin" })
-		block = List.repeat(7.U8, 65536)
+		block = List.repeat(7.U8, 65535).append('\n')
 		var $left = count
 		while $left > 0 {
 			out.append!(block).map_err(|_| Unwritable)?

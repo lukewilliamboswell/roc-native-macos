@@ -491,8 +491,8 @@ its own work. A dropped sync takes all its work rows with it.
 | `text-draw` | Characters given to AppKit to draw labels with more than three paragraphs, in UTF-16 units. It is in `idle_work` alone, and no spec can bound it
 | `input-ignored` | Clicks, keys, edits and other single actions that the app could not hear, because their element had left the page, their window, sheet or popover had closed or changed, an alert had come to ask something else, a tile could no longer be selected, or the row of a click did not load. The capture has a `notice` in `logs` for each, with the event and the reason. `(expect-work (input-ignored = 0))` checks a step
 | `file-open` | Files the host opened: for a choice or a drop, in `idle_work` of the main window, and by a save, a store, a stored file that opens or a job that builds a file or keeps the rest of a stream of rows, in `request_work`. A read opens nothing, because the app holds the file open
-| `file-read` | Calls that read from a file, in `request_work`. One call reads at most 1 MiB
-| `file-read-bytes` | Bytes those calls read. A store or a save of a whole file reads none where the volume can clone it
+| `file-read` | Calls that read from a file, in `request_work`. One call asks for at most 64 KiB. What a library or macOS reads itself is not counted: SQLite's reads of a database, and the audio that AVFoundation decodes. A volume that clones a file reads nothing
+| `file-read-bytes` | Bytes those calls read, with the same exceptions. A store or a save of a whole file reads none where the volume can clone it
 | `update-sent` | Updates that a job's stream sent, in `request_work`
 | `update-given` | Those that the page was given. Fewer than were sent when the stream was stopped
 | `update-wait` | Times the job waited in its next update because the page had too much to read
@@ -970,7 +970,7 @@ payload size it granted, excluding its bookkeeping header. A reallocation
 releases the previous block and requests the new size. On a worker both
 payloads are live during the copy. The main thread publishes its live
 usage and local high water mark at turn boundaries. Workers publish both
-when a job ends, prepared state is released, or an arena is discarded.
+when a job lets its thread go or ends, prepared state is released, or an arena is discarded.
 The shared peak combines each published local high water mark with the
 last reported live usage of the other instances. It estimates peak
 simultaneous usage from these boundaries.

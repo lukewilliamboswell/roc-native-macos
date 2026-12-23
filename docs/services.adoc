@@ -156,13 +156,14 @@ the Trash or replaced by a new one. If the file is changed in place, a read
 answers `Err(Unreadable)`, so an answer never mixes two versions. Ask the
 user for the file again to read it as it is now. The app keeps each file
 open, so a disk cannot be ejected while the app holds one of its files. `Engine.sha256(files)` streams the digests of
-many files in one request (xref:files.adoc#work-with-files[an example]). On a file: `read_bytes` and `read_utf8` read it, up to 256 MiB (`TooLarge`
-past that); `slice` narrows it to a range; `object_url` gives a `file://` URL
+many files in one request (xref:files.adoc#work-with-files[an example]), each up to 256 MiB (`TooLarge`
+past that). On a file: `slice` narrows it to a range; `object_url` gives a `file://` URL
 of the whole file where it is now (`Unavailable` for a range, or when the
 file was deleted, replaced or changed). A file button opens its panel on
-its own window. A read defaults to 8 MiB. Supply `{ max_bytes: n }` to
-change the limit. The file methods also work as functions on `Engine`, for
-example `Engine.read_utf8(file, {})`. File paste is unavailable on macOS.
+its own window. `sha256` and `object_url` also work as functions on `Engine`, for
+example `Engine.sha256(file)`. The page can't read what is in a file. Give
+the file to a <<workers,worker job>>, which answers with what the window shows.
+File paste is unavailable on macOS.
 See xref:files.adoc#work-with-files[Work with files the user gives the app].
 
 Saving a file:: `Files.save_file(file, { suggested_name })` asks the user in a
@@ -422,8 +423,11 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   get it. See <<kept-inputs,Keep an input>>.
 
 What a job may do:: Compute, and call the job effects on the files its
-input holds: `file.read!(range), file.contents!()` and
-`file.contents_utf8!()` read; `Files.build!({ name, mime, start_from })`
+input holds: `file.contents!({})` and `file.contents_utf8!({})` read all of
+a file of up to 8 MiB. A larger one answers `TooLarge` and is not read.
+Supply `{ max_bytes: n }` to change that. `file.chunks()` gives a file of any size
+in order, 64 KiB at a time, so the job never holds all of it, and
+`file.read!(range)` reads one range; `Files.build!({ name, mime, start_from })`
 opens a builder, and `append!, append_file!` and `finish!` write a new
 file the answer may hold, which the page can read, digest and save like a
 file the user gave it. A builder never outlives its job, and a job may
@@ -438,8 +442,19 @@ arrive, and the handler runs once for each. Those that are ready together share
 one update of the window, so thousands of them do not hold up a click. Each
 handler sees what the ones before it wrote.
 
-Waiting:: `System.sleep!(ms)` waits at least that many milliseconds. A job
-that waits holds no worker and no thread, so other jobs run meanwhile, and
+Reading in chunks:: `file.chunks()` is a `Stream`. Each item is a `Try`, and a
+failure is the last one. A chunk can end inside a line or a UTF-8 character, so
+keep the unfinished end for the next. If the file is changed in place,
+even if it only gets longer, the next chunk is `Err(Unreadable)`. If it is
+renamed, deleted or replaced, the chunks go on with the file that was opened. An empty
+file gives no chunk. A loop that stops early leaves nothing to close, and each
+loop over `file.chunks()` starts at the beginning. See
+xref:files.adoc#read-a-file[Read a file you were given].
+
+Waiting:: A job that reads a file waits for the disk or the network volume
+without a thread, and keeps its worker while the read moves
+(xref:files.adoc#reads-at-once[how many files are read at once]). `System.sleep!(ms)` waits at least that many milliseconds. A job
+that sleeps holds no worker and no thread, so other jobs run meanwhile, and
 thousands can wait at once. `0` lets the jobs that are running go first and keeps
 the worker. A wait is at most 4,294,967,295 ms, about 49.7 days. The time counts towards the
 task's `timeout`, and a cancelled job stops waiting at once. The page and a
@@ -479,12 +494,14 @@ timed! = |work!| {
 
 The pool:: The pool starts as many jobs at once as there are cores but one,
 from one to eight. Jobs beyond that wait their turn. A job in `System.sleep!`
-does not count, so another starts meanwhile. When a sleep ends, its job goes on at
+does not count, so another starts meanwhile. A job that reads a file counts,
+until the read stalls. When the wait ends, its job goes on at
 once, even above that number: if many wake together and then compute, up to
 twice that number plus two run at once. To keep cores free for other work, do
 the long computation in a job that never waits. `System.sleep!(0)` only lets
 other running jobs go first. Its job still counts, so no queued job starts.
-Stopping:: A stopped job ends at its next allocation or call to the host. One
+Stopping:: A stopped job ends at its next allocation or call to the host, or at
+once if it waits, also for a file that never comes. One
 that only computes usually ends within about 20 ms. It takes longer in a loop
 that spends most of its time copying large lists, because a stop can't
 interrupt a copy. With `--opt=interpreter` a job ends only at an allocation or a

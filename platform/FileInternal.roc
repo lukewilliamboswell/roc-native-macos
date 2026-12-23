@@ -60,30 +60,6 @@ FileInternal := [].{
 		to_inspect : File -> Str
 		to_inspect = |file| "File(${Str.inspect(file.name)}, ${file.len.to_str()} bytes)"
 
-		## Read this file's bytes into memory, under the request and host limits.
-		## A file the host cannot read answers `Unreadable`. Disposal cancels the request.
-		read_bytes : File, ReadProps -> Engine.Ask(List(U8), FileError)
-		read_bytes = |file, ReadProps.({ max_bytes })| ask_file(
-			file,
-			{
-				kind: 11,
-				payload: ServiceWire.put_u64(range_payload([1], file, 8), max_bytes),
-				read: file_answer(16, |bytes| Ok(bytes)),
-			},
-		)
-
-		## As `read_bytes`, interpreting the file as UTF-8. An invalid sequence
-		## answers `InvalidUtf8`. A byte-order mark is kept.
-		read_utf8 : File, ReadProps -> Engine.Ask(Str, FileError)
-		read_utf8 = |file, ReadProps.({ max_bytes })| ask_file(
-			file,
-			{
-				kind: 11,
-				payload: ServiceWire.put_u64(range_payload([2], file, 8), max_bytes),
-				read: file_answer(17, |bytes| Str.from_utf8(bytes).map_err(|_| InvalidUtf8)),
-			},
-		)
-
 		## A native file URL for the whole file. A byte range has no URL of its own.
 		object_url : File -> Engine.Ask(Str, FileError)
 		object_url = |file| ask_file(
@@ -106,18 +82,42 @@ FileInternal := [].{
 				read_within!(file, start, len)
 			}
 
-		## In a worker job, read the whole file or its range as bytes.
-		## For large files use `read!` in spans to bound working memory.
-		contents! : File => Try(List(U8), [Unreadable])
-		contents! = |file| read_within!(file, 0, file.len)
+		## In a worker job, read the whole file or range as bytes. If it is
+		## longer than `max_bytes`, 8 MiB by default, this reads nothing and
+		## answers `TooLarge`. Read a large file with `chunks`.
+		contents! : File, ReadProps => Try(List(U8), [Unreadable, TooLarge])
+		contents! = |file, ReadProps.({ max_bytes })|
+			if (file.len > max_bytes) Err(TooLarge) else read_within!(file, 0, file.len)
 
-		## In a worker job, read and decode the file's bytes as UTF-8.
-		## Invalid bytes answer `InvalidUtf8`. A byte-order mark is kept.
-		contents_utf8! : File => Try(Str, [Unreadable, InvalidUtf8])
-		contents_utf8! = |file| {
-			bytes = File.contents!(file)?
+		## As `contents!`, decoded as UTF-8. Invalid bytes answer
+		## `InvalidUtf8`. A byte-order mark is kept.
+		contents_utf8! : File, ReadProps => Try(Str, [Unreadable, InvalidUtf8, TooLarge])
+		contents_utf8! = |file, props| {
+			bytes = File.contents!(file, props)?
 			Str.from_utf8(bytes).map_err(|_| InvalidUtf8)
 		}
+
+		## In a worker job, the file or range in order, 64 KiB at a time, so
+		## the job never holds all of it. A chunk can end inside a line or a
+		## UTF-8 character. If the file was changed in place, `Unreadable` is
+		## the last item. A file that was renamed or replaced still gives the
+		## bytes it had. Each read starts at the beginning, and one that stops
+		## early leaves nothing to close.
+		chunks : File -> Stream(Try(List(U8), [Unreadable]))
+		chunks = |file| Stream.custom(
+			ReadFrom(0),
+			Err(Unknown),
+			|state| match state {
+				ReadFrom(at) if at < file.len => {
+					len = (file.len - at).min(chunk_bytes)
+					match read_within!(file, at, len) {
+						Ok(bytes) => Ok((Ok(bytes), ReadFrom(at + len)))
+						Err(Unreadable) => Ok((Err(Unreadable), Ended))
+					}
+				}
+				_ => Err(NoMore)
+			},
+		)
 
 		## Carry a file by its read handle across a worker boundary.
 		encoder_for : encoding -> (File, state -> Try(state, err))
@@ -176,7 +176,10 @@ FileInternal := [].{
 		append_file! = |b, f| {
 			{ token, start, len } = file_ref(f)
 			match (b.effects.append_file!)(Box.unbox(b.handle), token, start, len) {
-				0 => {}
+				0 => {
+					_ = (b.effects.wait_read!)()
+					{}
+				}
 				status => builder_refused(b, "append_file!", status)
 			}
 		}
@@ -193,7 +196,7 @@ FileInternal := [].{
 				status => builder_refused(b, "finish!", status)
 			}
 			size = (b.effects.size!)(token)
-			{ blob: EngineHost.handle_from_box(b.handle), name: b.name, mime: b.mime, size, start: 0, len: size, reach: InJob(b.effects) }
+			{ blob: EngineHost.handle_from_box(b.handle), name: b.name, mime: b.mime, size, start: 0, len: size, reach: InJob(Box.box(b.effects)) }
 		}
 	}
 
@@ -215,26 +218,23 @@ FileInternal := [].{
 			(Auto, From(source)) => source.mime
 			(Auto, Empty) => ""
 		}
-		# Mint before `file_ref` below: the host reclaims dropped handles here.
 		handle = (effects.mint!)()
-		token = Box.unbox(handle)
-		status = match start_from {
-			Empty => (effects.open!)(token, called.to_utf8(), type.to_utf8(), 0, 0, 0)
-			From(source) => {
-				{ token: from, start, len } = file_ref(source)
-				(effects.open!)(token, called.to_utf8(), type.to_utf8(), from, start, len)
-			}
-		}
+		status = (effects.open!)(Box.unbox(handle), called.to_utf8(), type.to_utf8())
 		if status != 0 {
 			crash "internal: the host could not open a builder (status ${status.to_str()})"
 		}
-		{ handle, name: called, mime: type, effects }
+		builder = Builder.{ handle, name: called, mime: type, effects }
+		match start_from {
+			Empty => {}
+			From(source) => builder.append_file!(source)
+		}
+		builder
 	}
 
 	## File operation errors, taken as values by the app or worker task.
 	## `Unavailable`: the host could not supply the result. `Refused`: the
 	## request was not admitted or the host could not run it.
-	FileError : [Unreadable, TooLarge, InvalidUtf8, Unavailable, Refused, OutsideFile]
+	FileError : [Unreadable, TooLarge, Unavailable, Refused, OutsideFile]
 
 	## One file's result. `index` is its place in the list that was asked for.
 	Digested : { index : U64, digest : Try(List(U8), FileError) }
@@ -337,7 +337,7 @@ FileInternal := [].{
 	## The stored file the host put behind a job's fresh handle.
 	stored_in_job : JobEffects, Box(U64), { name : Str, mime : Str, size : U64 } -> File
 	stored_in_job = |effects, handle, { name, mime, size }|
-		File.{ blob: EngineHost.handle_from_box(handle), name, mime, size, start: 0, len: size, reach: InJob(effects) }
+		File.{ blob: EngineHost.handle_from_box(handle), name, mime, size, start: 0, len: size, reach: InJob(Box.box(effects)) }
 
 	## Caps the bytes a read accepts, independent of the host ceiling.
 	ReadProps := { max_bytes : U64 ?? 8388608 }
@@ -701,10 +701,16 @@ expect {
 	names.map(is_file_name) == [True, True, True, True, True, False, False, False, False, False, False, False]
 }
 
+chunk_bytes : U64
+chunk_bytes = 65_536
+
 read_within! : FileInternal.File, U64, U64 => Try(List(U8), [Unreadable])
 read_within! = |file, start, len| match file.reach {
-	InJob(effects) => {
-		bytes = (effects.read!)(file.blob.token(), file.start + start, len)
+	InJob(boxed) => {
+		effects = Box.unbox(boxed)
+		_ = (effects.read!)(file.blob.token(), file.start + start, len)
+		_ = (effects.wait_read!)()
+		bytes = (effects.read_bytes!)()
 		if (bytes.len() == len) Ok(bytes) else Err(Unreadable)
 	}
 	OnHost => crash "contract: File.read! on \"${file.name}\" outside a worker job"
@@ -747,17 +753,19 @@ expect {
 expect {
 	effects : FileInternal.JobEffects
 	effects = {
-		read!: |_, _, len| List.repeat(7, len),
+		read!: |_, _, _| 0,
+		wait_read!: || 0,
+		read_bytes!: || [],
 		size!: |_| 0,
 		mint!: || Box.box(0),
-		open!: |_, _, _, _, _, _| 0,
+		open!: |_, _, _| 0,
 		append!: |_, _| 0,
 		append_file!: |_, _, _, _| 0,
 		finish!: |_| 0,
 	}
 	parts = { name: "a.txt", mime: "text/plain", size: 9, start: 2, len: 5 }
 	handle = EngineHost.handle_from_box(Box.box(16842755.U64))
-	in_job = FileInternal.placed_file({ ..FileInternal.held_file(handle), reach: InJob(effects) }, parts) ?? crash "in range"
+	in_job = FileInternal.placed_file({ ..FileInternal.held_file(handle), reach: InJob(Box.box(effects)) }, parts) ?? crash "in range"
 	on_host = FileInternal.placed_file(FileInternal.held_file(handle), parts) ?? crash "in range"
 	actual = { equal: in_job == on_host, inspected: Str.inspect(in_job) == Str.inspect(on_host), wire: FileInternal.file_ref(in_job) == FileInternal.file_ref(on_host), parts: FileInternal.file_parts(in_job) == parts }
 	actual == { equal: Bool.True, inspected: Bool.True, wire: Bool.True, parts: Bool.True }
@@ -765,11 +773,11 @@ expect {
 
 ## File task failures decode to their own result, a host refusal included.
 expect {
-	read = file_answer(16, |bytes| Ok(bytes))
+	read = file_answer(18, |bytes| Ok(bytes))
 	[1, 2, 3, 4].map(|code| read(Answered({ tag: 13, payload: [code], handles: [] })))
 		== [Err(Unreadable), Err(TooLarge), Err(Unavailable), Err(Refused)]
 		and read(Refused) == Err(Refused)
-		and read(Answered({ tag: 16, payload: [7], handles: [] })) == Ok([7])
+		and read(Answered({ tag: 18, payload: [7], handles: [] })) == Ok([7])
 }
 
 ## Each answer of the stored-file services has one meaning, and a file needs

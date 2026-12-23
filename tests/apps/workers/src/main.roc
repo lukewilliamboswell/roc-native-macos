@@ -64,7 +64,7 @@ late = Worker.task({ name: "roc-native-macos.example/workers/late", run!: |n| Ok
 ## and a report it wrote, a new file the page can read and save.
 Report : { bytes : U64, lines : U64, hash : U64, report : File }
 
-## Read a file in chunks of up to 1 MiB and write a report.
+## Read a file in chunks and write a report.
 inspect : Worker.Task(File, Report, [Unreadable, TooLarge])
 inspect = Worker.task({ name: "roc-native-macos.example/workers/inspect", run!: inspect! })
 
@@ -72,9 +72,8 @@ inspect! : File => Try(Report, [Unreadable, TooLarge])
 inspect! = |file| {
 	var $hash = fnv_offset
 	var $lines = 0.U64
-	for span in file.spans(1_048_576) ?? [] {
-		chunk = file.read!(span).map_err(|_| Unreadable)?
-		for byte in chunk {
+	for! chunk in file.chunks() {
+		for byte in chunk? {
 			$hash = $hash.bitwise_xor(byte.to_u64()).times_wrap(fnv_prime)
 			if byte == '\n' {
 				$lines = $lines + 1
@@ -90,7 +89,7 @@ inspect! = |file| {
 # tag::lines[]
 ## A file's lines, prepared once and kept by a worker between questions.
 lines : Worker.Preparation(File, List(Str), [Unreadable])
-lines = Worker.preparation({ name: "roc-native-macos.example/workers/lines", prepare!: |file| file.contents_utf8!().map_ok(|text| text.split_on("\n")).map_err(|_| Unreadable) })
+lines = Worker.preparation({ name: "roc-native-macos.example/workers/lines", prepare!: |file| file.contents_utf8!({}).map_ok(|text| text.split_on("\n")).map_err(|_| Unreadable) })
 
 ## How many of the prepared lines contain the text.
 find = lines.task({ name: "roc-native-macos.example/workers/lines/find", run!: |all, text| Ok(all.keep_if(|line| !text.is_empty() and line.contains(text)).len()) })

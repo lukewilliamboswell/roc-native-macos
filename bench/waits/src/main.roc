@@ -1,6 +1,6 @@
 app [grants, main] { pf: platform "../../../platform/main.roc" }
 
-import pf.Engine
+import pf.Engine exposing [File]
 import pf.Files
 import pf.Grants
 import pf.System
@@ -16,11 +16,11 @@ size_key = "waits-jobs"
 main : Engine.Program(_)
 main =
 	Engine.program_store({ storage_keys: [size_key], max_inflight: 4096 }, |_boot| store, |boot| view(size_of(boot)))
-		.with_workers([wait.registration(), nap.registration(), last.registration(), endless.registration(), hold.registration()])
+		.with_workers([wait.registration(), nap.registration(), last.registration(), endless.registration(), hold.registration(), make.registration(), read.registration()])
 
 size_of = |boot| U64.from_str(Engine.boot_storage(boot, size_key) ?? "") ?? 16
 
-Problem : [WrongContext, NotWritten]
+Problem : [WrongContext, NotWritten, NotRead]
 
 ## A minute is longer than any spec runs, so only a stop ends this wait.
 wait : Worker.Task(U64, U64, Problem)
@@ -73,6 +73,25 @@ hold = Worker.task({
 	},
 })
 
+file_bytes = 4_194_304
+
+make : Worker.Task(U64, File, Problem)
+make = Worker.task({
+	name: "bench/waits/make",
+	run!: |count| {
+		out = Files.build!({ name: "large.bin" })
+		out.append!(List.repeat(7.U8, count)).map_err(|_| NotWritten)?
+		Ok(out.finish!())
+	},
+})
+
+## It holds memory for the whole file while it waits for the disk.
+read : Worker.Task(File, U64, Problem)
+read = Worker.task({
+	name: "bench/waits/read",
+	run!: |file| Ok(file.contents!({ max_bytes: file_bytes }).map_err(|_| NotRead)?.len()),
+})
+
 turn : U64 -> U64
 turn = |start| {
 	var $n = start
@@ -82,16 +101,17 @@ turn = |start| {
 	$n
 }
 
-Scene : [Nothing, Waiting, Mixed, Holding, Napping]
+Scene : [Nothing, Waiting, Mixed, Holding, Napping, Making, Reading(File)]
 
-Answer : [Napped, AllRun, Ended]
+Answer : [Napped, AllRun, Ended, Made(File), Read(U64)]
 
-store = Engine.store(Bench, { scene: Engine.cell(Nothing), naps: Engine.cell(0.U64), told: Engine.cell("Ready") }.Engine.Cells)
+store = Engine.store(Bench, { scene: Engine.cell(Nothing), naps: Engine.cell(0.U64), reads: Engine.cell(0.U64), told: Engine.cell("Ready") }.Engine.Cells)
 
 # TODO(open-top-level)
 cells : {
 	scene : Engine.Cell(_, Scene),
 	naps : Engine.Cell(_, U64),
+	reads : Engine.Cell(_, U64),
 	told : Engine.Cell(_, Str),
 }
 cells = store.cells()
@@ -105,7 +125,9 @@ view = |size|
 			Ui.button("Stop waiting and endless jobs", { on_press: ask_for(Mixed) }),
 			Ui.button("Stop jobs that hold a file", { on_press: ask_for(Holding) }),
 			Ui.button("Nap", { on_press: ask_for(Napping) }),
+			Ui.button("Read a file in each job", { on_press: ask_for(Making) }),
 			Ui.text(cells.naps.signal().map(|n| "Naps: ${n.to_str()}"), {}),
+			Ui.text(cells.reads.signal().map(|n| "Reads: ${n.to_str()}"), {}),
 			Ui.text(cells.told.signal(), {}),
 			Engine.watch_latest(cells.scene.signal(), |scene| plan(scene, size), Engine.react(answered)),
 		],
@@ -124,6 +146,8 @@ plan = |scene, size| match scene {
 	}
 	Holding => List.repeat(asked(hold, Ended), size).append(asked(last, AllRun))
 	Napping => List.repeat(asked(nap, Napped), size)
+	Making => [make.ask(file_bytes).map_ok(|file| Made(file))]
+	Reading(file) => List.repeat(read.ask(file).map_ok(|count| Read(count)), size)
 }
 
 asked : Worker.Task(U64, U64, Problem), Answer -> Engine.Ask(Answer, Worker.Error(Problem))
@@ -132,6 +156,8 @@ asked = |task, answer| task.ask(2).map_ok(|_| answer)
 answered : Scene, Try(Answer, Worker.Error(Problem)) -> List(Engine.Write(_))
 answered = |_, result| match result {
 	Ok(Napped) => [cells.naps.update(|n| n + 1)]
+	Ok(Made(file)) => [cells.scene.set(Reading(file))]
+	Ok(Read(count)) => if (count == file_bytes) [cells.reads.update(|n| n + 1)] else [cells.told.set("A read was short")]
 	# The other jobs still run. Leaving the scene stops them.
 	Ok(AllRun) => [cells.scene.set(Nothing), cells.told.set("All ran at once")]
 	Ok(Ended) => [cells.told.set("A job ended by itself")]

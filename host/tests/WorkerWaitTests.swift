@@ -1,5 +1,6 @@
 import EngineStub
 import Foundation
+import Synchronization
 @testable import HostCore
 @testable import HostObserve
 @testable import HostTestSupport
@@ -34,6 +35,8 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.onlyTheJobOfATaskWaits", onlyTheJobOfATaskWaits),
         Case("WorkerWaitTests.crashedPreparationLosesOnlyTheJob", crashedPreparationLosesOnlyTheJob),
         Case("WorkerWaitTests.stopEndsPreparations", sanitizerSkip: .signalHandlerLongJump, stopEndsPreparations),
+        Case("WorkerWaitTests.hungReadsKeepNoPlace", hungReadsKeepNoPlace),
+        Case("WorkerWaitTests.stopsInTheMiddleOfAFile", stopsInTheMiddleOfAFile),
         Case("WorkerWaitTests.noStackLosesOnlyTheJob", noStackLosesOnlyTheJob),
     ]
 
@@ -61,21 +64,24 @@ enum WorkerWaitTests {
     }
 
     /// A job that waits until `roc_test_wake(index)`. Its request is `index + 1`.
-    private static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false) -> [UInt8] {
+    private static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false, file: UInt64? = nil) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, "wait")
         Wire.putU32(&body, 4)  // input byte count
         Wire.putU32(&body, UInt32(index))
-        Wire.putU32(&body, 0)  // file count
+        Wire.putU32(&body, file == nil ? 0 : 1)  // file count
+        if file != nil {
+            for number in [0, UInt64(index)] { Wire.putU64(&body, number) }
+        }
         Wire.putU32(&body, timeout)
         Wire.putU32(&body, 0)  // memory limit
         body += [1, preparing ? 1 : 0]  // cancel, preparation
         if preparing {
             Wire.putStr(&body, "prepare")
             Wire.putU32(&body, 4)  // its share of the input
-            Wire.putU32(&body, 0)  // and of the files
+            Wire.putU32(&body, file == nil ? 0 : 1)  // and of the files
         }
-        return ServiceTableTests.effect(id ?? UInt64(index) + 1, kind: 8, body: body)
+        return ServiceTableTests.effect(id ?? UInt64(index) + 1, kind: 8, handles: file.map { [$0] } ?? [], body: body)
     }
 
     private static func wait(_ why: @autoclosure () -> String, until done: () -> Bool) throws {
@@ -552,6 +558,120 @@ enum WorkerWaitTests {
         var calls = [EngineStubCall](repeating: ROC_TEST_VERSION, count: 256)
         let count = roc_test_engine_calls(&calls, calls.count)
         return calls[..<count].count { $0 == ROC_TEST_PREPARE }
+    }
+
+    /// Readers of one file on a pool of two, whose reads the test can hold.
+    private final class HeldReads: Sendable {
+        let gate = DispatchSemaphore(value: 0)
+        /// Reads that have begun.
+        let begun = Atomic(0)
+
+        init(of entry: FileEntry, after free: Int = 0) {
+            FileEntry.beforeRead.withLock {
+                $0 = { [self] read in
+                    guard read === entry else { return }
+                    if begun.add(1, ordering: .relaxed).newValue > free { gate.wait() }
+                }
+            }
+        }
+
+        /// Every read that has started or will start goes on.
+        func open() {
+            FileEntry.beforeRead.withLock { $0 = nil }
+            for _ in 0..<64 { gate.signal() }
+        }
+    }
+
+    private static func withFile(_ path: String, in host: Host, _ body: (FileEntry, UInt64) throws -> Void) throws {
+        let entry = try require(FileEntry.open(path).file, "The test has no file.")
+        let box = try require(host.pageHandles.mint(entry, as: .file), "The page holds too many files.")
+        defer { host.pageHandles.releaseUnsent(box) }
+        try body(entry, RocBoxU64.value(of: box))
+    }
+
+    /// A job that reads holds the memory for its bytes. So it keeps its place while
+    /// the read moves, and gives it away when the read stalls.
+    private static func hungReadsKeepNoPlace() throws {
+        try withService(job: roc_test_reading_job, preparation: roc_test_reading_preparation) { host, service in
+            try withFile(#filePath, in: host) { entry, file in
+                let held = HeldReads(of: entry)
+                defer { held.open() }
+                let count = 6
+                startReaders(host, count, of: file)
+                try wait("The reads did not begin.") { held.begun.load(ordering: .relaxed) == 2 }
+                let reading: Int = FileService.reading.load.running
+                try check(asleep(service) == 0, "A job that reads gave its thread away: \(service.updatedJobSummary())")
+                try check(service.work.schedule.running == 2 && reading == 2,
+                          "More jobs hold memory for a file than there are places: \(service.updatedJobSummary())")
+
+                try wait("A job that only computes waited for a file: \(service.updatedJobSummary())") {
+                    FileService.reading.lookNow()
+                    return ServiceTableTests.received.count == 1 && asleep(service) == count
+                }
+                try check(ServiceTableTests.received[0].id == 7, "A read that hung kept its place: \(service.updatedJobSummary())")
+
+                try endsWhileReadsHang(host, service, file: file, held: held)
+            }
+        }
+    }
+
+    /// The first job prepares its answer from the file. One more job only computes.
+    private static func startReaders(_ host: Host, _ count: Int, of file: UInt64) {
+        var batch: [UInt8] = [0]
+        for index in 0..<count {
+            batch += start(100, id: UInt64(index + 1), preparing: index == 0, file: file)
+        }
+        host.apply(batch, layout: false)
+        host.apply([0] + start(0, id: 7), layout: false)
+    }
+
+    /// Of six jobs whose reads hang, three are cancelled, and three more that come
+    /// time out. The rest get their bytes when the reads go on.
+    private static func endsWhileReadsHang(_ host: Host, _ service: WorkService, file: UInt64, held: HeldReads) throws {
+        host.apply([0] + (1...3).flatMap { ServiceTableTests.cancel($0) }, layout: false)
+        host.apply([0] + (8...10).flatMap { start(100, id: $0, timeout: 5, file: file) }, layout: false)
+        try wait("A stopped job waited for its file: \(service.updatedJobSummary())") {
+            asleep(service) == 3 && service.work.schedule.leaving == 0 && service.work.schedule.counts.timedOut == 3
+        }
+        // A job whose time ends in the queue has no worker, so nothing stops it.
+        try check(service.work.schedule.counts.stopped >= 3, "A stop was lost: \(service.updatedJobSummary())")
+
+        held.open()
+        try wait("A read did not end: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 7 && FileService.reading.load.running == 0 }
+        let whole = Wire.serviceAnswer(tag: 10, [0, 0, 0, 0, 1], handleCount: 0, last: true)
+        try check(ServiceTableTests.received.filter { (4...6).contains($0.id) && $0.bytes == whole }.count == 3, "A job did not get its bytes.")
+    }
+
+    /// The job has used one piece of 1 MiB and waits for the next, into its own
+    /// memory or into a file that it builds. The read goes on when the job has gone.
+    private static func stopsInTheMiddleOfAFile() throws {
+        let size = 5 << 19, pieceReads = 16
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        defer { unlink(path) }
+        try Data(repeating: 7, count: size).write(to: URL(fileURLWithPath: path))
+        let jobs: [@convention(c) (RocList, RocList) -> RocList] = [roc_test_reading_job, roc_test_copying_job]
+        for job in jobs {
+            try withService(job: job) { host, service in
+                try withFile(path, in: host) { entry, file in
+                    let held = HeldReads(of: entry, after: pieceReads)
+                    defer { held.open() }
+                    host.apply([0] + start(size, id: 1, file: file), layout: false)
+                    try wait("The second piece was not asked for.") { held.begun.load(ordering: .relaxed) == pieceReads + 1 }
+                    host.apply([0] + ServiceTableTests.cancel(1), layout: false)
+                    try wait("A stopped job waited for its file: \(service.updatedJobSummary())") {
+                        service.work.schedule.leaving == 0 && service.work.schedule.running == 0
+                    }
+                    try check(service.work.schedule.counts.stopped == 1 && FileService.reading.load.running == 1, "The read did not outlast its job.")
+                    held.open()
+                    try wait("The read did not end.") { FileService.reading.load.running == 0 }
+                    try check(held.begun.load(ordering: .relaxed) == pieceReads + 1, "A read went on for a job that had gone.")
+
+                    host.apply([0] + start(size, id: 2, file: file), layout: false)
+                    try wait("The next job did not get the file.") { ServiceTableTests.received.count == 1 }
+                    try check(ServiceTableTests.received[0].bytes == Wire.serviceAnswer(tag: 10, [0, 0, 0, 0, 1], handleCount: 0, last: true), "The next job did not get its bytes.")
+                }
+            }
+        }
     }
 
     private static func noStackLosesOnlyTheJob() throws {

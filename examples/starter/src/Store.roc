@@ -3,6 +3,7 @@ import pf.SystemFacts
 import pf.Engine exposing [File, Signal]
 import pf.Files
 import pf.Ui
+import pf.Worker
 import logic.Eq
 import logic.Leave
 import logic.Library
@@ -124,7 +125,7 @@ Store := [Music].{
 				chosen: Engine.cell(Prefs.defaults.preset),
 				editor: Engine.cell(Store.editing(Library.default)),
 
-				## A preset file being imported, read on the page (`Editor.importing`).
+				## A preset file that a worker is reading (`Editor.importing`).
 				importing: Engine.cell(NotImporting),
 				exporting: Engine.cell(NotExporting),
 
@@ -334,13 +335,13 @@ Store := [Music].{
 	## What reading a lyric file came to. The words go to the entry they were
 	## read for, which may no longer be current, or may be gone (then they
 	## are dropped): words never land on another song.
-	lyrics_read : LyricRead, Try(Str, _) -> List(Engine.Write(_))
+	lyrics_read : LyricRead, Try(Lyrics.Words, Worker.Error(ReadError)) -> List(Engine.Write(_))
 	lyrics_read = |read, answer| {
 		name = read.file.name()
 		state =
 			match answer {
-				Ok(text) => Loaded({ name, words: Lyrics.from_file(name, text) })
-				Err(why) => Unreadable({ name, why: Store.read_problem(why) })
+				Ok(words) => Loaded({ name, words })
+				Err(why) => Unreadable({ name, why: Store.read_problem(why, Store.most_lyric_bytes) })
 			}
 		notice =
 			match state {
@@ -357,12 +358,27 @@ Store := [Music].{
 		]
 	}
 
-	## Why a file read failed, for people.
-	read_problem : Engine.FileError -> Str
-	read_problem = |why|
+	## Why a job could not read a file.
+	ReadError : [Unreadable, InvalidUtf8, TooLarge]
+
+	## Why a preset file was not imported. The editor shows the text that
+	## needs work, so the job sends it back only then.
+	ImportError : [CannotRead(ReadError), NeedsWork({ text : Str, problems : List(Preset.FieldError) })]
+
+	## The largest lyric file read: 256 KiB, far more than any song's words.
+	most_lyric_bytes : U64
+	most_lyric_bytes = 262_144
+
+	## The largest preset file read: 64 KiB, because a preset is small.
+	most_preset_bytes : U64
+	most_preset_bytes = 65_536
+
+	## The same, for people, about a file that may have `most_bytes`.
+	read_problem : Worker.Error(ReadError), U64 -> Str
+	read_problem = |why, most_bytes|
 		match why {
-			TooLarge => "it is too large for a lyric file"
-			InvalidUtf8 => "it is not UTF-8 text"
+			Failed(TooLarge) => "it is larger than ${(most_bytes // 1024).to_str()} KiB"
+			Failed(InvalidUtf8) => "it is not UTF-8 text"
 			_ => "the file could not be read"
 		}
 
@@ -806,19 +822,22 @@ Store := [Music].{
 	## What importing came to: a valid preset is saved under its own name and
 	## chosen; otherwise the editor shows what needs attention and the
 	## preset shown stays as it was.
-	imported : List(Preset.Doc), Editor, Str, Try(Str, _) -> List(Engine.Write(_))
+	imported : List(Preset.Doc), Editor, Str, Try(Preset.Doc, Worker.Error(ImportError)) -> List(Engine.Write(_))
 	imported = |mine, editor, name, answer| {
 		done = Store.cells.presets.importing.set(NotImporting)
 		match answer {
-			Err(why) => [done, Store.cells.window.notice.set("Could not import ${name}: ${Store.read_problem(why)}.")]
-			Ok(text) =>
-				match Preset.decode(text) {
-					Err(found) => [done, Store.cells.presets.editor.set({ ..editor, text, valid_text: Bool.False, problems: found }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("${name} needs attention before it can be imported.")]
-					Ok(preset) =>
-						match Library.saved_as(mine, preset, preset.name) {
-							Ok({ mine: kept, saved: added }) => [done, Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(added.id), Store.cells.presets.editor.set(Store.editing(added)), Store.cells.window.notice.set("Imported ${added.name}.")]
-							Err(_) => [done, Store.cells.window.notice.set("${name} has a built-in preset's name; rename it in the file first.")]
-						}
+			Err(Failed(NeedsWork({ text, problems }))) => [done, Store.cells.presets.editor.set({ ..editor, text, valid_text: Bool.False, problems }), Store.cells.window.panel.set("Editor"), Store.cells.window.notice.set("${name} needs attention before it can be imported.")]
+			Err(failure) => {
+				why = match failure {
+					Failed(CannotRead(problem)) => Store.read_problem(Failed(problem), Store.most_preset_bytes)
+					_ => "the file could not be read"
+				}
+				[done, Store.cells.window.notice.set("Could not import ${name}: ${why}.")]
+			}
+			Ok(preset) =>
+				match Library.saved_as(mine, preset, preset.name) {
+					Ok({ mine: kept, saved: added }) => [done, Store.cells.presets.mine.set(kept), Store.cells.presets.chosen.set(added.id), Store.cells.presets.editor.set(Store.editing(added)), Store.cells.window.notice.set("Imported ${added.name}.")]
+					Err(_) => [done, Store.cells.window.notice.set("${name} has a built-in preset's name; rename it in the file first.")]
 				}
 		}
 	}

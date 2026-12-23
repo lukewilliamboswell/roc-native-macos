@@ -8,13 +8,17 @@ import RocABI
 /// decides with no Swift object still live in its frame, since unwinding skips
 /// the frame. It must not wait, and must not use main-actor state.
 extension RocHosted {
-    static func hostedRead(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> RocList {
+    static func hostedRead(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
         let context = WorkerContext.job("File.read!")
-        // Before the host has a copy, so that the job can end here.
-        let size = context.pointee.thread.files.size(token)
-        if start <= size, len <= size - start { context.reserve(Int(clamping: len)) }
-        guard let bytes = context.pointee.thread.files.read(token, start, len) else { return .empty }
-        return context.list(bytes)
+        guard context.pointee.thread.files.holds(token, start, len) else { return 1 }
+        // The list is allocated first, because that can end the job.
+        let list = RocList.unfilledBytes(Int(len))
+        context.pointee.thread.files.read(token, start, into: list)
+        return 0
+    }
+
+    static func hostedReadBytes() -> RocList {
+        WorkerContext.job("File.read!").pointee.thread.files.takeRead()
     }
 
     static func hostedSize(_ token: UInt64) -> UInt64 {
@@ -33,9 +37,9 @@ extension RocHosted {
         context.fault(.resourceLimit, "resource_limit: a worker job holds more than 256 files and builders at once")
     }
 
-    static func hostedOpen(_ token: UInt64, _ name: RocList, _ mime: RocList, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
+    static func hostedOpen(_ token: UInt64, _ name: RocList, _ mime: RocList) -> UInt8 {
         let context = WorkerContext.job("Files.build!")
-        let status = context.pointee.thread.files.open(token, String(decoding: name.bytes, as: UTF8.self), String(decoding: mime.bytes, as: UTF8.self), from, start, len)
+        let status = context.pointee.thread.files.open(token, String(decoding: name.bytes, as: UTF8.self), String(decoding: mime.bytes, as: UTF8.self))
         name.releaseBytes()
         mime.releaseBytes()
         if let status { return status }
@@ -52,8 +56,7 @@ extension RocHosted {
 
     static func hostedAppendFile(_ token: UInt64, _ file: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
         let context = WorkerContext.job("Builder.append_file!")
-        if let status = context.pointee.thread.files.appendFile(token, file, start, len) { return status }
-        context.fault(.executor, "executor: the host could not copy a file into a builder")
+        return context.pointee.thread.files.appendFile(token, file, start, len)
     }
 
     static func hostedFinish(_ token: UInt64) -> UInt8 {

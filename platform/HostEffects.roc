@@ -22,12 +22,6 @@ HostEffects := [].{
 	sha256 : List(FileInternal.File) -> Engine.Ask(List(Digested), [Refused])
 	sha256 = FileInternal.sha256
 
-	## Read a file or range as bytes, subject to [ReadProps] and the host limit.
-	read_bytes = FileInternal.File.read_bytes
-
-	## Read UTF-8 text with the same limits as [read_bytes].
-	read_utf8 = FileInternal.File.read_utf8
-
 	## Cache behavior selected for an HTTP request.
 	Cache : ServiceWire.Cache
 

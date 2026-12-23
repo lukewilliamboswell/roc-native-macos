@@ -59,7 +59,8 @@ Other listed kinds are reserved, and unlisted kinds are free.
 | 5, 6, 7, 20 | Retired. Browser-only popstate, connectivity, visibility and storage write failures, respectively.
 | 8 | Active request. Worker job.
 | 9, 10 | Retired. Port call and subscription, respectively.
-| 11, 13, 14 | Active requests. File read, digests of a list of files, and URL, respectively.
+| 11 | Retired. File read into the page.
+| 13, 14 | Active requests. Digests of a list of files, and URL, respectively.
 | 12, 15 | HTTP file bodies.
 | 16, 22 | Active requests. Media changes and environment snapshots, respectively (`Engine.media_changes, Engine.environment`).
 | 18 | Retired. Local storage changes from another tab. The former macOS host accepted the subscription without emitting updates.
@@ -112,7 +113,8 @@ listed tags are reserved, and unlisted tags are free.
 | 12 | Allocated. Worker refusal. `WorkerRuntime` decodes this tag.
 | 13 | Active. File failure.
 | 14, 15 | Retired. Port answer or message, and port failure, respectively.
-| 16–19 | Active. File bytes, text, SHA-256 digests and URL, respectively.
+| 16, 17 | Retired. File bytes and text for the page, respectively.
+| 18, 19 | Active. File SHA-256 digests and URL, respectively.
 | 21 | HTTP response with a file body.
 | 22 | Active. Environment media query match.
 | 23, 24 | Opening assets and trashing files, respectively (`open_asset, trash_file`).

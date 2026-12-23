@@ -13,13 +13,19 @@ extension RocList {
     /// then the bytes; the capacity is stored shifted left one bit, because
     /// the low bit of `capacity_or_alloc_ptr` marks a seamless slice.
     package static func ownedBytes(_ bytes: [UInt8], allocate: (Int, Int) -> UnsafeMutableRawPointer = { roc_alloc($0, $1) }) -> RocList {
-        if bytes.isEmpty { return .empty }
+        let list = unfilledBytes(bytes.count, allocate: allocate)
+        bytes.withUnsafeBytes { list.elements?.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
+        return list
+    }
+
+    /// As `ownedBytes`, for a caller that writes all `count` bytes into
+    /// `elements` before it hands the list on.
+    package static func unfilledBytes(_ count: Int, allocate: (Int, Int) -> UnsafeMutableRawPointer = { roc_alloc($0, $1) }) -> RocList {
+        if count == 0 { return .empty }
         let header = MemoryLayout<Int>.size
-        let base = allocate(header + bytes.count, header)
+        let base = allocate(header + count, header)
         base.storeBytes(of: 1, as: Int.self)
-        let data = base + header
-        bytes.withUnsafeBytes { data.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
-        return RocList(elements: data, length: bytes.count, capacity_or_alloc_ptr: bytes.count << 1)
+        return RocList(elements: base + header, length: count, capacity_or_alloc_ptr: count << 1)
     }
 
     /// A copy of a `List(U8)`'s bytes. Reading never changes ownership; a

@@ -45,9 +45,6 @@ The default ceiling is 256 MiB per file. A file above the ceiling answers
 include::../examples/checksum/src/main.roc[tag=file-hash]
 ----
 
-For a checksum list the page needs the text. Set an explicit read limit
-and handle invalid text and oversized input before replacing the index.
-`file.read_utf8` calls the `Engine` function of that name.
 The page can hold 4,096 files. Release handles once you have the answers,
 because each one keeps a file open.
 A handle is released when nothing holds it any more. A shorter list
@@ -60,23 +57,64 @@ replaced. If its contents change in place, a read answers `Unreadable`.
 Checksum then says so in the row, and choosing the file again checks it as
 it is now.
 
-A request for digests can name every file that the page holds. Reads are a
-request for each file, and the engine answers `Refused` to those past the
-program's `max_inflight`, which is 32 unless you set it. A user can drop files
-again before the first digests arrive. Checksum keeps those files in order and
-asks for all of them when the request that runs has ended, so it never has a
-second one to be refused. Do the same for every request that a user's action
-makes and that can still run when the action is repeated. The host reads four
-files and hashes four at a time, and the rest wait their turn. A file on a network volume that stops answering holds
-its place for one to two seconds, and then the next file goes ahead. A request
-that is cancelled, or whose element goes away, ends at once. If twelve files
-are stuck at the same time, later requests of the same kind wait until one
-returns, which macOS decides. Loading a file as audio counts as a read.
+One request for digests can name every file that the page holds. The engine
+answers `Refused` to requests past the program's `max_inflight`, which is 32
+unless you set it, and a user can drop files again before the first digests
+arrive. Checksum keeps those files in order and asks for all of them when the
+request that runs has ended, so it never has a second one to be refused. Do the
+same for every request that a user's action makes and that can still run when
+the action is repeated. A request that is cancelled, or whose element goes
+away, ends at once.
+
+[#reads-at-once]
+=== How many files are read at once
+
+The host works on a few files at a time, and the rest wait their turn:
+
+* four reads, for the page and all worker jobs together: a job that reads a
+  file, a file that is looked up and a file that is loaded as audio
+* four hashes
+
+A file on a network volume that stops answering holds its place for one to two
+seconds, and then the next file goes ahead. The stuck call goes on beside it,
+because macOS doesn't let the host end it. Eight such calls can wait beside
+the four places. When twelve reads are stuck, all other reads of the app wait
+until one returns, also those of files on a local disk. Hashes have places of
+their own, so they go on, and twelve stuck hashes hold back only hashes.
+
+A worker job that reads holds memory for all that it asked for. So it keeps its
+worker until it has its bytes, and no more jobs read at once than there are
+workers. A read that has stopped answering gives its worker away after the same
+one to two seconds, so jobs that don't read go on. A stop or a timeout ends a
+job that waits for a file at once.
+
+[#read-a-file]
+=== Read a file you were given
+
+A worker job reads a file, so the window stays quick whatever the file's size.
+Make the file part of the task's input and answer with what the window shows.
+For a short file, `file.contents_utf8!({ max_bytes: 65_536 })` gives all of its
+text or `TooLarge`.
+
+A list of checksums can have any length, so Checksum reads it with
+`file.chunks()`. The page keeps the list's `File` and sends it with the names of the
+files in the window. The job goes through the list 64 KiB at a time and keeps
+only the digests for those names. A chunk can end inside a line, so `Search`
+holds the unfinished line until the next chunk. When more files arrive, the
+page asks about their names alone, or starts a job that is still reading again
+with all of the names. When another list takes its place, the job stops, because
+`Engine.watch_latest` cancels what it asked for the old one.
 
 [source,roc]
 ----
 include::../examples/checksum/src/main.roc[tag=file-sums]
 ----
+
+Handle each failure before you replace what the window shows. Checksum says
+which line of the list is wrong and keeps the digests that it computed.
+
+[#save-a-report]
+=== Save a report
 
 To save, take a snapshot of the rows. Checksum encodes the snapshot as
 CSV and asks a worker to build a file from the bytes. Register the worker

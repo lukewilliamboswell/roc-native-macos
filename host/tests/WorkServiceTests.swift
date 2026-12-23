@@ -247,7 +247,7 @@ private func builderStub(_ bytes: RocList, _ handles: RocList) -> RocList {
     bytes.releaseBytes()
     if fault { WorkerContext.job("test").fault(.contract, "contract: a test") }
     let file = RocBoxU64.value(of: RocHosted.hostedMint())
-    guard RocHosted.hostedOpen(file, .ownedBytes(Array("built".utf8)), .empty, 0, 0, 0) == 0,
+    guard RocHosted.hostedOpen(file, .ownedBytes(Array("built".utf8)), .empty) == 0,
           RocHosted.hostedAppend(file, .ownedBytes([1, 2, 3])) == 0,
           RocHosted.hostedFinish(file) == 0 else { return .empty }
     var answer: [UInt8] = []

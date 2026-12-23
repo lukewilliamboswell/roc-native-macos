@@ -100,7 +100,7 @@ read_on = Worker.task({
 	run!: |file| {
 		var $short = Bool.False
 		while !$short {
-			bytes = file.contents!().map_err(|_| NotWritten)?
+			bytes = file.contents!({ max_bytes: file.size() }).map_err(|_| NotWritten)?
 			$short = bytes.len() != file.size()
 		}
 		Err(NotWritten)

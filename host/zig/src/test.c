@@ -63,6 +63,8 @@ void zl_host_wait_ended(uint64_t handle, uint64_t ms) {
     check(handle == 0, "a sleep names no handle");
 }
 zl_event *zl_host_stored_event(void) { return NULL; }
+zl_event *zl_host_read_next(void) { return NULL; }
+uint8_t zl_host_read_ended(void) { return zl_current() == NULL ? 254 : 0; }
 
 // The third offer of an update finds room, and the waits find a set event.
 static zl_event *room_event;
@@ -282,7 +284,7 @@ static uint8_t race_setter(void *context) {
 }
 
 static void waits(void) {
-    check(roc_wait_sleep(1) == 254 && roc_wait_stored() == 254, "the hosted functions refuse a caller outside a task");
+    check(roc_wait_sleep(1) == 254 && roc_wait_stored() == 254 && roc_wait_read() == 254, "the hosted functions refuse a caller outside a task");
     check(roc_stream_emit((RocList){ .length = 3 }) == 254, "a stream's update refuses a caller outside a task");
     check(zl_start(4, 0) == 1, "start the runtime");
     zl_event *event = zl_event_new();

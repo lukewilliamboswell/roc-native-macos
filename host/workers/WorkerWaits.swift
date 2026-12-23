@@ -20,7 +20,7 @@ public func workerResumed(_ context: UnsafeMutableRawPointer?, _ kind: UInt8) {
     context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed(UInt32(kind))
 }
 
-/// Only a task's job may wait. A preparation may not, nor may the page. The
+/// Only a task's job may wait here. A preparation may not, nor may the page. The
 /// resource of `token` stays open during the wait. 0 names no handle.
 @_cdecl("zl_host_wait_begins")
 public func workerWaitBegins(_ token: UInt64) -> UInt8 {
@@ -65,6 +65,19 @@ public func streamOffered(_ update: RocList, _ room: UnsafeMutablePointer<Opaque
     return answer
 }
 
+/// The event of the next piece that the running job reads.
+@_cdecl("zl_host_read_next")
+public func workerReadNext() -> OpaquePointer? {
+    WorkerContext.current?.pointee.thread.files.nextPiece()
+}
+
+@_cdecl("zl_host_read_ended")
+public func workerReadEnded() -> UInt8 {
+    guard let context = WorkerContext.current else { return wrongContext }
+    if context.pointee.thread.files.isCopied() { return 0 }
+    context.fault(.executor, "executor: the host could not copy a file into a builder")
+}
+
 // Swift checks each exported function's C type against its declaration in
 // zl.h when this file also uses that declaration. Never call this function.
 private func checkWaitSignatures() {
@@ -74,4 +87,6 @@ private func checkWaitSignatures() {
     zl_host_wait_ended(0, 0)
     _ = zl_host_stored_event()
     _ = zl_host_stream_offer(RocList(), nil)
+    _ = zl_host_read_next()
+    _ = zl_host_read_ended()
 }

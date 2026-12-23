@@ -31,3 +31,13 @@ pub fn stored() callconv(.c) u8 {
     c.zl_host_wait_ended(0, 0);
     return 0;
 }
+
+/// `WaitHost.read!`. A preparation may wait here too, because its job reads a
+/// file under the same rules.
+pub fn read() callconv(.c) u8 {
+    while (c.zl_host_read_next()) |event| {
+        _ = wait.readWait(event);
+        c.zl_host_wait_ended(0, 0);
+    }
+    return c.zl_host_read_ended();
+}

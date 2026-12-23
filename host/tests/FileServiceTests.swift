@@ -1,4 +1,5 @@
 import AppKit
+import CommonCrypto
 import EngineStub
 import Synchronization
 @testable import HostCore
@@ -33,16 +34,7 @@ enum FileServiceTests {
                 try Data("opened".utf8).write(to: URL(fileURLWithPath: path))
                 let entry = try require(FileEntry.open(path).file, "Could not open the file.")
                 try event.act(path, other)
-                let read = FileService.read(entry, 0, entry.size, tag: 16, FileJob())
-                if event.readable {
-                    guard case .bytes(let bytes) = read, bytes == [16] + Array("opened".utf8) else {
-                        throw CheckFailure(message: "A file \(event.name) did not read as it was opened.", file: #filePath, line: #line)
-                    }
-                } else {
-                    guard case .failed(FileService.unreadable) = read else {
-                        throw CheckFailure(message: "A file \(event.name) mixed two versions.", file: #filePath, line: #line)
-                    }
-                }
+                try check(entry.contents == (event.readable ? Array("opened".utf8) : nil), "A file \(event.name) read as another version.")
                 let now = entry.currentPath().map { $0.split(separator: "/").last.map(String.init) ?? "" }
                 let expected: String? = event.moved ? "b.txt" : event.name == "untouched" ? "a.txt" : nil
                 try check(now == expected, "A file \(event.name) is at \(now ?? "no path").")
@@ -105,9 +97,7 @@ enum FileServiceTests {
                 let name = destination.lastPathComponent
                 let saved = try FileWriter.save(entry, 0, UInt64(length), to: destination.path, FileJob())
                 try check(try Data(contentsOf: destination) == Data(text.utf8) && saved.size == UInt64(length), "The save onto \(name) is wrong.")
-                guard case .bytes(let read)? = FileService.read(entry, 0, entry.size, tag: 16, FileJob()), read.dropFirst() == Array("first".utf8)[...] else {
-                    throw CheckFailure(message: "The save onto \(name) changed the open file.", file: #filePath, line: #line)
-                }
+                try check(entry.contents == Array("first".utf8), "The save onto \(name) changed the open file.")
             }
             let link = try FileManager.default.destinationOfSymbolicLink(atPath: symbolic.path)
             let mode = try FileManager.default.attributesOfItem(atPath: source.path)[.posixPermissions] as? Int
@@ -233,6 +223,18 @@ enum FileServiceTests {
         },
     ]
 
+    static func sha256(_ bytes: [UInt8]) -> [UInt8] {
+        var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        CC_SHA256(bytes, CC_LONG(bytes.count), &digest)
+        return digest
+    }
+
+    /// The only answer to a request for the digest of one file.
+    static func digestAnswer(_ bytes: [UInt8]) -> [UInt8] {
+        let firstPlace: [UInt8] = [0, 0, 0, 0], digested: UInt8 = 0
+        return Wire.serviceAnswer(tag: 18, firstPlace + [digested] + sha256(bytes), handleCount: 0, last: true)
+    }
+
     private static func writeInPlace(_ text: String, _ path: String) throws {
         let stream = try require(fopen(path, "wb"), "Could not open the file to change it.")
         fputs(text, stream)
@@ -278,27 +280,25 @@ enum FileServiceTests {
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
                 defer { host.pageHandles.releaseUnsent(box) }
                 let token = RocBoxU64.value(of: box)
-                @MainActor func read(_ id: UInt64, start: UInt64) -> [UInt8] {
+                @MainActor func digest(_ id: UInt64, start: UInt64) -> [UInt8] {
                     var body: [UInt8] = [1]
                     Wire.putU64(&body, start)
                     Wire.putU64(&body, 2)
-                    Wire.putU64(&body, 2)
-                    return ServiceTableTests.effect(id, kind: 11, handles: [token], body: body)
+                    return ServiceTableTests.effect(id, kind: 13, handles: [token], body: body)
                 }
 
-                // Other reads have every place, so neither of these starts yet.
+                // Other digests have every place, so neither of these starts yet.
                 let gate = DispatchSemaphore(value: 0)
-                for _ in 0..<4 { files.reads.add { _ in gate.wait() } }
-                host.apply([0] + read(3, start: 0) + ServiceTableTests.cancel(3) + read(4, start: 2), layout: false)
-                let waiting = files.reads.load.waiting
+                for _ in 0..<4 { files.digests.add { _ in gate.wait() } }
+                host.apply([0] + digest(3, start: 0) + ServiceTableTests.cancel(3) + digest(4, start: 2), layout: false)
+                let waiting = files.digests.load.waiting
                 for _ in 0..<4 { gate.signal() }
-                // A read holds two claims, its request's and its job's.
-                try check(host.pending.requests == 2, "The cancelled read kept a claim, or the other read lacks one.")
-                try check(waiting == 1, "The cancelled read kept its place in the queue.")
+                try check(host.pending.requests == 1, "The cancelled digest kept a claim, or the other digest lacks one.")
+                try check(waiting == 1, "The cancelled digest kept its place in the queue.")
                 try MainLoop.wait { host.pending.requests == 0 }
-                let reply = Wire.serviceAnswer(tag: 16, [3, 4], handleCount: 0, last: true)
+                let reply = digestAnswer([3, 4])
                 try check(ServiceTableTests.received == [.init(id: 4, bytes: reply)] && host.request(4) == nil,
-                          "The cancelled read answered or kept its flight.")
+                          "The cancelled digest answered or kept its flight.")
             }
         },
         // Nobody asks for counts in a process of its own.
@@ -314,9 +314,9 @@ enum FileServiceTests {
             try recordingFile { host, token, query in
                 let gate = DispatchSemaphore(value: 0)
                 let files = try require(host.fileService, "Missing file service.")
-                for _ in 0..<4 { files.reads.add { _ in gate.wait() } }
+                for _ in 0..<4 { files.digests.add { _ in gate.wait() } }
                 host.apply([0] + read(3, token) + read(4, token), layout: false)
-                try MainLoop.wait { files.reads.load.waiting == 2 }
+                try MainLoop.wait { files.digests.load.waiting == 2 }
                 host.apply([0] + ServiceTableTests.cancel(3), layout: false)
                 for _ in 0..<4 { gate.signal() }
                 try MainLoop.wait { host.pending.requests == 0 }
@@ -335,7 +335,7 @@ enum FileServiceTests {
                 do {
                     defer { files.queue.resume() }
                     host.apply([0] + read(3, token), layout: false)
-                    try MainLoop.wait { files.reads.load.running == 1 }
+                    try MainLoop.wait { files.digests.load.running == 1 }
                     host.apply([0] + ServiceTableTests.cancel(3), layout: false)
                     try check(host.request(3) == nil && host.pending.requests == 1 && total.read().mainWake == 0, "A cancelled read was forgotten while its job was still running.")
                 }
@@ -399,7 +399,7 @@ enum FileServiceTests {
                               "\(reads) reads counted \(work.fileOpen) opens, \(work.fileRead) reads, \(work.fileReadBytes) bytes and \(work.mainWake) wakes.")
                 }
                 try query("SELECT group_concat(op || ' ' || n) FROM (SELECT op, SUM(count) AS n FROM request_work GROUP BY op ORDER BY op)",
-                          "file-read 3,file-read-bytes 12,main-wake 3,request-bytes 75")
+                          "file-read 3,file-read-bytes 12,main-wake 3,request-bytes 51")
             }
         },
         Case("FileServiceTests.inputGetsInBeforeManyAnswers") {
@@ -421,18 +421,18 @@ enum FileServiceTests {
                 defer { host.pageHandles.releaseUnsent(box) }
                 // Hold every place, so that all the answers are ready at once.
                 let gate = DispatchSemaphore(value: 0), places = 4
-                for _ in 0..<places { files.reads.add { _ in gate.wait() } }
+                for _ in 0..<places { files.digests.add { _ in gate.wait() } }
                 var submitted = 0
                 files.didSubmitRead = { _ in submitted += 1 }
                 var body: [UInt8] = [1]
-                for value: UInt64 in [0, 1, 1] { Wire.putU64(&body, value) }
+                for value: UInt64 in [0, 1] { Wire.putU64(&body, value) }
                 let count = 40, token = RocBoxU64.value(of: box)
                 host.apply([0] + (0..<count).flatMap {
-                    ServiceTableTests.effect(UInt64($0 + 1), kind: 11, handles: [token], body: body)
+                    ServiceTableTests.effect(UInt64($0 + 1), kind: 13, handles: [token], body: body)
                 }, layout: false)
                 try MainLoop.wait { submitted == count }
                 for _ in 0..<places { gate.signal() }
-                drain(files.reads)
+                drain(files.digests)
                 files.queue.sync(flags: .barrier) {}
                 let input = MainActorOrderTests.InputPort(ran: { FileServiceTests.answered })
                 defer { input.close() }
@@ -445,8 +445,8 @@ enum FileServiceTests {
 
     private static func read(_ id: UInt64, _ token: UInt64) -> [UInt8] {
         var body: [UInt8] = [1]
-        for number in [0, 4, 4] as [UInt64] { Wire.putU64(&body, number) }
-        return ServiceTableTests.effect(id, kind: 11, handles: [token], body: body)
+        for number in [0, 4] as [UInt64] { Wire.putU64(&body, number) }
+        return ServiceTableTests.effect(id, kind: 13, handles: [token], body: body)
     }
 
     /// A page that holds a file of four bytes.
@@ -647,11 +647,11 @@ enum FileServiceTests {
             // A range is copied, one chunk a step. After the second, a process
             // that is gone leaves the disk as it is seen here.
             let whole = Mutex(false)
-            let job = FileJob { job, step in
+            let job = FileJob(onStep: { job, step in
                 guard step == 4 else { return }
                 whole.withLock { $0 = isOld() }
                 job.cancel()
-            }
+            })
             var failure: FileWriter.Failure?
             do throws(FileWriter.Failure) { _ = try FileWriter.save(entry, 0, entry.size - 1, to: chosen.path, job) } catch { failure = error }
             guard case .cancelled = failure else { throw CheckFailure(message: "The save was not stopped.", file: #filePath, line: #line) }

@@ -177,6 +177,37 @@ enum FileJobTests {
             done.wait()
             gate.signal()
         },
+        Case("FileJobTests.aJobHearsThatItStalls") {
+            let timer = Timer()
+            let jobs = FileJobs(on: queue(), places: 1, spares: 1, later: timer.later)
+            let gate = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
+            let heard = Mutex<[String]>([])
+            func add(_ name: String) {
+                jobs.add(FileJob(onStall: { heard.withLock { $0.append(name) } })) { _ in
+                    gate.wait()
+                    ended.signal()
+                }
+            }
+            func heardNow() -> [String] { heard.withLock { names in defer { names = [] }; return names.sorted() } }
+            // Nothing waits for the place, but the job must hear.
+            add("a")
+            try timer.fire()
+            try check(heardNow() == [], "One look decided that a job had stalled.")
+            try timer.fire()
+            try check(heardNow() == ["a"] && !timer.isSet, "A job did not hear that it had stalled.")
+            // With the last spare taken, those that wait can't begin either.
+            add("b")
+            add("c")
+            try timer.fire()
+            try check(heardNow() == [], "A job that waits behind one that moves heard of a stall.")
+            try timer.fire()
+            try check(heardNow() == ["b", "c"], "The jobs behind the last spare did not hear of it.")
+            add("d")
+            try check(heardNow() == ["d"], "A job that can't begin did not hear of it.")
+            for _ in 0..<4 { gate.signal() }
+            for _ in 0..<4 { ended.wait() }
+            try MainLoop.wait { jobs.load == (0, 0, 0) }
+        },
         Case("FileJobTests.cancelAnswersWhileAReadIsStuck") {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")

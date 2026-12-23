@@ -23,7 +23,7 @@ module effect_records_machine {
   // Kind 8 is a job with one answer, and kind 184 is a job with a stream.
   pure def worker(f: Flight): bool = Set(8, 184).contains(f.kind)
   pure def queuedWork(f: Flight): bool =
-    not(f.command) and (worker(f) or Set(11, 13, 14, 61, 62, 63, 65).contains(f.kind))
+    not(f.command) and (worker(f) or Set(13, 14, 61, 62, 63, 65).contains(f.kind))
   pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
 
   action update(id, f) = state' = state.replaceAt(id - 1, f)
@@ -138,7 +138,7 @@ module effect_records_machine {
 
   action step = any {
     nondet id = ids.oneOf()
-    nondet kind = Set(1, 3, 8, 11, 65, 102, 184).oneOf()
+    nondet kind = Set(1, 3, 8, 13, 65, 102, 184).oneOf()
     effect(id, kind),
     nondet id = ids.oneOf()
     startWork(id),
@@ -249,7 +249,7 @@ module effect_records {
   import effect_records_machine(IDS = 3).*
 
   run cancelRacesCompletionTest = init
-    .then(effect(1, 11)).then(startWork(1)).then(post(1))
+    .then(effect(1, 13)).then(startWork(1)).then(post(1))
     .then(resultPosted(1, 0)).then(cancelEffect(1))
     .expect(flight(1).rows == List("requested", "queued", "started", "cancelled") and allInvariants)
 

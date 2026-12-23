@@ -228,9 +228,7 @@ extension FileEntry {
     /// one can end the locks that this process has on the file.
     func isStillDatabase(at path: String, counting work: RequestWork? = nil) -> Bool {
         var header = [UInt8](repeating: 0, count: 20)
-        let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0) }
-        work?.count(.fileRead)
-        work?.count(.fileReadBytes, by: max(count, 0))
+        let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0, counting: work) }
         guard count == 20, header.withUnsafeBytes(SqliteDatabase.isWriteAhead) else { return false }
         return Self.isMissing(path + "-wal") || Self.hasEmptyLog(at: path) && Self.isMissing(path + "-shm")
     }

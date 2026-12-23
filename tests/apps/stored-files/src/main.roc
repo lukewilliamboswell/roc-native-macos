@@ -83,7 +83,7 @@ run! = |order| Ok(
 			Err(error) => "Job: ${Str.inspect(error)}"
 		}
 		OpenIt(key) => match Files.stored!(key) {
-			Ok(file) => "Job opened ${file.name()} (${file.mime()}): ${file.contents_utf8!() ?? "unreadable"}"
+			Ok(file) => "Job opened ${file.name()} (${file.mime()}): ${file.contents_utf8!({}) ?? "unreadable"}"
 			Err(error) => "Job: ${Str.inspect(error)}"
 		}
 		RemoveIt(key) => match Files.remove!(key) {

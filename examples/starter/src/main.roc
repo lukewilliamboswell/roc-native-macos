@@ -8,11 +8,13 @@ app [grants, main] {
 import pf.SystemFacts
 import pf.Engine
 import pf.Grants
+import Editor
 import Export
 import Player
 import Store
+import Words
 
-## Music needs playback and the worker that exports a preset.
+## Music needs playback, and workers to read lyrics and to read and export presets.
 grants = Grants.use([Grants.audio, Grants.workers])
 
 expect Grants.check(grants) == Ok({})
@@ -28,7 +30,8 @@ expect Grants.check(grants) == Ok({})
 ##   for preset controls and `Widgets.roc` for reusable controls.
 ## - Send playback commands through `Media.roc`, draw through `Visual.roc`
 ##   and read and display lyric files in `Words.roc`. See `Export.roc`
-##   for a worker that builds a file, and `Build.roc` for build settings.
+##   for a worker that builds a file, `Words.read` for one that reads a
+##   file, and `Build.roc` for build settings.
 ## - Keep pure logic in `logic/`, whose modules `main.roc` exposes.
 ##   `Queue.roc` orders tracks, `Pairing.roc` matches files, and
 ##   `Lyrics.roc` parses and selects lyric lines. `Eq.roc` models the
@@ -51,4 +54,4 @@ main =
 		Store.start,
 		|_boot| Player.view(),
 	)
-		.with_workers([Export.task.registration()])
+		.with_workers([Export.task.registration(), Words.read.registration(), Editor.load.registration()])

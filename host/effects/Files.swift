@@ -16,6 +16,7 @@
 import AppKit
 import HostCore
 import RocABI
+import Synchronization
 
 // MARK: - Files and handles
 
@@ -151,9 +152,45 @@ package final class FileEntry: HostResource, Sendable {
         return fstat(descriptor, &info) == 0 && Stamp(info) == stamp
     }
 
-    /// Read into `buffer` at `offset`, as `pread` does.
-    package func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t) -> Int {
-        pread(descriptor, buffer.baseAddress, buffer.count, offset)
+    #if HOST_TEST
+    /// Runs on the thread that is about to read, which it can hold as a volume
+    /// that is gone does.
+    static let beforeRead = Mutex<(@Sendable (FileEntry) -> Void)?>(nil)
+    #endif
+
+    /// Read into `buffer` at `offset`, as `pread` does, but go on after a
+    /// signal. Every read through an entry is made here and counts in `work`.
+    package func read(into buffer: UnsafeMutableRawBufferPointer, at offset: off_t, counting work: RequestWork?) -> Int {
+        while true {
+            #if HOST_TEST
+            if let hook = Self.beforeRead.withLock({ $0 }) { hook(self) }
+            #endif
+            let got = pread(descriptor, buffer.baseAddress, buffer.count, offset)
+            if got < 0 && __error().pointee == EINTR { continue }
+            work?.count(.fileRead)
+            if got > 0 { work?.count(.fileReadBytes, by: got) }
+            return got
+        }
+    }
+
+    /// The most that one step of `fill` asks for. A volume that answers this much
+    /// between two looks of `FileJobs` is slow, and has not stalled.
+    private static let step = 64 << 10
+
+    /// Fill `buffer` from `start`, straight from the file. False when the
+    /// file ends before that, cannot be read or is another version by then,
+    /// or when `job` must stop.
+    package func fill(_ buffer: UnsafeMutableRawBufferPointer, from start: UInt64, for job: FileJob? = nil) -> Bool {
+        guard job?.next() != false, isUnchanged else { return false }
+        var at = 0
+        while at < buffer.count {
+            guard job?.next() != false else { return false }
+            let part = UnsafeMutableRawBufferPointer(rebasing: buffer[at..<min(at + Self.step, buffer.count)])
+            let got = read(into: part, at: off_t(start) + off_t(at), counting: job?.work)
+            if got <= 0 { return false }
+            at += got
+        }
+        return isUnchanged
     }
 
     /// A clone of the whole file as a new file in an open folder, opened for

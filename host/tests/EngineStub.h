@@ -90,6 +90,13 @@ void roc_test_looks_begin(void);
 void roc_test_looks_find(void);
 uint32_t roc_test_looks(void);
 uint32_t roc_test_napped(void);
+// A job, or a preparation, that reads as many bytes of its file as its index
+// says. The job answers 1 when it got them. One without a file reads nothing
+// and answers 0.
+RocList roc_test_reading_job(RocList job, RocList handles);
+PrepareForHost roc_test_reading_preparation(RocList job, RocList handles);
+// It copies as many bytes into a new file, and answers 1 when that worked.
+RocList roc_test_copying_job(RocList job, RocList handles);
 void roc_test_waits_begin(void);
 void roc_test_wake(uint32_t index);
 // How many clock jobs a wake has let go on.

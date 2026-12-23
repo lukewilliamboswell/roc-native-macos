@@ -66,15 +66,20 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedMint() -> UnsafeMutableRawPointer
 
-    /// `Hosted.open! : U64, List(U8), List(U8), U64, U64, U64 => U8` (`roc_task_open`). A list argument is the
+    /// `Hosted.open! : U64, List(U8), List(U8) => U8` (`roc_task_open`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
-    static func hostedOpen(_ arg0: UInt64, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt64, _ arg4: UInt64, _ arg5: UInt64) -> UInt8
+    static func hostedOpen(_ arg0: UInt64, _ arg1: RocList, _ arg2: RocList) -> UInt8
 
-    /// `Hosted.read! : U64, U64, U64 => List(U8)` (`roc_task_read`). A list argument is the
+    /// `Hosted.read! : U64, U64, U64 => U8` (`roc_task_read`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
-    static func hostedRead(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> RocList
+    static func hostedRead(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> UInt8
+
+    /// `Hosted.read_bytes! : {} => List(U8)` (`roc_task_read_bytes`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func hostedReadBytes() -> RocList
 
     /// `Hosted.remove_stored! : List(U8) => U8` (`roc_task_remove_stored`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
@@ -171,15 +176,21 @@ public func roc_task_mint_export() -> UnsafeMutableRawPointer {
 }
 
 @_cdecl("roc_task_open")
-public func roc_task_open_export(_ arg0: UInt64, _ arg1: RocList, _ arg2: RocList, _ arg3: UInt64, _ arg4: UInt64, _ arg5: UInt64) -> UInt8 {
+public func roc_task_open_export(_ arg0: UInt64, _ arg1: RocList, _ arg2: RocList) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_open` needs Grants.workers in the app's grants") }
-    return hosted.hostedOpen(arg0, arg1, arg2, arg3, arg4, arg5)
+    return hosted.hostedOpen(arg0, arg1, arg2)
 }
 
 @_cdecl("roc_task_read")
-public func roc_task_read_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> RocList {
+public func roc_task_read_export(_ arg0: UInt64, _ arg1: UInt64, _ arg2: UInt64) -> UInt8 {
     guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_read` needs Grants.workers in the app's grants") }
     return hosted.hostedRead(arg0, arg1, arg2)
+}
+
+@_cdecl("roc_task_read_bytes")
+public func roc_task_read_bytes_export() -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_task_read_bytes` needs Grants.workers in the app's grants") }
+    return hosted.hostedReadBytes()
 }
 
 @_cdecl("roc_task_remove_stored")

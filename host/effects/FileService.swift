@@ -48,12 +48,18 @@ private final class SavedFilePlace: HostResource {
 
 @MainActor
 package final class FileService: ServiceHandler {
-    package let kinds: [UInt16] = [11, 13, 14, 61, 62, 63, 65]
+    package let kinds: [UInt16] = [13, 14, 61, 62, 63, 65]
     nonisolated static let chunk = 64 << 10
     nonisolated static let unreadable: UInt8 = 1, tooLarge: UInt8 = 2, unavailable: UInt8 = 3
     let queue = DispatchQueue(label: "roc-native-macos.files", qos: .userInitiated, attributes: .concurrent)
-    /// A short read never waits for a hash.
-    package let reads: FileJobs, digests: FileJobs
+    /// What jobs read, and what the page opens by path. Each place is the
+    /// app's, because a file that has stopped answering keeps its place also
+    /// when its page or its job has gone.
+    package nonisolated static let reading = FileJobs(
+        on: DispatchQueue(label: "roc-native-macos.files.reading", qos: .userInitiated, attributes: .concurrent), places: 4)
+    /// A read never waits for a hash.
+    package var reads: FileJobs { Self.reading }
+    let digests: FileJobs
     /// Opens the files of each selection, one selection after another.
     let opening: FileJobs
 
@@ -119,7 +125,6 @@ package final class FileService: ServiceHandler {
     init(_ context: ServiceContext, _ window: ServiceWindow) {
         self.context = context
         self.window = window
-        reads = FileJobs(on: queue, places: 4)
         digests = FileJobs(on: queue, places: 4)
         opening = FileJobs(on: queue, places: 1)
     }
@@ -134,11 +139,6 @@ package final class FileService: ServiceHandler {
         guard let request = context.requests[id]?.request else { return }
         let entry = context.resolve(handles[0])
         switch kind {
-        case 11:
-            let mode = r.u8(), start = r.u64(), len = r.u64(), maxBytes = r.u64()
-            guard mode == 1 || mode == 2 else { fatal("read mode \(mode) is not 1 (bytes) or 2 (text)") }
-            if len > maxBytes || len > Settings.current.maxFileBytes { return replyLater(request, .failed(Self.tooLarge)) }
-            run(request, in: reads) { job in Self.read(entry, start, len, tag: mode == 1 ? 16 : 17, job) }
         case 14:
             let start = r.u64(), len = r.u64()
             if start != 0 || len != entry.size { return replyLater(request, .failed(Self.unavailable)) }
@@ -585,28 +585,13 @@ extension FileService {
         while left > 0 {
             if job?.next() == false { return .cancelled }
             let want = Int(min(left, UInt64(chunk)))
-            let got = buffer.withUnsafeMutableBytes { entry.read(into: UnsafeMutableRawBufferPointer(rebasing: $0[0..<want]), at: position) }
-            if got < 0 && __error().pointee == EINTR { continue }
-            work?.count(.fileRead)
+            let got = buffer.withUnsafeMutableBytes { entry.read(into: UnsafeMutableRawBufferPointer(rebasing: $0[0..<want]), at: position, counting: work) }
             if got <= 0 { return .unreadable }
-            work?.count(.fileReadBytes, by: got)
             buffer.withUnsafeBytes { visit(UnsafeRawBufferPointer(rebasing: $0[0..<got])) }
             left -= UInt64(got)
             position += off_t(got)
         }
         return entry.isUnchanged ? .done : .unreadable
-    }
-
-    /// The range's bytes after the result tag (16 bytes, 17 text; the
-    /// engine checks that text is UTF-8), or nil when cancelled.
-    nonisolated static func read(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, tag: UInt8, _ job: FileJob) -> FileOutcome? {
-        var payload: [UInt8] = [tag]
-        payload.reserveCapacity(Int(len) + 1)
-        switch chunks(entry, start, len, job, counting: job.work, { payload.append(contentsOf: $0) }) {
-        case .done: return .bytes(payload)
-        case .cancelled: return nil
-        case .unreadable: return .failed(unreadable)
-        }
     }
 
     /// The range's SHA-256 digest, streamed through

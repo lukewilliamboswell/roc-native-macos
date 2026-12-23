@@ -83,7 +83,7 @@ enum ServiceRequestsModelTests {
             requests.begin(id, kind: kind, handler: nil, allowsUpdates: kind == 4 || (kind == 1 && !denied))
             latest[site] = id
             issued.append((requests[id]!.request, kind, site))
-            if kind == 8 || kind == 11 { requests.holdPending(requests[id]!.request) }
+            if kind == 8 || kind == 13 { requests.holdPending(requests[id]!.request) }
             switch kind {
             case 1:
                 var body = Reader(HttpGrantTests.requestBody("https://example.test/"))
@@ -373,7 +373,7 @@ enum ServiceRequestsModelTests {
         case "deliverHandles":
             try expect("site", "terminal", "nhandles")
             guard case .bool(let terminal) = picks["terminal"] else { throw ItfProblem("Invalid pick terminal") }
-            try fixture.submit(fixture.source(int("site"), tag: 16, terminal: terminal, handles: int("nhandles")))
+            try fixture.submit(fixture.source(int("site"), tag: 18, terminal: terminal, handles: int("nhandles")))
         case "group":
             try expect("site")
             try fixture.group(cancelling: int("site"))
@@ -503,7 +503,7 @@ enum ServiceRequestsModelTests {
         fixture.start(2, 4)
         fixture.start(3, 1)
         try fixture.submit(fixture.source(1, tag: 5, terminal: true))
-        try fixture.submit(fixture.source(2, tag: 16, terminal: false, handles: 2))
+        try fixture.submit(fixture.source(2, tag: 18, terminal: false, handles: 2))
         try fixture.post(3, tag: 26, terminal: false)
         fixture.teardown()
         try fixture.receive(tag: 26)

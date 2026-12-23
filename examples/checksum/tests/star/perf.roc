@@ -15,10 +15,20 @@ import star.Bench
 ## Only the latter reveals a linear scan per file as quadratic growth.
 target = Star.suite([
 	Bench.workload({
-		name: "parse SHA256SUMS",
+		name: "find one name in SHA256SUMS",
 		cases: sizes,
 		setup: |count| Sums.render(entries(count)).to_utf8(),
-		run: Sums.parse,
+		run: |list| look_up(["archive-100000.zip"], list),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "find every name in SHA256SUMS",
+		cases: sizes,
+		setup: |count| {
+			all = entries(count)
+			{ list: Sums.render(all).to_utf8(), names: all.map(|entry| entry.name) }
+		},
+		run: |{ list, names }| look_up(names, list),
 		max_growth: Linear,
 	}),
 	Bench.workload({
@@ -78,6 +88,18 @@ entries = |count| {
 	(0.U64).until(count).map(|i| Sums.SumEntry.{ name: "archive-${(100000 + i).to_str()}.zip", digest, mode: Binary }).collect()
 }
 
+## Read the list in the chunks that a job gets.
+look_up : List(Str), List(U8) -> Try(Sums.Found, Sums.Error)
+look_up = |names, list| {
+	var $search = Sums.Search.of(names)
+	var $rest = list
+	while !$rest.is_empty() {
+		$search = $search.read($rest.take_first(65_536))?
+		$rest = $rest.drop_first(65_536)
+	}
+	$search.finish()
+}
+
 ## Construct the index outside the measured comparison.
 Inputs : { files : List(Verdict.Row), source : Verdict.Expected }
 
@@ -87,7 +109,7 @@ inputs = |count| batch(16000, count)
 batch : U64, U64 -> Inputs
 batch = |index_size, count| {
 	all = entries(index_size)
-	source = Listed(Sums.to_dict(all))
+	source = Listed(all.fold(Dict.with_capacity(index_size), |index, entry| index.insert(entry.name, Published(entry.digest))))
 	files = all.take_last(count).map(|entry| { name: entry.name, size: 1337, outcome: Hashed(entry.digest) })
 	{ files, source }
 }
@@ -101,9 +123,9 @@ match_rows = |{ files, source }|
 expect [250, 16000].all(
 	|count| {
 		items = entries(count)
-		found = Sums.parse(Sums.render(items).to_utf8()) ?? []
+		found = look_up(items.map(|item| item.name), Sums.render(items).to_utf8()) ?? { digests: [], ambiguous: [] }
 		values = inputs(count)
-		found.len() == count and values.files.len() == count and match_rows(values).matches == count and match_rows(batch(count, count)).matches == count
+		found.digests.len() == count and values.files.len() == count and match_rows(values).matches == count and match_rows(batch(count, count)).matches == count
 	},
 )
 

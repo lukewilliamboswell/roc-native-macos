@@ -248,7 +248,7 @@ package final class Host: NSObject {
 
     var liveTimerCount: Int { requests.taskCount(for: [3, 4]) }
     var mediaService: MediaService? { serviceTable?[16] as? MediaService }
-    var fileService: FileService? { serviceTable[11] as? FileService }
+    var fileService: FileService? { serviceTable[13] as? FileService }
 
     func window(of node: Node) -> WindowHost? {
         if !isMultiWindow, let first = documentWindows.first, first.sheets.ordered.isEmpty { return first }

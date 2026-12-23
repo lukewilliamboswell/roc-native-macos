@@ -8,4 +8,7 @@ WaitHost := [].{
 
 	stored! : () => U8
 	stored! = || crash "roc-star: macOS effects unavailable"
+
+	read! : () => U8
+	read! = || crash "roc-star: macOS effects unavailable"
 }

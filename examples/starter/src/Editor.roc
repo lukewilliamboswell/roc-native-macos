@@ -1,5 +1,6 @@
-import pf.Engine exposing [Elem, Signal]
+import pf.Engine exposing [Elem, File, Signal]
 import pf.Ui
+import pf.Worker
 import logic.Library
 import logic.Prefs
 import logic.Preset
@@ -549,9 +550,18 @@ Editor := [].{
 		)
 	}
 
-	## The site that reads a preset file chosen with Import…, as bounded
-	## text on the page: a preset is small, so at most 64 KiB is read, and
-	## the handle goes once the read is done.
+	## Read and check a preset file on a worker.
+	load : Worker.Task(File, Preset.Doc, Store.ImportError)
+	load = Worker.task({
+		name: "app.example/import-preset",
+		run!: |file| {
+			text = file.contents_utf8!({ max_bytes: Store.most_preset_bytes }).map_err(|why| CannotRead(why))?
+			Preset.decode(text).map_err(|problems| NeedsWork({ text, problems }))
+		},
+	})
+
+	## The site that reads the file chosen with Import…. The handle goes
+	## once the read is done.
 	importing : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	importing = ||
@@ -559,7 +569,7 @@ Editor := [].{
 			Store.cells.presets.importing.signal(),
 			|state|
 				match state {
-					ImportReading(file) => [file.read_utf8({ max_bytes: 65_536 })]
+					ImportReading(file) => [Editor.load.ask(file)]
 					NotImporting => []
 				},
 			Engine.react_by(

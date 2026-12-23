@@ -17,10 +17,14 @@
 ## call returns, whatever runs in between.
 Hosted := [].{
 
-	## The `len` bytes at `start` of the file behind `token`: exactly `len`
-	## bytes, or an empty list when the host can no longer read the file. The list
-	## is fresh and owned by Roc.
-	read! : U64, U64, U64 => List(U8)
+	## Ask for the `len` bytes at `start` of the file behind `token`.
+	## `WaitHost.read!` then waits until they are here, and `read_bytes!` gives
+	## them. Answers 0, or 1 when the job does not hold that range.
+	read! : U64, U64, U64 => U8
+
+	## What `read!` asked for: exactly as many bytes, or an empty list when the
+	## host can no longer read the file. The list is fresh and owned by Roc.
+	read_bytes! : () => List(U8)
 
 	## The size in bytes of the file behind `token` (a file the job was
 	## sent, or one a builder finished).
@@ -35,11 +39,9 @@ Hosted := [].{
 	## the heap holds is a `resource_limit` fault of the job's instance.
 	mint! : () => Box(U64)
 
-	## Make the handle `token` a builder of a file named `name` (UTF-8) of
-	## media type `mime`, starting with the range `start`, `len` of the file
-	## behind `from` (by reference, no copy), or empty when `from` is 0.
-	## Answers 0.
-	open! : U64, List(U8), List(U8), U64, U64, U64 => U8
+	## Make the handle `token` an empty builder of a file named `name`
+	## (UTF-8) of media type `mime`. Answers 0.
+	open! : U64, List(U8), List(U8) => U8
 
 	## Append a copy of `bytes` to the builder `token`. Answers 0 when it
 	## did, 1 when the job's output would exceed its bound (nothing was
@@ -47,8 +49,9 @@ Hosted := [].{
 	## opened it has returned.
 	append! : U64, List(U8) => U8
 
-	## Append the range `start`, `len` of the file behind `file` to the
-	## builder `token`, by reference. Answers as `append!`, never 1.
+	## Ask to append the range `start`, `len` of the file behind `file` to the
+	## builder `token`. Answers as `append!`, never 1. After 0, `WaitHost.read!`
+	## waits until the bytes are there. A failure ends the job.
 	append_file! : U64, U64, U64, U64 => U8
 
 	## Make the builder `token` the immutable file it wrote. The handle stays

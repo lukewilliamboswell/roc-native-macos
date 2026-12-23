@@ -125,6 +125,11 @@ pub fn eventWait(event: ?*c.zl_event, deadline_ms: u64) callconv(.c) u8 {
     return wait("zl_event_wait requires a worker coroutine", .{ .event = Event.of(event), .ms = deadline_ms });
 }
 
+/// For a piece of a file, whose event always comes.
+pub fn readWait(event: ?*c.zl_event) u8 {
+    return wait("a read requires a worker coroutine", .{ .event = Event.of(event), .ms = c.ZL_NO_DEADLINE, .reads = true });
+}
+
 pub fn sleep(ms: u64) callconv(.c) u8 {
     return wait("zl_sleep requires a worker coroutine", .{ .ms = ms });
 }
@@ -138,8 +143,10 @@ const Wait = struct {
     ms: u64,
     /// Set for a wait between two looks for the same thing.
     tries: ?u64 = null,
+    reads: bool = false,
 
     fn kind(what: Wait) u8 {
+        if (what.reads) return c.ZL_PARK_READ;
         if (what.tries) |tries| return if (tries == 0) c.ZL_PARK_WAIT else c.ZL_PARK_LOOK;
         return if (what.event == null and what.ms == 0) c.ZL_PARK_YIELD else c.ZL_PARK_WAIT;
     }

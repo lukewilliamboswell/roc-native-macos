@@ -3,7 +3,7 @@ title: Send only what changed when a person types
 area: ui
 kind: feature
 size: L
-depends_on: ["Update a prepared state without preparing it again", "Read a file's contents in jobs only"]
+depends_on: ["Update a prepared state without preparing it again"]
 needs_roc_signals_release: yes
 touches: [platform/Text.roc (new), platform/Ui.roc, platform/Engine.roc, platform/main.roc, host/elements/TextEditing.swift, host/elements/TextAreaKind.swift, host/driver/Spec.swift, host/tests/TextEditingTests.swift, models/text_field.qnt, bench/app/, tests/star/text/, tests/apps/builders/, tests/apps/menus/, examples/contacts/, examples/starter/, examples/todos/, cli/Bundle.roc, docs/ui.adoc, docs/controls.adoc, docs/architecture-views.adoc, docs/background.adoc, docs/search-config.tsv]
 ---

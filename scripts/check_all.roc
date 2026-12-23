@@ -956,7 +956,7 @@ check_workloads! = |runs| {
 		work_queries!(run.capture_path)?
 	}
 	if runs.any(|run| run.example == "bench/waits") {
-		$problems = $problems.concat(capture_waits_work!(cwd)?)
+		$problems = $problems.concat(capture_waits_work!(cwd)?).concat(capture_reads_memory!(cwd)?)
 	}
 	Ok($problems)
 }
@@ -1445,6 +1445,28 @@ capture_waits_work! = |root| {
 		}
 	}
 	Ok($problems)
+}
+
+## A job that reads keeps its place in the pool, so the jobs of bench/waits that
+## read at once hold a file for each place, however many there are. The page's own
+## part grows with the jobs, and is small beside that.
+capture_reads_memory! : Str => Try(List(Str), _)
+capture_reads_memory! = |root| {
+	var $peaks = []
+	for jobs in ["16", "64", "256"] {
+		path = SpecCase.metadata(root, "bench/waits", "tests/specs/reads-${jobs}.scm").capture_path
+		held = allocation_query!(path, "SELECT value FROM metadata WHERE key='roc_peak_bytes';")?
+		match U64.from_str(held.trim()) {
+			Ok(bytes) if bytes > 0 => {
+				$peaks = $peaks.append(bytes)
+			}
+			_ => return Ok(["bench/waits reads-${jobs} did not record its peak of memory in ${path}: ${Str.inspect(held)}"])
+		}
+	}
+	shown = Str.join_with($peaks.map(U64.to_str), ", ")
+	note!("bench/waits reads: at most ${shown} bytes held at once by 16, 64 and 256 jobs")
+	least = $peaks.first() ?? 0
+	Ok(if ($peaks.any(|peak| 2 * peak > 3 * least)) ["bench/waits reads: the memory held at once grows with the jobs that read: ${shown} bytes"] else [])
 }
 
 ## A stop takes `__TEXT,__text` of an optimized app for Roc's code

@@ -741,10 +741,10 @@ import_book = Worker.task({ name: "contacts/import-vcard", run!: read_book! })
 ## Bound the file before reading and translate parser errors for the page.
 read_book! : File => Try(Contact.Batch, ImportError)
 read_book! = |file| {
-	if file.size() > 268_435_456 {
-		return Err(FileTooLarge)
+	bytes = file.contents!({ max_bytes: 268_435_456 }) ? |why| match why {
+		TooLarge => FileTooLarge
+		Unreadable => Unreadable
 	}
-	bytes = file.contents!() ? |_| Unreadable
 	VCard.parse(bytes).map_ok(Contact.Batch.of).map_err(
 		|error| match error {
 			InvalidUtf8 => InvalidUtf8

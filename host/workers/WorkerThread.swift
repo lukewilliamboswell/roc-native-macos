@@ -302,23 +302,36 @@ final class WorkerThread: @unchecked Sendable {
     // MARK: Waits
 
     /// The job is about to let its thread go. One that only yields stays ready
-    /// to run, so it keeps its place in the pool.
+    /// to run, so it keeps its place in the pool. One that reads a file keeps it
+    /// until the read stalls.
     func parked(_ kind: UInt32) {
         timing?.wait()
         // Another producer may need the chunk before this job runs again.
         context.flushAllocationDetail()
-        if kind != ZL_PARK_YIELD { note(parked: true, looks: kind == ZL_PARK_LOOK) }
+        switch kind {
+        case ZL_PARK_YIELD: break
+        case ZL_PARK_READ:
+            publishHeapUsage()
+            files.parksForPiece { [self, job = context.pointee.job] parked in note(job, parked: parked, looks: false) }
+        default:
+            publishHeapUsage()
+            note(context.pointee.job, parked: true, looks: kind == ZL_PARK_LOOK)
+        }
     }
 
     /// The job runs again, on this thread.
     func resumed(_ kind: UInt32) {
         noteThread()
         timing?.run(on: thread)
-        if kind != ZL_PARK_YIELD { note(parked: false, looks: kind == ZL_PARK_LOOK) }
+        switch kind {
+        case ZL_PARK_YIELD: break
+        case ZL_PARK_READ: files.resumesWithPiece()
+        default: note(context.pointee.job, parked: false, looks: kind == ZL_PARK_LOOK)
+        }
     }
 
-    private func note(parked: Bool, looks: Bool) {
-        if waits.note(context.pointee.job, on: seq, parked: parked, looks: looks) { reply(self, .board) }
+    private func note(_ job: WorkerSchedule.JobID, parked: Bool, looks: Bool) {
+        if waits.note(job, on: seq, parked: parked, looks: looks) { reply(self, .board) }
     }
 
     func wantsPlace(_ request: DatabasePlaces.Request) { reply(self, .wantsPlace(request)) }
@@ -370,6 +383,7 @@ final class WorkerThread: @unchecked Sendable {
         }
     }
 
+    /// What the instance holds now. A job that waits can hold much for long.
     private func publishHeapUsage() {
         let live = context.pointee.liveBytes
         observation?.writer.noteHeap(delta: live - reportedLiveBytes,

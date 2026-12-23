@@ -5,6 +5,44 @@ import Foundation
 @testable import HostWorkers
 @testable import RocHost
 
+extension JobFiles {
+    /// What `File.read!` gives a job. `next` runs before each piece.
+    func read(_ token: UInt64, _ start: UInt64, _ len: UInt64, before next: (Int) -> Void = { _ in }) -> [UInt8]? {
+        guard holds(token, start, len) else { return nil }
+        read(token, start, into: .unfilledBytes(Int(len)))
+        waitForRead(before: next)
+        let list = takeRead()
+        defer { list.releaseBytes() }
+        return list.length == len ? list.bytes : nil
+    }
+
+    /// What `FileBuilder.append_file!` does.
+    func copy(_ file: UInt64, _ start: UInt64, _ len: UInt64, to builder: UInt64) -> Bool {
+        guard appendFile(builder, file, start, len) == 0 else { return false }
+        waitForRead()
+        return isCopied()
+    }
+
+    /// What `WaitHost.read!` does, on a thread of the test's.
+    func waitForRead(before next: (Int) -> Void = { _ in }) {
+        var pieces = 0
+        next(0)
+        while nextPiece() != nil {
+            while FileService.reading.load != (0, 0, 0) { usleep(100) }
+            pieces += 1
+            next(pieces)
+        }
+    }
+}
+
+extension FileEntry {
+    /// All of the file, or nil when it has changed or cannot be read.
+    var contents: [UInt8]? {
+        var bytes = [UInt8](repeating: 0, count: Int(size))
+        return bytes.withUnsafeMutableBytes { fill($0, from: 0) } ? bytes : nil
+    }
+}
+
 /// The files and builders of a job, with no thread and no Roc instance.
 @MainActor
 enum JobFilesTests {
@@ -49,7 +87,7 @@ enum JobFilesTests {
             let job = Job()
             defer { job.table.discard() }
             let file = try job.mint()
-            try check(job.files.open(file, "a.txt", "text/plain", 0, 0, 0) == 0, "The builder did not open.")
+            try check(job.files.open(file, "a.txt", "text/plain") == 0, "The builder did not open.")
             try check(job.append(file, "hello ") == 0 && job.append(file, "world") == 0, "An append failed.")
             try check(job.files.finish(file) == 0, "The builder did not finish.")
             try check(job.files.size(file) == 11 && job.text(file, 0, 11) == "hello world", "The file's bytes differ.")
@@ -61,8 +99,8 @@ enum JobFilesTests {
             // count as output.
             let copy = try job.mint()
             job.files.begin(maxOutput: 1)
-            try check(job.files.open(copy, "b.txt", "text/plain", file, 6, 5) == 0, "The builder did not open from a file.")
-            try check(job.append(copy, "-") == 0 && job.files.appendFile(copy, file, 0, 5) == 0, "An append failed.")
+            try check(job.files.open(copy, "b.txt", "text/plain") == 0 && job.files.copy(file, 6, 5, to: copy), "The first file was not copied.")
+            try check(job.append(copy, "-") == 0 && job.files.copy(file, 0, 5, to: copy), "An append failed.")
             try check(job.files.finish(copy) == 0 && job.text(copy, 0, 11) == "world-hello", "The copy differs.")
         },
         Case("JobFilesTests.refusals") {
@@ -70,15 +108,15 @@ enum JobFilesTests {
             defer { job.table.discard() }
             let builder = try job.mint(), unopened = try job.mint()
             try check(job.append(unopened, "a") == 2 && job.files.finish(unopened) == 2, "An unopened builder was used.")
-            try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
-            try check(job.files.open(builder, "a", "", 0, 0, 0) == 2, "A builder opened twice.")
+            try check(job.files.open(builder, "a", "") == 0, "The builder did not open.")
+            try check(job.files.open(builder, "a", "") == 2, "A builder opened twice.")
             try check(job.append(builder, "12345") == 1 && job.append(builder, "1234") == 0, "The output bound is wrong.")
             try check(job.append(builder, "5") == 1, "The output bound was not kept.")
             try check(job.files.appendFile(builder, unopened, 0, 0) == 2, "A slot without a file was copied.")
             try check(job.files.finish(builder) == 0 && job.append(builder, "") == 2, "A finished builder was used.")
             try check(job.text(builder, 0, 5) == nil && job.text(builder, 5, 0) == nil && job.text(builder, 1, .max) == nil,
                       "A range past the end was read.")
-            try check(job.files.open(unopened, "b", "", builder, 3, 2) == 2, "A builder opened from a range past the end.")
+            try check(job.files.open(unopened, "b", "") == 0 && job.files.appendFile(unopened, builder, 3, 2) == 2, "A range past the end was copied.")
             try check(job.files.size(0) == 0 && job.files.read(0, 0, 0) == nil, "An unknown token had a file.")
         },
         Case("JobFilesTests.droppedHandlesAreUsedAgain") {
@@ -102,14 +140,67 @@ enum JobFilesTests {
             try check(truncate(path, 2) == 0, "Could not change the file.")
             try check(job.text(token, 0, 4) == nil, "A changed file was read.")
             let builder = try job.mint()
-            try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
-            try check(job.files.appendFile(builder, token, 0, 4) == nil, "A changed file was copied.")
+            try check(job.files.open(builder, "a", "") == 0, "The builder did not open.")
+            try check(!job.files.copy(token, 0, 4, to: builder), "A changed file was copied.")
+        },
+        Case("JobFilesTests.chunksOfAFileThatChanges") {
+            // Bytes 0 and 1 are read before the event, and 2 and 3 after it.
+            let events: [(name: String, act: (String) throws -> Void, rest: String?)] = [
+                ("longer", { try Data("abcdef".utf8).write(to: URL(fileURLWithPath: $0), options: []) }, nil),
+                ("shorter", { try check(truncate($0, 3) == 0, "Could not shorten the file.") }, nil),
+                ("replaced", { try Data("wxyz".utf8).write(to: URL(fileURLWithPath: $0), options: .atomic) }, "cd"),
+                ("deleted", { try check(unlink($0) == 0, "Could not delete the file.") }, "cd"),
+            ]
+            for event in events {
+                let job = Job()
+                defer { job.table.discard() }
+                let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+                defer { unlink(path) }
+                try Data("abcd".utf8).write(to: URL(fileURLWithPath: path))
+                let entry = try require(FileEntry.open(path).file, "Could not open the file.")
+                let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
+                try check(job.text(token, 0, 2) == "ab", "The first chunk was not read.")
+                try event.act(path)
+                let rest = job.text(token, 2, 2)
+                try check(rest == event.rest, "The next chunk of a file that is \(event.name) is \(rest ?? "unreadable").")
+            }
+        },
+        // A piece is the most that a stop waits for, and the file is checked
+        // around each one.
+        Case("JobFilesTests.readsAPieceAtATime") {
+            let bytes = (0..<(5 << 19)).map { UInt8(truncatingIfNeeded: $0 / 7) }
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+            defer { unlink(path) }
+            try Data(bytes).write(to: URL(fileURLWithPath: path))
+            let job = Job()
+            defer { job.table.discard() }
+            let entry = try require(FileEntry.open(path).file, "Could not open the file.")
+            let token = RocBoxU64.value(of: try require(job.table.mint(entry, as: .file), "The table is full."))
+            let counts = RequestCounts()
+            job.files.begin(maxOutput: 0, counting: RequestWork(total: counts))
+            let start = 3, whole = job.files.read(token, UInt64(start), UInt64(bytes.count - start))
+            try check(whole.map { $0 == Array(bytes[start...]) } == true, "The bytes of a long read differ.")
+            let work = counts.read()
+            try check(work.fileRead == 40 && work.fileReadBytes == Int64(bytes.count - start), "A long read made \(work.fileRead) reads of \(work.fileReadBytes) bytes.")
+
+            let builder = try job.mint()
+            try check(job.files.open(builder, "a", "") == 0 && job.files.copy(token, 0, UInt64(bytes.count), to: builder)
+                      && job.files.finish(builder) == 0, "A long file was not copied.")
+            try check(job.files.read(builder, 0, UInt64(bytes.count)).map { $0 == bytes } == true, "The copy of a long file differs.")
+
+            var isShorter = false, wasAtRest = false
+            let torn = job.files.read(token, 0, UInt64(bytes.count)) { done in
+                if job.waits.noneElsewhere { wasAtRest = true }
+                if done == 1 { isShorter = truncate(path, 5 << 18) == 0 }
+            }
+            try check(isShorter && torn == nil, "A file that changed between two pieces was read.")
+            try check(!wasAtRest && job.waits.noneElsewhere, "A job that reads did not wait for the disk, or still waits after its bytes.")
         },
         Case("JobFilesTests.callEnds") {
             let job = Job()
             defer { job.table.discard() }
             let builder = try job.mint()
-            try check(job.files.open(builder, "a", "", 0, 0, 0) == 0, "The builder did not open.")
+            try check(job.files.open(builder, "a", "") == 0, "The builder did not open.")
             let path = try require(job.table.held(builder, as: .file) as? Builder, "The token has no builder.").temp.path
             job.files.end()
             try check(job.append(builder, "late") == 3 && job.files.finish(builder) == 3, "A builder outlived its call.")

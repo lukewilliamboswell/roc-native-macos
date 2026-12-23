@@ -64,7 +64,7 @@ package final class ServiceRequestCapture: Sendable {
         case (1, 7): action = .expireHttp
         case (1, _): action = .finishHttp
         case (8, _): action = .deliverWork
-        case (11, _), (13, _), (14, _): action = .fileAnswer
+        case (13, _), (14, _): action = .fileAnswer
         case (2, _), (17, _): action = .storageAnswer
         case (3, _), (4, _): action = .fire
         default: action = .answer

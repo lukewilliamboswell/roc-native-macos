@@ -127,8 +127,9 @@ uint8_t roc_task_append_file(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64
 uint8_t roc_task_finish(uint64_t arg0); // Hosted.finish! : U64 => U8
 RocList roc_task_mime(uint64_t arg0); // Hosted.mime! : U64 => List(U8)
 void *_Nonnull roc_task_mint(void); // Hosted.mint! : {} => Box(U64)
-uint8_t roc_task_open(uint64_t arg0, RocList arg1, RocList arg2, uint64_t arg3, uint64_t arg4, uint64_t arg5); // Hosted.open! : U64, List(U8), List(U8), U64, U64, U64 => U8
-RocList roc_task_read(uint64_t arg0, uint64_t arg1, uint64_t arg2); // Hosted.read! : U64, U64, U64 => List(U8)
+uint8_t roc_task_open(uint64_t arg0, RocList arg1, RocList arg2); // Hosted.open! : U64, List(U8), List(U8) => U8
+uint8_t roc_task_read(uint64_t arg0, uint64_t arg1, uint64_t arg2); // Hosted.read! : U64, U64, U64 => U8
+RocList roc_task_read_bytes(void); // Hosted.read_bytes! : {} => List(U8)
 uint8_t roc_task_remove_stored(RocList arg0); // Hosted.remove_stored! : List(U8) => U8
 uint64_t roc_task_size(uint64_t arg0); // Hosted.size! : U64 => U64
 uint8_t roc_task_store(uint64_t arg0, uint64_t arg1, uint64_t arg2, RocList arg3); // Hosted.store! : U64, U64, U64, List(U8) => U8
@@ -137,6 +138,7 @@ uint8_t roc_task_stored(RocList arg0); // Hosted.stored! : List(U8) => U8
 // Hosted functions that wait: the worker runtime defines them (host/zig).
 uint8_t roc_stream_emit(RocList arg0); // StreamHost.emit! : List(U8) => U8
 uint8_t roc_wait_look_again(uint64_t arg0, uint64_t arg1); // WaitHost.look_again! : U64, U64 => U8
+uint8_t roc_wait_read(void); // WaitHost.read! : {} => U8
 uint8_t roc_wait_sleep(uint64_t arg0); // WaitHost.sleep! : U64 => U8
 uint8_t roc_wait_stored(void); // WaitHost.stored! : {} => U8
 

@@ -1274,12 +1274,6 @@ Engine := [].{
 	## answered once. No files answer once, with an empty list.
 	sha256 = HostEffects.sha256
 
-	## Read a file or range as bytes, subject to [ReadProps] and the host limit.
-	read_bytes = HostEffects.read_bytes
-
-	## Read UTF-8 text with the same limits as [read_bytes].
-	read_utf8 = HostEffects.read_utf8
-
 	## Cache behavior selected for an HTTP request.
 	Cache : HostEffects.Cache
 

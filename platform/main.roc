@@ -46,11 +46,13 @@ platform ""
 		"roc_task_mint": Hosted.mint!,
 		"roc_task_open": Hosted.open!,
 		"roc_task_read": Hosted.read!,
+		"roc_task_read_bytes": Hosted.read_bytes!,
 		"roc_task_remove_stored": Hosted.remove_stored!,
 		"roc_task_size": Hosted.size!,
 		"roc_task_store": Hosted.store!,
 		"roc_task_stored": Hosted.stored!,
 		"roc_wait_look_again": WaitHost.look_again!,
+		"roc_wait_read": WaitHost.read!,
 		"roc_wait_sleep": WaitHost.sleep!,
 		"roc_wait_stored": WaitHost.stored!,
 	}

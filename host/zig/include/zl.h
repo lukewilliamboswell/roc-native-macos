@@ -108,6 +108,8 @@ void zl_event_free(zl_event *event);
 #define ZL_PARK_WAIT 0u
 #define ZL_PARK_YIELD 1u
 #define ZL_PARK_LOOK 2u
+// A wait for a piece of a file. The host decides when the task gives up its place.
+#define ZL_PARK_READ 3u
 void zl_host_parked(void *context, uint8_t kind);
 void zl_host_resumed(void *context, uint8_t kind);
 
@@ -121,11 +123,19 @@ void zl_host_wait_ended(uint64_t handle, uint64_t ms);
 // The event of the stored-file operation that the running job asked for last.
 // Its host sets it when the answer is there.
 zl_event *zl_host_stored_event(void);
+// For the range that the running job reads. Each call uses the piece that has
+// come and asks for the next one. It returns the event of that piece, or NULL
+// when there is none to wait for.
+zl_event *zl_host_read_next(void);
+// The range has ended. Returns zero, or 254 outside a job. It does not return
+// when a builder could not take the range: it unwinds the job's call.
+uint8_t zl_host_read_ended(void);
 
 // The hosted functions of platform/WaitHost.roc, which compiled Roc calls.
 uint8_t roc_wait_sleep(uint64_t ms);
 uint8_t roc_wait_look_again(uint64_t ms, uint64_t tries);
 uint8_t roc_wait_stored(void);
+uint8_t roc_wait_read(void);
 
 // Defined by the host. It takes the update of a job's stream and answers the
 // byte for Roc. When there is no room yet, it leaves the update and stores the

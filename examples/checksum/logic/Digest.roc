@@ -4,6 +4,8 @@
 Digest :: List(U8).{
 	is_eq : _
 	to_hash : _
+	encoder_for : _
+	parser_for : _
 
 	## Ignore ASCII whitespace when pasting a wrapped digest. InvalidHex
 	## points at the first bad character in the original text, counting from zero.

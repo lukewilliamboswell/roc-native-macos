@@ -353,7 +353,6 @@ enum StoredFilesTests {
     }
 
     private static func text(_ entry: FileEntry) -> String? {
-        guard case .bytes(let bytes) = FileService.read(entry, 0, entry.size, tag: 16, FileJob()) else { return nil }
-        return String(bytes: bytes.dropFirst(), encoding: .utf8)
+        entry.contents.flatMap { String(bytes: $0, encoding: .utf8) }
     }
 }

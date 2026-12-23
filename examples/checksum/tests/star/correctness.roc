@@ -54,21 +54,46 @@ valid_hex = Fuzz.target_with({
 	examples: [Fuzz.example({ name: "uppercase", revision: "1", make: || [27, 28, 29, 30, 31] })],
 })
 
-## Success always means at least one complete entry, and no partial result.
+## A chunk can end anywhere, also inside a character or between CR and LF,
+## and the answer is that of the whole list.
 parse_sums = Fuzz.target_with({
 	name: "sum-file",
 	generator: Fuzz.bytes,
-	test: |bytes| match Sums.parse(bytes) {
-		Err(_) => Fuzz.keep
-		Ok(list) => if (!list.is_empty() and Sums.parse(Sums.render(list).to_utf8()) == Ok(list)) Fuzz.keep else crash "Incomplete or unstable sum file."
+	test: |bytes| {
+		whole = look_up(["file"], [bytes])
+		# A long input in small pieces takes too long.
+		sizes = if (bytes.len() > 512) [500, 1_200] else [1, 2, 7]
+		if (sizes.all(|size| look_up(["file"], pieces(bytes, size)) == whole)) Fuzz.keep else crash "The answer depends on the size of the chunks."
 	},
 	show: Str.inspect,
 	examples: [
-		Fuzz.example({ name: "gnu", revision: "1", make: || "${Str.repeat("a", 64)} *file\n".to_utf8() }),
-		Fuzz.example({ name: "bsd", revision: "1", make: || "SHA256 (file (new)) = ${Str.repeat("a", 64)}".to_utf8() }),
+		Fuzz.example({ name: "gnu", revision: "2", make: || "${Str.repeat("a", 64)} *file\r\n".to_utf8() }),
+		Fuzz.example({ name: "bsd", revision: "2", make: || "SHA256 (dir/file) = ${Str.repeat("a", 64)}".to_utf8() }),
+		Fuzz.example({ name: "other", revision: "1", make: || "${Str.repeat("a", 64)}  雪\n${Str.repeat("b", 64)}  file\n\nbad".to_utf8() }),
+		Fuzz.example({ name: "long-line", revision: "1", make: || "${Str.repeat("a", 64)}  ${Str.repeat("n", 3_000)}\n${Str.repeat("b", 64)}  file\n".to_utf8() }),
 		Fuzz.example({ name: "invalid-utf8", revision: "1", make: || [255] }),
 	],
 })
+
+look_up : List(Str), List(List(U8)) -> Try(Sums.Found, Sums.Error)
+look_up = |names, chunks| {
+	var $search = Sums.Search.of(names)
+	for chunk in chunks {
+		$search = $search.read(chunk)?
+	}
+	$search.finish()
+}
+
+pieces : List(U8), U64 -> List(List(U8))
+pieces = |bytes, size| {
+	var $rest = bytes
+	var $pieces = []
+	while !$rest.is_empty() {
+		$pieces = $pieces.append($rest.take_first(size))
+		$rest = $rest.drop_first(size)
+	}
+	$pieces
+}
 
 ## A filename can begin with a star and include parentheses, whitespace,
 ## escaped newlines and Unicode. A macOS file name cannot contain NUL.
@@ -76,15 +101,17 @@ round_trip = Fuzz.target_with({
 	name: "sum-round-trip",
 	generator: Fuzz.list(Fuzz.str, 12),
 	test: |words| {
-		digest = Digest.from_str(Str.repeat("12", 32)) ?? crash "Invalid sample."
-		names = if (words.is_empty()) [""] else words
-		entries = names.map_with_index(
-			|text, i| Sums.SumEntry.{ name: "* ${text.replace_each("\u(0000)", "")} (part)\\\n.txt", mode: if (i % 2 == 0) Text else Binary, digest },
+		names = (if (words.is_empty()) [""] else words).map_with_index(
+			|text, i| "* ${text.replace_each("\u(0000)", "").replace_each("/", "")} (${i.to_str()})\\\n.txt",
 		)
-		if (Sums.parse(Sums.render(entries).to_utf8()) == Ok(entries)) Fuzz.keep else crash "Names or digest modes changed."
+		found = names.map_with_index(
+			|_, i| (i, Digest.from_bytes(List.repeat(i.to_u8_wrap(), 32)) ?? crash "Invalid sample."),
+		)
+		entries = List.map2(names, found, |name, (i, digest)| Sums.SumEntry.{ name, mode: if (i % 2 == 0) Text else Binary, digest })
+		if (look_up(names, [Sums.render(entries).to_utf8()]) == Ok({ digests: found, ambiguous: [] })) Fuzz.keep else crash "Names or digests changed."
 	},
 	show: Str.inspect,
-	examples: [Fuzz.example({ name: "names", revision: "1", make: || ["*one", "two (2)", "雪.txt"] })],
+	examples: [Fuzz.example({ name: "names", revision: "2", make: || ["*one", "two (2)", "雪.txt"] })],
 })
 
 ## Each sample contains a guaranteed match and one mismatch at an exact
@@ -98,7 +125,7 @@ compare = Fuzz.target_with({
 		text = Str.repeat("0", index).concat("f").concat(Str.repeat("0", 63 - index))
 		zero = Digest.from_str(Str.repeat("0", 64)) ?? crash "Invalid zero."
 		different = Digest.from_str(text) ?? crash "Invalid sample."
-		source = Listed(Dict.empty().insert("file", zero))
+		source = Listed(Verdict.learn(Dict.empty(), ["file", "missing"], { digests: [(0, zero)], ambiguous: [] }))
 		row = { name: "file", size: 10, outcome: Hashed(zero) }
 		rows = [row, { ..row, outcome: Hashed(different) }, { ..row, name: "missing" }, { ..row, outcome: Pending }, { ..row, outcome: ReadError("Read error") }]
 		states = rows.map(|entry| Verdict.evaluate(entry, source))

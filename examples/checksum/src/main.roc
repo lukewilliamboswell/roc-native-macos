@@ -1,8 +1,7 @@
 ## Check a download against the digest its publisher supplies. A File is
 ## a handle to a selection, not a path. Engine.sha256 asks the host to stream
-## the contents of a whole drop and returns only the digests. The page reads text
-## only for a bounded sum list. To add another algorithm, start at digested and
-## Digest.
+## the contents of a whole drop and returns only the digests. A worker job reads
+## the publisher's list. To add another algorithm, start at digested and Digest.
 ## logic/main.roc pins roc-parser 8.0.0 for the tested CSV encoding.
 app [grants, main] {
 	logic: "../logic/main.roc",
@@ -18,15 +17,15 @@ import pf.Grants
 import pf.Ui
 import pf.Worker
 
-## The report worker builds the file handed to the Save panel. Selecting
-## files, hashing them and reading the publisher's list need no worker.
+## One worker reads the publisher's list, and one builds the file handed to
+## the Save panel. Selecting files and hashing them need no worker.
 grants = Grants.use([Grants.workers])
 
-## A report is the only job registered by the app.
+## The app registers both of its jobs below.
 expect Grants.check(grants) == Ok({})
 
 main : Engine.Program(_)
-main = Engine.program_store({}, |_| store, |_| view()).with_workers([report.registration()])
+main = Engine.program_store({}, |_| store, |_| view()).with_workers([look_up.registration(), report.registration()])
 
 ## A fresh ID distinguishes two files with the same name. Completed rows
 ## retain only the name, size and outcome, so Clear can discard them all.
@@ -39,8 +38,15 @@ Drop : { first : U64, files : List(File) }
 no_drop : Drop
 no_drop = { first: 0, files: [] }
 
-## A fresh edit replaces the list, and a fresh list replaces a paste.
-Input : [Typed(Str), Reading(File), Loaded({ name : Str, index : Dict(Str, Digest) }), Broken(Str)]
+## A fresh edit replaces the list, and a fresh list replaces a paste. The
+## page keeps the list's file, and what it says about the files on the page.
+Input : [Typed(Str), Reading(File), Loaded({ file : File, index : Verdict.Index }), Broken(Str)]
+
+## Ask a worker for the digests that a list has for these names.
+Lookup : { file : File, names : List(Str) }
+
+## What the worker looks for now. A new list or none stops its job.
+Looking : [Nothing, Names(Lookup)]
 
 Comparison : { source : Verdict.Expected, note : Str }
 
@@ -56,6 +62,7 @@ store = Engine.store(
 		waiting: Engine.cell(no_drop),
 		asking: Engine.cell([]),
 		hashing: Engine.cell(Engine.outbox({})),
+		looking: Engine.cell(Nothing),
 		reporting: Engine.cell(Engine.outbox({})),
 		saving: Engine.cell(Engine.outbox({})),
 		focus: Engine.cell(Engine.outbox({})),
@@ -78,6 +85,7 @@ cells : {
 	waiting : Engine.Cell(_, Drop),
 	asking : Engine.Cell(_, List(File)),
 	hashing : Engine.Cell(_, Engine.Outbox(U64)),
+	looking : Engine.Cell(_, Looking),
 	reporting : Engine.Cell(_, Engine.Outbox(List(U8))),
 	saving : Engine.Cell(_, Engine.Outbox(File)),
 	focus : Engine.Cell(_, Engine.Outbox(Engine.Command)),
@@ -95,7 +103,7 @@ view = || {
 	tally = cells.tally.signal()
 	ready = tally.map2(source, can_save)
 	board = { all: entries, source }.Signal
-	selection = { next: cells.next.signal(), board, counts: tally }.Signal
+	selection = { next: cells.next.signal(), board, counts: tally, input }.Signal
 	Ui.form(
 		{
 			on_submit: Engine.handle_by({ board, counts: tally }.Signal, |held, _| request_report(held)),
@@ -192,7 +200,15 @@ view = || {
 				),
 			),
 			# end::file-hash[]
-			Engine.watch_latest(input, read_list, Engine.react_by(board, |held, _, result| compare_with(held, list_done(result)))),
+			# A list can take long to read, so the job stops when its answer is of no use.
+			Engine.watch_latest(
+				cells.looking.signal(),
+				|looking| match looking {
+					Nothing => []
+					Names(lookup) => [look_up.ask(lookup)]
+				},
+				Engine.react_by({ board, input }.Signal, looked_up),
+			),
 			Engine.on_post(
 				cells.reporting.signal(),
 				|bytes| [report.ask(bytes)],
@@ -262,11 +278,12 @@ Board : { all : Entries, source : Verdict.Expected }
 ## Compare the files with something else. This is the one place that counts
 ## them all. A file that arrives or finishes changes the count by one, so a
 ## batch of thousands costs no more for each file than a batch of ten.
+## Nothing is looked for in the list it replaces.
 compare_with : Board, Input -> List(Engine.Write(_))
 compare_with = |{ all, source }, input| {
 	changed = comparison(input).source
 	counted = if (changed == source) [] else [cells.tally.set(all.fold(Verdict.no_files, |counts, _, row| Verdict.count(counts, row, changed)))]
-	[cells.input.set(input)].concat(counted)
+	[cells.input.set(input), cells.looking.set(Nothing)].concat(counted)
 }
 
 ## Name and size identify the file. A symbol accompanies each verdict.
@@ -294,7 +311,7 @@ symbol : Shown -> Str
 symbol = |item| match item.state {
 	Matches => "✓"
 	Mismatch(_) => "≠"
-	NotInList => "?"
+	NotInList | Unclear => "?"
 	Unreadable(_) => "!"
 	WaitingForExpected => if (item.row.outcome == Pending) "…" else "—"
 }
@@ -340,12 +357,26 @@ is_list = |name| {
 
 ## Assign each accepted download an identity before the requests start.
 ## Only one publisher list can set the current expectations at a time.
-receive : { next : U64, board : Board, counts : Verdict.Counts }, Engine.Received -> List(Engine.Write(_))
-receive = |{ next, board, counts }, { files, refused }| {
+receive : { next : U64, board : Board, counts : Verdict.Counts, input : Input }, Engine.Received -> List(Engine.Write(_))
+receive = |{ next, board, counts, input }, { files, refused }| {
 	lists = files.keep_if(|file| is_list(file.name()))
 	downloads = files.drop_if(|file| is_list(file.name()))
-	take_list(board, lists).concat(take_downloads(counts, { first: next, files: downloads })).concat([cells.refused.set(refused), cells.message.set("")])
+	# A new list is asked about every file, and the current one about names
+	# that it has not been asked about.
+	asked = match lists {
+		[file] => ask_list(file, board.all.to_list().map(|entry| entry.row.name).concat(names_of(downloads)))
+		[] => match input {
+			Reading(file) => ask_more(file, names_of(downloads))
+			Loaded({ file, index }) => ask_more(file, names_of(downloads).drop_if(|name| index.contains(name)))
+			_ => []
+		}
+		_ => []
+	}
+	take_list(board, lists).concat(asked).concat(take_downloads(counts, { first: next, files: downloads })).concat([cells.refused.set(refused), cells.message.set("")])
 }
+
+names_of : List(File) -> List(Str)
+names_of = |files| files.map(|file| file.name())
 
 ## A drop of a list alone leaves the files as they are. A drop that comes while
 ## the host reads an earlier one waits with those before it. A program may have
@@ -369,19 +400,37 @@ joined = |before, drop| if (before.files.is_empty()) drop else { ..before, files
 take_list : Board, List(File) -> List(Engine.Write(_))
 take_list = |board, lists| match lists {
 	[] => []
-	[file] => compare_with(board, if (file.size() > limit) Broken(too_large) else Reading(file))
+	[file] => compare_with(board, Reading(file))
 	_ => compare_with(board, Broken("Choose one checksum list at a time."))
 }
+
+## Many files can share a name, and the worker needs it once. A job that is
+## still at work starts again with the new names as well.
+ask_list : File, List(Str) -> List(Engine.Write(_))
+ask_list = |file, names| [
+	cells.looking.update(
+		|looking| {
+			before = match looking {
+				Names({ names: held, .. }) => held
+				Nothing => []
+			}
+			Names({ file, names: Set.from_list(before.concat(names)).to_list() })
+		},
+	),
+]
+
+ask_more : File, List(Str) -> List(Engine.Write(_))
+ask_more = |file, names| if (names.is_empty()) [] else ask_list(file, names)
 
 ## Add every file in one write. The list keeps the rows it has already drawn,
 ## and a new table in the cell would make it start again.
 added : Entries, Drop -> Entries
 added = |held, { first, files }| held.apply(files.map_with_index(|file, index| Put(first + index, { name: file.name(), size: file.size(), outcome: Pending })))
 
-## Release the pending reads. The next ID becomes the first one, and the digests
-## asked for under the old one end with it.
+## Release the pending reads, and stop looking for names in the list. The next ID
+## becomes the first one, and the digests asked for under the old one end with it.
 clear : U64 -> List(Engine.Write(_))
-clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.waiting.set(no_drop), cells.asking.set([]), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
+clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.looking.set(Nothing), cells.waiting.set(no_drop), cells.asking.set([]), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
 
 refusal : U64 -> Str
 refusal = |count| match count {
@@ -428,40 +477,57 @@ outcome_of = |answer| match answer {
 with_outcomes : Entries, List({ id : U64, outcome : Verdict.FileOutcome }) -> List({ id : U64, row : Verdict.Row })
 with_outcomes = |entries, ready| ready.keep_oks(|{ id, outcome }| entries.get(id).map_ok(|row| { id, row: { ..row, outcome } }))
 
-## The host bounds the actual read too, even if a file changed since selection.
-# tag::file-sums[]
-limit : U64
-limit = 268_435_456
+## What a list says about the names, by their positions. A list of records
+## would be slower to send.
+Found : { at : List(U64), digests : List(Digest), ambiguous : List(U64) }
 
-read_list : Input -> List(Engine.Ask({ name : Str, text : Str }, Engine.FileError))
-read_list = |input| match input {
-	Reading(file) => {
-		name = file.name()
-		[file.read_utf8({ max_bytes: limit }).map_ok(|text| { name, text })]
-	}
-	_ => []
-}
+ListError : [Unreadable, Invalid(Sums.Error)]
+
+## Read the list in a job, 64 KiB at a time. It can be of any size, because
+## the job keeps only the digests it was asked for.
+# tag::file-sums[]
+look_up : Worker.Task(Lookup, Found, ListError)
+look_up = Worker.task({
+	name: "checksum/look-up",
+	run!: |{ file, names }| {
+		var $search = Sums.Search.of(names)
+		for! chunk in file.chunks() {
+			bytes = chunk.map_err(|_| Unreadable)?
+			$search = $search.read(bytes).map_err(|problem| Invalid(problem))?
+		}
+		{ digests, ambiguous } = $search.finish().map_err(|problem| Invalid(problem))?
+		Ok({ at: digests.map(|(at, _)| at), digests: digests.map(|(_, digest)| digest), ambiguous })
+	},
+})
 
 # end::file-sums[]
 
-too_large = "The checksum list exceeds the file size limit, so choose a smaller one."
+## The digests of the files on the page have come. A job for another list was
+## stopped, so they are those of the current one.
+looked_up : { board : Board, input : Input }, Looking, Try(Found, Worker.Error(ListError)) -> List(Engine.Write(_))
+looked_up = |{ board, input }, looking, answer| match looking {
+	Nothing => []
+	Names({ file, names }) => {
+		known = match input {
+			Loaded({ index, .. }) => index
+			_ => Dict.with_capacity(names.len())
+		}
+		read = match answer {
+			Ok({ at, digests, ambiguous }) => Loaded({ file, index: Verdict.learn(known, names, { digests: List.map2(at, digests, |position, digest| (position, digest)), ambiguous }) })
+			Err(problem) => Broken(list_problem(file.name(), problem))
+		}
+		compare_with(board, read)
+	}
+}
 
 ## Invalid data changes only the expectation. Previously computed digests
 ## remain usable with a corrected list or a new pasted value.
-list_done : Try({ name : Str, text : Str }, Engine.FileError) -> Input
-list_done = |answer| match answer {
-	Err(TooLarge) => Broken(too_large)
-	Err(InvalidUtf8) => Broken("The checksum list is not UTF-8, so choose a text file.")
-	Err(_) => Broken("The checksum list could not be read, so choose it again.")
-	Ok({ name, text }) => match Sums.parse(text.to_utf8()) {
-		Err(InvalidUtf8) => Broken("The checksum list is not UTF-8, so choose a text file.")
-		Err(EmptyList) => Broken("The checksum list is empty, so choose a list containing SHA-256 digests.")
-		Err(MalformedLine({ line, reason })) => Broken("Check line ${line.to_str()} of ${name} (${reason}).")
-		Ok(entries) => match Sums.checked_index(entries) {
-			Err(ConflictingName(file)) => Broken("The list has different digests for ${file}, so choose a list with unique names.")
-			Ok(index) => Loaded({ name, index })
-		}
-	}
+list_problem : Str, Worker.Error(ListError) -> Str
+list_problem = |name, problem| match problem {
+	Failed(Invalid(InvalidUtf8)) => "The checksum list is not UTF-8, so choose a text file."
+	Failed(Invalid(EmptyList)) => "The checksum list is empty, so choose a list containing SHA-256 digests."
+	Failed(Invalid(MalformedLine({ line, reason }))) => "Check line ${line.to_str()} of ${name} (${reason})."
+	_ => "The checksum list could not be read, so choose it again."
 }
 
 ## Resolve the active source once per edit, outside the row builder.
@@ -478,13 +544,14 @@ comparison = |value| match value {
 		}
 	}
 	Reading(file) => { source: NoDigest, note: "Reading ${file.name()}…" }
-	Loaded({ name, index }) => { source: Listed(index), note: "Comparing file names with ${name}." }
+	Loaded({ file, index }) => { source: Listed(index), note: "Comparing file names with ${file.name()}." }
 	Broken(note) => { source: NoDigest, note }
 }
 
-## Return and the Save button share this guard, including while a list loads.
+## Return and the Save button share this guard, including while a worker
+## looks for the names of new files in the list.
 can_save : Verdict.Counts, Verdict.Expected -> Bool
-can_save = |tally, source| source != NoDigest and Verdict.files(tally) > 0 and tally.reading == 0
+can_save = |tally, source| source != NoDigest and Verdict.files(tally) > 0 and tally.reading == 0 and tally.waiting == 0
 
 ## Pass a snapshot to the worker. A subsequent edit cannot change it.
 request_report : { board : Board, counts : Verdict.Counts } -> List(Engine.Write(_))
@@ -533,8 +600,8 @@ expect {
 
 ## A failed list cannot keep a previous expectation alive.
 expect {
-	comparison(list_done(Err(TooLarge))).note == too_large and comparison(list_done(Err(InvalidUtf8))).source == NoDigest and
-		comparison(list_done(Ok({ name: "x.sha256", text: "\nbad" }))).note.contains("line 2")
+	comparison(Broken(list_problem("x.sha256", Failed(Invalid(InvalidUtf8))))).source == NoDigest and
+		list_problem("x.sha256", Failed(Invalid(MalformedLine({ line: 2, reason: "expected 64 hex digits" })))).contains("line 2")
 }
 
 ## Finder sizes, common list names and a useful refusal message.

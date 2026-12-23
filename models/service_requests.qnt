@@ -20,7 +20,7 @@ module service_requests_machine {
   }
   var state: State
 
-  pure val kinds = Set(1, 2, 3, 4, 8, 11)
+  pure val kinds = Set(1, 2, 3, 4, 8, 13)
   val sites = 1.to(SITES)
   pure def updates(kind: int): bool = kind == 1 or kind == 4
   pure def slot(s: State, site: int): Slot = s.slots[site - 1]
@@ -145,7 +145,7 @@ module service_requests_machine {
     active(state, site) and (terminal or updates(slot(state, site).kind)),
     not(awaitingDenial(state, slot(state, site).id)),
     every(state.posted.concat(state.samples), f => f.id != slot(state, site).id),
-    emit(frame(site, terminal, 16, nhandles)),
+    emit(frame(site, terminal, 18, nhandles)),
   }
 
   // A producer can post even after its request was cancelled or replaced. Its captured
@@ -413,7 +413,7 @@ module service_requests_rules {
   action capture_progressHttpPosted(args) = posted(args, Set(1), true)
   action capture_finishHttpPosted(args) = posted(args, Set(1), false)
   action capture_deliverWorkPosted(args) = posted(args, Set(8), false)
-  action capture_fileAnswerPosted(args) = posted(args, Set(11, 13), false)
+  action capture_fileAnswerPosted(args) = posted(args, Set(13), false)
   action capture_storageAnswerPosted(args) = posted(args, Set(2, 17), false)
 
   action delivered(args, needsPost) = all {
@@ -443,10 +443,10 @@ module service_requests_rules {
     delivered(args, args[1] != 7),
   }
   action capture_fileAnswer(args) = all {
-    Set(11, 13, 14).contains(origin[3]) and Set(13, 16, 17, 18, 19).contains(args[1]),
+    Set(13, 14).contains(origin[3]) and Set(13, 18, 19).contains(args[1]),
     // Only digests come in several answers, and the work ends before the last.
     args[2] == 1 or (origin[3] == 13 and args[1] == 18),
-    delivered(args, args[2] == 1 and Set(16, 17, 18).contains(args[1])),
+    delivered(args, args[2] == 1 and args[1] == 18),
   }
   action capture_storageAnswer(args) = all {
     Set(2, 17).contains(origin[3]) and Set(3, 4).contains(args[1]) and args[2] == 1,
@@ -457,7 +457,7 @@ module service_requests_rules {
     delivered(args, false),
   }
   action capture_answer(args) = all {
-    not(Set(1, 2, 3, 4, 8, 11, 13, 14, 17).contains(origin[3])),
+    not(Set(1, 2, 3, 4, 8, 13, 14, 17).contains(origin[3])),
     delivered(args, false),
   }
 
@@ -489,11 +489,11 @@ module service_requests {
     .then(nativeTrace::checkpoint)
     .expect(nativeTrace::matches(List(1, 1, 7, 8, 0, 2, 1, 0)))
 
-  run lateFileProducerCaptureTest = nativeTrace::restore(List(1, 1, 7, 11, 0, 1, 0, 0))
+  run lateFileProducerCaptureTest = nativeTrace::restore(List(1, 1, 7, 13, 0, 1, 0, 0))
     .then(nativeTrace::capture_cancelEffect(List(7)))
     .then(nativeTrace::capture_fileAnswerPosted(List(7)))
     .then(nativeTrace::checkpoint)
-    .expect(nativeTrace::matches(List(1, 1, 7, 11, 0, 3, 1, 0)))
+    .expect(nativeTrace::matches(List(1, 1, 7, 13, 0, 3, 1, 0)))
 
   run cancelBeforeDenialDeliveredTest = init
     .then(deny(1, 1)).then(cancelEffect(1)).then(effect(1, 1))
@@ -552,7 +552,7 @@ module service_requests {
     val data = List(3, 4, 2, 3, 0, 1, 1, 1, 1, 2, 4, 0, 0, 0,
       1, 1, 1, 1, 2, 1, 1, 0,
       1, 1, 1, 1, 1, 0, 26, 0,
-      1, 2, 2, 4, 3, 0, 16, 2)
+      1, 2, 2, 4, 3, 0, 18, 2)
     restore(data).expect(matches(data) and allInvariants)
       .then(finishHttpDelivered).then(turn(0, 1))
       .expect(state.samples == List() and state.log.length() == 2 and allInvariants)

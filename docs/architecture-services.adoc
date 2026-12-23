@@ -218,13 +218,14 @@ command through a weak window lookup.
 
 `FileService` owns the page's open and save panels and its dedicated concurrent
 file queue at user-initiated quality of service. `FileJobs` runs
-at most four reads and four digests there at once, however many the page asked
-for, and the rest wait without a thread or a buffer. macOS cannot interrupt a
+at most four digests there at once, however many the page asked for, and the
+rest wait without a thread or a buffer. Four other places, `FileService.reading`, serve URL lookups,
+audio loads and the reads of all jobs, on a queue of their own. They belong to the app and outlive a page, because a
+stuck call does. macOS cannot interrupt a
 call that waits for a volume that is gone. So a job that takes no step for one
 to two seconds gives its place to the next one, and keeps one of eight spares
 until its call returns. With twelve stuck, later jobs of that kind
-wait. Reads (`SERVICE_FX` 11)
-and digests (13) run there in 64 KiB chunks using `pread`. They check the
+wait. Digests (`SERVICE_FX` 13) run there in 64 KiB chunks using `pread`. They check the
 host's byte limit before starting. Selections are opened one after another, and closed
 files are closed the same way, each with eight spares of its own.
 
@@ -299,12 +300,26 @@ the rest in `refused`. macOS starts an app with room for 256 open files, so
 `Main` raises that limit to 10,240 at launch. A file that finds no free
 descriptor counts as refused. See xref:#handle-kind-numbers[Handle token layout]
 for the token layout.
-Reads:: For `read_bytes` and `read_utf8`, a `len` over the request's
-`max_bytes` or the host's `maxFileBytes` (256 MiB, the browser default;
-`ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread. `FileInternal` validates
-UTF-8 for text answers.
+Digests:: A range over the host's `maxFileBytes` (256 MiB, the browser default;
+`ROC_MAX_FILE_BYTES` lowers it) is `TooLarge`, unread.
+Reads:: Only a job reads a file's bytes. The hosted `File.read!` allocates the
+list and asks for the range. No Swift object may be live while it allocates, because
+running out of memory ends the job there. The job then waits in
+`roc_wait_read` (<<worker-waits,Jobs that wait>>) while a thread of `FileJobs`
+reads a piece of at most 1 MiB, and copies the piece into the list when it
+wakes. The piece has a buffer of the host's own, because macOS can take any time
+to return from a read. A stopped job goes at once with its whole heap, and the
+buffer goes when the read returns. Between two pieces the job looks for a stop.
+A read asks the system for 64 KiB at a time and counts each as a step, so a slow
+volume that still answers has not stalled. A job that reads keeps its place in the
+pool, because the whole list is in memory: otherwise every queued job would start,
+and each would hold one. `PieceWait` gives the place away once `FileJobs` says that
+the read has stalled, or that it can't begin because twelve others have.
+`append_file!` copies a range into a builder in the same way. `contents!` compares the length with
+`max_bytes` before it asks. `chunks` is a `Stream` whose state is the position of the
+next chunk. It holds nothing in the host, so a job can leave it at any item.
 Versions:: The entry records the file's device, inode, size and modification
-time when it opens. A read compares them before its first chunk and after its
+time when it opens. A read or a digest compares them before its first byte and after its
 last, and a difference is `Unreadable`. A rename, a move or a file put in its
 place leaves the open file as it was, so those reads succeed. Holding a
 descriptor has two costs. A volume cannot be ejected while the app holds a
@@ -501,8 +516,9 @@ stateDiagram-v2
     woken --> [*]: answered or stopped
 ....
 
-The caller:: Only a task's job may wait. `zl_host_wait_begins` refuses the
-page and a preparation with 254 (`WrongContext`).
+The caller:: Only a job may wait. `zl_host_wait_begins` refuses the
+page with 254 (`WrongContext`), and a preparation too, except for the bytes of a
+file, for which it waits in `roc_wait_read`.
 Stopping:: A stop ends the wait (<<stopping-a-job,Stopping a job>>). `zl_host_wait_ended` then unwinds the job on whichever thread it woke.
 The time that a job waits counts towards its timeout.
 Deadlines:: One thread keeps the deadlines of all waits. A timer of zio's
@@ -543,7 +559,8 @@ change for a job, and all changes share one message. Whatever the jobs did
 meanwhile, one message makes at most two transitions for each job and then fills
 the free places once. While no job is queued and no worker is idle above the
 limit, a wait changes nothing for the main thread, so there is no message. A job
-that reads a large file a piece at a time then never wakes it. The main thread
+that waits for a file still has its place, so the board hears of that wait only
+when the read stalls. The main thread
 takes the changes before it places a job, before it handles a worker's reply and
 before it says whether the pool is at rest. So a job that is queued later finds
 the place that a waiting job left, and an answer never overtakes a wait.
@@ -551,9 +568,10 @@ Whatever makes waits matter again is followed by a pass of the pool, because nob
 was told of a wait that came before it.
 `sleep!(0)` only yields: the job stays ready to run, keeps
 its place in the pool and sends nothing.
-What blocks a thread:: The effects that read a file or write a builder block while the disk works. Neither a
+What blocks a thread:: Only the effects that write a builder's file, in `TMPDIR` on the Mac's own disk. Neither a
 stop nor another job reaches that thread until they return, so each call
-handles at most the range it is given.
+writes at most the bytes it is given, or a piece of 1 MiB. Where a job waits for a file
+of the user's, which can be on a volume that is gone, it holds no thread.
 
 === The pool
 
@@ -981,13 +999,15 @@ xref:checking.adoc[Checking changes].
 
 The `roc_task_*` functions (`Hosted.roc`, reached through `Effects.roc` and
 `Files.roc`) run inside the job's call. None waits for another thread, but
-those that read or write a file block while the disk works:
-`read` reads a range of a file the job holds into a fresh list (empty when
+those that write a file block while the disk works:
+`read` asks for a range of a file the job holds, `roc_wait_read` waits for it, and
+`read_bytes` gives it as a fresh list (empty when
 the file can no longer be read), `size` gives a file's size, `mint` a fresh
 handle, and a builder (`open, append, append_file, finish`) writes a
 temporary file in `TMPDIR`. `append` counts against the job's output bound
 (256 MiB; `ROC_MAX_OUTPUT_BYTES` lowers it) and answers 1 past it;
-`append_file` and `start_from` copy the file's range and do not count.
+`append_file` asks for a copy of a file's range, which does not count, and
+`roc_wait_read` waits for it. `start_from` is an empty builder and an `append_file`.
 `finish` makes the builder a file the answer may hold, under the same handle.
 `store`, `stored` and `remove_stored` only ask. `roc_wait_stored` then waits, and
 `answer_stored` gives the outcome. Every builder a call

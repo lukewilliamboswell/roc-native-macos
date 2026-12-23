@@ -19,18 +19,21 @@ HandleWire := [].{
 	## this record: its feature's module calls its own hosted functions, so
 	## an app that does not use the feature does not link them (D11).
 	JobEffects : {
-		read! : U64, U64, U64 => List(U8),
+		read! : U64, U64, U64 => U8,
+		wait_read! : () => U8,
+		read_bytes! : () => List(U8),
 		size! : U64 => U64,
 		mint! : () => Box(U64),
-		open! : U64, List(U8), List(U8), U64, U64, U64 => U8,
+		open! : U64, List(U8), List(U8) => U8,
 		append! : U64, List(U8) => U8,
 		append_file! : U64, U64, U64, U64 => U8,
 		finish! : U64 => U8,
 	}
 
 	## Where the value that receives a handle lives: on the page, or in a
-	## job with the job's effects.
-	Reach : [OnHost, InJob(JobEffects)]
+	## job with the job's effects. They are in a box, because a page holds
+	## files by the thousand and each has room for the wider of the two.
+	Reach : [OnHost, InJob(Box(JobEffects))]
 
 	## What a wire attachment carries beside its handle: where the
 	## receiving value lives, and, on the way out, the request record of the
@@ -72,7 +75,13 @@ HandleWire := [].{
 	## The handles a job was sent, in the request's order, for its input's
 	## parser: each reaches the job's effects.
 	in_job : List(Box(U64)), JobEffects -> List(Attachment)
-	in_job = |boxes, effects| boxes.map(|b| arrived(EngineHost.handle_from_box(b), InJob(effects)))
+	in_job = |boxes, effects| {
+		if boxes.is_empty() {
+			return []
+		}
+		shared = Box.box(effects)
+		boxes.map(|b| arrived(EngineHost.handle_from_box(b), InJob(shared)))
+	}
 
 	## The handles an answer gave the page, in the answer's order.
 	on_page : List(EngineHost.HostHandle) -> List(Attachment)

@@ -15,7 +15,7 @@
     (expect-visible (text "The checksum list is empty, so choose a list containing SHA-256 digests."))
     (drop "tests/fixtures/conflict.sha256")
     (await-work)
-    (expect-visible (text "The list has different digests for Guide.txt, so choose a list with unique names."))
+    (expect-visible (text "Listed with different digests"))
     (expect-visible (text "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c"))
     (fill (text-field "Expected SHA-256") "db63d1790f91ee7b4a53c5ddbe554d5338f089c478f8a0a4432c0d2e03d9e55c")
     (expect-visible (text "Matches"))))

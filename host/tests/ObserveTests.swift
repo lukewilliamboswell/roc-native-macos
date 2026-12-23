@@ -256,15 +256,15 @@ enum ObserveTests {
                 defer { session.writer.stop() }
                 let requests = Requests(pending: Pending(), recordsWork: true)
                 @MainActor func ask(_ id: UInt64, _ reads: Int, _ end: @MainActor (ServiceRequest) -> Void) throws {
-                    requests.begin(id, kind: 11, handler: nil, allowsUpdates: false) {
-                        EffectObservation(session, id: id, kind: 11, request: $0)
+                    requests.begin(id, kind: 13, handler: nil, allowsUpdates: false) {
+                        EffectObservation(session, id: id, kind: 13, request: $0)
                     }
                     let flight = try require(requests[id], "The request did not start.")
                     for _ in 0..<reads { flight.work?.count(.fileRead) }
                     flight.work?.count(.fileReadBytes, by: reads * 10)
                     end(flight.request)
                 }
-                let payload = Wire.serviceAnswer(tag: 16, [], handleCount: 0, last: true)
+                let payload = Wire.serviceAnswer(tag: 18, [], handleCount: 0, last: true)
                 try ask(5, 3) {
                     requests.answered($0, payload: payload, last: true)
                     requests.finish($0)

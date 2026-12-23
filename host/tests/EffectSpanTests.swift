@@ -222,10 +222,8 @@ enum EffectSpanTests {
             var range: [UInt8] = []
             Wire.putU64(&range, 0)
             Wire.putU64(&range, entry.size)
-            var read = [UInt8(1)] + range
-            Wire.putU64(&read, entry.size)
             @MainActor func reading(_ id: UInt64) -> [UInt8] {
-                ServiceTableTests.effect(id, kind: 11, handles: [token], body: read)
+                ServiceTableTests.effect(id, kind: 13, handles: [token], body: [1] + range)
             }
             let files = try require(host.fileService, "Missing file service.")
             var submitted: [UInt64] = []
@@ -238,13 +236,13 @@ enum EffectSpanTests {
                 host.apply([0] + ServiceTableTests.cancel(3), layout: false)
             }
             files.queue.sync(flags: .barrier) {}
-            // The producer posted the successful read for 4. Its main actor
+            // The producer posted the digest for 4. Its main actor
             // task has not resumed yet, so CANCEL still wins.
             host.apply([0] + ServiceTableTests.cancel(4) + reading(5), layout: false)
             try MainLoop.wait { host.pending.requests == 0 }
             let wanted = [
                 ServiceTableTests.Frame(id: 2, bytes: Wire.serviceAnswer(tag: 7, [], handleCount: 0, last: true)),
-                .init(id: 5, bytes: Wire.serviceAnswer(tag: 16, Array(data), handleCount: 0, last: true)),
+                .init(id: 5, bytes: FileServiceTests.digestAnswer(Array(data))),
             ]
             try check(ServiceTableTests.received == wanted, "A discarded transfer reached Roc or a valid reply was lost.")
 
@@ -319,7 +317,7 @@ enum EffectSpanTests {
         if measured {
             try check(try crossing.step() && crossing.text(0) == "resultPosted", "Transfer \(id) did not post its result.")
             if let postedOutcome {
-                try check(crossing.text(3) == "\(id) 11 \(postedOutcome.rawValue)",
+                try check(crossing.text(3) == "\(id) 13 \(postedOutcome.rawValue)",
                           "File transfer \(id) posted the wrong producer outcome.")
             }
             try check(try spans.step(), "Transfer \(id) lost its off-main interval.")

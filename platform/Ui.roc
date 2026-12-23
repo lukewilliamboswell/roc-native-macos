@@ -2510,7 +2510,7 @@ Ui := [].{
 
 	## A button titled `title` that opens an open panel; `on_files`
 	## receives the chosen file handles together. The picker allows multiple
-	## selections. Read the files with the file's `read_utf8` request.
+	## selections. Read them in a worker job.
 	file_button : Signal(ctx, Str), FileButtonProps(ctx) -> Elem(ctx)
 	file_button = |title, props|
 		Engine.element(

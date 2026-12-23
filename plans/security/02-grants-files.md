@@ -92,7 +92,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 ## Acceptance Criteria
 
 - [ ] `Grants.files` is exposed in `platform/Grants.roc`, sealed in `platform/GrantHost.roc`, and decoded by `GrantTable` (`host/core/GrantTable.swift`).
-- [ ] `ServiceTable` marks `Files.save_file` (`65`) `.grant(.files, denied: .answer([253]))` and keeps `11, 13, 14` `.free`; `FileButtonKind`, `DropZoneKind`, `PasteFilesKind`, and `Host.deliverFiles` stop via `fatal` when `Grants.files` is absent (including spec delivery).
+- [ ] `ServiceTable` marks `Files.save_file` (`65`) `.grant(.files, denied: .answer([253]))` and keeps `13, 14` `.free`; `FileButtonKind`, `DropZoneKind`, `PasteFilesKind`, and `Host.deliverFiles` stop via `fatal` when `Grants.files` is absent (including spec delivery).
 - [ ] `models/grants.qnt` (`invNoHandleWithoutGrant`, `specCannotDeliverFilesTest`), `host/tests/GrantsModelTests.swift`, and `tests/star/grants/correctness.roc` pass.
 - [ ] `tests/apps/grants/stops/` fails with exit code `1` and expected sentences; `examples/checksum`, `examples/starter` (with `cli/Bundle.roc` regenerated), and `tests/apps/*` specs pass; `blueprint run check` and `blueprint run docs` pass.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.

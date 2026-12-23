@@ -36,15 +36,6 @@ final class Builder: HostResource {
         return true
     }
 
-    /// Copy a range of another file in. A built file is one temporary file,
-    /// so appending a file copies its bytes; as the API specifies, they do
-    /// not count against the job's output bound.
-    func append(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, counting work: RequestWork?) -> Bool {
-        var ok = true
-        let progress = FileService.chunks(entry, start, len, nil, counting: work) { if ok { ok = write($0) } }
-        return progress.isDone && ok
-    }
-
     /// Finish: the bytes are flushed and the stream closed. False when they
     /// could not be written.
     func finish() -> Bool {
@@ -107,6 +98,7 @@ final class JobFiles {
         }
         opened = []
         asked = nil
+        stopReading()
     }
 
     /// The status a builder effect answers for `token`: nil when it is an
@@ -120,11 +112,61 @@ final class JobFiles {
     // Extracting a file token can retire its last box before the hosted
     // call. Resolve file inputs until this turn drains, as for answers.
     // Builders and output slots still need live handles.
-    func read(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> [UInt8]? {
-        guard let entry = table.batchFile(token), start <= entry.size, len <= entry.size - start else { return nil }
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(Int(len))
-        return FileService.chunks(entry, start, len, nil, counting: work, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
+    func holds(_ token: UInt64, _ start: UInt64, _ len: UInt64) -> Bool {
+        guard let entry = table.batchFile(token) else { return false }
+        return start <= entry.size && len <= entry.size - start
+    }
+
+    // MARK: Reads
+
+    /// The range that the job reads now. Its caller waits for each piece
+    /// (`WaitHost.read!`), so the job holds no thread meanwhile.
+    private var reading: JobRead? {
+        didSet { waitsForDisk(reading != nil, before: oldValue != nil) }
+    }
+
+    /// A job that has asked the disk for something is not at rest.
+    private func waitsForDisk(_ waits: Bool, before: Bool) {
+        if waits != before { self.waits.waitsElsewhere(waits) }
+    }
+
+    /// Read as many bytes as `list` holds from `start`, then `takeRead`.
+    func read(_ token: UInt64, _ start: UInt64, into list: RocList) {
+        guard let entry = table.batchFile(token) else { fatal("a job reads a file that it does not hold") }
+        reading = JobRead(entry, start, UInt64(list.length), into: .list(list), counting: work)
+    }
+
+    /// The event of the next piece, or nil when none is to come.
+    func nextPiece() -> OpaquePointer? { reading?.next() }
+
+    /// The job lets its thread go until its piece comes. `note` hears when the
+    /// job also gives up its place in the pool, and when it goes on after that.
+    func parksForPiece(_ note: @escaping @Sendable (_ parked: Bool) -> Void) { reading?.wait?.parks(note) }
+
+    func resumesWithPiece() { reading?.wait?.resumes() }
+
+    /// The bytes that `read` asked for, or none when the file changed or could
+    /// not be read.
+    func takeRead() -> RocList {
+        guard let read = reading, case .list(let list) = read.target else { return .empty }
+        reading = nil
+        if read.isWhole { return list }
+        list.releaseBytes()
+        return .empty
+    }
+
+    /// The end of a copy into a builder. False when it failed.
+    func isCopied() -> Bool {
+        guard let read = reading, case .builder = read.target else { return true }
+        reading = nil
+        return read.isWhole
+    }
+
+    /// A stopped job leaves its read behind. The instance's heap goes, and with
+    /// it the list, so the read has a buffer of its own.
+    private func stopReading() {
+        reading?.stop()
+        reading = nil
     }
 
     func size(_ token: UInt64) -> UInt64 {
@@ -134,25 +176,18 @@ final class JobFiles {
     func mime(_ token: UInt64) -> String { table.batchFile(token)?.mime ?? "" }
 
     /// Reclaim what the job has let go first, so that it can use any number
-    /// of files one after another. The platform mints before it takes the
-    /// token of any file the same effect reads, so no dropped file whose
-    /// token is still to be read is released here.
+    /// of files one after another.
     func mintEmpty() -> UnsafeMutableRawPointer? {
         _ = table.drainReleased()
         return table.mint(EmptyFileHandle(), as: .file)
     }
 
     /// Nil when no temporary file could be made.
-    func open(_ token: UInt64, _ name: String, _ mime: String, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
+    func open(_ token: UInt64, _ name: String, _ mime: String) -> UInt8? {
         guard table.held(token, as: .file) is EmptyFileHandle else { return 2 }
         guard let (temp, stream) = TempFile.create() else { return nil }
         work?.count(.fileOpen)
-        let builder = Builder(temp: temp, stream: stream, name: name, mime: mime)
-        if from != 0 {
-            guard let source = table.batchFile(from), start <= source.size, len <= source.size - start else { return 2 }
-            if !builder.append(source, start, len, counting: work) { return nil }
-        }
-        table.update(token, with: builder, as: .file)
+        table.update(token, with: Builder(temp: temp, stream: stream, name: name, mime: mime), as: .file)
         opened.append(token)
         return 0
     }
@@ -166,12 +201,16 @@ final class JobFiles {
         return b.write(bytes) ? 0 : nil
     }
 
-    func appendFile(_ token: UInt64, _ file: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
+    /// Copy a range of another file in. A built file is one temporary file, so
+    /// this copies its bytes; as the API specifies, they do not count against
+    /// the job's output bound. `isCopied` says how it ended.
+    func appendFile(_ token: UInt64, _ file: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8 {
         if let status = refusal(token) { return status }
         guard let b = table.held(token, as: .file) as? Builder,
               let source = table.batchFile(file), start <= source.size, len <= source.size - start
         else { return 2 }
-        return b.append(source, start, len, counting: work) ? 0 : nil
+        reading = JobRead(source, start, len, into: .builder(b), counting: work)
+        return 0
     }
 
     /// The file takes the builder's slot, and so its handle.
@@ -189,7 +228,7 @@ final class JobFiles {
     /// The operation that the job asked for last. It goes on if the job is
     /// stopped, and then nobody takes its answer.
     private var asked: StoredAnswer? {
-        didSet { if (oldValue == nil) != (asked == nil) { waits.waitsElsewhere(asked != nil) } }
+        didSet { waitsForDisk(asked != nil, before: oldValue != nil) }
     }
 
     /// False when the job does not hold the file.
@@ -206,7 +245,7 @@ final class JobFiles {
     }
 
     /// Set when the answer is there.
-    var storedEvent: OpaquePointer? { asked?.event }
+    var storedEvent: OpaquePointer? { asked?.arrival.event }
 
     /// The answer's status. A stored file goes behind the fresh handle
     /// `token`. Nil when there is no answer, or no such handle.
@@ -221,21 +260,148 @@ final class JobFiles {
     }
 }
 
-/// What a job waits for. The store gives it on a thread of its own.
-private final class StoredAnswer: Sendable {
-    /// The address of a `zl_event`, which any thread may set.
-    private let address: UInt
-    private let answer = Mutex<StoredFiles.Answer?>(nil)
+/// A `zl_event`, which any thread may set.
+private final class WaitEvent: Sendable {
+    private let address = UInt(bitPattern: zl_event_new())
 
-    init() { address = UInt(bitPattern: zl_event_new()) }
     deinit { zl_event_free(event) }
 
     var event: OpaquePointer? { OpaquePointer(bitPattern: address) }
 
+    func set() { zl_event_set(event) }
+}
+
+/// What a job waits for. The store gives it on a thread of its own.
+private final class StoredAnswer: Sendable {
+    let arrival = WaitEvent()
+    private let answer = Mutex<StoredFiles.Answer?>(nil)
+
     func give(_ given: StoredFiles.Answer) {
         answer.withLock { $0 = given }
-        zl_event_set(event)
+        arrival.set()
     }
 
     func take() -> StoredFiles.Answer? { answer.withLock { $0.take() } }
+}
+
+/// A job's wait for one piece. A job that reads holds the memory for all that it
+/// asked for, so it keeps its place in the pool while the read moves, and no more
+/// jobs hold such memory than the pool has places. Once `FileJobs` says that the
+/// read has stalled, the job gives its place to one that can go on.
+private final class PieceWait: Sendable {
+    private struct State {
+        /// Set while the job waits.
+        var note: (@Sendable (Bool) -> Void)?
+        var isStalled = false
+        var isNoted = false
+
+        // The lock is held while the pool is told, so it hears of a stall before it
+        // hears that the job goes on.
+        mutating func noteStall() {
+            guard isStalled, !isNoted, let note else { return }
+            isNoted = true
+            note(true)
+        }
+    }
+    private let state = Mutex(State())
+
+    func parks(_ note: @escaping @Sendable (Bool) -> Void) {
+        state.withLock { state in
+            state.note = note
+            state.noteStall()
+        }
+    }
+
+    func stalls() {
+        state.withLock { state in
+            state.isStalled = true
+            state.noteStall()
+        }
+    }
+
+    func resumes() {
+        state.withLock { state in
+            if state.isNoted { state.note?(false) }
+            state.note = nil
+        }
+    }
+}
+
+/// A range that a job reads, one piece after another. The read runs in
+/// `FileService.reading`, and the job copies the piece when it wakes. macOS can
+/// take any time to return from a read, and the job may be stopped by then, so
+/// a read never writes where Roc's memory was.
+private final class JobRead {
+    enum Target {
+        case list(RocList)
+        case builder(Builder)
+
+        func put(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> Bool {
+            switch self {
+            case .list(let list):
+                list.elements?.advanced(by: offset).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+                return true
+            case .builder(let builder): return builder.write(bytes)
+            }
+        }
+    }
+
+    /// Memory that no Roc value uses. The read has it until `arrival` is set,
+    /// and the job after that.
+    private final class Buffer: @unchecked Sendable {
+        let bytes: UnsafeMutableRawBufferPointer
+        let arrival = WaitEvent()
+        let isFilled = Atomic(false)
+
+        init(_ count: Int) { bytes = .allocate(byteCount: count, alignment: 16) }
+        deinit { bytes.deallocate() }
+    }
+
+    /// A stop takes effect after this many bytes at the latest.
+    static let piece: UInt64 = 1 << 20
+
+    let target: Target
+    private let entry: FileEntry
+    private let start: UInt64, length: UInt64
+    private let work: RequestWork?
+    private let buffer: Buffer
+    private var done: UInt64 = 0
+    private var asked: (job: FileJob, count: UInt64)?
+    /// For the piece that was asked for last.
+    private(set) var wait: PieceWait?
+
+    init(_ entry: FileEntry, _ start: UInt64, _ length: UInt64, into target: Target, counting work: RequestWork?) {
+        self.entry = entry
+        self.start = start
+        self.length = length
+        self.target = target
+        self.work = work
+        buffer = Buffer(Int(min(length, Self.piece)))
+    }
+
+    var isWhole: Bool { done == length }
+
+    /// Use the piece that has come, and ask for the next one.
+    func next() -> OpaquePointer? {
+        if let (_, count) = asked {
+            asked = nil
+            guard buffer.isFilled.exchange(false, ordering: .acquiring), target.put(UnsafeRawBufferPointer(rebasing: buffer.bytes[..<Int(count)]), at: Int(done)) else { return nil }
+            done += count
+        }
+        guard !isWhole else { return nil }
+        let wait = PieceWait()
+        let job = FileJob(counting: work, onStall: { wait.stalls() }), count = min(length - done, Self.piece)
+        asked = (job, count)
+        self.wait = wait
+        FileService.reading.add(job) { [entry, buffer, from = start + done] job in
+            let bytes = UnsafeMutableRawBufferPointer(rebasing: buffer.bytes[..<Int(count)])
+            buffer.isFilled.store(entry.fill(bytes, from: from, for: job), ordering: .releasing)
+            buffer.arrival.set()
+        }
+        return buffer.arrival.event
+    }
+
+    func stop() {
+        if let (job, _) = asked { _ = FileService.reading.cancel(job) }
+    }
 }

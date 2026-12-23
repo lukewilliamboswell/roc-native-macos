@@ -13,12 +13,17 @@ package final class FileJob: Sendable {
     package let work: RequestWork?
     /// The list that this job is one of. To cancel that cancels this.
     private let list: FileJob?
+    /// Runs once the job has stopped moving, or can't begin because every place
+    /// and every spare has such a job. It can run twice, on any thread, and also
+    /// when the job ends meanwhile.
+    fileprivate let onStall: (@Sendable () -> Void)?
 
     #if HOST_TEST
     private let onStep: (@Sendable (FileJob, UInt64) -> Void)?
 
-    package init(counting work: RequestWork? = nil, onStep: (@Sendable (FileJob, UInt64) -> Void)? = nil) {
+    package init(counting work: RequestWork? = nil, onStall: (@Sendable () -> Void)? = nil, onStep: (@Sendable (FileJob, UInt64) -> Void)? = nil) {
         self.work = work
+        self.onStall = onStall
         self.onStep = onStep
         list = nil
     }
@@ -26,17 +31,20 @@ package final class FileJob: Sendable {
     fileprivate init(in list: FileJob) {
         self.list = list
         work = list.work
+        onStall = nil
         onStep = list.onStep
     }
     #else
-    package init(counting work: RequestWork? = nil) {
+    package init(counting work: RequestWork? = nil, onStall: (@Sendable () -> Void)? = nil) {
         self.work = work
+        self.onStall = onStall
         list = nil
     }
 
     fileprivate init(in list: FileJob) {
         self.list = list
         work = list.work
+        onStall = nil
     }
     #endif
 
@@ -89,6 +97,9 @@ package final class FileJobs: Sendable {
         var order: [UInt64] = []
         var first = 0
         var watching = false
+
+        /// Whether a job that must hear when it stalls still moves.
+        var hasListener: Bool { running.values.contains { !$0.stalled && $0.job.onStall != nil } }
     }
 
     private let queue: DispatchQueue
@@ -122,6 +133,13 @@ package final class FileJobs: Sendable {
             $0.order.append(waiting.job.serial)
         }
         advance()
+        let job = waiting.job
+        if let onStall = job.onStall, state.withLock({ isStuck($0) && $0.waiting[job.serial] != nil }) { onStall() }
+    }
+
+    /// Whether no job can begin until one of those that have stalled returns.
+    private func isStuck(_ state: borrowing State) -> Bool {
+        state.stalled == state.running.count && state.stalled >= places + spares
     }
 
     /// Cancel `job`. True when it had not started, and now never will.
@@ -140,6 +158,9 @@ package final class FileJobs: Sendable {
     package var load: (running: Int, stalled: Int, waiting: Int) {
         state.withLock { ($0.running.count, $0.stalled, $0.waiting.values.reduce(0) { $0 + $1.count - $1.next }) }
     }
+
+    /// Look for stalled jobs now, for a test that doesn't wait for the time.
+    package func lookNow() { look() }
     #endif
 
     private func advance() {
@@ -149,7 +170,7 @@ package final class FileJobs: Sendable {
                 state.running[next.job.serial] = Running(job: next.job)
                 started.append(next)
             }
-            let watch = !state.watching && !state.waiting.isEmpty && state.running.count > state.stalled
+            let watch = !state.watching && state.running.count > state.stalled && (!state.waiting.isEmpty || state.hasListener)
             if watch { state.watching = true }
             return (started, watch)
         }
@@ -198,8 +219,9 @@ package final class FileJobs: Sendable {
 
     /// A job that took no step since the last look has stalled.
     private func look() {
-        state.withLock { state in
+        let stalled = state.withLock { state in
             state.watching = false
+            var stalled: [FileJob] = []
             for (id, running) in state.running {
                 let progress = running.job.progress
                 if running.progress != progress {
@@ -209,9 +231,13 @@ package final class FileJobs: Sendable {
                 if !running.stalled {
                     state.running[id]?.stalled = true
                     state.stalled += 1
+                    stalled.append(running.job)
                 }
             }
+            if !stalled.isEmpty, isStuck(state) { stalled += state.waiting.values.map(\.job) }
+            return stalled
         }
+        for job in stalled { job.onStall?() }
         advance()
     }
 }

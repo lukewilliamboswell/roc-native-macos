@@ -410,8 +410,7 @@ enum HandleTableTests {
                 let files = WorkerContext.job("file test").pointee.thread.files
                 guard files.size(token) == 3, files.read(token, 1, 2) == [2, 3],
                       files.read(token, 2, 2) == nil,
-                      files.open(b, "copy", "", token, 2, 1) == 0,
-                      files.appendFile(b, token, 0, 2) == 0,
+                      files.open(b, "copy", "") == 0, files.copy(token, 2, 1, to: b), files.copy(token, 0, 2, to: b),
                       files.finish(b) == 0, let bytes = files.read(b, 0, 3)
                 else { return .ownedBytes(answer) }
                 return .ownedBytes(answer + bytes)

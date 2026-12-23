@@ -4,19 +4,23 @@ import pf.Engine exposing [Elem, File, Signal]
 import pf.Files
 import pf.Grants
 import pf.Ui
+import pf.Worker
 
-grants = Grants.none
+grants = Grants.use([Grants.workers])
 
 ## Pick files with the open panel or drop them from Finder. The list
-## stores `File` handles and reads only a small range for the preview.
+## stores `File` handles, and a job reads what Inspect shows of them.
 ## Inspect shows the SHA-256 digest, preview and file URL.
 ## Keep Open holds each file for a second longer than the one after it.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
-main = Engine.program_store({}, |_boot| store, |_boot| view())
+main = Engine.program_store({}, |_boot| store, |_boot| view()).with_workers([look.registration(), begun.registration([in_parts.registration()])])
 
 ## The file whose details the app is showing.
 Selected : [Nothing, Picked(File)]
+
+## Read a file with one job for its first chunk and one for the others.
+Parts : [NoFile, First(File), Others(File)]
 
 store = Engine.store(
 	Inspector,
@@ -25,8 +29,10 @@ store = Engine.store(
 		refused: Engine.cell(0.U64),
 		selected: Engine.cell(Nothing),
 		digest: Engine.cell(""),
-		preview: Engine.cell(""),
+		look: Engine.cell(no_look),
 		url: Engine.cell(""),
+		parts: Engine.cell(NoFile),
+		in_parts: Engine.cell(""),
 		save: Engine.cell(NotYet),
 		opened: Engine.cell(Engine.outbox({})),
 		saved: Engine.cell(""),
@@ -39,8 +45,10 @@ cells : {
 	refused : Engine.Cell(_, U64),
 	selected : Engine.Cell(_, Selected),
 	digest : Engine.Cell(_, Str),
-	preview : Engine.Cell(_, Str),
+	look : Engine.Cell(_, Look),
 	url : Engine.Cell(_, Str),
+	parts : Engine.Cell(_, Parts),
+	in_parts : Engine.Cell(_, Str),
 	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
 	opened : Engine.Cell(_, Engine.Outbox({})),
 	saved : Engine.Cell(_, Str),
@@ -115,6 +123,8 @@ view = || {
 												],
 											),
 											Ui.spacer(),
+											Ui.button("First chunk", { on_press: Engine.handle_by(item, |i, _| [cells.parts.set(First(i.file))]), size: Small }),
+											Ui.button("Other chunks", { on_press: Engine.handle_by(item, |i, _| [cells.parts.set(Others(i.file))]), size: Small }),
 											Ui.button("Inspect", { on_press: Engine.handle_by(item, |i, _| inspect(i.file)), size: Small }),
 										],
 									)
@@ -150,7 +160,9 @@ view = || {
 							),
 							Ui.divider(),
 							detail("SHA-256", cells.digest.signal()),
-							detail("Starts", cells.preview.signal()),
+							detail("Starts", cells.look.signal().map(|seen| seen.start)),
+							detail("Whole", cells.look.signal().map(|seen| seen.whole)),
+							detail("Chunks", cells.look.signal().map(|seen| seen.chunks)),
 							detail("URL", cells.url.signal()),
 							Engine.when(cells.saved.signal().map(Str.is_empty), || Ui.empty(), || Ui.text(cells.saved.signal(), theme.caption)),
 						],
@@ -177,17 +189,13 @@ view = || {
 			Engine.watch_latest(
 				selected,
 				|s| match s {
-					Picked(f) =>
-						match f.slice({ start: 0, len: f.size().min(preview_bytes) }) {
-							Ok(head) => [head.read_bytes({})]
-							Err(_) => []
-						}
+					Picked(f) => [look.ask(f)]
 					Nothing => []
 				},
 				Engine.react(
 					|_, result| match result {
-						Ok(bytes) => [cells.preview.set(as_text(bytes))]
-						Err(e) => [cells.preview.set("unreadable (${Str.inspect(e)})")]
+						Ok(seen) => [cells.look.set(seen)]
+						Err(e) => [cells.look.set({ ..no_look, start: "no answer (${Str.inspect(e)})" })]
 					},
 				),
 			),
@@ -203,6 +211,16 @@ view = || {
 						Err(e) => [cells.url.set("none (${Str.inspect(e)})")]
 					},
 				),
+			),
+			Engine.when(cells.in_parts.signal().map(Str.is_empty), || Ui.empty(), || Ui.text(cells.in_parts.signal(), theme.caption)),
+			Engine.watch_latest(
+				cells.parts.signal(),
+				|parts| match parts {
+					First(f) => [in_parts.ask({ init: Value(f), input: Bool.False })]
+					Others(f) => [in_parts.ask({ init: Value(f), input: Bool.True })]
+					NoFile => []
+				},
+				Engine.react(|_, result| [cells.in_parts.set(result ?? "no answer")]),
 			),
 			# A serial makes each press distinct, even for the same file.
 			# The cell retains the file from the most recent save request.
@@ -243,15 +261,80 @@ detail = |label, value|
 		],
 	)
 
-## How many bytes the preview reads.
-preview_bytes : U64
-preview_bytes = 200
+## What each way to read a file answers, for people.
+Look : { start : Str, whole : Str, chunks : Str }
+
+no_look : Look
+no_look = { start: "", whole: "", chunks: "" }
+
+## Read the start of a file, all of it as text if it is short, and all of it
+## in chunks.
+look : Worker.Task(File, Look, Worker.Never)
+look = Worker.task({
+	name: "roc-native-macos.fixture/files/look",
+	run!: |file| {
+		start = match file.read!({ start: 0, len: file.size().min(200) }) {
+			Ok(bytes) => as_text(bytes)
+			Err(e) => "unreadable (${Str.inspect(e)})"
+		}
+		whole = match file.contents_utf8!({ max_bytes: 21 }) {
+			Ok(text) => "${text.count_utf8_bytes().to_str()} bytes of text"
+			Err(e) => Str.inspect(e)
+		}
+		Ok({ start, whole, chunks: described(count_chunks!(file.chunks(), no_chunks)) })
+	},
+})
+
+Chunks : Stream(Try(List(U8), [Unreadable]))
+
+## The chunks that came, and how they ended.
+Counted : { count : U64, bytes : U64, ended : Str }
+
+no_chunks : Counted
+no_chunks = { count: 0, bytes: 0, ended: "complete" }
+
+count_chunks! : Chunks, Counted => Counted
+count_chunks! = |chunks, before| {
+	var $counted = before
+	for! chunk in chunks {
+		$counted = counted($counted, chunk)
+	}
+	$counted
+}
+
+counted : Counted, Try(List(U8), [Unreadable]) -> Counted
+counted = |before, chunk| match chunk {
+	Ok(bytes) => { ..before, count: before.count + 1, bytes: before.bytes + bytes.len() }
+	Err(e) => { ..before, ended: Str.inspect(e) }
+}
+
+described : Counted -> Str
+described = |{ count, bytes, ended }| "${count.to_str()} with ${bytes.to_str()} bytes, ${ended}"
+
+## The worker keeps the stream between the two jobs, so a spec can change the
+## file after one chunk of it has been read.
+begun : Worker.Preparation(File, { first : Counted, others : Chunks }, Worker.Never)
+begun = Worker.preparation({
+	name: "roc-native-macos.fixture/files/begun",
+	prepare!: |file| Ok(
+		match file.chunks().next!() {
+			One({ item, rest }) => { first: counted(no_chunks, item), others: rest }
+			Skip({ rest }) => { first: no_chunks, others: rest }
+			Done => { first: no_chunks, others: file.chunks() }
+		},
+	),
+})
+
+in_parts = begun.task({
+	name: "roc-native-macos.fixture/files/in-parts",
+	run!: |{ first, others }, goes_on| Ok(described(if (goes_on) count_chunks!(others, first) else first)),
+})
 
 received : Engine.Received -> List(Engine.Write(_))
 received = |{ files, refused }| [cells.files.update(|held| held.concat(files)), cells.refused.update(|n| n + refused)]
 
 inspect : File -> List(Engine.Write(_))
-inspect = |file| [cells.selected.set(Picked(file)), cells.digest.set("…"), cells.preview.set("…"), cells.url.set("…")]
+inspect = |file| [cells.selected.set(Picked(file)), cells.digest.set("…"), cells.look.set({ start: "…", whole: "…", chunks: "…" }), cells.url.set("…")]
 
 save_copy : Selected -> List(Engine.Write(_))
 save_copy = |s|

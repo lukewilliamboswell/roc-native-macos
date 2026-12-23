@@ -40,14 +40,14 @@ enum WorkTests {
             let requests = Requests(pending: Pending()), total = RequestCounts()
             requests.specWork = total
             var reads: Int64 = 0
-            let payload = Wire.serviceAnswer(tag: 16, [], handleCount: 0, last: true)
+            let payload = Wire.serviceAnswer(tag: 18, [], handleCount: 0, last: true)
             let ends: [(name: String, end: @MainActor (ServiceRequest) -> Void)] = [
                 ("answered", { requests.answered($0, payload: payload, last: true); requests.finish($0) }),
                 ("cancelled", { requests.cancel($0.id, cancelHeld: { _ in false }, drop: { _ in }) }),
                 ("torn down", { _ in requests.teardown() }),
             ]
             for (id, (name, end)) in zip(UInt64(1)..., ends) {
-                requests.begin(id, kind: 11, handler: nil, allowsUpdates: false)
+                requests.begin(id, kind: 13, handler: nil, allowsUpdates: false)
                 let flight = try require(requests[id], "The request did not start.")
                 for when in ["in flight", name] {
                     if when == name { end(flight.request) }

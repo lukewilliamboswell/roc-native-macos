@@ -13,7 +13,7 @@ import Store
 ## 3. Turn the answer into writes in `Store`, then offer the file for saving
 ##    and say how that went (`Export.saving`).
 ##
-## For small imports, see the bounded read in `Editor.importing`.
+## For a task that reads a file, see `Words.read` and `Editor.load`.
 ## https://lukewilliamboswell.github.io/roc-native-macos/services.html#workers
 Export := [].{
 

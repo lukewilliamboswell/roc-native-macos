@@ -1,6 +1,8 @@
-import pf.Engine exposing [Elem, Signal]
+import pf.Engine exposing [Elem, File, Signal]
 import pf.Ui
 import pf.SystemFacts
+import pf.Worker
+import logic.Lyrics
 import logic.Prefs
 import Media
 import Store
@@ -149,10 +151,20 @@ Words := [].{
 			_ => Bool.False
 		}
 
-	## The site that reads lyric files, one at a time, through the bounded
-	## file API: at most `Words.most_bytes` of UTF-8 text, read on the page.
-	## The handle is released once the read is done and the file leaves
-	## `reads`. Removing the song cancels its read.
+	## Read a lyric file and find its lines and times on a worker. The page
+	## gets only the words that it shows.
+	read : Worker.Task(File, Lyrics.Words, Store.ReadError)
+	read = Worker.task({
+		name: "app.example/read-lyrics",
+		run!: |file| {
+			text = file.contents_utf8!({ max_bytes: Store.most_lyric_bytes })?
+			Ok(Lyrics.from_file(file.name(), text))
+		},
+	})
+
+	## The site that reads lyric files, one at a time. The handle is
+	## released once the read is done and the file leaves `reads`. Removing
+	## the song cancels its read.
 	reading : () -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, _)]
 	reading = ||
@@ -160,19 +172,15 @@ Words := [].{
 			Store.cells.lyrics.reads.signal().map(|held| held.first().map_err(|_| Nothing)),
 			|head|
 				match head {
-					Ok(read) => [read.file.read_utf8({ max_bytes: Words.most_bytes })]
+					Ok(next) => [Words.read.ask(next.file)]
 					Err(_) => []
 				},
 			Engine.react(
 				|head, answer|
 					match head {
-						Ok(read) => Store.lyrics_read(read, answer)
+						Ok(next) => Store.lyrics_read(next, answer)
 						Err(_) => []
 					},
 			),
 		)
-
-	## The largest lyric file read: 256 KiB, far more than any song's words.
-	most_bytes : U64
-	most_bytes = 262_144
 }

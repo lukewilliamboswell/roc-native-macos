@@ -45,6 +45,7 @@ comptime {
     checkExport("roc_stream_emit", stream.emit);
     checkExport("roc_wait_look_again", jobs.lookAgain);
     checkExport("roc_wait_stored", jobs.stored);
+    checkExport("roc_wait_read", jobs.read);
     checkExport("zl_drop", runtime.drop);
     checkExport("zl_current", runtime.current);
     checkExport("zl_stop_landed", runtime.stopLanded);

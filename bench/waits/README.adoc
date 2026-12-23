@@ -11,7 +11,10 @@ written. The host closes and removes them all: no file handle is left.
 end, each on a thread of its own, the rest wait, and one turn stops them all.
 The pool has a place for each job that computes and one more.
 
-In all of them, as many jobs then wait four times each and answer, which needs the
+`reads-16, reads-64, reads-256`:: That many jobs ask for a whole file of 4 MiB at
+once.
+
+In all but the last, as many jobs then wait four times each and answer, which needs the
 threads back.
 
 [source,shell]
@@ -32,6 +35,10 @@ The `bench` stage records each spec and compares the recordings:
 * The bytes that an answer allocates rise by at most 256 when four times as many
   jobs wait (`alloc_bytes` in `turns`). An answer copies only the path to its own
   request in the site's index, and that path gets two steps of 72 bytes longer.
+
+* The most memory that all jobs and the page hold at once (`roc_peak_bytes` in
+  `metadata`) stays below 1.5 times that of 16 jobs when 256 read. A job that
+  reads keeps its place in the pool, so only four files are in memory.
 
 Only counts are compared. The check prints the threads that jobs ran on but does
 not judge them, because the runtime starts `2 * limit + 2` whatever the jobs do.

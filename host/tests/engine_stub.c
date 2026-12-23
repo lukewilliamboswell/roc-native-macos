@@ -370,6 +370,44 @@ PrepareForHost roc_test_failing_preparation(RocList job, RocList handles) {
     return (PrepareForHost){ .held = roc_alloc(8, 8), .failed = true };
 }
 
+static void free_list(RocList list) {
+    if (list.elements) roc_dealloc((unsigned char *)list.elements - sizeof(intptr_t), sizeof(intptr_t));
+}
+
+static uint8_t read_file(RocList job, RocList handles) {
+    uint32_t wanted = take_index(job);
+    if (handles.length == 0) return 0;
+    uint64_t token = *((uint64_t **)handles.elements)[0];
+    (void)roc_task_read(token, 0, wanted);
+    (void)roc_wait_read();
+    RocList bytes = roc_task_read_bytes();
+    uint8_t is_whole = bytes.length == wanted;
+    free_list(bytes);
+    return is_whole;
+}
+
+RocList roc_test_reading_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0};
+    answer[4] = read_file(job, handles);
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+RocList roc_test_copying_job(RocList job, RocList handles) {
+    unsigned char answer[5] = {0}, name = 'a';
+    uint32_t wanted = take_index(job);
+    uint64_t token = *((uint64_t **)handles.elements)[0], builder = *(uint64_t *)roc_task_mint();
+    (void)roc_task_open(builder, roc_test_copy_bytes((RocList){ .elements = &name, .length = 1 }), (RocList){0});
+    (void)roc_task_append_file(builder, token, 0, wanted);
+    (void)roc_wait_read();
+    answer[4] = roc_task_finish(builder) == 0;
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+PrepareForHost roc_test_reading_preparation(RocList job, RocList handles) {
+    (void)read_file(job, handles);
+    return (PrepareForHost){ .held = roc_alloc(8, 8) };
+}
+
 void roc_test_bad_store(void) {
     *(volatile int *)8 = 1;
     // Not a tail, so the function keeps its frame.

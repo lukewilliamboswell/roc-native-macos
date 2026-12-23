@@ -1,11 +1,12 @@
 ; Inspect shows the file's size, type, SHA-256, preview and file URL. The file
-; of 21 bytes is read once for the digest and once for the preview.
+; of 21 bytes is read once for the digest. The job reads it for its start, then
+; whole, then in chunks.
 (test "inspect"
   (steps
     (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
     (click (button "Inspect"))
     (await-work)
-    (expect-work (file-open = 0) (file-read = 2) (file-read-bytes = 42) (main-wake = 3))
+    (expect-work (file-open = 0) (file-read = 4) (file-read-bytes = 84) (main-wake = 4))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5
@@ -23,15 +24,17 @@
                        (text "1 file" :color secondary-label :text-style caption1)
                        (box :border line:1:separator
                          (vstack :views 1
-                           (hstack :views 4
+                           (hstack :views 6
                              (image doc)
                              (vstack :views 2
                                (text "hello.txt")
                                (text "21 bytes · text/plain" :color secondary-label :text-style caption1))
                              (spacer)
+                             (button "First chunk")
+                             (button "Other chunks")
                              (button "Inspect"))))
                        (box :border line:1:separator :fill text-background
-                         (vstack :views 5
+                         (vstack :views 7
                            (hstack :views 4
                              (image doc.text.magnifyingglass)
                              (text "hello.txt" :text-style headline)
@@ -44,6 +47,12 @@
                            (hstack :views 2
                              (text "Starts" :color secondary-label :text-style caption1)
                              (text "hello from a fixture" :design monospaced :text-style callout))
+                           (hstack :views 2
+                             (text "Whole" :color secondary-label :text-style caption1)
+                             (text "21 bytes of text" :design monospaced :text-style callout))
+                           (hstack :views 2
+                             (text "Chunks" :color secondary-label :text-style caption1)
+                             (text "1 with 21 bytes, complete" :design monospaced :text-style callout))
                            (hstack :views 2
                              (text "URL" :color secondary-label :text-style caption1)
                              (text "file://<app>/tests/fixtures/hello.txt" :design monospaced :text-style callout))))))))))

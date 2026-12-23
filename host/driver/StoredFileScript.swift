@@ -102,10 +102,14 @@ extension FileService {
                 host.emit("|missing")
                 break
             }
-            guard entry.size <= 65536, case .bytes(let bytes)? = Self.read(entry, 0, entry.size, tag: 17, FileJob()) else {
+            guard entry.size <= 65536 else {
                 return .failed("the saved file \(SpecSteps.quote(f[0])) is over 64 KiB, so its text is not compared", nil)
             }
-            host.emit("|text \(SpecSteps.escape(String(decoding: bytes.dropFirst(), as: UTF8.self)))")
+            var bytes = [UInt8](repeating: 0, count: Int(entry.size))
+            guard bytes.withUnsafeMutableBytes({ entry.fill($0, from: 0) }) else {
+                return .failed("the saved file \(SpecSteps.quote(f[0])) could not be read", nil)
+            }
+            host.emit("|text \(SpecSteps.escape(String(decoding: bytes, as: UTF8.self)))")
         default: return nil
         }
         return .next

@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-136 plans: 34 small, 66 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+135 plans: 34 small, 65 medium, 36 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -58,7 +58,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 9 | 4 | 3 | 2 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
-| 5. Files, desktop and security | 34 | 8 | 22 | 4 |
+| 5. Files, desktop and security | 33 | 8 | 21 | 4 |
 | 6. Workers, network and media | 40 | 8 | 20 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
@@ -155,7 +155,6 @@ Files before desktop: the pasteboard and drag issues use the file types the file
 | 169 | [Show a popover from a status item](desktop/11-status-item-popover.md) | desktop | M |  |
 | 282 | [Check held files, their readers and their descriptors with a model](files/16-check-held-files-with-a-model.md) | files | M |  |
 | 292 | [Report how far a file's digest has come](files/18-digest-progress.md) | files | S |  |
-| 261 | [Read a file's contents in jobs only](files/15-read-contents-in-jobs.md) | files | M | 1 |
 | 170 | [Save changes back to a file the user opened](files/08-save-back-to-opened-file.md) | files | M |  |
 | 171 | [Find out what a Mac App Store submission needs from the tool and the host](security/08-mac-app-store.md) | security | M |  |
 | 172 | [Write, copy, rename and delete files inside a chosen folder](files/06-folder-writes.md) | files | M |  |

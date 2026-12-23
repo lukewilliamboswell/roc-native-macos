@@ -167,7 +167,8 @@ opener = Worker.task({
 	name: "releases/open-latest",
 	run!: |{}| {
 		file = Files.stored!(latest_key) ? |_| NoPage
-		text = file.contents_utf8!() ? |_| NoPage
+		# A response has at most 16 MiB, and the project's name comes first.
+		text = file.contents_utf8!({ max_bytes: 17_825_792 }) ? |_| NoPage
 		{ before: project, after: body } = text.split_first("\n") ? |_| NoPage
 		Ok({ project, items: Release.decode(body) ? |_| NoPage })
 	},

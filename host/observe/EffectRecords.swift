@@ -66,7 +66,7 @@ extension ObservedEffect {
         switch kind {
         case 1: requestCapture?.record(.finishHttpPosted)
         case 8: requestCapture?.record(.deliverWorkPosted)
-        case 11, 13: requestCapture?.record(.fileAnswerPosted)
+        case 13: requestCapture?.record(.fileAnswerPosted)
         default: break
         }
     }
