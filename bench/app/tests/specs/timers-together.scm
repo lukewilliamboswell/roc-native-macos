@@ -4,7 +4,7 @@
     (local-storage "bench-scenario" "timers")
     (sizes "bench-size" 64 128 256))
   (limits
-    (growth 2 :allocated-bytes 1.5 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+    (growth 2 :allocated-bytes 1.3 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
     (tick-interval 1000)

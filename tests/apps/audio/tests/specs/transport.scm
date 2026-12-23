@@ -21,7 +21,7 @@
     (render 100)
     (expect-audio-status :state "Playing" :position 900 :duration 1000 :track 1 :ended 0 :analysis false)
     ; Playback updates the position and spinner without recomputing EQ controls.
-    (expect-allocations-at-most :dev 169)
+    (expect-allocations-at-most :dev 164)
     (expect-dump (window :width 640 :height 595
                    (vstack :views 1
                      (vstack :views 6

@@ -2,10 +2,8 @@
 (test "grid"
   (setup
     (local-storage "bench-scenario" "grid")
-    (sizes "bench-size" 40 160 640))
+    (sizes "bench-size" 100 400 1600))
   (limits
-    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
-    (growth 3 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
     (growth 4 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
@@ -22,7 +20,7 @@
     (expect-metric-delta-at-most derived_calls_into_roc 48)
     (expect-metric-delta patches_emitted 3)
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most :dev 172)
+    (expect-allocations-at-most :dev 142)
     (mark-metrics)
     (fire-timer 500)
     (expect-growth constant)

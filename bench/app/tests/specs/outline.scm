@@ -7,7 +7,6 @@
     (event 4 :engine-and-roc 14 :fix "plans/collections/15-make-outline-items-in-sight.md")
     (event 5 :engine-and-roc 33 :fix "plans/collections/15-make-outline-items-in-sight.md")
     (event 6 :engine-and-roc 24 :fix "plans/collections/15-make-outline-items-in-sight.md")
-    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
     (growth 3 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)

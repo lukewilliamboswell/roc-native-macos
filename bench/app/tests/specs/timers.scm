@@ -17,7 +17,7 @@
     (expect-metric-delta-at-most rows_updated 1)
     (expect-metric-delta-at-most derived_calls_into_roc 3)
     (expect-metric-delta-at-most patches_emitted 1)
-    (expect-allocations-at-most :dev 74)
+    (expect-allocations-at-most :dev 66)
     (click (button "Toggle"))
     (expect-growth linear)
     (expect-visible (text "Stopped"))

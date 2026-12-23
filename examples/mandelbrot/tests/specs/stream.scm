@@ -14,7 +14,7 @@
     (expect-work (roc-turn = 1))
     (mark-metrics)
     (press "ArrowRight" :heard true)
-    (expect-allocations-at-most :dev 2417)
+    (expect-allocations-at-most :dev 564)
     (expect-work (roc-turn = 1) (update-given = 0))
     ; The key and the coarse picture have a turn each, and nothing sharper is there.
     ; Pan again.
