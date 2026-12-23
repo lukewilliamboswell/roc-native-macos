@@ -134,6 +134,8 @@ enum ListSelectionModelTests {
         Case("ListSelectionModelTests.clickOnOneOfSeveral") { try clickOnOneOfSeveral() },
         Case("ListSelectionModelTests.rangesFollowAppKit") { try rangesFollowAppKit() },
         Case("ListSelectionModelTests.rangeWaitsForItsEnd") { try rangeWaitsForItsEnd() },
+        Case("ListSelectionModelTests.longRangeLetsLaterInputFollow") { try longRangeLetsLaterInputFollow() },
+        Case("ListSelectionModelTests.longRangeEndsWhenItCannotRead") { try longRangeEndsWhenItCannotRead() },
         Case("ListSelectionModelTests.typingSelectsALoadedRow") { try typingSelectsALoadedRow() },
         Case("ListSelectionModelTests.multiSeededWalk") { try multiSeededWalk() },
         Case("ListSelectionModelTests.dragReplacesRowsOutsideTheWindow") { try dragReplacesRowsOutsideTheWindow() },
@@ -2380,6 +2382,66 @@ enum ListSelectionModelTests {
             try run.show(400..<600, app)
             app = run.app ?? []
             try check(app == IndexSet(5...500), "The range left \(app.count) rows when its end arrived: \(run.ranges) \(run.words).")
+        }
+    }
+
+    /// Press Shift-Down in a block whose end is far away, and then a button. The
+    /// app answers each request until it hears the button.
+    private static func whileABlockIsRead(_ answer: (Run, ClosedRange<Int>, Int) throws -> Void) throws -> (heard: [UInt32], ignored: Int, requests: Int) {
+        var requests = 0, ignored = 0, heard: [UInt32] = []
+        try many(total: 1_000, rows: 0..<30, app: block) { run in
+            let button: UInt32 = 50_000
+            var batch: [UInt8] = [0]
+            batch += AlertTests.elem("ui-button", button, in: 0)
+            batch += AlertTests.text("Done", button + 1, in: button)
+            batch += Run.listen("click", 7, at: button)
+            run.host.apply(batch)
+            let before = run.host.primaryWindow.work.inputIgnored
+            try run.press("shift+ArrowDown")
+            try require(run.host.node(button).view as? NSButton, "Missing button.").performClick(nil)
+            try MainLoop.wait { run.host.pending.posted == 0 }
+            @MainActor func gestures() -> [UInt32] { run.events.map(\.handler).filter { $0 != 4 } }
+            try check(gestures().isEmpty && run.box.rowModel.pendingRangeBounds != nil, "The button overtook the range: \(gestures()).")
+            while requests < 100, let rows = run.box.rowModel.pendingRangeBounds {
+                requests += 1
+                try answer(run, rows, requests)
+                try MainLoop.wait { run.host.pending.posted == 0 }
+            }
+            heard = gestures()
+            ignored = Int(run.host.primaryWindow.work.inputIgnored - before)
+            try check(run.host.turnQueue.queued.isEmpty, "Input was left in the queue.")
+        }
+        return (heard, ignored, requests)
+    }
+
+    private static let block = IndexSet(0..<900)
+
+    private static func longRangeLetsLaterInputFollow() throws {
+        let read = try whileABlockIsRead { run, rows, _ in try run.show(rows.lowerBound..<(rows.upperBound + 1), block) }
+        try check(read.heard == [1, 7] && read.ignored == 0, "The app heard \(read.heard), and \(read.ignored) left a trace.")
+        // Each request after the first brings 41 rows that the list didn't know.
+        try check(read.requests <= 23, "The list asked \(read.requests) times for 870 rows.")
+    }
+
+    private static func longRangeEndsWhenItCannotRead() throws {
+        let ends: [(String, Int, (Run, ClosedRange<Int>, Int) throws -> Void)] = [
+            ("The rows changed places each time.", 3, { run, _, _ in
+                run.next.order += 1
+                try run.show(0..<30, block)
+            }),
+            ("The app changed its selection each time.", 3, { run, rows, turn in
+                try run.show(rows.lowerBound..<(rows.upperBound + 1), block, count: 900 + turn)
+            }),
+            ("The second request failed.", 2, { run, rows, turn in
+                if turn == 1 { return try run.show(rows.lowerBound..<(rows.upperBound + 1), block) }
+                run.host.requests.finish(run.job)
+                run.host.post {}
+            }),
+        ]
+        for (problem, requests, answer) in ends {
+            let read = try whileABlockIsRead(answer)
+            try check(read.heard == [7] && read.ignored == 1 && read.requests == requests,
+                      "\(problem) After \(read.requests) requests the app heard \(read.heard), and \(read.ignored) left a trace.")
         }
     }
 

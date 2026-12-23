@@ -30,13 +30,17 @@ struct ListSelection {
     private var expected = 0...0
     /// A row that Shift-Space took out. The next Shift-arrow goes on from it.
     private var resume: Int?
+    /// How often the list has forgotten what it knew.
+    private(set) var forgotten = 0
 
     private var all: IndexSet { IndexSet(integersIn: 0..<total) }
     private var knowsAll: Bool { known.count == total }
 
     /// The positions mean other rows now.
     mutating func forget(total: Int, count: Int) {
+        let before = forgotten
         self = ListSelection()
+        forgotten = before + 1
         self.total = total
         self.count = count
         expected = count...count
@@ -84,6 +88,15 @@ struct ListSelection {
         known = IndexSet()
         expected = count...count
         resume = nil
+        forgotten += 1
+    }
+
+    /// The rows to ask for when only `row` can tell where a block ends: from it
+    /// away from what the list knows.
+    func unknownRows(from row: Int, count: Int) -> ClosedRange<Int> {
+        let above = row == 0 || known.contains(row - 1), below = row == total - 1 || known.contains(row + 1)
+        let before = above == below ? count / 2 : above ? 0 : count
+        return max(row - before, 0)...min(row + count - before, total - 1)
     }
 
     /// The app has been asked. Expect it to agree. The rows it sends say if it

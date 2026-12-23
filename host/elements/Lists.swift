@@ -1620,16 +1620,18 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
     }
 
-    /// Rows can be missing at both ends of a block and past it. A block that
-    /// is longer than the rows a request brings ends the wait.
-    private static let longestWait = 3
+    /// A gesture that reads the ends of a block starts again when the app changes
+    /// the rows or the selection. All input of the window waits behind it, so it
+    /// gives up on a list that changes faster than it reads.
+    private func startsAgain(since start: Int) -> Bool { rowModel.selection.forgotten - start < 3 }
 
-    private func moveSelection(_ direction: Int, extends: Bool, toEnd: Bool, waited: Int = 0) {
+    private func moveSelection(_ direction: Int, extends: Bool, toEnd: Bool, since: Int? = nil) {
+        let start = since ?? rowModel.selection.forgotten
         let anchor = rowModel.anchorRow
         let step = !extends ? rowModel.selection.move(from: anchor, direction, toEnd: toEnd)
             : toEnd ? rowModel.selection.extendToEnd(from: anchor, direction)
             : rowModel.selection.extend(from: anchor, direction)
-        let missing: Int
+        let missing: Int, reads: Bool
         switch step {
         case .none: return
         case .anchored(let row):
@@ -1640,17 +1642,17 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             guard case .replaced(let rows) = move.ask, rows.count == 1, rowModel.node(at: move.shows) == nil else {
                 return send(move.ask, anchor: move.anchor)
             }
-            missing = move.shows
-        case .reads(let row): missing = row
+            (missing, reads) = (move.shows, false)
+        case .reads(let row): (missing, reads) = (row, true)
         case .needs(let row):
             table.scrollRowToVisible(row)
-            missing = row
+            (missing, reads) = (row, false)
         }
-        guard waited < Self.longestWait else { return ignoreWaitingGesture() }
-        arrival(of: missing, isKey: true) { [weak self] in
+        guard startsAgain(since: start) else { return ignoreWaitingGesture() }
+        arrival(of: missing, readsOn: reads && since != nil, isKey: true) { [weak self] in
             guard let self, self.acceptsSelection else { return }
             self.beginGesture()
-            self.moveSelection(direction, extends: extends, toEnd: toEnd, waited: waited + 1)
+            self.moveSelection(direction, extends: extends, toEnd: toEnd, since: start)
         }
     }
 
@@ -1702,29 +1704,34 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
     }
 
-    private func extendSelection(to index: Int, waited: Int = 0) {
+    private func extendSelection(to index: Int, since: Int? = nil) {
+        let start = since ?? rowModel.selection.forgotten
         guard let anchor = rowModel.selection.anchorForRange(rowModel.anchorRow) else { return press(at: index) }
         switch rowModel.selection.extend(from: anchor, to: index) {
         case .move(let move): send(move.ask, anchor: move.anchor)
-        case .reads(let row) where waited < Self.longestWait:
-            let clicked = rowModel.node(at: index)
-            arrival(of: row) { [weak self] in
+        case .reads(let row):
+            guard startsAgain(since: start) else { return ignoreWaitingGesture() }
+            let clicked = rowModel.node(at: index), places = rowModel.placesRevision
+            arrival(of: row, readsOn: since != nil) { [weak self] in
                 guard let self, self.acceptsSelection else { return }
                 self.beginGesture()
-                guard let index = self.position(of: clicked, from: index),
-                      self.tableView(self.table, shouldSelectRow: index) else { return }
-                self.extendSelection(to: index, waited: waited + 1)
+                // The clicked row can leave the window when the end of a block is far from it.
+                let held = self.position(of: clicked, from: index)
+                guard let index = held ?? (places == self.rowModel.placesRevision ? index : nil) else { return self.ignoreClick() }
+                guard self.tableView(self.table, shouldSelectRow: index) else { return }
+                self.extendSelection(to: index, since: start)
             }
-        // The user sees one selected row, not a range that kept hidden ones.
-        default: press(at: index)
+        case .none, .needs, .anchored: press(at: index)
         }
     }
 
     /// Go on with a gesture once the list holds a row. A screenful around it
-    /// is enough.
-    private func arrival(of row: Int, isKey: Bool = false, _ perform: @escaping @MainActor @Sendable () -> Void) {
+    /// is enough, and keeps the rows in sight if it is next to them. A gesture that
+    /// reads on asks only for rows that the list doesn't know.
+    private func arrival(of row: Int, readsOn: Bool = false, isKey: Bool = false, _ perform: @escaping @MainActor @Sendable () -> Void) {
         let near = visibleRowRange().count + RowModel.overscan
-        rowModel.requestRange(max(row - near, 0)...min(row + near, rowCount - 1), isKey: isKey, deliver: perform)
+        let rows = readsOn ? rowModel.selection.unknownRows(from: row, count: 2 * near) : max(row - near, 0)...min(row + near, rowCount - 1)
+        rowModel.requestRange(rows, isKey: isKey, deliver: perform)
     }
 
     private func press(at index: Int) {
