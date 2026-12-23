@@ -408,6 +408,9 @@ and it adds nothing, the app hears nothing, and the edit counts as
 when the app has changed the tokens. Everything else goes behind the token that
 was in front of it, or else before the next one.
 
+Undo in a token field is such an edit too. It takes back what the person did to
+the tokens, and keeps what the app did to them since.
+
 Each node has its waiting edits in the order of the queue (`Node.edits`). The
 control shows the app's value with all of them made to it. A value from the app
 goes under them. The host makes an edit again only after the app has another value than the edits

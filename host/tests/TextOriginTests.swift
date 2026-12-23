@@ -242,27 +242,32 @@ enum TextOriginTests {
             }
         },
         // The app changes the tokens before it has heard that Undo brought one back.
-        Case("TextOriginTests.newTokensWaitForUndo") {
+        // Undo takes back what the person did, which was to delete the b, and not
+        // what the app did.
+        Case("TextOriginTests.undoKeepsTheNewTokensOfTheApp") {
             let batch = AlertTests.elem("ui-token-field", control, in: 0) + AlertTests.attr("tokens", "a\nb", at: control)
                 + listen("change", control, at: control)
-            try mounted(batch) { host, editor in
-                let field = try require(host.node(control).view as? TokenField, "Missing token field.")
-                // Tokens that the app refuses come back by themselves.
-                AlertTests.answer = { event in
-                    [0] + AlertTests.attr("tokens", String(decoding: event.payload, as: UTF8.self), at: control)
+            for accepts in [true, false] {
+                try mounted(batch) { host, editor in
+                    let field = try require(host.node(control).view as? TokenField, "Missing token field.")
+                    AlertTests.answer = { event in
+                        [0] + AlertTests.attr("tokens", String(decoding: event.payload, as: UTF8.self), at: control)
+                    }
+                    editor.deleteBackward(nil)
+                    try settle(host)
+                    try expect(["a"], "Delete")
+                    try check(field.committed == ["a"], "Delete left \(field.committed).")
+                    // Tokens that the app refuses come back by themselves.
+                    if !accepts { AlertTests.answer = { _ in [] } }
+                    AlertTests.events.removeAll()
+                    editor.undoManager?.undo()
+                    try check(field.committed == ["a", "b"], "Undo left \(field.committed).")
+                    host.apply([0] + AlertTests.attr("tokens", "x", at: control))
+                    try settle(host)
+                    try expect(["x\nb"], "Undo with new tokens")
+                    let wanted = accepts ? ["x", "b"] : ["x"]
+                    try check(field.committed == wanted, "The field shows \(field.committed) and not \(wanted).")
                 }
-                editor.deleteBackward(nil)
-                try settle(host)
-                try expect(["a"], "Delete")
-                try check(field.committed == ["a"], "Delete left \(field.committed).")
-                AlertTests.answer = { _ in [] }
-                AlertTests.events.removeAll()
-                editor.undoManager?.undo()
-                try check(field.committed == ["a", "b"], "Undo left \(field.committed).")
-                host.apply([0] + AlertTests.attr("tokens", "x", at: control))
-                try settle(host)
-                try expect(["a\nb"], "Undo before new tokens")
-                try check(field.committed == ["x"], "The field shows \(field.committed) and not the app's tokens.")
             }
         },
         Case("TextOriginTests.anEditOfARemovedControlCountsInItsWindow") { try anEditOfARemovedControlCountsInItsWindow() },
