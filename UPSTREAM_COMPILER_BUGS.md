@@ -961,6 +961,67 @@ It crashes on purpose, to print the figures. Bytes requested by one call, with
 similar, but it needed a callee in another module and did not occur with
 `--opt=dev`.
 
+Neither of two changes to the program helps. We gave `Open` a second function,
+`(U64 -> Try(a, [OutOfBounds]))`, and we gave it a second variant, as
+roc-signals does for [roc#13374](https://github.com/roc-lang/roc/issues/13374).
+Both still request over 8,000 bytes at 1,000 items.
+
+A function defined inside another one does the same. `write` below takes a
+function out of a list, calls it and puts the result back. Add this to the
+program above, and print `bytes_inner!` and `bytes_outer!` as it prints the
+others.
+
+```roc
+outer : List(Closed), U64 -> List(Closed)
+outer = |sites, x| {
+	{ list, prev } = sites.replace(0, closed([])) ?? crash "empty"
+	list.set(0, call_closed(prev, x)) ?? crash "empty"
+}
+
+bytes_outer! : U64 => U64
+bytes_outer! = |n| {
+	warm = outer(outer([closed(numbers(n))], 7), 8)
+	m = Star.start_measure!("outer")
+	after = outer(warm, 9)
+	stats = m.finish!()
+	_ = outer(after, 1)
+	stats.requested_bytes
+}
+
+bytes_inner! : U64 => U64
+bytes_inner! = |n| {
+	write = |sites, x| {
+		{ list, prev } = sites.replace(0, closed([])) ?? crash "empty"
+		list.set(0, call_closed(prev, x)) ?? crash "empty"
+	}
+	warm = write(write([closed(numbers(n))], 7), 8)
+	m = Star.start_measure!("inner")
+	after = write(warm, 9)
+	stats = m.finish!()
+	_ = write(after, 1)
+	stats.requested_bytes
+}
+```
+
+With 0.1.0, `--opt=dev` and `--specialize=no`, `inner` requests 8,176 bytes at
+1,000 items and 32,176 at 4,000, and `outer` requests 144 at both. With
+`--specialize=yes` both request none. If the inner function only calls `outer`,
+nothing is copied. So write a list in a function of its own at the top level
+and give its types.
+
+This is the likely cause of a copy that every app has. A site that draws a
+table is a closure from a generic function, and it holds the drawn rows. Each
+turn that changes one drawn row therefore copies columns of all drawn rows. A
+Shift-Down in a list costs about 190 bytes for each drawn row, which is about
+8 kB with 40 of them. It does not grow with the table: with 40 rows drawn, one
+key press requests 25,390 bytes at 1,000 rows, 25,414 at 10,000 and 27,214 at
+100,000, and roc-signals' `view-selection-scaling key-press-scrolled` holds
+that. A specialized build copies none of it. The same gate's `key-press`, which
+draws every row, is a known defect there, and it passes when the compiler has
+the fix.
+
+None of the cases in this section has been reported.
+
 A second case looks like the same defect, but we have not shown that it is. Here
 the state is held behind an ordinary type, `One`, `Only` or `Two`, that does not
 name it, and the three differ in how many functions hold it and what they do.
@@ -1067,11 +1128,14 @@ All three should write in place. Only `two` does in every build, so a worker
 that keeps a state for edits holds it in that form (see
 `plans/workers/17-update-a-prepared-state.md`).
 
-A third case reads and writes nothing. A closure that holds a table and looks
-one key up in it copies all the rows of the table. It happens when the values
-of the table hold a reference, such as a `Str`, and the call that makes the
-closure is the last use of the table. The same lookup in a loop copies nothing.
-We have not shown that it is the same defect. Save this as `main.roc` in a
+A third case writes nothing. A function given to `fold` or `map_ok` that looks
+a key up in a table copies all the rows of the table, whether it holds the
+table itself or calls a local function that does. It happens when the values of
+the table hold a reference, such as a `Str`, and the call that makes the
+function is the last use of the table. The copy comes at the start of that
+call, so it is there also when the call takes another branch. The same lookup
+in a loop copies nothing, and neither do local functions that only call each
+other. We have not shown that it is the same defect. Save this as `main.roc` in a
 directory of its own, and build and check it with the two commands above.
 
 ```roc
@@ -1091,60 +1155,84 @@ serial_of = |table, key| match table.rows.get(key) {
 	Err(_) => 0
 }
 
-## The function given to `fold` holds the table.
-folded : Table(k, v), List(k) -> U64
+## The function given to `fold` holds the table. Nothing calls it for `Skip`.
+folded : [Skip, Look], Table(k, v), List(k) -> U64
 	where [k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher]
-folded = |table, keys| keys.fold(0, |sum, key| sum + serial_of(table, key))
+folded = |how, table, keys| match how {
+	Skip => 1
+	Look => keys.fold(0, |sum, key| sum + serial_of(table, key))
+}
 
-looped : Table(k, v), List(k) -> U64
+## The function given to `map_ok` calls a local function that holds the table.
+mapped : [Skip, Look], Table(k, v), k -> U64
 	where [k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher]
-looped = |table, keys| {
-	var $sum = 0
-	for key in keys {
-		$sum = $sum + serial_of(table, key)
+mapped = |how, table, key| match how {
+	Skip => 1
+	Look => {
+		found : Try(k, [None])
+		found = Ok(key)
+		one = |asked| serial_of(table, asked)
+		found.map_ok(|asked| one(asked)) ?? 0
 	}
-	$sum
+}
+
+## Local functions that hold the table call each other.
+local : [Skip, Look], Table(k, v), k -> U64
+	where [k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher]
+local = |how, table, key| match how {
+	Skip => 1
+	Look => {
+		one = |asked| serial_of(table, asked)
+		same = |asked| if (one(asked) == 1) one(asked) else 0
+		same(key)
+	}
 }
 
 made : U64 -> Table(U64, Str)
 made = |n| { rows: List.repeat({}, n).map_with_index(|_, i| i).fold(Dict.empty(), |rows, i| rows.insert(i, { row: "a", serial: i })) }
 
-How : [Fold, Loop]
+Case : [Fold, Mapped, Local]
 
-bytes! : U64, How => U64
-bytes! = |n, how| {
+bytes! : U64, Case, [Skip, Look] => U64
+bytes! = |n, which, how| {
 	table = made(n)
 	m = Star.start_measure!("look")
-	sum = match how {
-		Fold => folded(table, [1])
-		Loop => looped(table, [1])
+	sum = match which {
+		Fold => folded(how, table, [1])
+		Mapped => mapped(how, table, 1)
+		Local => local(how, table, 1)
 	}
 	stats = m.finish!()
 	if (sum == 1) stats.requested_bytes else crash "wrong sum"
 }
 
+line! : Str, Case => Str
+line! = |name, which| "${name}: look ${bytes!(1000, which, Look).to_str()}, ${bytes!(4000, which, Look).to_str()}, skip ${bytes!(1000, which, Skip).to_str()}, ${bytes!(4000, which, Skip).to_str()}"
+
 target = Fuzz.target_with!({
 	name: "look",
 	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
 	generator: Fuzz.u64_in(1, 2),
-	test!: |_| crash "\nfold: ${bytes!(1000, Fold).to_str()} at 1000, ${bytes!(4000, Fold).to_str()} at 4000\nloop: ${bytes!(1000, Loop).to_str()} at 1000, ${bytes!(4000, Loop).to_str()} at 4000",
+	test!: |_| crash "\n${line!("fold", Fold)}\n${line!("map_ok", Mapped)}\n${line!("local", Local)}",
 	show: |n| n.to_str(),
 })
 ```
 
-It crashes on purpose, to print the figures. Bytes requested by one lookup with
-0.1.0 on Apple silicon, at 1,000 and at 4,000 rows, the same with `--opt=dev`,
-`--opt=size` and `--opt=speed`:
+It crashes on purpose, to print the figures. Bytes requested by one call with
+0.1.0 and `--opt=dev` on Apple silicon, at 1,000 and at 4,000 rows:
 
-| `--specialize` | `fold` | `loop` |
-|---|---|---|
-| `no` | 79,360, 325,120 | 112, 112 |
-| `yes` | 0, 0 | 0, 0 |
+| `--specialize` | Branch | `fold` | `map_ok` | `local` |
+|---|---|---|---|---|
+| `no` | `Look` | 79,360, 325,120 | 79,496, 325,256 | 0, 0 |
+| `no` | `Skip` | 79,360, 325,120 | 79,360, 325,120 | 0, 0 |
+| `yes` | both | 0, 0 | 0, 0 | 0, 0 |
 
-Both should copy nothing. We have not run it with a nightly. The rules of a
-selection in roc-signals (`SelectionCore`) look keys up in loops for this
-reason, and its `fuzz/settle-scaling` fails when they are folds. Try folds there
-again with a new compiler.
+None should copy the rows. The `fold` copies the same with `--opt=speed`. We
+have not run it with a nightly. The rules of a selection in roc-signals
+(`SelectionCore` and `Gestures`) look keys up in loops and in functions of the
+module for this reason, and its `fuzz/settle-scaling`, which is in the routine
+run there, fails when they don't. Try the shorter forms again with a new
+compiler.
 
 Nothing works around the first two cases. The engine meets the first in the site
 of a request, a function that holds the list of the requests it waits for. An
@@ -1391,6 +1479,37 @@ On 23 December 2026 we searched the engine, `platform/`, `cli/`, `examples/`,
 `tests/`, `bench/` and `scripts/` for a match on a tuple that unboxes a value
 inside. The only one is `same` in `engine/IdIndex.roc`, which does not use its
 parameters again. Once the pinned compiler has a fix, the tuple can come back.
+
+## Freeing a list of lists in an unspecialized build allocates
+
+- Name: `free-work-stack`
+- Seen with: 0.1.0
+- Marked in: `bench/app/tests/specs/select-all.scm`
+- Upstream: [roc#13827](https://github.com/roc-lang/roc/pull/13827), merged on
+  2026-12-10, after 0.1.0.
+
+An unspecialized build frees a nested value with a walk in the runtime
+(`decrefComposite` in `src/boxy_runtime/walk.zig`). In 0.1.0 the walk puts
+every item of a freed list on its work stack at once. The stack has room for 32
+items, and for more it allocates 2,560 bytes and copies itself each time it
+grows. With the fix, a freed list takes one place on the stack.
+
+The selection of a table is a list with one item for every 4,096 rows. From
+28 items on, a change of the selection therefore allocates those 2,560 bytes
+once, when the old list is freed. It is one fixed allocation, but
+`select-all` runs at sizes on both sides of it, and reads it as growth. To see
+it, take the `growth 3` limit out of the spec and run it in `bench/app`:
+
+```console
+roc run macos test --profile dev --observe select-all
+```
+
+We have no smaller program. In those we tried, compiled code freed the lists,
+and not the walk.
+
+The spec accepts that growth, and also bounds the bytes at 200,000 rows, so a
+click that costs even one byte a row fails. With a compiler that has the fix,
+the limit is unneeded and the spec says so. Remove it and the mark.
 
 # Other upstream defects
 

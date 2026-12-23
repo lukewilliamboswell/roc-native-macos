@@ -132,27 +132,6 @@ Bench := [].{
 		Changed({ added, removed }) => added.fold(removed.fold(spans, Bench.without), Bench.with_span)
 	}
 
-	## Apply a gesture over several rows of a table.
-	with_range : Engine.Table(U64, {}), Ui.KeyRanges(U64) -> Engine.Table(U64, {})
-	with_range = |chosen, change| match change {
-		Replaced(keys) => key_set(keys)
-		Changed({ added, removed }) => {
-			new = added.drop_if(|key| chosen.contains(key))
-			# A few keys are written one by one. From about a quarter of the
-			# selection it costs less to build the table again in one pass.
-			if (new.len() + removed.len()) * 4 < chosen.len() {
-				new.fold(removed.fold(chosen, |kept, key| kept.remove(key)), |kept, key| kept.insert(key, {}))
-			} else {
-				gone = key_set(removed)
-				held = chosen.to_list().map(|{ key, .. }| key)
-				key_set((if (removed.is_empty()) held else held.drop_if(|key| gone.contains(key))).concat(new))
-			}
-		}
-	}
-
-	key_set : List(U64) -> Engine.Table(U64, {})
-	key_set = |keys| Engine.Table.from_list(keys.map(|key| { key, row: {} })) ?? crash "Selected keys repeat."
-
 	## How many of `total` rows are selected. Near all of them it counts those
 	## left out, so a spec reads the same at each size.
 	chosen_text : U64, U64 -> Str
@@ -177,10 +156,6 @@ Bench := [].{
 		} else {
 			"${count.to_str()} held"
 		}
-
-	## Every key as a selection, built in one pass.
-	every_key : Engine.Table(U64, U64) -> Engine.Table(U64, {})
-	every_key = |rows| key_set(rows.fold(List.with_capacity(rows.len()), |keys, key, _| keys.append(key)))
 
 	without : List(Engine.Window), Engine.Window -> List(Engine.Window)
 	without = |spans, cut| {
@@ -268,12 +243,3 @@ expect [(0, 0), (2000, 2000), (1998, 2000), (1, 2000)].map(|(count, total)| Benc
 expect [16, 17, 15].map(|count| Bench.held_text(count, 16)) == ["All held", "One more held", "15 held"]
 expect Bench.without([{ start: 2, count: 3 }], { start: 3, count: 1 }) == [{ start: 2, count: 1 }, { start: 4, count: 1 }]
 expect Bench.with_span([{ start: 1, count: 1 }, { start: 8, count: 4 }], { start: 1, count: 9 }) == [{ start: 10, count: 2 }, { start: 1, count: 9 }]
-
-expect {
-	ids = |keys| keys.to_list().map(|{ key, .. }| key).sort_by(|key| key)
-	five = Bench.key_set([1, 2, 3, 4, 5])
-	ids(Bench.with_range(five, Changed({ added: [5, 6], removed: [] }))) == [1, 2, 3, 4, 5, 6]
-		and ids(Bench.with_range(Bench.key_set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), Changed({ added: [11], removed: [1] }))) == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-		and ids(Bench.with_range(five, Changed({ added: [6, 7, 8, 9], removed: [1, 2, 12] }))) == [3, 4, 5, 6, 7, 8, 9]
-		and ids(Bench.with_range(five, Replaced([9]))) == [9]
-}

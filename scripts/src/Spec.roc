@@ -145,7 +145,7 @@ Spec := [].{
 
 		# TODO(nested-parse)
 		## Read modifiers in any order, accepting alt as opt.
-		from_str : Str -> Try(SpecChord, [EmptyChord, UnknownModifier(Str), MissingKeyName])
+		from_str : Str -> Try(SpecChord, [EmptyChord, UnknownModifier(Str), MissingKeyName, UnknownKey(Str)])
 		from_str = |chord| {
 			if chord.is_empty() {
 				return Err(EmptyChord)
@@ -170,7 +170,7 @@ Spec := [].{
 				[letter] if letter >= 'A' and letter <= 'Z' => Str.from_utf8_lossy([letter + 32])
 				_ => key
 			}
-			Ok(SpecChord.{ ..$state, key: name })
+			if (is_key(name)) Ok(SpecChord.{ ..$state, key: name }) else Err(UnknownKey(name))
 		}
 
 		## Spell the modifiers in ctrl, opt, shift, cmd order.
@@ -275,6 +275,9 @@ Spec := [].{
 		Toggle(Loc),
 		Select(Loc, [Plain, Command, Shift]),
 		SelectAll,
+
+		## The next steps, this many, follow one another without a wait.
+		AtOnce(U64),
 		Activate(Loc),
 		Disclose(Loc, [Expand, Collapse]),
 		Deselect,
@@ -508,10 +511,11 @@ Spec := [].{
 							}
 							$saw_steps = Bool.True
 							var $shots = Set.empty()
-							for form in forms {
+							units = each_step(forms)?
+							for form in units {
 								step = step_form(form, $steps.len() + 1, bytes)?
 								match step.op {
-									ExpectExit if step.number != forms.len() => return Err({ pos: step.pos, message: "(expect-exit) must be the final step" })
+									ExpectExit if step.number != units.len() => return Err({ pos: step.pos, message: "(expect-exit) must be the final step" })
 									Screenshot(_) if demo => return Err({ pos: step.pos, message: "a screenshot step belongs in a test spec" })
 									Screenshot(shot) => {
 										name_to_save = ShotName.to_str(shot)
@@ -1181,7 +1185,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1837,6 +1841,36 @@ media_query = |query, pos| {
 	}
 }
 
+## The forms of the steps, one each. `(at-once STEP …)` becomes a step that
+## says how many follow it without a wait, and then those.
+each_step : List(Spec.Sx) -> Try(List(Spec.Sx), Spec.Problem)
+each_step = |forms| {
+	var $out = List.with_capacity(forms.len())
+	for form in forms {
+		match form {
+			List([Sym("at-once", pos), .. as inputs], range) => {
+				if inputs.len() < 2 {
+					return Err({ pos, message: "at-once is written (at-once STEP STEP …), with two steps or more" })
+				}
+				for input in inputs {
+					match input {
+						List([Sym(name, _), ..], _) if at_once_steps.contains(name) => {}
+						_ => return Err({ pos: pos_of(input), message: "at-once holds only input of the user: ${Str.join_with(at_once_steps, ", ")}" })
+					}
+				}
+				$out = $out.append(List([Sym("at-once", pos), Int(inputs.len().to_i64_wrap(), pos)], range)).concat(inputs)
+			}
+			_ => {
+				$out = $out.append(form)
+			}
+		}
+	}
+	Ok($out)
+}
+
+at_once_steps : List(Str)
+at_once_steps = ["click", "press", "select", "select-all", "deselect", "activate", "type", "fill"]
+
 step_form : Spec.Sx, U64, List(U8) -> Try(Spec.Step, Spec.Problem)
 step_form = |form, number, source_bytes| {
 	(parts, { pos, start, end }) = match form {
@@ -1892,6 +1926,7 @@ step_form = |form, number, source_bytes| {
 		("select", [l, Sym(":command", _)]) => Select(loc(l)?, Command)
 		("select", [l, Sym(":shift", _)]) => Select(loc(l)?, Shift)
 		("select", _) => return usage("(select LOCATOR [:command|:shift])")
+		("at-once", [Int(count, _)]) if count > 1 => AtOnce(count.to_u64_wrap())
 		("select-all", []) => SelectAll
 		("select-all", _) => return usage("(select-all)")
 		("expand", [l]) => Disclose(loc(l)?, Expand)
@@ -2801,6 +2836,15 @@ menu_node = |sx, depth|
 		_ => Err({ pos: pos_of(sx), message: "expected (menu \"title\" …), (item \"title\" …) or (separator)" })
 	}
 
+## A key is named by the character that it types, or by its name in the DOM. A
+## character can be a letter and the marks that combine with it, and no second
+## letter in ASCII follows.
+is_key : Str -> Bool
+is_key = |name| name.to_utf8().drop_first(1).all(|byte| byte >= 0x80) or key_names.contains(name) or name == "space"
+
+key_names : List(Str)
+key_names = ["Space", "Enter", "Tab", "Backspace", "Delete", "Escape", "ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown"].concat((1.U64).until(13).map(|n| "F${n.to_str()}").collect())
+
 spec_chord : Str, Spec.Pos, Str -> Try(SpecChord, Spec.Problem)
 spec_chord = |value, pos, field|
 	Spec.SpecChord.from_str(value).map_err(
@@ -2808,6 +2852,7 @@ spec_chord = |value, pos, field|
 			message = match failure {
 				EmptyChord | MissingKeyName => "a ${field} chord needs a key name"
 				UnknownModifier(word) => "unknown ${field} modifier ${quote(word)}"
+				UnknownKey(name) => "unknown key name ${quote(name)}, so use one character or one of ${Str.join_with(key_names, ", ")}"
 			}
 			{ pos, message }
 		},
@@ -3035,6 +3080,7 @@ lowered = |op|
 				Shift => ["shift"]
 			},
 		)
+		AtOnce(count) => ["at-once", count.to_str()]
 		SelectAll => ["select-all"]
 		Activate(l) => ["activate"].concat(loc_fields(l))
 		Disclose(l, request) => [if (request == Expand) "expand" else "collapse"].concat(loc_fields(l))
@@ -4965,6 +5011,9 @@ expect {
 		and Spec.SpecChord.from_str("cmd+") == Err(MissingKeyName)
 		and Spec.SpecChord.from_str("meta+h") == Err(UnknownModifier("meta"))
 		and Spec.SpecChord.from_str("cmd++h") == Err(UnknownModifier(""))
+		and Spec.SpecChord.from_str("shift+Down") == Err(UnknownKey("Down"))
+		and Spec.SpecChord.from_str("éa") == Err(UnknownKey("éa"))
+		and ["é", "e\u(301)", "F12", "PageDown", " ", "Space"].all(|key| Spec.SpecChord.from_str(key).is_ok())
 }
 
 ## Press reports chord syntax errors at the source token.
@@ -5477,3 +5526,10 @@ expect {
 expect ["\"n\" 10 40", "\"n\" 10 19 40", "\"n\" 0 10 40", "10 20 40"].all(
 	|given| Spec.parse("(test \"x\" (setup (sizes ${given})) (steps (reload)))").is_err(),
 )
+
+## Steps that follow at once keep their own numbers.
+expect {
+	source = |steps| "(test \"keys\" (steps ${steps} (expect-exit)))"
+	Spec.parse(source("(at-once (press \"ArrowDown\") (select-all))")).map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n1\tat-once\t2\n2\tpress\tArrowDown\t\n3\tselect-all\n4\texpect-exit\n")
+		and ["(at-once (select-all))", "(at-once)", "(at-once (select-all) (wait 1))", "(at-once 2)"].all(|steps| Spec.parse(source(steps)).is_err())
+}

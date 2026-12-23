@@ -752,45 +752,31 @@ Ui := [].{
 	## The column and direction shown in the header. The app sorts the rows.
 	ColumnSort : ListWords.ColumnSort
 
-	## What a gesture over several rows does to the selection. A plain drag
-	## answers `Replaced(rows)`: these rows and no others. It has no rows when an
-	## assistive app takes out every highlight and no `on_deselect` handles that.
-	## A Shift-click answers `Changed({ added, removed })`, because it takes rows
-	## out when it makes a range smaller. No row is in both.
+	## What a gesture over several rows does to the selection of a `paged_list`.
+	## A plain drag answers `Replaced(rows)`: these rows and no others. It has no
+	## rows when an assistive app takes out every highlight and no `on_deselect`
+	## handles that. A Shift-click answers `Changed({ added, removed })`, because
+	## it takes rows out when it makes a range smaller. No row is in both.
 	RangeChange(rows) : ListWords.RangeChange(rows)
 
-	## The change that a gesture over several rows makes, by position. The rows
-	## are runs in the order shown, which count section headers.
-	RowRanges : ListWords.RowRanges
+	## The rows of a `table_list`, and whether the user can select them.
+	## `Rows` is a table whose rows only show something. The other two take a
+	## selectable table (`Engine.selectable_table`), which also holds what is
+	## selected: at most one row, or any number.
+	TableRows(ctx, st, k, v) : [Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]
 
-	## The change that a gesture over several rows makes, with the rows' keys in
-	## the order shown. A section header has a key too.
-	KeyRanges(k) : RangeChange(List(k))
-
-	## Multi-selection options on a `table_list`. A gesture that changes
-	## several rows sends their keys to `on_select_range` in one event, so it
-	## costs one turn at any size, and none of the rows is drawn.
-	## The list needs `count`, the number of selected rows, to notice that the app
-	## changed the selection where the list holds no rows. Hold the number
-	## beside the selection, as a table does with `len`, so that no change costs
-	## a pass over the rows.
-	ManySelection(ctx, k) := {
-		count : Signal(ctx, U64),
-		on_select_range : HandlerOf(ctx, KeyRanges(k)),
-		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
-	}
-
-	## Multi-selection options on a `list`. A gesture that changes several
-	## rows sends their positions to `on_select_range` in one event, so it
-	## costs one turn at any size.
-	## The list needs `count`, the number of selected rows, to notice that the app
-	## changed the selection where the list holds no rows. Hold the number
-	## beside the selection, as a table does with `len`, so that no change costs
-	## a pass over the rows.
-	PositionSelection(ctx) := {
-		count : Signal(ctx, U64),
-		on_select_range : HandlerOf(ctx, RowRanges),
-		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
+	## A table whose rows the user selects in a list. The engine applies every
+	## click and key press to the selection, also for a row that the list has
+	## not loaded, so an app needs neither handler to keep a selection.
+	##
+	## `on_change` runs once after each gesture that changed the selection,
+	## before the list shows it. Refuse a row there: select the rows you allow.
+	## `on_activate` gets the key of a row that is double-clicked, or opened
+	## with Return.
+	Selecting(ctx, st, k, v) := {
+		table : Engine.SelectableTable(st, k, v),
+		on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored,
+		on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored,
 	}
 
 	## The change that a gesture over several rows makes to the selection of a
@@ -812,8 +798,7 @@ Ui := [].{
 		on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 	}
 
-	## How many rows a list lets the user select.
-	## `many` is the options record of the list's builder.
+	## How many rows a `paged_list` lets the user select.
 	ListSelection(many) : [One, Many(many)]
 
 	## Whether a section header stays pinned while its section scrolls.
@@ -826,10 +811,9 @@ Ui := [].{
 	## such as the search text, the chosen mailbox or both joined. The list
 	## goes to its first row when it changes, and keeps its place in any other
 	## change. Leave the sort order out of it.
-	## `many` holds the options for several rows: `PositionSelection(ctx)`
-	## for `list`, `ManySelection(ctx, k)` for `table_list` and
-	## `PageSelection(ctx, q)` for `paged_list`.
-	ListProps(ctx, many) := {
+	## `on_deselect` is for a `list` and a `paged_list`, whose app keeps the
+	## selection. A `table_list` stops with a message if it is given one.
+	ListProps(ctx) := {
 		label : Signal(ctx, Str),
 		columns : Columns ?? OneColumn,
 		column_order : [Fixed, Reorderable] ?? Fixed,
@@ -840,7 +824,6 @@ Ui := [].{
 		sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted),
 		on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored,
 		filter : Signal(ctx, Str) ?? Engine.const(""),
-		selection : ListSelection(many) ?? One,
 		on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored,
 		focus_name : FocusName(ctx) ?? Unnamed,
 		opening_height : U32 ?? 320,
@@ -856,9 +839,11 @@ Ui := [].{
 	## view's window. For the rows of a table, `table_list` draws only
 	## those near the visible ones. With named columns, supply one child per
 	## column in declaration order.
+	## The user selects one row at a time here, and the app keeps which. Use a
+	## `table_list` to let the user select several rows.
 	## VoiceOver names the control from `props.label`.
-	list : ListProps(ctx, PositionSelection(ctx)), Elem(ctx) -> Elem(ctx)
-	list = |props, rows| Engine.element("ui-list", list_attrs(props).concat(position_selection_attrs(props.selection)), [rows])
+	list : ListProps(ctx), Elem(ctx) -> Elem(ctx)
+	list = |props, rows| Engine.element("ui-list", list_attrs(props).append(Engine.attr("selection", "one")), [rows])
 
 	## The query and plan for a `table_list`. Set `initial_rows` to cover
 	## the opening viewport and some extra rows for scrolling. After the
@@ -869,74 +854,51 @@ Ui := [].{
 		initial_rows : U64 ?? 100,
 	}
 
-	## A `list` of the rows of a table, as `list` of an `Engine.table_view`,
-	## that draws only the rows around those in sight: the list keeps the
-	## view's window itself and moves it as the user scrolls, and the table
-	## is sized for every row the query keeps. Mounting it, holding it and a
-	## filter that lets many rows in or out cost the rows drawn (a screenful
-	## or two), not the table; a row scrolled into sight is drawn then. The
-	## template's context is the list's (`Engine.In(ctx, Engine.Window)`);
-	## cells read and write there as anywhere, and a signal of the enclosing
-	## context enters with `lift`.
+	## A list of the rows of a table that draws only the rows around those in
+	## sight: the list keeps the view's window itself and moves it as the user
+	## scrolls, and the table is sized for every row the query keeps. Mounting
+	## it, holding it and a filter that lets many rows in or out cost the rows
+	## drawn (a screenful or two), not the table; a row scrolled into sight is
+	## drawn then. The template returns a `table_row`. Its context is the
+	## list's (`Engine.In(ctx, Engine.Window)`); cells read and write there as
+	## anywhere, and a signal of the enclosing context enters with `lift`.
+	##
+	## `rows` says whether the user can select rows. A row stays selected
+	## while the query hides it, and leaves the selection with the table.
 	## VoiceOver names the control from `props.label`.
 	##
 	## ```roc
-	## Ui.table_list({ label: "Contacts" }, cells.contacts, { query: cells.search.signal(), plan }, |key, contact| row(key, contact))
+	## Ui.table_list({ label: "Contacts" }, SelectMany({ table: cells.contacts }), { query: cells.search.signal(), plan }, |key, contact| Ui.table_row({}, [Ui.text(contact.signal().map(|c| c.name))]))
 	## ```
-	table_list : ListProps(ctx, ManySelection(ctx, k)), Engine.Cell(st, Engine.Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> Elem(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
+	table_list : ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (Signal(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), k), Engine.State(Engine.ViewRow(Engine.In(ctx, Engine.Window), k), v) -> TableRow(Engine.ViewRow(Engine.In(ctx, Engine.Window), k))) -> Elem(ctx)
 		where [ctx.store : () -> Engine.Reach(ctx, st), k.is_eq : k, k -> Bool, k.to_hash : k, Hasher -> Hasher, q.is_eq : q, q -> Bool, s.order_relative_to : s, s -> [Before, Same, After]]
-	table_list = |props, table, view, template| {
-		# The engine answers a range with keys, in the order it last drew.
-		ranges = match props.selection {
-			One => Unranged
-			Many({ on_select_range, .. }) => Ranged(
-				Engine.view_ranges({
-					event: "select-range",
-					order: "view-order",
-					read: |word| ListWords.parse_ordered_ranges(word) ?? crash "Ui.table_list: unknown selection range ${Str.inspect(word)}",
-					on_keys: on_select_range.lift().from_payload_by(
-						Engine.const({}),
-						|_, answer| match answer {
-							Ok(found) => ListWords.key_ranges(found)
-							# The host sends the order it drew before any other turn runs.
-							Err(OrderChanged) => crash "Ui.table_list: a selection range names an order the list no longer shows"
-						},
-					),
-				}),
-			)
+	table_list = |props, rows, view, template| {
+		match props.on_deselect {
+			Ignored => {}
+			Handled(_) => crash "Ui.table_list: the list keeps its own selection, so use on_change in place of on_deselect"
 		}
+		view_of = |row_window, table, ranges, draw| Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows"), ranges }, draw)
 		Engine.state(
 			ListWords.opening_window(view.initial_rows),
-			|row_window|
+			|row_window| {
+				(mode, shown) = match rows {
+					Rows(table) => ("none", view_of(row_window, table, Unranged, |key, value| table_row_elem(template(key, value), [])))
+					SelectOne(selecting) => ("one", selecting_view(selecting, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+					SelectMany(selecting) => ("many", selecting_view(selecting, |table, ranges, draw| view_of(row_window, table, ranges, draw), template))
+				}
 				Engine.element(
 					"ui-list",
 					[
 						Engine.attr_s("label", props.label.lift().map(label_attr_word)),
 						Engine.attr("opening-height", props.opening_height.to_str()),
 						Engine.attr_s("filter", props.filter.lift()),
+						Engine.attr("selection", mode),
 						Engine.attr_s("window-start", row_window.signal().map(|w| w.start.to_str())),
 						Engine.on("window", row_window.set_value(|_, asked| ListWords.window_of(asked) ?? crash "Ui.table_list: the host asked for the window \"${asked}\", not \"start count\"")),
 					].concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers)).concat(
 						list_sort_attrs(
 							props.sort.lift(),
 							match props.on_sort {
-								Ignored => Ignored
-								Handled(handler) => Handled(handler.lift())
-							},
-						),
-					).concat(
-						match props.selection {
-							Many({ on_select_all: Handled(handler), .. }) => select_all_attrs(Handled(handler.lift()))
-							_ => []
-						}.append(Engine.attr("selection", ListWords.selection_mode_word(props.selection))),
-					).concat(
-						match props.selection {
-							One => []
-							Many({ count, .. }) => [count_attr(count.lift())]
-						},
-					).concat(
-						list_deselect_attrs(
-							match props.on_deselect {
 								Ignored => Ignored
 								Handled(handler) => Handled(handler.lift())
 							},
@@ -949,8 +911,9 @@ Ui := [].{
 							},
 						),
 					).concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard }))),
-					[Engine.table_view(table, { query: view.query, plan: view.plan, window: row_window.signal(), count: Counted("view-rows"), ranges }, template)],
-				),
+					[shown],
+				)
+			},
 		)
 	}
 
@@ -963,11 +926,12 @@ Ui := [].{
 	## on every answer, so keep them small.
 	ListPage(q, item) : { question : q, version : U64, total : U64, start : U64, rows : Engine.Rows(item) }
 
-	## What a `paged_list` draws and how it asks for more. `on_window` gets
-	## the rows wanted around those in sight.
+	## What a `paged_list` draws, how it asks for more, and how many rows the
+	## user can select. `on_window` gets the rows wanted around those in sight.
 	PageSource(ctx, q, item) := {
 		page : Signal(ctx, ListPage(q, item)),
 		on_window : HandlerOf(ctx, Engine.Window),
+		selection : ListSelection(PageSelection(ctx, q)) ?? One,
 	}
 
 	## A `list` whose rows live outside the page, such as in a database that a
@@ -992,16 +956,16 @@ Ui := [].{
 	##     |contact| row(contact),
 	## )
 	## ```
-	paged_list : ListProps(ctx, PageSelection(ctx, q)), PageSource(ctx, q, item), (Engine.RowRef(ctx, item) -> Elem(Engine.Row(ctx, item))) -> Elem(ctx)
+	paged_list : ListProps(ctx), PageSource(ctx, q, item), (Engine.RowRef(ctx, item) -> Elem(Engine.Row(ctx, item))) -> Elem(ctx)
 		where [q.is_eq : q, q -> Bool, item.is_eq : item, item -> Bool]
-	paged_list = |props, { page, on_window }, template|
+	paged_list = |props, { page, on_window, selection }, template|
 		Engine.element(
 			"ui-list",
 			[
 				Engine.attr_s("window-start", page.map(|{ start, .. }| start.to_str())),
 				Engine.attr_s("view-rows", page.map(|{ total, .. }| total.to_str())),
 				Engine.on("window", on_window.from_payload_by(Engine.const({}), |_, asked| ListWords.window_of(asked) ?? crash "Ui.paged_list: invalid window \"${asked}\"")),
-			].concat(list_attrs(props)).concat(page_selection_attrs(props.selection, page)),
+			].concat(list_attrs(props)).append(Engine.attr("selection", ListWords.selection_mode_word(selection))).concat(page_selection_attrs(selection, page)),
 			[
 				# A new marker tells the host that positions now mean other rows.
 				Engine.remount_on(page.map(|{ question, version, .. }| { question, version }), || Engine.element("ui-list-question", [], [])),
@@ -1049,6 +1013,27 @@ Ui := [].{
 				),
 			kids,
 		)
+
+	## How a row of a `table_list` looks. The list says which rows are selected
+	## and handles their clicks. A `SectionHeader` can't be selected, and the
+	## table's `selectable` must say the same.
+	TableRowProps(ctx) := {
+		kind : Signal(ctx, RowKind) ?? Engine.const(Item),
+		spacing : U32 ?? 8,
+		padding : Insets ?? Zero,
+		align : VerticalAlign ?? Center,
+	}
+
+	## A row for the template of a `table_list`.
+	TableRow(ctx) :: { attrs : List(Engine.Attr(ctx)), kids : List(Elem(ctx)) }
+
+	## A row of a `table_list`, with its children laid out as in `row`.
+	table_row : TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)
+	table_row = |props, kids| {
+		attrs: horizontal_attrs(Engine.const({ spacing: props.spacing, padding: props.padding, align: props.align, distribution: Gravity, width: Fill, height: Auto, squeeze: Standard }))
+			.append(Engine.attr_s("kind", props.kind.map(ListWords.row_kind_word))),
+		kids,
+	}
 
 	# --- Outlines ---
 
@@ -4083,13 +4068,12 @@ list_sort_attrs = |sort, on_sort| {
 
 ## The attributes that `list` and `paged_list` share. Each adds its own
 ## selection events.
-list_attrs : Ui.ListProps(ctx, many) -> List(Engine.Attr(ctx))
+list_attrs : Ui.ListProps(ctx) -> List(Engine.Attr(ctx))
 list_attrs = |props|
 	[Engine.attr_s("label", props.label.map(Ui.label_attr_word)), Engine.attr("opening-height", props.opening_height.to_str())]
 		.concat(list_appearance_attrs(props.columns, props.column_order, props.remember, props.style, props.stripes, props.section_headers))
 		.concat(list_sort_attrs(props.sort, props.on_sort))
 		.append(Engine.attr_s("filter", props.filter))
-		.append(Engine.attr("selection", ListWords.selection_mode_word(props.selection)))
 		.concat(list_deselect_attrs(props.on_deselect))
 		.concat(focus_attrs(props.focus_name))
 		.concat(frame_attrs(Engine.const({ width: props.width, height: props.height, squeeze: Standard })))
@@ -4101,18 +4085,43 @@ select_all_attrs = |on_select_all| match on_select_all {
 	Handled(handler) => [Engine.on("select-all", handler)]
 }
 
+## The row that a template described, with what the list adds.
+table_row_elem : Ui.TableRow(ctx), List(Engine.Attr(ctx)) -> Engine.Elem(ctx)
+table_row_elem = |{ attrs, kids }, more| Engine.element("ui-row", attrs.concat(more), kids)
+
+## The view of a table whose rows the user selects. The host sends each
+## gesture as it is made, and the engine answers with the row it went to.
+selecting_view = |{ table, on_change, on_activate }, view_of, template| {
+	chosen = table.selection.rows()
+	view_of(
+		table.rows,
+		Selecting(
+			Engine.row_gestures(
+				table,
+				{
+					event: "gesture",
+					order: "view-order",
+					answer: "gesture-answer",
+					read: |word| ListWords.parse_gesture(word) ?? crash "Ui.table_list: unknown gesture ${Str.inspect(word)}",
+					on_change: match on_change {
+						Ignored => NoHandler
+						Handled(handler) => Runs(handler)
+					},
+					on_activate: match on_activate {
+						Ignored => NoHandler
+						Handled(handler) => Runs(handler)
+					},
+				},
+			),
+		),
+		|key, value| table_row_elem(template(key, value), [Engine.attr_s("selected", chosen.select().map(|is| ListWords.selected_word(if (is) Selected else Unselected)))]),
+	)
+}
+
 count_attr : Engine.Signal(ctx, U64) -> Engine.Attr(ctx)
 count_attr = |count| Engine.attr_s("selected-count", count.map(U64.to_str))
 
 ## Listen for one event with the positions of all the rows in a gesture.
-position_selection_attrs : Ui.ListSelection(Ui.PositionSelection(ctx)) -> List(Engine.Attr(ctx))
-position_selection_attrs = |selection| match selection {
-	One => []
-	Many({ count, on_select_range, on_select_all }) => select_all_attrs(on_select_all).append(count_attr(count)).append(
-		Engine.on("select-range", on_select_range.from_payload_by(Engine.const({}), |_, word| row_ranges("Ui.list", word))),
-	)
-}
-
 ## The event also carries the question and version of the page on screen,
 ## read in the turn that delivers it.
 page_selection_attrs : Ui.ListSelection(Ui.PageSelection(ctx, q)), Engine.Signal(ctx, Ui.ListPage(q, item)) -> List(Engine.Attr(ctx))
@@ -4132,7 +4141,7 @@ page_selection_attrs = |selection, page| match selection {
 	)
 }
 
-row_ranges : Str, Str -> Ui.RowRanges
+row_ranges : Str, Str -> ListWords.RowRanges
 row_ranges = |builder, word| ListWords.parse_row_ranges(word) ?? crash "${builder}: unknown selection range ${Str.inspect(word)}"
 
 ## Listen only when the app handles deselection.

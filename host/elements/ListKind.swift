@@ -23,7 +23,7 @@ final class ListKind: ElementHandler, ElementKind {
 
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
-        case "label", "selection", "sort", "view-order", "selected-count": return true
+        case "label", "selection", "sort", "view-order", "selected-count", "gesture-answer": return true
         default: return false
         }
     }
@@ -60,6 +60,9 @@ final class ListKind: ElementHandler, ElementKind {
             let text = value ?? ""
             guard UInt32(text) != nil else { fatal("list selected-count \(text) is not a number of rows") }
             host.markState(n)
+        case "gesture-answer":
+            if let value { box.answer(value) }
+            host.markState(n)
         case "label":
             box.setTableLabel(Host.controlLabel(value))
         case "selection":
@@ -76,5 +79,6 @@ final class ListKind: ElementHandler, ElementKind {
         guard let box = n.view as? ListBox else { return }
         box.configure(n)
         box.rowModel.finish(n)
+        box.showAnswer()
     }
 }

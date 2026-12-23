@@ -1,12 +1,11 @@
 ## Exercise contact logic on generated data. See perf.roc for growth
 ## bounds and the logic modules for fixed input and output checks.
 app [target] {
-	engine: "../../../../../wt-signals-0b302f60/engine/main.roc",
+	engine: "../../../../../wt-signals-56a4667a/engine/main.roc",
 	logic: "../../logic/main.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
-import engine.Engine exposing [Table]
 import engine.WireCodec
 import logic.Book
 import logic.Cards
@@ -19,7 +18,7 @@ import star.Model
 import star.Star
 
 ## Exercise the same pure modules the address book and its workers use.
-target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, selection_changes, tag_acceptance, sectioned, cards_explore, cards_walk])
+target = Star.suite([parse_bytes, round_trip, batch_round_trip, search_narrows, book_order, book_comparison, tag_acceptance, sectioned, cards_explore, cards_walk])
 
 ## Normalizing twice keeps the list and its order. Compare the number
 ## of distinct values independently of the editor's deduplication.
@@ -121,7 +120,7 @@ sectioned = Fuzz.target_with({
 	generator: Fuzz.list(card_fields_generator, 32),
 	test: |fields| {
 		book = Book.from_contacts(fields.map(sortable_card))
-		if [Ascending, Descending].all(|direction| sections_match(book.sorted_by({ column: Name, direction }))) {
+		if [Ascending, Descending].all(|direction| sections_match(book, { column: Name, direction })) {
 			Fuzz.keep
 		} else {
 			crash "A section was empty or repeated, or a contact had the wrong heading or order."
@@ -131,26 +130,30 @@ sectioned = Fuzz.target_with({
 	examples: [Fuzz.example({ name: "tied initials", revision: "1", make: || sort_fields })],
 })
 
-sections_match : List(Book.Row) -> Bool
-sections_match = |rows| {
+sections_match : Book, Book.Order -> Bool
+sections_match = |book, order| {
+	contacts = book.table()
+	{ keep, sort } = Book.plan({ search: "", order, letters: Book.matches(contacts, "", Bool.True).letters })
+	lines = contacts.to_list().keep_if(|{ key, row }| keep(key, row)).sort_by(|{ key, row }| sort(key, row))
+	rows = book.sorted_by(order)
 	var $people = []
 	var $letters = []
 	var $want_person = Bool.False
-	for line in Book.sectioned(rows.map(|row| Book.sort_key(row.id, row.contact))) {
-		match line {
-			Letter(text) => {
+	for { key, .. } in lines {
+		match key {
+			Heading(text) => {
 				if $want_person or $letters.contains(text) {
 					return Bool.False
 				}
 				$letters = $letters.append(text)
 				$want_person = Bool.True
 			}
-			Person(person) => {
+			Contact(id) => {
 				row = rows.get($people.len()) ?? return Bool.False
-				if $letters.last() != Ok(Book.family_initial(Book.sort_key(row.id, row.contact))) {
+				if $letters.last() != Ok(Book.family_initial(row.contact)) {
 					return Bool.False
 				}
-				$people = $people.append(person)
+				$people = $people.append(id)
 				$want_person = Bool.False
 			}
 		}
@@ -275,77 +278,6 @@ card_for = |name| Contact.validate({ ..Contact.blank, name: "Card ${name}", comp
 ## Keep generated text within the control characters accepted by vCard.
 vcard_text : Str -> Str
 vcard_text = |text| Str.from_utf8(text.to_utf8().keep_if(|b| b == '\n' or b == '\t' or (b >= 32 and b != 127))) ?? ""
-
-## Compare the keyed selection to a list after every generated row event.
-selection_changes = Fuzz.target_with({
-	name: "selection-changes",
-	generator: Fuzz.list({ id: Fuzz.u64_in(0, 15), kind: Fuzz.u8_in(0, 2), rows: Fuzz.u8_in(1, 6) }.Fuzz, 96),
-	test: |steps| {
-		contacts = Book.from_contacts(List.repeat({ name: "Ada Bell", company: "", city: "" }, 16).map(sortable_card)).table()
-		var $selected = Table.empty({})
-		var $reference = []
-		for { id, kind, rows } in steps {
-			change = match kind {
-				0 => Replaced
-				1 => Added
-				_ => Removed
-			}
-			if rows == 1 {
-				$selected = Book.apply_change($selected, id, change)
-				$reference = reference_change($reference, id, change)
-			} else {
-				# Keys past the last contact stand for section headings.
-				keys = List.repeat(id, rows.to_u64()).map_with_index(|first, offset| first + offset)
-				# A shorter range takes out the rows before the ones it adds.
-				before = [id + 7, id + 8]
-				gesture = match change {
-					Replaced => Replaced(keys)
-					Added => Changed({ added: keys, removed: before })
-					Removed => Changed({ added: [], removed: keys })
-				}
-				$selected = Book.apply_range($selected, contacts, gesture)
-				known = keys.keep_if(|key| key < 16)
-				$reference = match change {
-					Replaced => known
-					Added => known.fold($reference.drop_if(|key| before.contains(key)), |held, key| reference_change(held, key, Added))
-					Removed => $reference.drop_if(|key| keys.contains(key))
-				}
-			}
-			if $selected.len() != $reference.len() or !$reference.all(|key| $selected.contains(key)) {
-				crash "The keyed selection diverged from the list of selected contacts."
-			}
-		}
-		Fuzz.keep
-	},
-	show: Str.inspect,
-	examples: [
-		Fuzz.example({
-			name: "replace-add-remove",
-			revision: "1",
-			make: || [
-				{ id: 1, kind: 0, rows: 1 },
-				{ id: 2, kind: 1, rows: 1 },
-				{ id: 2, kind: 1, rows: 1 },
-				{ id: 3, kind: 2, rows: 1 },
-				{ id: 1, kind: 2, rows: 1 },
-				{ id: 3, kind: 0, rows: 1 },
-				{ id: 3, kind: 2, rows: 1 },
-				{ id: 2, kind: 1, rows: 6 },
-				{ id: 4, kind: 1, rows: 6 },
-				{ id: 14, kind: 1, rows: 4 },
-				{ id: 0, kind: 2, rows: 5 },
-				{ id: 13, kind: 0, rows: 6 },
-			],
-		}),
-	],
-})
-
-reference_change : List(U64), U64, Book.SelectChange -> List(U64)
-reference_change = |keys, id, change| match change {
-	Replaced => [id]
-	Added => if (keys.contains(id)) keys else keys.append(id)
-	Removed => keys.drop_if(|key| key == id)
-}
 
 ## Two committed contacts and a blank editor cover distinct windows,
 ## reopening, and notifications for windows removed earlier.

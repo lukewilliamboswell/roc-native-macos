@@ -790,9 +790,10 @@ flowchart LR
   place. A grid's click or key is complete only when AppKit returns from it, and
   the grid then sends it at once. `Host.post` is not for input, because later
   input could overtake it there. Two kinds still use it: dropped files, on
-  purpose, and a click on a row that has not loaded, which `RowModel` delivers
-  when the row arrives. The next gesture on that list replaces such a click, and
-  the capture counts it. `plans/collections/16-selection-ranges.md` removes the
+  purpose, and a click on a row of a `paged_list` or a tile grid that has not
+  loaded, which `RowModel` delivers when the row arrives. The next gesture on
+  that list replaces such a click, and the capture counts it. A `table_list`
+  sends the row's position at once, loaded or not. `plans/collections/16-selection-ranges.md` removes the
   wait. What must follow some input, but is no turn, goes into the same
   queue as a step with `Host.afterInput`. What a step sends runs at once, in the
   step's place. While AppKit has yet to return from the callback that queued a

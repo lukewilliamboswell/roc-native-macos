@@ -49,6 +49,9 @@ package final class SpecSteps {
     package var lines: [Line] = []
     package var environment: [[UInt8]: String] = [:]
     package var next = 0
+    /// How many of the next steps follow without a wait, as when a person
+    /// types faster than the app answers.
+    package var atOnce = 0
     package var captureDirectory: String?
     package var captureFailure = false
     package let scratch = SpecScratch()

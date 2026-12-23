@@ -38,16 +38,12 @@ Job : { id : U64, file : File }
 ## A fresh edit replaces the list, and a fresh list replaces a paste.
 Input : [Typed(Str), Reading(File), Loaded({ name : Str, index : Dict(Str, Digest) }), Broken(Str)]
 
-## The result the user has clicked, or moved to with the arrow keys.
-Chosen : [Nothing, Chosen(U64)]
-
 Comparison : { source : Verdict.Expected, note : Str }
 
 store = Engine.store(
 	Checksum,
 	{
-		entries: Engine.table(Table.empty({})),
-		chosen: Engine.cell(Nothing),
+		entries: Engine.selectable_table({ rows: Table.empty({}), selectable: |_, _| Bool.True }),
 		next: Engine.cell(0.U64),
 		first: Engine.cell(0.U64),
 		tally: Engine.cell(Verdict.no_files),
@@ -67,8 +63,7 @@ store = Engine.store(
 ## type open, and Roc then builds the whole store again at each reference
 ## to `cells` instead of once at compile time.
 cells : {
-	entries : Engine.Cell(_, Entries),
-	chosen : Engine.Cell(_, Chosen),
+	entries : Engine.SelectableTable(_, U64, Verdict.Row),
 	next : Engine.Cell(_, U64),
 	first : Engine.Cell(_, U64),
 	tally : Engine.Cell(_, Verdict.Counts),
@@ -85,7 +80,7 @@ cells = store.cells()
 ## The native text field stays mounted while values and outcomes change.
 view : () -> Elem(Engine.StoreRoot(_))
 view = || {
-	entries = cells.entries.signal()
+	entries = cells.entries.rows.signal()
 	input = cells.input.signal()
 	check = input.map(comparison)
 	source = check.map(|decision| decision.source)
@@ -208,30 +203,16 @@ notice : Signal(ctx, Str) -> Elem(ctx)
 notice = |value| Engine.when(value.map(Str.is_empty), || Ui.empty(), || Ui.text(value, { width: Fill, style: Caption1, overflow: Wrap }))
 
 ## The list draws only the files near those in sight, so a drop of
-## thousands mounts no more views than a drop of ten.
+## thousands mounts no more views than a drop of ten. The table keeps which
+## result the user has clicked, or moved to with the arrow keys.
 results : Signal(ctx, Verdict.Expected) -> Elem(ctx)
 	where [ctx.store : () -> Engine.Reach(ctx, _)]
-results = |source| {
-	chosen = Engine.keyed_maybe(
-		cells.chosen.signal().map(
-			|choice| match choice {
-				Nothing => Unselected
-				Chosen(id) => Selected(id)
-			},
-		),
-		Selected,
-		Unselected,
-	)
-	Ui.table_list(
-		{ label: "Results", opening_height: 295, width: Fill, height: Fill },
-		cells.entries,
-		{ query: Engine.const({}), plan: by_arrival, initial_rows: 16 },
-		|key, entry| Ui.row(
-			{ selected: chosen.lift().select(), on_select: Engine.handle_by(key, |id, _| [cells.chosen.set(Chosen(id))]) },
-			[result_card(entry.signal().map2(source.lift().lift_row(), |row, expected| { row, state: Verdict.evaluate(row, expected) }))],
-		),
-	)
-}
+results = |source| Ui.table_list(
+	{ label: "Results", opening_height: 295, width: Fill, height: Fill },
+	SelectOne({ table: cells.entries }),
+	{ query: Engine.const({}), plan: by_arrival, initial_rows: 16 },
+	|_, entry| Ui.table_row({}, [result_card(entry.signal().map2(source.lift().lift_row(), |row, expected| { row, state: Verdict.evaluate(row, expected) }))]),
+)
 
 ## Every file is shown. IDs count up, so they keep the order of arrival.
 by_arrival : {} -> Engine.QueryPlan(U64, Verdict.Row, U64)
@@ -335,7 +316,7 @@ receive = |{ next, board }, { files, refused }| {
 take_downloads : U64, List(Job) -> List(Engine.Write(_))
 take_downloads = |next, jobs| if (jobs.is_empty()) [] else [
 	cells.tally.update(|counts| { ..counts, reading: counts.reading + jobs.len() }),
-	cells.entries.update(|held| added(held, jobs)),
+	cells.entries.rows.update(|held| added(held, jobs)),
 	cells.next.set(next + jobs.len()),
 	cells.hashing.update(|box| box.post(jobs)),
 ]
@@ -356,7 +337,7 @@ added = |held, jobs| jobs.fold(held, |all, { id, file }| all.insert(id, { name: 
 ## Release pending list reads. The next ID becomes the first one that counts,
 ## so a late digest of a file that was cleared changes nothing.
 clear : U64 -> List(Engine.Write(_))
-clear = |next| [cells.entries.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.chosen.set(Nothing), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
+clear = |next| [cells.entries.rows.set(Table.empty({})), cells.first.set(next), cells.tally.set(Verdict.no_files), cells.input.set(Typed("")), cells.refused.set(0), cells.message.set(""), cells.hashing.set(Engine.outbox({})), cells.reporting.set(Engine.outbox({})), cells.saving.set(Engine.outbox({}))]
 
 refusal : U64 -> Str
 refusal = |count| match count {
@@ -397,7 +378,7 @@ hash_done = |{ first, source }, answer| {
 		return released
 	}
 	released.concat([
-		cells.entries.update(|rows| completed(rows, id, result)),
+		cells.entries.rows.update(|rows| completed(rows, id, result)),
 		cells.tally.update(|counts| Verdict.settled(counts, { name, size: 0, outcome: result }, source)),
 	])
 }

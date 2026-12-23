@@ -136,7 +136,7 @@ enum ListSelectionModelTests {
         Case("ListSelectionModelTests.clickBelowClearsEverything") { try clickBelowClearsEverything() },
         Case("ListSelectionModelTests.doubleClickAfterRemoval") { try doubleClickAfterRemoval() },
         Case("ListSelectionModelTests.placeholderIsAField") { try placeholderIsAField() },
-        Case("ListSelectionModelTests.invalidMode", fatalMessage: "ui-list: selection must be one or many, got both") {
+        Case("ListSelectionModelTests.invalidMode", fatalMessage: "ui-list: selection must be none, one or many, got both") {
             try witness([(String, Int)]()) { run in
                 run.host.apply([0] + AlertTests.attr("selection", "both", at: 10))
             }

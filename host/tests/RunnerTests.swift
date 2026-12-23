@@ -1,3 +1,4 @@
+import AppKit
 import EngineStub
 import Foundation
 @testable import HostCore
@@ -95,6 +96,13 @@ enum RunnerTests {
             try check(result.errorText.contains("Call graph:") && result.errorText.contains(sampledFrame),
                       "The runner did not show where the case was stuck.\n\(result.errorText)")
         },
+        Case("RunnerTests.endsPressWithoutRelease", process: .own) {
+            let result = try ChildRun.run(["--case", "RunnerTests.pressFixture"])
+            try check(!result.timedOut && result.reason == .exit && result.status == 1,
+                      "A press without a release did not fail its case.\n\(result.errorText)")
+            try check(result.errorText.contains("RunnerTests.pressFixture sent a press without its release"),
+                      "The runner did not say what the case left out.\n\(result.errorText)")
+        },
         Case("RunnerTests.boundsInheritedStderrDrain", process: .own) {
             let started = DispatchTime.now().uptimeNanoseconds
             let result = try ChildRun.run(
@@ -114,6 +122,16 @@ enum RunnerTests {
         Case("RunnerTests.failingCheckFixture", failCheck),
         exitZeroFixture, signalFixture, noPrefixFixture, wrongMessageFixture,
         Case("RunnerTests.timeoutFixture") { sleep(60) },
+        Case("RunnerTests.pressFixture") {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 40), styleMask: [.borderless], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            let button = NSButton(title: "Press", target: nil, action: nil)
+            button.frame = NSRect(x: 0, y: 0, width: 100, height: 40)
+            window.contentView?.addSubview(button)
+            button.mouseDown(with: try require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: NSPoint(x: 50, y: 20), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1), "Could not make a press."))
+        },
         Case("RunnerTests.stuckFixture") {
             let limit = CaseLimit(seconds: 0.2, sampling: try sampledProcess())
             limit.start("RunnerTests.endedFixture")

@@ -237,8 +237,9 @@ extension Host {
         let app = NSApp?.delegate as? AppDelegate
         let currentHost = { [weak self, weak app] in app?.host ?? self }
         Task { @MainActor in
-            while let host = await Host.settleSpec(currentHost, steps: steps) {
+            while let host = steps.atOnce > 0 ? currentHost() : await Host.settleSpec(currentHost, steps: steps) {
                 fflush(__stdoutp)
+                steps.atOnce = max(0, steps.atOnce - 1)
                 while steps.next < steps.lines.count, steps.lines[steps.next].k == 0 { steps.next += 1 }
                 if let problem = host.keyProblems.first, let line = steps.lines[min(steps.next, steps.lines.count)...].first ?? steps.lines.last {
                     host.emit("@\(line.k) fail \(problem)")
@@ -707,6 +708,10 @@ extension Host {
             } else {
                 outline.requestDisclosure(row, expand: line.verb == "expand")
             }
+        case "at-once":
+            // The wait before the first of them is over.
+            guard let steps = specSteps, let count = f.first.flatMap({ Int($0) }) else { return .failed("at-once needs a number of steps", nil) }
+            steps.atOnce = count
         case "select", "activate":
             let (parts, rest) = Host.locator(f)
             let gesture: RowSelectionGesture

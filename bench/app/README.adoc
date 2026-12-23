@@ -81,9 +81,9 @@ that will remove it.
   `far.scm` and `accessibility.scm` keep the larger mounts, 200,000 and a
   million rows, in view, with a limit that names that plan.
 * The `range` specs and `select-all` select rows of a table of up to 200,000,
-  because one gesture can select far more rows than the page shows. Their limits
-  name the plan that keeps a selection as ranges
-  (`plans/collections/16-selection-ranges.md`).
+  because one gesture can select far more rows than the page shows. A
+  range or Select All makes one list of the rows it covers, and any other
+  gesture costs the same however many rows are selected.
 * Some of their steps read every row on the main thread, to measure how that
   work grows. An app must not do it: sort, filter and rewrite that much data in
   a link:../../docs/architecture-services.adoc#workers[worker].

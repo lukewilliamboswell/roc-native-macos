@@ -19,9 +19,13 @@ main : Engine.Program(_)
 main = Engine.program_store(
 	{ media: queries, storage_keys: ["gallery-page"], env_vars: ["MACOS_GALLERY_PAGE"] },
 	|boot| match gallery_page(boot) {
-		"list-sections" | "table-tiles" => store.with_initial(cells.sample_rows, long_section({}))
-		"empty-tiles" => store.with_initial(cells.sample_rows, Table.empty({}))
-		"sorted-edit" => store.with_initial(cells.sample_rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
+		"list-sections" => store.with_initial(cells.sample_rows.rows, long_section({})).after([cells.sample_rows.selection.select([1])])
+		"table-tiles" => store.with_initial(cells.sample_rows.rows, long_section({}))
+		"quick-rows" => store.with_initial(cells.sample_rows.rows, long_section({})).with_initial(cells.chosen, [1]).after([cells.sample_rows.selection.select([1])])
+		"empty-tiles" | "list-empty" => store.with_initial(cells.sample_rows.rows, Table.empty({}))
+		"list-many" => store.with_initial(cells.sample_rows.rows, numbered_rows(5))
+		"list-long" => store.with_initial(cells.sample_rows.rows, numbered_rows(1_000))
+		"sorted-edit" => store.with_initial(cells.sample_rows.rows, Table.from_list([{ key: 1, row: "Ash" }, { key: 2, row: "Birch" }, { key: 3, row: "Cedar" }, { key: 4, row: "Elm" }, { key: 5, row: "Fir" }]) ?? Table.empty({}))
 		_ => store
 	},
 	|boot| match gallery_page(boot) {
@@ -42,8 +46,9 @@ main = Engine.program_store(
 		"list-sections" => sections()
 		"tiles" => tiles_gallery()
 		"table-tiles" | "empty-tiles" => table_tiles_gallery()
-		"list-many" => many_selection(Bool.False)
-		"list-empty" => many_selection(Bool.True)
+		"list-many" | "list-empty" | "list-long" => many_selection()
+		"quick-rows" => quick_rows()
+		"quick-list" => quick_list()
 		"list-columns" => list_columns()
 		"list-edit" => list_edit()
 		"sorted-edit" => sorted_edit()
@@ -108,7 +113,10 @@ store = Engine.store(
 		grid_phone: Engine.cell(""),
 		file_target: Engine.cell("No files yet"),
 		tile_choice: Engine.cell(Nobody),
-		sample_rows: Engine.table(Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({})),
+		sample_rows: Engine.selectable_table({ rows: Table.from_list([{ key: 1.U64, row: "First sample" }, { key: 2.U64, row: "Second sample" }]) ?? Table.empty({}), selectable: |_, text| text != "Long section" }),
+		opened_row: Engine.cell("Nothing opened"),
+		chosen: Engine.cell([]),
+		deleted: Engine.cell("Nothing deleted"),
 	}.Engine.Cells,
 )
 
@@ -163,7 +171,10 @@ cells : {
 	grid_phone : Engine.Cell(_, Str),
 	file_target : Engine.Cell(_, Str),
 	tile_choice : Engine.Cell(_, [Nobody, Picked(U64)]),
-	sample_rows : Engine.Cell(_, Table(U64, Str)),
+	sample_rows : Engine.SelectableTable(_, U64, Str),
+	opened_row : Engine.Cell(_, Str),
+	chosen : Engine.Cell(_, List(U64)),
+	deleted : Engine.Cell(_, Str),
 }
 cells = store.cells()
 
@@ -822,9 +833,9 @@ accessibility_sample = || {
 					),
 					Ui.table_list(
 						{ label: "Sample items", opening_height: 64, height: Fixed(64) },
-						cells.sample_rows,
+						Rows(cells.sample_rows.rows),
 						{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
-						|_key, label| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.does([]) }, [Ui.text(label.signal(), {})]),
+						|_key, label| Ui.table_row({}, [Ui.text(label.signal(), {})]),
 					),
 					Ui.empty(),
 				],
@@ -1271,16 +1282,9 @@ sections : () -> Elem(Engine.StoreRoot(_))
 sections = ||
 	Ui.table_list(
 		{ label: "Sectioned rows", section_headers: Floating, height: Fixed(176), sort: Engine.const(Unsorted) },
-		cells.sample_rows,
+		SelectOne({ table: cells.sample_rows }),
 		{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
-		|key, label| Ui.row(
-			{
-				kind: key.map(|k| if (k == 0) SectionHeader else Item),
-				selected: key.map(|k| if (k < 2) Selected else Unselected),
-				on_select: Engine.does([]),
-			},
-			[Ui.text(label.signal(), {})],
-		),
+		|key, label| Ui.table_row({ kind: key.map(|k| if (k == 0) SectionHeader else Item) }, [Ui.text(label.signal(), {})]),
 	)
 
 ## Header and first item have different keys in the same flat table.
@@ -1289,43 +1293,99 @@ expect {
 	rows.len() == 401 and rows.get(0) == Ok("Long section") and rows.get(1) == Ok("Item 1")
 }
 
-## The populated list deliberately ignores Select All. The empty list
-## handles it so a spec can observe the command without any row events.
-many_selection : Bool -> Elem(ctx)
-many_selection = |empty|
-	Engine.state(
-		"No request",
-		|last| {
-			items = if (empty) [] else ["First", "Second", "Third", "Fourth", "Fifth"]
-			all = if (empty) Handled(last.update(|_| "Select all requested")) else Ignored
-			Ui.vstack(
-				{},
-				[
-					Ui.list(
-						{ label: "Several rows", selection: Many({ count: Engine.const(if (empty) 0 else 2), on_select_range: last.set_value(|_, { change, .. }| "Range requested: ${Str.inspect(change)}"), on_select_all: all }), sort: Engine.const(Unsorted) },
-						Engine.each(
-							Engine.const(Engine.Rows.distinct(items, |item| item)),
-							|row| Ui.row(
-								{
-									selected: row.item().map(|item| if (item == "First" or item == "Third") Selected else Unselected),
-									on_select: last.lift_row().set_value(
-										|_, change|
-											match change {
-												Replaced => "Replace requested"
-												Added => "Add requested"
-												Removed => "Remove requested"
-											},
-									),
-								},
-								[Ui.text(row.item(), {})],
-							),
-						),
-					),
-					Ui.text(last.signal(), {}),
-				],
-			)
-		},
+numbered_rows : U64 -> Table(U64, Str)
+numbered_rows = |count| Table.from_list((0.U64).until(count).map(|key| { key: key + 1, row: "Row ${(key + 1).to_str()}" }).collect()) ?? crash "Row keys must be unique."
+
+## The user selects any rows but the fourth, which the app refuses.
+many_selection : () -> Elem(Engine.StoreRoot(_))
+many_selection = || {
+	rows = cells.sample_rows
+	Ui.vstack(
+		{ align: Fill },
+		[
+			Ui.table_list(
+				{ label: "Several rows", sort: Engine.const(Unsorted), height: Fixed(176) },
+				SelectMany({
+					table: rows,
+					on_change: Handled(Engine.handle(|_| [rows.selection.remove([4])])),
+					on_activate: Handled(Engine.handle(|key| [cells.opened_row.set("Opened ${key.to_str()}")])),
+				}),
+				{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
+				|_, label| Ui.table_row({}, [Ui.text(label.signal(), {})]),
+			),
+			Ui.text(rows.selection.len_with_hidden().map(|count| "${count.to_str()} selected"), {}),
+			Ui.text(cells.opened_row.signal(), {}),
+		],
 	)
+}
+
+## A person acts on rows that the list doesn't hold yet, faster than they
+## load. The keys are the positions, and Delete names the rows it would remove.
+quick_rows : () -> Elem(Engine.StoreRoot(_))
+quick_rows = || {
+	rows = cells.sample_rows
+	{ query, plan } = all_samples()
+	quick_page(
+		Ui.table_list(
+			{ label: "Samples", height: Fixed(176) },
+			SelectMany({ table: rows, on_change: Handled(Engine.handle_shown(rows, all_samples(), |keys, _| [cells.chosen.set(keys.collect())])) }),
+			{ query, plan },
+			|_, name| Ui.table_row({}, [Ui.text(name.signal(), {})]),
+		),
+		Engine.handle_shown(rows, all_samples(), |keys, _| [cells.deleted.set("Deleted ${shown_ids(keys.collect())}")]),
+	)
+}
+
+all_samples : () -> { query : Signal(ctx, {}), plan : ({} -> Engine.QueryPlan(U64, Str, U64)) }
+	where [ctx.store : () -> Engine.Reach(ctx, _)]
+all_samples = || { query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } }
+
+## The same page over a list that holds every row, one of them selected. A key
+## press reaches the row it leaves and the row it selects, and no other.
+quick_list : () -> Elem(Engine.StoreRoot(_))
+quick_list = || {
+	choice = Engine.keyed_maybe(
+		cells.chosen.signal().map(
+			|ids| match ids {
+				[id] => Selected(id.to_str())
+				_ => Unselected
+			},
+		),
+		Selected,
+		Unselected,
+	)
+	quick_page(
+		Ui.list(
+			{ label: "Samples", height: Fixed(176) },
+			Engine.each(
+				Engine.const(Engine.Rows.distinct((0.U64).until(401).collect(), |id| id.to_str())),
+				|row| Ui.row(
+					{
+						selected: choice.select(),
+						on_select: Engine.handle_by(row.item(), |id, _| [cells.chosen.set([id])]),
+					},
+					[Ui.text(row.item().map(|id| "Item ${id.to_str()}"), {})],
+				),
+			),
+		),
+		Engine.handle_by(cells.chosen.signal(), |ids, _| [cells.deleted.set("Deleted ${shown_ids(ids)}")]),
+	)
+}
+
+quick_page : Elem(Engine.StoreRoot(_)), Engine.HandlerOf(Engine.StoreRoot(_), Engine.Key) -> Elem(Engine.StoreRoot(_))
+quick_page = |rows, on_delete|
+	Ui.vstack(
+		{},
+		[
+			rows,
+			Ui.text(cells.chosen.signal().map(|ids| "Selected ${shown_ids(ids)}"), {}),
+			Ui.text(cells.deleted.signal(), {}),
+			Ui.shortcut([Ui.plain_key("Backspace")], { on_key: on_delete }),
+		],
+	)
+
+shown_ids : List(U64) -> Str
+shown_ids = |ids| Str.join_with(ids.map(|id| id.to_str()), ", ")
 
 ## A fixed-width grid keeps three tiles on each line. The final tile
 ## declines selection to show that the app owns the highlight.
@@ -1384,7 +1444,7 @@ table_tiles_gallery = || {
 			on_deselect: Handled(Engine.does([cells.tile_choice.set(Nobody)])),
 		},
 		{
-			table: cells.sample_rows,
+			table: cells.sample_rows.rows,
 			view: { query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
 			tile: |key, name| Ui.tile(
 				{
@@ -1541,29 +1601,21 @@ list_edit = ||
 ## The table is sorted by the length of the text that its cells edit, so a
 ## longer text moves its row. A click that ends the edit must still name the row that was clicked.
 sorted_edit : () -> Elem(Engine.StoreRoot(_))
-sorted_edit = ||
-	Engine.state(
-		"No request",
-		|last| Ui.vstack(
-			{},
-			[
-				Ui.table_list(
-					{
-						label: "Trees",
-						height: Fixed(140),
-						selection: Many({ count: Engine.const(1), on_select_range: last.set_value(|_, change| "Range requested: ${Str.inspect(change)}") }),
-					},
-					cells.sample_rows,
-					{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |_, label| label.count_utf8_bytes() } },
-					|key, label| Ui.row(
-						{ selected: key.map(|k| if (k == 2) Selected else Unselected), on_select: Engine.does([]) },
-						[Ui.editable_text(label.signal(), { on_commit: label.set_value(|_, text| text) })],
-					),
-				),
-				Ui.text(last.signal(), {}),
-			],
-		),
+sorted_edit = || {
+	rows = cells.sample_rows
+	Ui.vstack(
+		{},
+		[
+			Ui.table_list(
+				{ label: "Trees", height: Fixed(140) },
+				SelectMany({ table: rows }),
+				{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |_, label| label.count_utf8_bytes() } },
+				|_, label| Ui.table_row({}, [Ui.editable_text(label.signal(), { on_commit: label.set_value(|_, text| text) })]),
+			),
+			Ui.text(rows.selection.len_with_hidden().map(|count| "${count.to_str()} selected"), {}),
+		],
 	)
+}
 
 ## Mount all native table styles with a viewport narrower than the columns.
 list_columns : () -> Elem(Engine.StoreRoot(_))
@@ -1677,10 +1729,10 @@ required_labels = || Engine.state(
 			Ui.button("Zero-width space", { on_press: names.update(|_| { display: "\u(200B)", password: "\u(200B)" }) }),
 			Ui.table_list(
 				{ label: "Sample people", opening_height: 120 },
-				cells.sample_rows,
+				Rows(cells.sample_rows.rows),
 				{ query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
-				|_, person| Ui.row(
-					{ selected: Engine.const(Unselected), on_select: Engine.does([]) },
+				|_, person| Ui.table_row(
+					{},
 					[Ui.text_field(person.signal(), { label: person.signal().map(|value| "Edit ${value}"), on_input: person.set_value(|_, value| value) })],
 				),
 			),

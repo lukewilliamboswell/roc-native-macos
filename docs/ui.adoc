@@ -81,12 +81,13 @@ Follow a builder's name to its exact Roc type in the API reference.
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.group_box[`group_box`] | `GroupBoxProps(ctx), Elem(ctx) -> Elem(ctx)` | native `NSBox` with one child
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.split[`split`] | `SplitProps(ctx), SplitPanes(ctx) -> Elem(ctx)` | `NSSplitView` with a draggable divider
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.scroll[`scroll`] | `ScrollProps, Elem(ctx) -> Elem(ctx)` | `NSScrollView` around an `NSStackView`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx, PositionSelection(ctx)), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx, ManySelection(ctx, k)), Engine.Cell(st, Table(k, v)), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> Elem(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
-| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.paged_list[`paged_list`] | `ListProps(ctx, PageSelection(ctx, q)), PageSource(ctx, q, item), (RowRef(ctx, item) -> Elem(Row(ctx, item))) -> Elem(ctx)` | a `list` of the rows of a collection the page doesn't hold, such as a worker's database
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.list[`list`] | `ListProps(ctx), Elem(ctx) -> Elem(ctx)` | view-based `NSTableView`
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_list[`table_list`] | `ListProps(ctx), TableRows(Engine.In(ctx, Engine.Window), st, k, v), ListView(Engine.In(ctx, Engine.Window), q, k, v, s), (key, row -> TableRow(...)) -> Elem(ctx)` | a `list` of a table's rows that draws only those near the visible ones
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.paged_list[`paged_list`] | `ListProps(ctx), PageSource(ctx, q, item), (RowRef(ctx, item) -> Elem(Row(ctx, item))) -> Elem(ctx)` | a `list` of the rows of a collection the page doesn't hold, such as a worker's database
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.outline[`outline`] | `OutlineProps(ctx), Elem(ctx) -> Elem(ctx)` | a tree or tree table with native disclosure controls
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.outline_row[`outline_row`] | `OutlineRowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one visible tree entry, with its depth and disclosure state
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.row[`row`] | `RowProps(ctx), List(Elem(ctx)) -> Elem(ctx)` | one table row of a `list`, its children leading to trailing
+| https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.table_row[`table_row`] | `TableRowProps(ctx), List(Elem(ctx)) -> TableRow(ctx)` | one row of a `table_list`, whose list says whether it is selected
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text[`text`], https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.text_s[`text_s`] | `Signal(ctx, Str), TextProps -> Elem(ctx)` | `NSTextField` label
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.editable_text[`editable_text`] | `Signal(ctx, Str), EditableTextProps(ctx) -> Elem(ctx)` | a label with a native text editor for changing its value in place
 | https://lukewilliamboswell.github.io/roc-native-macos/api/Ui/#Ui.status_text[`status_text`] | `Signal(ctx, Str), StatusTextProps -> Elem(ctx)` | static text with optional VoiceOver announcements
@@ -349,18 +350,17 @@ the table gives a different default. Sizes are in points.
 | `ScrollProps` | `axis : ScrollAxis ?? Vertical, opening_width : U32 ?? 320, opening_height : U32 ?? 240, height : Length ?? AtLeast(80), width : Length ?? Fill, spacing : U32 ?? 8, padding : Insets ?? Zero`
 | `Column` | `key : Str` and `heading : Str` (required), `width : U32 ?? 120, min_width : U32 ?? 40, max_width : [Unbounded, AtMost(U32)] ?? Unbounded, align : [Leading, Center, Trailing] ?? Leading, resize : [Resizable, Locked] ?? Resizable, sort : [Unsortable, Sortable] ?? Unsortable`
 | `ListView(ctx, q, k, v, s)` | `query : Signal(ctx, q)` and `plan : (q -> Engine.QueryPlan(k, v, s))` (both required), `initial_rows : U64 ?? 100`
-| `ListProps(ctx, many)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, selection : ListSelection(many) ?? One, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
+| `ListProps(ctx)` | `label : Signal(ctx, Str)` (required), `columns : Columns ?? OneColumn, column_order : [Fixed, Reorderable] ?? Fixed, section_headers : SectionHeaders ?? Auto, sort : Signal(ctx, ColumnSort) ?? Engine.const(Unsorted), on_sort : [Ignored, Handled(HandlerOf(ctx, ColumnSort))] ?? Ignored, filter : Signal(ctx, Str) ?? Engine.const(""), remember : [Forget, Remember(Str)] ?? Forget, style : ListStyle ?? Inset, stripes : [Plain, Striped] ?? Plain, opening_height : U32 ?? 320, height : Length ?? AtLeast(120), width : Length ?? FillAtLeast(240), focus_name : FocusName(ctx) ?? Unnamed, on_deselect : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `FocusName(ctx)` | `[Unnamed, Named(Signal(ctx, Str))]`
-| `ListSelection(many)` | `[One, Many(many)]`
-| `PageSource(ctx, q, item)` | `{ page : Signal(ctx, ListPage(q, item)), on_window : HandlerOf(ctx, Engine.Window) }`
+| `ListSelection(many)`, for `paged_list` | `[One, Many(many)]`
+| `TableRows(ctx, st, k, v)` | `[Rows(Engine.Cell(st, Engine.Table(k, v))), SelectOne(Selecting(ctx, st, k, v)), SelectMany(Selecting(ctx, st, k, v))]`
+| `Selecting(ctx, st, k, v)` | `table : Engine.SelectableTable(st, k, v)` (required), `on_change : [Ignored, Handled(HandlerOf(ctx, Engine.Chosen(k)))] ?? Ignored, on_activate : [Ignored, Handled(HandlerOf(ctx, k))] ?? Ignored`
+| `TableRowProps(ctx)` | `kind : Signal(ctx, RowKind) ?? Engine.const(Item), spacing : U32 ?? 8, padding : Insets ?? Zero, align : VerticalAlign ?? Center`
+| `PageSource(ctx, q, item)` | `page : Signal(ctx, ListPage(q, item))` and `on_window : HandlerOf(ctx, Engine.Window)` (both required), `selection : ListSelection(PageSelection(ctx, q)) ?? One`
 | `ListPage(q, item)` | `{ question : q, version : U64, total : U64, start : U64, rows : Engine.Rows(item) }`, one answer about a long list
-| `ManySelection(ctx, k)`, for `table_list` | `count : Signal(ctx, U64)` and `on_select_range : HandlerOf(ctx, KeyRanges(k))` (both required), `on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `PageSelection(ctx, q)`, for `paged_list` | `count : Signal(ctx, U64)` and `on_select_range : HandlerOf(ctx, PageRanges(q))` (both required), `on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored`
 | `RangeChange(rows)` | `[Replaced(rows), Changed({ added : rows, removed : rows })]`: these rows and no others, or the selection with some rows more and some fewer
-| `PageRanges(q)` | `{ question : q, version : U64, total : U64, change : RangeChange(List(Engine.Window)) }`, a `RowRanges` with the question and version its positions belong to
-| `KeyRanges(k)` | `RangeChange(List(k))`, the keys of the rows in the order shown
-| `PositionSelection(ctx)`, for `list` | `count : Signal(ctx, U64)` and `on_select_range : HandlerOf(ctx, RowRanges)` (both required), `on_select_all : [Ignored, Handled(Handler(ctx))] ?? Ignored`
-| `RowRanges` | `{ total : U64, change : RangeChange(List(Engine.Window)) }`, runs of positions among the `total` rows shown
+| `PageRanges(q)` | `{ question : q, version : U64, total : U64, change : RangeChange(List(Engine.Window)) }`: runs of positions among the `total` rows, with the question and version they belong to
 | `SelectChange` | `[Replaced, Added, Removed]`
 | `SectionHeaders` | `[Auto, Floating, Scrolling]`
 | `RowKind` | `[Item, SectionHeader]`
@@ -960,14 +960,15 @@ the props' defaults, so it fails to type-check where the props are expected.
 | `dropdown, segmented, radio_group, tabs` (`on_change`) | `change` | the chosen key (`Str`)
 | `row` (`on_select`) | `select` | `Replaced` makes this row the sole selection, `Added` joins it to the set and `Removed` takes it out
 | `paged_list` (`on_window`) | `window` | scrolling or resizing needs rows outside the page. The payload is a start index and a count
-| `list, table_list, paged_list` (`on_select_range`) | `select-range` | one gesture replaces the selection with several rows, or adds some rows and removes others. The handler receives a `RowRanges`, a `KeyRanges` in a `table_list` or a `PageRanges` in a `paged_list`
-| `list, table_list` (`on_select_all`) | `select-all` | the user requests Select All, even on an empty list
+| `table_list` | `gesture` | a click, a key press or Select All in a list that selects rows. The engine applies it and answers with the row to show
+| `paged_list` (`on_select_range`) | `select-range` | one gesture replaces the selection with several rows, or adds some rows and removes others. The handler receives a `PageRanges`
+| `paged_list` (`on_select_all`) | `select-all` | the user requests Select All, even on an empty list
 | `outline_row` (`on_disclose`) | `disclose` | a request to open or close the branch, with text `expand` or `collapse`
 | `outline_row` (`on_select`, `on_activate`) | `select`, `activate` | select one tree row, or activate it by double-clicking or pressing Return, with empty text
 | `outline` (`on_deselect`) | `deselect` | clear the tree selection, with empty text
 | `row` (`on_activate`) | `activate` | the user double-clicks the row or presses Return while the list has focus and the row is selected, with empty text
 | `list, table_list` (`on_sort`) | `sort` | a header requests `Ascending(key)` or `Descending(key)`, even when the list has no rows
-| `list, table_list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
+| `list, paged_list` (`on_deselect`) | `deselect` | the user clears the native selection, with empty text
 | `form` (`on_submit`) | `submit` | Return in one of its text fields, or a click on its `submit_button`
 | `shortcut` (`on_key`) | `keydown` | the `Engine.Key`; compare its `heard` with a chord to tell several apart
 | `file_button` (`on_files`) | `change` | the chosen files, as `Engine.Received`
@@ -1401,9 +1402,9 @@ Both the query and row value can be package types. For example, use
 `time.GregorianDate` to filter rows by the first date to display. See
 xref:develop.adoc#use-a-package[Use a package] for the release to name.
 
-`Ui.table_list(props, table, { query, plan }, template)` lists the rows of
-a table in an `NSTableView`: the rows of an `Engine.table_view` of `table`
-with that `query` and `plan`, each drawn by `template` as a `Ui.row`. The
+`Ui.table_list(props, rows, { query, plan }, template)` lists the rows of
+a table in an `NSTableView`: the rows of an `Engine.table_view` of the table
+with that `query` and `plan`, each drawn by `template` as a `Ui.table_row`. The
 list keeps the view's window itself: the engine draws only the rows around
 those on screen (a screenful or more on each side), the table is sized for
 every row the query keeps. As the user scrolls, the list asks the engine
@@ -1420,11 +1421,15 @@ write there as anywhere, and a signal of the enclosing context enters with
 ----
 Ui.table_list(
     { label: "Contacts", width: Fixed(300) },
-    cells.contacts,
+    SelectMany({ table: cells.contacts }),
     { query: cells.search.signal(), plan },
-    |key, contact| row(key, contact),
+    |_, contact| row(contact),
 )
 ----
+
+The second argument is a `Ui.TableRows`: `Rows(table)` if the rows only show
+something, or `SelectOne` or `SelectMany` if
+<<list-table-selection,the user selects them>>.
 
 The third argument is a `Ui.ListView`. Its optional `initial_rows`
 sets the size of the first window. Choose a positive count that covers
@@ -1552,17 +1557,103 @@ See xref:lists.adoc#group-rows[Group rows under headers].
 
 === Selection
 
-A row's required `selected` signal controls its highlight.
-A plain click sends `Replaced` to that row's `on_select`. By default,
-a list uses `selection: One`. It stops with a diagnostic naming the
-list if two held rows report `Selected`. Clear the selection with
-`on_deselect: Handled(handler)` when the user clicks below the rows, or
-Command-clicks the selected row of a list with `selection: One`. With
-`Ignored` the app's selection stays in place.
+[#list-table-selection]
+==== Rows of a table
 
-Set `selection: Many({ count, on_select_range: handler })` to allow several
-highlights. The list changes the selection by AppKit's rules, and applies them
-to the rows outside its window too. The app can keep keys outside the window.
+Describe the table with `Engine.selectable_table` in the store. It then holds
+which rows are selected. Give it to `Ui.table_list` as `SelectMany({ table })`, or
+as `SelectOne({ table })` to allow one row at a time. The engine applies every
+click and key press to the selection, and it knows the order of all the rows. A
+row doesn't have to be loaded, so a range can end anywhere in the table.
+
+[source,roc]
+----
+cells = {
+    contacts: Engine.selectable_table({ rows: Table.empty({}), selectable: |_, contact| !contact.is_heading }),
+}.Engine.Cells
+
+Ui.table_list({ label: "Contacts" }, SelectMany({ table: cells.contacts }), { query, plan }, |_, contact| row(contact))
+----
+
+A row is known by its key. It stays selected while a search hides it, when the
+order changes and when the app sets it again. It leaves the selection with the
+table, or when `selectable` no longer allows it.
+
+[cols="1,2",options="header"]
+|===
+| Gesture | What it does
+
+| Click, or type the start of a row's text | Selects this row and no others. The next range starts here.
+| Drag | Selects the rows from the first one to this one and no others.
+| Command-click | Adds the row, or removes it if it is selected. Shift-Command-click does the same. After it removes a row, the arrow keys go on from the last block of selected rows. If the range last went up, they go on from the first.
+| Shift-click | Moves the end of the range to this row. The range takes the place of the selected rows that touch its start or this row, so a click nearer to the start makes it smaller. Other selected rows stay. If no row is selected, the range starts at the first one.
+| Up or Down | Selects the next row that can be selected, and no others. Option goes to the first or last row.
+| Shift-Up or Shift-Down | Moves the end of the range by one row, away from its start or back to it. A selected row that touches the range joins it. With Option the range grows to the first or last row. Other selected rows stay.
+| Shift-Space | Removes the row that the user went to last, or adds it again. The next Shift-Up or Shift-Down leaves a removed row out and starts another range beside it, so the keyboard can select rows that are apart.
+| Edit > Select All | Selects all rows that the query shows and no others.
+| Click below the rows | Clears the selection.
+| Double-click or Return | Opens the row with `on_activate`.
+|===
+
+Each click and key press is a turn of its own, in the order in which the user
+made them. Page Up and Page Down only scroll.
+
+The app writes no code to keep the selection. Two handlers are for what else it
+wants to do:
+
+- `on_change` runs once after each gesture that changed the selection, before
+  the list shows it. Its `Engine.Chosen` says what the gesture did. To
+  refuse a row, take it out there with `selection.remove`. The user never sees it
+  selected.
+- `on_activate` receives the key of the row to open.
+
+Outside the list, use the same table:
+
+- `cells.contacts.selection` has `select`, `add`, `remove` and `clear` as writes for any
+  handler, and `len_with_hidden()` for the number of selected rows.
+- `Engine.selected_in(cells.contacts, { query, plan }, body)` gives `body` the
+  number of selected rows that the query shows, and the key if it is only one.
+- `Engine.handle_shown(cells.contacts, { query, plan }, |keys, event| …)` makes a
+  handler that acts on those rows, such as Delete.
+
+The row at which a range starts can leave the table. The range then goes on from
+where the row was.
+
+[#short-list-selection]
+Use a `table_list` also for a short fixed list in which the user selects several
+rows. The table starts with its rows:
+
+[source,roc]
+----
+cells = {
+    days: Engine.selectable_table({
+        rows: Table.from_list(["Monday", "Tuesday", "Wednesday"].map_with_index(|row, key| { key, row })) ?? crash "Days repeat.",
+        selectable: |_, _| Bool.True,
+    }),
+}.Engine.Cells
+
+Ui.table_list(
+    { label: "Days" },
+    SelectMany({ table: cells.days }),
+    { query: Engine.const({}), plan: |_| { keep: |_, _| Bool.True, sort: |key, _| key } },
+    |_, day| Ui.table_row({}, [Ui.text(day.signal(), {})]),
+)
+----
+
+==== Rows of a list
+
+The app keeps the selection of a `Ui.list`, at most one row. A row's required
+`selected` signal controls its highlight. A click or an arrow key sends
+`Replaced` to that row's `on_select`, and a Command-click on the selected row
+sends `on_deselect`, as does a click below the rows. The list stops with a
+diagnostic if two held rows report `Selected`. With `on_deselect: Ignored` the
+app's selection stays in place.
+
+==== Rows of a paged list
+
+A `Ui.paged_list` works in the same way with the default `selection: One` of its
+`Ui.PageSource`. Set `selection: Many({ count, on_select_range: handler })` there to
+allow several highlights. The app keeps the selected keys, also those outside the page.
 When their rows return, the list reads `selected` again.
 
 `count` is the number of rows the app has selected. The list needs it to notice
@@ -1572,47 +1663,32 @@ with `len`. Counting the keys at each change would cost
 more as the selection grows. If the number is wrong, a range can start at
 another row or act as a plain click.
 
-[cols="1,2",options="header"]
-|===
-| Gesture | What it does
-
-| Click, drag, or type the start of a row's text | Selects these rows and no others.
-| Command-click | Adds the row, or removes it if it is selected.
-| Shift-click | Selects the rows from the anchor to this one. The anchor is the last row the user clicked or added. The range takes the place of the selected rows that touch the anchor or this row, so a click nearer to the anchor makes it smaller. Other selected rows stay.
-| Up or Down | Selects the next row and no others. At the end of the list it selects the last row again. Option goes to the first or last row.
-| Shift-Up or Shift-Down | Moves the end of the range by one row, away from the anchor or back to it.
-| Shift-Option-Up or Shift-Option-Down | Selects from the range to the first or last row, and no others.
-| Shift-Space | Removes or adds the row at the moving end of the range. The next Shift-Up or Shift-Down continues from there.
-|===
-
-The anchor can leave the window. A new filter, order or number of rows, or a
-new question or version in a `paged_list`, ends it. If the row can no longer
-be selected, that ends it too. The app can also change the selection by itself,
-or refuse a gesture. Then the anchor stays only if its row is in the window and
-still selected. With no anchor, a range starts at the last
+The gestures are those of the table above, with these differences. The start of a
+range can leave the page. A new filter, question, version or number of rows ends
+it. If the row can no longer be selected, that ends it too. The app can also change the selection by itself,
+or refuse a gesture. Then the start stays only if its row is on the page and
+still selected. Without one, a range starts at the last
 block of selected rows, or at the first row if none is selected. If the list
 has not yet held all the rows, it can't tell, and a Shift-click acts as a plain
 click. A gesture that depends on a row the list has yet to hold waits for that
-row. Without an anchor, Shift-Up and Shift-Down go on from the last block of
+row. Without a start, Shift-Up and Shift-Down go on from the last block of
 selected rows. If none is selected, they select the last or the first row. If the
 list can't tell, they do nothing. If a block of selected rows goes on past what the list then holds, a
 Shift-click acts as a plain click and a Shift-arrow does nothing.
+Shift-Option-Up and Shift-Option-Down select from the range to the first or last
+row, and no others.
 
-An assistive app can add rows to those highlighted in the window, or take some
-out. Selected rows outside the window then stay. If none of the highlighted
+An assistive app can add rows to those highlighted on the page, or take some
+out. Selected rows outside the page then stay. If none of the highlighted
 rows stays, the new rows replace the whole selection, so that the user never
 keeps a row that nothing announced. If none is left, `on_deselect` runs. Without
 that handler `on_select_range` receives `Replaced` with no rows. The next range starts at the row it added,
 or at the last highlighted block after it took one out.
 
-Typing searches the rows the list holds, not the whole collection. Offer a
-search field for that.
-
 A gesture over several rows sends one event to `on_select_range`,
 however many rows it covers, and draws none of them. The change is
 `Replaced(rows)` or `Changed({ added, removed })`, because a Shift-click can
-add some rows and remove others. A `table_list` gives
-keys in the order shown. A `list` or `paged_list` gives runs of positions. Both
+add some rows and remove others. The rows are runs of positions, and they
 include section headers. The list leaves out the headings it has seen and, in
 `added`, the rows it shows as selected. It can't tell which other rows are
 headings or already selected, so drop the headings in the handler and add a
@@ -1621,15 +1697,17 @@ row only once. A change of one held row still goes to that row's `on_select`.
 Add `on_select_all: Handled(handler)` to `Many` for Edit > Select All.
 The app decides which keys to include, for example every match for the
 current search. The default `Ignored` leaves the highlights alone.
-See xref:lists.adoc#select-several-rows[Select several rows].
+
+==== Every list
+
+Typing searches the rows the list holds, not the whole collection. Offer a
+search field for that.
 
 VoiceOver reads the list’s `label` and its native table rows, including their selected
-state. Tab can focus the list. Up and Down request selection relative
-to the selected row while it is held; the list delivers a request for
-a placeholder when its row arrives. Return activates a held selected row
-when the list itself has focus. Set `on_activate: Handled(handler)` on
-rows that offer the same action by double-click. See
-xref:lists.adoc#own-the-selection[Own the selection].
+state. Tab can focus the list, and Return opens the selected row while the list
+itself has focus. In a `list` or a `paged_list`, set `on_activate: Handled(handler)` on
+the rows for the same action. See
+xref:lists.adoc#select-several-rows[Select several rows].
 
 `Ui.list({ label: "Contacts" }, rows)` puts any rows, an `Engine.table_view` (with a `window`
 of the app's own, or `Engine.every_row`) or an `each` of `Ui.row`s, in an

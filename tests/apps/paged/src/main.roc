@@ -234,7 +234,6 @@ list = || {
 				label: "Records",
 				# From the answer, so the list moves when the new rows arrive.
 				filter: cells.page.signal().map(|{ question, .. }| question.search),
-				selection: Many({ count: cells.selected.signal().map(Runs.count), on_select_range: Engine.handle(|asked| [cells.waiting.update(|gestures| gestures.append(Rows(asked)))]) }),
 				on_deselect: Handled(Engine.does([cells.selected.set(no_runs), cells.waiting.set(no_gestures), cells.range_problem.set(NoProblem)])),
 			},
 			{
@@ -248,6 +247,7 @@ list = || {
 					},
 				),
 				on_window: Engine.handle(|asked| [cells.wanted.set(asked)]),
+				selection: Many({ count: cells.selected.signal().map(Runs.count), on_select_range: Engine.handle(|asked| [cells.waiting.update(|gestures| gestures.append(Rows(asked)))]) }),
 			},
 			|record| Ui.row(
 				{

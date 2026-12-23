@@ -1,6 +1,9 @@
-(test "select all reaches an empty list"
+(test "gestures on an empty list select nothing"
   (setup (local-storage "gallery-page" "list-empty"))
   (steps
-    (expect-visible (text "No request"))
+    (expect-visible (text "0 selected"))
+    (focus (list "Several rows"))
     (select-all)
-    (expect-visible (text "Select all requested"))))
+    (press "ArrowDown")
+    (press "Enter")
+    (expect-visible (text "0 selected"))))

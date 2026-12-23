@@ -239,9 +239,9 @@ term	api	section header row	Ui/#Ui.RowKind	Ui.RowKind
 term	api	floating section headings	Ui/#Ui.SectionHeaders	Ui.SectionHeaders
 term	api	row selection change	Ui/#Ui.SelectChange	Ui.SelectChange
 term	api	select all matching rows	Ui/#Ui.ManySelection	Ui.ManySelection
-term	api	select a range of rows	Ui/#Ui.PositionSelection	Ui.PositionSelection
+term	api	select a range of rows	Ui/#Ui.PageSelection	Ui.PageSelection
 term	api	select a range in a paged list	Ui/#Ui.PageSelection	Ui.PageSelection
-term	api	multiple row selection	Ui/#Ui.ListSelection	Ui.ListSelection
+term	api	multiple row selection	Ui/#Ui.TableRows	Ui.TableRows
 term	api	row selection	Ui/#Ui.RowSelection	Ui.RowSelection
 term	api	status_text	Ui/#Ui.status_text	Ui.status_text
 term	api	announce	Ui/#Ui.announce	Ui.announce

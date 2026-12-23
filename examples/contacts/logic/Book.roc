@@ -1,4 +1,4 @@
-## Keep contacts and selection under stable keys and serialize the local book.
+## Keep contacts under stable keys and serialize the local book.
 ## Read VCard for card encoding or src/main.roc's directory for the table.
 import engine.Engine exposing [Table]
 import Contact
@@ -6,190 +6,206 @@ import Search
 import VCard
 
 ## The table holds committed cards under keys that stay stable through edits,
-## filters and sorting. A fresh card always advances the next key.
-Book := { table : Table(U64, Contact), next : U64 }.{
+## filters and sorting, and the headings of the directory. A fresh card always
+## advances the next key.
+Book := { table : Table([Heading(Str), Contact(U64)], [Letter(Str), Person(Contact)]), next : U64 }.{
 
 	## Pair a card with its stable key in the sorted view of the table.
 	Row : { id : U64, contact : Contact }
 
-	## A section heading occupies a row in the same stream as the people.
-	Line : [Letter(Str), Person(U64)]
+	## A row of the directory: a person, or the heading over the people whose
+	## family name starts with a letter. Each has its own kind of key.
+	Line : [Letter(Str), Person(Contact)]
+
+	LineKey : [Heading(Str), Contact(U64)]
+
+	## What the directory shows: the matches of a search, in an order, and
+	## with headings or without. `letters` are those of the people it shows,
+	## so a heading goes when nobody is left under it.
+	Query : { search : Str, order : Order, letters : List(Str) }
 
 	## Use the first Unicode scalar of the same folded family name as the
 	## directory sort. Missing family names form their own contiguous group.
-	family_initial : SortKey -> Str
-	family_initial = |key| {
-		match key.primary.first() {
+	family_initial : Contact -> Str
+	family_initial = |contact| {
+		primary = searchable_name(contact.name_parts.family).to_utf8()
+		match primary.first() {
 			Err(_) => "No family name"
 			Ok(c) if c >= 'a' and c <= 'z' => Str.from_utf8_lossy([c - 32])
 			Ok(c) => {
 				width = if (c < 128) 1 else if (c < 224) 2 else if (c < 240) 3 else 4
-				Str.from_utf8_lossy(key.primary.take_first(width))
+				Str.from_utf8_lossy(primary.take_first(width))
 			}
 		}
 	}
 
-	## Pass the matching contacts in ascending or descending family-name
-	## order. The first person in each run supplies its heading.
-	sectioned : List(SortKey) -> List(Line)
-	sectioned = |rows| {
-		var $lines = List.with_capacity(rows.len() + 26)
-		var $last = ""
-		for row in rows {
-			letter = Book.family_initial(row)
-			if letter != $last {
-				$lines = $lines.append(Letter(letter))
-				$last = letter
-			}
-			$lines = $lines.append(Person(row.id))
-		}
-		$lines
+	## The directory's row for a person, and its heading.
+	lines_of : U64, Contact -> List({ key : LineKey, row : Line })
+	lines_of = |id, contact| {
+		letter = Book.family_initial(contact)
+		[{ key: Contact(id), row: Person(contact) }, { key: Heading(letter), row: Letter(letter) }]
 	}
 
-	## The directory holds only keys and headings. The committed cards stay
-	## in their own table for search, selection, editing, storage and export.
-	directory : Table(U64, Contact), Str, Order, Bool -> Table(U64, Line)
-	directory = |contacts, search, order, grouped| {
-		keep = Search.matcher(search.trim())
-		keys = contacts.fold(
-			List.with_capacity(contacts.len()),
-			|all, id, contact| if (keep(contact)) all.append(Book.sort_key_by(order, id, contact)) else all,
-		).sort_by(|key| key)
-		lines = if (grouped) Book.sectioned(keys) else keys.map(|key| Person(key.id))
-		# Preserve the contact keys for the keyed selection. Give each
-		# heading a key the book does not use, even after a sparse import.
-		var $candidate = contacts.len()
-		var $entries = List.with_capacity(lines.len())
-		for row in lines {
-			key = match row {
-				Person(id) => id
-				Letter(_) => {
-					while contacts.contains($candidate) {
-						$candidate = $candidate + 1
-					}
-					$candidate = $candidate + 1
-					$candidate - 1
+	## Every person and every heading. A search, an order and the headings are
+	## a query of this one table, so a person stays selected while a search
+	## hides them. An edit leaves a heading without people, and the query
+	## doesn't show it.
+	Lines : Table(LineKey, Line)
+
+	## The person of a key.
+	person : Lines, U64 -> Try(Contact, [Missing])
+	person = |lines, id| match lines.get(Contact(id)) {
+		Ok(Person(contact)) => Ok(contact)
+		_ => Err(Missing)
+	}
+
+	## Every person, without the headings.
+	everyone : Lines -> List(Contact)
+	everyone = |lines| lines.fold(
+		List.with_capacity(lines.len()),
+		|all, _, line| match line {
+			Person(contact) => all.append(contact)
+			Letter(_) => all
+		},
+	)
+
+	## Put a person into the directory, and the heading if it lacks it.
+	put_person : Lines, U64, Contact -> Lines
+	put_person = |lines, id, contact| Book.lines_of(id, contact).fold(lines, |all, { key, row }| all.put(key, row))
+
+	## Change the person of a key, who can come under another heading.
+	edit_person : Lines, U64, (Contact -> Contact) -> Lines
+	edit_person = |lines, id, change| Book.person(lines, id).map_ok(|contact| Book.put_person(lines, id, change(contact))) ?? lines
+
+	remove_person : Lines, U64 -> Lines
+	remove_person = |lines, id| lines.remove(Contact(id))
+
+	## An import is one replacement of the table, which keeps all existing
+	## keys, and the people who are selected stay selected. Building from a
+	## single list keeps large imports from making a change record and copying
+	## a shared table for each new row.
+	append_people : Lines, U64, List(Contact) -> Lines
+	append_people = |lines, next, contacts| {
+		var $all = lines.fold(List.with_capacity(lines.len() + contacts.len() + Book.headings), |all, key, row| all.append({ key, row }))
+		var $id = next
+		for contact in contacts {
+			$all = $all.append({ key: Contact($id), row: Person(contact) })
+			$id = $id + 1
+		}
+		lines.replace_all(Book.with_headings($all) ?? crash "Contact IDs repeat.")
+	}
+
+	## Room for the headings of a directory, which has one for each letter.
+	headings : U64
+	headings = 32
+
+	## A table of these rows, with the headings that its people still need.
+	with_headings : List({ key : LineKey, row : Line }) -> Try(Lines, [DuplicateKey])
+	with_headings = |rows| {
+		(have, need) = rows.fold(
+			(Set.empty(), Set.empty()),
+			|(held, wanted), { row, .. }| match row {
+				Letter(letter) => (held.insert(letter), wanted)
+				Person(contact) => {
+					letter = Book.family_initial(contact)
+					(held, if (wanted.contains(letter)) wanted else wanted.insert(letter))
 				}
-			}
-			$entries = $entries.append({ key, row })
+			},
+		)
+		Table.from_list(need.to_list().drop_if(|letter| have.contains(letter)).fold(rows, |all, letter| all.append({ key: Heading(letter), row: Letter(letter) }))).map_err(|_| DuplicateKey)
+	}
+
+	is_heading : Line -> Bool
+	is_heading = |line| match line {
+		Letter(_) => Bool.True
+		Person(_) => Bool.False
+	}
+
+	## The contacts among some keys of the directory.
+	people : Iter(LineKey) -> List(U64)
+	people = |keys| keys.fold(
+		[],
+		|ids, key| match key {
+			Contact(id) => ids.append(id)
+			Heading(_) => ids
+		},
+	)
+
+	## How many of all the people match a search, and the letters of those in
+	## order. `grouped` is whether the directory shows headings.
+	Matches : { count : U64, total : U64, letters : List(Str) }
+
+	matches : Lines, Str, Bool -> Matches
+	matches = |lines, search, grouped| {
+		keep = Search.matcher(search.trim())
+		found = lines.fold(
+			{ count: 0.U64, total: 0.U64, letters: Set.empty() },
+			|{ count, total, letters }, _, line| match line {
+				Person(contact) if keep(contact) => {
+					letter = if (grouped) Book.family_initial(contact) else ""
+					{ count: count + 1, total: total + 1, letters: if (!grouped or letters.contains(letter)) letters else letters.insert(letter) }
+				}
+				Person(_) => { count, total: total + 1, letters }
+				Letter(_) => { count, total, letters }
+			},
+		)
+		{ count: found.count, total: found.total, letters: found.letters.to_list().sort_with(|a, b| compare_bytes(a.to_utf8(), b.to_utf8())) }
+	}
+
+	## Show the matches in order, each heading before its people.
+	plan : Query -> Engine.QueryPlan(LineKey, Line, SortKey)
+	plan = |{ search, order, letters }| {
+		keep = Search.matcher(search.trim())
+		shown = Set.from_list(letters)
+		grouped = !letters.is_empty()
+		{
+			keep: |_, line| match line {
+				Letter(letter) => shown.contains(letter)
+				Person(contact) => keep(contact)
+			},
+			sort: |key, line| match (key, line) {
+				(Contact(id), Person(contact)) => {
+					plain = Book.sort_key_by(order, id, contact)
+					if (grouped) { ..plain, group: group_bytes(Book.family_initial(contact)) } else plain
+				}
+				(_, Letter(letter)) => SortKey.{ group: group_bytes(letter), heading: Bool.True, primary: [], given: [], id: 0, direction: order.direction }
+				_ => crash "A heading has a person's key."
+			},
 		}
-		Table.from_list($entries) ?? crash "Directory keys repeat."
 	}
 
 	## Create a new book with no contacts and the first available key.
 	empty : () -> Book
 	empty = || Book.{ table: Table.empty({}), next: 0 }
 
-	## Selection persists by key through filtering and sorting.
-	Selection : Table(U64, {})
-
-	SelectChange : [Replaced, Added, Removed]
-
 	## The detail pane describes the selected contacts that match the search.
 	Shown : [Nobody, Shown(Row), Several(U64)]
 
-	## Apply the typed row event. Keyed changes preserve the table's history.
-	apply_change : Selection, U64, SelectChange -> Selection
-	apply_change = |selected, id, change| match change {
-		Replaced => Book.select_one(id)
-		Added => selected.insert(id, {})
-		Removed => selected.remove(id)
-	}
-
-	## Apply a gesture over several rows. A section heading has a key that no
-	## contact uses, so it never joins.
-	apply_range : Selection, Table(U64, Contact), [Replaced(List(U64)), Changed({ added : List(U64), removed : List(U64) })] -> Selection
-	apply_range = |selected, contacts, change| match change {
-		Replaced(keys) => Book.select_keys(keys.keep_if(|id| contacts.contains(id)))
-		Changed({ added, removed }) => {
-			new = added.keep_if(|id| contacts.contains(id) and !selected.contains(id))
-			# A few keys are written one by one. From about a quarter of the
-			# selection it costs less to build the table again in one pass.
-			if (new.len() + removed.len()) * 4 < selected.len() {
-				new.fold(removed.fold(selected, |kept, id| kept.remove(id)), |kept, id| kept.insert(id, {}))
-			} else {
-				gone = Book.select_keys(removed)
-				held = selected.to_list().map(|{ key, .. }| key)
-				Book.select_keys((if (removed.is_empty()) held else held.drop_if(|id| gone.contains(id))).concat(new))
-			}
-		}
-	}
-
-	select_keys : List(U64) -> Selection
-	select_keys = |keys| Table.from_list(keys.map(|key| { key, row: {} })) ?? crash "Selected contact IDs repeat."
-
-	select_one : U64 -> Selection
-	select_one = |id| Table.empty({}).insert(id, {})
-
-	## Select every matching key independently of the list's mounted window.
-	select_all_shown : Table(U64, Contact), Str -> Selection
-	select_all_shown = |contacts, search| {
-		keep = Search.matcher(search.trim())
-		Book.select_keys(contacts.fold([], |all, key, contact| if (keep(contact)) all.append(key) else all))
-	}
-
-	## Browse only the matching selection while retaining other selected keys.
-	shown : Table(U64, Contact), Selection, Str -> Shown
-	shown = |contacts, selected, search| {
-		# Every selected key belongs to the book. Without a filter, the table
-		# count gives the summary directly, even for a large selection.
-		if search.trim().is_empty() and selected.len() > 1 {
-			return Several(selected.len())
-		}
-		fold_shown(
-			contacts,
-			selected,
-			search,
-			Nobody,
-			|shown_so_far, id, contact| match shown_so_far {
-				Nobody => Shown({ id, contact })
-				Shown(_) => Several(2)
-				Several(count) => Several(count + 1)
-			},
-		)
-	}
-
-	## Delete only the selected keys that the current search lets the user see.
-	selected_ids_shown : Table(U64, Contact), Selection, Str -> List(U64)
-	selected_ids_shown = |contacts, selected, search| fold_shown(contacts, selected, search, [], |keys, id, _| keys.append(id))
-
-	fold_shown : Table(U64, Contact), Selection, Str, a, (a, U64, Contact -> a) -> a
-	fold_shown = |contacts, selected, search, initial, step| {
-		keep = Search.matcher(search.trim())
-		selected.fold(
-			initial,
-			|found, id, _| match contacts.get(id) {
-				Ok(contact) if keep(contact) => step(found, id, contact)
-				_ => found
-			},
-		)
-	}
-
-	## Choose the first contact in the same order as the directory.
-	first_selection : Book -> Selection
-	first_selection = |book| {
-		first = book.table.fold(
-			Err({}),
-			|best, key, contact| {
-				order = Book.sort_key(key, contact)
-				match best {
-					Ok(prev) if order.order_relative_to(prev.order) != Before => best
-					_ => Ok({ key, order })
+	## The first contact in the opening order of the directory.
+	first : Book -> Try(U64, [NoContact])
+	first = |book| {
+		found = book.table.fold(
+			[],
+			|best, key, line| match (key, line) {
+				(Contact(id), Person(contact)) => {
+					order = Book.sort_key(id, contact)
+					match best {
+						[prev] if order.order_relative_to(prev.order) != Before => best
+						_ => [{ key: id, order }]
+					}
 				}
+				_ => best
 			},
 		)
-		match first {
-			Ok(entry) => Book.select_one(entry.key)
-			Err(_) => Table.empty({})
-		}
+		found.first().map_ok(|{ key, .. }| key).map_err(|_| NoContact)
 	}
 
 	## Assign an initial key per contact in the order they were received.
 	from_contacts : List(Contact) -> Book
-	from_contacts = |contacts| Book.{ table: Table.from_list(contacts.map_with_index(|row, key| { key, row })) ?? crash "Contact IDs repeat.", next: contacts.len() }
+	from_contacts = |contacts| Book.{ table: Book.append_people(Table.empty({}), 0, contacts), next: contacts.len() }
 
 	## Expose the committed table so the view can query it directly.
-	table : Book -> Table(U64, Contact)
+	table : Book -> Lines
 	table = |book| book.table
 
 	## Return the next available key, even if earlier keys have been deleted.
@@ -198,29 +214,15 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 
 	## Insert a contact under the next key and advance it by one.
 	add : Book, Contact -> Book
-	add = |book, contact| Book.{ table: book.table.insert(book.next, contact), next: book.next + 1 }
+	add = |book, contact| Book.{ table: Book.put_person(book.table, book.next, contact), next: book.next + 1 }
 
 	## Update the card at its existing key and preserve tags and an unchanged name.
 	replace : Book, U64, Contact -> Book
-	replace = |book, id, contact| Book.{ table: book.table.update(id, |prior| contact.with_prior_metadata(prior)), next: book.next }
+	replace = |book, id, contact| Book.{ table: Book.edit_person(book.table, id, |prior| contact.with_prior_metadata(prior)), next: book.next }
 
 	## Delete the card while reserving its key against reuse.
 	remove : Book, U64 -> Book
-	remove = |book, id| Book.{ table: book.table.remove(id), next: book.next }
-
-	## An import is one replacement of the table, preserving all existing
-	## keys. Building from a single list keeps large imports from making
-	## a change record and copying a shared table for each new row.
-	append_rows : Table(U64, Contact), U64, List(Contact) -> Table(U64, Contact)
-	append_rows = |held, next, contacts| {
-		var $rows = held.fold(List.with_capacity(held.len() + contacts.len()), |all, key, row| all.append({ key, row }))
-		var $key = next
-		for row in contacts {
-			$rows = $rows.append({ key: $key, row })
-			$key = $key + 1
-		}
-		Table.from_list($rows) ?? crash "Contact IDs repeat."
-	}
+	remove = |book, id| Book.{ table: Book.remove_person(book.table, id), next: book.next }
 
 	## The directory supports name, company and city. Add a column's
 	## text projection in sort_key_by when making another header sortable.
@@ -234,13 +236,15 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	default_order : Order
 	default_order = { column: Name, direction: Ascending }
 
-	## Compare folded text, then the given name when sorting by name, then
-	## the stable ID. Descending reverses the whole order, including ties.
-	## The text is held as bytes because a sort compares each key many times.
-	SortKey := { primary : List(U8), given : List(U8), id : U64, direction : Direction }.{
+	## Compare the letter if there are headings, with the heading first, then
+	## folded text, then the given name when sorting by name, then the stable
+	## ID. Descending reverses the whole order, including ties, but for the
+	## heading. The text is held as bytes because a sort compares each key many
+	## times.
+	SortKey := { group : List(U8), heading : Bool, primary : List(U8), given : List(U8), id : U64, direction : Direction }.{
 
 		is_eq : SortKey, SortKey -> Bool
-		is_eq = |a, b| a.primary == b.primary and a.given == b.given and a.id == b.id and a.direction == b.direction
+		is_eq = |a, b| a.group == b.group and a.heading == b.heading and a.primary == b.primary and a.given == b.given and a.id == b.id and a.direction == b.direction
 
 		order_relative_to : SortKey, SortKey -> [Before, Same, After]
 		order_relative_to = |a, b| match (a.direction, b.direction) {
@@ -252,9 +256,13 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	}
 
 	compare_keys : SortKey, SortKey -> [Before, Same, After]
-	compare_keys = |a, b| match compare_bytes(a.primary, b.primary) {
-		Same => match compare_bytes(a.given, b.given) {
-			Same => a.id.order_relative_to(b.id)
+	compare_keys = |a, b| match compare_bytes(a.group, b.group) {
+		Same if a.heading != b.heading => if (a.heading == (a.direction == Ascending)) Before else After
+		Same => match compare_bytes(a.primary, b.primary) {
+			Same => match compare_bytes(a.given, b.given) {
+				Same => a.id.order_relative_to(b.id)
+				order => order
+			}
 			order => order
 		}
 		order => order
@@ -275,7 +283,7 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 			Company => (Search.fold_ascii(contact.company), "")
 			City => (Search.fold_ascii(contact.city), "")
 		}
-		SortKey.{ primary: primary.to_utf8(), given: given.to_utf8(), id, direction }
+		SortKey.{ group: [], heading: Bool.False, primary: primary.to_utf8(), given: given.to_utf8(), id, direction }
 	}
 
 	## Return the book in its opening order.
@@ -286,19 +294,28 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 	sorted_by : Book, Order -> List(Row)
 	sorted_by = |book, order|
 		book.table
-			.fold([], |all, id, contact| all.append({ key: Book.sort_key_by(order, id, contact), row: { id, contact } }))
+			.fold(
+				[],
+				|all, key, line| match (key, line) {
+					(Contact(id), Person(contact)) => all.append({ key: Book.sort_key_by(order, id, contact), row: { id, contact } })
+					_ => all
+				},
+			)
 			.sort_by(|entry| entry.key)
 			.map(|entry| entry.row)
 
 	## The local snapshot stores its next key and the keys of the following
 	## vCards in the same order. An empty book still has a next key.
-	to_storage : Table(U64, Contact), U64 -> Str
-	to_storage = |held, next| {
-		(keys, cards) = held.fold(
+	to_storage : Lines, U64 -> Str
+	to_storage = |lines, next| {
+		(keys, cards) = lines.fold(
 			("", ""),
-			|(ids, entries), id, contact| {
-				separated = if (ids.is_empty()) ids else ids.concat(",")
-				(separated.concat(id.to_str()), VCard.append_card(entries, contact))
+			|(ids, entries), key, line| match (key, line) {
+				(Contact(id), Person(contact)) => {
+					separated = if (ids.is_empty()) ids else ids.concat(",")
+					(separated.concat(id.to_str()), VCard.append_card(entries, contact))
+				}
+				_ => (ids, entries)
 			},
 		)
 		"Contacts 1\n${next.to_str()}\n${keys}\n${cards}"
@@ -320,10 +337,14 @@ Book := { table : Table(U64, Contact), next : U64 }.{
 		if keys.len() != ids.len() or keys.len() != cards.len() or keys.any(|key| key >= next) {
 			return Err(InvalidStorage)
 		}
-		rows = Table.from_list(List.map2(keys, cards, |key, row| { key, row })) ? |_| InvalidStorage
+		rows = Book.with_headings(List.map2(keys, cards, |id, contact| { key: Contact(id), row: Person(contact) })) ? |_| InvalidStorage
 		Ok(Book.{ table: rows, next })
 	}
 }
+
+## People without a family name come first, so their letter is no bytes.
+group_bytes : Str -> List(U8)
+group_bytes = |letter| if (letter == "No family name") [] else Search.fold_ascii(letter).to_utf8()
 
 ## Fold the values of a name component for case-insensitive sorting.
 searchable_name : List(Str) -> Str
@@ -359,7 +380,7 @@ expect {
 	ada = Contact.validate({ ..Contact.blank, name: "Ada Bell" })?
 	before = Book.empty().add(ada)
 	after = before.add(ada).remove(1)
-	Book.sorted(after) == Book.sorted(before) and after.next_id() == 2 and after.add(ada).table().get(2) == Ok(ada)
+	Book.sorted(after) == Book.sorted(before) and after.next_id() == 2 and Book.person(after.add(ada).table(), 2) == Ok(ada)
 }
 
 ## Reopening after deletion keeps both the surviving key and the next
@@ -373,9 +394,9 @@ expect {
 	reopened_empty = Book.from_storage(Book.to_storage(empty.table(), empty.next_id()))?
 	restored.sorted() == [{ id: 1, contact }]
 		and restored.next_id() == 3
-		and filled.table().get(3) == Ok(contact)
+		and Book.person(filled.table(), 3) == Ok(contact)
 		and reopened_empty.sorted().is_empty()
-		and reopened_empty.add(contact).table().get(3) == Ok(contact)
+		and Book.person(reopened_empty.add(contact).table(), 3) == Ok(contact)
 }
 
 ## A snapshot with mismatched, duplicate or out-of-range keys is invalid.
@@ -390,8 +411,8 @@ expect {
 expect {
 	contact = Contact.validate({ ..Contact.blank, name: "Ada Bell" })?
 	book = Book.empty().add(contact).add(contact).remove(0)
-	rows = Book.append_rows(book.table(), book.next_id(), [contact, contact])
-	rows.len() == 3 and !rows.contains(0) and rows.get(1) == Ok(contact) and rows.get(3) == Ok(contact)
+	lines = Book.append_people(book.table(), book.next_id(), [contact, contact])
+	Book.matches(lines, "", Bool.False).total == 3 and Book.person(lines, 0).is_err() and Book.person(lines, 1) == Ok(contact) and Book.person(lines, 3) == Ok(contact)
 }
 
 ## An imported compound family name is ordered by the complete component.
@@ -403,44 +424,42 @@ expect {
 ## The opening selection agrees with the table order after a deletion.
 expect {
 	contacts = ["Paul Allen", "Amy Zimmer", "Anne Allen", "Paul Allen"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
-	book = Book.from_contacts(contacts).remove(2)
-	selected = book.first_selection()
-	selected.len() == 1 and selected.contains(0) and Book.empty().first_selection().len() == 0
+	Book.from_contacts(contacts).remove(2).first() == Ok(0) and Book.empty().first().is_err()
 }
 
-## Filtering can hide a selection. Only matching keys enter a bulk delete.
-expect {
-	contacts = ["Ada Bell", "Lin Park", "Zoe Bell"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
-	table = Book.from_contacts(contacts).table()
-	all = Book.select_all_shown(table, "")
-	bells = Book.select_all_shown(table, " BELL ")
-	Book.shown(table, all, "Bell") == Several(2)
-		and Book.shown(table, bells, "Park") == Nobody
-		and Book.selected_ids_shown(table, all, "Bell").sort_by(|id| id) == [0, 2]
-		and bells.len() == 2 and bells.contains(0) and bells.contains(2)
+## The rows of the directory for a query, in its order.
+shown_lines : Book.Lines, Str, Book.Order, Bool -> List(Str)
+shown_lines = |contacts, search, order, grouped| {
+	{ keep, sort } = Book.plan({ search, order, letters: Book.matches(contacts, search, grouped).letters })
+	kept = contacts.to_list().keep_if(|{ key, row }| keep(key, row))
+	kept.sort_by(|{ key, row }| sort(key, row)).map(
+		|{ row, .. }| match row {
+			Letter(letter) => letter
+			Person(contact) => contact.name
+		},
+	)
 }
 
-## Preserve repeated family initials and the complete leading Unicode scalar.
+## Each heading is before its people in both directions, repeated initials
+## share one, and it is the complete leading Unicode scalar.
 expect {
-	cards = ["Ada Bell", "Bea brown", "Lin 林", "Zoe Éta"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
-	rows = Book.from_contacts(cards).sorted()
-	match Book.sectioned(rows.map(|row| Book.sort_key(row.id, row.contact))) {
-		[Letter("B"), Person(a), Person(b), Letter("É"), Person(c), Letter("林"), Person(d)] => [a, b, c, d] == rows.map(|row| row.id)
-		_ => Bool.False
-	}
+	cards = ["Lin 林", "Ada Bell", "Zoe Éta", "Bea brown", "Cher"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	contacts = Book.from_contacts(cards).table()
+	down = shown_lines(contacts, "", Book.default_order, Bool.True)
+	up = shown_lines(contacts, "", { column: Name, direction: Descending }, Bool.True)
+	down == ["B", "Ada Bell", "Bea brown", "C", "Cher", "É", "Zoe Éta", "林", "Lin 林"]
+		and up == ["林", "Lin 林", "É", "Zoe Éta", "C", "Cher", "B", "Bea brown", "Ada Bell"]
 }
 
-expect Book.sectioned([]) == []
-
-## A heading must not borrow a hidden contact’s key, even after a deletion.
+## A search shows the headings of its matches and no others, and none in an
+## order without headings.
 expect {
-	cards = ["Ada Bell", "Bea Brown", "Lin Park", "Zoe Young"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
-	book = Book.from_contacts(cards).remove(1)
-	lines = Book.directory(book.table(), "Park", Book.default_order, Bool.True)
-	lines.len() == 2 and lines.get(2) == Ok(Person(2))
-		and !lines.contains(0) and !lines.contains(3)
-		and lines.fold(Bool.False, |found, _, row| found or row == Letter("P"))
-		and Book.directory(book.table(), "no matches", Book.default_order, Bool.True).len() == 0
+	cards = ["Ada Bell", "Lin Park", "Zoe Bell"].keep_oks(|name| Contact.validate({ ..Contact.blank, name }))
+	contacts = Book.from_contacts(cards).table()
+	shown_lines(contacts, "Park", Book.default_order, Bool.True) == ["P", "Lin Park"]
+		and shown_lines(contacts, " BELL ", Book.default_order, Bool.False) == ["Ada Bell", "Zoe Bell"]
+		and shown_lines(contacts, "no matches", Book.default_order, Bool.True).is_empty()
+		and Book.matches(contacts, "bell", Bool.True) == { count: 2, total: 3, letters: ["B"] }
 }
 
 ## A control character pasted into a field or a tag must not make the saved
@@ -449,5 +468,5 @@ expect {
 	pasted = "a\u(0001)\u(0008)b\u(007F)"
 	contact = Contact.validate({ name: pasted, company: pasted, email: pasted, phone: pasted, city: pasted, note: pasted })?.with_tags([pasted])
 	table = Book.from_contacts([contact]).table()
-	Book.from_storage(Book.to_storage(table, 2)).map_ok(|book| book.table().fold([], |all, _, held| all.append(held))) == Ok([contact])
+	Book.from_storage(Book.to_storage(table, 2)).map_ok(|book| Book.everyone(book.table())) == Ok([contact])
 }

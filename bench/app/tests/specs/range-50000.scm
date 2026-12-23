@@ -6,8 +6,6 @@
   (setup
     (local-storage "bench-scenario" "table")
     (local-storage "bench-size" "200000"))
-  (limits
-    (event 2 :engine-and-roc 15 :fix "plans/collections/16-selection-ranges.md"))
   (steps
     (expect-metric-delta-at-most rows_created 150)
     (select (list-row 1))

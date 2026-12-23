@@ -163,10 +163,10 @@ In Contacts, click *Name* to group the search results by family name.
 Scroll to the first person under *L*. The letter takes one row, so the
 next row holds a contact. Selecting a range skips the letter.
 
-Filter and sort the contacts first. Then call `Book.sectioned` to insert
-a `Letter` before the first `Person` of each group. This order keeps the
-list free of headings for groups with no matches. Preserve the person's
-key so the selection survives a change of order.
+The table holds a `Letter` row for each letter beside the `Person` rows. The
+query sorts by letter first and puts the heading before its people. It names the
+letters that have a match, so a search leaves no heading without people. In
+another order the query shows no headings, and the rows stay the same.
 
 Contacts uses `initial_rows: 64` to fill its 405-point opening
 height with room to scroll. The first window includes both headings
@@ -182,39 +182,22 @@ headings with their rows in a windowed table.
 [#select-several-rows]
 === Select several rows
 
-Set `selection: Many({ count, on_select_range: handler })` on the list. Give the
-selected keys a table cell of their own. Each key needs only an empty
-record as its value. Use `Engine.keyed_table` to read just the entry for the current
-row, then pass `picked.lift().select()` to `selected` inside the
-windowed template.
+Describe the rows with `Engine.selectable_table`, which also holds what is
+selected. Say which rows the user can't select:
 
 [source,roc]
 ----
 include::../examples/contacts/src/main.roc[tag=contact-selection]
 ----
 
-In `on_select`, combine the row's key and the change with
-`Engine.handle_by`. For `Replaced`, start a new table containing just
-that key. For `Added`, insert it. For `Removed`, remove it. Clear the
-table in `on_deselect`, which means that the user cleared everything.
-
-A Shift-click or a drag sends the keys of its rows to `on_select_range` in
-one event. A drag sends `Replaced(keys)`,
-so rows selected earlier and scrolled out of sight leave the selection too.
-A Shift-click sends `Changed({ added, removed })`, because a shorter range also
-takes rows out. Change the table once for all the keys:
+Then give the table to `Ui.table_list` as `SelectMany`. The engine applies each
+click and key press to the selection, for rows that have not loaded too. A
+range skips the headings. Contacts only says what a double-click does:
 
 [source,roc]
 ----
 include::../examples/contacts/src/main.roc[tag=contact-range]
 ----
-
-The keys include those of any letters in the range. `Book.apply_range` skips
-a key that belongs to no contact. It writes a few keys one by one, and
-builds the table again in one pass when there are many.
-
-`count` tells the list how many rows are selected. A table knows its `len`
-without counting.
 
 Click a contact and Shift-click another two rows away. The detail pane
 shows *3 contacts selected*. Command-click the middle row to remove it
@@ -223,10 +206,17 @@ the first contact, press Shift-Down, then Shift-Space to drop the
 middle contact and Shift-Down to add the third.
 
 [specs="examples/contacts/tests/specs/keyboard-multi.scm"]
-To let Command-A select every match, give `Many`
-an `on_select_all: Handled(handler)` that builds the set from the
-current search. Use those same keys to delete the selected contacts
-together.
+Command-A selects every match of the search and nothing else. Contacts that were
+selected before a search stay selected while it hides them, but a command must act
+only on what the user sees. `Engine.handle_shown`
+finds those keys when the user presses *Delete*:
+
+[source,roc]
+----
+include::../examples/contacts/src/main.roc[tag=contact-delete]
+----
+
+xref:ui.adoc#list-table-selection[Rows of a table] lists every gesture.
 
 [specs="tests/apps/builders/tests/specs/table-tiles.scm"]
 [#show-a-grid-of-tiles]
@@ -264,8 +254,8 @@ link:https://raw.githubusercontent.com/lukewilliamboswell/roc-native-macos/main/
 
 === Give each contact a stable key
 
-Put the directory and the detail card in a `Ui.hstack`. Keep the contacts
-in one table keyed by a number. Keep the selected keys in a separate table.
+Put the directory and the detail card in a `Ui.hstack`. Key the rows of the
+directory by a number that belongs to the contact.
 A name can change and two people can share it. A row's position also
 changes when the user filters the list or corrects a spelling.
 
@@ -274,26 +264,23 @@ changes when the user filters the list or corrects a spelling.
 include::../examples/contacts/src/main.roc[tag=contact-directory]
 ----
 
-`Book.directory` filters on name, company and city. `Ui.table_list`
-tells the engine which rows of that directory are visible.
-`Book.sort_key_by` orders matches by the
+`Book.plan` filters on name, company and city, and orders the matches by the
 chosen column and direction, initially by family name, given names
-and then key. A click on a row stores its key. The detail pane shows the card for
-one key or the number of selected contacts.
+and then key. The rows of the table stay as they are while the user
+searches and sorts. `Ui.table_list` tells the engine which of them are visible.
+The detail pane shows the card of the one selected contact, or how many are
+selected. `Engine.selected_in` gives it both for the rows that the search shows.
 
 [#own-the-selection]
 === Own the selection
 
-A single-selection list can keep the key in a cell and use
-`Engine.keyed_maybe`. Call `select()` for each row's required
-`selected` signal. Inside a `table_list` template, lift the selection
-into the window context. Only the rows gaining and losing the
-highlight need to update.
+In a list of one row at a time, use `SelectOne` in place of `SelectMany`. The
+table then holds at most one selected row.
 
-Contacts uses xref:lists.adoc#select-several-rows[several selected keys].
-A search can hide a selected card. Keep its key in the table to
-restore its highlight when it matches again. Use `on_activate` to
-open an editor for the double-clicked row.
+A handler can change the selection as well. After Contacts saves a new card, it
+selects the new row with `cells.contacts.selection.select`, in the same turn in which
+it adds the row. A search can hide a selected card. It stays selected and shows
+its highlight when it matches again.
 
 === Save a draft once
 

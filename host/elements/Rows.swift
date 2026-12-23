@@ -39,6 +39,7 @@ protocol RowPresenter: AnyObject {
     func preparedRowRange() -> Range<Int>
     func isDisplayedRowStale(at index: Int, expected: Node?) -> Bool
     var allowsMultipleSelection: Bool { get }
+    var ranges: Bool { get }
     func applyRowChange(_ change: RowBatchChange, selecting indexes: IndexSet)
     func isSelectable(_ row: Node) -> Bool
     func isSectionHeader(_ row: Node) -> Bool
@@ -51,6 +52,7 @@ protocol RowPresenter: AnyObject {
 
 extension RowPresenter {
     func isSectionHeader(_ row: Node) -> Bool { false }
+    var ranges: Bool { false }
 }
 
 @MainActor
@@ -352,7 +354,7 @@ final class RowModel {
         bulk = false
         selectedIndexes = selected
         let count = owner.attrs["selected-count"].flatMap { Int($0) } ?? 0
-        let forgets = !keepsPlaces || !presenter.allowsMultipleSelection
+        let forgets = !keepsPlaces || !presenter.ranges
         if forgets { selection.forget(total: total, count: count) }
         if selection.count(count) || forgets { checkAnchor() }
         // The rows of a short list are all here when a gesture asks.
@@ -422,7 +424,7 @@ final class RowModel {
 
     /// Bring what the list knows up to date before a gesture reads it.
     func observeSelection() {
-        guard let presenter, presenter.allowsMultipleSelection else { return }
+        guard let presenter, presenter.ranges else { return }
         var blocked = IndexSet()
         for (offset, row) in rows.enumerated() where !presenter.isSelectable(row) { blocked.insert(start + offset) }
         let changed = selection.observe(start..<(start + rows.count), selected: selectedIndexes.subtracting(blocked), blocked: blocked)

@@ -324,36 +324,40 @@ valid_ranges : List({ start : U8, count : U8 }) -> Bool
 valid_ranges = |sample| {
 	runs = sample.map(|run| { start: run.start.to_u64(), count: run.count.to_u64() })
 	last = runs.fold(0, |most, run| U64.max(most, run.start + run.count))
-	tagged = |tag, rows| rows.map(|window| { tag, window })
-	keys = |rows| rows.map(|{ start, count }| [start, count]).join()
-	found = |tag, rows| rows.map(|{ start, count }| { tag, keys: [start, count] })
 	odd = runs.keep_if(|{ start, .. }| start % 2 == 1)
 	even = runs.keep_if(|{ start, .. }| start % 2 == 0)
-	each = [
-		(Replaced(runs), tagged(Replaced, runs), found(Replaced, runs), Replaced(keys(runs))),
-		(Changed({ added: odd, removed: even }), tagged(Added, odd).concat(tagged(Removed, even)), found(Added, odd).concat(found(Removed, even)), Changed({ added: keys(odd), removed: keys(even) })),
-	].all(
-		|(change, windows, answer, joined)| {
+	each = [Replaced(runs), Changed({ added: odd, removed: even })].all(
+		|change| {
 			word = ListWords.row_ranges_word({ total: 300, change })
 			short = ListWords.row_ranges_word({ total: U64.max(last, 1) - 1, change })
 			if runs.is_empty() and change != Replaced([]) {
-				ListWords.parse_row_ranges(word).is_err() and ListWords.parse_ordered_ranges("order 7\n${word}").is_err()
+				ListWords.parse_row_ranges(word).is_err()
 			} else {
 				ListWords.parse_row_ranges(word) == Ok({ total: 300, change })
 					and (runs.is_empty() or ListWords.parse_row_ranges(short).is_err())
-					and ListWords.parse_ordered_ranges("order 7\n${word}") == Ok({ order: 7, windows })
-					and ListWords.key_ranges(answer) == joined
 			}
 		},
 	)
 	each and ["", "replaced", "replaced x", "changed 3", "replaced 3\n", "3\n0 1", "added 3\n0 1", "changed 3\n0 1", "changed 3\nreplaced 0 1", "replaced 3\nadded 0 1", "replaced 3\n0 0", "changed 3\nremoved 0", "changed 3\nadded 0 1\n", "replaced x\n0 1", "replaced 3\n3 1"].all(
-		|bad| ListWords.parse_row_ranges(bad) == Err(BadRowRanges(bad))
-			and ListWords.parse_ordered_ranges("order 7\n${bad}") == Err(BadRowRanges("order 7\n${bad}")),
+		|bad| ListWords.parse_row_ranges(bad) == Err(BadRowRanges(bad)),
 	)
-		and ["replaced 3\n0 1", "order \nreplaced 3\n0 1", "order x\nreplaced 3\n0 1", "7\nreplaced 3\n0 1"].all(
-			|bad| ListWords.parse_ordered_ranges(bad) == Err(BadRowRanges(bad)),
-		)
 }
+
+## Each gesture of a `table_list` reads back as it was written, and a text in
+## any other form is refused.
+valid_gestures : U64, U64, U64 -> Bool
+valid_gestures = |number, order, place| {
+	by = place.to_i64_wrap()
+	[Only(place), Toggle(place), ToggleAlone(place), ToggleFocus, Extend(place), Everything, Nothing, Step({ by, extend: Bool.False }), Step({ by: 0 - by, extend: Bool.True }), Activate(Focus), Activate(At(place))].all(
+		|gesture| ListWords.parse_gesture(ListWords.gesture_word({ number, order, gesture })) == Ok({ number, order, gesture }),
+	)
+}
+
+expect valid_gestures(1, 0, 0) and valid_gestures(U64.highest, 7, 99_999)
+
+expect ["", "1", "1 2", "1 2 only", "1 2 only x", "1 2 only 03", "1 2 only 3 4", "1 2 everything 3", "1 2 step", "1 2 step +1", "-1 2 only 3", "1  2 only 3", "1 2 Only 3"].all(
+	|bad| ListWords.parse_gesture(bad) == Err(BadGesture(bad)),
+)
 
 valid_select_change : Str -> Bool
 valid_select_change = |word| {

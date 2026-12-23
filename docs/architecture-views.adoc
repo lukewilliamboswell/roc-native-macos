@@ -46,8 +46,9 @@ The host uses the native views straight from the builder table for these
 wire names:
 
 * Stacks, scrolling and list views use `ui-vstack, ui-hstack, ui-scroll, ui-list, ui-row`.
-  The list's `selection` is `one` or `many`. A row's `selected` attribute
-  takes `true` or `false`. The list receives `deselect`, `select-all` and `select-range`.
+  The list's `selection` is `none`, `one` or `many`. A row's `selected` attribute
+  takes `true` or `false`. The list of a selectable table receives `gesture`.
+  Other lists receive `deselect`, `select-all` and `select-range`.
   A `select-range` payload is a change and the number of rows shown, then a line
   for each run of rows (start and count). After `replaced 200000` a line is
   `1 2999`. After `changed 200000` it is `added 1 2999` or `removed 4000 12`.
@@ -636,7 +637,10 @@ a text that stands for what decides which rows are shown. A change after the fir
 `N`, set by `Ui.table_list` from its window and by `Ui.paged_list` from the app's page: the list is windowed, and its element children are the table's rows from row `N`. AppKit: the table row of the first child; see xref:architecture-views.adoc#lists[Lists].
 
 `view-order` (list)::
-`N`, set by the engine's `view_ranges` for a `Ui.table_list` with `selection: Many`: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it at the head of `select-range`.
+`N`, set by the engine's `row_gestures` for a `Ui.table_list` with selectable rows: a number for the order of all the rows, changed whenever they move. AppKit: none; the list puts it in each `gesture`.
+
+`gesture-answer` (list)::
+`NUMBER` or `NUMBER ROW`, set by the engine after each gesture: the gesture's number and the row that it went to. AppKit: the list scrolls to the row if the number is that of its last gesture.
 
 `view-rows` (list)::
 `N`, set by the engine's `table_view` on its parent (`count: Counted("view-rows")`): how many rows the view keeps. AppKit: the table's `numberOfRows` for a windowed list.
@@ -922,7 +926,34 @@ held window loses its highlight, including when another row now occupies
 its index. Two held selected rows produce a fatal diagnostic in
 `one` mode.
 
-In `many` mode each gesture asks for one change of the whole selection, and
+The engine keeps the selection of a `Ui.table_list`. It knows every row and the
+order, so the list only says what the user did. Each click and key press sends one
+`gesture`, a line of the gesture's number, the `view-order` drawn, a verb and
+for some verbs a number:
+
+[cols="1,2",options="header"]
+|===
+| Verb | What the user did
+| `only`, `toggle`, `toggle-alone`, `extend`, `activate`, each with a row | a click, a Command-click in a list of many or one, a Shift-click, a double-click
+| `step`, `extend-step`, each with a count | an arrow key without and with Shift, negative for up. Option sends the greatest count
+| `toggle`, `activate` | Shift-Space and Return, on the row that the user went to last
+| `everything`, `nothing` | Select All, and a click below the rows
+|===
+
+A row in a gesture is a place in the order drawn. A turn that waits, such as the
+one for an edit that the click ended, can move the rows. The list therefore keeps
+the row's node, runs those turns, and only then looks up its place. The turn for the
+gesture follows at once. A row that has not loaded has no node, so its place is
+sent as it was drawn.
+
+AppKit follows a plain press, because it can become a drag. The list sends `only`
+for the row where the drag began and `extend` for its last. An accessibility client
+sets all the highlighted rows at once. While one of those it read stays, the
+list sends a `toggle` for each row that changed. Otherwise the new rows replace the
+selection. The list never shows a highlight of its own: it takes back AppKit's and
+shows the rows whose `selected` is true.
+
+In a `Ui.paged_list` with `selection: Many`, each gesture asks for one change of the whole selection, and
 the app applies it to the rows it has selected outside the window too. AppKit
 applies its rules to its own highlights, which lack those rows, so the list
 applies the same rules itself. `ListSelection` keeps what the list knows by
@@ -970,12 +1001,6 @@ Turns run while the user drags over the rows. AppKit extends the drag from
 the table's own selection, so until the release the list neither shows the
 app's selection nor reloads the table. The app then replaces its selection
 with the rows that were highlighted, by their place in the order on screen.
-
-A `Ui.table_list` names rows by key, so its engine view writes a
-`view-order` number that changes whenever the rows move. The host puts the
-number it drew at the head of the payload, and the view turns the positions
-into its own keys. The host computes the positions from its
-last batch and the turn starts at once, so they match the rows shown.
 
 [mermaid]
 ----

@@ -41,9 +41,9 @@ view : () -> Elem(Engine.StoreRoot(_))
 view = ||
 	Ui.table_list(
 		{ sort: Engine.const(Unsorted), label: "Dates", width: Fixed(220), opening_height: 120 },
-		cells.dates,
+		Rows(cells.dates),
 		{ query: cells.start.signal(), plan },
-		|_, date| row(date),
+		|_, date| Ui.table_row({}, [row(date)]),
 	)
 
 row : State(ctx, GregorianDate) -> Elem(ctx)

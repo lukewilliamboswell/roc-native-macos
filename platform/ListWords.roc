@@ -231,33 +231,52 @@ ListWords :: [].{
 		Str.join_with(lines, "\n")
 	}
 
-	## Read the ranges of a list whose engine names its order, such as
-	## `order 7` on a line before the ranges.
-	parse_ordered_ranges : Str -> Try(Engine.AskedRanges(SelectChange), [BadRowRanges(Str)])
-	parse_ordered_ranges = |word|
-		match word.split_first("\n") {
-			Ok({ before, after }) if before.starts_with("order ") and decimal(before.drop_prefix("order ")) => {
-				order = U64.from_str(before.drop_prefix("order ")) ? |_| BadRowRanges(word)
-				{ change, .. } = ListWords.parse_row_ranges(after) ? |_| BadRowRanges(word)
-				tagged = |tag, rows| rows.map(|window| { tag, window })
-				windows = match change {
-					Replaced(rows) => tagged(Replaced, rows)
-					Changed({ added, removed }) => tagged(Added, added).concat(tagged(Removed, removed))
-				}
-				Ok({ order, windows })
-			}
-			_ => Err(BadRowRanges(word))
+	## Encode what the user did on a list, as the native table sends it: the
+	## gesture's number, the order of the rows that it saw, and the gesture. A
+	## place counts from 0.
+	gesture_word : Engine.AskedGesture -> Str
+	gesture_word = |{ number, order, gesture }| {
+		text = match gesture {
+			Only(place) => "only ${place.to_str()}"
+			Toggle(place) => "toggle ${place.to_str()}"
+			ToggleAlone(place) => "toggle-alone ${place.to_str()}"
+			ToggleFocus => "toggle"
+			Extend(place) => "extend ${place.to_str()}"
+			Everything => "everything"
+			Nothing => "nothing"
+			Step({ by, extend }) => "${if (extend) "extend-step" else "step"} ${by.to_str()}"
+			Activate(Focus) => "activate"
+			Activate(At(place)) => "activate ${place.to_str()}"
 		}
+		"${number.to_str()} ${order.to_str()} ${text}"
+	}
 
-	## Join the keys the engine found for the runs of one gesture. Only
-	## `Replaced` can name no rows.
-	key_ranges : List(Engine.RangeKeys(SelectChange, k)) -> RangeChange(List(k))
-	key_ranges = |found| {
-		of = |wanted| found.keep_if(|{ tag, .. }| tag == wanted).map(|{ keys, .. }| keys).join()
-		match found {
-			[] | [{ tag: Replaced, .. }, ..] => Replaced(of(Replaced))
-			_ => Changed({ added: of(Added), removed: of(Removed) })
+	## Read a gesture, only in the form that `gesture_word` writes.
+	parse_gesture : Str -> Try(Engine.AskedGesture, [BadGesture(Str)])
+	parse_gesture = |word| {
+		count = |text| U64.from_str(text).map_err(|_| BadGesture(word))
+		steps = |text| I64.from_str(text).map_err(|_| BadGesture(word))
+		found = match word.split_on(" ") {
+			[number, order, .. as rest] => {
+				gesture = match rest {
+					["only", place] => Only(count(place)?)
+					["toggle", place] => Toggle(count(place)?)
+					["toggle"] => ToggleFocus
+					["toggle-alone", place] => ToggleAlone(count(place)?)
+					["extend", place] => Extend(count(place)?)
+					["everything"] => Everything
+					["nothing"] => Nothing
+					["step", by] => Step({ by: steps(by)?, extend: Bool.False })
+					["extend-step", by] => Step({ by: steps(by)?, extend: Bool.True })
+					["activate"] => Activate(Focus)
+					["activate", place] => Activate(At(count(place)?))
+					_ => return Err(BadGesture(word))
+				}
+				{ number: count(number)?, order: count(order)?, gesture }
+			}
+			_ => return Err(BadGesture(word))
 		}
+		if (ListWords.gesture_word(found) == word) Ok(found) else Err(BadGesture(word))
 	}
 
 	## Read the change, the total and the runs, which must lie within it.

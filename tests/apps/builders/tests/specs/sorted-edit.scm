@@ -7,4 +7,7 @@
     (fill (editable-text "Ash") "Zelkova")
     (select (list-row "Elm") :shift)
     (expect-visible (editable-text "Zelkova"))
-    (expect-visible (text "Range requested: Changed({ added: [4, 5], removed: [] })"))))
+    (expect-visible (text "3 selected"))
+    (expect-selected (list-row 1) true)
+    (expect-selected (list-row 3) true)
+    (expect-selected (list-row 4) false)))

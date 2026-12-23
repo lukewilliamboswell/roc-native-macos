@@ -59,17 +59,22 @@ Use `kind: SectionHeader` on a row to start a section. The list's
 The view argument to `Ui.table_list` is now a `Ui.ListView`. Set
 `initial_rows` in that record to change the first window from 100 rows.
 
-Set `selection: Many({ count, on_select_range: handler })` to select several
-rows, where `count` is a signal of the number of rows selected. A
-row's `on_select` now receives a `Ui.SelectChange`. A single-selection
-handler can ignore the argument. The rows of a Shift-click or a drag arrive in
-one event, `Replaced(rows)` or `Changed({ added, removed })`:
-a `Ui.KeyRanges` from a `Ui.table_list` and a `Ui.RowRanges` from a `Ui.list`.
-A drag, a click or a Command-click also has the right effect on rows selected
-outside the window, and Command-click on the last highlighted row removes that
-row instead of sending `on_deselect`. When an assistive app takes out every
-highlighted row of a list without `on_deselect`, the change is `Replaced` with no
-rows.
+The engine keeps the selection of a `Ui.table_list`. Describe the table with
+`Engine.selectable_table` and pass it as `SelectMany({ table })` or
+`SelectOne({ table })`. A list that only shows rows takes `Rows(table)`. Its template
+returns a `Ui.table_row`, which has no `selected` or `on_select`. Clicks and keys
+work on rows that have not loaded, and none is lost when the user is faster than the
+app. Remove the app's own selected keys and its handlers for them:
+`cells.table.selection`, `Engine.selected_in` and `Engine.handle_shown` replace them.
+
+`Ui.list` selects one row at a time. For several rows use a `table_list`.
+A `Ui.paged_list` takes `selection` in its `Ui.PageSource`, with a `Ui.PageRanges`
+for the rows of a Shift-click or a drag, `Replaced(rows)` or
+`Changed({ added, removed })`. A row's `on_select` now receives a
+`Ui.SelectChange`. A handler for a single selection can ignore it.
+
+Shift-Option-Up and Shift-Option-Down in a `table_list` keep the other selected rows, as a
+Shift-click does.
 
 A Shift-click nearer to the anchor now makes the range smaller, as in other Mac
 apps. A change of the selection alone no longer measures the window. The arrow

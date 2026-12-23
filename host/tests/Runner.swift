@@ -121,15 +121,23 @@ enum Runner {
         NSApp?.discardEvents(matching: .any, before: nil)
         limit.start(test.name)
         defer { limit.stop() }
+        let press = PressLimit()
+        defer { press.stop() }
         let cost = CaseCost()
         do {
             // No run loop empties a pool here.
             try autoreleasepool { try test.body() }
         } catch {
-            report(error, test)
-            return nil
+            if press.problem == nil {
+                report(error, test)
+                return nil
+            }
         }
         let elapsed = cost.elapsed
+        if let problem = press.problem {
+            fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)
+            return nil
+        }
         #if !HOST_TEST_SANITIZED
         if judged, let problem = cost.problem(elapsed: elapsed) {
             fputs("FAIL \(test.file):\(test.line): \(test.name) \(problem)\n", __stderrp)

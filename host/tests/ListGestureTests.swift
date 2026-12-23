@@ -1,0 +1,266 @@
+import AppKit
+@testable import HostCore
+@testable import HostTestSupport
+@testable import RocHost
+
+/// The list of a `table_list` tells the engine what the user did, and shows
+/// what the engine answers. These tests hold what it sends: each click and key
+/// press once, in order, also for a row that has not loaded.
+@MainActor
+enum ListGestureTests {
+    private static let list: UInt32 = 10, firstRow: UInt32 = 100
+    private static let total = 1_000, held = 4
+
+    static let cases: [Case] = [
+        Case("ListGestureTests.keysAreSentOneByOne") {
+            try withList(keys: true) { host, box in
+                try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+                let keys = Array(repeating: "ArrowDown", count: 30) + ["ArrowUp", "shift+ArrowDown", "shift+ArrowUp",
+                    "opt+ArrowDown", "shift+opt+ArrowUp", "shift+Space", "Enter"]
+                for key in keys {
+                    guard case .delivered = host.press(key) else { throw ItfProblem("Could not press \(key).") }
+                }
+                try expect(Array(repeating: "step 1", count: 30) + ["step -1", "extend-step 1", "extend-step -1",
+                    "step \(Int64.max)", "extend-step \(-Int64.max)", "toggle", "activate"])
+            }
+        },
+        Case("ListGestureTests.clicksReachRowsThatHaveNotLoaded") {
+            try withList { _, box in
+                box.select(row: 900, gesture: .plain)
+                box.select(row: 700, gesture: .command)
+                box.select(row: 800, gesture: .shift)
+                box.activate(row: 600)
+                box.requestSelectAll()
+                box.deselectAll()
+                try expect(["only 900", "toggle 700", "extend 800", "activate 600", "everything", "nothing"])
+            }
+        },
+        Case("ListGestureTests.nativeClicks") {
+            try withList { _, box in
+                try click(box, row: 1)
+                try click(box, row: 2, .command)
+                try click(box, row: 7, .shift)
+                try click(box, row: 1, [.command, .shift])
+                try click(box, row: 3, clicks: 2)
+                try expect(["only 1", "toggle 2", "extend 7", "toggle 1", "activate 3"])
+                try check(box.selectedRows.isEmpty, "The list showed a selection that the engine did not give it.")
+            }
+        },
+        Case("ListGestureTests.dragSelectsARange") {
+            try withList { _, box in
+                try click(box, row: 1, dragTo: 3)
+                try expect(["only 1", "extend 3"])
+            }
+        },
+        Case("ListGestureTests.dragUp") {
+            try drag(from: 3, to: 1, sends: ["only 3", "extend 1"])
+        },
+        Case("ListGestureTests.dragSelectsWhereItEnds") {
+            try drag(selection: "one", from: 1, to: 3, sends: ["only 3"])
+        },
+        Case("ListGestureTests.dragFromARowThatBecomesAHeading") {
+            try drag(from: 1, to: 3, sends: ["only 2", "extend 3"]) { host in
+                host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 1))
+            }
+        },
+        Case("ListGestureTests.clickOnARowThatLeaves") {
+            try drag(from: 1, to: 1, sends: []) { host in
+                host.apply([0] + AlertTests.attr("view-order", "2", at: list) + AlertTests.attr("view-rows", String(total - 1), at: list)
+                    + AlertTests.remove(firstRow + 1))
+            }
+        },
+        Case("ListGestureTests.dragInANewOrder") {
+            // The pressed row moves to the middle of the range.
+            try drag(from: 1, to: 3, sends: ["only 1", "extend 3"]) { host in
+                host.apply([0] + AlertTests.attr("view-order", "2", at: list) + row(99, before: firstRow))
+            }
+        },
+        Case("ListGestureTests.dragUpFromARowNoLongerHeld") {
+            try drag(from: 3, to: 1, sends: ["only 3", "extend 1"]) { host in
+                host.apply([0] + AlertTests.remove(firstRow + 3))
+            }
+        },
+        Case("ListGestureTests.clickOnARowHeldAgain") {
+            // The row left the held rows and came back as another node.
+            try drag(from: 3, to: 3, sends: ["only 3"]) { host in
+                host.apply([0] + AlertTests.remove(firstRow + 3))
+                host.apply([0] + row(99))
+            }
+        },
+        Case("ListGestureTests.oneRowList") {
+            try withList(selection: "one") { _, box in
+                try click(box, row: 1)
+                try click(box, row: 2, .shift)
+                try click(box, row: 2, .command)
+                try expect(["only 1", "only 2", "toggle-alone 2"])
+            }
+        },
+        Case("ListGestureTests.unselectableList") {
+            try withList(selection: "none", listens: false) { _, box in
+                try click(box, row: 1)
+                try check(AlertTests.events.isEmpty && box.selectedRows.isEmpty, "A list that only shows rows took a click.")
+            }
+        },
+        Case("ListGestureTests.clickNamesItsRowAfterAnEarlierTurn") {
+            // A turn that waits puts a row first, so each held row moves down.
+            for modifiers: NSEvent.ModifierFlags in [[], .command, .shift] {
+                try withList { host, box in
+                    AlertTests.answer = { event in
+                        guard String(decoding: event.payload, as: UTF8.self) == "sort" else { return [0] }
+                        return [0] + AlertTests.attr("view-order", "2", at: list) + row(99, before: firstRow)
+                    }
+                    defer { AlertTests.answer = nil }
+                    let place = clickPoint(box, row: 1)
+                    host.turnQueue.enqueue(QueuedEvent(node: list, handler: list, payload: Array("sort".utf8)))
+                    try click(box, at: place, modifiers)
+                    let verb = modifiers == .command ? "toggle" : modifiers == .shift ? "extend" : "only"
+                    let words = AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self) }
+                    try check(words == ["sort", "1 2 \(verb) 2"], "A click went to another row than the user saw: \(words).")
+                }
+            }
+        },
+        Case("ListGestureTests.assistiveAppChangesRows") {
+            try withList { host, box in
+                host.apply([0] + AlertTests.attr("selected", "true", at: firstRow) + AlertTests.attr("selected", "true", at: firstRow + 1))
+                for (rows, sent) in [([0, 1, 3], ["toggle 3"]), ([1], ["toggle 0"]), ([2, 3], ["only 2", "extend 3"]), ([], ["nothing"])] {
+                    AlertTests.events.removeAll()
+                    box.table.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+                    try expect(sent)
+                    try check(Array(box.selectedRows) == [0, 1], "The list displayed the change before the engine accepted it.")
+                }
+            }
+        },
+        Case("ListGestureTests.onlyAnAnswerScrolls") {
+            try withList { host, box in
+                box.select(row: 900, gesture: .plain)
+                host.apply([0] + AlertTests.attr("gesture-answer", "1 900", at: list))
+                try check(box.visibleRowRange().contains(900), "The list did not show the row that the user went to.")
+                box.scroll(toRow: 0)
+                host.apply([0] + AlertTests.attr("view-order", "2", at: list))
+                try check(box.visibleRowRange().contains(0), "A new order scrolled the list.")
+                box.select(row: 500, gesture: .command)
+                box.select(row: 0, gesture: .plain)
+                host.apply([0] + AlertTests.attr("gesture-answer", "2 500", at: list))
+                try check(box.visibleRowRange().contains(0), "The list went back to the row of an earlier gesture.")
+            }
+        },
+    ]
+
+    private static func withList(selection: String = "many", listens: Bool = true, keys: Bool = false, _ run: (Host, ListBox) throws -> Void) throws {
+        try AlertTests.withHost(deferredWindow: !keys, nativeKeys: keys) { host in
+            var batch: [UInt8] = [0] + AlertTests.elem("ui-list", list, in: 0)
+            for (name, value) in [("label", "Rows"), ("selection", selection), ("height", "fixed:200"), ("window-start", "0"),
+                                  ("view-rows", String(total)), ("view-order", "1")] {
+                batch += AlertTests.attr(name, value, at: list)
+            }
+            if listens { batch += listen("gesture", at: list) }
+            for index in 0..<UInt32(held) { batch += row(firstRow + index) }
+            // A press on a titled window that isn't key only activates it, and this
+            // one stays hidden.
+            host.primaryWindow.window.styleMask = [.borderless]
+            host.apply(batch)
+            let box = try require(host.node(list).view as? ListBox, "Missing list.")
+            box.window?.layoutIfNeeded()
+            try MainLoop.wait { host.pending.posted == 0 }
+            AlertTests.events.removeAll()
+            try run(host, box)
+        }
+    }
+
+    private static func row(_ id: UInt32, before next: UInt32 = 0) -> [UInt8] {
+        var bytes: [UInt8] = [8]
+        for value in [id, list, next] { Wire.putU32(&bytes, value) }
+        bytes.append(0)
+        Wire.putStr(&bytes, "")
+        Wire.putStr(&bytes, "ui-row")
+        bytes.append(0)
+        return bytes + AlertTests.attr("kind", "item", at: id) + AlertTests.attr("selected", "false", at: id)
+            + AlertTests.text("Row \(id)", id + 1_000, in: id)
+    }
+
+    private static func listen(_ event: String, at id: UInt32) -> [UInt8] {
+        var bytes: [UInt8] = [11]
+        Wire.putU32(&bytes, id)
+        Wire.putU32(&bytes, id)
+        Wire.putStr(&bytes, event)
+        bytes.append(0)
+        Wire.putU32(&bytes, 0)
+        return bytes
+    }
+
+    private static func clickPoint(_ box: ListBox, row: Int) -> NSPoint {
+        box.table.convert(NSPoint(x: box.table.rect(ofColumn: 0).midX, y: box.table.rect(ofRow: row).midY), to: nil)
+    }
+
+    /// Press a row, let `change` run as a turn while AppKit follows the mouse, and
+    /// release at another row or at the same one.
+    private static func drag(selection: String = "many", from first: Int, to last: Int, sends wanted: [String],
+                             _ change: @escaping @MainActor (Host) -> Void = { _ in }) throws {
+        try withList(selection: selection) { host, box in
+            // The rows are measured as they are drawn, so ask for the place late. The
+            // release keeps the place of the last drag, because the row can be gone.
+            var place = NSPoint.zero
+            let mouse: @MainActor (NSEvent.EventType, Int) -> NSEvent? = { type, row in
+                if type != .leftMouseUp { place = clickPoint(box, row: row) }
+                return NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: box.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1,
+                                   pressure: type == .leftMouseUp ? 0 : 1)
+            }
+            var step = 0, tracking = false, changed = false
+            let script = Timer(timeInterval: 0.005, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    step += 1
+                    switch step {
+                    case 1 where first != last, 4 where first != last:
+                        if let event = mouse(.leftMouseDragged, last) { NSApp.postEvent(event, atStart: false) }
+                    case 2:
+                        MainActorHop.post {
+                            changed = tracking
+                            change(host)
+                        }
+                    case 7: if let event = mouse(.leftMouseUp, last) { NSApp.postEvent(event, atStart: false) }
+                    default: break
+                    }
+                }
+            }
+            let press = try require(mouse(.leftMouseDown, first), "Could not make the press.")
+            try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+            while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
+                                  inMode: .eventTracking, dequeue: true) != nil {}
+            RunLoop.main.add(script, forMode: .eventTracking)
+            defer { script.invalidate() }
+            tracking = true
+            box.table.mouseDown(with: press)
+            tracking = false
+            try check(changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
+            try expect(wanted)
+        }
+    }
+
+    private static func click(_ box: ListBox, row: Int, _ modifiers: NSEvent.ModifierFlags = [], clicks: Int = 1, dragTo last: Int? = nil) throws {
+        try click(box, at: clickPoint(box, row: row), modifiers, clicks: clicks, dragTo: last.map { clickPoint(box, row: $0) })
+    }
+
+    private static func click(_ box: ListBox, at point: NSPoint, _ modifiers: NSEvent.ModifierFlags, clicks: Int = 1, dragTo last: NSPoint? = nil) throws {
+        func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+            try require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: modifiers, timestamp: 0, windowNumber: box.window?.windowNumber ?? 0,
+                context: nil, eventNumber: 1, clickCount: clicks, pressure: 0), "Could not make a mouse event.")
+        }
+        // AppKit follows some presses until the release, and the list answers the
+        // others at once. Another test's release would end this one, so put these first.
+        NSApp.postEvent(try event(.leftMouseUp, last ?? point), atStart: true)
+        if let last { NSApp.postEvent(try event(.leftMouseDragged, last), atStart: true) }
+        box.table.mouseDown(with: try event(.leftMouseDown, point))
+        while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
+                              inMode: .eventTracking, dequeue: true) != nil {}
+    }
+
+    /// The gestures sent, which are numbered from the first of the list on.
+    private static func expect(_ wanted: [String]) throws {
+        let words = AlertTests.events.map { String(decoding: $0.payload, as: UTF8.self).split(separator: " ", maxSplits: 2).map(String.init) }
+        try check(words.map { $0.last ?? "" } == wanted, "The list sent \(words) in place of \(wanted).")
+        let numbers = words.compactMap { $0.first.flatMap { Int($0) } }
+        try check(zip(numbers, numbers.dropFirst()).allSatisfy { $1 == $0 + 1 }, "The gestures are numbered \(numbers).")
+    }
+}

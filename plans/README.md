@@ -60,7 +60,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
 | 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
-| 4. Apps and native UI | 20 | 6 | 8 | 6 |
+| 4. Apps and native UI | 21 | 6 | 8 | 7 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 43 | 8 | 21 | 14 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
@@ -85,7 +85,7 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 1 |
+| 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 2 |
 | 283 | [Charge the app for the time its own threads and waits take](observatory/19-charge-the-app-for-its-own-threads.md) | observatory | M |  |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
@@ -102,6 +102,7 @@ Split the list's row model first, then give each element kind one file, so every
 |---|---|---|---|---|
 | 278 | [Keep the page and the selection of a paged list in one platform helper](collections/18-ask-a-worker-for-a-page.md) | collections | M |  |
 | 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
+| 285 | [Select everything without a list of its rows](collections/19-select-everything-without-a-list.md) | collections | L |  |
 | 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 2 |
 | 250 | [Open and close a panel of 200 views within its target](foundation/16-open-and-close-a-panel.md) | foundation | L |  |
 | 284 | [Show the first window of an app within its target](foundation/20-show-the-first-window-within-its-target.md) | foundation | M |  |

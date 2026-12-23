@@ -470,6 +470,11 @@ run as a failure. The runner names it and prints a stack sample of every
 thread, so the log shows where the case is stuck. A thread of its own keeps
 the time, so this also works when the main thread never returns.
 
+AppKit follows a mouse press until the release. A case that calls `mouseDown`
+posts the `.leftMouseUp` first, because nothing can post it while AppKit waits.
+If AppKit has followed a press for a second, the runner sends the release itself
+and fails the case.
+
 For a call that must stop the host, give the case a `fatalMessage`.
 The runner starts itself with `--case Suite.case` and disables alerts in
 both processes. The child must exit 1 within ten seconds and write a
