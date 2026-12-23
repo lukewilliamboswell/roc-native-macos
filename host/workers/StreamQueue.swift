@@ -140,10 +140,8 @@ final class StreamQueue: Sendable {
         room.set()
     }
 
-    #if HOST_TEST
     var unread: (queued: Int, reading: [Int]) { state.withLock { ($0.queued.count, $0.reading.map(\.count)) } }
     var isClosed: Bool { state.withLock { $0.isClosed } }
-    #endif
 
     var hasUnread: Bool { state.withLock { $0.queued.count > 0 || !$0.reading.isEmpty } }
     /// The job waits until the page has read more.

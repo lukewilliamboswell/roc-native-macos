@@ -201,7 +201,7 @@ enum EffectSpanTests {
         services.register(teardownOrder: 1, HttpService.init)
         try ServiceTableTests.recording(services, grants: HttpGrantTests.table()) { host in
             let http = try require(host.serviceTable[1] as? HttpService, "Missing HTTP handler.")
-            http.transport.startsSuspended = true
+            http.transport.configuration = SilentServer.configuration
             var finished = 0
             let finish = http.transport.finished
             http.transport.finished = { id, task, payload in

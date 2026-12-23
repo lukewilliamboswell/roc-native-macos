@@ -389,8 +389,7 @@ enum ServiceTableTests {
             try recording(HttpGrantTests.services(), grants: HttpGrantTests.table()) { host in
                 var id: UInt64 = 16
                 let handler = try require(host.serviceTable[1] as? HttpService, "The host has no HTTP handler.")
-                // Decode and issue real transport tasks without resuming them.
-                handler.transport.startsSuspended = true
+                handler.transport.configuration = SilentServer.configuration
                 let work = RequestCounts()
                 host.requests.specWork = work
                 let body = HttpGrantTests.requestBody("https://example.test/")
@@ -398,7 +397,6 @@ enum ServiceTableTests {
                     id += 1
                     host.apply([0] + effect(id, kind: 1, progressMS: 16, body: body), layout: false)
                     let flight = try require(handler.flights[id], "The HTTP flight did not start.")
-                    try check(flight.task.state == .suspended, "The test task was resumed.")
                     let request = try require(host.request(id), "The HTTP request was not registered.")
                     return (flight, flight.task, request)
                 }

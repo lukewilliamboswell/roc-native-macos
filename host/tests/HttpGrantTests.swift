@@ -43,18 +43,17 @@ enum HttpGrantTests {
         try require(URL(string: text), "Foundation refused \(text)")
     }
 
-    /// The actual transport owns a suspended task. Its serial delegate queue
-    /// gets controlled redirect, body and completion callbacks.
+    /// The actual transport owns a task that nothing answers. Its serial delegate
+    /// queue gets controlled redirect, body and completion callbacks.
     private static func redirect(to target: URL?, attempts: Int = 1, responseBody: Data = Data())
         throws -> (proposed: URLRequest, followed: [URLRequest?], payload: [UInt8]) {
         let initial = try url("https://\(initialHost)/start")
         let transport = HttpTransport(grants: try table())
-        transport.startsSuspended = true
+        transport.configuration = SilentServer.configuration
         defer { transport.invalidate() }
         let task = try require(transport.start(id: 42, URLRequest(url: initial),
                                                noStore: false, progress: false) as? URLSessionDataTask,
                                "The HTTP transport did not create a data task.")
-        try check(task.state == .suspended, "The test task was resumed.")
         let response = try require(
             HTTPURLResponse(url: initial, statusCode: 302, httpVersion: "HTTP/1.1",
                             headerFields: ["Location": target?.absoluteString ?? ""]),

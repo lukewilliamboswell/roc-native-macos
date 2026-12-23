@@ -66,7 +66,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     let queue: OperationQueue
     private let grants: GrantTable
     private var transfers: [Int: Transfer] = [:]
-    @MainActor private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
+    /// How the session loads. Its first task makes it.
+    @MainActor var configuration = URLSessionConfiguration.default
+    @MainActor private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     @MainActor private var live = false
 
     /// Called on the main thread with a result crossing, a terminal payload,
@@ -74,10 +76,6 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     @MainActor var measured: (UInt64, URLSessionTask, EffectJob.Result) -> Void = { _, _, _ in }
     @MainActor var finished: (UInt64, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
     @MainActor var progressed: (UInt64, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
-
-    #if HOST_TEST
-    @MainActor var startsSuspended = false
-    #endif
 
     init(grants: GrantTable) {
         self.grants = grants
@@ -93,14 +91,8 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
                           observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
-        #if HOST_TEST
-        let suspended = startsSuspended
-        #endif
         queue.addOperation {
             self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress, observing: token, counting: work)
-            #if HOST_TEST
-            if suspended { return }
-            #endif
             task.resume()
         }
         return task

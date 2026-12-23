@@ -29,9 +29,7 @@ final class StreamPace {
         self.later = later
     }
 
-    #if HOST_TEST
     var isDue: Bool { !due.isEmpty }
-    #endif
 
     /// Take a stream's updates now or in the next frame, after the streams that
     /// asked before.
