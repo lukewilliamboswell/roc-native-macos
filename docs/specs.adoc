@@ -203,7 +203,8 @@ against the focused responder. AppKit supplies Services entries, the
 window list, Start Dictation, Emoji & Symbols and the Help search field
 at runtime. Those additions are outside the recorded bar.
 
-`roc run macos test --update` rewrites the tree from the observation.
+`roc run macos test --update` replaces the entries that differ from the
+observation and leaves the others as you wrote them.
 Start with `(expect-menu-bar _)` to record it for the first time.
 Use `(expect-menu-bar :contains (menu-bar …))` to check one or more complete
 menus in order while allowing other top-level menus. A menu matches by its

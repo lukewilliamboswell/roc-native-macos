@@ -1029,7 +1029,8 @@ Spec := [].{
 
 	## The spec's source with each window, accessibility and menu tree that the
 	## run does not match, and each `_`, replaced by the one it showed, when it
-	## fits the spec, laid out a node a line from its column, and each allocation
+	## fits the spec, laid out a node a line from its column. In a menu tree only
+	## the entries that differ are replaced. It also replaces each allocation
 	## bound (`expect-allocations-at-most`, `expect-allocated-bytes-at-most`,
 	## and `expect-metric-delta-at-most` of `allocations`, `reallocations` or
 	## `allocated_bytes`) of the build's profile lowered when the run saw less. A
@@ -1058,7 +1059,10 @@ Spec := [].{
 						_ => {}
 					}
 				}
-				(ExpectMenuBar({ pos, tree }), Ok(lines)) if !partial_menu_check(tree) => {
+				(ExpectMenuBar({ pos, tree: Expected(_) }), Ok(lines)) => {
+					$edits = $edits.concat(menu_edits(bytes, pos, lines))
+				}
+				(ExpectMenuBar({ pos, tree: Record }), Ok(lines)) => {
 					dump = dump_literal(lines, pos.column - 1).to_utf8()
 					match read_form(dump, 3) {
 						Ok({ expr, start: from, end: to }) if Spec.parse_menu_bar(expr).is_ok() => {
@@ -2730,11 +2734,46 @@ menu_expected = |sx|
 		_ => Ok({ tree: Expected(Spec.parse_menu_bar(sx)?), pos: pos_of(sx) })
 	}
 
-partial_menu_check : [Record, Expected(List(Spec.MenuNode)), Contains(List(Spec.MenuNode))] -> Bool
-partial_menu_check = |tree| match tree {
-	Contains(_) => Bool.True
-	_ => Bool.False
+## What replaces each part of the menu tree at `pos` that differs from the one
+## the run showed. A part that means the same stays as it is written.
+menu_edits : List(U8), Spec.Pos, List(Str) -> List({ start : U64, end : U64, text : Str })
+menu_edits = |bytes, pos, lines| {
+	from = offset_of(bytes, pos)
+	shown = Str.join_with(lines, "\n").to_utf8()
+	match (read_form(bytes.sublist({ start: from, len: form_end(bytes, from) - from }), 3), read_form(shown, 3)) {
+		(Ok(want), Ok(got)) if Spec.parse_menu_bar(got.expr).is_ok() =>
+			menu_differences(want.expr, got.expr).map(
+				|(old, new)| {
+					column = if (old.pos.line == 1) pos.column + old.pos.column - 1 else old.pos.column
+					text = Str.from_utf8_lossy(shown.sublist({ start: new.start, len: new.end - new.start }))
+					indent = Str.repeat(" ", new.pos.column - 1)
+					{ start: from + old.start, end: from + old.end, text: dump_literal(text.split_on("\n").map(|line| line.drop_prefix(indent)), column - 1) }
+				},
+			)
+		_ => []
+	}
 }
+
+## The smallest pairs of nodes that differ. Menus with the same title and as
+## many entries are compared entry by entry.
+menu_differences : Spec.Sx, Spec.Sx -> List((SxBounds, SxBounds))
+menu_differences = |want, got|
+	match (want, got) {
+		(List([Sym("menu-bar", _), .. as old], _), List([Sym("menu-bar", _), .. as new], _)) if old.len() == new.len() =>
+			menu_entry_differences(old, new)
+		(List([Sym("menu", _), Text(before, _), .. as old], _), List([Sym("menu", _), Text(after, _), .. as new], _)) if before == after and old.len() == new.len() =>
+			menu_entry_differences(old, new)
+		(List(_, old), List(_, new)) => match (menu_node(want, 1), menu_node(got, 1)) {
+			(Ok(before), Ok(after)) if before == after => []
+			_ => [(old, new)]
+		}
+		_ => []
+	}
+
+menu_entry_differences : List(Spec.Sx), List(Spec.Sx) -> List((SxBounds, SxBounds))
+menu_entry_differences = |want, got| List.map2(want, got, menu_differences).join_map(|pairs| pairs)
+
+SxBounds : { pos : Spec.Pos, start : U64, end : U64 }
 
 menu_node : Spec.Sx, U64 -> Try(Spec.MenuNode, Spec.Problem)
 menu_node = |sx, depth|
@@ -4936,6 +4975,20 @@ expect {
 	parse_menu_source = |text| Spec.parse_menu_bar(read_one(text, 0)?)
 	parse_menu_source(source).map_ok(Spec.canonical_menu_bar) == Ok(canonical)
 		and parse_menu_source(source) == parse_menu_source(canonical)
+}
+
+## An update writes only the menu entries that changed. The rest keeps its
+## layout, its comments and the order of its modifiers.
+expect {
+	source = |copy, last| "(test \"menus\" (steps\n  (expect-menu-bar (menu-bar\n    (menu \"App\" (item \"Hide\" :key \"cmd+opt+h\")) ; ours\n    (menu \"Edit\" ${copy}${last})))))"
+	shown = |copy, last| "@1 obs\n|(menu-bar\n|  (menu \"App\"\n|    (item \"Hide\" :key \"opt+cmd+h\"))\n|  (menu \"Edit\"\n|    ${copy}\n|    ${last}))\n@done\n"
+	copy = "(item \"Copy\" :key \"shift+cmd+c\")"
+	same = "(item \"Copy\" :key \"cmd+shift+c\")"
+	written = source(same, " (separator)")
+	updated = |printed| Spec.parse(written).map_ok(|parsed| Spec.update(written, parsed, Spec.read_run(printed), Judged))
+	updated(shown(copy, "(separator)")) == Ok(written)
+		and updated(shown(copy, "(menu \"More\"\n|      (item \"A\"))")) == Ok(source(same, " (menu \"More\"\n${Str.repeat(" ", 52)}(item \"A\"))"))
+		and updated("@1 obs\n|(menu-bar\n|  (menu \"App\"))\n@done\n") == Ok("(test \"menus\" (steps\n  (expect-menu-bar (menu-bar\n                     (menu \"App\")))))")
 }
 
 ## Invalid titles, attributes, key equivalents and submenu depths have located diagnostics.
