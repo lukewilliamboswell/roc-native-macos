@@ -52,7 +52,6 @@ enum WorkServiceTests {
             var stub = EngineStubResults()
             stub.workCall = builderStub
             roc_test_engine_set_results(stub)
-            WorkerRuntime.start(limit: 1)
             let replied = DispatchSemaphore(value: 0)
             let outcome = Mutex<JobOutcome?>(nil)
             let worker = WorkerThread(seq: 0) { _, reply in

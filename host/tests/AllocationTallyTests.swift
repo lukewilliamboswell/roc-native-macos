@@ -39,7 +39,6 @@ enum AllocationTallyTests {
             }
             let page = pageHeap
             // Roc's allocator finds the arena by the coroutine that runs it.
-            WorkerRuntime.start(limit: 1)
             let task = try require(zl_spawn({ _ in
                 arenaFailure.withLock { $0 = AllocationTallyTests.exerciseArena() }
                 arenaDone.signal()
@@ -84,7 +83,6 @@ enum AllocationTallyTests {
 
             let replied = DispatchSemaphore(value: 0)
             let reply = Mutex<WorkerReply?>(nil)
-            WorkerRuntime.start(limit: 1)
             let worker = WorkerThread(seq: 0, observation: recording) { _, answer in
                 reply.withLock { $0 = answer }
                 replied.signal()

@@ -31,10 +31,6 @@ enum WorkerRuntime {
 
     static func start(limit: Int) {
         guard !started else { return }
-        #if HOST_TEST
-        // The pools of all tests share the threads that the first one starts.
-        let limit = max(limit, 8)
-        #endif
         guard zl_start(UInt32(WorkerSchedule.executors(limit: limit)), stackBytes) == 1 else {
             fatal("the host could not start its worker threads")
         }

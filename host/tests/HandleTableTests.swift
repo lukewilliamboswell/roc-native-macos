@@ -118,7 +118,6 @@ enum HandleTableTests {
     /// Run the stub's job once.
     private static func answer() throws -> JobOutcome {
         let outcome = Mutex<JobOutcome?>(nil), replied = DispatchSemaphore(value: 0)
-        WorkerRuntime.start(limit: 1)
         let worker = WorkerThread(seq: 0) { _, reply in
             if case .answered(_, let answered) = reply { outcome.withLock { $0 = answered } }
             replied.signal()
@@ -495,7 +494,6 @@ enum HandleTableTests {
             let pageBox = try require(page.mint(expectedFile, as: .file), "Could not mint the page's file.")
             let order = try require(page.send([RocBoxU64.value(of: pageBox)]), "The page could not send its file.")
             let result = Mutex((answer: SentHandles?.none, copied: false, drained: false))
-            WorkerRuntime.start(limit: 1)
             let worker = WorkerThread(seq: 0) { worker, reply in
                 if case .answered(_, .done(let bytes, let handles, _)) = reply {
                     let firstToken: UInt64 = (1 << 24) | (1 << 16) | 1

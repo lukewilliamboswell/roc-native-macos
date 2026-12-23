@@ -113,7 +113,6 @@ enum WorkerMemoryTests {
         }
         stub.askCall = { state, bytes, handles in AskForHost(held: state, out: work(bytes, handles)) }
         roc_test_engine_set_results(stub)
-        WorkerRuntime.start(limit: 1)
         let worker = Worker()
         defer { worker.stop() }
         try body(worker)

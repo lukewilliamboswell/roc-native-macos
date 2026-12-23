@@ -2,6 +2,7 @@ import Foundation
 @testable import HostCore
 @testable import HostTestSupport
 import RocABI
+@testable import HostWorkers
 @testable import RocHost
 import Synchronization
 
@@ -65,18 +66,30 @@ enum RocListTests {
     ]
 }
 
+/// The lists that a release has to give to `roc_dealloc`. The hook hears of the
+/// call before `roc_dealloc` frees the memory, so this says nothing of that free.
 enum HostTestHeapFrees {
+    private static let outstanding = Mutex(Set<UInt>())
+
     static func check(_ lists: [RocList], during release: () -> Void,
                       file: StaticString = #filePath, line: UInt = #line) throws {
         let addresses = Set(lists.map { UInt(bitPattern: $0.elements! - MemoryLayout<Int>.size) })
-        TestHeapFrees.outstanding.withLock { $0 = addresses }
-        defer { TestHeapFrees.outstanding.withLock { $0.removeAll() } }
+        outstanding.withLock { $0 = addresses }
+        let hooks = workerRuntimeHooks
+        workerRuntimeHooks = WorkerRuntimeHooks(
+            hosted: RocHosted.self, allocate: { _, _ in nil },
+            deallocate: { address in
+                HostTestHeapFrees.outstanding.withLock { _ = $0.remove(UInt(bitPattern: address)) }
+                return false
+            },
+            reallocate: { _, _, _ in nil }, checkStop: {}, observedJob: { 0 }, flushHandleTraces: {}, fault: { _, _, _ in })
+        defer { workerRuntimeHooks = hooks }
 
         release()
 
-        let remaining = TestHeapFrees.outstanding.withLock { $0.count }
+        let remaining = outstanding.withLock { $0.count }
         if remaining > 0 {
-            throw CheckFailure(message: "Freed \(addresses.count - remaining) of \(addresses.count) allocations.",
+            throw CheckFailure(message: "\(addresses.count - remaining) of \(addresses.count) lists reached roc_dealloc.",
                                file: file, line: line)
         }
     }

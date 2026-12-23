@@ -10,7 +10,8 @@ import Synchronization
 @MainActor
 enum ZigRuntimeTests {
     /// A child that a bad access ends, by the signal itself and after it named
-    /// the thread and the function.
+    /// the thread and the function. The runner has installed the report before the
+    /// worker runtime started, as an app does.
     private static func signal(_ name: String, reports place: String, _ fail: @escaping @MainActor () -> Void) -> Case {
         Case("ZigRuntimeTests.\(name)", process: .own { child in
             try check(child.reason == .uncaughtSignal && child.status == SIGSEGV,
@@ -22,8 +23,7 @@ enum ZigRuntimeTests {
                       "The function is missing.\n\(child.errorText)")
             try check(lines.contains { $0.hasPrefix("  the recording ends ") } == (name == "aSignalInACoroutine"),
                       "The report is wrong about a recording.\n\(child.errorText)")
-        }) {
-            zl_report_signals()
+        }, sanitizerSkip: .ownSignalReport) {
             fail()
             Thread.sleep(forTimeInterval: 5)
         }
@@ -39,7 +39,6 @@ enum ZigRuntimeTests {
         // The worker runtime has its own handler, which passes the signal on.
         signal("aSignalInACoroutine", reports: "on a thread without a name") {
             zl_recorded(HostClock.now())
-            WorkerRuntime.start(limit: 1)
             _ = zl_spawn({ _ in roc_test_bad_store(); return 0 }, nil, nil)
         },
         Case("ZigRuntimeTests.runtimeHooks") {
@@ -72,7 +71,6 @@ enum ZigRuntimeTests {
                 return .ownedBytes([0, 0, 0, 0, 0])
             }
             roc_test_engine_set_results(stub)
-            WorkerRuntime.start(limit: 1)
             let replied = DispatchSemaphore(value: 0)
             let result = Mutex<[UInt8]>([])
             let worker = WorkerThread(seq: 0) { _, reply in
@@ -90,10 +88,8 @@ enum ZigRuntimeTests {
         },
         Case("ZigRuntimeTests.contextFollowsTask") {
             try check(zl_current() == nil, "The test thread has a worker context.")
-            try check(zl_start(0, 0) == 0, "A runtime without executors started.")
             try check(zl_max_threads() >= WorkerSchedule.executors(limit: WorkerSchedule.maxLimit),
                       "The largest pool needs more threads than the runtime starts.")
-            WorkerRuntime.start(limit: 4)
             try check(zl_start(1, 0) == 0, "A second runtime started.")
 
             let count = 2_000

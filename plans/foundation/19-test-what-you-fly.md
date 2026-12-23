@@ -105,16 +105,16 @@ The development host and the host tests share the objects of the host's modules,
 
 ### Order
 
-Each lands alone, with the suites that it touches. Done: the observatory
-and `Audio` (1), `HandleTable` (2), `SurfaceMetal` and `Drawing` (3),
-`AudioAnalysis` and `Playback` (4), `FileService`, `Files`, `FileJobs` and `Http`
-(5), `LayoutCounts`, `AssetPictures`, `Popover`, `Sheets` and `Alerts` (9), and
-`StreamPace` and `StreamQueue`. A spec opens no sheet until row 2 of the table above.
+Each lands alone, with the suites that it touches. Done: the observatory and
+`Audio` (1), `HandleTable` (2), `SurfaceMetal` and `Drawing` (3),
+`AudioAnalysis` and `Playback` (4), `FileService`, `Files`, `FileJobs` and
+`Http` (5), `Runtime`, `ZigRuntime` and `Host.apply` (6), `LayoutCounts`,
+`AssetPictures`, `Popover`, `Sheets` and `Alerts` (9), and `StreamPace` and
+`StreamQueue`. A spec opens no sheet until row 2 of the table above.
 
-6. `Runtime`, `ZigRuntime`, `Host.apply`.
-7. `WorkerSchedule`.
-8. `FilesInFlight`, `WaitBoard`, `WorkerThread`, `SqliteDatabase`.
-10. Link the runner with the shared objects, add their line tables, remove `HOST_TEST`, and refuse the name under `host/`.
+- Step 7: `WorkerSchedule`.
+- Step 8: `FilesInFlight`, `WaitBoard`, `WorkerThread`, `SqliteDatabase`.
+- Step 10: Link the runner with the shared objects, add their line tables, remove `HOST_TEST`, and refuse the name under `host/`.
 
 Step 7 shows in a bench or a recording that its counts cost no allocation.
 

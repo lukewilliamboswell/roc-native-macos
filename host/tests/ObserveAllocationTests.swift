@@ -229,7 +229,6 @@ enum ObserveAllocationTests {
                 roc_test_engine_set_results(stub)
                 let answered = DispatchSemaphore(value: 0)
                 let retired = DispatchSemaphore(value: 0)
-                WorkerRuntime.start(limit: 1)
                 let worker = WorkerThread(seq: 7, observation: recording) { _, reply in
                     switch reply {
                     case .answered: answered.signal()

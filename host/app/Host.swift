@@ -1018,7 +1018,7 @@ package final class Host: NSObject {
 
     /// Layout may synchronously run another turn after the engine has
     /// returned. Teardown waits for those nested turns and layouts to finish.
-    private func withinTurn(_ perform: () -> Void) {
+    func withinTurn(_ perform: () -> Void) {
         let suspended = enterTurn()
         perform()
         leaveTurn(suspended)
@@ -1075,7 +1075,7 @@ package final class Host: NSObject {
         if !sizes.isEmpty { session.recordSizeRequests(window: window.observationID, at: session.now(), sizes.rows) }
     }
 
-    private func callEngine<Result>(_ call: () -> Result) -> Result {
+    func callEngine<Result>(_ call: () -> Result) -> Result {
         precondition(!callingEngine, "cannot enter a running page engine")
         callingEngine = true
         defer { callingEngine = false }
@@ -1084,21 +1084,7 @@ package final class Host: NSObject {
 
     // MARK: The batch
 
-    #if HOST_TEST
-    func apply(_ call: () -> [UInt8], layout: Bool = true) {
-        withinTurn {
-            let batch = callEngine(call)
-            LayoutCounts.charging(eventWindow ?? activeWindow) { _ = applyBatch(batch, layout: layout) }
-        }
-    }
-
-    func apply(_ batch: [UInt8], layout: Bool = true) {
-        apply({ batch }, layout: layout)
-        if !turnQueue.isEmpty { post {} }
-    }
-    #endif
-
-    private func applyBatch(_ batch: [UInt8], layout: Bool, mount: Bool = false) -> [UInt8: CommandTotals] {
+    func applyBatch(_ batch: [UInt8], layout: Bool, mount: Bool = false) -> [UInt8: CommandTotals] {
         guard !turnQueue.retired else {
             settling = CountedQueue()
             probes.report { $0.batchApplied(commands: 0, nodesChanged: 0, at: $1) }

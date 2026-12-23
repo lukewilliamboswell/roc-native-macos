@@ -4,6 +4,7 @@ import Foundation
 @testable import HostCore
 @testable import HostTestSupport
 import RocABI
+@testable import HostWorkers
 @testable import RocHost
 
 @main
@@ -47,6 +48,8 @@ enum Runner {
                 break
             }
         }
+        // All pools of a process share its threads, so the first one mustn't choose how many.
+        if arguments.first == Share.option || isChild(arguments) { WorkerRuntime.start(limit: 8) }
         if arguments.first == Share.option {
             exit(run(Share(arguments), of: cases) ? 0 : 1)
         }

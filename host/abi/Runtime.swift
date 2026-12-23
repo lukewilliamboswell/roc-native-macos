@@ -104,17 +104,6 @@ public func rocAlloc(_ size: Int, _ alignment: Int) -> UnsafeMutableRawPointer {
     return out!
 }
 
-#if HOST_TEST
-/// The allocations a test expects Roc's release to free.
-enum TestHeapFrees {
-    static let outstanding = Mutex(Set<UInt>())
-
-    static func didFree(_ address: UInt) {
-        _ = outstanding.withLock { $0.remove(address) }
-    }
-}
-#endif
-
 @_cdecl("roc_dealloc")
 public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
     guard let ptr else { return }
@@ -153,13 +142,7 @@ public func rocDealloc(_ ptr: UnsafeMutableRawPointer?, _ alignment: Int) {
             }
         }
     }
-    #if HOST_TEST
-    let address = UInt(bitPattern: ptr)
-    #endif
     free(allocation)
-    #if HOST_TEST
-    TestHeapFrees.didFree(address)
-    #endif
 }
 
 @_cdecl("roc_realloc")

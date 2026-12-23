@@ -6,6 +6,7 @@ enum SanitizerSkip: String {
     case signalHandlerLongJump = "Thread Sanitizer holds a signal until the next call that it intercepts, and a loop in Roc's code makes none"
     case coroutineStackSwitch = "a sanitizer does not follow a switch of stacks"
     case reusedAddress = "Address Sanitizer holds freed memory back, so no new object gets a freed address"
+    case ownSignalReport = "a sanitizer reports a signal itself, so the app's report is not there"
 
     /// Address Sanitizer delivers signals at once, and only it holds freed
     /// memory back.
