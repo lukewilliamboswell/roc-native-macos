@@ -179,6 +179,12 @@ extension WorkService {
         case .forgot:
             perform(work.schedule.forgot(worker.seq))
             pumpWork()
+        case .wantsPlace(let request):
+            // The page ends its group of answers before this runs.
+            context.post(for: nil) { [weak self] in
+                DatabasePlaces.pageLetGo(request)
+                self?.work.lastChange = zl_mark()
+            }
         case .waits:
             // Another reply can have brought these changes already.
             if let first = changes.first, let counts = work.jobs[first.job]?.work ?? work.stoppedJobs[first.worker]?.work {

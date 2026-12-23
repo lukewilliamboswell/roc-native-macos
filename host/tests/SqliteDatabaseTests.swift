@@ -332,6 +332,59 @@ enum SqliteDatabaseTests {
                 try expect(rows?.piece(2) ?? [], [48])
             }
         },
+        Case("SqliteDatabaseTests.anOpenWaitsForTheDatabasesThatClose") {
+            let kind = HandleKind.database
+            try check(kind.open == 0 && kind.closing == 0, "Another test left a database open.")
+            let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
+            defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
+            let page = HandleTable(capacity: pageHandleCapacity, closesElsewhere: true), job = HandleTable(capacity: workerHandleCapacity)
+            var probes: [HandleTableTests.SlowProbe] = [], boxes: [UnsafeMutableRawPointer] = []
+            for _ in 0..<kind.perApp {
+                probes.append(HandleTableTests.SlowProbe())
+                boxes.append(try require(page.mint(probes.last!, as: kind), "No place."))
+            }
+            var asked: [DatabasePlaces.Request] = [], told = [UInt8](repeating: 0, count: 16)
+            /// Try as `Sqlite.roc` does, with what the last answer said.
+            func open() -> UInt8? {
+                let answer = (told + [0]).withUnsafeBytes { JobDatabases(table: job, askPage: { asked.append($0) }).open($0) }
+                told = Array(answer.dropFirst())
+                return answer.first
+            }
+            func drop(_ index: Int) throws {
+                try check(page.route(RocBoxU64.allocation(of: boxes[index])), "The page does not have the box.")
+                _ = page.drainReleased()
+            }
+
+            // All are in use, so the page's answer is all there is to wait for.
+            try check(open() == SqliteAnswer.noPlaceYet && open() == SqliteAnswer.noPlaceYet && asked.count == 1, "The page was not asked once.")
+            DatabasePlaces.pageLetGo(asked[0])
+            try check(open() == SqliteAnswer.tooMany, "An open waited for databases that are in use.")
+
+            // The page dropped one, and it closes slowly.
+            zl_hold(1)
+            defer { zl_hold(0) }
+            told = [UInt8](repeating: 0, count: 16)
+            try check(open() == SqliteAnswer.noPlaceYet && asked.count == 2, "The page was not asked.")
+            try drop(0)
+            DatabasePlaces.pageLetGo(asked[1])
+            for _ in 0..<3 { try check(open() == SqliteAnswer.noPlaceYet, "An open did not wait for the close.") }
+            // One that hangs does not keep the job for ever.
+            let waiting = told
+            try check(zl_skip(9_999) == 1 && open() == SqliteAnswer.noPlaceYet && zl_skip(1) == 1 && open() == SqliteAnswer.tooMany,
+                      "The wait for a close did not end after 10 seconds.")
+            told = waiting
+            probes[0].mayEnd.signal()
+            while kind.closing > 0 { usleep(1_000) }
+            try check(open() == 0, "The place of a closed database was not used.")
+
+            job.close(told.reversed().reduce(0) { $0 << 8 | UInt64($1) })
+            for index in 1..<boxes.count {
+                probes[index].mayEnd.signal()
+                try drop(index)
+            }
+            while kind.closing > 0 { usleep(1_000) }
+            try check(kind.open == 0, "A database stayed open.")
+        },
         Case("SqliteDatabaseTests.aTransactionThatCannotBeUndoneTakesNoWrite") {
             try with { db in
                 try expect(db.run(execute("CREATE TABLE t (id INTEGER)")), changed(0, last: 0))

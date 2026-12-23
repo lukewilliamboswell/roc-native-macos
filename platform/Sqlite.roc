@@ -357,9 +357,26 @@ name_byte : U8 -> Bool
 name_byte = |b| (b >= 'a' and b <= 'z') or (b >= '0' and b <= '9') or b == '-' or b == '_'
 
 open! : List(U8) => Try(Sqlite.Db, Sqlite.OpenError)
-open! = |request| match opened(patiently!(|| SqliteHost.open!(request))?) {
-	Ok(token) => Ok(Sqlite.Db.({ handle: EngineHost.handle_from_box(SqliteHost.boxed!(token)) }))
-	Err(failure) => Err(failure)
+open! = |request| {
+	var $wait = List.repeat(0.U8, 16)
+	var $tries = 0.U64
+	while True {
+		asked = $wait.concat(request)
+		bytes = patiently!(|| SqliteHost.open!(asked))?
+		match bytes {
+			# Every place is taken, and the host waits for databases that close. It
+			# wants back what it said about that wait.
+			[224, .. as rest] => {
+				$wait = rest
+				_ = WaitHost.look_again!(($tries + 1).min(10), $tries)
+				$tries = $tries + 1
+			}
+			_ => match opened(bytes) {
+				Ok(token) => return Ok(Sqlite.Db.({ handle: EngineHost.handle_from_box(SqliteHost.boxed!(token)) }))
+				Err(failure) => return Err(failure)
+			}
+		}
+	}
 }
 
 run! : Sqlite.Db, List(U8) => Try(List(U8), Sqlite.QueryError)

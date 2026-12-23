@@ -29,7 +29,7 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_task_*` | Task file effects `append, append_file, finish, mint`, `open, read` and `size`.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away.
 | `roc_job_*, roc_stream_*` | Job inputs and streaming.
-| `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 253 `NotGranted` and 254 `WrongContext`.
+| `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 253 `NotGranted` and 254 `WrongContext`.
 | `roc_cmd_*, roc_pty_*, roc_tcp_*` | Programs, interactive consoles and TCP.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
 | `roc_system_*, roc_surface_*` | System services and drawing surfaces.

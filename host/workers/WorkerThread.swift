@@ -90,6 +90,8 @@ enum WorkerReply: Sendable {
     case forgot
     /// The pool's `WaitBoard` has changes.
     case waits
+    /// A job found no place for a database. The page may keep some that Roc dropped.
+    case wantsPlace(DatabasePlaces.Request)
     /// The coroutine has ended after a stop.
     case retired
 }
@@ -263,6 +265,8 @@ final class WorkerThread: @unchecked Sendable {
     private func note(parked: Bool, looks: Bool) {
         if waits.note(context.pointee.job, on: seq, parked: parked, looks: looks) { reply(self, .waits) }
     }
+
+    func wantsPlace(_ request: DatabasePlaces.Request) { reply(self, .wantsPlace(request)) }
 
     /// The thread in the recording. It changes when the job wakes.
     private var thread: Int64 = 0

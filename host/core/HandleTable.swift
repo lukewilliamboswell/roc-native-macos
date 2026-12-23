@@ -80,6 +80,9 @@ package enum HandleKind: UInt8, CaseIterable {
     /// How many resources of this kind close now. They still count as open.
     package var closing: Int { count.closing.load(ordering: .sequentiallyConsistent) }
 
+    /// How many have closed so far.
+    package var closed: Int { count.closed.load(ordering: .sequentiallyConsistent) }
+
     /// The open handles of this kind in every instance.
     package var open: Int { count.open.load(ordering: .relaxed) }
 
@@ -101,7 +104,7 @@ package enum HandleKind: UInt8, CaseIterable {
 
 /// Instances on different threads mint and release handles of a kind.
 private final class HandleCount: Sendable {
-    let open = Atomic<Int>(0), closing = Atomic<Int>(0)
+    let open = Atomic<Int>(0), closing = Atomic<Int>(0), closed = Atomic<Int>(0)
 
     static let file = HandleCount(), database = HandleCount(), rows = HandleCount()
     #if HOST_TEST
@@ -146,6 +149,7 @@ extension HandleKind {
     fileprivate func finishClosing(_ resource: HostResource) {
         exclusive(resource).close()
         count.give()
+        count.closed.add(1, ordering: .sequentiallyConsistent)
         // Two kinds can end together, and the later one must see that it is the last.
         count.closing.subtract(1, ordering: .sequentiallyConsistent)
         HandleClosing.ended()

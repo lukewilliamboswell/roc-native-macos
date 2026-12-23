@@ -16,7 +16,7 @@ enum HandleTableTests {
     }
 
     /// A resource whose close waits until the test lets it end.
-    private final class SlowProbe: ExclusiveResource, Sendable {
+    final class SlowProbe: ExclusiveResource, Sendable {
         let began = DispatchSemaphore(value: 0), mayEnd = DispatchSemaphore(value: 0)
 
         func close() {

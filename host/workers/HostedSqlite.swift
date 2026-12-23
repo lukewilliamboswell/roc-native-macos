@@ -63,7 +63,8 @@ extension RocHosted {
             return WorkerContext.answer([SqliteAnswer.wrongContext])
         }
         _ = WorkerContext.job("Sqlite.open")
-        let answer = JobDatabases(table: context.pointee.thread.table).open(UnsafeRawBufferPointer(start: request.elements, count: request.length))
+        let thread = context.pointee.thread
+        let answer = JobDatabases(table: thread.table, askPage: thread.wantsPlace).open(UnsafeRawBufferPointer(start: request.elements, count: request.length))
         request.releaseBytes()
         return context.list(answer)
     }
@@ -91,7 +92,7 @@ extension RocHosted {
 }
 
 enum SqliteAnswer {
-    static let closed: UInt8 = 48, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
+    static let closed: UInt8 = 48, noPlaceYet: UInt8 = 224, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
 }
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {
@@ -161,14 +162,77 @@ extension FileEntry {
     }
 }
 
+/// A job's wait for a place among the databases of the app. Roc's side holds how
+/// far it is between two looks, so a job that stops leaves nothing here.
+enum DatabasePlaces {
+    struct Request: Sendable { fileprivate let number: UInt64 }
+
+    private static let asked = Atomic<UInt64>(0), done = Atomic<UInt64>(0)
+
+    /// The page has let go of everything that it dropped before `request`.
+    static func pageLetGo(_ request: Request) { _ = done.max(request.number, ordering: .sequentiallyConsistent) }
+
+    enum Wait: Equatable {
+        case notYet
+        case page(UInt64)
+        /// Until so many databases of the app have closed.
+        case closes(Int)
+        case over
+
+        init(_ number: UInt64) {
+            switch number & 3 {
+            case 0: self = .notYet
+            case 1: self = .page(number >> 2)
+            default: self = .closes(Int(number >> 2))
+            }
+        }
+
+        var number: UInt64 {
+            switch self {
+            case .notYet, .over: 0
+            case .page(let number): number << 2 | 1
+            case .closes(let count): UInt64(count) << 2 | 2
+            }
+        }
+
+        /// Where the wait is now. A try that comes after `over` is the last.
+        var now: Wait {
+            let kind = HandleKind.database
+            switch self {
+            case .page(let number) where DatabasePlaces.done.load(ordering: .sequentiallyConsistent) >= number:
+                let closed = kind.closed, closing = kind.closing
+                return closing == 0 ? .over : .closes(closed + closing)
+            case .closes(let count) where kind.closing == 0 || kind.closed >= count: return .over
+            default: return self
+            }
+        }
+    }
+
+    /// How long an open waits, as `busy_ms` in `Sqlite.roc`: a close can hang.
+    static let longest: UInt64 = 10_000_000_000
+
+    static func ask(_ page: (Request) -> Void) -> Wait {
+        let number = asked.add(1, ordering: .sequentiallyConsistent).newValue
+        page(Request(number: number))
+        return .page(number)
+    }
+}
+
 /// The databases that one worker instance opens.
 struct JobDatabases {
     let table: HandleTable
+    let askPage: (DatabasePlaces.Request) -> Void
 
+    /// The request starts with what the last answer said about the wait for a
+    /// place: how far it is, and when it began.
     func open(_ request: UnsafeRawBufferPointer) -> [UInt8] {
         guard SqliteService.isGranted.load(ordering: .relaxed) else { return [SqliteAnswer.notGranted] }
-        guard table.free(of: .database) > 0 else { return tooMany() }
         var input = SqliteInput(bytes: request)
+        // Look at the closes first: a place that one gives after this is there for the try.
+        var wait = DatabasePlaces.Wait(input.u64()).now
+        let now = zl_clock(), told = input.u64(), since = wait == .notYet ? now : told
+        if HostClock.elapsed(from: since, to: now) >= DatabasePlaces.longest { wait = .over }
+        guard table.free(of: .database) > 0 else { return noPlace(wait, since) }
         let database: SqliteDatabase
         do throws(SqliteDatabase.Failure) {
             switch input.u8() {
@@ -201,7 +265,7 @@ struct JobDatabases {
         // Another job can have taken the app's last place meanwhile.
         guard let box = table.mint(database, as: .database) else {
             database.close()
-            return tooMany()
+            return noPlace(wait, since)
         }
         var answer: [UInt8] = [0]
         Wire.putU64(&answer, RocBoxU64.value(of: box))
@@ -214,13 +278,17 @@ struct JobDatabases {
         }
     }
 
-    private func tooMany() -> [UInt8] {
+    private func noPlace(_ wait: DatabasePlaces.Wait, _ since: UInt64) -> [UInt8] {
         let kind = HandleKind.database
-        if kind.open >= kind.perApp, kind.closing > 0 {
-            fputs("roc-native-macos: Sqlite cannot open another database: \(kind.closing) of the \(kind.perApp) that count as open are still closing\n", __stderrp)
+        let isJobFull = table.liveCount(of: kind) >= kind.perJob
+        guard isJobFull || wait == .over else {
+            var answer = [SqliteAnswer.noPlaceYet]
+            Wire.putU64(&answer, (wait == .notYet ? DatabasePlaces.ask(askPage) : wait).number)
+            Wire.putU64(&answer, since)
+            return answer
         }
         var answer = [SqliteAnswer.tooMany]
-        Wire.putU64(&answer, UInt64(kind.open >= kind.perApp ? kind.perApp : kind.perJob))
+        Wire.putU64(&answer, UInt64(isJobFull ? kind.perJob : kind.perApp))
         return answer
     }
 }

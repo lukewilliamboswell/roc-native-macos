@@ -463,7 +463,7 @@ it. So it runs on the Mac's own clock even when the other one is held, and two j
 that write to one database take turns in a spec too. How long a job has looked is
 read from `zl_clock`. The timer of a wait is armed before the main thread hears that the
 job waits, so it can move the clock at once. The jobs are at rest once each of these has looked again
-after the last thing that another job did, or that closed.
+after the last thing that another job did, that the page let go or that closed.
 No lost wake-up:: Whoever ends a wait first publishes the reason, such as the
 stop flag, and then raises the job's `Signal`. The job clears the signal, looks
 for a reason, and waits if it finds none. Two orders are possible. If the raise
@@ -919,8 +919,10 @@ must not use the table.
 it counts what is really open.
 
 A resource counts for the app's limit until its `close()` has ended. So slow
-closes cannot pile up beyond the limit, and an app that opens faster than it
-closes gets the refusal of the limit. On the queue one that hangs holds up no
+closes cannot pile up beyond the limit. An open that finds no place first makes the page
+end its group of answers, because the page lets go of what Roc dropped only then.
+It waits with `WaitHost.look_again!` until the closes under way have ended, for at most
+10 seconds, and tries once more (`DatabasePlaces`). Only databases that are really in use refuse it. On the queue one that hangs holds up no
 other.
 
 Only a kind that moves, or stays in its job, has a `close()` (`ExclusiveResource`). A file is shared, so
