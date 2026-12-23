@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), tests/tool/roc_code.py (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, host/zig/src/turns.zig (new), host/workers/WaitBoard.swift, models/worker_turns.qnt (new), models/worker_pool.qnt, tests/apps/worker-waits/, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), tests/switch/ (new), tests/tool/roc_code.py (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, host/zig/src/turns.zig (new), host/workers/WaitBoard.swift, models/worker_turns.qnt (new), models/worker_pool.qnt, tests/apps/worker-waits/, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
 ---
 
 Once this lands, a short job answers soon although long ones fill the pool. Each job
@@ -535,10 +535,10 @@ promise that they check does not hold there yet.
 
 ## Examples
 
-Checksum (`examples/checksum/`): hash a folder of large files and run Check Signature at
-the same time. The hashing jobs fill the executors, and the lines of `codesign` keep
-arriving. No code is added to Checksum. One Checksum spec shows it, and the specs in
-`tests/apps/workers/` hold the counts.
+None. No example has long worker jobs beside short ones. Checksum digests a drop in one
+request to the host's file service, so its files take no thread of the pool, and Check
+Signature comes with "Run programs with Cmd". The specs `slices`, `slice-alone` and
+`slice-timeout` of `tests/apps/worker-waits` show the rule and hold the counts.
 
 ## Performance
 
@@ -567,7 +567,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] The `roc-work` spans of a job that gave way have each of its stretches with its thread. `worker_slices` stays unavailable, and `docs/captures.adoc` says so.
 - [ ] No assertion of a spec that is there today is loosened, and a spec shows the rule step by step with exact counts.
 - [ ] Jobs have a lower quality of service than the main thread, and with a full pool the page meets its targets.
-- [ ] The specs, the scenarios, the host tests and the Checksum spec pass, and the docs are in step.
+- [ ] The specs, the scenarios and the host tests pass, and the docs are in step.
 - [ ] The tests of the switch pass on `macos-15-intel`. Until then this file and its row stay.
 - [ ] Its captures show that it is efficient, as "Performance" asks: the pull request names the largest costs that remain with their reasons, and the best improvement left out.
 
