@@ -157,7 +157,7 @@ final class WorkService: ServiceHandler {
             guard line.fields.isEmpty else { return .failed("hold-worker-replies takes no arguments", nil) }
             if work.heldAnswers == nil { work.heldAnswers = HeldAnswers() }
         case "await-work" where work.heldAnswers != nil:
-            // Every job has answered first, so the group is the same on any Mac.
+            // The group is the same on any Mac (docs/specs.adoc, "Effects").
             return .later { [weak self, weak host] in
                 guard let self, let host else { return .awaitWork }
                 let end = await answersAreHeld()

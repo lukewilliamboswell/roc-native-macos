@@ -19,9 +19,21 @@ enum StreamTests {
         Case("StreamTests.streamsShareAWake", sanitizerSkip: .signalHandlerLongJump, streamsShareAWake),
         Case("StreamTests.aWakeWithAnUpdateIsNotIdle", sanitizerSkip: .signalHandlerLongJump, aWakeWithAnUpdateIsNotIdle),
         Case("StreamTests.aWaitThatDoesNotMatterWakesNobody", aWaitThatDoesNotMatterWakesNobody),
+        Case("StreamTests.aReleaseGoesByTheRequests", sanitizerSkip: .signalHandlerLongJump, aReleaseGoesByTheRequests),
         Case("StreamTests.oneTurnAFrame", oneTurnAFrame),
         Case("StreamTests.manyStreamsShareTheirPasses", manyStreamsShareTheirPasses),
     ]
+
+    /// A stream's request, or that of a job with one answer.
+    private static func request(_ id: UInt64, updates: UInt32, timeout: UInt32 = 0, streams: Bool = true) -> [UInt8] {
+        var body: [UInt8] = streams ? [0] : []  // keep every update
+        Wire.putStr(&body, "send")
+        Wire.putU32(&body, 4)  // input byte count
+        Wire.putU32(&body, updates)
+        for word in [0, timeout, 0] { Wire.putU32(&body, word) }  // files, timeout, memory limit
+        body += [1, 0]  // cancel, preparation
+        return ServiceTableTests.effect(id, kind: streams ? 184 : 8, body: body)
+    }
 
     private static func withStream(_ updates: UInt32, timeout: UInt32 = 0, streams: UInt64 = 1,
                                    job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_sending_job,
@@ -30,15 +42,9 @@ enum StreamTests {
         defer { workerRuntimeHooks = nil }
         try ServiceTableTests.recording(configure: { $0.workCall = job }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
-            var request: [UInt8] = [0]  // keep every update
-            Wire.putStr(&request, "send")
-            Wire.putU32(&request, 4)  // input byte count
-            Wire.putU32(&request, updates)
-            for word in [0, timeout, 0] { Wire.putU32(&request, word) }  // files, timeout, memory limit
-            request += [1, 0]  // cancel, preparation
             service.work.schedule.limit = Int(streams)
             host.requests.specWork = RequestCounts()
-            host.apply([0] + (1...streams).flatMap { ServiceTableTests.effect($0, kind: 184, body: request) }, layout: false)
+            host.apply([0] + (0..<streams).flatMap { request($0 + 1, updates: updates, timeout: timeout) }, layout: false)
             try body(host, service)
         }
     }
@@ -258,6 +264,30 @@ enum StreamTests {
         try check(board.isEmpty && board.note(4, on: 4, parked: true) && board.messages == 1, "A wait that matters sent no message.")
         let last = board.heed({ _ in }, matters: { true })
         try check(last.map(\.job) == [4], "The wait of the message was lost.")
+    }
+
+    /// The page asks for a job, a stream that stays open, a stream that ends with
+    /// updates unread and another job. A release gives all of it in that order.
+    private static func aReleaseGoesByTheRequests() throws {
+        try withStream(0) { host, service in
+            try wait("The first stream did not end.") { host.pending.requests == 0 }
+            let before = ServiceTableTests.received.count
+            service.work.heldAnswers = HeldAnswers()
+            service.work.schedule.limit = 4
+            host.apply([0] + request(2, updates: 0, streams: false) + request(3, updates: .max)
+                       + request(4, updates: 3) + request(5, updates: 0, streams: false), layout: false)
+            try wait("Not every job ended or waits: \(service.updatedJobSummary())") {
+                service.work.heldAnswers?.count == 3 && service.work.jobs[3]?.stream?.isFull == true
+            }
+            try check(ServiceTableTests.received.count == before, "An answer was not held.")
+            service.releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }
+            let given = Array(zip(ServiceTableTests.received.map(\.id), try frames()).dropFirst(before))
+            try check(given.map(\.0) == [2, 3, 4, 4, 5], "The answers came as \(given.map(\.0)).")
+            try check(given.map(\.1) == [[], Array(0..<UInt32(StreamQueue.mostUpdates)), [0, 1, 2], [], []],
+                      "An update was lost, repeated or late: \(given.map(\.1.count))")
+            host.apply([0] + ServiceTableTests.cancel(3), layout: false)
+            try wait("A job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
+        }
     }
 
     /// A clock and a timer that the test moves.

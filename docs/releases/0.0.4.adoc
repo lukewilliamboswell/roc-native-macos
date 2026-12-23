@@ -41,8 +41,9 @@ fail because a job's `job-allocations` or `job-allocated-bytes` grow too fast.
 
 Specs can use `(hold-worker-replies)` to control when real worker answers
 reach the app and exercise cancellation before the next `(await-work)`.
-Write it in `setup` when the app starts jobs as it mounts. The held answers
-then arrive together, in one turn.
+Write it in `setup` when the app starts jobs as it mounts. The held answers,
+and what open streams have sent, then arrive together and in the order in which the
+app asked for them.
 
 Answers of workers, files, timers, storage and other services that are ready at the same
 time share one update of the window. Capture schema 12 adds `answers` to

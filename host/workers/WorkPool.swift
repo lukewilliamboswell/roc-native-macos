@@ -43,16 +43,13 @@ final class WorkJob {
     }
 }
 
-/// Answers that a spec holds, in the order in which they came.
+/// Answers that a spec holds, by the id of their request.
 struct HeldAnswers {
-    private var order: [WorkerSchedule.JobID] = []
-    private var answers: [WorkerSchedule.JobID: (job: WorkJob, outcome: JobOutcome)] = [:]
+    private(set) var answers: [WorkerSchedule.JobID: (job: WorkJob, outcome: JobOutcome)] = [:]
 
     var count: Int { answers.count }
-    var inOrder: [(job: WorkJob, outcome: JobOutcome)] { order.compactMap { answers[$0] } }
 
-    mutating func append(_ job: WorkJob, _ outcome: JobOutcome) {
-        order.append(job.request.id)
+    mutating func hold(_ job: WorkJob, _ outcome: JobOutcome) {
         answers[job.request.id] = (job, outcome)
     }
 
@@ -269,7 +266,7 @@ extension WorkService {
             Observe.current?.writer.gauges.workers(-1)
             perform(commands)
             if verdict == .deliver, work.heldAnswers != nil {
-                work.heldAnswers?.append(job, outcome)
+                work.heldAnswers?.hold(job, outcome)
             } else {
                 answer(job, outcome, verdict)
             }
@@ -297,15 +294,21 @@ extension WorkService {
         }
     }
 
-    /// Give the app the answers that a spec held, in the order in which they
-    /// came, as one group.
+    /// Give the app the answers that a spec held, and what each open stream has
+    /// for it, in the order of the requests and as one group.
     func releaseHeldAnswers(_ together: (() -> Void) -> Void) {
-        let held = work.heldAnswers?.inOrder ?? []
+        let held = work.heldAnswers?.answers ?? [:]
+        let open = work.jobs.filter { $0.value.stream != nil }
         work.heldAnswers = nil
         together {
-            for (job, outcome) in held { answer(job, outcome, .deliver) }
-            let open = work.jobs.filter { $0.value.stream != nil }.sorted { $0.key < $1.key }
-            for (_, job) in open { takeUpdates(of: job) }
+            // A held job has left the pool, so no id is in both.
+            for id in (Array(held.keys) + open.keys).sorted() {
+                if let (job, outcome) = held[id] {
+                    answer(job, outcome, .deliver)
+                } else if let job = open[id] {
+                    takeUpdates(of: job)
+                }
+            }
         }
     }
 
@@ -551,7 +554,7 @@ extension WorkService {
     /// nothing a worker answers afterwards is delivered. The temporary files
     /// builders wrote are removed.
     func teardown() {
-        for (job, _) in work.heldAnswers?.inOrder ?? [] { job.timing?.record(outcome: .cancelled) }
+        for (job, _) in (work.heldAnswers?.answers ?? [:]).values { job.timing?.record(outcome: .cancelled) }
         work.heldAnswers = nil
         work.timer?.invalidate()
         work.timer = nil

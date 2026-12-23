@@ -15,6 +15,7 @@ enum WorkerWaitTests {
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
         Case("WorkerWaitTests.aJobAfterAnUnheardWaitStarts", aJobAfterAnUnheardWaitStarts),
+        Case("WorkerWaitTests.heldAnswersComeInTheOrderOfTheRequests", heldAnswersComeInTheOrderOfTheRequests),
         Case("WorkerWaitTests.aHeldClockAloneEndsWaits", aHeldClockAloneEndsWaits),
         Case("WorkerWaitTests.aMessageOnItsWayIsNoRest", aMessageOnItsWayIsNoRest),
         Case("WorkerWaitTests.awaitWorkSaysThatOnlyTheClockIsLeft", awaitWorkSaysThatOnlyTheClockIsLeft),
@@ -136,6 +137,24 @@ enum WorkerWaitTests {
             try wait("A queued job did not start: \(service.updatedJobSummary())") { service.work.schedule.waiting == 0 }
             for index in 0..<3 { roc_test_wake(UInt32(index)) }
             try wait("A job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 3 }
+            roc_test_waits_end()
+        }
+    }
+
+    /// The jobs end in another order than the one in which the page asked.
+    private static func heldAnswersComeInTheOrderOfTheRequests() throws {
+        try withService { host, service in
+            service.work.heldAnswers = HeldAnswers()
+            roc_test_waits_begin()
+            host.apply([0] + (0..<4).flatMap { start($0) }, layout: false)
+            try wait("Not every job waits: \(service.updatedJobSummary())") { asleep(service) == 4 }
+            for (held, index) in [2, 0, 3, 1].enumerated() {
+                roc_test_wake(UInt32(index))
+                try wait("Job \(index) did not end: \(service.updatedJobSummary())") { service.work.heldAnswers?.count == held + 1 }
+            }
+            try check(ServiceTableTests.received.isEmpty, "An answer was not held.")
+            service.releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }
+            try check(ServiceTableTests.received.map(\.id) == [1, 2, 3, 4], "The answers came as \(ServiceTableTests.received.map(\.id)).")
             roc_test_waits_end()
         }
     }
