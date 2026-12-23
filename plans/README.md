@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-137 plans: 31 small, 68 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+136 plans: 30 small, 68 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -19,7 +19,7 @@ interface work and services are written once, on the finished pattern:
    thread until it is done: `network/04`, and `network/05`, which moves
    Contacts.
 2. The rest of the pool, and streams and fairness: `workers/06`,
-   `15`, `04`, `14`, and asking a prepared state by handle, `workers/16`.
+   `04`, `14`, and asking a prepared state by handle, `workers/16`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
@@ -62,7 +62,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
 | 4. Apps and native UI | 21 | 6 | 8 | 7 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
-| 6. Workers, network and media | 43 | 9 | 20 | 14 |
+| 6. Workers, network and media | 42 | 8 | 20 | 14 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -190,7 +190,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
-| 197 | [Deliver worker answers in batches](workers/15-deliver-answers-in-batches.md) | workers | S | 1 |
 | 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 199 | [Open TCP and TLS connections from a worker job with `Tcp`](network/06-tcp.md) | network | L | 3 |

@@ -9,6 +9,7 @@ grants = Grants.none
 ## Pick files with the open panel or drop them from Finder. The list
 ## stores `File` handles and reads only a small range for the preview.
 ## Inspect shows the SHA-256 digest, preview and file URL.
+## Keep Open holds each file for a second longer than the one after it.
 ## Save Copy… opens a save panel. Clear empties the list and selection.
 main : Engine.Program(_)
 main = Engine.program_store({}, |_boot| store, |_boot| view())
@@ -26,6 +27,7 @@ store = Engine.store(
 		preview: Engine.cell(""),
 		url: Engine.cell(""),
 		save: Engine.cell(NotYet),
+		opened: Engine.cell(Engine.outbox({})),
 	}.Engine.Cells,
 )
 
@@ -38,6 +40,7 @@ cells : {
 	preview : Engine.Cell(_, Str),
 	url : Engine.Cell(_, Str),
 	save : Engine.Cell(_, [NotYet, Save(File, U64)]),
+	opened : Engine.Cell(_, Engine.Outbox({})),
 }
 cells = store.cells()
 
@@ -68,6 +71,7 @@ view = || {
 					Ui.text("File inspector", { style: Title2, weight: Semibold }),
 					Ui.spacer(),
 					Ui.file_button("Choose Files…", { on_files: Engine.handle(received), icon: Symbol("doc.badge.plus") }),
+					Ui.button("Keep Open", { on_press: Engine.does([cells.opened.update(|box| box.post({}))]), enabled: files.map(|held| !held.is_empty()) }),
 					Ui.button("Clear", { on_press: Engine.handle(|_| [cells.files.set([]), cells.selected.set(Nothing), cells.refused.set(0)]), enabled: files.map(|held| !held.is_empty()) }),
 				],
 			),
@@ -203,6 +207,14 @@ view = || {
 					Save(f, _) => [Engine.command(File.save(f, { name: Named("Copy of ${f.name()}") }))]
 					NotYet => []
 				},
+				Engine.ignore({}),
+			),
+			# Only a request's own answer names its file, so after Clear each file
+			# stays open until its timer fires, the last file's first.
+			Engine.on_post_by(
+				cells.opened.signal(),
+				files,
+				|held, _| held.map_with_index(|file, index| Engine.timer((held.len() - index).to_u32_wrap() * 1_000).map_ok(|_| file.name())),
 				Engine.ignore({}),
 			),
 		],

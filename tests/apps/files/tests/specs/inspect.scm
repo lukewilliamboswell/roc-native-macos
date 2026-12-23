@@ -9,10 +9,11 @@
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5
-                       (hstack :views 4
+                       (hstack :views 5
                          (text "File inspector" :text-style title2 :weight semibold)
                          (spacer)
                          (file-button "Choose Files…")
+                         (button "Keep Open")
                          (button "Clear"))
                        (drop-zone
                          (vstack :views 3

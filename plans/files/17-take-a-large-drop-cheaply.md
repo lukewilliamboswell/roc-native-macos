@@ -3,7 +3,7 @@ title: Take a drop of thousands of files cheaply
 area: files
 kind: fix
 size: M
-depends_on: ["Deliver worker answers in batches"]
+depends_on: []
 needs_roc_signals_release: no
 touches: [platform/FileInternal.roc, platform/Files.roc, platform/HostEffects.roc, platform/Engine.roc, bench/app/, tests/apps/files/, tests/apps/workers/, platform/ServiceWire.roc, host/effects/FileService.swift, host/core/Requests.swift, examples/checksum/, docs/services.adoc]
 ---
@@ -17,7 +17,7 @@ The drop of 4,096 files makes 45,881 allocations of 22.4 MB in all, which is 11 
 - Checksum used to build a new table for each drop. That turn made 41,759 allocations. Inserting each file makes more allocations, and yet the engine and Roc take less time. The capture must explain both.
 - The table itself is a small part. Inserting 4,096 rows makes 4,154 allocations with roc-signals 0.10.0, and 58 with its commit 87d78c64.
 - Each answer copies the table of files to change one row, and Roc 0.1.0 is the cause (`generic-record-write` in `UPSTREAM_COMPILER_BUGS.md`). `Table.update` by itself allocates nothing. The same write through a cell of the store copies the table once. Several writes in one turn each copy it again, so answers must share a write, and sharing a turn is not enough.
-- The engine keeps the requests that wait in a list for each site and searches it for each answer. An answer's bytes fall by 112 with each request answered.
+- The engine finds an answer's request in an index of its site. An answer copies the path to its own request there, so its bytes grow only with the logarithm of the requests that wait.
 
 ## One request for many files
 
@@ -33,7 +33,7 @@ sha256 : List(File) -> Engine.Ask(List(Digested), [Refused, Unavailable])
 This replaces `File.sha256`: one file is a list of one, and is answered in one turn. It is a subscription (`delivery: Subscription`) whose last list ends it, so no engine change is needed. roc-native-windows has the digest of one file only, and gives each update of a stream its own turn. The form here is the one `workers/06` chose for streams: one turn takes everything that waits. That plan needs an `Ended` because a stream's length is unknown. Here it is known.
 
 - **A bad file** gives `Err` in its own result, with the errors `FileError` has today. The others go on. The request itself fails only when the host refuses it.
-- **A frame** holds the results that are ready when the page can take one. The first result asks for a pass, and results collect while a turn runs. A frame is at most one engine turn: the engine may let several share one. A pass is bounded, lays out once and returns to the run loop, so input runs before the next. `workers/15` builds that pass, and digests join it. There is no timer. A frame holds at most `N` results, and a capture sets `N` so that the turn stays under 10 ms.
+- **A frame** holds the results that are ready when the page can take one. The first result asks for a pass, and results collect while a turn runs. A frame is at most one engine turn: the engine may let several share one. A pass is bounded, lays out once and returns to the run loop, so input runs before the next. The host has that pass for answers, and digests join it. No request sends several results that share a turn yet, so this plan tests that the host gives them to the page in order. There is no timer. A frame holds at most `N` results, and a capture sets `N` so that the turn stays under 10 ms.
 - **Work at once:** all requests share the four places that digests have now, in the order asked. A second drop is a second request and waits for the first.
 - **The end of a file's work** gives its descriptor back, whether it is digested or refused. Cancel of the request, the end of its site and the app closing drop the files that wait at once, and the running ones at their next step. A result that is ready but not sent is dropped with the request.
 - **An empty list** ends at once with one empty answer, so the page never waits for a result that can't come.
