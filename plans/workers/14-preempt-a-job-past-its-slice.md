@@ -5,7 +5,7 @@ kind: feature
 size: L
 depends_on: ["Let a worker job wait without holding a pool slot", "Stop a worker job that never allocates or calls the host", "Build the Zig worker runtime on zio into libhost.a", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
-touches: [host/zig/src/preempt.zig (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
+touches: [host/zig/src/preempt.zig (new), host/zig/src/preempt_test.c (new), host/zig/src/stop.zig, host/zig/src/timers.zig, host/zig/src/wait.zig, host/zig/src/coro.zig, host/zig/src/test.c, host/zig/include/zl.h, host/workers/WorkerThread.swift, host/workers/WorkerSchedule.swift, models/worker_preempt.qnt (new), models/worker_pool.qnt, host/tests/, scripts/build.roc, bench/app/, host/observe/, observatory/queries/, tests/apps/workers/, examples/checksum/, docs/architecture-services.adoc, docs/checking.adoc, docs/services.adoc]
 ---
 
 Once this lands, jobs that only compute share the executors with every
@@ -18,8 +18,8 @@ ran at all. Windows shares its worker threads with 10 ms slices
 A second spike built preemption in its bench host on one arm64 Mac. Every woken
 job ran within about a slice, and the computing jobs finished as many rounds as
 before. That spike left a frame of the kernel on the job's stack. This plan does
-not, so the spike shows that slices work, and not that this switch does. The
-design below has been reviewed and has not been built or run.
+not. The first step below has been built, and its test passes on arm64 with C jobs.
+The rest of the design has been reviewed and has not been built.
 
 There is no author-facing API (`Worker.TaskProps` is unchanged).
 
@@ -70,8 +70,8 @@ until it is switched back in.
 
 ## The switch
 
-`SIGUSR1` serves both a stop and a slice. The handler decides by state, in this
-order: `restore`, stop, slice.
+`SIGUSR1` serves both a stop and a slice. The handler decides by state, a stop
+first.
 
 1. The timer thread sends the signal. The handler runs on the executor's signal
    stack. When the slice is over and the job may be switched out, it copies the
@@ -81,24 +81,45 @@ order: `restore`, stop, slice.
 2. The routine is ordinary Zig on the job's stack. It records `preempt`, leaves the
    executor (`offThread`), calls `yieldBehind`, comes back (`onThread`) and records
    `resume`. If the job was stopped meanwhile, it jumps to the guard.
-3. Otherwise it sets `thread.restore` to the copy in the `Task` and sends `SIGUSR1`
-   to its own thread. The handler finds `restore`, clears it, copies the registers
-   over its own context and returns. Roc goes on at the exact instruction.
+3. Otherwise it runs one instruction that no processor has (`udf` on arm64, `ud2` on
+   x86_64), with the address of the copy in the register of the first argument. The
+   handler of that trap, `SIGILL`, copies the registers over its own context and
+   returns. Roc goes on at the exact instruction.
 
-The last step is a signal because ordinary code cannot restore every register and
+The last step is a trap because ordinary code cannot restore every register and
 also jump. The context belongs to the thread that returns through it, so the
 kernel has no reason to refuse it, as it did in the spike when a frame
 moved to another thread.
 
+**Why not a signal that the thread sends to itself.** The job goes on from the
+handler, so a `pthread_kill` that brought it there would never return. That is safe
+only if the function holds no lock, and we know no public document that says so. With
+the trap, only the routine is left behind, which is ours and holds nothing. A signal
+that comes between `onThread` and the trap interrupts our own code and is refused, as
+in any host code.
+
+**Why not a breakpoint.** lldb stops at each `brk` and cannot be told to let one pass:
+its setting `ignored-exceptions` refuses `EXC_BREAKPOINT`, and `continue` stops at
+the same place again. An app whose jobs give way could not be debugged. For `udf`,
+`settings set platform.plugin.darwin.ignored-exceptions EXC_BAD_INSTRUCTION` and
+`process handle SIGILL -s false -n false -p true` let the app run. While they are set,
+a real fault of this kind ends the app with the host's report and does not stop in
+lldb.
+
+**Every other trap stays a crash.** The handler knows its instruction by its address,
+and passes any other one to the handler that was there before: the report of
+`crash.zig`, or the system's. The app then ends as today. On arm64 a compiler's own
+trap is a breakpoint and never comes here. On x86_64 it is a `ud2` too, and the address
+tells them apart.
+
 Rules of the switch:
 
-- **Nothing waits between `onThread` and the signal of step 3**, so the thread is
-  still the job's. A fatal error with its sentence follows that signal, for the case
-  that it does not arrive.
-- **A signal of the timer can come first.** It then finds `restore` and does the
-  restoring, and the routine's own signal is never sent. Two signals that are
-  pending become one. One that comes during the handler is held back, finds `restore` empty and is
-  judged as an ordinary one. A stop that is used up in this way is sent again after 10 ms.
+- **Nothing waits between `onThread` and the trap**, so the thread is still the job's.
+- **A stop that comes in that window** is refused, because it finds host code, and is
+  sent again after 10 ms.
+- **A signal can end the app while a job gives way.** The report puts back the default
+  action of every signal that it handles, so a trap in the same moment on another thread
+  can be what ends the process. The report has been written by then and names the first.
 - **The handler refuses** when `want` does not name this run, when nothing is ready
   any more, when the next instruction is not Roc's, and when less than 64 KiB of the
   stack is left. The first recording in Swift can go through the runtime, `malloc`
@@ -170,11 +191,11 @@ not. This work leaves the rest as it is.
 
 Each step decides whether the next one is worth taking.
 
-1. **The switch, with C jobs**, in `host/zig/src/test.c`. Jobs with chosen
+1. **The switch, with C jobs**, in `host/zig/src/preempt_test.c`. Built. Jobs with chosen
    instructions are switched far more often than once a slice. The test checks the
    registers and the vector state, a switch to another thread, a stop while away, a
-   stack with too little room, a signal in host code, and a signal of the timer that
-   comes before the one of step 3.
+   stack with too little room, a signal in host code, stops at any point of the switch,
+   and a trap that is not the switch's.
 2. **Real Roc code, interrupted and continued**, on arm64, in a dev build and in a
    speed build. The answer, the job's allocations and its bytes are the same as
    without a preemption, for a job that computes and for one that allocates in a tight
@@ -199,7 +220,7 @@ Quint, in a model of its own, `models/worker_preempt.qnt`. The main thread never
 of a preemption, because the job stays running for the pool. So `worker_pool.qnt`
 changes only for the number of executors.
 
-State: for each executor its slot (the job, the run number, `want`, `restore`), for
+State: for each executor its slot (the job, the run number, `want`), for
 each task its state and whether a stop was asked, and `ready`, `busy` and whether the
 timer was told. Publishing and looking are separate steps of each side, and so are a
 task's look and its sleep. A test seldom hits these orders of events, which is why the
@@ -211,7 +232,9 @@ Invariants:
   still has its look to come, the timer has been told;
 - `invReadyIsCounted`: `ready` is the number of tasks whose state is ready;
 - `invAloneIsLeft`: no job is switched out while nothing else is ready;
-- `invLateSignalHarmless`: a signal for a run that has ended changes nothing;
+- `invLateSignalHarmless`: a signal for a run that has ended changes nothing. The test of
+  the switch cannot show this, because a job that gives way too early goes on as well as
+  any other;
 - `invRestoreOwnRegisters`: a thread restores only the registers of the job that it
   runs, and each copy is restored once or dropped by a stop;
 - `invStopArrives`: a stop asked at any point, also while the job is away or between
@@ -220,7 +243,7 @@ Invariants:
 - `invPlaceKept`: a preempted job keeps its place in the pool.
 
 Witness runs: `raiseWhileLastExecutorIsTakenTest`, `raisedTwiceCountsOnceTest`,
-`raisedBetweenLookAndSleepTest`, `lateSliceTest`, `timerSignalRestoresTest`,
+`raisedBetweenLookAndSleepTest`, `lateSliceTest`, `stoppedBeforeTrapTest`,
 `stoppedWhileAwayTest`, `resumedOnAnotherThreadTest`, `aloneIsNotPreemptedTest`.
 
 The host records `preempt` and `resume` in ordinary code on the job's stack, never in
@@ -283,7 +306,8 @@ passed there. If they fail, the fault is fixed here.
   looks" and a state diagram.
 - `docs/services.adoc`, "What a job may do" (reference): a job that computes for long
   shares the workers in 10 ms slices when another job is ready.
-- `docs/checking.adoc` (how-to): the lldb command for `SIGUSR1` also covers slices, and why
+- `docs/checking.adoc` (how-to): the lldb command for `SIGUSR1` also covers slices, the
+  two commands for the trap from "The switch", and why
   the tests of the switch skip the sanitizers.
 - Release notes: "Jobs that compute share the workers in 10 ms slices."
 
@@ -298,7 +322,7 @@ arriving. No code is added to Checksum. One Checksum spec shows it, and the spec
 
 - **What can grow:** Computing jobs, woken jobs and preemptions a second. A job alone must never be preempted, and the timer must not wake for slices while nothing is ready.
 - **Record:** The specs of `tests/apps/workers` above, and the scenario `spin` in `bench/app` with 4, 16 and 64 computing jobs. `bench/waits`, whose waits and stops must cost no more than before.
-- **Expected cost:** About one preemption a slice for each executor, and only while another job is ready. Two signals for each preemption. A job's allocations are unchanged. No page turns or commands. A wake-up costs one atomic change and one read more, and takes the timer's lock only when every executor is busy.
+- **Expected cost:** About one preemption a slice for each executor, and only while another job is ready. One signal and one trap for each preemption. A job's allocations are unchanged. No page turns or commands. A wake-up costs one atomic change and one read more, and takes the timer's lock only when every executor is busy.
 - **Look for:** Signals that are refused again and again for one job. A preemption with nothing ready. A timer that wakes while a job is alone. A woken job that waits longer than the bound.
 - **Queries:** `growth`, `workers` (preemptions, refusals and time spent ready of each task), `resources` (`wakeups`, `threads_os`), `transitions` (`preempt`, `resume`, `ready`, `want`) and `compare`.
 
@@ -326,4 +350,4 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - roc-native-windows `docs/architecture.adoc`, "Stopping a job that never yields";
   `host/crates/host-scheduler/src/scheduler.rs:66` (`DEFAULT_SLICE_QUANTUM`);
   `host/src/effects/preempt.rs:65`; `models/worker_preempt.qnt`.
-- `sigaction(2)`, this system's manual page.
+- `sigaction(2)` and `sigaltstack(2)`, this system's manual pages.

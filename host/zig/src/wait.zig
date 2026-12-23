@@ -5,6 +5,7 @@ const c = @import("zl_header");
 const runtime = @import("runtime.zig");
 const stops = @import("stop.zig");
 const timers = @import("timers.zig");
+const preempt = @import("preempt.zig");
 
 const allocator = std.heap.c_allocator;
 
@@ -20,6 +21,11 @@ pub const Task = struct {
     tries: std.atomic.Value(u32) = .init(0),
     /// The timer thread's searches for the code that it runs (`stop.zig`).
     search: stops.Search = .{},
+    /// The end of the stack, how often the task gave way at the end of a slice,
+    /// and where Roc's code was then.
+    lowest: usize = 0,
+    slices: std.atomic.Value(u32) = .init(0),
+    registers: preempt.Registers = .{},
     /// The owner, the coroutine, and each event that it waits for.
     references: std.atomic.Value(u32) = .init(2),
     /// There may be an order for the next step.
@@ -49,7 +55,9 @@ pub const Task = struct {
     pub fn onThread(task: *Task) void {
         // In one order with `stop` and the timer thread: either this sees the
         // stop, or `stop` and the timer thread see the thread.
-        task.thread.store(stops.thisThread(), .seq_cst);
+        const thread = stops.thisThread();
+        _ = thread.run.fetchAdd(1, .release);
+        task.thread.store(thread, .seq_cst);
         if (task.stopped.load(.seq_cst)) timers.pursue(task);
     }
 

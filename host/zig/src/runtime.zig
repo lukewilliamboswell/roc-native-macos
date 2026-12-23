@@ -9,6 +9,7 @@ const allocator = std.heap.c_allocator;
 
 var start_claimed = std.atomic.Value(bool).init(false);
 var active = std.atomic.Value(?*coro.Runtime).init(null);
+var stack_bytes_each: usize = 0;
 var task_key: coro.TaskLocal(*Task) = .{};
 
 var yields = std.atomic.Value(u64).init(0);
@@ -38,6 +39,7 @@ pub fn start(executors: u32, stack_bytes: u64) callconv(.c) u8 {
     // The winner owns startup. Only publish a fully initialized runtime.
     // A failed initialization releases the claim so a later call can retry.
     if (start_claimed.cmpxchgStrong(false, true, .acq_rel, .monotonic) != null) return 0;
+    stack_bytes_each = options.stack_pool.maximum_size;
     const instance = coro.Runtime.init(allocator, options) catch {
         start_claimed.store(false, .release);
         return 0;
@@ -66,6 +68,7 @@ pub fn spawn(step: c.zl_step, context: ?*anyopaque, guard: ?*anyopaque) callconv
 fn run(task: *Task) void {
     var binding: @TypeOf(task_key).Node = .unset;
     task_key.set(&binding, task);
+    task.lowest = @frameAddress() - stack_bytes_each;
     task.onThread();
     while (task.step(task.context) != 0) {
         task.offThread();

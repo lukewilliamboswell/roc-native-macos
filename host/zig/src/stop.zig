@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const runtime = @import("runtime.zig");
 const coro = @import("coro");
 const Task = @import("wait.zig").Task;
+const preempt = @import("preempt.zig");
 
 // How a stopped job ends when it neither calls the host nor allocates
 // (docs/architecture-services.adoc, "Stopping a job"). The timer thread sends
@@ -17,6 +18,10 @@ pub const Thread = struct {
     pending: std.atomic.Value(bool) = .init(false),
     /// Where the handler last found code that it did not know, or zero.
     refused: std.atomic.Value(usize) = .init(0),
+    /// Counts the times that a job began or went on here, and the count whose
+    /// slice is over.
+    run: std.atomic.Value(u64) = .init(0),
+    want: std.atomic.Value(u64) = .init(0),
 };
 
 var threads: [coro.max_executors]Thread = @splat(.{});
@@ -47,7 +52,7 @@ fn entry() ?*Thread {
 const Range = struct { start: usize, end: usize };
 
 /// Where Roc's compiled code is. Filled before the handler is installed.
-var fixed: [2]Range = @splat(.{ .start = 0, .end = 0 });
+pub var fixed: [2]Range = @splat(.{ .start = 0, .end = 0 });
 /// The code that `roc main.roc` generates in memory. It belongs to no image, so
 /// a refusal there finds it. Each hot reload adds an entry, and none is taken
 /// away, because a job can still run the code that it started in.
@@ -84,6 +89,7 @@ pub fn init() void {
         .flags = std.c.SA.SIGINFO | std.c.SA.RESTART | std.c.SA.ONSTACK,
     };
     if (std.c.sigaction(.USR1, &action, null) != 0) @panic("could not install the stop signal");
+    preempt.init();
 }
 
 /// A dev build has Roc's code in a segment of its own. An optimized build has
@@ -135,7 +141,7 @@ fn isRoc(pc: usize) bool {
 
 /// The head of ucontext_t and of what its last field points to, from
 /// sys/_types/_ucontext.h and mach/{arm,i386}/_structs.h.
-const Interrupted = extern struct {
+pub const Interrupted = extern struct {
     onstack: c_int,
     mask: std.c.sigset_t,
     stack: std.c.stack_t,
@@ -143,7 +149,7 @@ const Interrupted = extern struct {
     bytes: usize,
     machine: *Machine,
 };
-const Machine = switch (builtin.cpu.arch) {
+pub const Machine = switch (builtin.cpu.arch) {
     .aarch64 => extern struct {
         fault: [2]u64,
         x: [30]u64,
@@ -163,6 +169,7 @@ const Machine = switch (builtin.cpu.arch) {
         rsp: u64,
         others: [8]u64,
         rip: u64,
+        rflags: u64,
     },
     else => @compileError("the host runs on arm64 and x86_64"),
 };
@@ -191,7 +198,10 @@ fn handle(_: std.c.SIG, _: *const std.c.siginfo_t, context: ?*anyopaque) callcon
     }
     const task = runtime.running() orelse return;
     const guard = task.guard orelse return;
-    if (!task.stopped.load(.acquire)) return;
+    if (!task.stopped.load(.acquire)) {
+        _ = preempt.begin(task, thread, machine, interrupted.bytes);
+        return;
+    }
     switch (builtin.cpu.arch) {
         .aarch64 => {
             machine.x[0] = @intFromPtr(guard);
@@ -209,7 +219,7 @@ fn handle(_: std.c.SIG, _: *const std.c.siginfo_t, context: ?*anyopaque) callcon
     }
 }
 
-extern "c" fn _longjmp(guard: *anyopaque, value: c_int) noreturn;
+pub extern "c" fn _longjmp(guard: *anyopaque, value: c_int) noreturn;
 
 /// The signals that stops have sent.
 pub var signals: u64 = 0;
@@ -252,6 +262,17 @@ pub fn interrupt(task: *Task) bool {
     _ = @atomicRmw(u64, &signals, .Add, 1, .release);
     if (std.c.pthread_kill(@ptrFromInt(thread.self.load(.acquire)), .USR1) != 0) thread.pending.store(false, .release);
     return true;
+}
+
+/// The slice of the task is over. A signal that arrives when the thread has gone
+/// on to another run changes nothing.
+pub fn slice(task: *Task) void {
+    const thread = task.thread.load(.acquire) orelse return;
+    const run = thread.run.load(.acquire);
+    if (task.thread.load(.acquire) != thread) return;
+    if (thread.pending.swap(true, .acq_rel)) return;
+    thread.want.store(run, .release);
+    if (std.c.pthread_kill(@ptrFromInt(thread.self.load(.acquire)), .USR1) != 0) thread.pending.store(false, .release);
 }
 
 /// PROC_PIDREGIONINFO, from XNU's open source:

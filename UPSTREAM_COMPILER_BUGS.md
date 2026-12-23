@@ -2270,3 +2270,24 @@ Preprocessing(ExpandedSourceTooLarge(1048576))
 This no longer stops the manual. The first page of its site lists the chapters
 and does not hold their text, and the longest chapter uses about an eighth of
 the limit. The `manual` stage warns above 90%.
+
+## Zig crashes on a program with debug information that yields through zio
+
+- Name: `zig-mixed-strip`
+- Seen with: Zig 0.17.1
+- Marked in: `host/zig/build.zig`
+
+The build strips the module that imports zio. When the program around it keeps its
+debug information and compiles `runtime.yield`, Zig ends with a signal, `SIGSEGV` or
+`SIGABRT`, and no message. Without the call, or with the program stripped as well, it
+builds. We have not reduced it, and have not looked for a report of it in Zig's issues.
+
+To see it, take the strip out of the unit tests' module in `host/zig/build.zig` and
+run this in `host/zig/`:
+
+```sh
+zig build test -Doptimize=safe
+```
+
+The workaround strips the unit tests, whose failures then have no line numbers. Keep
+the debug information again when a pinned Zig builds them with it.

@@ -73,6 +73,8 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/stop.zig"),
             .target = target,
             .optimize = optimize,
+            // TODO(zig-mixed-strip)
+            .strip = true,
             .link_libc = true,
             .sanitize_thread = sanitize_thread,
             .imports = &.{
@@ -98,6 +100,39 @@ pub fn build(b: *std.Build) void {
             stops.expectExitCode(0);
             step.dependOn(&stops.step);
         }
+    }
+
+    // The runtime, and what the test of a job's switch needs beside zl.h.
+    const opened = b.addLibrary(.{
+        .name = "zl-opened",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/preempt_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .strip = true,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "coro", .module = coro },
+                .{ .name = "zl_header", .module = header.createModule() },
+            },
+        }),
+    });
+    const switches = b.addExecutable(.{
+        .name = "zl-switch-test",
+        .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+    });
+    switches.root_module.addIncludePath(b.path("include"));
+    switches.root_module.addCSourceFile(.{ .file = b.path("src/preempt_test.c"), .flags = &.{ "-Wall", "-Wextra", "-Werror" } });
+    switches.root_module.linkLibrary(opened);
+    // Its jobs are in the assembly of arm64. Neither sanitizer follows the switch.
+    if (target.result.cpu.arch == .aarch64 and !sanitize_thread) {
+        b.step("switches", "Build the test of a job's switch").dependOn(&b.addInstallArtifact(switches, .{}).step);
+        const switching = b.addRunArtifact(switches);
+        switching.has_side_effects = true;
+        switching.addArg(b.option([]const u8, "switches", "How often the test has jobs give way") orelse "20000");
+        switching.expectExitCode(0);
+        test_step.dependOn(&switching.step);
     }
 
     const startup_failure = b.addRunArtifact(tests);
