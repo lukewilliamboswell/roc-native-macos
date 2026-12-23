@@ -1244,6 +1244,10 @@ expect {
 }
 
 expect Build.swiftc_args(x64, no_module, Bool.False).contains("-fno-objc-msgsend-selector-stubs")
+
+## Only a development build lets tests import internal declarations.
+expect Build.development_flags.contains("-enable-testing")
+expect !Build.swiftc_args(x64, no_module, Bool.False).contains("-enable-testing")
 expect Build.swift_language_args(Bool.False) == ["-swift-version", "6", "-warnings-as-errors"] and Build.swift_language_args(Bool.False).all(|arg| Build.swiftc_args(x64, no_module, Bool.False).contains(arg))
 expect Build.swift_language_args(Bool.True) == ["-swift-version", "6"]
 	and !Build.swiftc_args(x64, no_module, Bool.True).contains("-warnings-as-errors")

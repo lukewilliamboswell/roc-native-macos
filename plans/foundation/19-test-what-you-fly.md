@@ -99,7 +99,7 @@ This is a step of its own, apart from the table. The build of the tests sets `HO
 The development host and the host tests share the objects of the host's modules, built with `-O`, because that is what ships. The test modules stay at `-Onone`. The generic code that `-Onone` leaves in can need symbols that the catalog lacks, and calls in the frames beneath Roc that `Build.park_check` refuses.
 
 - The development host is built with `-enable-testing`, which `@testable` needs, and needs no symbol that the catalog lacks. A release is built without it, so the full gate still compiles its own host.
-- A development build accepts a host that was compiled from clean, which has no `-enable-testing`. The runner can't link that one, so step 10 ends this for the host tests.
+- The runner links the objects under `build/host-dev-<target>`, not `libhost.a`. Step 10 gives them a record of their own, and brings them up to date without replacing `libhost.a`. A development build then still accepts a `libhost.a` that was compiled from clean, on which `link-inputs.yml` and `bundle --prebuilt` depend.
 - The objects gain line tables when the runner links them. Its debug map leads a debugger to them. Roc's linker leaves that map out of an app.
 - The host is built without autolinking, so the link of the runner names its frameworks.
 - A debugger shows fewer variables of the host, and less exact lines in inlined frames. A failed check keeps its file and line, which come from the test modules.

@@ -197,7 +197,8 @@ those that import it. It has the flags of a release and
 declarations. The import audit checks this host too. Its
 `libhost.fingerprint` starts with `development`, and `build -- --platform`,
 the full gate and the bundle do not accept it. Those compile from an empty
-directory.
+directory. The other way round, `--native` keeps a current host that was
+compiled that way, which has no `-enable-testing`.
 
 [#targets]
 == Targets
