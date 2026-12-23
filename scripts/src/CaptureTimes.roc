@@ -510,7 +510,7 @@ expect {
 	run = { example: "bench/app", spec: "tests/specs/list@64.scm", capture_path: "a.db" }
 	limit = { verdict: "loose", kind: "growth", place: "growth 2", turn_id: "", measured: "attr-apply", times: "1.1", text: "It is loose." }
 	judged = { run, findings: [limit, { ..limit, verdict: "accepted" }], problems: [], unsure: Bool.False, earlier: NothingKept, broken: [], first: [] }
-	found = CaptureTimes.loose([{ file: "examples/a/b.scm", held: [at(1, 90, 80), at(2, 90, 10)] }, { file: "examples/a/b.scm", held: [at(1, 90, 10), at(2, 90, 20)] }], [judged])
+	found = CaptureTimes.loose([{ file: "examples/a/b.scm", held: [at(1, 90, 90), at(2, 90, 10)] }, { file: "examples/a/b.scm", held: [at(1, 90, 10), at(2, 90, 20)] }], [judged])
 	found.map(|{ file, .. }| file) == ["examples/a/b.scm", "bench/app/tests/specs/list.scm"]
 		and CaptureTimes.loose_text(found) == "Loose bounds, which a count could rise under unnoticed: 2\n  examples/a/b.scm:2:3: the bound of allocations is 90, and the most counted was 20, so write 20\n  bench/app/tests/specs/list.scm: It is loose.\n  To lower them, run `blueprint run check -- examples bench --update`."
 }

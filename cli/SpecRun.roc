@@ -271,12 +271,12 @@ SpecRun := [].{
 		kept.fold([], |files, { file, .. }| if (files.contains(file)) files else files.append(file))
 			.map(|file| { file, runs: kept.keep_if(|run| run.file == file).map(|run| run.held) })
 
-	## Lower each allocation bound of the spec at `path` to the highest that
+	## Lower each loose bound of the spec at `path` to the highest that
 	## its runs counted, and say whether that changed it. One size's count
 	## would not hold at the others, so this comes after the last of them.
 	lower! : Str, List(List(Spec.Held)) => Try(Bool, _)
 	lower! = |path, runs| {
-		numbers = Spec.highest(runs).keep_if(|{ most, count, .. }| count < most).map(|{ pos, count, .. }| { pos, to: count.to_str() })
+		numbers = Spec.loose(runs).map(|{ pos, count, .. }| { pos, to: count.to_str() })
 		SpecRun.rewrite!(path, |source| Spec.rewrite(source, numbers))
 	}
 

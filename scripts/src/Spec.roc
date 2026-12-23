@@ -912,10 +912,10 @@ Spec := [].{
 			},
 		)
 
-	## The bounds that let a count grow unnoticed: more than a tenth, and more
-	## than 10, above the highest that these runs of a spec counted.
+	## The bounds that let a count grow unnoticed: those above the highest that
+	## these runs of a spec counted.
 	loose : List(List(Held)) -> List(Held)
-	loose = |runs| Spec.highest(runs).keep_if(|{ most, count, .. }| most - count > 10 and (most - count) * 10 > count)
+	loose = |runs| Spec.highest(runs).keep_if(|{ most, count, .. }| most > count)
 
 	## Write numbers of a spec anew, each where its position says.
 	rewrite : Str, List({ pos : Pos, to : Str }) -> Str
@@ -4451,19 +4451,18 @@ expect {
 	Spec.parse(alloc).map_ok(|p| Spec.update(alloc, p, alloc_run(after), Judged)) == Ok(alloc.replace_each("at-most 40)", "at-most 30)"))
 }
 
-## A bound is loose more than a tenth and more than 10 above the highest count
-## of a spec's runs. A smaller size that counts less, and a run that stopped
+## A bound is loose above the highest count of a spec's runs. A smaller size that counts less, and a run that stopped
 ## before the bound, make nothing loose.
 expect {
 	source = "(test \"loose\" (steps (expect-allocations-at-most :dev 111) (expect-allocated-bytes-at-most :dev 1100)))"
 	ran = |allocations, bytes| Spec.parse(source).map_ok(|p| Spec.judge(p, Spec.read_run("@1 obs\n|heap allocations ${allocations}\n@2 obs\n|heap allocated_bytes ${bytes}\n@done\n"), Reported(Dev)).held) ?? []
 	loose = |runs| Spec.loose(runs).map(|{ name, most, count, .. }| (name, most, count))
-	loose([ran("100", "1000")]) == [("allocations", 111, 100)]
-		and loose([ran("101", "999")]) == [("allocated_bytes", 1100, 999)]
+	loose([ran("110", "1100")]) == [("allocations", 111, 110)]
+		and loose([ran("111", "1099")]) == [("allocated_bytes", 1100, 1099)]
 		and loose([ran("2", "3"), ran("50", "1100"), ran("9", "9")]) == [("allocations", 111, 50)]
 		and loose([ran("2", "3"), ran("112", "3")]) == [("allocated_bytes", 1100, 3)]
 		and loose([ran("2", "3"), []]) == []
-		and Spec.rewrite(source, Spec.highest([ran("7", "8"), ran("9", "6")]).map(|{ pos, count, .. }| { pos, to: count.to_str() })) == source.replace_each("111", "9").replace_each("1100", "8")
+		and Spec.rewrite(source, Spec.loose([ran("7", "8"), ran("9", "6")]).map(|{ pos, count, .. }| { pos, to: count.to_str() })) == source.replace_each("111", "9").replace_each("1100", "8")
 }
 
 ## A lowered limit keeps everything else as it was written.

@@ -894,9 +894,8 @@ profile judges the other expectations, including work counters and
   allocation bounds alongside the current dumps. Review the diff
   before committing it. A run that exceeds a bound fails and reports
   what it measured.
-. *Tighten a loose bound.* A bound far above the count hides an increase. `test`
-  lists each one that is more than a tenth, and more than 10, above the count,
-  with the number to write and the command that writes them all. In a spec with
+. *Tighten a loose bound.* A bound above the count hides an increase. `test`
+  lists each one with the number to write, and `--update` writes them all. In a spec with
   xref:specs.adoc#growth[sizes] the highest count decides. A loose bound never
   fails a run.
 
