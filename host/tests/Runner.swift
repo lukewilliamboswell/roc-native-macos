@@ -3,6 +3,7 @@ import EngineStub
 import Foundation
 @testable import HostCore
 @testable import HostTestSupport
+import RocABI
 @testable import RocHost
 
 @main
@@ -110,15 +111,22 @@ enum Runner {
         return passed
     }
 
+    /// What a case can leave behind in the process, set back before the next one.
+    static func forgetLastCase() {
+        roc_test_engine_reset()
+        // A spec holds the clock of all worker jobs for as long as its app runs.
+        zl_hold(0)
+        // An event that the last case posted and nothing took would reach this one.
+        NSApp?.discardEvents(matching: .any, before: nil)
+    }
+
     /// The time that the body took, or nil when the case failed.
     private static func run(_ test: Case, limit: CaseLimit, judged: Bool) -> UInt64? {
         if let reason = test.sanitizerSkip, reason.isSkipped {
             print("SKIP \(test.name): \(reason.rawValue)")
             return 0
         }
-        roc_test_engine_reset()
-        // An event that the last case posted and nothing took would reach this one.
-        NSApp?.discardEvents(matching: .any, before: nil)
+        forgetLastCase()
         limit.start(test.name)
         defer { limit.stop() }
         let press = PressLimit()

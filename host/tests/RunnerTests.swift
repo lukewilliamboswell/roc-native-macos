@@ -3,6 +3,7 @@ import EngineStub
 import Foundation
 @testable import HostCore
 @testable import HostTestSupport
+import RocABI
 
 @MainActor
 enum RunnerTests {
@@ -24,6 +25,16 @@ enum RunnerTests {
             var call = ROC_TEST_ASK
             try check(roc_test_engine_calls(&call, 1) == 0, "The preceding case's calls leaked into this case.")
             try check(Roc.versionForHost() == 0, "The preceding case's return configuration still applies.")
+        },
+        Case("RunnerTests.clockRunsAgainInTheNextCase") {
+            zl_hold(1)
+            let held = zl_clock()
+            usleep(2_000)
+            try check(zl_clock() == held, "The clock was not held.")
+            Runner.forgetLastCase()
+            let before = zl_clock()
+            usleep(2_000)
+            try check(zl_clock() > before, "The clock is still held in the next case.")
         },
         Case("RunnerTests.slowCasesFail") {
             try check(CaseCost.problem(processor: 1, elapsed: 5) == nil, "A case at its limits failed.")
