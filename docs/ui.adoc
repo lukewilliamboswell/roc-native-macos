@@ -1122,7 +1122,8 @@ blocks a close request to its owner.
 uses the window's close handler to ask what to do. The host targets an
 edited window with a handler, preferring the key window when eligible.
 If no window is edited, the key window or first window with a handler
-can ask. A window's own `edited` signal controls its dot independently
+can ask. When that window closes and the signal is still true, Quit asks the next edited one
+that was open when it began, or is cancelled if there is none. A window's own `edited` signal controls its dot independently
 of the app-wide leave guard. A plain root uses the guard for the dot.
 With no eligible close handler, Quit finishes immediately.
 

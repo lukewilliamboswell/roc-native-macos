@@ -32,6 +32,7 @@ needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 
 `on_quit: Finish` on a worker task lets a job that saves finish before the app ends.
 Quit and closing the last window wait for it and for the page's turn with its answer.
+A held quit goes on when the window that it asked closes, and then asks the next window that has changes.
 See xref:../services.adoc#app-termination[App termination].
 
 `Worker.stream` makes a task that sends updates to the page while it runs. The page

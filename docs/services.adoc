@@ -222,8 +222,9 @@ Use `Engine.command` to send an `App` command in an effect plan.
 
 The commands run after the current engine batch. A close handler can
 present an alert or begin a save while Quit waits. If the handler leaves
-the app running and all sheets and saves settle, the host cancels the
-held termination.
+its window open and all sheets and saves settle, the host cancels the
+held termination. If it closes its window and others are open, Quit goes on. It ends the app if the guard is off,
+and otherwise asks the next edited window. Without one, the host cancels it.
 
 Quit waits for the files that the app stores or saves, for those that the user
 has just dropped or picked, and for worker jobs with `on_quit: Finish`, with or
@@ -240,7 +241,8 @@ So a leave guard is only for changes that no job is saving, such as a form that
 is not saved yet, or an edit that a full disk refused. Quit looks at the guard
 when the last job has ended. If the close handler starts a job with
 `on_quit: Finish` and shows no alert, or a button of the alert starts one, Quit
-waits for it. Then the app quits if the guard is off, and stays open if it is on.
+waits for it. Then the app quits if the guard is off. If it is on, the app stays open, unless the asked window
+closed and another edited window can be asked.
 Send `App.cancel_quit` when the user chooses Cancel or presses Escape, because the same turn can start an autosave.
 
 [#audio]

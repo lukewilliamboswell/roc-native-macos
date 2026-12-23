@@ -507,6 +507,7 @@ flowchart TD
     Sheet -->|No| Await[Return terminateLater and post the close request]
     Await --> Decide{Close handler or later turn}
     Decide -->|Quit now or last window unmounts| Allow[Reply true]
+    Decide -->|Asked window closes, others are open| Guard
     Decide -->|Cancel quit or sheets and saves settle| Cancel[Reply false]
     Decide -->|Sheet or save active| Decide
     Allow --> Exit

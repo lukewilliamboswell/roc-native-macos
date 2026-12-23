@@ -18,19 +18,22 @@ module window_ownership_rules {
     mounted: Set[int], edited: Set[int], dots: Set[int], handlers: Set[int], covered: Set[int],
     guardOn: bool, key: int, pending: int, holding: bool, saving: bool, applying: bool,
     queued: List[int], dispatched: int, decision: str, target: int, exited: bool,
+    // The window that the held quit has asked, and those that were open when it
+    // first asked one.
+    asked: int, round: Set[int],
     holds: int, allowed: int, refused: int, autoRefused: bool,
   }
 
   val initialQuit = {
     mounted: windows, edited: Set(), dots: Set(), handlers: windows, covered: Set(),
     guardOn: false, key: 1, pending: 0, holding: false, saving: false, applying: false,
-    queued: List(), dispatched: 0, decision: "", target: 0, exited: false,
+    queued: List(), dispatched: 0, decision: "", target: 0, exited: false, asked: 0, round: Set(),
     holds: 0, allowed: 0, refused: 0, autoRefused: false,
   }
 
   pure def replyToTerminate(q: QuitState, allow: bool): QuitState = {
     val reply = if (q.holding) 1 else 0
-    { ...q, pending: 0, holding: false,
+    { ...q, pending: 0, holding: false, asked: 0, round: Set(),
       allowed: q.allowed + (if (allow) reply else 0), refused: q.refused + (if (allow) 0 else reply),
       mounted: if (allow) Set() else q.mounted, covered: if (allow) Set() else q.covered,
       queued: if (allow) List() else q.queued, exited: q.exited or allow }
@@ -46,29 +49,38 @@ module window_ownership_rules {
     else { ...q, dispatched: owner }
 
   pure def applicationShouldTerminate(q: QuitState): QuitState = {
-    val edited = q.edited.intersect(q.mounted)
-    val eligible = (if (edited.size() == 0) q.mounted else edited).intersect(q.handlers)
+    val isFirst = q.round.size() == 0
+    val edited = if (isFirst) q.edited.intersect(q.mounted) else q.edited.intersect(q.mounted).intersect(q.round)
+    val eligible = (if (isFirst and edited.size() == 0) q.mounted else edited).intersect(q.handlers)
     val first = eligible.fold(0, (best, id) => if (best == 0 or id < best) id else best)
     val target = if (eligible.contains(q.key)) q.key else first
     if (q.exited) { ...q, decision: "now" }
     else if (q.holding) { ...q, decision: "cancel" }
-    else if (not(q.guardOn) or target == 0) { ...replyToTerminate(q, true), decision: "now" }
-    else if (q.covered.contains(target)) { ...q, decision: "cancel" }
-    else { ...q, pending: target, holding: true, holds: q.holds + 1, decision: "later", target: target }
+    else if (not(q.guardOn) or (isFirst and target == 0)) { ...replyToTerminate(q, true), decision: "now" }
+    else if (target == 0 or q.covered.contains(target)) { ...q, decision: "cancel" }
+    else { ...q, round: if (isFirst) q.mounted else q.round, pending: target, holding: true, holds: q.holds + 1, decision: "later", target: target }
   }
 
   pure def dispatchCloseRequest(q: QuitState): QuitState = {
     val owner = q.pending
     if (owner == 0 or q.exited) q
-    else if (canDispatch(q, owner)) { ...q, pending: 0, dispatched: owner }
+    else if (canDispatch(q, owner)) { ...q, pending: 0, dispatched: owner, asked: owner }
     else replyToTerminate(q, false)
+  }
+
+  // The window that was asked has closed, so it agreed. The same reply is still
+  // outstanding, and it goes to the next window or to AppKit.
+  pure def decideAgain(q: QuitState): QuitState = {
+    val decided = applicationShouldTerminate({ ...q, holding: false, asked: 0 })
+    if (decided.decision == "later") { ...decided, holds: q.holds }
+    else { ...replyToTerminate(q, decided.decision == "now"), decision: decided.decision, autoRefused: decided.decision == "cancel" }
   }
 
   pure def turnSettles(q: QuitState): QuitState =
     if (q.applying or q.exited) q
     else if (q.mounted.size() == 0) replyToTerminate(q, true)
     else if (q.holding and q.pending == 0 and q.queued.length() == 0 and q.covered.size() == 0 and not(q.saving))
-      { ...replyToTerminate(q, false), autoRefused: true }
+      if (not(q.mounted.contains(q.asked))) decideAgain(q) else { ...replyToTerminate(q, false), autoRefused: true }
     else q
 
   pure def change(q0: QuitState, op: str, owner: int): QuitState = {
@@ -133,6 +145,9 @@ module window_ownership_rules {
     queued: List[WindowEvent], attempted: WindowEvent, delivered: WindowEvent,
     teardown: List[Teardown], dirtyWindows: Set[int], dirtyBeforeSync: Set[int], measured: List[int],
     guardOn: bool, terminationPending: bool, pendingAsk: WindowEvent,
+    // The window that the held quit has asked, and those that were open when it
+    // first asked one.
+    asked: int, round: Set[int],
     decision: str, target: int, holds: int, allowed: int, refused: int,
   }
 
@@ -145,7 +160,7 @@ module window_ownership_rules {
     queued: List(), attempted: noEvent, delivered: noEvent,
     teardown: List(), dirtyWindows: Set(), dirtyBeforeSync: Set(), measured: List(),
     guardOn: false, terminationPending: false, pendingAsk: noEvent,
-    decision: "", target: 0, holds: 0, allowed: 0, refused: 0,
+    asked: 0, round: Set(), decision: "", target: 0, holds: 0, allowed: 0, refused: 0,
   }
   val ownership = state.ownership
   val nextOwnership = { ...ownership, attempted: noEvent, delivered: noEvent, decision: "", target: 0 }
@@ -187,7 +202,7 @@ module window_ownership_rules {
   pure def reply(o: Ownership, allow: bool): Ownership = {
     val count = if (o.terminationPending) 1 else 0
     val remaining = if (allow) o.mounted.foldl(o, remove) else o
-    { ...remaining, terminationPending: false, pendingAsk: noEvent,
+    { ...remaining, terminationPending: false, pendingAsk: noEvent, asked: 0, round: Set(),
       allowed: o.allowed + (if (allow) count else 0), refused: o.refused + (if (allow) 0 else count),
       queued: if (allow) List() else o.queued, exited: allow, settled: allow or o.settled }
   }
@@ -293,29 +308,39 @@ module window_ownership_rules {
     canChangeWindows, updateOwnership({ ...nextOwnership, guardOn: guarded }),
   }
 
-  action quit = all {
-    canChangeWindows,
-    val edited = ownership.mounted.select(w => w.edited)
-    val eligible = if (edited.length() == 0) ownership.mounted else edited
-    val main = eligible.select(w => w.windowID == ownership.mainWindow)
-    val o = nextOwnership
-    val result =
+  pure def decideQuit(o: Ownership): Ownership = {
+    val isFirst = o.round.size() == 0
+    val edited = o.mounted.select(w => w.edited and (isFirst or o.round.contains(w.windowID)))
+    val eligible = if (isFirst and edited.length() == 0) o.mounted else edited
+    val main = eligible.select(w => w.windowID == o.mainWindow)
       if (o.terminationPending) { ...o, decision: "cancel" }
-      else if (not(o.guardOn) or eligible.length() == 0 or o.mode == "Bare") { ...reply(o, true), decision: "now" }
+      else if (not(o.guardOn) or (isFirst and eligible.length() == 0) or o.mode == "Bare") { ...reply(o, true), decision: "now" }
+      else if (eligible.length() == 0) { ...o, decision: "cancel" }
       else {
         val w = if (main.length() > 0) main[0] else eligible[0]
         if (w.sheet or w.alert) { ...o, decision: "cancel" }
-        else { ...o, terminationPending: true, pendingAsk: event(w, "close-request"),
+        else { ...o, round: if (isFirst) o.mounted.foldl(Set(), (ids, m) => ids.union(Set(m.windowID))) else o.round,
+          terminationPending: true, pendingAsk: event(w, "close-request"),
           decision: "later", target: w.windowID, holds: o.holds + 1 }
       }
-    updateOwnership(result),
+  }
+
+  action quit = all { canChangeWindows, updateOwnership(decideQuit(nextOwnership)) }
+
+  // The window that was asked has closed, so it agreed. The same reply is still
+  // outstanding, and it goes to the next window or to AppKit.
+  pure def decideWindowsAgain(o: Ownership): Ownership = {
+    val decided = decideQuit({ ...o, terminationPending: false, asked: 0 })
+    if (decided.decision == "later") { ...decided, holds: o.holds }
+    else { ...reply(o, decided.decision == "now"), decision: decided.decision }
   }
 
   action dispatchQuit = all {
     canChangeWindows, ownership.pendingAsk != noEvent,
     val e = ownership.pendingAsk
     updateOwnership({ ...(if (liveEvent(ownership, e)) nextOwnership else reply(nextOwnership, false)),
-      attempted: e, delivered: if (liveEvent(ownership, e)) e else noEvent, pendingAsk: noEvent }),
+      attempted: e, delivered: if (liveEvent(ownership, e)) e else noEvent, pendingAsk: noEvent,
+      asked: if (liveEvent(ownership, e)) e.windowID else 0 }),
   }
 
   action replyToWindowTermination(allow) = all {
@@ -326,9 +351,11 @@ module window_ownership_rules {
   action settleWindows = all {
     canChangeWindows,
     val o = nextOwnership
-    val blocked = o.mounted.select(w => w.windowID == o.target and (w.sheet or w.alert)).length() > 0
+    val asked = o.mounted.select(w => w.windowID == o.asked)
+    val blocked = asked.select(w => w.sheet or w.alert).length() > 0
     val result = if (o.mounted.length() == 0) reply(o, true)
-      else if (o.terminationPending and o.pendingAsk == noEvent and o.queued.length() == 0 and not(blocked)) reply(o, false)
+      else if (o.terminationPending and o.pendingAsk == noEvent and o.queued.length() == 0 and not(blocked))
+        if (asked.length() == 0) decideWindowsAgain(o) else reply(o, false)
       else o
     updateOwnership({ ...result, settled: true }),
   }
@@ -364,6 +391,8 @@ module window_ownership_rules {
   val invQuitRoutesToEditedWindow =
     (ownership.decision == "later" and ownership.mounted.select(w => w.edited).length() > 0)
       implies ownership.mounted.select(w => w.windowID == ownership.target and w.edited).length() == 1
+  // A quit asks only windows that were open when it began, so it ends.
+  val invQuitGoesOnlyToTheRound = ownership.pendingAsk == noEvent or ownership.round.contains(ownership.pendingAsk.windowID)
   val invTerminateReplyBalanced = ownership.holds == ownership.allowed + ownership.refused +
     (if (ownership.terminationPending) 1 else 0)
 
@@ -683,7 +712,7 @@ module window_ownership_rules {
     invLegacyLastWindowEndsApp, invNoDispatchAfterExit, invNoCloseRequestUnderSheet, invQuitHeldOnlyWithGuardAndHandler,
     invLegacyQuitRoutesToEditedWindow, invEditedDotMatchesWindow, invLegacyTerminateReplyBalanced, invForcedQuitNeverHeld,
     invModeNeverChanges, invWindowIDsMonotonic, invLastWindowEndsApp, invMainIsLive, invEventsReachLiveWindowsOnly,
-    invSheetsFollowOwner, invOnlyDirtyWindowsMeasured, invQuitRoutesToEditedWindow, invTerminateReplyBalanced,
+    invSheetsFollowOwner, invOnlyDirtyWindowsMeasured, invQuitRoutesToEditedWindow, invQuitGoesOnlyToTheRound, invTerminateReplyBalanced,
   }
 }
 
@@ -726,6 +755,25 @@ module window_ownership {
     .then(sheet(1, true)).then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)
     .then(dispatchQuit).then(settleWindows)
     .expect(allInvariants and ownership.refused == 1 and not(ownership.terminationPending))
+
+  run quitAsksEachChangedWindowTest = init.then(startWindows("MultiWindow")).then(mountWindow(3))
+    .then(setWindowEdited(1, true)).then(setWindowEdited(2, true)).then(guardQuit(true)).then(quit)
+    .then(dispatchQuit).expect(ownership.delivered.windowID == 1)
+    .then(unmountWindow(1)).then(settleWindows)
+    .expect(ownership.decision == "later" and ownership.target == 2 and ownership.holds == 1)
+    .then(dispatchQuit).expect(ownership.delivered.windowID == 2)
+    .then(unmountWindow(2)).then(guardQuit(false)).then(settleWindows)
+    .expect(allInvariants and ownership.exited and ownership.holds == 1 and ownership.allowed == 1)
+
+  run quitAsksNoWindowThatOpenedMeanwhileTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
+    .then(unmountWindow(1)).then(mountWindow(1)).then(setWindowEdited(1, true)).then(settleWindows)
+    .expect(allInvariants and ownership.refused == 1 and not(ownership.terminationPending))
+
+  run quitStaysWithoutAnotherChangedWindowTest = init.then(startWindows("MultiWindow"))
+    .then(setWindowEdited(1, true)).then(guardQuit(true)).then(quit).then(dispatchQuit)
+    .then(unmountWindow(1)).then(settleWindows)
+    .expect(allInvariants and ownership.refused == 1 and not(ownership.exited))
 
   run windowOpensDuringCloseTurnTest = init.then(startWindows("MultiWindow"))
     .then(syncWindows).then(unmountWindow(2)).then(close(1)).then(dispatchWindowEvent)

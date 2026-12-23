@@ -333,6 +333,44 @@ enum WindowOwnershipModelTests {
                           "The sheet remained in its parent queue or closed a document.")
             }
         },
+        Case("WindowOwnershipModelTests.quitAsksEachChangedWindow") {
+            // The first window closes at its request. The quit goes on to another one
+            // with changes, ends when nothing is unsaved any more, and else is given back.
+            enum Rest { case changed, waitingInput, clean, saved, replaced }
+            for rest in [Rest.changed, .waitingInput, .clean, .saved, .replaced] {
+                try AlertTests.withHost { host in
+                    host.apply(twoDocuments())
+                    if rest == .changed || rest == .waitingInput { host.apply([0] + AlertTests.attr("edited", "true", at: 10)) }
+                    host.lifecycle.guardOn = true
+                    var replies: [Bool] = [], gestures = 0, asked: [Int] = []
+                    host.replyToTermination = { replies.append($0) }
+                    AlertTests.answer = { event in
+                        guard event.handler == 110 || event.handler == 120 else { return [] }
+                        asked.append(Int(event.handler))
+                        guard event.handler == 120 else { return [] }
+                        host.lifecycle.guardOn = rest != .saved
+                        return [0] + AlertTests.remove(20) + (rest == .replaced ? document(20, title: "Again", edited: true) : [])
+                    }
+                    let edited = host.documentWindows[1]
+                    try check(host.shouldTerminate(keyWindow: edited.window) == .terminateLater, "The edited document did not hold quit.")
+                    // The quit ends the waits that it finds, so these come after it began.
+                    if rest == .waitingInput {
+                        // The request that loads the row of both gestures.
+                        host.requests.begin(900, kind: 0, handler: nil, allowsUpdates: false)
+                        host.loads[11] = Set(host.requests.open(since: 0))
+                        let view = try require(host.node(11).view, "The first document shows nothing.")
+                        for _ in 0..<2 { _ = try require(host.keepPlace(of: view) { gestures += 1 }, "The gesture has no place.") }
+                    }
+                    // Nobody closes the first window, so a quit that asks it is given back.
+                    try MainLoop.wait { !replies.isEmpty }
+                    try MainLoop.wait { host.pending.posted == 0 && host.turnQueue.isEmpty }
+                    let goesOn = rest == .changed || rest == .waitingInput
+                    try check(asked == (goesOn ? [120, 110] : [120]), "\(rest): the quit asked \(asked).")
+                    try check(replies == [rest == .saved], "\(rest): the replies were \(replies).")
+                    try check(gestures == (rest == .waitingInput ? 2 : 0), "\(rest): \(gestures) gestures ran.")
+                }
+            }
+        },
         Case("WindowOwnershipModelTests.removingOneOwnerRetiresOnlyItsSheet") {
             try AlertTests.withHost { host in
                 var batch = twoDocuments()
@@ -1387,6 +1425,7 @@ enum WindowOwnershipModelTests {
         private var pendingAsk: Event?
         private(set) var decision = ""
         private(set) var target: UInt64?
+        private var asked: UInt64?
         private(set) var holds = 0
         private(set) var allowed = 0
         private(set) var refused = 0
@@ -1474,7 +1513,7 @@ enum WindowOwnershipModelTests {
         }
 
         private func candidate(_ owner: WindowHost) -> WindowLifecycle.Candidate {
-            .init(id: UInt32(ordinal(owner.windowID)), edited: owner.window.isDocumentEdited,
+            .init(id: UInt64(ordinal(owner.windowID)), edited: owner.window.isDocumentEdited,
                   hasHandler: table.mode != .bare, hasSheet: owner.hasAttachedSheet)
         }
 
@@ -1490,11 +1529,36 @@ enum WindowOwnershipModelTests {
                 if allow { allowed += 1 } else { refused += 1 }
             }
             pendingAsk = nil
+            asked = nil
             if allow {
                 cleanup()
                 queued.removeAll()
                 settled = true
             }
+        }
+
+        private func decide() throws {
+            let key = table.active.map { candidate($0).id }
+            switch lifecycle.quit(key: key, windows: table.windows.map(candidate)) {
+            case .now: decision = "now"
+            case .cancel: decision = "cancel"
+            case .ask(let id):
+                let window = try require(table.windows.first { candidate($0).id == id }, "Quit targeted a removed window.")
+                decision = "later"
+                target = window.windowID
+                pendingAsk = Event(kind: "close-request", identity: window.identity)
+            }
+        }
+
+        /// The held quit goes on, with the reply that is still outstanding.
+        private func decideAgain() throws {
+            lifecycle.beginWriting(held: false)
+            try check(lifecycle.endWriting(), "No quit was held.")
+            asked = nil
+            try decide()
+            guard decision != "later" else { return }
+            if decision == "now" { allowed += 1 } else { refused += 1 }
+            reply(decision == "now")
         }
 
         func perform(_ action: Action) throws {
@@ -1548,32 +1612,24 @@ enum WindowOwnershipModelTests {
             case .guardQuit(let guarded):
                 lifecycle.guardOn = guarded
             case .quit:
-                let key = table.active.map { candidate($0).id }
-                switch lifecycle.quit(key: key, windows: table.windows.map(candidate)) {
-                case .now:
-                    decision = "now"
-                    reply(true)
-                case .cancel:
-                    decision = "cancel"
-                case .ask(let id):
-                    let window = try require(table.windows.first { candidate($0).id == id }, "Quit targeted a removed window.")
-                    decision = "later"
-                    target = window.windowID
-                    pendingAsk = Event(kind: "close-request", identity: window.identity)
-                    holds += 1
-                }
+                try decide()
+                if decision == "now" { reply(true) } else if decision == "later" { holds += 1 }
             case .dispatchQuit:
-                if let ask = pendingAsk, lifecycle.beginAsk(UInt32(ordinal(ask.identity.windowID))) {
+                if let ask = pendingAsk, lifecycle.beginAsk(UInt64(ordinal(ask.identity.windowID))) {
                     pendingAsk = nil
                     dispatch(ask)
+                    asked = delivered?.identity.windowID
                     if delivered == nil { reply(false) }
                 }
             case .reply(let allow):
                 reply(allow)
             case .settle:
                 if table.windows.isEmpty { reply(true) }
-                else if queued.isEmpty, lifecycle.shouldCancel(hasSheet: table.windows.contains(where: { $0.windowID == target && $0.hasAttachedSheet }), saving: false) {
-                    reply(false)
+                else {
+                    let owner = table.windows.first { $0.windowID == asked }
+                    if queued.isEmpty, lifecycle.shouldCancel(hasSheet: owner?.hasAttachedSheet == true, saving: false) {
+                        if owner != nil { reply(false) } else { try decideAgain() }
+                    }
                 }
                 settled = true
             case .reload:
@@ -1643,7 +1699,7 @@ enum WindowOwnershipModelTests {
                 "teardown": .list(teardown), "dirtyWindows": numbers(dirtyWindows), "dirtyBeforeSync": numbers(dirtyBeforeSync),
                 "measured": .list(measured.map { .int(ordinal($0)) }), "guardOn": .bool(lifecycle.guardOn),
                 "terminationPending": .bool(lifecycle.terminationPending), "pendingAsk": eventValue(pendingAsk),
-                "decision": .text(decision), "target": .int(ordinal(target)), "holds": .int(holds),
+                "asked": .int(ordinal(asked)), "round": .set(Set(lifecycle.round.map { .int(Int($0)) })), "decision": .text(decision), "target": .int(ordinal(target)), "holds": .int(holds),
                 "allowed": .int(allowed), "refused": .int(refused),
             ])
         }
@@ -1663,13 +1719,14 @@ enum WindowOwnershipModelTests {
         var dispatched = 0
         var decision = ""
         var target = 0
+        var asked = 0
         var holds = 0
         var allowed = 0
         var refused = 0
         var autoRefused = false
 
         func candidate(_ owner: Int) -> WindowLifecycle.Candidate {
-            .init(id: UInt32(owner), edited: edited.contains(owner),
+            .init(id: UInt64(owner), edited: edited.contains(owner),
                   hasHandler: handlers.contains(owner), hasSheet: covered.contains(owner))
         }
 
@@ -1678,11 +1735,34 @@ enum WindowOwnershipModelTests {
                 if allow { allowed += 1 } else { refused += 1 }
             }
             pending = 0
+            asked = 0
             if allow {
                 mounted.removeAll()
                 covered.removeAll()
                 queued.removeAll()
             }
+        }
+
+        private mutating func decide() {
+            switch lifecycle.quit(key: UInt64(key), windows: mounted.sorted().map(candidate)) {
+            case .now: decision = "now"
+            case .cancel: decision = "cancel"
+            case .ask(let id):
+                pending = Int(id)
+                target = pending
+                decision = "later"
+            }
+        }
+
+        /// The held quit goes on, with the reply that is still outstanding.
+        private mutating func decideAgain() {
+            lifecycle.beginWriting(held: false)
+            guard lifecycle.endWriting() else { preconditionFailure("No quit was held.") }
+            asked = 0
+            decide()
+            guard decision != "later" else { return }
+            if decision == "now" { allowed += 1 } else { refused += 1; autoRefused = true }
+            reply(decision == "now")
         }
 
         mutating func perform(_ op: String, _ owner: Int) {
@@ -1691,15 +1771,8 @@ enum WindowOwnershipModelTests {
             target = 0
             autoRefused = false
             if op == "quit" {
-                switch lifecycle.quit(key: UInt32(key), windows: mounted.sorted().map(candidate)) {
-                case .now: reply(true); decision = "now"
-                case .cancel: decision = "cancel"
-                case .ask(let id):
-                    pending = Int(id)
-                    target = pending
-                    holds += 1
-                    decision = "later"
-                }
+                decide()
+                if decision == "now" { reply(true) } else if decision == "later" { holds += 1 }
                 return
             }
             guard !lifecycle.exiting else { return }
@@ -1721,11 +1794,12 @@ enum WindowOwnershipModelTests {
                 if mounted.contains(owner) { covered.insert(owner) }
             case "uncover": covered.remove(owner)
             case "ask":
-                if lifecycle.beginAsk(UInt32(pending)) {
+                if lifecycle.beginAsk(UInt64(pending)) {
                     let window = pending
                     pending = 0
                     if mounted.contains(window), WindowLifecycle.close(candidate(window)) == .dispatch {
                         dispatched = window
+                        asked = window
                     } else { reply(false) }
                 }
             case "save": saving = true
@@ -1744,8 +1818,10 @@ enum WindowOwnershipModelTests {
                 if !applying {
                     if mounted.isEmpty { reply(true) }
                     else if queued.isEmpty, lifecycle.shouldCancel(hasSheet: !covered.isEmpty, saving: saving) {
-                        reply(false)
-                        autoRefused = true
+                        if mounted.contains(asked) {
+                            reply(false)
+                            autoRefused = true
+                        } else { decideAgain() }
                     }
                 }
             default: preconditionFailure("Unknown quit action \(op)")
@@ -1759,7 +1835,8 @@ enum WindowOwnershipModelTests {
                 "handlers": set(handlers), "covered": set(covered), "guardOn": .bool(lifecycle.guardOn),
                 "key": .int(key), "pending": .int(pending), "holding": .bool(lifecycle.terminationPending),
                 "saving": .bool(saving), "applying": .bool(applying), "queued": .list(queued.map(ItfValue.int)),
-                "dispatched": .int(dispatched), "decision": .text(decision), "target": .int(target),
+                "dispatched": .int(dispatched), "decision": .text(decision), "target": .int(target), "asked": .int(asked),
+                "round": .set(Set(lifecycle.round.map { .int(Int($0)) })),
                 "exited": .bool(lifecycle.exiting), "holds": .int(holds), "allowed": .int(allowed),
                 "refused": .int(refused), "autoRefused": .bool(autoRefused),
             ])

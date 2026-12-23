@@ -5,19 +5,22 @@ import HostObserve
 /// The decisions shared by native and driven window and application callbacks.
 struct WindowLifecycle {
     struct Candidate {
-        let id: UInt32
+        let id: UInt64
         let edited: Bool
         let hasHandler: Bool
         let hasSheet: Bool
     }
 
-    enum Quit: Equatable { case now, cancel, ask(UInt32) }
+    enum Quit: Equatable { case now, cancel, ask(UInt64) }
     enum Close: Equatable { case native, blocked, dispatch }
     enum Command: UInt16, CaseIterable { case cancel = 231, quit = 232, quitNow = 233 }
-    private enum Hold { case waiting(UInt32), asking, writing }
+    private enum Hold { case waiting(UInt64), asking, writing }
 
     var guardOn = false
     private var hold: Hold?
+    /// The windows that were open when the held quit first asked one, or none
+    /// before that. It goes on to these alone, so it ends, whatever opens meanwhile.
+    private(set) var round: [UInt64] = []
     private(set) var exiting = false
     /// The app ends after the input that waits. Nobody could answer an alert,
     /// a sheet or a popover that a turn opens now.
@@ -35,26 +38,33 @@ struct WindowLifecycle {
         return candidate?.hasHandler == true ? .dispatch : .native
     }
 
-    mutating func quit(key: UInt32?, windows: [Candidate]) -> Quit {
+    /// The first time a quit looks at every window, and it ends the app if none can
+    /// answer. After an answer only a window with changes can take it further.
+    mutating func quit(key: UInt64?, windows: [Candidate]) -> Quit {
         if exiting { return .now }
         if terminationPending { return .cancel }
         if !guardOn { return .now }
-        let edited = windows.filter(\.edited)
-        let eligible = (edited.isEmpty ? windows : edited).filter(\.hasHandler)
-        guard let target = eligible.first(where: { $0.id == key }) ?? eligible.first else { return .now }
-        guard !target.hasSheet else { return .cancel }
+        let isFirst = round.isEmpty, edited = windows.filter { window in window.edited && (isFirst || round.contains { $0 == window.id }) }
+        let eligible = (isFirst && edited.isEmpty ? windows : edited).filter(\.hasHandler)
+        let target = eligible.first(where: { $0.id == key }) ?? eligible.first
+        if target == nil, isFirst { return .now }
+        guard let target, !target.hasSheet else {
+            round = []
+            return .cancel
+        }
+        if isFirst { round = windows.map(\.id) }
         hold = .waiting(target.id)
         return .ask(target.id)
     }
 
-    mutating func beginAsk(_ id: UInt32) -> Bool {
+    mutating func beginAsk(_ id: UInt64) -> Bool {
         guard case .waiting(let target) = hold, target == id else { return false }
         hold = .asking
         return true
     }
 
-    /// The decision to quit waits for files. `held` when AppKit was told
-    /// that its reply comes later.
+    /// The decision to quit waits, for files or for the input before it. `held`
+    /// when AppKit was told that its reply comes later.
     mutating func beginWriting(held: Bool) {
         if held || terminationPending { hold = .writing }
     }
@@ -86,6 +96,7 @@ struct WindowLifecycle {
     mutating func finish(allow: Bool) -> Bool {
         let reply = terminationPending
         hold = nil
+        round = []
         if allow { exiting = true }
         return reply
     }
@@ -97,7 +108,7 @@ extension Host {
     }
 
     private func closeCandidate(_ owner: WindowHost, node: Node?) -> WindowLifecycle.Candidate {
-        .init(id: node?.id ?? 0, edited: node?.attrs["edited"] == "true",
+        .init(id: owner.windowID, edited: node?.attrs["edited"] == "true",
               hasHandler: node?.listeners["close-request"] != nil, hasSheet: owner.hasAttachedSheet)
     }
 
@@ -185,11 +196,14 @@ extension Host {
         // A drop that arrived can have begun a save.
         if waitToQuit(keyWindow: keyWindow) { return }
         let reply = decideQuit(keyWindow: keyWindow)
-        if reply == .terminateLater { return }
-        if specSteps == nil {
-            replyToTermination?(reply == .terminateNow)
-        } else if reply == .terminateNow {
-            cleanSpecExit()
+        switch reply {
+        case .terminateLater: break
+        case .terminateNow:
+            // The process can end in the reply, so the callbacks unwind first.
+            MainActorHop.post { [self] in
+                if specSteps == nil { replyToTermination?(true) } else { cleanSpecExit() }
+            }
+        default: if specSteps == nil { replyToTermination?(false) }
         }
     }
 
@@ -198,7 +212,7 @@ extension Host {
             owner.declarationNode.map { closeCandidate(owner, node: $0) }
         }
         let preferred = window(for: keyWindow)
-        let key = (preferred?.sheetOwner ?? preferred ?? activeWindow)?.declarationNode?.id
+        let key = (preferred?.sheetOwner ?? preferred ?? activeWindow)?.windowID
         switch lifecycle.quit(key: key, windows: candidates) {
         case .now:
             _ = lifecycle.finish(allow: true)
@@ -211,7 +225,7 @@ extension Host {
             // AppKit must receive terminateLater before the close handler can reply,
             // and the handler must hear the request before the next click or key.
             // This delivery and subsequent sheet and disk callbacks run in its modal mode.
-            let target = documentWindows.first { $0.declarationNode?.id == id }
+            let target = documentWindows.first { $0.windowID == id }
             terminationOwner = target
             let declaration = target?.declarationNode
             afterInput { [weak self, weak declaration, weak target] in
@@ -299,8 +313,8 @@ extension Host {
     }
 
     /// The page answered with a job that saves, and asks nothing more. The quit waits
-    /// for it, unless it has ended by now, and goes on if nothing is unsaved then. It does not ask the
-    /// handler again, which could save for ever on a disk that is full.
+    /// for it, unless it has ended by now, and goes on if nothing is unsaved then. It does not ask that
+    /// window again, which could save for ever on a disk that is full.
     private func waitForSaves() -> Bool {
         guard quitWait.pageAnsweredWithSave else { return false }
         waitForRunningSaves()
@@ -317,10 +331,26 @@ extension Host {
         if waits { lifecycle.beginWriting(held: false) } else { goOnAfterSaves(true) }
     }
 
+    /// The window that the quit asked, if it is still open.
+    private var askedWindow: WindowHost? { terminationOwner.flatMap { ownership.window(for: $0.identity) } }
+
+    /// The page saved, so the quit goes on unless something is still unsaved.
     private func goOnAfterSaves(_ quit: Bool) {
-        guard quit, !lifecycle.guardOn else { return finishTermination(allow: false) }
+        guard quit else { return finishTermination(allow: false) }
+        guard !lifecycle.guardOn else { return endAsking() }
         lifecycleCommands.append(.quitNow)
         settleWindowLifecycle()
+    }
+
+    /// The asked window decided and nothing is pending. One that closed agreed, so
+    /// the quit goes on, and asks the next window with changes. One that is still
+    /// open kept the quit back.
+    private func endAsking() {
+        guard askedWindow == nil else { return finishTermination(allow: false) }
+        guard lifecycle.guardOn else { return goOnAfterSaves(true) }
+        // A turn of the input that comes first can settle too, and must not decide.
+        lifecycle.beginWriting(held: false)
+        resumeQuit(true, keyWindow: nil)
     }
 
     private func commitTermination(allow: Bool, closeWindow: Bool = false) {
@@ -420,10 +450,9 @@ extension Host {
         // the quit. A page that is about to exit has nothing left to decide.
         guard pending.posted == fileService?.openSelections ?? 0, !lifecycle.leaving else { return }
         // A sheet in a different document cannot answer this request.
-        let presenting = terminationOwner.flatMap { ownership.window(for: $0.identity) }
-        if lifecycle.shouldCancel(hasSheet: presenting?.hasAttachedSheet == true,
+        if lifecycle.shouldCancel(hasSheet: askedWindow?.hasAttachedSheet == true,
                                   saving: fileService?.hasSaveWork == true) {
-            if !waitForSaves() { finishTermination(allow: false) }
+            if !waitForSaves() { endAsking() }
         }
     }
 }
