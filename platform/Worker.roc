@@ -13,18 +13,28 @@ Worker := [].{
 	## Handle the task's own errors separately from scheduling and worker failures.
 	##
 	## - `Failed(error)` carries the error that `run!` returned.
-	## - `Timeout` means the deadline expired. `Refused` means the engine
+	## - `NotSent(why)` and `Refused` mean that no job got the request, and that
+	##   this request took no handle. `Refused` means the engine
 	##   reached its in-flight request limit.
-	## - `TooDeep` means the input or result exceeded 128 nested levels of
+	## - `Timeout` means the deadline expired.
+	## - `TooDeep` means the result exceeded 128 nested levels of
 	##   lists, sets, dictionaries, records, tuples, tags with a payload or files.
-	## - `NanKeys` means a dictionary contained multiple NaN keys that the
-	##   codec cannot distinguish.
+	## - `NanKeys` means a dictionary in the result contained multiple NaN keys
+	##   that the codec cannot distinguish.
 	## - `TooManyFiles` means a result contained more than 64 files. The job
 	##   keeps ownership of them. These three encoding errors leave the worker
 	##   and its prepared state available for reuse.
 	## - `Lost` carries a worker fault. Check the console for the diagnostic.
-	##   `Lost(ResourceLimit)` includes file attachment limits on a request or job.
-	Error(error) : [Failed(error), Timeout, Refused, TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)]
+	##   `Lost(ResourceLimit)` includes a job or a page with no room for the
+	##   handles that a message carried.
+	##
+	## A handle that one holder uses at a time moves to the job. After any error
+	## but `NotSent` and `Refused` it is closed, unless the task's own error
+	## carries it.
+	Error(error) : [Failed(error), Timeout, Refused, NotSent(NotSent), TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)]
+
+	## Why a request was not sent.
+	NotSent : WorkerRuntime.NotSent
 
 	# TODO(empty-union-codec)
 	## Use this error type when the task always returns `Ok`. For instance,
@@ -192,7 +202,7 @@ Worker := [].{
 
 	## Follow a job from `Unasked` through `Working` to its result.
 
-	Status(output, error) : [Unasked, Working, Answered(output), Failed(error), Timeout, Refused, TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)]
+	Status(output, error) : [Unasked, Working, Answered(output), Failed(error), Timeout, Refused, NotSent(WorkerRuntime.NotSent), TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)]
 
 	## A worker resource's value as a [Status], so a view matches one flat union
 	## instead of `Failed(Failed(problem))`. While a newer job is `Working`,
@@ -204,6 +214,7 @@ Worker := [].{
 		(Idle, Failed(Failed(error))) => Failed(error)
 		(Idle, Failed(Timeout)) => Timeout
 		(Idle, Failed(Refused)) => Refused
+		(Idle, Failed(NotSent(why))) => NotSent(why)
 		(Idle, Failed(TooDeep)) => TooDeep
 		(Idle, Failed(NanKeys)) => NanKeys
 		(Idle, Failed(TooManyFiles)) => TooManyFiles
@@ -464,10 +475,10 @@ received = |name, bytes, handles| {
 }
 
 ## A worker request's result as a task's: its answer, or why there is none.
-answered : Engine.Result, (List(U8), List(WorkerRuntime.Handle) -> Answer(output, error)) -> Try(output, [Failed(error), Timeout, Refused, TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)])
+answered : Engine.Result, (List(U8), List(WorkerRuntime.Handle) -> Answer(output, error)) -> Try(output, [Failed(error), Timeout, Refused, NotSent(WorkerRuntime.NotSent), TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)])
 answered = |res, receive| answer_from(WorkerRuntime.outcome(res), receive)
 
-answer_from : WorkerRuntime.Outcome, (List(U8), List(WorkerRuntime.Handle) -> Answer(output, error)) -> Try(output, [Failed(error), Timeout, Refused, TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)])
+answer_from : WorkerRuntime.Outcome, (List(U8), List(WorkerRuntime.Handle) -> Answer(output, error)) -> Try(output, [Failed(error), Timeout, Refused, NotSent(WorkerRuntime.NotSent), TooDeep, NanKeys, TooManyFiles, Lost(WorkerRuntime.WorkFault)])
 answer_from = |outcome, receive| match outcome {
 	Reply({ output, handles }) =>
 		match receive(output, WorkerRuntime.on_page(handles)) {
@@ -477,8 +488,7 @@ answer_from = |outcome, receive| match outcome {
 			NanKeys => Err(NanKeys)
 			TooManyFiles => Err(TooManyFiles)
 		}
-	TooDeep => Err(TooDeep)
-	NanKeys => Err(NanKeys)
+	NotSent(why) => Err(NotSent(why))
 	Lost(fault) => Err(Lost(fault))
 	Timeout => Err(Timeout)
 	Refused => Err(Refused)
@@ -556,6 +566,7 @@ expect {
 		Ok(n) => n.to_str()
 		Err(Timeout) => "late"
 		Err(Refused) => "refused"
+		Err(NotSent(_)) => "not sent"
 		Err(TooDeep) => "too deep"
 		Err(NanKeys) => "NaN keys"
 		Err(TooManyFiles) => "too many files"

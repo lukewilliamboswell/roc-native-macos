@@ -35,7 +35,7 @@ enum WorkServiceTests {
             try check(service.jobsInFlight == 1 && pending.requests == 1, "The queued job did not claim pending work.")
             requests.cancel(1, cancelHeld: { _ in false }, drop: { _ in })
             enqueue(1)
-            service.deliverWork(old, [5], [])
+            service.deliverWork(old, [5], .none)
             try check(answers == 0 && service.jobsInFlight == 1 && pending.requests == 1,
                       "A stale worker reply affected the replacement.")
             requests.teardown()
@@ -61,11 +61,12 @@ enum WorkServiceTests {
             }
             defer { worker.stop() }
             @MainActor func run(_ id: UInt64, fault: Bool) throws -> JobOutcome {
-                worker.send(.run(JobOrder(id: id, task: "builder", mode: .work, payload: [fault ? 1 : 0], files: [],
-                                          prepare: [], prepareFiles: [], maxOutput: 100)))
+                worker.send(.run(JobOrder(id: id, task: "builder", mode: .work, payload: [fault ? 1 : 0], handles: .none,
+                                          prepare: [], prepareHandles: .none, maxOutput: 100)))
                 try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
                 return try require(outcome.withLock { $0 }, "The job has no outcome.")
             }
+            let page = HandleTable()
             guard case .done(_, let first, _) = try run(1, fault: false), first.count == 1 else {
                 throw CheckFailure(message: "The first builder failed.", file: #filePath, line: #line)
             }
@@ -75,7 +76,9 @@ enum WorkServiceTests {
             guard case .done(_, let last, _) = try run(3, fault: false), last.count == 1 else {
                 throw CheckFailure(message: "A builder failed in the instance that follows a fault.", file: #filePath, line: #line)
             }
-            try check(last[0].name == "built" && last[0].size == 3, "The file built after a fault is wrong.")
+            let box = try require(page.receive(last)?.first, "The page did not get the file.")
+            let file = page.batchFile(RocBoxU64.value(of: box))
+            try check(file?.name == "built" && file?.size == 3, "The file built after a fault is wrong.")
         },
     ]
 
@@ -202,7 +205,7 @@ private func threadsStub(_ bytes: RocList, _ handles: RocList) -> RocList {
 }
 
 /// A stop unwinds this from `roc_alloc`, so it holds nothing of Swift's.
-private func runUntilStopped() -> Never {
+func runUntilStopped() -> Never {
     for _ in 0..<100_000 {
         rocDealloc(roc_alloc(16, 8), 8)
         usleep(100)

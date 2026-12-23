@@ -60,14 +60,23 @@ enum ServiceTableTests {
 
         func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
             guard r.u8() == 1 else { return }
-            let box = context.pageHandles.mint(resource, as: .file)!
+            let box = context.pageHandles.mint(resource.held, as: .file)!
             context.answer(context.requests[id]!.request, tag: 600, [25], handles: [box], last: true)
         }
     }
 
-    private final class ReleaseProbe: HostResource {
-        var releasedCount = 0
-        func close() { releasedCount += 1 }
+    /// Counts how often a table lets a file go. Its holders share it, so each
+    /// handle has an object of its own here.
+    private final class ReleaseProbe {
+        private final class Held: HostResource {
+            let probe: ReleaseProbe
+
+            init(_ probe: ReleaseProbe) { self.probe = probe }
+            deinit { probe.releasedCount += 1 }
+        }
+
+        private(set) var releasedCount = 0
+        var held: HostResource { Held(self) }
     }
 
     struct Frame: Equatable {
@@ -305,7 +314,7 @@ enum ServiceTableTests {
                 try check(resource.releasedCount == 1 && host.pageHandles.liveCount == 0 && received.isEmpty,
                           "The cancelled frame kept a handle or reached the engine.")
                 let current = try require(host.request(7), "The new request did not start.")
-                let box = try require(host.pageHandles.mint(resource, as: .file), "The released slot did not become available.")
+                let box = try require(host.pageHandles.mint(resource.held, as: .file), "The released slot did not become available.")
                 let token = RocBoxU64.value(of: box)
                 host.answer(current, tag: 600, [99], handles: [box], last: true)
                 host.answer(current, tag: 600, [100], last: true)
@@ -323,7 +332,7 @@ enum ServiceTableTests {
             try recording(services) { host in
                 host.apply([0] + effect(7, kind: 11, body: [1]), layout: false)
                 let old = try require(host.request(7), "The request did not start.")
-                let late = try require(host.pageHandles.mint(resource, as: .file), "Could not mint a late handle.")
+                let late = try require(host.pageHandles.mint(resource.held, as: .file), "Could not mint a late handle.")
                 host.teardownEffects()
                 try check(resource.releasedCount == 1 && host.turnQueue.queued.isEmpty, "Teardown kept a queued frame.")
                 host.answer(old, tag: 600, [], handles: [late], last: true)

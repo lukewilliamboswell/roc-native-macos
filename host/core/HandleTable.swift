@@ -27,10 +27,13 @@ package enum HandleKind: UInt8, CaseIterable {
         switch self {
         case .file: return capacity
         #if HOST_TEST
-        case .testOnly: return 2
+        case .testOnly: return capacity > workerHandleCapacity ? 3 : 2
         #endif
         }
     }
+
+    /// The most that one job can hold.
+    package var perJob: Int { perInstance(in: workerHandleCapacity) }
 
     /// The most that all instances can hold together.
     var perApp: Int {
@@ -89,28 +92,102 @@ private final class HandleCount: Sendable {
     func take(limit: Int) -> Bool {
         var current = open.load(ordering: .relaxed)
         while current < limit {
-            let (exchanged, original) = open.weakCompareExchange(expected: current, desired: current + 1, ordering: .relaxed)
+            let (exchanged, original) = open.weakCompareExchange(expected: current, desired: current + 1, ordering: .acquiring)
             if exchanged { return true }
             current = original
         }
         return false
     }
 
-    func give() { open.subtract(1, ordering: .relaxed) }
+    func give() { open.subtract(1, ordering: .releasing) }
 }
 
-/// Something that the host opened and a handle stands for.
-package protocol HostResource: AnyObject {
-    /// Give the resource back to the system. The table calls this once for
-    /// each slot that held it, on the table's instance, with no operation in
-    /// flight. It must not block, and it must not use the table.
+/// Something that the host opened and a handle stands for. A kind that copies
+/// has nothing more: its holders share the object, and what it opened ends in
+/// its `deinit`, with the last of them.
+package protocol HostResource: AnyObject {}
+
+/// A resource of a kind that moves, so it has one holder at a time.
+package protocol ExclusiveResource: HostResource {
+    /// Give the resource back to the system. This runs once, away from the main
+    /// thread, with no operation in flight and no lock held. It can take its
+    /// time: a worker closes on its own coroutine, and `HandleClosing` closes
+    /// what the page or a message had.
     func close()
+}
+
+extension HandleKind {
+    /// Close what was the last holder's, and only then let the app open another.
+    fileprivate func close(_ resource: HostResource) {
+        exclusive(resource).close()
+        count.give()
+    }
+
+    fileprivate func exclusive(_ resource: HostResource) -> ExclusiveResource {
+        guard let resource = resource as? ExclusiveResource else { fatal("a handle of kind \(name) moves, and its resource has no close") }
+        return resource
+    }
+}
+
+/// Closes resources away from the main thread. They run side by side, so one
+/// that hangs holds up no other. Each still counts for the app, so no more of
+/// a kind than its limit can be here.
+package enum HandleClosing {
+    /// The last holder gave the resource up, so the queue is its only owner.
+    private struct Closing: @unchecked Sendable { let kind: HandleKind, resource: HostResource }
+
+    private static let queue = DispatchQueue(label: "roc-native-macos.handles.closing", qos: .userInitiated, attributes: .concurrent)
+
+    fileprivate static func close(_ resource: HostResource, _ kind: HandleKind) {
+        let closing = Closing(kind: kind, resource: resource)
+        queue.async { closing.kind.close(closing.resource) }
+    }
+
+    #if HOST_TEST
+    static func drain() { queue.sync(flags: .barrier) {} }
+    #endif
+}
+
+/// The handles of one message between the page and a job, in order. A table
+/// fills it (`send`) and another one empties it (`receive`). It owns what
+/// moves. So if no table takes it, whatever the reason, the resources close
+/// when the message goes.
+package final class SentHandles: @unchecked Sendable {
+    fileprivate typealias Item = (kind: HandleKind, resource: HostResource)
+
+    package static let none = SentHandles([])
+
+    package let count: Int
+    /// Only the table that receives the message changes this, once.
+    private var items: [Item]
+
+    fileprivate init(_ items: [Item]) {
+        self.items = items
+        count = items.count
+    }
+
+    fileprivate var kinds: [HandleKind] { items.map(\.kind) }
+
+    fileprivate func take() -> [Item] {
+        guard items.count == count else { fatal("a message's handles were received twice") }
+        defer { items = [] }
+        return items
+    }
+
+    deinit {
+        for item in items where item.kind.sending == .moves {
+            HandleClosing.close(item.resource, item.kind)
+        }
+    }
 }
 
 /// One instance's `Box(U64)` handles. Each slot has the layout reported by
 /// `RocBoxU64`: a refcount word followed by the token. Roc frees the box
 /// with `roc_dealloc`, which retires its slot. The table owns the resource
 /// until `drainReleased` after the batch, or until the instance is discarded.
+///
+/// A resource that moved away leaves its slot behind, with the token and no
+/// resource, until Roc drops the old box.
 ///
 /// The page's table is owned by the main thread and each worker's table
 /// by that worker. Only the address range is read from another thread.
@@ -122,6 +199,9 @@ package final class HandleTable {
         var retired = false
         /// Operations that began and have not ended (`pin`).
         var inFlight = 0
+
+        /// Its resource went to another table in a message.
+        var hasMoved: Bool { token != 0 && resource == nil }
 
         /// Roc dropped it, and no operation uses it. A file waits for the
         /// end of the call, because the call's answer can name it.
@@ -166,6 +246,8 @@ package final class HandleTable {
 
     private let table: UnsafeMutableRawPointer
     private let capacity: Int
+    /// The page's table belongs to the main thread, which never waits.
+    private let closesElsewhere: Bool
     /// The slots minted so far. The first `fresh` of them are in use or in
     /// `freeSlots`. A discard starts again at the first slot, and keeps the
     /// generation of each. So the work of a table follows the handles it
@@ -185,8 +267,9 @@ package final class HandleTable {
     private var stepsSinceSnapshot: Int?
     private var tracedRetirements = 0
 
-    package init(capacity: Int = workerHandleCapacity, record: Record? = nil) {
+    package init(capacity: Int = workerHandleCapacity, closesElsewhere: Bool = false, record: Record? = nil) {
         precondition((1...pageHandleCapacity).contains(capacity))
+        self.closesElsewhere = closesElsewhere
         self.capacity = capacity
         self.record = record
         retiredSlots.reserveCapacity(capacity)
@@ -205,6 +288,11 @@ package final class HandleTable {
 
     package func liveCount(of kind: HandleKind) -> Int { counts[Int(kind.rawValue)] }
 
+    /// Whether an open handle here is of a kind that moves.
+    package var holdsExclusive: Bool {
+        HandleKind.allCases.contains { $0.sending == .moves && liveCount(of: $0) > 0 }
+    }
+
     package func free(of kind: HandleKind) -> Int {
         min(capacity - liveCount, kind.perInstance(in: capacity) - liveCount(of: kind), kind.perApp - kind.open)
     }
@@ -215,6 +303,7 @@ package final class HandleTable {
     /// Mint a unique box Roc will own, if the table, its kind and the app have room.
     /// Nil leaves `value` with the caller.
     package func mint(_ value: HostResource, as kind: HandleKind) -> UnsafeMutableRawPointer? {
+        if kind.sending == .moves { _ = kind.exclusive(value) }
         flushRouteTraces()
         guard liveCount < capacity, liveCount(of: kind) < kind.perInstance(in: capacity) else {
             trace("mint", [Int64(kind.rawValue), -1, 0])
@@ -224,6 +313,11 @@ package final class HandleTable {
             trace("mintRefused", [Int64(kind.rawValue)])
             return nil
         }
+        return place(value, as: kind, action: "mint")
+    }
+
+    /// Put a resource that the app has counted in the next slot.
+    private func place(_ value: HostResource, as kind: HandleKind, action: String) -> UnsafeMutableRawPointer {
         let index: Int
         if let free = freeSlots.popLast() {
             index = free
@@ -238,8 +332,77 @@ package final class HandleTable {
         entries[index] = Slot(generation: generation, token: token, resource: value)
         counts[Int(kind.rawValue)] += 1
         let box = RocBoxU64.initialize(at: table + index * RocBoxU64.stride, token)
-        trace("mint", [Int64(kind.rawValue), Int64(index), Int64(generation)])
+        trace(action, [Int64(kind.rawValue), Int64(index), Int64(generation)])
         return box
+    }
+
+    // MARK: Messages
+
+    /// Whether this open box's resource went away in a message.
+    package func hasMoved(_ token: UInt64) -> Bool {
+        HandleKind.of(token).flatMap { slot(token, as: $0) }.map { entries[$0].hasMoved } == true
+    }
+
+    /// Whether these tokens are of open handles, and no two of the same one.
+    package func holdsEach(of tokens: [UInt64]) -> Bool {
+        var seen = Set<Int>()
+        return tokens.allSatisfy { token in
+            guard let kind = HandleKind.of(token), let index = slot(token, as: kind) else { return false }
+            return entries[index].resource != nil && seen.insert(index).inserted
+        }
+    }
+
+    /// Put handles in a message, all or none. A file gives access and stays
+    /// here. Any other resource leaves this table. Nil means that one moved
+    /// away before, comes twice, or has an operation in flight. Roc can have
+    /// dropped a box by now, in the batch or answer that names it.
+    package func send(_ tokens: [UInt64]) -> SentHandles? {
+        guard !tokens.isEmpty else { return SentHandles.none }
+        flushRouteTraces()
+        var items: [SentHandles.Item] = []
+        items.reserveCapacity(tokens.count)
+        var moving = Set<Int>()
+        for token in tokens {
+            guard let kind = HandleKind.of(token), let index = slot(token, as: kind), let resource = entries[index].resource,
+                  kind.sending == .copies || entries[index].inFlight == 0 && moving.insert(index).inserted
+            else {
+                trace("sendRefused", Self.traceMoving(tokens))
+                return nil
+            }
+            items.append((kind, resource))
+        }
+        for index in moving {
+            entries[index].resource = nil
+            counts[Int(HandleKind.of(entries[index].token)!.rawValue)] -= 1
+        }
+        if !moving.isEmpty { trace("send", Self.traceMoving(tokens)) }
+        return SentHandles(items)
+    }
+
+    /// Take a message's handles, with a new box for each in the same order.
+    /// Nil means that there is no room for all of them. The message then
+    /// keeps them.
+    package func receive(_ message: SentHandles) -> [UnsafeMutableRawPointer]? {
+        guard message.count > 0 else { return [] }
+        flushRouteTraces()
+        let kinds = message.kinds
+        var wanted: [HandleKind: Int] = [:]
+        for kind in kinds { wanted[kind, default: 0] += 1 }
+        guard kinds.count <= capacity - liveCount,
+              wanted.allSatisfy({ liveCount(of: $0.key) + $0.value <= $0.key.perInstance(in: capacity) })
+        else {
+            trace("receiveRefused", kinds.map { Int64($0.rawValue) })
+            return nil
+        }
+        return message.take().map { kind, resource in
+            switch kind.sending {
+            case .moves:
+                return place(resource, as: kind, action: "receive")
+            case .copies:
+                guard let box = mint(resource, as: kind) else { fatal("a shared handle has a limit for the app") }
+                return box
+            }
+        }
     }
 
     /// Whether `ptr` lies among this table's slots.
@@ -255,7 +418,7 @@ package final class HandleTable {
         let offset = ptr - table
         let index = offset / RocBoxU64.stride
         guard index < entries.count, offset % RocBoxU64.stride == 0,
-              entries[index].resource != nil, !entries[index].retired,
+              entries[index].token != 0, !entries[index].retired,
               RocBoxU64.value(of: ptr + RocBoxU64.headerBytes) == entries[index].token
         else { fatal("roc_dealloc of a handle that is not live (offset \(offset))") }
         entries[index].retired = true
@@ -294,11 +457,12 @@ package final class HandleTable {
     /// Start an operation on an open handle. Until `unpin`, its resource stays
     /// open. Roc can drop the box as it reads the token for this call, so a
     /// dropped handle counts as open until the table closes it. Nil means that
-    /// the token is stale. A job that is stopped in between never unpins, and
-    /// the discard closes the resource.
+    /// the token is stale, or that the resource moved away (`hasMoved`). A job
+    /// that is stopped in between never unpins, and the discard closes the
+    /// resource.
     package func pin(_ token: UInt64, as kind: HandleKind) -> HostResource? {
         flushRouteTraces()
-        let index = slot(token, as: kind)
+        let index = slot(token, as: kind).flatMap { entries[$0].hasMoved ? nil : $0 }
         if let index {
             entries[index].inFlight += 1
             operations += 1
@@ -368,8 +532,10 @@ package final class HandleTable {
     }
 
     /// Replace the resource owned by a live slot without changing the token.
+    /// The app counts the new one instead of the old one.
     @discardableResult
     package func update(_ token: UInt64, with value: HostResource, as kind: HandleKind) -> Bool {
+        if kind.sending == .moves { _ = kind.exclusive(value) }
         flushRouteTraces()
         guard let index = slot(token, as: kind), !entries[index].retired,
               let previous = entries[index].resource else {
@@ -380,7 +546,8 @@ package final class HandleTable {
         let replaced = previous !== value
         if replaced {
             entries[index].resource = value
-            previous.close()
+            _ = kind.count.take(limit: .max)
+            letGo(previous, kind)
         }
         trace("update", Self.traceToken(token) + [Int64(kind.rawValue), 1, replaced ? 1 : 0])
         return true
@@ -389,12 +556,21 @@ package final class HandleTable {
     private func release(_ index: Int) -> UInt64 {
         let slot = entries[index]
         let kind = HandleKind.of(slot.token)!
-        slot.resource?.close()
         entries[index] = Slot(generation: slot.generation)
-        counts[Int(kind.rawValue)] -= 1
-        kind.count.give()
         freeSlots.append(index)
+        if let resource = slot.resource {
+            counts[Int(kind.rawValue)] -= 1
+            letGo(resource, kind)
+        }
         return slot.token
+    }
+
+    private func letGo(_ resource: HostResource, _ kind: HandleKind) {
+        switch kind.sending {
+        case .copies: kind.count.give()
+        case .moves where closesElsewhere: HandleClosing.close(resource, kind)
+        case .moves: kind.close(resource)
+        }
     }
 
     /// The call returned. Release the slots Roc has retired, in retirement
@@ -411,7 +587,7 @@ package final class HandleTable {
     /// never resolves a token from before the discard.
     package func discard() {
         flushRouteTraces()
-        for index in entries.indices where entries[index].resource != nil {
+        for index in entries.indices where entries[index].token != 0 {
             _ = release(index)
         }
         retiredSlots.removeAll(keepingCapacity: true)
@@ -424,7 +600,8 @@ package final class HandleTable {
     }
 
     // Snapshots encode the capacity, the number of slots minted so far and
-    // each one's generation, kind and operations, then the first fresh slot,
+    // each one's generation, kind, operations and whether it has a resource,
+    // then the first fresh slot,
     // the free stack's length and entries, and the ordered retirement queue.
     private func trace(_ action: String, _ args: @autoclosure () -> [Int64], checkpoint: Bool = false, mayWait: Bool = true) {
         guard let record else { return }
@@ -442,6 +619,7 @@ package final class HandleTable {
                 state.append(Int64(slot.generation))
                 state.append(Int64(HandleKind.of(slot.token)?.rawValue ?? 0))
                 state.append(Int64(slot.inFlight))
+                state.append(slot.resource == nil ? 0 : 1)
             }
             state.append(Int64(fresh))
             state.append(Int64(freeSlots.count))
@@ -454,6 +632,11 @@ package final class HandleTable {
         } else {
             stepsSinceSnapshot = steps + 1
         }
+    }
+
+    /// A file in a message changes nothing here, so the records leave it out.
+    private static func traceMoving(_ tokens: [UInt64]) -> [Int64] {
+        tokens.filter { HandleKind.of($0)?.sending == .moves }.flatMap(traceToken)
     }
 
     private static func traceToken(_ token: UInt64) -> [Int64] {

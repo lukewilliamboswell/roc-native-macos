@@ -27,7 +27,7 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_engine_*` | Platform root entry points exported by `platform/main.roc`.
 | `roc_grant_register_*` | Startup registration for `http, workers` and `audio`.
 | `roc_task_*` | Task file effects `append, append_file, finish, mint`, `open, read` and `size`.
-| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`. A status byte of 254 is `WrongContext`.
+| `roc_wait_*` | Effects that wait, defined in Zig: `sleep`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away.
 | `roc_job_*, roc_stream_*` | Job inputs and streaming.
 | `roc_cmd_*, roc_pty_*, roc_tcp_*, roc_sqlite_*` | Programs, interactive consoles, TCP and SQLite.
 | `roc_audio_*, roc_audio_decode_*, roc_device_*` | PCM output, worker audio decoding and devices.
@@ -171,6 +171,9 @@ A `WorkLost` answer (tag 11) carries one `U8` fault class. The Swift
 | 6 | `Unavailable`
 | 7 | `Executor`
 | 8 | `Internal`
+| 24 | `NotSent(HandleUnavailable)`
+| 25 | `NotSent(ExclusiveInPreparation)`
+| 26 | `NotSent(TooManyHandles)`
 | Other values | Free
 |===
 

@@ -711,8 +711,8 @@ flowchart LR
     HTTP -->|"Task identity and encoded bytes"| Page
     Page -->|"FileEntry and job parameters"| Files["File job queue"]
     Files -->|"Job identity and byte outcome"| Page
-    Page -->|"JobOrder: bytes and FileEntry"| Worker["Worker coroutine: Roc instance and handle table"]
-    Worker -->|"WorkerReply: status, bytes and FileEntry"| Page
+    Page -->|"JobOrder: bytes and SentHandles"| Worker["Worker coroutine: Roc instance and handle table"]
+    Worker -->|"WorkerReply: status, bytes and SentHandles"| Page
     Metal["Metal callbacks"] -->|"Sendable result or frame timing"| Page
     Audio["Audio render callback"] -->|"Sample buffers read by the analysis worker"| Analysis["Audio analysis"]
     Analysis -->|"Snapshots read on the main actor"| Page

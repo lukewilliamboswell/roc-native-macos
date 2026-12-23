@@ -23,22 +23,22 @@ final class WorkService: ServiceHandler {
 
     // MARK: Worker service 8
 
-    /// Work takes `task:str input:u32+bytes n:u32 (start:u64 len:u64)*n
+    /// Work takes `task:str input:u32+bytes n:u32 record*n
     /// timeout_ms:u32 cancel:u8 prepared:u8 [prep:str input_len:u32 input_files:u32]`.
-    /// Resolve the envelope's handles now and send the files as `FileEntry`s.
+    /// A file's record is its range, `start:u64 len:u64`, and any other kind has
+    /// none. The handles go into the job's message here. A request that cannot
+    /// have them all is refused, and moves nothing.
     func startWork(id: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard let request = context.requests[id]?.request else { return }
         let task = r.str()
         let input = r.raw(Int(r.u32()))
         let count = Int(r.u32())
-        guard count == handles.count else { fatal("worker request has a different number of file ranges and handles") }
-        var files: [FileEntry] = []
+        guard count == handles.count else { fatal("worker request has a different number of records and handles") }
         var ranges: [UInt64] = []
-        for token in handles {
+        for token in handles where HandleKind.of(token) == .file {
             let start = r.u64(), len = r.u64()
             let entry = context.resolve(token)
             guard start <= entry.size, len <= entry.size - start else { fatal("worker request has an out-of-bounds file range") }
-            files.append(entry)
             ranges += [token, start, len]
         }
         let timeout = min(r.u32(), WorkPool.maxTimeoutMs), cancel = r.u8(), flag = r.u8()
@@ -46,52 +46,77 @@ final class WorkService: ServiceHandler {
         var taskPrefix: [UInt8] = []
         Wire.putStr(&taskPrefix, task)
         let effect = context.observe(id)
-        let job: WorkJob
+        var prep: (key: PrepKey, prepare: [UInt8])?
+        var initLen = 0, initFiles = 0
         switch flag {
-        case 0:
-            job = WorkJob(request: request, task: task, payload: taskPrefix + input, files: files, prepared: nil, token: effect?.token)
+        case 0: break
         case 1:
-            let prep = r.str()
-            let initLen = Int(r.u32()), initFiles = Int(r.u32())
+            let name = r.str()
+            (initLen, initFiles) = (Int(r.u32()), Int(r.u32()))
             guard initLen <= input.count, initFiles <= count else { fatal("contract: malformed preparation operands for worker task \(task)") }
             let initBytes = Array(input[..<initLen])
-            let key = PrepKey(name: prep, initBytes: initBytes, ranges: Array(ranges[..<(3 * initFiles)]))
             var prepPayload: [UInt8] = []
-            Wire.putStr(&prepPayload, prep)
-            prepPayload += initBytes
-            job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], files: Array(files[initFiles...]),
-                          prepared: (key, prepPayload, Array(files[..<initFiles])), token: effect?.token)
+            Wire.putStr(&prepPayload, name)
+            // A preparation takes files alone, so its ranges come first.
+            prep = (PrepKey(name: name, initBytes: initBytes, ranges: Array(ranges.prefix(3 * initFiles))), prepPayload + initBytes)
         default:
             fatal("contract: work request flag \(flag) is not 0 or 1")
         }
+        let forState = Array(handles[..<initFiles]), forTask = Array(handles[initFiles...])
+        if let (fault, why) = refusal(of: forTask, forState) { return refuse(request, task, fault, why) }
+        guard let taskHandles = pageHandles.send(forTask), let stateHandles = pageHandles.send(forState) else {
+            fatal("a request names a handle with an operation in flight on the page")
+        }
+        let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
+                          prepared: prep.map { ($0.key, $0.prepare, stateHandles) }, token: effect?.token)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
-        context.trace("work \(id) \(task): queued (\(job.files.count) files\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
+        context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
         submit(job, finish: cancel == 2, timeoutMs: timeout)
+    }
+
+    /// Why no job can take these handles, before any of them moves.
+    private func refusal(of forTask: [UInt64], _ forState: [UInt64]) -> (WorkFault, String)? {
+        let moving = (forTask + forState).filter { HandleKind.of($0)?.sending == .moves }
+        if !pageHandles.holdsEach(of: moving) {
+            return (.handleUnavailable, "the request has a handle twice, or one that an earlier request took")
+        }
+        if forState.contains(where: { HandleKind.of($0)?.sending == .moves }) {
+            return (.exclusiveInPreparation, "a preparation keeps its state after the job, so it cannot take a handle that moves")
+        }
+        let wanted = Dictionary(grouping: moving) { HandleKind.of($0)! }
+        for (kind, tokens) in wanted where tokens.count > kind.perJob {
+            return (.tooManyHandles, "the request has \(tokens.count) handles of kind \(kind.name), and a job can hold \(kind.perJob)")
+        }
+        return nil
+    }
+
+    private func refuse(_ request: ServiceRequest, _ task: String, _ fault: WorkFault, _ why: String) {
+        context.say("roc worker fault [\(fault.name)] in task \"\(task)\": \(why)")
+        context.answer(request, tag: 11, [fault.rawValue], last: true)
     }
 
     /// Deliver a job's output and snapshots. Any boxes minted before a
     /// cancellation belong to the frame until it reaches Roc.
-    func deliverWork(_ request: ServiceRequest, _ output: [UInt8], _ files: [FileEntry],
+    func deliverWork(_ request: ServiceRequest, _ output: [UInt8], _ handles: SentHandles,
                      recordOutcome: (ObserveOutcome) -> Void = { _ in }) {
         guard context.requests.contains(request) else {
             recordOutcome(.cancelled)
             return
         }
-        let free = pageHandles.free(of: .file)
-        // The page may reject files after the worker's guarded call completes.
+        // The page may have no room after the worker's guarded call completes.
         // Record the page outcome before the answer can synchronously enter Roc.
-        guard free >= files.count else {
+        guard let boxes = pageHandles.receive(handles) else {
             let fault = WorkFault.resourceLimit.rawValue
             recordOutcome(.fault(fault))
-            context.say("roc worker fault [resource_limit] in work \(request.id): the job answered with \(files.count) files and the page has room for \(free)")
+            context.say("roc worker fault [resource_limit] in work \(request.id): the job answered with \(handles.count) handles and the page has no room for them")
             return context.answer(request, tag: 11, [fault], last: true)
         }
         var body: [UInt8] = []
-        Wire.putU32(&body, UInt32(files.count))
-        var boxes: [UnsafeMutableRawPointer] = []
-        for file in files {
-            boxes.append(pageHandles.mint(file, as: .file)!)
+        Wire.putU32(&body, UInt32(boxes.count))
+        for box in boxes {
+            // A file's snapshot. Another kind has none.
+            guard let file = pageHandles.batchFile(RocBoxU64.value(of: box)) else { continue }
             Wire.putU64(&body, file.size); Wire.putStr(&body, file.name); Wire.putStr(&body, file.mime)
         }
         recordOutcome(.ok)

@@ -325,10 +325,13 @@ captures = Fuzz.target_with({
 	],
 })
 
+## `roc test` runs no campaign, so it checks a short and a full window here.
+expect capture_round_trip(1, 0) and capture_round_trip(200, 3)
+
 capture_round_trip : U64, U8 -> Bool
 capture_round_trip = |length, choice| {
 	start : Trace.Row
-	start = { seq: 1, thread_id: 2, turn_id: 7, kind: Snapshot, model: "handle_table", instance: "page", action: "", args: [1, 1, 1, 0, 1, 1, 0] }
+	start = { seq: 1, thread_id: 2, turn_id: 7, kind: Snapshot, model: "handle_table", instance: "page", action: "", args: [1, 1, 1, 0, 1, 0, 1, 0] }
 	steps = List.repeat(start, length.min(200)).map_with_index(
 		|row, i| { ..row, seq: i + 2, kind: Step, action: "held", args: [0, 1, 1, 1, 0] },
 	)

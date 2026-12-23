@@ -1,13 +1,17 @@
 app [target] {
+	engine: "../../../../wt-signals-view-keys/engine/main.roc",
 	pf: "../../../build/star/platform/test.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }
 
+import engine.EngineHost
 import pf.Boot
 import pf.Engine
+import pf.FileInternal
 import pf.FileWire
 import pf.ServiceWire
 import pf.Wire
+import pf.WorkerRuntime
 import star.Bench
 import star.Star
 
@@ -19,6 +23,9 @@ environment_sizes = [128, 512, 2048, 8192, 32768]
 
 message_sizes : List(U64)
 message_sizes = [1024, 4096, 16384, 65536, 262144, 1048576]
+
+handle_counts : List(U64)
+handle_counts = [1, 2, 4, 8, 16, 32, 64]
 
 row_counts : List(U64)
 row_counts = [64, 256, 1024, 4096, 16384, 65536]
@@ -60,6 +67,13 @@ target = Star.suite([
 		setup: |size| encode_message(worker_message(size)),
 		run: decode_message,
 		measure: Bench.input(|bytes| { bytes: bytes.len() }),
+		max_growth: Linear,
+	}),
+	Bench.workload({
+		name: "worker-request-handles",
+		cases: handle_counts,
+		setup: files,
+		run: |value| FileWire.encode_with_handles("bench/handles", value).map_ok(|sent| WorkerRuntime.request({ task: "bench/handles", input: sent.bytes, handles: sent.handles, timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })),
 		max_growth: Linear,
 	}),
 	Bench.workload({
@@ -112,6 +126,9 @@ encode_message = |items| (FileWire.encode_with_handles("bench/message", items) ?
 
 decode_message : List(U8) -> Try(List(MessageRow), Wire.Error)
 decode_message = |bytes| FileWire.decode_with_held(bytes, [])
+
+files : U64 -> List(FileInternal.File)
+files = |count| (0.U64).until(count).map(|index| FileInternal.blob_snapshot(EngineHost.handle_from_box(Box.box(0x1010001 + index)), { name: "a.txt", mime: "text/plain", size: 9 })).collect()
 
 rows : U64, U64 -> List({ key : Str, index : U64 })
 rows = |count, unique| (0.U64).until(count).map(|index| { key: (index % unique).to_str(), index }).collect()

@@ -104,8 +104,9 @@ struct WorkerContext {
 
     /// The same for a function that uses a handle of a kind that moves. The
     /// resource stays open until the function calls `unpin`, also when this
-    /// call was Roc's last use of the box.
-    static func job(_ effect: String, uses token: UInt64, as kind: HandleKind) -> (UnsafeMutablePointer<WorkerContext>, HostResource) {
+    /// call was Roc's last use of the box. Nil means that the job's state sent
+    /// the handle away before. The function then answers `Closed`.
+    static func job(_ effect: String, uses token: UInt64, as kind: HandleKind) -> (UnsafeMutablePointer<WorkerContext>, HostResource?) {
         let context = running(effect)
         return (context, context.pin(token, as: kind))
     }
@@ -121,11 +122,14 @@ struct WorkerContext {
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {
     /// Start a hosted function's operation on a handle, then close what else
-    /// Roc dropped. A slot is free only after Roc dropped its box, so a stale
-    /// token is a mistake in the module that made the call.
-    func pin(_ token: UInt64, as kind: HandleKind?) -> HostResource {
-        if let kind, let resource = pointee.thread.table.pin(token, as: kind) {
-            pointee.thread.table.closeDropped()
+    /// Roc dropped. Nil means that the handle moved away, and there is no
+    /// operation to end. A slot is free only after Roc dropped its box, so a
+    /// stale token is a mistake in the module that made the call.
+    func pin(_ token: UInt64, as kind: HandleKind?) -> HostResource? {
+        let table = pointee.thread.table
+        let resource = kind.flatMap { table.pin(token, as: $0) }
+        if resource != nil || HandleKind.of(token) == kind && table.hasMoved(token) {
+            table.closeDropped()
             return resource
         }
         fault(.contract, "contract: a hosted call names a handle that is closed; its module must read the token for this call, with no other hosted call in between")

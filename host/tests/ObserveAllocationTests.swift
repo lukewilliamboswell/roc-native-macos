@@ -239,8 +239,8 @@ enum ObserveAllocationTests {
                 }
                 defer { worker.stop() }
                 for job in UInt8(1)...3 {
-                    worker.send(.run(JobOrder(id: UInt64(job), task: "allocation", mode: .work, payload: [job], files: [],
-                                              prepare: [], prepareFiles: [], maxOutput: 0)))
+                    worker.send(.run(JobOrder(id: UInt64(job), task: "allocation", mode: .work, payload: [job], handles: .none,
+                                              prepare: [], prepareHandles: .none, maxOutput: 0)))
                     try check(answered.wait(timeout: .now() + 15) == .success, "A lossless allocator job failed to return.")
                 }
                 let recordingDB = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)

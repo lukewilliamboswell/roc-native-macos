@@ -7,6 +7,8 @@ import RocABI
 
 /// What a hosted function answers when its caller may not wait.
 private let wrongContext: UInt8 = 254
+/// What it answers when the handle went away in a message.
+private let closed: UInt8 = 48
 
 @_cdecl("zl_host_parked")
 public func workerParked(_ context: UnsafeMutableRawPointer?, _ yields: UInt8) {
@@ -27,7 +29,7 @@ public func workerWaitBegins(_ token: UInt64) -> UInt8 {
     if token == 0 {
         context.pointee.thread.table.closeDropped()
     } else {
-        _ = context.pin(token, as: HandleKind.of(token))
+        guard context.pin(token, as: HandleKind.of(token)) != nil else { return closed }
     }
     return 0
 }

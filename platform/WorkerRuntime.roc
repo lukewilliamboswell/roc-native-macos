@@ -21,6 +21,16 @@ WorkerRuntime := [].{
 	## Worker faults are platform results, apart from a task's own answer.
 	WorkFault : [Contract, ResourceLimit, OutOfMemory, AppCrash, ExpectFailed, Unavailable, Executor, Internal]
 
+	## Why a request was not sent. This request took no handle.
+	##
+	## - `HandleUnavailable`: it has a handle twice that one holder uses at a
+	##   time, or one that an earlier request took.
+	## - `ExclusiveInPreparation`: it gives a preparation such a handle.
+	## - `TooManyHandles`: it has more than 64, or more of a kind than a job can
+	##   hold.
+	## - `TooDeep` and `NanKeys`: its input cannot be encoded.
+	NotSent : [HandleUnavailable, ExclusiveInPreparation, TooManyHandles, TooDeep, NanKeys]
+
 	## A worker task as the catalogue holds it: a namespaced name
 	## (`"example.org/search/filter"`) and its effectful entry `run!`, from input
 	## bytes and the handles the worker's host minted for the handles its request
@@ -253,7 +263,7 @@ WorkerRuntime := [].{
 
 	## A worker completion, with the handles its answer gave the page, or
 	## the reason no task answer was delivered.
-	Outcome : [Reply({ output : List(U8), handles : List(EngineHost.HostHandle) }), Timeout, Refused, TooDeep, NanKeys, Lost(WorkFault)]
+	Outcome : [Reply({ output : List(U8), handles : List(EngineHost.HostHandle) }), Timeout, Refused, NotSent(NotSent), Lost(WorkFault)]
 
 	## Strictly interpret a worker answer from the generic effect channel.
 	outcome : Engine.Result -> Outcome
@@ -266,12 +276,12 @@ WorkerRuntime := [].{
 outcome_of : EngineHost.ServiceOutcome -> WorkerRuntime.Outcome
 outcome_of = |service| match service {
 	Refused => Refused
-	LocalRefused([1]) => TooDeep
-	LocalRefused([2]) => NanKeys
-	LocalRefused([3]) => Lost(ResourceLimit)
+	LocalRefused([1]) => NotSent(TooDeep)
+	LocalRefused([2]) => NotSent(NanKeys)
+	LocalRefused([3]) => NotSent(TooManyHandles)
 	Answered({ tag: 7, payload: [], handles: [] }) => Timeout
 	Answered({ tag: 12, payload: [], handles: [] }) => Refused
-	Answered({ tag: 11, payload: [kind], handles: [] }) => Lost(work_fault(kind))
+	Answered({ tag: 11, payload: [kind], handles: [] }) => no_answer(kind)
 	Answered({ tag: 10, payload, handles }) => {
 		complete = FileInternal.decode_worker_answer(payload, handles) ?? crash "contract: malformed worker answer"
 		Reply(complete)
@@ -338,21 +348,26 @@ owned_bytes = |out| match out {
 	[first, .. as rest] => List.with_capacity(out.len()).append(first).concat(rest)
 }
 
-work_fault : U8 -> WorkerRuntime.WorkFault
-work_fault = |class| match class {
-	1 => Contract
-	2 => ResourceLimit
-	3 => OutOfMemory
-	4 => AppCrash
-	5 => ExpectFailed
-	6 => Unavailable
-	7 => Executor
-	8 => Internal
+no_answer : U8 -> [NotSent(WorkerRuntime.NotSent), Lost(WorkerRuntime.WorkFault)]
+no_answer = |class| match class {
+	1 => Lost(Contract)
+	2 => Lost(ResourceLimit)
+	3 => Lost(OutOfMemory)
+	4 => Lost(AppCrash)
+	5 => Lost(ExpectFailed)
+	6 => Lost(Unavailable)
+	7 => Lost(Executor)
+	8 => Lost(Internal)
+	24 => NotSent(HandleUnavailable)
+	25 => NotSent(ExclusiveInPreparation)
+	26 => NotSent(TooManyHandles)
 	_ => crash "contract: effect result tag 11 carries unknown fault class ${class.to_str()}"
 }
 
-## All eight fault classes are distinct.
-expect [1, 2, 3, 4, 5, 6, 7, 8].map(work_fault) == [Contract, ResourceLimit, OutOfMemory, AppCrash, ExpectFailed, Unavailable, Executor, Internal]
+## Every fault class is distinct, and the refusals say that nothing was sent.
+expect [1, 2, 3, 4, 5, 6, 7, 8].map(no_answer) == [Contract, ResourceLimit, OutOfMemory, AppCrash, ExpectFailed, Unavailable, Executor, Internal].map(|fault| Lost(fault))
+
+expect [24, 25, 26].map(no_answer) == [HandleUnavailable, ExclusiveInPreparation, TooManyHandles].map(|why| NotSent(why))
 
 ## A request writes each handle's request record in order, whatever its
 ## kind: a file's range, and nothing for a kind without one. An answer

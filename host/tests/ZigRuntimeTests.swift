@@ -48,7 +48,7 @@ enum ZigRuntimeTests {
                 replied.signal()
             }
             defer { worker.stop() }
-            worker.send(.run(JobOrder(id: 1, task: "heap", mode: .work, payload: [1], files: [], prepare: [], prepareFiles: [], maxOutput: 0)))
+            worker.send(.run(JobOrder(id: 1, task: "heap", mode: .work, payload: [1], handles: .none, prepare: [], prepareHandles: .none, maxOutput: 0)))
             try check(replied.wait(timeout: .now() + 10) == .success, "The job did not answer.")
             try check(result.withLock { $0 } == [0], "The job's allocations did not use its own heap: \(result.withLock { $0 }).")
         },

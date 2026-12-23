@@ -174,7 +174,7 @@ CaptureModels := [].{
 	handle_snapshot : List(I64) -> Bool
 	handle_snapshot = |args| match args {
 		[capacity, used, .. as rest] if capacity > 0 and capacity <= 4096 and used >= 0 and used <= capacity => {
-			slots = 3 * used.to_u64_wrap()
+			slots = 4 * used.to_u64_wrap()
 			match (rest.get(slots), rest.get(slots + 1)) {
 				(Ok(fresh), Ok(free)) if fresh >= 0 and fresh <= used and free >= 0 and free <= fresh => {
 					queued = rest.len() - slots - 2
@@ -189,13 +189,14 @@ CaptureModels := [].{
 	handle_action : Str, List(I64) -> [Valid, Malformed, Unknown]
 	handle_action = |action, args| {
 		arity = match action {
-			"mint" | "route" | "releaseUnsent" => 3
+			"mint" | "receive" | "route" | "releaseUnsent" => 3
 			"unpin" => 4
 			"mintRefused" => 1
 			"held" | "pin" => 5
 			"update" => 6
 			"discard" => 0
-			"drainReleased" | "closeDropped" => return if (args.len() % 3 == 0) Valid else Malformed
+			"receiveRefused" => return Valid
+			"send" | "sendRefused" | "drainReleased" | "closeDropped" => return if (args.len() % 3 == 0) Valid else Malformed
 			_ => return Unknown
 		}
 		if (args.len() == arity) Valid else Malformed
@@ -203,10 +204,10 @@ CaptureModels := [].{
 }
 
 expect CaptureModels.handle_snapshot([4096, 0, 0, 0])
-expect CaptureModels.handle_snapshot([4096, 1, 1, 0, 0, 1, 1, 0])
-expect !CaptureModels.handle_snapshot([1, 1, 1, 0, 0, 1, 1])
-expect !CaptureModels.handle_snapshot([4096, 1, 1, 0, 0])
-expect !CaptureModels.handle_snapshot([1, 2, 1, 0, 0, 1, 0, 0, 2, 0])
+expect CaptureModels.handle_snapshot([4096, 1, 1, 0, 0, 0, 1, 1, 0])
+expect !CaptureModels.handle_snapshot([1, 1, 1, 0, 0, 0, 1, 1])
+expect !CaptureModels.handle_snapshot([4096, 1, 1, 0, 0, 0])
+expect !CaptureModels.handle_snapshot([1, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 0])
 expect CaptureModels.handle_action("route", [0, 1, 1]) == Valid
 expect CaptureModels.handle_action("drainReleased", [0, 1]) == Malformed
 expect CaptureModels.handle_action("invented", []) == Unknown

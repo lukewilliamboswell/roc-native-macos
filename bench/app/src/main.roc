@@ -606,8 +606,9 @@ cache = Worker.preparation({
 churn : Worker.PreparedTask(U64, List(U64), U64, U64, Worker.Never)
 churn = cache.task({ name: "bench/app/churn", run!: |table, iterations| Ok(work(table, iterations)) })
 
-## The first press has a job make `size` files, which the page then holds.
-## Each later one sends them all to a job, which sends them all back.
+## The first press has a job build half as many files as `size`, and answer with
+## each twice. The page then holds them. Each later one sends them all to a job,
+## which sends them all back.
 handles : U64 -> Elem(Engine.StoreRoot(_))
 handles = |size| Ui.vstack(
 	{ spacing: 4 },
@@ -633,13 +634,14 @@ make_files : Worker.Task(U64, List(File), [Unwritable])
 make_files = Worker.task({
 	name: "bench/app/make-files",
 	run!: |count| {
+		# A job holds 64 handles, and takes two for each file it builds.
 		var $files = []
-		for n in (0.U64).until(count) {
-			out = Files.build!({ name: "file-${n.to_str()}.txt" })
+		for _ in (0.U64).until((count + 1) // 2) {
+			out = Files.build!({ name: "file.txt" })
 			out.append!("Bench".to_utf8()).map_err(|_| Unwritable)?
 			$files = $files.append(out.finish!())
 		}
-		Ok($files)
+		Ok($files.concat($files).take_first(count))
 	},
 })
 

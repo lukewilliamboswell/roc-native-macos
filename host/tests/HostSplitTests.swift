@@ -7,9 +7,18 @@ import RocABI
 
 @MainActor
 enum HostSplitTests {
-    private final class ReleaseProbe: HostResource {
+    /// Counts how often a table lets a file go. Its holders share it, so each
+    /// handle has an object of its own here.
+    private final class ReleaseProbe {
+        private final class Held: HostResource {
+            let probe: ReleaseProbe
+
+            init(_ probe: ReleaseProbe) { self.probe = probe }
+            deinit { probe.releases += 1 }
+        }
+
         private(set) var releases = 0
-        func close() { releases += 1 }
+        var held: HostResource { Held(self) }
     }
 
     private final class SendDuringBatch: ServiceHandler {
@@ -165,7 +174,7 @@ enum HostSplitTests {
             let oldContent = try require(owner.window.contentView as? ContentView, "The window has no content.")
             let resource = ReleaseProbe()
             while old.pageHandles.free(of: .file) > 0 {
-                _ = try require(old.pageHandles.mint(resource, as: .file), "Could not fill the old handle table.")
+                _ = try require(old.pageHandles.mint(resource.held, as: .file), "Could not fill the old handle table.")
             }
             try check(old.pageHandles.free(of: .file) == 0, "The old handle table was not full.")
             let fresh = try require(app.reload(), "The delegate did not reload the engine.")
@@ -179,7 +188,7 @@ enum HostSplitTests {
             try check(old.pageHandles !== fresh.pageHandles && fresh.pageHandles.free(of: .file) == pageHandleCapacity &&
                       old.pageHandles.liveCount == 0 && resource.releases == pageHandleCapacity,
                       "Reload failed to release old resources and start with an empty table.")
-            let box = try require(fresh.pageHandles.mint(resource, as: .file), "The fresh page could not mint a handle.")
+            let box = try require(fresh.pageHandles.mint(resource.held, as: .file), "The fresh page could not mint a handle.")
             let token = RocBoxU64.value(of: box)
             rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)
             try check(fresh.pageHandles.drainReleased() == [token],
@@ -342,7 +351,7 @@ enum HostSplitTests {
             let old = makeHost()
             app.host = old
             old.start()
-            let box = try require(old.pageHandles.mint(ReleaseProbe(), as: .file), "Could not mint the old handle.")
+            let box = try require(old.pageHandles.mint(ReleaseProbe().held, as: .file), "Could not mint the old handle.")
             _ = try require(app.reload(), "The delegate did not reload the engine.")
             withExtendedLifetime(old) {
                 rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment)

@@ -14,10 +14,10 @@
 // - its handle table: the files and builders its jobs hold (`HandleTable`);
 // - the prepared state it keeps between jobs, an opaque box.
 //
-// Nothing Roc owns crosses an instance. A job crosses as bytes and `FileEntry`
-// values (plain Swift data: a path and a size); its answer comes back as
-// bytes and `FileEntry` values, and the main thread mints the page's
-// handles for those files when it delivers the answer as result tag 10.
+// Nothing Roc owns crosses an instance. A job crosses as bytes and
+// `SentHandles`: files, which both sides then hold, and resources that leave
+// the page's table for the job's. Its answer comes back the same way, and the
+// main thread mints the page's handles when it delivers it as result tag 10.
 // Roc's reference counts are not atomic, and they never need to be: no Roc
 // value is reachable from two instances.
 //
@@ -43,16 +43,16 @@ import Synchronization
 
 /// One job, as the main thread hands it to a worker: plain Swift
 /// data. `payload` is `name:str input:rest`; for `prepare`, `prepare` is
-/// `prep:str init:rest` and `prepareFiles` the preparation's files.
+/// `prep:str init:rest` and `prepareHandles` the preparation's files.
 struct JobOrder: Sendable {
     /// The job in the schedule.
     let id: UInt64
     let task: String
     let mode: WorkerSchedule.Mode
     let payload: [UInt8]
-    let files: [FileEntry]
+    let handles: SentHandles
     let prepare: [UInt8]
-    let prepareFiles: [FileEntry]
+    let prepareHandles: SentHandles
     let maxOutput: UInt64
     var timing: WorkerJobTiming? = nil
 }
@@ -60,8 +60,8 @@ struct JobOrder: Sendable {
 /// How a job ended, as the worker hands it back: plain Swift data.
 enum JobOutcome: Sendable {
     /// The answer's bytes (the task's `Wire` payload and its flag byte), the
-    /// files it holds, and whether the instance holds a prepared state.
-    case done(output: [UInt8], files: [FileEntry], held: Bool)
+    /// handles it gives, and whether the instance holds a prepared state.
+    case done(output: [UInt8], handles: SentHandles, held: Bool)
     /// The instance unwound: a `WorkFault` code, or 0 when the job was
     /// stopped, and the diagnostic. The instance has been replaced.
     case lost(UInt8, String)
@@ -222,6 +222,8 @@ final class WorkerThread: @unchecked Sendable {
         }
         if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
         noteThread()
+        // Drop the orders it never took, with the handles in them.
+        while mailbox.take() != nil {}
         discard()
         reply(self, .retired)
         Unmanaged.passUnretained(self).release()
@@ -323,7 +325,7 @@ final class WorkerThread: @unchecked Sendable {
                 drain()
             }
             let before = context.pointee.allocations
-            guard let handles = mint(order.prepareFiles) else { return resourceLost(order.prepareFiles.count) }
+            guard let handles = table.receive(order.prepareHandles) else { return resourceLost(order.prepareHandles.count) }
             let payload = RocList.ownedBytes(order.prepare)
             let list = RocList.ownedBoxesU64(handles)
             enter()
@@ -334,10 +336,13 @@ final class WorkerThread: @unchecked Sendable {
             guard let state = prepared else { return lost() }
             held = state
             drain()
+            guard !table.holdsExclusive else {
+                return contractLost("contract: a preparation keeps a handle that one holder uses at a time, so its first job could give it away")
+            }
         }
         if order.mode != .work, held == nil { fatal("a job of a preparation's task reached a worker that holds no state") }
         let before = context.pointee.allocations
-        guard let handles = mint(order.files) else { return resourceLost(order.files.count) }
+        guard let handles = table.receive(order.handles) else { return resourceLost(order.handles.count) }
         let payload = RocList.ownedBytes(order.payload)
         let list = RocList.ownedBoxesU64(handles)
         var answer: RocList? = nil
@@ -359,21 +364,23 @@ final class WorkerThread: @unchecked Sendable {
         let bytes = answer.bytes
         answer.releaseBytes()
         // `n:u32 (token:u64)*n output:rest`: the instance's tokens of the
-        // files the answer holds, read before the call's releases are drained.
+        // handles the answer holds, read before the call's releases are drained.
         var r = Reader(bytes)
-        guard bytes.count >= 4 else { return contractLost("contract: a job's entry returned an answer without its file count") }
+        guard bytes.count >= 4 else { return contractLost("contract: a job's entry returned an answer without its handle count") }
         let n = Int(r.u32())
         guard bytes.count >= 4 + 8 * n else { return contractLost("contract: a job's entry returned a truncated answer") }
-        var files: [FileEntry] = []
-        for _ in 0..<n {
-            guard let entry = table.batchFile(r.u64()) else {
-                return contractLost("contract: a job's answer names a handle that is not a finished file")
-            }
-            files.append(entry)
+        let tokens = (0..<n).map { _ in r.u64() }
+        for token in tokens {
+            let isKnown = HandleKind.of(token) == .file ? table.batchFile(token) != nil
+                : table.batchResource(token) != nil || table.hasMoved(token)
+            guard isKnown else { return contractLost("contract: a job's answer names a handle that is closed or an unfinished file") }
+        }
+        guard let given = table.send(tokens) else {
+            return contractLost("contract: a job's answer has a handle twice, or one that it had given away")
         }
         let output = Array(bytes[(4 + 8 * n)...])
         drain()
-        return .done(output: output, files: files, held: held != nil)
+        return .done(output: output, handles: given, held: held != nil)
     }
 
     /// Let go of the prepared state (an eviction).
@@ -405,7 +412,7 @@ final class WorkerThread: @unchecked Sendable {
 
     private func resourceLost(_ count: Int) -> JobOutcome {
         discard()
-        return .lost(WorkFault.resourceLimit.rawValue, "resource_limit: a job was sent \(count) files and its instance has room for fewer")
+        return .lost(WorkFault.resourceLimit.rawValue, "resource_limit: a job was sent \(count) handles and its instance has room for fewer")
     }
 
     /// Discard the instance: free its whole heap (whatever Roc was doing in
@@ -427,17 +434,6 @@ final class WorkerThread: @unchecked Sendable {
         context.pointee.tableBytes = table.slotBytes
         context.pointee.fault = 0
         context.pointee.messageLength = 0
-    }
-
-    /// A handle for each file a call is given, in order; nil when the table
-    /// has no room for all of them.
-    private func mint(_ files: [FileEntry]) -> [UnsafeMutableRawPointer]? {
-        var boxes: [UnsafeMutableRawPointer] = []
-        for file in files {
-            guard let box = table.mint(file, as: .file) else { return nil }
-            boxes.append(box)
-        }
-        return boxes
     }
 
     /// Drop what Roc released during the call.

@@ -487,8 +487,9 @@ ended = |e|
 		Failed(error) => "failed (${Str.inspect(error)})"
 		Timeout => "timed out"
 		Refused => "refused: too many requests in flight"
-		TooDeep => "its data was nested too deeply"
-		NanKeys => "its data held a dictionary with two NaN keys"
+		NotSent(why) => "not sent (${Str.inspect(why)})"
+		TooDeep => "its answer was nested too deeply"
+		NanKeys => "its answer held a dictionary with two NaN keys"
 		TooManyFiles => "its answer held too many files"
 		Lost(fault) => "lost (${Str.inspect(fault)})"
 	}

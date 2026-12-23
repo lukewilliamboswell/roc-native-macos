@@ -136,9 +136,6 @@ package final class FileEntry: HostResource, Sendable {
         }
     }
 
-    /// A file job or another instance may still hold this entry.
-    package func close() {}
-
     /// Whether the file is still the version that was opened.
     var isUnchanged: Bool {
         var info = stat()

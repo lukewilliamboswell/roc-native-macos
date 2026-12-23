@@ -255,7 +255,7 @@ extension Host {
     }
 
     private func validateServiceHandles(_ handles: [UInt64]) {
-        for token in handles where pageHandles.batchResource(token) == nil {
+        for token in handles where pageHandles.batchResource(token) == nil && !pageHandles.hasMoved(token) {
             fatal("a service names unknown handle token \(token)")
         }
     }

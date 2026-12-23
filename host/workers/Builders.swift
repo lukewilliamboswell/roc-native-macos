@@ -64,14 +64,10 @@ final class Builder: HostResource {
 }
 
 /// A file-kind slot that Roc minted before giving it a resource.
-private final class EmptyFileHandle: HostResource {
-    func close() {}
-}
+private final class EmptyFileHandle: HostResource {}
 
 /// A file-kind slot whose builder finished into a different slot.
-private final class FinishedBuilderHandle: HostResource {
-    func close() {}
-}
+private final class FinishedBuilderHandle: HostResource {}
 
 /// The files and builders of one worker instance: what the functions in
 /// HostedFiles.swift do. A discarded instance gets a new one.

@@ -322,10 +322,12 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   dictionaries, records, tuples, tags and `File` handles). Send bulk bytes
   as `Wire.Bytes`. A task that cannot fail names its error `Worker.Never`.
 * The answer is `Try(output, Worker.Error(error))`: `Failed(error)` is the
-  task's own; `Timeout, Refused, TooDeep, NanKeys, TooManyFiles`
+  task's own; `Timeout, Refused, NotSent(why)`, `TooDeep, NanKeys, TooManyFiles`
   and `Lost(fault)` are the platform's. A job that crashes is
   `Lost(AppCrash)` (or `Contract, Internal, OutOfMemory`, …): only that job is lost,
   the app keeps running, and the next job runs in a fresh instance.
+  After `NotSent` and `Refused` no job got the request, and it took none of the
+  xref:#handles-in-a-message[handles in it].
 * `Worker.resource`, `Worker.resource_when` and `Worker.gather` follow a
   task's answers for an input, or for one job per shard; `watch_latest` and
   `ask` work as for any effect. A new input stops the job for the old one.
@@ -377,6 +379,42 @@ call to the host.
 The size of the pool:: `ROC_WORKERS=N`
 sets the size, up to 31, and so does a spec's `(worker-pool N)` setup
 (xref:specs.adoc#steps[Steps]).
+
+[#handles-in-a-message]
+=== Handles in a request or an answer
+
+A request or an answer carries up to 64 handles. A file is shared: the page and
+the job then both have it. A handle to something that one holder uses at a time,
+such as a database, moves instead. The receiver gets a new handle, and the
+sender's old one no longer works. So keep the handle that a job answers with, and
+drop the one that you sent.
+
+On the page, a handle that moves can be kept, sent to a job and dropped. Its
+effects answer `WrongContext` there. Dropping the last copy closes it. A request
+that is cancelled or times out before its job answers closes what it carried.
+
+The error says what happened to a handle that moves. After `NotSent(reason)` and
+`Refused` this request took nothing, so you have what you had before it:
+
+* `NotSent(HandleUnavailable)`: the request has it twice, or an earlier request
+  took it.
+* `NotSent(ExclusiveInPreparation)`: the request gives it to a preparation. A
+  preparation keeps its state for later jobs, so it takes files only.
+* `NotSent(TooManyHandles)`: the request has more than 64 handles, or more of a
+  kind than a job can hold.
+* `NotSent(TooDeep)` and `NotSent(NanKeys)`: the input cannot be encoded.
+* `Refused`: too many requests are in progress.
+
+After any other end of the request it is closed, unless the answer or the task's
+own error carries it:
+
+* The job answers without it.
+* The job crashes, runs out of time or loses its worker for another reason.
+* The request is cancelled, even when the job has already answered.
+* The page has no room for the handles in the answer (`Lost(ResourceLimit)`), or
+  the job has none for those in the request.
+* The answer has it twice (`Lost(Contract)`), or has more than 64 handles
+  (`TooManyFiles`).
 
 [#boot-facts]
 == The environment at launch

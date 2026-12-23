@@ -22,7 +22,7 @@ target = Star.suite([
 input : U64 -> Trace.Input
 input = |steps| {
 	start : Trace.Row
-	start = { seq: 1, turn_id: 5, thread_id: 6, kind: Snapshot, model: "handle_table", instance: "page", action: "", args: [1, 1, 1, 0, 1, 1, 0] }
+	start = { seq: 1, turn_id: 5, thread_id: 6, kind: Snapshot, model: "handle_table", instance: "page", action: "", args: [1, 1, 1, 0, 1, 0, 1, 0] }
 	step = { ..start, kind: Step, action: "route", args: [-1, 0, 0] }
 	rows = List.repeat(step, steps + steps // 200 + 1).map_with_index(|row, i|
 		if (i % 201 == 0) { ..start, seq: i + 1 } else { ..row, seq: i + 1 })

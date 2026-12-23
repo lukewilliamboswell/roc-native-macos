@@ -1,6 +1,7 @@
-/// Why a job has no answer (design.md, Appendix B, result tag 11).
+/// Why a job has no answer (design.md, Appendix B, result tag 11). The last
+/// three refuse the request before any handle in it moves.
 enum WorkFault {
-    case contract, resourceLimit, outOfMemory, appCrash, expectFailed, unavailable, executor, `internal`
+    case contract, resourceLimit, outOfMemory, appCrash, expectFailed, unavailable, executor, `internal`, handleUnavailable, exclusiveInPreparation, tooManyHandles
 
     /// The class's code on the wire.
     var rawValue: UInt8 {
@@ -13,6 +14,9 @@ enum WorkFault {
         case .unavailable: return 6
         case .executor: return 7
         case .internal: return 8
+        case .handleUnavailable: return 24
+        case .exclusiveInPreparation: return 25
+        case .tooManyHandles: return 26
         }
     }
 
@@ -26,6 +30,9 @@ enum WorkFault {
         case 5: return .expectFailed
         case 6: return .unavailable
         case 8: return .internal
+        case 24: return .handleUnavailable
+        case 25: return .exclusiveInPreparation
+        case 26: return .tooManyHandles
         default: return .executor
         }
     }
@@ -40,6 +47,9 @@ enum WorkFault {
         case .unavailable: return "unavailable"
         case .executor: return "executor"
         case .internal: return "internal"
+        case .handleUnavailable: return "handle_unavailable"
+        case .exclusiveInPreparation: return "exclusive_in_preparation"
+        case .tooManyHandles: return "too_many_handles"
         }
     }
 }

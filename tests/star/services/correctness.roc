@@ -5,6 +5,7 @@ app [target] {
 }
 
 import engine.EngineHost
+import engine.WireCodec
 import pf.Boot
 import pf.Engine
 import pf.FileInternal
@@ -51,6 +52,16 @@ target = Star.suite([
 		test: |case| check(worker_messages(case), "A worker message lost data or reordered handles"),
 		show: Str.inspect,
 		examples: [Fuzz.example({ name: "three-ranges", revision: "1", make: || message_example })],
+	}),
+	Fuzz.target_with({
+		name: "worker-handles",
+		generator: Fuzz.list(Fuzz.u8_in(0, 1), 66),
+		test: |kinds| check(worker_handles(kinds), "A worker message changed a handle, its kind or its place, or took too many"),
+		show: Str.inspect,
+		examples: [
+			Fuzz.example({ name: "as-many-as-fit", revision: "1", make: || List.repeat(1.U8, 64) }),
+			Fuzz.example({ name: "one-too-many", revision: "1", make: || List.repeat(0.U8, 33).concat(List.repeat(1, 32)) }),
+		],
 	}),
 	Fuzz.target_with({
 		name: "worker-catalogue",
@@ -188,6 +199,7 @@ worker_outcomes = |bytes| {
 	faults : List(WorkerRuntime.WorkFault)
 	faults = [Contract, ResourceLimit, OutOfMemory, AppCrash, ExpectFailed, Unavailable, Executor, Internal]
 	cases = faults.map_with_index(|fault, index| (11.U8, [(index + 1).to_u8_wrap()], Lost(fault)))
+		.concat([(11, [24], NotSent(HandleUnavailable)), (11, [25], NotSent(ExclusiveInPreparation)), (11, [26], NotSent(TooManyHandles))])
 	reply = ServiceWire.put_u32([], 0).concat(bytes)
 	(cases.concat([(7, [], Timeout), (12, [], Refused), (10, reply, Reply({ output: bytes, handles: [] }))])).all(
 		|(tag, body, expected)| worker_answer(tag, body) == Str.inspect(expected),
@@ -197,28 +209,38 @@ worker_outcomes = |bytes| {
 worker_answer : U8, List(U8) -> Str
 worker_answer = |tag, body| {
 	request = WorkerRuntime.request({ task: "suite/worker", input: [], handles: [], timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
-	view = |_| Engine.state(
-		"waiting",
-		|status| Engine.element(
-			"main",
-			[],
-			[
-				Engine.text_s(status.signal()),
-				Engine.watch_latest(
-					Engine.const({}),
-					|_| [EngineHost.make_ask(request, |raw| Ok(Str.inspect(WorkerRuntime.outcome(raw))))],
-					status.on_result(|_, _, result| result ?? crash "A worker outcome did not reach the reaction"),
-				),
-			],
-		),
-	)
-	driver = EngineHost.driver(EngineHost.program_raw({}, view))
+	driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
 	(before, _, _) = (driver.init)([])
 	answer = ServiceWire.put_u32([32, 1, tag, 0, 0, 0, 0, 0], body.len().to_u32_wrap()).concat(body)
 	(_, commands, _) = (driver.event)(before, [], [], U32.highest, 1, answer)
 	text = ServiceWire.get_str(commands, 6) ?? crash "The worker reaction produced no text"
 	text.0
 }
+
+## Whether the engine answers a request itself, before the host sees it.
+is_refused : Engine.Request -> Bool
+is_refused = |request| {
+	driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
+	(_, commands, _) = (driver.init)([])
+	Str.from_utf8_lossy(commands).contains("NotSent(TooManyHandles)")
+}
+
+outcome_text : Engine.Request -> Engine.Elem(Engine.Root)
+outcome_text = |request| Engine.state(
+	"waiting",
+	|status| Engine.element(
+		"main",
+		[],
+		[
+			Engine.text_s(status.signal()),
+			Engine.watch_latest(
+				Engine.const({}),
+				|_| [EngineHost.make_ask(request, |raw| Ok(Str.inspect(WorkerRuntime.outcome(raw))))],
+				status.on_result(|_, _, result| result ?? crash "A worker outcome did not reach the reaction"),
+			),
+		],
+	),
+)
 
 MessageCase : { note : Str, labels : List(Str), wanted : U8 }
 
@@ -255,6 +277,58 @@ worker_messages = |{ note, labels, wanted }| {
 				Ok(_) => False
 			},
 		)
+}
+
+## A handle of a kind that moves, as a platform module would write one.
+Moving :: { handle : EngineHost.HostHandle }.{
+	is_eq : _
+
+	encoder_for : encoding -> (Moving, state -> Try(state, err))
+		where [encoding.encode_handle : encoding, { attachment : HandleWire.Attachment, metadata : List(WireCodec.Field) }, state -> Try(state, err)]
+	encoder_for = |encoding| {
+		Encoding : encoding
+		|value, state| Encoding.encode_handle(encoding, { attachment: HandleWire.attach(value.handle, []), metadata: [] }, state)
+	}
+
+	parser_for : encoding -> (state -> Try({ value : Moving, rest : state }, err))
+		where [encoding.parse_handle : encoding, { fields : List(WireCodec.FieldKind), state : state } -> Try({ value : { attachment : HandleWire.Attachment, metadata : List(WireCodec.Field) }, rest : state }, err), encoding.invalid_value : encoding, state -> err]
+	parser_for = |encoding| {
+		Encoding : encoding
+		|state| {
+			{ value: { attachment, metadata: _ }, rest } = Encoding.parse_handle(encoding, { fields: [], state })?
+			taken = HandleWire.take(attachment, 2) ? |_| Encoding.invalid_value(encoding, rest)
+			Ok({ value: Moving.({ handle: taken.handle }), rest })
+		}
+	}
+}
+
+Carried : [OneFile(FileInternal.File), OneMoving(Moving)]
+
+## A message keeps a mix of files and moving handles in order, each of its
+## kind. One with more than 64 is refused before it is sent.
+worker_handles : List(U8) -> Bool
+worker_handles = |kinds| {
+	token = |kind, index| EngineHost.handle_from_box(Box.box(0x1000001 + kind * 0x10000 + index))
+	value : List(Carried)
+	value = kinds.map_with_index(
+		|kind, index| if kind == 0 {
+			OneFile(FileInternal.blob_snapshot(token(1, index), { name: "a", mime: "", size: 9 }))
+		} else {
+			OneMoving(Moving.({ handle: token(2, index) }))
+		},
+	)
+	sent = FileWire.encode_with_handles("suite/handles", value) ?? crash "A small worker message could not be encoded"
+	back : Try(List(Carried), Wire.Error)
+	back = FileWire.decode_with_held(sent.bytes, HandleWire.on_page(sent.handles.map(|held| held.handle)))
+	moving_alone = FileWire.encode_with_handles("suite/handles", [Moving.({ handle: token(2, 0) })]) ?? crash "A small worker message could not be encoded"
+	files_only : Try(List(FileInternal.File), Wire.Error)
+	files_only = FileWire.decode_with_held(moving_alone.bytes, HandleWire.on_page(moving_alone.handles.map(|held| held.handle)))
+	request = WorkerRuntime.request({ task: "suite/worker", input: sent.bytes, handles: sent.handles, timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	back == Ok(value)
+		and sent.handles.map(|held| HandleWire.kind(held.handle)) == kinds.map(|kind| kind + 1)
+		and sent.handles.map(|held| held.record.len()) == kinds.map(|kind| if (kind == 0) 16 else 0)
+		and files_only.is_err()
+		and is_refused(request) == (kinds.len() > WorkerRuntime.message_handle_limit)
 }
 
 CatalogueCase : { size : U64, duplicate : U64, prefix : Str, mode : U8 }
@@ -312,3 +386,9 @@ expect worker_catalogue({ size: 64, duplicate: 0, prefix: "plain", mode: 0 })
 expect worker_catalogue(catalogue_example)
 expect worker_catalogue({ size: 65, duplicate: 63, prefix: "duplicate", mode: 3 })
 expect worker_catalogue({ ..catalogue_example, size: 1099511627841 })
+
+## A message takes 64 handles.
+expect {
+	ask = |count| WorkerRuntime.request({ task: "a", input: [], handles: List.repeat({ handle: EngineHost.handle_from_box(Box.box(0x1010001.U64)), record: [] }, count), timeout_ms: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	is_refused(ask(65)) and !is_refused(ask(64))
+}

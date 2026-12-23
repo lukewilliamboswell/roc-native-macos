@@ -369,6 +369,12 @@ An app no longer stops when a stack whose children all had a fixed size gets
 a child without one, or when the last one leaves a stack inside another.
 Every earlier release has the fault.
 
+`Worker.Error` gains `NotSent(why)` for a request that no job got: the page still
+has every handle in it. A request with more than 64 handles answers
+`NotSent(TooManyHandles)`, not `Lost(ResourceLimit)`. An input that cannot be
+encoded answers `NotSent(TooDeep)` or `NotSent(NanKeys)`, so `TooDeep` and `NanKeys`
+are now about the answer alone. An app that matches every error needs the new case.
+
 Contacts and Checksum use roc-parser 8.0.0. If your app imports roc-parser,
 copy the new URL from the header of Contacts. If it sorts the attributes of
 namespaced XML, read

@@ -10,8 +10,8 @@ final class WorkJob {
     var id: UInt32 { request.id }
     let task: String
     let payload: [UInt8]
-    let files: [FileEntry]
-    let prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?
+    let handles: SentHandles
+    let prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?
     private let performed = HostClock.now()
     let timing: WorkerJobTiming?
     /// A cancelled job that finishes. The revoked request has no reply, and
@@ -21,11 +21,11 @@ final class WorkJob {
     var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: HostClock.now()) / 1_000_000 }
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
-    init(request: ServiceRequest, task: String, payload: [UInt8], files: [FileEntry], prepared: (key: PrepKey, prepare: [UInt8], files: [FileEntry])?, token: ObservedEffect?) {
+    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?, token: ObservedEffect?) {
         self.request = request
         self.task = task
         self.payload = payload
-        self.files = files
+        self.handles = handles
         self.prepared = prepared
         timing = token.map { WorkerJobTiming($0, task: task) }
     }
@@ -123,8 +123,8 @@ extension WorkService {
 
     private func post(_ job: WorkJob, to worker: WorkerThread, _ mode: WorkerSchedule.Mode) {
         Observe.current?.writer.gauges.workers(1)
-        let order = JobOrder(id: job.request.sequence, task: job.task, mode: mode, payload: job.payload, files: job.files,
-                             prepare: job.prepared?.prepare ?? [], prepareFiles: job.prepared?.files ?? [],
+        let order = JobOrder(id: job.request.sequence, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
+                             prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
                              maxOutput: Settings.current.maxOutputBytes, timing: job.timing)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
@@ -205,9 +205,9 @@ extension WorkService {
             context.observe(job.id)?.step(.resultDelivered, outcome: outcome.observed)
         }
         switch outcome {
-        case .done(let output, let files, _) where current:
-            context.trace("work \(job.id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(files.count) files)")
-            deliverWork(job.request, output, files) { job.timing?.record(outcome: $0) }
+        case .done(let output, let handles, _) where current:
+            context.trace("work \(job.id) \(job.task): answered in \(job.elapsedMS) ms (\(output.count) bytes, \(handles.count) handles)")
+            deliverWork(job.request, output, handles) { job.timing?.record(outcome: $0) }
         case .done:
             job.timing?.record(outcome: .cancelled)
             context.trace("work \(job.id) \(job.task): finished after it was cancelled; answer dropped")

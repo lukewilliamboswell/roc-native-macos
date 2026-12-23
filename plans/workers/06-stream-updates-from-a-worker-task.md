@@ -331,7 +331,7 @@ why. The `ticks` stream and the held-page specs stay in
 - **The pace is a fixed frame, not the display's own signal.** A display link
   stops with a hidden window, and then a stream under `All` would stop its job.
 - **`File` in an update, and no other handle.** A `File` is shared, so a
-  dropped update only closes it. Handles that move wait for `workers/11`.
+  dropped update only closes it. `HandleTable.send` puts handles that move in an update as it does in an answer.
 - **A limit of 64 KiB an update.** It holds a page of rows or the runs of a
   band. A limit that authors meet in development is better than a slow turn
   that users meet later.

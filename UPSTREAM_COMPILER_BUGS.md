@@ -782,6 +782,61 @@ intervals that each write three rows allocate at most these bytes in one turn:
 77,282 at 1,000 rows, 245,282 at 8,000 and 1,589,282 at 64,000. So
 `interval.scm` has no fixed bound on bytes, only its `growth` limit.
 
+Generic code that is not specialized also makes small allocations for each value
+that passes through it. This program writes and reads rows of five fields with
+roc-cbor and counts the allocations.
+
+```roc
+app [target] {
+	cbor: "https://github.com/lukewilliamboswell/roc-cbor/releases/download/0.6.4-rc.1/32L5k5DXadhmQePQrTHxBbc2hnjPCMgB8mHp7xEDvcX.tar.zst",
+	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
+}
+
+import cbor.Cbor
+import star.Fuzz
+import star.Star
+
+Row : (Str, Str, U64, U64, U64)
+
+counts! : U64 => Str
+counts! = |n| {
+	rows : List(Row)
+	rows = List.repeat(("file.txt", "", 5, 0, 5), n)
+	writing = Star.start_measure!("encode")
+	bytes = Cbor.encode(rows)
+	written = writing.finish!()
+	reading = Star.start_measure!("parse")
+	back : Try(List(Row), [InvalidCbor(U64), MissingRequiredField(Str)])
+	back = Cbor.parse(bytes)
+	read = reading.finish!()
+	if back != Ok(rows) {
+		crash "The rows changed"
+	}
+	"${n.to_str()} rows: encode ${written.allocs.to_str()}, parse ${read.allocs.to_str()}"
+}
+
+target = Fuzz.target_with!({
+	name: "rows",
+	examples: [Fuzz.example({ name: "one", revision: "1", make: || 1.U64 })],
+	generator: Fuzz.u64_in(1, 2),
+	test!: |_| crash "\n${counts!(8)}\n${counts!(64)}",
+	show: |n| n.to_str(),
+})
+```
+
+```sh
+roc build --opt=dev --specialize=no main.roc --output=rows
+./rows check --report-dir=report
+```
+
+It crashes on purpose, and `report/report.json` has the counts. With
+`--specialize=no`, 8 rows take 68 allocations to write and 64 rows take 516, so
+each row takes 8. With `--specialize=yes` both take 1. Reading takes 3 and 2 at
+both sizes.
+
+So each layer of generic code around a codec costs again for each value, and
+`--specialize=yes` removes most of that. Until the fix, keep such layers thin.
+
 Nothing here works around it. With the next compiler, run
 `blueprint run check -- bench`, which reports each limit that no step needs any
 more. Remove those, and name the closure section in the ones that remain if the

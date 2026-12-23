@@ -140,12 +140,22 @@ resource, such as a database.
 . Take the resource's number from
   xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] and add its case to
   `HandleKind`, with its limits and what sending it means. Add its name to
-  `Spec.handle_kinds` too. Make the resource a `HostResource`, whose `close()`
-  never blocks. The table calls that when the job lets go of it, and when the
-  job is stopped.
+  `Spec.handle_kinds` too. If the kind moves, make the resource an
+  `ExclusiveResource`. Its `close()` runs once, when its holder lets go of it or
+  the job is stopped. It can run on another thread than the one that opened it
+  (xref:architecture-services.adoc#where-close-runs[where a resource closes]).
+  If the kind copies, make it a `HostResource`. It has no `close()`, because its
+  holders share the object. End what it opened in its `deinit`. That
+  can run on the main thread, so it must not wait.
+. For a kind that moves, give its Roc type an encoder and a parser with
+  `HandleWire.attach` and `HandleWire.take`. The request and the answer then carry
+  it. Its effects answer `WrongContext` on the page and in a preparation. A
+  preparation that opened one would keep it for later jobs, and the first of them
+  could give it away. So the host answers such a preparation `Lost(Contract)`.
 . Start a function that uses the resource with
   `WorkerContext.job("Name.effect!", uses: token, as: .kind)`, and call `unpin`
-  at the end. In Zig, give the token to `zl_host_wait_begins` and
+  at the end. No resource means that the handle moved away: answer `Closed`, and
+  call no `unpin`. In Zig, give the token to `zl_host_wait_begins` and
   `zl_host_wait_ended`. In Roc, run no other hosted call between the read of the
   token and the call that uses it
   (xref:architecture-services.adoc#job-resources[What a job opens belongs to the host]).

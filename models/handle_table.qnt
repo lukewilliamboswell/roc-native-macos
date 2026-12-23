@@ -5,6 +5,12 @@
 // Kind 1 is a file, which waits for the end of the call. Kind 2 moves, so it
 // closes at the job's next call. A second instance has a table of its own and
 // shares the app's limit, so the model keeps what it holds and the app's count.
+//
+// A handle that moves goes from one table into a message, and from the message
+// into the other table. The page sends a request and a job sends an answer by
+// the same rules. The sender's slot keeps its kind and has no resource until
+// Roc drops the old box. A message can be dropped at any time before a table
+// takes it, and then closes what it carries.
 module handle_table_rules {
   const CAPACITY: int
   val LIMITS = Map(1 -> CAPACITY, 2 -> 2)
@@ -16,6 +22,8 @@ module handle_table_rules {
 
   type Slot = { generation: int, kind: int, value: int, resource: int, inFlight: int }
   type Token = (int, int, int)
+  // What a message or the second instance holds.
+  type Item = { kind: int, value: int, resource: int }
   type Reply =
     | Initialized
     | Minted(int)
@@ -29,14 +37,23 @@ module handle_table_rules {
     | Discarded
     | OtherMinted(bool)
     | OtherClosed
+    | Sent(bool)
+    | Received(List[Token])
+    | OtherSent
+    | OtherReceived(bool)
+    | MessageDropped
 
   var slots: List[Slot]
   var fresh: int
   var freeSlots: List[int]
   var retired: List[Token]
   var liveCount: int
-  // What the app's second instance holds of each kind with a limit.
-  var elsewhere: int -> int
+  // What the app's second instance holds of the kinds with a limit.
+  var elsewhere: List[Item]
+  // The messages that no table has taken yet.
+  var sent: List[List[Item]]
+  // The tokens whose resource went into a message.
+  var given: Set[Token]
   // The app's count of each kind with a limit.
   var opened: int -> int
   var releases: int -> int
@@ -45,6 +62,9 @@ module handle_table_rules {
   val indexes = slots.indices()
   val kinds = LIMITS.keys()
   val occupied = indexes.filter(index => slots[index].resource != 0)
+  // Roc has the box, or dropped it since the last drain. A slot whose resource
+  // moved away is still one of these.
+  val boxed = indexes.filter(index => slots[index].kind != 0)
   val pending = retired.indices().map(i => retired[i]._1)
 
   pure def empty(generation) = { generation: generation, kind: 0, value: 0, resource: 0, inFlight: 0 }
@@ -64,7 +84,9 @@ module handle_table_rules {
     freeSlots' = List(),
     retired' = List(),
     liveCount' = 0,
-    elsewhere' = LIMITED.mapBy(_ => 0),
+    elsewhere' = List(),
+    sent' = List(),
+    given' = Set(),
     opened' = LIMITED.mapBy(_ => 0),
     releases' = Map(),
     reply' = Initialized,
@@ -80,14 +102,16 @@ module handle_table_rules {
   def countOne(kind) = if (kind.in(LIMITED)) opened.setBy(kind, n => n + 1) else opened
   // The app's count after these slots close.
   def countWithout(affected) = affected.fold(opened, (counts, index) =>
-    if (slots[index].kind.in(LIMITED)) counts.setBy(slots[index].kind, n => n - 1) else counts)
+    if (index.in(occupied) and slots[index].kind.in(LIMITED)) counts.setBy(slots[index].kind, n => n - 1) else counts)
+
+  action keepMoves = all { elsewhere' = elsewhere, sent' = sent, given' = given }
 
   action unchanged = all {
     slots' = slots,
     fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = retired,
-    elsewhere' = elsewhere,
+    keepMoves,
     opened' = opened,
     liveCount' = liveCount,
     releases' = releases,
@@ -96,24 +120,47 @@ module handle_table_rules {
   // The table has room, and the other instances have used up the app's limit.
   action mintRefused(kind) = all { mintIndex(kind) != -1, not(appHasRoom(kind)), unchanged, reply' = Refused }
 
-  action otherChanges(kind, by) = all {
+  // The rest of the app acts, and this table keeps its slots.
+  action thisTableKeeps = all {
     slots' = slots,
     fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = retired,
-    elsewhere' = elsewhere.setBy(kind, n => n + by),
-    opened' = opened.setBy(kind, n => n + by),
     liveCount' = liveCount,
-    releases' = releases,
   }
+
+  def has(items, kind) = items.select(thing => thing.kind == kind).length()
+  // The app's count and the closes after these resources close.
+  def countWithoutItems(items) = items.foldl(opened, (counts, thing) => counts.setBy(thing.kind, n => n - 1))
+  def closed(items) = items.foldl(releases, (calls, thing) => calls.setBy(thing.resource, n => n + 1))
+  def sentWithout(at) = sent.slice(0, at).concat(sent.slice(at + 1, sent.length()))
 
   // The second instance opens a handle, if its own limit and the app's allow.
   action otherMints(kind) = {
-    val fits = elsewhere.get(kind) < LIMITS.get(kind) and appHasRoom(kind)
-    all { otherChanges(kind, if (fits) 1 else 0), reply' = OtherMinted(fits) }
+    val fits = has(elsewhere, kind) < LIMITS.get(kind) and appHasRoom(kind)
+    val resource = releases.keys().size() + 1
+    all {
+      thisTableKeeps,
+      elsewhere' = if (fits) elsewhere.append({ kind: kind, value: 1, resource: resource }) else elsewhere,
+      sent' = sent,
+      given' = given,
+      opened' = if (fits) countOne(kind) else opened,
+      releases' = if (fits) releases.put(resource, 0) else releases,
+      reply' = OtherMinted(fits),
+    }
   }
 
-  action otherCloses(kind) = all { elsewhere.get(kind) > 0, otherChanges(kind, -1), reply' = OtherClosed }
+  // It closes what it got last.
+  action otherCloses = all {
+    elsewhere.length() > 0,
+    thisTableKeeps,
+    elsewhere' = elsewhere.slice(0, elsewhere.length() - 1),
+    sent' = sent,
+    given' = given,
+    opened' = countWithoutItems(elsewhere.slice(elsewhere.length() - 1, elsewhere.length())),
+    releases' = closed(elsewhere.slice(elsewhere.length() - 1, elsewhere.length())),
+    reply' = OtherClosed,
+  }
 
   def inFlight(index) = slots[index].inFlight
 
@@ -125,7 +172,7 @@ module handle_table_rules {
       fresh' = fresh,
       freeSlots' = freeSlots,
       retired' = retired,
-      elsewhere' = elsewhere,
+      keepMoves,
       opened' = opened,
       liveCount' = liveCount,
       releases' = releases,
@@ -145,7 +192,7 @@ module handle_table_rules {
       fresh' = fresh,
       freeSlots' = if (closes) freeSlots.append(index) else freeSlots,
       retired' = if (closes) retired.select(token => token._1 != index) else retired,
-      elsewhere' = elsewhere,
+      keepMoves,
       opened' = if (closes) countWithout(Set(index)) else opened,
       liveCount' = if (closes) liveCount - 1 else liveCount,
       releases' = if (closes) markReleased(Set(index)) else releases,
@@ -169,7 +216,7 @@ module handle_table_rules {
       fresh' = if (fits and not(reused)) fresh + 1 else fresh,
       freeSlots' = if (reused) freeSlots.slice(0, freeSlots.length() - 1) else freeSlots,
       retired' = retired,
-      elsewhere' = elsewhere,
+      keepMoves,
       opened' = if (fits) countOne(kind) else opened,
       liveCount' = if (fits) liveCount + 1 else liveCount,
       releases' = if (fits) releases.put(releases.keys().size() + 1, 0) else releases,
@@ -179,12 +226,12 @@ module handle_table_rules {
 
   // -1 is outside the table. An inside address must point to a live box.
   action route(index) = all {
-    index == -1 or (index.in(occupied) and not(index.in(pending))),
+    index == -1 or (index.in(boxed) and not(index.in(pending))),
     slots' = slots,
     fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = if (index == -1) retired else retired.append(tokenAt(index)),
-    elsewhere' = elsewhere,
+    keepMoves,
     opened' = opened,
     liveCount' = liveCount,
     releases' = releases,
@@ -196,7 +243,7 @@ module handle_table_rules {
     fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = retired,
-    elsewhere' = elsewhere,
+    keepMoves,
     opened' = opened,
     liveCount' = liveCount,
     releases' = releases,
@@ -214,7 +261,7 @@ module handle_table_rules {
       fresh' = fresh,
       freeSlots' = freeSlots,
       retired' = retired,
-      elsewhere' = elsewhere,
+      keepMoves,
       opened' = opened,
       liveCount' = liveCount,
       releases' = if (found)
@@ -227,7 +274,8 @@ module handle_table_rules {
 
   def clear(affected) = affected.fold(slots, (list, index) =>
     list.replaceAt(index, empty(list[index].generation)))
-  def markReleased(affected) = affected.fold(releases, (calls, index) =>
+  // A slot whose resource moved away has nothing to close.
+  def markReleased(affected) = affected.intersect(occupied).fold(releases, (calls, index) =>
     calls.put(slots[index].resource, calls.get(slots[index].resource) + 1))
 
   // Release the retired slots that are ready, in the order that Roc dropped them.
@@ -238,12 +286,118 @@ module handle_table_rules {
       fresh' = fresh,
       freeSlots' = gone.foldl(freeSlots, (free, token) => free.append(token._1)),
       retired' = retired.select(token => not(ready(token._1))),
-      elsewhere' = elsewhere,
+      keepMoves,
       opened' = countWithout(pending.filter(ready)),
       liveCount' = liveCount - gone.length(),
       releases' = markReleased(pending.filter(ready)),
       reply' = Drained(gone),
     }
+  }
+
+  // A message takes all of its handles or none. A handle goes once, while it is
+  // open and no operation uses it. Roc can have dropped the box by then.
+  def canSend(chosen) =
+    chosen.indices().map(i => chosen[i]).size() == chosen.length() and
+    chosen.indices().forall(i =>
+      chosen[i]._3.in(MOVES) and open(chosen[i], chosen[i]._3) != 0 and inFlight(chosen[i]._1) == 0)
+  def slotsWithoutSent(chosen) = chosen.foldl(slots, (list, token) =>
+    list.replaceAt(token._1, { ...list[token._1], value: 0, resource: 0 }))
+  def givenWith(chosen) = given.union(chosen.indices().map(i => chosen[i]))
+  def itemsOf(chosen) = chosen.foldl(List(), (items, token) => items.append(
+    { kind: token._3, value: slots[token._1].value, resource: slots[token._1].resource }))
+
+  action send(chosen) = {
+    val fits = canSend(chosen)
+    all {
+      slots' = if (fits) slotsWithoutSent(chosen) else slots,
+      fresh' = fresh,
+      freeSlots' = freeSlots,
+      retired' = retired,
+      liveCount' = liveCount,
+      elsewhere' = elsewhere,
+      sent' = if (fits) sent.append(itemsOf(chosen)) else sent,
+      given' = if (fits) givenWith(chosen) else given,
+      opened' = opened,
+      releases' = releases,
+      reply' = Sent(fits),
+    }
+  }
+
+  // The app counted these already, so only the table's own room matters.
+  def hasRoom(wanted) = liveCount + wanted.length() <= CAPACITY and
+    kinds.forall(kind => count(kind) + wanted.select(k => k == kind).length() <= LIMITS.get(kind))
+  // The table after each item took the next place.
+  def placed(items) = items.foldl({ slots: slots, fresh: fresh, free: freeSlots, tokens: List() }, (table, thing) => {
+    val reused = table.free.length() > 0
+    val index = if (reused) table.free[table.free.length() - 1] else table.fresh
+    val list = if (index < table.slots.length()) table.slots else table.slots.append(empty(0))
+    val generation = list[index].generation + 1
+    {
+      slots: list.replaceAt(index, { generation: generation, kind: thing.kind, value: thing.value,
+                                     resource: thing.resource, inFlight: 0 }),
+      fresh: if (reused) table.fresh else table.fresh + 1,
+      free: if (reused) table.free.slice(0, table.free.length() - 1) else table.free,
+      tokens: table.tokens.append((index, generation, thing.kind)),
+    }
+  })
+
+  // With no room for all of a message, it stays as it is.
+  action receive(at) = all {
+    0 <= at and at < sent.length(),
+    val fits = hasRoom(sent[at].foldl(List(), (list, thing) => list.append(thing.kind)))
+    val after = placed(if (fits) sent[at] else List())
+    all {
+      slots' = after.slots,
+      fresh' = after.fresh,
+      freeSlots' = after.free,
+      retired' = retired,
+      liveCount' = liveCount + after.tokens.length(),
+      elsewhere' = elsewhere,
+      sent' = if (fits) sentWithout(at) else sent,
+      given' = given,
+      opened' = opened,
+      releases' = releases,
+      reply' = Received(after.tokens),
+    },
+  }
+
+  // The second instance sends what it got last.
+  action otherSends(number) = all {
+    0 < number and number <= elsewhere.length(),
+    thisTableKeeps,
+    elsewhere' = elsewhere.slice(0, elsewhere.length() - number),
+    sent' = sent.append(elsewhere.slice(elsewhere.length() - number, elsewhere.length())),
+    given' = given,
+    opened' = opened,
+    releases' = releases,
+    reply' = OtherSent,
+  }
+
+  action otherReceives(at) = all {
+    0 <= at and at < sent.length(),
+    val fits = LIMITED.forall(kind => has(elsewhere, kind) + has(sent[at], kind) <= LIMITS.get(kind))
+    all {
+      thisTableKeeps,
+      elsewhere' = if (fits) elsewhere.concat(sent[at]) else elsewhere,
+      sent' = if (fits) sentWithout(at) else sent,
+      given' = given,
+      opened' = opened,
+      releases' = releases,
+      reply' = OtherReceived(fits),
+    },
+  }
+
+  // A request was cancelled in the queue, a job stopped before it took one, or
+  // an answer came too late.
+  action dropMessage(at) = all {
+    0 <= at and at < sent.length(),
+    thisTableKeeps,
+    elsewhere' = elsewhere,
+    sent' = sentWithout(at),
+    given' = given,
+    opened' = countWithoutItems(sent[at]),
+    releases' = closed(sent[at]),
+    reply' = MessageDropped,
   }
 
   def idle(index) = inFlight(index) == 0
@@ -255,14 +409,14 @@ module handle_table_rules {
   action closeDropped = releaseRetired(index => closable(index))
 
   action discard = all {
-    slots' = clear(occupied),
+    slots' = clear(boxed),
     fresh' = 0,
     freeSlots' = List(),
     retired' = List(),
-    elsewhere' = elsewhere,
-    opened' = countWithout(occupied),
+    keepMoves,
+    opened' = countWithout(boxed),
     liveCount' = 0,
-    releases' = markReleased(occupied),
+    releases' = markReleased(boxed),
     reply' = Discarded,
   }
 
@@ -297,6 +451,49 @@ module handle_table_rules {
     unpin(args[0]),
   }
 
+  pure def tokensOf(args) = 0.range(args.length() / 3).foldl(List(), (list, i) =>
+    list.append((args[3 * i], args[3 * i + 1], args[3 * i + 2])))
+
+  // A capture has one table, so what goes into a message leaves the app here.
+  action capture_send(args) = {
+    val chosen = tokensOf(args)
+    all {
+      chosen.length() > 0 and canSend(chosen),
+      slots' = slotsWithoutSent(chosen),
+      fresh' = fresh,
+      freeSlots' = freeSlots,
+      retired' = retired,
+      liveCount' = liveCount,
+      elsewhere' = elsewhere,
+      sent' = sent,
+      given' = givenWith(chosen),
+      opened' = countWithoutItems(itemsOf(chosen)),
+      releases' = releases,
+      reply' = Sent(true),
+    }
+  }
+
+  action capture_sendRefused(args) = all { not(canSend(tokensOf(args))), unchanged, reply' = Sent(false) }
+
+  // The host records each handle of a message as it takes its place.
+  action capture_receive(args) = {
+    val after = placed(List({ kind: args[0], value: 1, resource: releases.keys().size() + 1 }))
+    all {
+      args[0].in(MOVES) and hasRoom(List(args[0])) and args == List(args[0], after.tokens[0]._1, after.tokens[0]._2),
+      slots' = after.slots,
+      fresh' = after.fresh,
+      freeSlots' = after.free,
+      retired' = retired,
+      liveCount' = liveCount + 1,
+      keepMoves,
+      opened' = countOne(args[0]),
+      releases' = releases.put(releases.keys().size() + 1, 0),
+      reply' = Received(after.tokens),
+    }
+  }
+
+  action capture_receiveRefused(args) = all { not(hasRoom(args)), unchanged, reply' = Received(List()) }
+
   // The host records this only when something closed.
   action capture_closeDropped(args) = {
     val gone = retired.select(token => closable(token._1))
@@ -307,7 +504,7 @@ module handle_table_rules {
     val index = args[0]
     all {
       args == (if (index == -1) List(-1, 0, 0) else
-        if (index.in(occupied)) ints(tokenAt(index)) else List()),
+        if (index.in(boxed)) ints(tokenAt(index)) else List()),
       route(index),
     }
   }
@@ -329,7 +526,7 @@ module handle_table_rules {
       args[4] == bit(found),
       if (args[5] == 1) all { found, update(token, args[3], 1) }
       else all { args[5] == 0, slots' = slots, fresh' = fresh, freeSlots' = freeSlots, retired' = retired,
-                 elsewhere' = elsewhere,
+                 keepMoves,
                  opened' = opened,
                  liveCount' = liveCount, releases' = releases, reply' = Updated(found) },
     }
@@ -349,7 +546,7 @@ module handle_table_rules {
       fresh' = fresh,
       freeSlots' = freeSlots.append(index),
       retired' = retired,
-      elsewhere' = elsewhere,
+      keepMoves,
       opened' = countWithout(Set(index)),
       liveCount' = liveCount - 1,
       releases' = markReleased(Set(index)),
@@ -366,7 +563,7 @@ module handle_table_rules {
     fresh' = fresh,
     freeSlots' = freeSlots,
     retired' = retired,
-    elsewhere' = elsewhere,
+    keepMoves,
     opened' = opened,
     liveCount' = liveCount,
     releases' = releases,
@@ -374,26 +571,28 @@ module handle_table_rules {
   }
 
   def matches(state) = state == slots.foldl(List(CAPACITY, slots.length()), (flat, slot) =>
-    flat.append(slot.generation).append(slot.kind).append(slot.inFlight))
+    flat.append(slot.generation).append(slot.kind).append(slot.inFlight).append(bit(slot.resource != 0)))
     .append(fresh).append(freeSlots.length()).concat(freeSlots)
     .concat(retired.foldl(List(), (list, token) => list.append(token._1)))
 
   action restore(state) = {
     val used = state[1]
-    val dataStart = 3 * used + 4
+    val dataStart = 4 * used + 4
     val minted = state[dataStart - 2]
     val nFree = state[dataStart - 1]
     val free = state.slice(dataStart, dataStart + nFree)
     val queued = state.slice(dataStart + nFree, state.length())
     val restored = 0.range(used).foldl(List(), (list, i) => {
-      val generation = state[3 * i + 2]
-      val kind = state[3 * i + 3]
+      val generation = state[4 * i + 2]
+      val kind = state[4 * i + 3]
       list.append(if (kind == 0) empty(generation)
-                  else { generation: generation, kind: kind, value: 1, resource: i + 1, inFlight: state[3 * i + 4] })
+                  else if (state[4 * i + 5] == 0) { ...empty(generation), kind: kind }
+                  else { generation: generation, kind: kind, value: 1, resource: i + 1, inFlight: state[4 * i + 4] })
     })
     val known = restored.indices()
     val freeSet = free.indices().map(i => free[i])
     val vacantSet = freeSet.union(known.filter(i => i >= minted))
+    def heldOf(kind) = known.filter(i => restored[i].kind == kind and restored[i].resource != 0).size()
     val queuedSet = queued.indices().map(i => queued[i])
     all {
       state[0] == CAPACITY,
@@ -402,18 +601,23 @@ module handle_table_rules {
       freeSet.forall(i => 0 <= i and i < minted),
       queuedSet.subseteq(known.exclude(vacantSet)),
       known.forall(i =>
-        0 < restored[i].generation and restored[i].generation < 1099511627776 and state[3 * i + 4] >= 0 and
-        (if (i.in(vacantSet)) restored[i].kind == 0 and state[3 * i + 4] == 0 else restored[i].kind.in(kinds))),
-      kinds.forall(kind => known.filter(i => restored[i].kind == kind).size() <= LIMITS.get(kind)),
+        0 < restored[i].generation and restored[i].generation < 1099511627776 and state[4 * i + 4] >= 0 and
+        0 <= state[4 * i + 5] and state[4 * i + 5] <= 1 and
+        (if (i.in(vacantSet)) restored[i].kind == 0 and state[4 * i + 4] == 0 and state[4 * i + 5] == 0
+         else restored[i].kind.in(kinds) and
+           (state[4 * i + 5] == 1 or restored[i].kind.in(MOVES) and state[4 * i + 4] == 0))),
+      kinds.forall(kind => heldOf(kind) <= LIMITS.get(kind)),
       slots' = restored,
       fresh' = minted,
       freeSlots' = free,
       retired' = queued.foldl(List(), (list, i) =>
         list.append((i, restored[i].generation, restored[i].kind))),
-      elsewhere' = LIMITED.mapBy(_ => 0),
-      opened' = LIMITED.mapBy(kind => known.filter(i => restored[i].kind == kind).size()),
+      elsewhere' = List(),
+      sent' = List(),
+      given' = Set(),
+      opened' = LIMITED.mapBy(kind => heldOf(kind)),
       liveCount' = minted - nFree,
-      releases' = known.fold(Map(), (calls, i) => calls.put(i + 1, bit(i.in(vacantSet)))),
+      releases' = known.fold(Map(), (calls, i) => calls.put(i + 1, bit(restored[i].resource == 0))),
       reply' = Initialized,
     }
   }
@@ -422,11 +626,14 @@ module handle_table_rules {
     0.to(slots[index].generation).fold(seen, (atIndex, generation) =>
       atIndex.union(kinds.map(kind => (index, generation, kind)))))
 
+  // What a sender can name in a message.
+  val movable = boxed.map(index => tokenAt(index)).filter(token => token._3.in(MOVES))
+
   action step = any {
     nondet kind = kinds.oneOf()
     nondet value = VALUES.oneOf()
     mint(kind, value),
-    nondet index = occupied.exclude(pending).union(Set(-1)).oneOf()
+    nondet index = boxed.exclude(pending).union(Set(-1)).oneOf()
     route(index),
     nondet token = tokens.oneOf()
     nondet kind = kinds.oneOf()
@@ -442,8 +649,22 @@ module handle_table_rules {
     mintRefused(kind),
     nondet kind = LIMITED.oneOf()
     otherMints(kind),
-    nondet kind = LIMITED.oneOf()
-    otherCloses(kind),
+    otherCloses,
+    // The same handle twice is refused.
+    nondet chosen = movable.map(token => List(token))
+      .union(tuples(movable, movable).map(((a, b)) => List(a, b))).oneOf()
+    send(chosen),
+    nondet chosen = tokens.filter(token => token._3.in(MOVES)).map(token => List(token))
+      .union(tuples(movable, tokens).filter(((a, b)) => b._3.in(MOVES)).map(((a, b)) => List(a, b))).oneOf()
+    send(chosen),
+    nondet at = sent.indices().oneOf()
+    receive(at),
+    nondet number = 1.to(elsewhere.length()).oneOf()
+    otherSends(number),
+    nondet at = sent.indices().oneOf()
+    otherReceives(at),
+    nondet at = sent.indices().oneOf()
+    dropMessage(at),
     nondet token = tokens.oneOf()
     nondet kind = kinds.oneOf()
     all { open(token, kind) == 0 or inFlight(token._1) < 2, pin(token, kind) },
@@ -451,20 +672,31 @@ module handle_table_rules {
     unpin(index),
   }
 
-  val invLiveCountMatches = liveCount == occupied.size()
+  val invLiveCountMatches = liveCount == boxed.size()
   val invStaleTokenNeverResolves = tokens.forall(token => kinds.forall(kind =>
     (token._2 != slots[token._1].generation or not(token._1.in(occupied)))
       implies resolve(token, kind) == 0))
   val invWrongKindNeverResolves = tokens.forall(token => kinds.forall(kind =>
     (token._3 != kind or token._3 != slots[token._1].kind) implies resolve(token, kind) == 0))
   val invRetiredKeptUntilDrain = pending.forall(index =>
-    index.in(occupied) and releases.get(slots[index].resource) == 0 and
+    index.in(boxed) and (index.in(occupied) implies releases.get(slots[index].resource) == 0) and
     resolve(tokenAt(index), slots[index].kind) == 0)
   val invNoReuseBeforeDrain = retired.indices().forall(i =>
     retired[i] == tokenAt(retired[i]._1) and
     not(retired[i]._1.in(freeSlots.indices().map(j => freeSlots[j]))))
+  def itemsHold(items, resource) = items.select(thing => thing.resource == resource).length()
+  def holders(resource) = occupied.filter(index => slots[index].resource == resource).size()
+    + itemsHold(elsewhere, resource) + sent.foldl(0, (n, items) => n + itemsHold(items, resource))
+  // One table or one message has a resource until it closes, once.
+  val invExclusiveOneHolder = releases.keys().forall(resource => holders(resource) <= 1)
   val invReleasedOnce = releases.keys().forall(resource =>
-    releases.get(resource) == (if (occupied.exists(index => slots[index].resource == resource)) 0 else 1))
+    releases.get(resource) == (if (holders(resource) > 0) 0 else 1))
+  val invNoLeakAtQuiescence = (occupied == Set() and elsewhere == List() and sent == List()) implies
+    releases.keys().forall(resource => releases.get(resource) == 1)
+  // The sender's token stays dead, also when the slot is used again.
+  val invNoUseAfterMove = given.forall(token => kinds.forall(kind => open(token, kind) == 0))
+  val invMovedHoldsNoResource = boxed.exclude(occupied).forall(index =>
+    slots[index].kind.in(MOVES) and slots[index].value == 0 and slots[index].inFlight == 0)
   val invKindLimitRespected = kinds.forall(kind => count(kind) <= LIMITS.get(kind))
   val invCapacityRespected =
     fresh <= slots.length() and slots.length() <= CAPACITY and
@@ -472,10 +704,11 @@ module handle_table_rules {
   val invFreeListConsistent =
     freeSlots.indices().map(i => freeSlots[i]).size() == freeSlots.length() and
     freeSlots.indices().forall(i =>
-      0 <= freeSlots[i] and freeSlots[i] < fresh and not(freeSlots[i].in(occupied))) and
-    occupied.forall(index => index < fresh)
-  val invAppCountIsWhatTablesHold = LIMITED.forall(kind => opened.get(kind) == count(kind) + elsewhere.get(kind))
-  val invAppLimitRespected = LIMITED.forall(kind => count(kind) + elsewhere.get(kind) <= APP_LIMITS.get(kind))
+      0 <= freeSlots[i] and freeSlots[i] < fresh and not(freeSlots[i].in(boxed))) and
+    boxed.forall(index => index < fresh)
+  val invAppCountIsWhatTablesHold = LIMITED.forall(kind =>
+    opened.get(kind) == count(kind) + has(elsewhere, kind) + sent.foldl(0, (n, items) => n + has(items, kind)))
+  val invAppLimitRespected = LIMITED.forall(kind => opened.get(kind) <= APP_LIMITS.get(kind))
   // No operation finds a handle that closed.
   val invStaleTokenRefused = tokens.forall(token => kinds.forall(kind =>
     open(token, kind) != 0 implies token == tokenAt(token._1) and releases.get(slots[token._1].resource) == 0))
@@ -495,7 +728,11 @@ module handle_table_rules {
     invWrongKindNeverResolves,
     invRetiredKeptUntilDrain,
     invNoReuseBeforeDrain,
+    invExclusiveOneHolder,
     invReleasedOnce,
+    invNoLeakAtQuiescence,
+    invNoUseAfterMove,
+    invMovedHoldsNoResource,
     invKindLimitRespected,
     invAppCountIsWhatTablesHold,
     invAppLimitRespected,
@@ -565,7 +802,7 @@ module handle_table {
     .then(mint(2, 1)).expect(reply == Minted(0))
     .then(mintRefused(2)).expect(reply == Refused)
     .then(mint(1, 1)).expect(reply == Minted(1))
-    .then(otherCloses(2)).then(mint(2, 2)).expect(reply == Minted(2))
+    .then(otherCloses).then(mint(2, 2)).expect(reply == Minted(2))
     .then(otherMints(2)).expect(reply == OtherMinted(false) and allInvariants)
 
   // A drop closes at the next call, and gives its place to the other instance.
@@ -590,4 +827,47 @@ module handle_table {
     .then(route(0))
     .then(closeDropped).expect(reply == Drained(List()) and releases == Map(1 -> 0))
     .then(unpin(0)).expect(reply == Unpinned(true) and releases == Map(1 -> 1) and allInvariants)
+
+  // The page sends a handle and a job answers with it. The page's old copy is
+  // dead and the answer is a new handle. Dropping the old one closes nothing.
+  run sentHandleDeadOnPageAnswerIsNewTest = init
+    .then(mint(2, 3)).then(send(List((0, 1, 2)))).expect(reply == Sent(true))
+    .then(pin((0, 1, 2), 2)).expect(reply == Pinned(0))
+    .then(otherReceives(0)).expect(reply == OtherReceived(true) and allInvariants)
+    .then(otherSends(1)).then(receive(0)).expect(reply == Received(List((1, 1, 2))))
+    .then(route(0)).then(drainReleased).expect(releases == Map(1 -> 0) and liveCount == 1)
+    .then(held((1, 1, 2), 2)).expect(reply == Resolved(3) and opened.get(2) == 1 and allInvariants)
+
+  run duplicateOrRefusedMovesNothingTest = init
+    .then(mint(2, 1)).then(mint(2, 2))
+    .then(send(List((0, 1, 2), (0, 1, 2)))).expect(reply == Sent(false))
+    .then(pin((1, 1, 2), 2)).then(send(List((0, 1, 2), (1, 1, 2)))).expect(reply == Sent(false))
+    .then(unpin(1)).then(send(List((1, 1, 2)))).expect(reply == Sent(true))
+    .then(send(List((0, 1, 2), (1, 1, 2)))).expect(reply == Sent(false) and sent.length() == 1)
+    .then(held((0, 1, 2), 2)).expect(reply == Resolved(1) and allInvariants)
+
+  run cancelledWhileQueuedDestroysTest = init
+    .then(mint(2, 1)).then(send(List((0, 1, 2))))
+    .then(dropMessage(0)).expect(releases == Map(1 -> 1) and opened.get(2) == 0)
+    .then(route(0)).then(drainReleased).expect(releases == Map(1 -> 1) and liveCount == 0 and allInvariants)
+
+  // This table is the job's.
+  run stopAfterTakeClosesOnceTest = init
+    .then(otherMints(2)).then(otherSends(1)).then(receive(0)).expect(reply == Received(List((0, 1, 2))))
+    .then(discard).expect(releases == Map(1 -> 1) and opened.get(2) == 0)
+    .then(drainReleased).expect(releases == Map(1 -> 1) and allInvariants)
+
+  // Roc drops the box before the host reads the message that names it.
+  run pageDropWhileRequestInFlightTest = init
+    .then(mint(2, 1)).then(route(0))
+    .then(send(List((0, 1, 2)))).expect(reply == Sent(true))
+    .then(drainReleased).expect(reply == Drained(List((0, 1, 2))) and releases == Map(1 -> 0))
+    .then(mint(2, 2)).expect(reply == Minted(0))
+    .then(receive(0)).expect(reply == Received(List((1, 1, 2))) and allInvariants)
+
+  // A message that finds no room stays whole, and closes when it is dropped.
+  run noRoomTakesNothingTest = init
+    .then(mint(2, 1)).then(otherMints(2)).then(otherMints(2)).then(otherSends(2))
+    .then(receive(0)).expect(reply == Received(List()) and liveCount == 1 and sent.length() == 1)
+    .then(dropMessage(0)).expect(releases == Map(1 -> 0, 2 -> 1, 3 -> 1) and allInvariants)
 }

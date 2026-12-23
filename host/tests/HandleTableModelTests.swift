@@ -12,13 +12,13 @@ enum HandleTableModelTests {
         Case("HandleTableModelTests.batchLookupIncludesOnlyFilesBeforeDrain") {
             let table = HandleTable(capacity: 2)
             let file = Resource(1), other = Resource(2)
-            let fileBox = try require(table.mint(file, as: .file), "Failed to mint the file.")
+            let fileBox = try require(table.mint(file.asHeld(by: .file), as: .file), "Failed to mint the file.")
             let otherBox = try require(table.mint(other, as: .testOnly), "Failed to mint the other resource.")
             let fileToken = RocBoxU64.value(of: fileBox), otherToken = RocBoxU64.value(of: otherBox)
             try check(table.route(RocBoxU64.allocation(of: fileBox)), "Failed to retire the file.")
             try check(table.route(RocBoxU64.allocation(of: otherBox)), "Failed to retire the other resource.")
             try check(table.held(fileToken, as: .file) == nil, "Ordinary lookup accepted a retired file.")
-            try check(table.batchFileResource(fileToken) === file, "The batch could not resolve the retired file.")
+            try check(Resource.of(table.batchFileResource(fileToken)) === file, "The batch could not resolve the retired file.")
             try check(table.batchFileResource(otherToken) == nil, "The batch resolved a retired non-file resource.")
             try check(table.drainReleased() == [fileToken, otherToken], "The resources did not drain in order.")
             try check(table.batchFileResource(fileToken) == nil && file.calls == 1 && other.calls == 1,
@@ -29,6 +29,12 @@ enum HandleTableModelTests {
         Case("HandleTableModelTests.wrongKindTest", wrongKindTest),
         Case("HandleTableModelTests.kindLimitTest", kindLimitTest),
         Case("HandleTableModelTests.discardTest", discardTest),
+        Case("HandleTableModelTests.sentHandleDeadOnPageAnswerIsNewTest", sentHandleDeadOnPageAnswerIsNewTest),
+        Case("HandleTableModelTests.duplicateOrRefusedMovesNothingTest", duplicateOrRefusedMovesNothingTest),
+        Case("HandleTableModelTests.cancelledWhileQueuedDestroysTest", cancelledWhileQueuedDestroysTest),
+        Case("HandleTableModelTests.stopAfterTakeClosesOnceTest", stopAfterTakeClosesOnceTest),
+        Case("HandleTableModelTests.pageDropWhileRequestInFlightTest", pageDropWhileRequestInFlightTest),
+        Case("HandleTableModelTests.noRoomTakesNothingTest", noRoomTakesNothingTest),
         Case("HandleTableModelTests.dropMidJobClosesAtNextCallTest", dropMidJobClosesAtNextCallTest),
         Case("HandleTableModelTests.stopBetweenDropAndNextCallClosesOnceTest", stopBetweenDropAndNextCallClosesOnceTest),
         Case("HandleTableModelTests.appLimitSharedTest", appLimitSharedTest),
@@ -110,7 +116,13 @@ enum HandleTableModelTests {
         case mintRefused(HandleKind)
         /// The app's second instance opens or closes one handle.
         case otherMints(HandleKind)
-        case otherCloses(HandleKind)
+        case otherCloses
+        /// A message leaves a table, arrives in one, or is dropped.
+        case send([Token])
+        case receive(Int)
+        case otherSends(Int)
+        case otherReceives(Int)
+        case dropMessage(Int)
         case pin(Token, HandleKind)
         case unpin(Int)
 
@@ -125,12 +137,19 @@ enum HandleTableModelTests {
                 }
                 return kind
             }
-            func pickToken() throws -> Token {
-                guard case .tuple(let values) = picks.removeValue(forKey: "token"), values.count == 3,
+            func token(_ value: ItfValue?) throws -> Token {
+                guard case .tuple(let values) = value, values.count == 3,
                       let index = values[0].int, let generation = values[1].int else {
                     throw ItfProblem("Missing or invalid token pick for \(state.action)")
                 }
                 return Token(index, generation, try kind(values[2].int))
+            }
+            func pickToken() throws -> Token { try token(picks.removeValue(forKey: "token")) }
+            func pickTokens() throws -> [Token] {
+                guard case .list(let values) = picks.removeValue(forKey: "chosen") else {
+                    throw ItfProblem("Missing or invalid chosen pick for \(state.action)")
+                }
+                return try values.map(token)
             }
             switch state.action {
             case "init": self = .initialize
@@ -143,7 +162,12 @@ enum HandleTableModelTests {
             case "discard": self = .discard
             case "mintRefused": self = .mintRefused(try kind(pickInt("kind")))
             case "otherMints": self = .otherMints(try kind(pickInt("kind")))
-            case "otherCloses": self = .otherCloses(try kind(pickInt("kind")))
+            case "otherCloses": self = .otherCloses
+            case "send": self = .send(try pickTokens())
+            case "receive": self = .receive(try pickInt("at"))
+            case "otherSends": self = .otherSends(try pickInt("number"))
+            case "otherReceives": self = .otherReceives(try pickInt("at"))
+            case "dropMessage": self = .dropMessage(try pickInt("at"))
             case "pin": self = .pin(try pickToken(), try kind(pickInt("kind")))
             case "unpin": self = .unpin(try pickInt("index"))
             default: throw ItfProblem("Unknown action \(state.action)")
@@ -152,12 +176,24 @@ enum HandleTableModelTests {
         }
     }
 
-    private final class Resource: HostResource {
+    private final class Resource: ExclusiveResource {
         let value: Int
-        private(set) var calls = 0
+        fileprivate(set) var calls = 0
 
         init(_ value: Int) { self.value = value }
         func close() { calls += 1 }
+
+        /// What a table holds of this. A file is shared, so its last holder ends it.
+        func asHeld(by kind: HandleKind) -> HostResource { kind.sending == .moves ? self : Shared(self) }
+
+        static func of(_ held: HostResource?) -> Resource? { held as? Resource ?? (held as? Shared)?.resource }
+    }
+
+    private final class Shared: HostResource {
+        let resource: Resource
+
+        init(_ resource: Resource) { self.resource = resource }
+        deinit { resource.calls += 1 }
     }
 
     private final class Driver {
@@ -177,14 +213,21 @@ enum HandleTableModelTests {
         private var resources: [Resource] = []
         /// The app's second instance, and the handles that Roc holds there.
         private let other: HandleTable
-        private var otherBoxes: [UnsafeMutableRawPointer] = []
-        private let openedBefore = HandleKind.testOnly.open
+        private var elsewhere: [(box: UnsafeMutableRawPointer, kind: HandleKind, resource: Int)] = []
+        private var sent: [(message: SentHandles, items: [(kind: HandleKind, resource: Int)])] = []
+        private var given: [Token] = []
+        var messages: Int { sent.count }
+        var heldElsewhere: Int { elsewhere.count }
+        private let openedBefore: Int
         private(set) var reply: ItfValue = .variant("Initialized", .tuple([]))
 
         init(capacity: Int = simulationCapacity) {
             table = HandleTable(capacity: capacity)
             other = HandleTable(capacity: capacity)
             self.capacity = capacity
+            // What an earlier test dropped counts until it has closed.
+            HandleClosing.drain()
+            openedBefore = HandleKind.testOnly.open
         }
 
         private var state: ItfValue {
@@ -202,13 +245,37 @@ enum HandleTableModelTests {
                 "freeSlots": .list(freeSlots.map(ItfValue.int)),
                 "retired": .list(retired.map(\.itf)),
                 "liveCount": .int(table.liveCount),
-                "elsewhere": .map([.int(2): .int(other.liveCount(of: .testOnly))]),
+                "elsewhere": .list(elsewhere.map { item($0.kind, $0.resource) }),
+                "sent": .list(sent.map { .list($0.items.map { item($0.kind, $0.resource) }) }),
+                "given": .set(Set(given.map(\.itf))),
                 "opened": .map([.int(2): .int(HandleKind.testOnly.open - openedBefore)]),
                 "releases": .map(Dictionary(uniqueKeysWithValues: resources.enumerated().map {
                     (.int($0.offset + 1), .int($0.element.calls))
                 })),
                 "reply": reply,
             ])
+        }
+
+        private func item(_ kind: HandleKind, _ resource: Int) -> ItfValue {
+            .record(["kind": .int(Int(kind.rawValue)), "value": .int(resources[resource].value), "resource": .int(resource + 1)])
+        }
+
+        /// Note a box that the table made, for a resource of this test.
+        private func note(_ box: UnsafeMutableRawPointer, _ resource: Int, as kind: HandleKind) throws -> Token {
+            let token = try decode(RocBoxU64.value(of: box))
+            let index = token.index
+            try check(RocBoxU64.allocation(of: box) - table.slots == index * RocBoxU64.stride && token.kind == kind &&
+                      token.generation == (index < slots.count ? slots[index].generation : 0) + 1,
+                      "The new token has the wrong slot, kind, or generation.")
+            if index == slots.count { slots.append(Slot()) }
+            if freeSlots.last != index { fresh += 1 }
+            slots[index] = Slot(generation: token.generation, kind: kind, resource: resource)
+            freeSlots.removeAll { $0 == index }
+            return token
+        }
+
+        private func drop(_ box: UnsafeMutableRawPointer) throws {
+            try check(other.route(RocBoxU64.allocation(of: box)) && other.drainReleased().count == 1, "The second instance kept a dropped handle.")
         }
 
         func token(at index: Int) -> Token? {
@@ -224,23 +291,14 @@ enum HandleTableModelTests {
             case .initialize:
                 expected = .variant("Initialized", .tuple([]))
             case .mint(let kind, let value):
-                let occupied = slots.count { $0.kind == kind }
+                let occupied = slots.count { $0.kind == kind && $0.resource != nil }
                 let available = occupied < kind.perInstance(in: capacity) ? freeSlots.last ?? (fresh < capacity ? fresh : nil) : nil
                 expected = .variant("Minted", .int(available ?? -1))
                 let resource = Resource(value)
-                let box = table.mint(resource, as: kind)
+                let box = table.mint(resource.asHeld(by: kind), as: kind)
                 let index: Int
                 if let box {
-                    let token = try decode(RocBoxU64.value(of: box))
-                    let offset = RocBoxU64.allocation(of: box) - table.slots
-                    index = token.index
-                    try check(offset == index * RocBoxU64.stride && token.kind == kind &&
-                              token.generation == (index < slots.count ? slots[index].generation : 0) + 1,
-                              "Minted token has the wrong slot, kind, or generation.")
-                    if index == slots.count { slots.append(Slot()) }
-                    if freeSlots.last != index { fresh += 1 }
-                    slots[index] = Slot(generation: token.generation, kind: kind, resource: resources.count)
-                    freeSlots.removeAll { $0 == index }
+                    index = try note(box, resources.count, as: kind).index
                     resources.append(resource)
                 } else {
                     index = -1
@@ -263,13 +321,13 @@ enum HandleTableModelTests {
                 try validate(token)
                 let resource = expectedResource(token, as: kind)
                 expected = .variant("Resolved", .int(resource.map { resources[$0].value } ?? 0))
-                let held = table.held(token.raw, as: kind) as? Resource
+                let held = Resource.of(table.held(token.raw, as: kind))
                 reply = .variant("Resolved", .int(held?.value ?? 0))
             case .update(let token, let kind, let value):
                 try validate(token)
                 expected = .variant("Updated", .bool(expectedResource(token, as: kind) != nil))
                 let resource = Resource(value)
-                let updated = table.update(token.raw, with: resource, as: kind)
+                let updated = table.update(token.raw, with: resource.asHeld(by: kind), as: kind)
                 if updated {
                     slots[token.index].resource = resources.count
                     resources.append(resource)
@@ -285,7 +343,7 @@ enum HandleTableModelTests {
                 expected = .variant("Drained", .list(ready.map(\.itf)))
                 table.closeDropped()
                 // It reports to the capture alone, so read what it closed.
-                let closed = retired.filter { slots[$0.index].resource.map { resources[$0].calls == 1 } == true }
+                let closed = retired.filter { slots[$0.index].resource.map { resources[$0].calls == 1 } ?? !table.hasMoved($0.raw) }
                 take(closed)
                 reply = .variant("Drained", .list(closed.map(\.itf)))
             case .mintRefused(let kind):
@@ -294,21 +352,71 @@ enum HandleTableModelTests {
                 try check(table.mint(resource, as: kind) == nil && resource.calls == 0, "Mint exceeded the app's limit.")
                 reply = expected
             case .otherMints(let kind):
-                let fits = otherBoxes.count < kind.perInstance(in: capacity) && kind.open < kind.perApp
+                let fits = elsewhere.count(where: { $0.kind == kind }) < kind.perInstance(in: capacity) && kind.open < kind.perApp
                 expected = .variant("OtherMinted", .bool(fits))
-                let box = other.mint(Resource(1), as: kind)
-                if let box { otherBoxes.append(box) }
+                let resource = Resource(1)
+                let box = other.mint(resource.asHeld(by: kind), as: kind)
+                if let box {
+                    elsewhere.append((box, kind, resources.count))
+                    resources.append(resource)
+                }
                 reply = .variant("OtherMinted", .bool(box != nil))
             case .otherCloses:
                 expected = .variant("OtherClosed", .tuple([]))
-                let box = try require(otherBoxes.popLast(), "The second instance holds nothing.")
-                try check(other.route(RocBoxU64.allocation(of: box)) && other.drainReleased().count == 1, "The second instance kept a dropped handle.")
+                try drop(try require(elsewhere.popLast(), "The second instance holds nothing.").box)
+                reply = expected
+            case .send(let tokens):
+                try tokens.forEach(validate)
+                let going = tokens.map { openResource($0, as: $0.kind) }
+                let fits = Set(tokens.map(\.raw)).count == tokens.count && !going.contains(nil) &&
+                    tokens.allSatisfy { slots[$0.index].inFlight == 0 }
+                expected = .variant("Sent", .bool(fits))
+                let message = table.send(tokens.map(\.raw))
+                if let message {
+                    sent.append((message, zip(tokens, going).map { ($0.kind, $1!) }))
+                    for token in tokens { slots[token.index].resource = nil }
+                    given.append(contentsOf: tokens)
+                }
+                reply = .variant("Sent", .bool(message != nil))
+            case .receive(let at):
+                let items = sent[at].items
+                let fits = slots.count(where: { $0.kind != nil }) + items.count <= capacity && HandleKind.allCases.allSatisfy { kind in
+                    slots.count { $0.kind == kind && $0.resource != nil } + items.count { $0.kind == kind } <= kind.perInstance(in: capacity)
+                }
+                let boxes = table.receive(sent[at].message)
+                try check(fits == (boxes != nil), "The table took a message without room, or refused one that fits.")
+                let tokens = try zip(boxes ?? [], items).map { try note($0, $1.resource, as: $1.kind) }
+                if boxes != nil { sent.remove(at: at) }
+                reply = .variant("Received", .list(tokens.map(\.itf)))
+                expected = reply
+            case .otherSends(let number):
+                expected = .variant("OtherSent", .tuple([]))
+                let going = elsewhere.suffix(number)
+                let message = try require(other.send(going.map { RocBoxU64.value(of: $0.box) }), "The second instance could not send.")
+                elsewhere.removeLast(number)
+                sent.append((message, going.map { ($0.kind, $0.resource) }))
+                for item in going { try drop(item.box) }
+                reply = expected
+            case .otherReceives(let at):
+                let items = sent[at].items
+                let fits = elsewhere.count + items.count <= HandleKind.testOnly.perInstance(in: capacity)
+                expected = .variant("OtherReceived", .bool(fits))
+                let boxes = other.receive(sent[at].message)
+                if let boxes {
+                    elsewhere += zip(boxes, items).map { ($0, $1.kind, $1.resource) }
+                    sent.remove(at: at)
+                }
+                reply = .variant("OtherReceived", .bool(boxes != nil))
+            case .dropMessage(let at):
+                expected = .variant("MessageDropped", .tuple([]))
+                sent.remove(at: at)
+                HandleClosing.drain()
                 reply = expected
             case .pin(let token, let kind):
                 try validate(token)
                 let resource = openResource(token, as: kind)
                 expected = .variant("Pinned", .int(resource.map { resources[$0].value } ?? 0))
-                let pinned = table.pin(token.raw, as: kind) as? Resource
+                let pinned = Resource.of(table.pin(token.raw, as: kind))
                 if pinned != nil { slots[token.index].inFlight += 1 }
                 reply = .variant("Pinned", .int(pinned?.value ?? 0))
             case .unpin(let index):
@@ -370,14 +478,25 @@ enum HandleTableModelTests {
         }
 
         private func verifyOwnership() throws {
-            let occupied = Set(slots.compactMap(\.resource))
-            try check(table.liveCount == occupied.count && occupied.count + freeSlots.count == fresh,
+            let here = slots.compactMap(\.resource), boxes = slots.count { $0.kind != nil }
+            let owned = here + elsewhere.map(\.resource) + sent.flatMap { $0.items.map(\.resource) }
+            let occupied = Set(owned)
+            try check(occupied.count == owned.count, "Two holders have one resource.")
+            try check(table.liveCount == boxes && boxes + freeSlots.count == fresh,
                       "Slot occupancy differs from the handle count.")
             for kind in [HandleKind.file, .testOnly] {
-                let count = slots.count { $0.kind == kind }
+                let count = slots.count { $0.kind == kind && $0.resource != nil }
                 try check(table.liveCount(of: kind) == count &&
-                          table.free(of: kind) == min(capacity - occupied.count, kind.perInstance(in: capacity) - count, kind.perApp - kind.open),
+                          table.free(of: kind) == min(capacity - boxes, kind.perInstance(in: capacity) - count, kind.perApp - kind.open),
                           "Wrong live or free count for kind \(kind).")
+            }
+            for item in elsewhere {
+                try check(Resource.of(other.held(RocBoxU64.value(of: item.box), as: item.kind)) === resources[item.resource],
+                          "The second instance has the wrong resource.")
+            }
+            for token in given {
+                try check(table.batchResource(token.raw) == nil && table.held(token.raw, as: token.kind) == nil,
+                          "A token still finds the resource that it gave away.")
             }
             for (id, resource) in resources.enumerated() {
                 try check(resource.calls == (occupied.contains(id) ? 0 : 1),
@@ -387,7 +506,7 @@ enum HandleTableModelTests {
                 for kind in [HandleKind.file, .testOnly] {
                     let token = Token(index, slots[index].generation, kind)
                     let expected = expectedResource(token, as: kind).map { resources[$0] }
-                    let held = table.held(token.raw, as: kind) as? Resource
+                    let held = Resource.of(table.held(token.raw, as: kind))
                     try check(held === expected, "Lookup returned the wrong resource at slot \(index).")
                 }
             }
@@ -480,7 +599,7 @@ enum HandleTableModelTests {
         try driver.perform(.mint(.testOnly, 1))
         try driver.perform(.mintRefused(.testOnly))
         try driver.perform(.mint(.file, 1))
-        try driver.perform(.otherCloses(.testOnly))
+        try driver.perform(.otherCloses)
         try driver.perform(.mint(.testOnly, 2))
         try check(driver.reply == .variant("Minted", .int(2)), "A place that another instance gave back stayed taken.")
         try driver.perform(.otherMints(.testOnly))
@@ -522,6 +641,75 @@ enum HandleTableModelTests {
         try driver.perform(.closeDropped)
         try driver.perform(.unpin(0))
         try check(driver.reply == .variant("Unpinned", .bool(true)), "The last operation left the dropped resource open.")
+    }
+
+    private static func sentHandleDeadOnPageAnswerIsNewTest() throws {
+        let driver = Driver()
+        try driver.perform(.mint(.testOnly, 3))
+        try driver.perform(.send([Token(0, 1, .testOnly)]))
+        try driver.perform(.pin(Token(0, 1, .testOnly), .testOnly))
+        try driver.perform(.otherReceives(0))
+        try driver.perform(.otherSends(1))
+        try driver.perform(.receive(0))
+        try driver.perform(.route(0))
+        try driver.perform(.drainReleased)
+        try driver.perform(.held(Token(1, 1, .testOnly), .testOnly))
+        try check(driver.reply == .variant("Resolved", .int(3)), "The answer did not bring the resource back.")
+    }
+
+    private static func duplicateOrRefusedMovesNothingTest() throws {
+        let driver = Driver()
+        let first = Token(0, 1, .testOnly), second = Token(1, 1, .testOnly)
+        try driver.perform(.mint(.testOnly, 1))
+        try driver.perform(.mint(.testOnly, 2))
+        try driver.perform(.send([first, first]))
+        try driver.perform(.pin(second, .testOnly))
+        try driver.perform(.send([first, second]))
+        try driver.perform(.unpin(1))
+        try driver.perform(.send([second]))
+        try driver.perform(.send([first, second]))
+        try driver.perform(.held(first, .testOnly))
+        try check(driver.reply == .variant("Resolved", .int(1)), "A refused message moved a handle.")
+    }
+
+    private static func cancelledWhileQueuedDestroysTest() throws {
+        let driver = Driver()
+        try driver.perform(.mint(.testOnly, 1))
+        try driver.perform(.send([Token(0, 1, .testOnly)]))
+        try driver.perform(.dropMessage(0))
+        try driver.perform(.route(0))
+        try driver.perform(.drainReleased)
+    }
+
+    private static func stopAfterTakeClosesOnceTest() throws {
+        let driver = Driver()
+        try driver.perform(.otherMints(.testOnly))
+        try driver.perform(.otherSends(1))
+        try driver.perform(.receive(0))
+        try driver.perform(.discard)
+        try driver.perform(.drainReleased)
+    }
+
+    private static func pageDropWhileRequestInFlightTest() throws {
+        let driver = Driver()
+        try driver.perform(.mint(.testOnly, 1))
+        try driver.perform(.route(0))
+        try driver.perform(.send([Token(0, 1, .testOnly)]))
+        try driver.perform(.drainReleased)
+        try driver.perform(.mint(.testOnly, 2))
+        try driver.perform(.receive(0))
+        try check(driver.reply == .variant("Received", .list([Token(1, 1, .testOnly).itf])), "The drop closed the request's handle.")
+    }
+
+    private static func noRoomTakesNothingTest() throws {
+        let driver = Driver()
+        try driver.perform(.mint(.testOnly, 1))
+        try driver.perform(.otherMints(.testOnly))
+        try driver.perform(.otherMints(.testOnly))
+        try driver.perform(.otherSends(2))
+        try driver.perform(.receive(0))
+        try check(driver.reply == .variant("Received", .list([])), "A table took more than its limit.")
+        try driver.perform(.dropMessage(0))
     }
 
     /// Instances on eight threads open and drop handles of one kind, while
@@ -571,7 +759,7 @@ enum HandleTableModelTests {
             }
             try driver.perform(action)
         }
-        for _ in 0..<120 {
+        for _ in 0..<240 {
             let index = draw(workerHandleCapacity)
             let generation = index < driver.slots.count ? draw(driver.slots[index].generation + 1) : 0
             let random = Token(index, generation, draw(2) == 0 ? .file : .testOnly)
@@ -582,8 +770,9 @@ enum HandleTableModelTests {
             // Few of the slots are live at a time, so a random token seldom is.
             let token = live.isEmpty || draw(2) == 0 ? random
                 : try require(driver.token(at: live[draw(live.count)]), "Missing live token.")
-            switch draw(14) {
-            case 0...3: try perform(.mint(kind, 1 + draw(3)))
+            switch draw(18) {
+            // A message and the second instance can hold the app's last one.
+            case 0...3: try perform(kind.open < kind.perApp ? .mint(kind, 1 + draw(3)) : .mintRefused(kind))
             case 4: try perform(.route(live.isEmpty ? -1 : live[draw(live.count)]))
             case 5: try perform(.held(token, kind))
             // An operation keeps its resource, so no update comes during one.
@@ -601,10 +790,18 @@ enum HandleTableModelTests {
             case 12:
                 let busy = driver.slots.indices.filter { driver.slots[$0].inFlight > 0 }
                 if !busy.isEmpty { try perform(.unpin(busy[draw(busy.count)])) }
-            default: try perform(.discard)
+            case 14:
+                let movable = driver.slots.indices.compactMap(driver.token).filter { $0.kind == .testOnly }
+                if !movable.isEmpty { try perform(.send((0...draw(2)).map { _ in movable[draw(movable.count)] })) }
+            case 15 where driver.messages > 0: try perform(draw(2) == 0 ? .receive(draw(driver.messages)) : .otherReceives(draw(driver.messages)))
+            case 16 where driver.messages > 0: try perform(.dropMessage(draw(driver.messages)))
+            case 17: try perform(driver.heldElsewhere > 0 ? .otherSends(1 + draw(driver.heldElsewhere)) : .otherMints(.testOnly))
+            case 13: try perform(.discard)
+            default: break
             }
         }
         try walk.requireAll(["mint", "route", "held", "update", "drainReleased", "discard", "closeDropped", "pin", "unpin",
+                             "mintRefused", "send", "receive", "dropMessage", "otherSends", "otherReceives",
                              "a stale token", "the wrong kind", "a live token"])
     }
 
@@ -615,7 +812,7 @@ enum HandleTableModelTests {
             return [
                 "#meta": ["index": index], "handle_table::slots": slots, "liveCount": count,
                 "retired": [], "freeSlots": [Int](), "fresh": count,
-                "elsewhere": ["#map": [[2, 0]]], "opened": ["#map": [[2, 0]]],
+                "elsewhere": [Int](), "sent": [Int](), "given": ["#set": [Int]()], "opened": ["#map": [[2, 0]]],
                 "releases": ["#map": count == 0 ? [] : [[1, 0]]],
                 "reply": ["tag": tag, "value": reply], "mbt::actionTaken": action,
                 "mbt::nondetPicks": picks.mapValues { ["tag": "Some", "value": $0] },

@@ -341,9 +341,9 @@ xref:conventions.adoc#the-models[handle lifetime rules] as the page's.
 ....
 flowchart LR
     Page["page instance (main thread)"] -- "SERVICE_FX 8: task, input bytes, file tokens" --> Pool["WorkPool (main thread)"]
-    Pool -- "JobOrder: bytes + FileEntry" --> W1["worker 1: instance, heap, handle table"]
+    Pool -- "JobOrder: bytes + SentHandles" --> W1["worker 1: instance, heap, handle table"]
     Pool -- "JobOrder" --> W2["worker 2 …"]
-    W1 -- "JobOutcome: answer bytes + FileEntry, or a fault" --> Pool
+    W1 -- "JobOutcome: answer bytes + SentHandles, or a fault" --> Pool
     Pool -- "result tag 10 / 11 / 7 / 12 through Host.answer" --> Page
 ....
 
@@ -396,17 +396,20 @@ reuse the slot once the previous page releases it.
 Its prepared state:: The `Box(Kept)` `roc_engine_prepare` returns, which the
 worker passes to `roc_engine_ask` and back, and to `roc_engine_forget`.
 
-No Roc value crosses between instances. A `JobOrder` carries bytes and
-`FileEntry` values. The worker builds Roc lists and mints its own handles
-in its own heap. Before the reply leaves it, the worker resolves its
-tokens to file entries, copies the output bytes and releases the Roc list.
+No Roc value crosses between instances. Only bytes, `FileEntry` values,
+unchanging resources that are shared, and resources that move cross. A
+`JobOrder` carries bytes and `SentHandles`. The worker builds Roc lists and
+mints its own handles in its own heap. Before the reply leaves it, the worker
+puts what its tokens name in the answer's `SentHandles`, copies the output
+bytes and releases the Roc list.
 The main actor checks that the job is still live and mints page handles.
 A successful answer (tag 10) carries the count, size, name and media type
-of the returned files followed by the output bytes. `Host.answer` sends
+of each returned file followed by the output bytes. Another kind of handle adds
+nothing. `Host.answer` sends
 those bytes and the ordered handles through `roc_engine_handles`, or just
-the bytes through `roc_engine_event` when there are no files. If the
+the bytes through `roc_engine_event` when there are no handles. If the
 answer would exceed the page's available slots, the job reports
-`Lost(ResourceLimit)` and mints nothing.
+`Lost(ResourceLimit)` and mints nothing. What moved then closes.
 
 Each worker has a 64 MiB stack, because a job recurses through the payload
 codec, up to 128 levels of the app's data. All of it can be used, and it
@@ -587,7 +590,7 @@ they are:
   other jobs.
 
 | `JobOrder`
-| All that a worker is told of a job. It has bytes and `FileEntry` values and
+| All that a worker is told of a job. It has bytes and `SentHandles` and
   no Roc value.
 | A limit for one job, or its seed and clock.
 
@@ -784,9 +787,8 @@ No other hosted call may run between the read of a token and the call that uses
 it, not even in a later argument of that call, because it would close the
 resource. So one call can name one handle of a kind that moves.
 
-`close()` runs on the instance's own coroutine, so it must not block. The app
-does not wait for its jobs when it quits, and the system then closes files and
-connections. A resource that outlives the process, such as a temporary file or
+The app does not wait for its jobs or the closing queue when it quits, and the
+system then closes files and connections. A resource that outlives the process, such as a temporary file or
 a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
 
 `HandleKind` gives each kind its rules:
@@ -795,16 +797,73 @@ a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
   answer for the app, such as "too many connections". For files it is a
   `resource_limit` fault.
 * `sending` says what a handle in a message gives the other side. A file
-  copies access. Every other kind moves, and until an instance can take one
-  over, an answer that names it is a contract fault.
+  copies access. Every other kind moves
+  (<<handle-moves,A handle that moves changes tables>>).
 * A stale token is a contract fault. Its slot is free only after Roc dropped the
   box, so the mistake is in the module that made the call.
 
-`HandleTableModelTests` replays two tables that share a limit for the app. A
+`HandleTableModelTests` replays two tables that share a limit for the app, and
+the messages between them. `HandleMoveTests` drives the real pool. A
 capture has one table, so its check accepts every refusal that names this limit.
 
 xref:wire-numbers.adoc#wire-handle-kinds[Handle kinds] lists the numbers.
 `handle_samples` in a capture has the open handles of each kind.
+
+[#where-close-runs]
+=== Where a resource closes
+
+Where `close()` runs depends on who had it last:
+
+[cols="2,3",options="header"]
+|===
+| Who had it | Where `close()` runs
+| A job | On the worker's coroutine, between two steps of the job or after it
+| The page | On the closing queue (`HandleClosing`), beside other resources
+| A message that no table took | On the closing queue
+|===
+
+So `close()` never runs on the main thread, and no lock is held while it runs. It
+can take its time, as a database does when it writes its log back. The handle is
+gone before `close()` starts, so an app can open the same database again while
+the old connection still closes. `close()` cannot let its coroutine wait, and it
+must not use the table.
+
+A resource counts for the app's limit until its `close()` has ended. So slow
+closes cannot pile up beyond the limit, and an app that opens faster than it
+closes gets the refusal of the limit. On the queue one that hangs holds up no
+other.
+
+Only a kind that moves has a `close()` (`ExclusiveResource`). A file is shared, so
+it closes with its last holder, in its `deinit`.
+
+[#handle-moves]
+=== A handle that moves changes tables
+
+A request takes a resource out of the page's table, and the job's table takes it
+in. An answer does the same the other way. `HandleTable.send` puts the handles of
+one message in a `SentHandles`, all or none, and `HandleTable.receive` takes them
+all or none. A request is checked first, so a refused one moves nothing
+(`NotSent`). Each move is a few steps for a
+handle, whatever the resource holds and however often it moved.
+
+The sender's slot stays, without a resource, until Roc drops the old box. Until
+then its token is known but finds nothing. `WorkerContext.job(_:uses:as:)` returns
+no resource for it, `zl_host_wait_begins` answers 48, and the function that asked
+answers `Closed`. A token of a slot that Roc dropped is still a contract fault. A
+handle with an operation in flight cannot be sent.
+
+`SentHandles` owns what moves. A message can be lost in many places: its request
+is cancelled in the queue, its job stops before it takes the order, its answer
+comes after the job was stopped, or the page has no room. None of them has to
+remember the resources, because the object closes them when its last reference
+goes. Nothing locks: one table fills the message before it is posted, and one
+empties it.
+
+The limit for each instance counts what its table holds. The limit for the app
+counts a resource once wherever it is, so a move cannot reach it.
+
+A capture has the steps of one table. A table records `send` for what left it and
+`receive` for what came, and a refusal of either.
 
 [#handle-kind-numbers]
 === Handle token layout

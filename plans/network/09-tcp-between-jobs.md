@@ -46,11 +46,11 @@ The move itself, the ledger of who holds a handle and what happens to a handle i
 
 - The `TcpState` record (`host/core/TcpState.swift`) travels with the handle: its inbox, its outstanding receive and what the peer did. Bytes that arrive while the page or a queued request holds the connection stay in the inbox for the next job. Once the inbox holds 1 MiB no further receive is issued, so TCP's own flow control holds the server back.
 - A completion sets the connection's event (`zl_event_set`), and only the job that holds the connection can be parked at it. While no job holds it nothing is parked: the result waits in `TcpState` and the event stays set, and the next holder's first call checks the record under lock before calling `zl_event_wait`. The holder is changed under the record's lock on the thread that performs the move.
-- A connection with a call in flight is pinned, and "Move a handle between the page and a job" refuses to send a pinned resource (`Lost(Contract)`). A job cannot be inside a call on a connection and answer with it at once, so Roc never meets that refusal; it guards the host. A receive that a timed-out read left outstanding is not a call in flight: the connection moves with it, and its bytes reach the inbox for the next holder.
+- A connection with a call in flight is pinned, and "Move a handle between the page and a job" sends no pinned resource. A job cannot be inside a call on a connection and answer with it at once, so for the host such a send is a fatal error and not an answer. A receive that a timed-out read left outstanding is not a call in flight: the connection moves with it, and its bytes reach the inbox for the next holder.
 - The peer may end the connection while the page holds it. The next job's read drains the inbox and answers `Closed`, and the app connects again.
 - A stop of the job that used to hold a connection does not cancel it. A stop of the job that holds it now force-cancels it (`nw_connection_force_cancel`), and the page's cell then holds a dead handle.
-- Calling `read!`, `write!`, `start_tls!`, `close!`, or draining `chunks`/`lines` on the page (or inside `prepare!`) answers `WrongContext` (`254`). When the page drops a connection, `close()` runs on the main thread and calls `nw_connection_cancel`, which does not wait.
-- A connection that arrives in a job counts toward that job's 16 (`Lost(ResourceLimit)` if a request transfers more than 16 connections to one job, closing transferred handles cleanly) and stays inside the app's 64.
+- Calling `read!`, `write!`, `start_tls!`, `close!`, or draining `chunks`/`lines` on the page (or inside `prepare!`) answers `WrongContext` (`254`). When the page drops a connection, `close()` runs on the closing queue and calls `nw_connection_cancel`, which does not wait.
+- A connection that arrives in a job counts toward that job's 16 (`NotSent(TooManyHandles)` if a request has more than 16, and the page keeps them) and stays inside the app's 64.
 - The deadlines are per call, so a connection that waited an hour in a cell has its full `io_timeout` for the next read.
 
 A connection opened with `upgrade: StartTls` moves in either `PlainUpgradable` or `Protected` phase (`Upgrading` is impossible because `start_tls!` pins the slot). No symbol joins the catalog.
@@ -82,7 +82,7 @@ Every connection in these specs of `tests/apps/tcp` is replayed from a fixture.
 - A fixture whose block ends after the first response: the second check shows `Closed`, then reconnects with the next block.
 - A spec stops a check mid-read and expects no open connection, and tests dropping a `Connection` on the page (`(expect-connections :open 0)`).
 - The fixture sends a `Connection` and then uses its own copy, and shows `Closed`.
-- `host/tests/TcpTests.swift` covers receiving bytes while the connection rests on the page, sending >16 `Connection` handles in one request (`Lost(ResourceLimit)` with zero leaks), and moving a `StartTls` connection both before and after upgrade.
+- `host/tests/TcpTests.swift` covers receiving bytes while the connection rests on the page, sending >16 `Connection` handles in one request (`NotSent(TooManyHandles)`, and the page keeps them), and moving a `StartTls` connection both before and after upgrade.
 
 ## Documentation
 

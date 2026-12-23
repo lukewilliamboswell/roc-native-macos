@@ -69,8 +69,9 @@ a pull request.
   for a worker finishing after cancellation. Use `MainActorHop.post` to return
   an independent callback from another thread and `MainActorFIFO` where
   callback order matters. A worker's entry points run on that worker's
-  coroutine through guarded calls. Only bytes and `FileEntry` values cross
-  between instances. See [Effects and
+  coroutine through guarded calls. Only bytes, `FileEntry` values, unchanging
+  resources that are shared, and moved resources cross between instances. See
+  [Effects and
   threads](docs/architecture.adoc#effects-and-threads) and
   [Workers](docs/architecture-services.adoc#workers).
 - **Fix the root cause at its source.** Do not land a partial fix, a

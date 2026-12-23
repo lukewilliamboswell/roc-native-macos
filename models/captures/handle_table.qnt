@@ -23,6 +23,10 @@ module handle_table_capture {
     else if (row.name == "pin") rules::capture_pin(row.args)
     else if (row.name == "unpin") rules::capture_unpin(row.args)
     else if (row.name == "closeDropped") rules::capture_closeDropped(row.args)
+    else if (row.name == "send") rules::capture_send(row.args)
+    else if (row.name == "sendRefused") rules::capture_sendRefused(row.args)
+    else if (row.name == "receive") rules::capture_receive(row.args)
+    else if (row.name == "receiveRefused") rules::capture_receiveRefused(row.args)
     else if (row.name == "discard") rules::capture_discard(row.args)
     else all { false, rules::checkpoint }
 
