@@ -25,9 +25,12 @@
     (click (button "Change one"))
     (expect-growth constant)
     (expect-visible (text "Item 0 is 1"))
-    (scroll (list 1) 900)
+    ; At 1,000 rows AppKit has the heights near the end since the list opened.
+    ; It asks for those around row 500 at every size, in one block.
+    (scroll (list 1) 500)
     (expect-growth constant)
-    (expect-visible (text "Item 900"))
+    (expect-work (row-height >= 1) (row-height <= 301))
+    (expect-visible (text "Item 500"))
     (expect-absent (text "Item 0 is 1"))
     (scroll (list 1) 0)
     (expect-growth constant)
