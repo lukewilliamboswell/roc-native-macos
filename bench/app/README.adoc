@@ -55,6 +55,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `churn` | rows mounted and unmounted again and again
 | `jobs` | worker jobs waiting and answered
 | `answers` | answers that one watch gets, together, each in a turn of its own, or one out of its order
+| `payloads` | records in one job's input, and in one job's answer
 | `kept` | rows that a worker keeps for the page, which asks for a page of them
 | `stream` | updates that one job streams, and one more after them
 | `streams` | streams open at once, up to the engine's limit of requests

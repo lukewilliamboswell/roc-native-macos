@@ -28,7 +28,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), count_people.registration(), make_people.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), read_whole.registration(), read_chunks.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration(), ask_book.registration(), named_people.registration([page_of_people.registration()]), talk.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite, Grants.tcp({ endpoints: [Exact("127.0.0.1", 47_017)] })])
 
@@ -229,6 +229,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	)
 	Jobs => jobs(size)
 	Answers => answers(size)
+	Payloads => payloads(size)
 	Kept => kept_rows(size)
 	Streams(OneLong) => streams([{ stream: 0, updates: size }])
 	Streams(ManyShort) => streams((0.U64).until(size).map(|stream| { stream, updates: 100 }).collect())
@@ -780,6 +781,48 @@ answers = |size| Ui.vstack(
 		),
 	],
 )
+
+Person : { id : Str, name : Str, group : Str, city : Str, note : Str }
+
+persons : U64 -> List(Person)
+persons = |count| (0.U64).until(count).fold(
+	List.with_capacity(count),
+	|all, n| all.append({ id: (10_000_000 + n).to_str(), name: "Person ${(n % 1000).to_str()}", group: "Friends", city: "Brisbane", note: "Met at the conference" }),
+)
+
+## "Send" gives a job a list of records, which the main thread encodes. "Fetch" has
+## a job answer with one, which the main thread decodes.
+payloads : U64 -> Elem(_)
+payloads = |size| Engine.state(
+	{ asked: Nothing, shown: "Nothing asked" },
+	|st| {
+		say = |count| if (count == size) "all arrived" else "not all arrived"
+		Ui.vstack(
+			{ spacing: 4 },
+			[
+				Ui.button("Send", { on_press: st.update(|now| { ..now, asked: Sending }), size: Small }),
+				Ui.button("Fetch", { on_press: st.update(|now| { ..now, asked: Fetching }), size: Small }),
+				Engine.watch_latest(
+					st.signal().map(|now| now.asked == Sending),
+					|sending| if (sending) [count_people.ask(persons(size))] else [],
+					st.on_result(|now, _, answer| { ..now, shown: "Sent: ${say(answer ?? 0)}" }),
+				),
+				Engine.watch_latest(
+					st.signal().map(|now| now.asked == Fetching),
+					|fetching| if (fetching) [make_people.ask(size)] else [],
+					st.on_result(|now, _, answer| { ..now, shown: "Fetched: ${say((answer ?? []).len())}" }),
+				),
+				Ui.text(st.signal().map(|{ shown, .. }| shown), {}),
+			],
+		)
+	},
+)
+
+count_people : Worker.Task(List(Person), U64, Worker.Never)
+count_people = Worker.task({ name: "bench/app/people/count", run!: |all| Ok(all.len()) })
+
+make_people : Worker.Task(U64, List(Person), Worker.Never)
+make_people = Worker.task({ name: "bench/app/people/make", run!: |count| Ok(persons(count)) })
 
 ## "Keep" gives the host the number of rows and a text of 4 KiB, which a question must
 ## not carry again, and the first question has a job make

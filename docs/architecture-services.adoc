@@ -660,6 +660,13 @@ handle has no input of its own, so neither the page nor the search for a holder
 reads the input. A job that has to prepare gets the same unchanging bytes, and a
 worker makes its Roc list from them on its own thread. The page's handle owns the input,
 and a worker's state is only a saving, so losing a worker costs time and nothing else.
+The bytes of a payload:: The engine's `WireCodec` writes an input, an answer or an
+update as CBOR into one buffer. A derived encoder of Roc 0.1.0 shares the state that it
+hands on, and an append would then copy all that is written
+(link:https://github.com/roc-lang/roc/issues/13667[roc#13667]). So `WireCodec` keeps
+the buffer in a way that stays unshared. A preparation's input has its fields and dictionary entries sorted
+(`ForLookup`), so that equal inputs have the bytes of the same state. Nothing else is compared
+by its bytes, and nothing else is sorted (`AsGiven`).
 Preparations that fail:: `roc_engine_prepare` says whether `prepare!` answered an
 error. The schedule then takes the key from the state, as if its file had been
 released. The jobs that wait for it are answered from it, and a job that comes later

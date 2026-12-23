@@ -475,6 +475,21 @@ each, and a longer answer is `TooManyFiles`. The window sees nothing of a job
 until it answers, unless the job <<streaming-tasks,streams updates>>. These
 effects are only for jobs: page code cannot call them.
 
+Long inputs and answers:: The main thread pays for every record that crosses. It
+encodes each record of an input and decodes each record of an answer, and the window
+doesn't respond meanwhile. A thousand records are already too many for one click.
+Send little, and let the job hold the rest:
++
+* Answer with only the rows that the page shows, and ask again when the person scrolls.
+* Keep the records in <<sqlite,SQLite>>. The job reads and writes them there, and the
+  page sends what to look for.
+* Use <<kept-inputs,`preparation.keep`>> for many questions over the same data. The input
+  names the data, `prepare!` loads it in the worker, and each question sends a handle.
+* Use a <<streaming-tasks,stream>> when the page does need all of the records. They come in
+  parts of up to 64 KiB, and the person's input is handled between the parts. The page still
+  decodes every record.
+* Send a `File` for data that comes from one. The job reads it.
+
 Answers that come together:: The app gets answers in the order in which they
 arrive, and the handler runs once for each. Those that are ready together share
 one update of the window, so thousands of them do not hold up a click. Each

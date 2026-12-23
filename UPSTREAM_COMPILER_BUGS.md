@@ -375,8 +375,11 @@ These are cumulative allocations, separate from peak memory.
 Lists of numbers, text, tuples, tags and lists, and dictionaries, are
 quadratic to encode in the same way. Decoding is linear.
 
-No example sends a list whose length follows the user's data. A new job that
-does so needs another encoding until this is fixed.
+The workaround is in roc-signals' `WireCodec`, after 0.10.0. It writes into one
+buffer, which a derived encoder hands on in a list of one item. Roc 0.1.0 shares
+the fields of a record and not that list, so the buffer changes in place. A job's
+input, answer and update then cost in proportion to their items in every build. A
+plain list of records needs no codec of its own.
 
 Two reports cover this:
 [roc#13667](https://github.com/roc-lang/roc/issues/13667), closed after 0.1.0,
@@ -397,9 +400,8 @@ roc-cbor's `put_head`, which appends to the output list. That is two for each
 record. Encoding the same records with roc-cbor's own `Cbor.encode` is linear
 there. We have not reduced it below the two published packages.
 
-Contacts sent its whole book this way and packed it into one text. It keeps the
-book in a database now, so a job answers with no more than the rows near those in
-sight, and nothing needs the workaround.
+The list of one item stays until a numbered release fixes both cases. A `TODO` at
+`Enc` in `WireCodec` links the issue.
 
 ## A nested opaque parser triggers a duplicate definition diagnostic
 
