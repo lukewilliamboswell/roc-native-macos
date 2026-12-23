@@ -282,7 +282,12 @@ enum ObserveSampler {
 
     /// See docs/captures.adoc, "What the main thread waited for".
     static func threadState(_ port: mach_port_t) -> MainThreadWatch.State {
-        switch basicInfo(port)?.run_state {
+        state(basicInfo(port)?.run_state)
+    }
+
+    /// macOS has no other state for a thread that is queued for a core.
+    static func state(_ run: integer_t?) -> MainThreadWatch.State {
+        switch run {
         case TH_STATE_RUNNING: .working
         case TH_STATE_WAITING, TH_STATE_UNINTERRUPTIBLE: .waiting
         default: .unknown

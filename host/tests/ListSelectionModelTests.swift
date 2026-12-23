@@ -146,18 +146,20 @@ enum ListSelectionModelTests {
     private static let sectionCases: [Case] = [
         Case("ListSelectionModelTests.selectedRowBecomesSectionTest") { try selectedRowBecomesSection() },
         Case("ListSelectionModelTests.sectionPolicy") {
-            for windowed in [false, true] {
-                for policy in ["auto", "floating", "scrolling"] {
-                    try AlertTests.withHost { host in
+            try AlertTests.withHost { host in
+                var id: UInt32 = 10
+                for windowed in [false, true] {
+                    for policy in ["auto", "floating", "scrolling"] {
                         var batch: [UInt8] = [0]
-                        batch += AlertTests.elem("ui-list", 10, in: 0)
+                        batch += AlertTests.elem("ui-list", id, in: 0)
                         if windowed {
-                            batch += AlertTests.attr("window-start", "0", at: 10)
-                            batch += AlertTests.attr("view-rows", "0", at: 10)
+                            batch += AlertTests.attr("window-start", "0", at: id)
+                            batch += AlertTests.attr("view-rows", "0", at: id)
                         }
-                        batch += AlertTests.attr("section-headers", policy, at: 10)
+                        batch += AlertTests.attr("section-headers", policy, at: id)
                         host.apply(batch)
-                        let box = try require(host.node(10).view as? ListBox, "The policy fixture needs a list.")
+                        let box = try require(host.node(id).view as? ListBox, "The policy fixture needs a list.")
+                        id += 1
                         let floats = policy == "floating" || (policy == "auto" && !windowed)
                         try check(box.table.floatsGroupRows == floats,
                                   "Section policy \(policy) was ignored (windowed = \(windowed)).")
@@ -866,14 +868,21 @@ enum ListSelectionModelTests {
             try check(run.ranges == ["order 1\nchanged 5000\nadded 2 2999"], "The range lost an end that came back.")
         }
         let changes: [(String, [UInt8])] = [
-            ("question", AlertTests.elem("ui-list-question", 90, in: 10)),
-            ("filter", AlertTests.attr("filter", "a", at: 10)),
             ("total", AlertTests.attr("view-rows", "5001", at: 10)),
+            ("filter", AlertTests.attr("filter", "a", at: 10)),
             ("order", AlertTests.attr("view-order", "2", at: 10)),
+            ("question", AlertTests.elem("ui-list-question", 90, in: 10)),
         ]
-        for (name, change) in changes {
-            try witness(away) { run in
+        try witness(away) { run in
+            for (index, (name, change)) in changes.enumerated() {
                 run.host.apply([0] + AlertTests.attr("filter", "", at: 10))
+                if index > 0 {
+                    // Select row 1 again and scroll it away.
+                    for row in run.next.rows { try run.perform("engineRemoveRow", row.key, 5_000) }
+                    for row in [0, 1] { try run.perform("engineInsertRow", row, 5_000) }
+                    for (action, value, total) in away.dropFirst() { try run.perform(action, value, total) }
+                }
+                try check(run.box.rowModel.anchorRow == 1, "The list has no anchor before a new \(name).")
                 run.host.apply([0] + change)
                 try check(run.box.rowModel.anchorRow == nil, "A new \(name) kept an anchor to another row.")
                 try run.perform("userShiftClick", 3_000, 5_000)
@@ -1794,14 +1803,15 @@ enum ListSelectionModelTests {
     /// AppKit waits before it answers a click on one of several highlights,
     /// in case a second click comes. The rows outside the window can't wait.
     private static func clickOnOneOfSeveral() throws {
-        for flags: NSEvent.ModifierFlags in [[], .control] {
-            for row in [2, 1] {
-                let start: IndexSet = row == 2 ? [1, 2, 3, 70] : [1, 70]
-                try many(total: 100, rows: 0..<20, app: start) { run in
-                    // AppKit follows no press in a titled window that is not key.
-                    run.host.primaryWindow.window.styleMask = [.borderless]
-                    run.giveHeight()
-                    try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+        try many(total: 100, rows: 0..<20, app: []) { run in
+            // AppKit follows no press in a titled window that is not key.
+            run.host.primaryWindow.window.styleMask = [.borderless]
+            run.giveHeight()
+            try check(run.host.primaryWindow.window.makeFirstResponder(run.box.table), "Could not focus the list.")
+            for flags: NSEvent.ModifierFlags in [[], .control] {
+                for row in [2, 1] {
+                    let start: IndexSet = row == 2 ? [1, 2, 3, 70] : [1, 70]
+                    try run.show(0..<20, start)
                     let app = try run.after(start) { try mouseClick(row: row, in: $0, flags: flags) }
                     try check(app == [row], "A click on row \(row) of \(Array(start)) left \(Array(app)).")
                 }

@@ -71,8 +71,9 @@ enum InputOrderTests {
         },
         Case("InputOrderTests.editingKeysStayInTheEditor") {
             // The app hears every key, or has bound one that the editor uses.
-            for keymap in ["a*", "paC----1:a"] {
-                try withDraft(extra: shortcut(keymap)) { host, field in
+            try withDraft(extra: shortcut("a*")) { host, field in
+                for keymap in ["a*", "paC----1:a"] {
+                    host.apply([0] + AlertTests.attr("keymap-down", keymap, at: 30))
                     for chord in ["ctrl+a", "ctrl+e", "ctrl+k", "cmd+ArrowLeft", "cmd+ArrowRight", "x", "cmd+Backspace"] {
                         guard case .delivered = host.press(chord) else { throw ItfProblem("Could not press \(chord).") }
                         try check(field.editor != nil, "\(chord) ended the edit.")
@@ -83,8 +84,10 @@ enum InputOrderTests {
             }
         },
         Case("InputOrderTests.controlChordTheEditorHasNoUseForIsHeard") {
-            for (chord, keymap) in [("ctrl+9", "paC----1:9"), ("ctrl+shift+j", "paC-S--1:j")] {
-                try withDraft(extra: shortcut(keymap)) { host, _ in
+            try withDraft(extra: shortcut("paC----1:9")) { host, _ in
+                for (chord, keymap) in [("ctrl+9", "paC----1:9"), ("ctrl+shift+j", "paC-S--1:j")] {
+                    host.apply([0] + AlertTests.attr("keymap-down", keymap, at: 30))
+                    try openDraft(host)
                     guard case .delivered(true) = host.press(chord) else { throw ItfProblem("The app did not hear \(chord).") }
                     try expect([commit, "keydown"], "\(chord) overtook the text that was being edited.")
                 }
@@ -278,8 +281,9 @@ enum InputOrderTests {
         },
         // None of these takes the focus from the label.
         Case("InputOrderTests.everyActionFollowsOpenDraft") {
-            for (name, act) in actions {
-                try withDraft(extra: controls) { host, field in
+            try withDraft(extra: controls) { host, field in
+                for (name, act) in actions {
+                    try openDraft(host)
                     try check(field.editing, "\(name): the label is not being edited.")
                     try act(host)
                     try settle(host)
@@ -318,8 +322,9 @@ enum InputOrderTests {
             }
         },
         Case("InputOrderTests.pressRunsWaitingInputButNoAnswer") {
-            for type: NSEvent.EventType in [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown] {
-                try withDraft { host, _ in
+            try withDraft { host, _ in
+                for type: NSEvent.EventType in [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown] {
+                    try openDraft(host)
                     var answered = false
                     MainActorFIFO.shared.post { answered = true }
                     host.dispatch("click", at: host.node(button), order: .nextTurn)
@@ -424,14 +429,22 @@ enum InputOrderTests {
             let owner = try require(host.window(of: host.node(label)), "The label has no window.")
             owner.window.orderFrontRegardless()
             defer { owner.window.orderOut(nil) }
-            try check(owner.focus(host.node(label)), "The label did not open.")
-            let field = try require(host.node(label).view as? EditableLabel, "Missing label.")
-            let editor = try require(field.editor, "The label has no editor.")
-            field.replaceDraft(with: "Pack green tea", range: NSRange(location: 0, length: editor.string.utf16.count))
-            try settle(host)
-            AlertTests.events.removeAll()
-            try run(host, field)
+            try run(host, try openDraft(host))
         }
+    }
+
+    /// Edit the label and forget what the app has seen. A test with several
+    /// inputs begins each of them so.
+    @discardableResult
+    private static func openDraft(_ host: Host) throws -> EditableLabel {
+        let owner = try require(host.window(of: host.node(label)), "The label has no window.")
+        let field = try require(host.node(label).view as? EditableLabel, "Missing label.")
+        try check(owner.focus(host.node(label)), "The label did not open.")
+        let editor = try require(field.editor, "The label has no editor.")
+        field.replaceDraft(with: "Pack green tea", range: NSRange(location: 0, length: editor.string.utf16.count))
+        try settle(host)
+        AlertTests.events.removeAll()
+        return field
     }
 
     private static let controls: [UInt8] = {

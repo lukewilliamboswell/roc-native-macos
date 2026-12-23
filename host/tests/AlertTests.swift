@@ -271,6 +271,7 @@ enum AlertTests {
                           "Reload left an active or queued sheet, or sent another click.")
             }
         },
+        // One chain of questions, because AppKit takes a while to move each sheet.
         Case("AlertTests.visibleSheetFollowsThePage", process: .own) {
             try withSheet { host, sheet, presented in
                 for second in 1...3 {
@@ -280,32 +281,28 @@ enum AlertTests {
                 }
                 try check(host.primaryWindow.window.attachedSheet === sheet.window && presented().count == 1, "The text opened another sheet.")
                 try check(sheet.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"], "The new text took the keys of the buttons.")
-                // The app also replaces the button that the person sees.
-                host.apply([0] + remove(12) + button("Continue", "destructive", 16, in: 10))
-                sheet.buttons[0].performClick(nil)
-                try MainLoop.wait { presented().count == 2 }
-                try check(events == [QueuedEvent(node: 16, handler: 116, payload: [])], "One answer gave \(events).")
-            }
-        },
-        Case("AlertTests.changedButtonsOpenANewSheet", process: .own) {
-            try withSheet { host, sheet, presented in
+
+                // A change of the buttons takes another sheet.
                 host.apply([0] + setText("Delete All", at: 13))
                 try check(presented().count == 2, "The sheet kept a button that the page no longer has.")
                 let next = presented()[1]
                 try check(next.buttons.map(\.title) == ["Delete All", "Go Back"], "The new sheet offers \(next.buttons.map(\.title)).")
                 try MainLoop.wait { host.primaryWindow.window.attachedSheet === next.window }
                 try check(events.isEmpty && host.primaryWindow.focusSheetCount == 1, "The old sheet answered or let go of the focus.")
+
+                // The app also replaces the button that the person sees.
+                host.apply([0] + remove(12) + button("Delete All", "destructive", 16, in: 10))
                 next.buttons[0].performClick(nil)
-                try MainLoop.wait { !events.isEmpty }
-                try check(events.map(\.node) == [12], "One answer gave \(events).")
-            }
-        },
-        Case("AlertTests.answerNeverReachesAnotherQuestion", process: .own) {
-            try withSheet { host, sheet, presented in
-                sheet.buttons[0].performClick(nil)
+                try MainLoop.wait { presented().count == 3 }
+                try check(events == [QueuedEvent(node: 16, handler: 116, payload: [])], "One answer gave \(events).")
+
+                // An answer never reaches another question.
+                let again = presented()[2]
+                try MainLoop.wait { host.primaryWindow.window.attachedSheet === again.window }
+                again.buttons[0].performClick(nil)
                 host.apply([0] + setText("Delete the other?", at: 11))
-                try MainLoop.wait { presented().count == 2 }
-                try check(events.isEmpty, "The answer to one question reached another: \(events).")
+                try MainLoop.wait { presented().count == 4 }
+                try check(events.count == 1, "The answer to one question reached another: \(events).")
                 try check(host.primaryWindow.work.inputIgnored == 1, "The answer left no trace.")
                 try check(presented().last?.messageText == "Delete the other?", "The alert did not ask again.")
             }
@@ -321,9 +318,10 @@ enum AlertTests {
                 (setText("Delete the other?", at: 11), nil), (attr("detail", "Read again.", at: 10), 12),
                 (sameText, 16), (otherRole, nil), (twice, nil), (swapped, 14),
             ]
-            for (index, (change, heard)) in changes.enumerated() {
-                try withHost { host in
-                    let owner = host.primaryWindow
+            try withHost { host in
+                let owner = host.primaryWindow
+                for (index, (change, heard)) in changes.enumerated() {
+                    let before = owner.work.inputIgnored
                     host.apply([0] + alert("Delete?", id: 10))
                     let sheet = try require(owner.drivenAlert, "The alert is not up.")
                     let alert = host.node(10)
@@ -332,8 +330,11 @@ enum AlertTests {
                     owner.answerAlert(alert, id: sheet.id, host: host)
                     owner.closeAlert(alert, id: sheet.id, host: host)
                     try check(events.map(\.node) == (heard.map { [$0] } ?? []), "Change \(index) sent the answer to \(events).")
-                    try check(owner.work.inputIgnored == (heard == nil ? 1 : 0), "Change \(index) counted \(owner.work.inputIgnored) lost answers.")
+                    let lost = owner.work.inputIgnored - before
+                    try check(lost == (heard == nil ? 1 : 0), "Change \(index) counted \(lost) lost answers.")
                     try check(owner.drivenAlert.map { $0.id != sheet.id } == true, "The alert did not ask again.")
+                    host.apply([0] + remove(10))
+                    events.removeAll()
                 }
             }
         },

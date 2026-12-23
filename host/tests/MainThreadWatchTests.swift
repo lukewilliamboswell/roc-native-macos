@@ -103,13 +103,27 @@ enum MainThreadWatchTests {
             let release = DispatchSemaphore(value: 0)
             let blocked = watchedThread(.userInitiated) { release.wait() }
             defer { release.signal() }
-            var counts: [MainThreadWatch.State: Int] = [:]
+            // A busy Mac can take a while to run it as far as the semaphore.
+            try MainLoop.wait { ObserveSampler.threadState(blocked) == .waiting }
             for _ in 0..<30 {
-                counts[ObserveSampler.threadState(blocked), default: 0] += 1
-                Thread.sleep(forTimeInterval: 0.002)
+                try check(ObserveSampler.threadState(blocked) == .waiting, "A thread at a semaphore was not read as waiting.")
             }
-            try check(2 * (counts[.waiting] ?? 0) > 30, "A thread at a semaphore was read as \(counts).")
         },
+        Case("MainThreadWatchTests.runningReadsAsWorking") {
+            try check(ObserveSampler.threadState(pthread_mach_thread_np(pthread_self())) == .working,
+                      "A thread that runs was not read as working.")
+            for (run, state) in [(TH_STATE_RUNNING, MainThreadWatch.State.working), (TH_STATE_WAITING, .waiting),
+                                 (TH_STATE_UNINTERRUPTIBLE, .waiting), (TH_STATE_STOPPED, .unknown), (TH_STATE_HALTED, .unknown)] {
+                try check(ObserveSampler.state(run) == state, "The state \(run) of macOS was read as \(ObserveSampler.state(run)).")
+            }
+            try check(ObserveSampler.state(nil) == .unknown, "A thread that ended has a state.")
+        },
+    ] + loadedCases
+
+    #if HOST_TEST_SANITIZED
+    /// Loads every core, so how long it takes depends on what else the Mac
+    /// does. Only `check -- --bench` and the full gate run it.
+    private static let loadedCases: [Case] = [
         Case("MainThreadWatchTests.queuedReadsAsWorking") {
             // The load outranks the watched thread on every core. The thread
             // never blocks, so it was queued for a core around each sample
@@ -164,6 +178,9 @@ enum MainThreadWatchTests {
             try check(false, "The load never made the watched thread wait for a core, so its state was not checked.")
         },
     ]
+    #else
+    private static let loadedCases: [Case] = []
+    #endif
 
     /// Start a thread and give its port. The body must keep it alive for as
     /// long as the port is read.

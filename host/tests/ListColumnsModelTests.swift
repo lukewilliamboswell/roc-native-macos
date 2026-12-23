@@ -26,7 +26,7 @@ enum ListColumnsModelTests {
             }
         },
         Case("ListColumnsModelTests.rowScrollsOutWhileEditingTest") {
-            try withRun(editing: true) { run in
+            try withRun(editing: true, fillers: 12) { run in
                 let field = try run.beginEdit(0, 0)
                 try run.draft("new")
                 run.box.scroll(toRow: run.box.rowCount - 1)
@@ -56,9 +56,9 @@ enum ListColumnsModelTests {
             }
         },
         Case("ListColumnsModelTests.modifiedClickFollowsFinishedEdit") {
-            for modifiers: NSEvent.ModifierFlags in [.command, .shift] {
-                try withRun(editing: true) { run in
-                    run.host.apply([0] + AlertTests.attr("selection", "many", at: run.id) + listen("select-range", at: run.id))
+            try withRun(editing: true) { run in
+                run.host.apply([0] + AlertTests.attr("selection", "many", at: run.id) + listen("select-range", at: run.id))
+                for modifiers: NSEvent.ModifierFlags in [.command, .shift] {
                     try run.beginEdit(0, 0)
                     try run.wait()
                     try run.draft("finished")
@@ -82,7 +82,7 @@ enum ListColumnsModelTests {
         Case("ListColumnsModelTests.clickedRowIsFoundAfterTheEditMovesTheTable") {
             var moved = false
             for lines in [nil, "above", "below"] {
-                try withRun(editing: true) { run in
+                try withRun(editing: true, fillers: 12) { run in
                     run.host.primaryWindow.window.styleMask = [.borderless]
                     run.host.apply([0] + listen("select", at: run.editRowID(0)) + listen("select", at: run.editRowID(1)))
                     try run.beginEdit(0, 0)
@@ -963,7 +963,7 @@ enum ListColumnsModelTests {
     private static func mount(_ host: Host, id: UInt32, schema: Int, name: String? = nil,
                               style: String = "inset", locked: Bool = false,
                               names: [String]? = nil, listenSort: Bool = true, sort: String = "none",
-                              empty: Bool = false, editing: Bool = false, windowed: Bool = false,
+                              empty: Bool = false, editing: Bool = false, windowed: Bool = false, fillers: Int = 0,
                               stacked: Bool = false, editableRows: Int = 2) throws -> ListBox {
         let keys = declared(schema)
         let maximum = schema == 1 ? 100 : 180
@@ -1029,7 +1029,8 @@ enum ListColumnsModelTests {
                     }
                 }
             }
-            for row in 0..<(windowed ? 30 : 12) {
+            // Only a list that scrolls or fills its window needs these.
+            for row in 0..<fillers {
                 let target = Run.editRowID(row + editableRows, list: id)
                 batch += AlertTests.elem("ui-row", target, in: id)
                 for key in keys {
@@ -1195,13 +1196,15 @@ enum ListColumnsModelTests {
         var pending: (key: Int, ascending: Bool)?
         var requests = 0
         let editing: Bool
+        let fillers: Int
         weak var activeField: EditableLabel?
         var editBaseline = ""
 
-        init(_ host: Host, editing: Bool, windowed: Bool = false, stacked: Bool = false, editableRows: Int = 2) throws {
+        init(_ host: Host, editing: Bool, windowed: Bool = false, fillers: Int = 0, stacked: Bool = false, editableRows: Int = 2) throws {
             self.host = host
             self.editing = editing
-            box = try mount(host, id: id, schema: 0, editing: editing, windowed: windowed, stacked: stacked, editableRows: editableRows)
+            self.fillers = fillers
+            box = try mount(host, id: id, schema: 0, editing: editing, windowed: windowed, fillers: fillers, stacked: stacked, editableRows: editableRows)
             if editing {
                 host.primaryWindow.window.makeKeyAndOrderFront(nil)
                 host.primaryWindow.window.contentView?.layoutSubtreeIfNeeded()
@@ -1378,7 +1381,7 @@ enum ListColumnsModelTests {
             host.apply([0] + AlertTests.remove(id))
             id += 10
             schema = next
-            box = try mount(host, id: id, schema: schema, name: name, editing: editing)
+            box = try mount(host, id: id, schema: schema, name: name, editing: editing, fillers: fillers)
             box.savedColumnsKey = nil
             restored = true
         }
@@ -1483,10 +1486,12 @@ enum ListColumnsModelTests {
         }
     }
 
-    private static func withRun(editing: Bool = false, windowed: Bool = false, stacked: Bool = false,
+    /// A list with a window holds more rows than it shows.
+    private static func withRun(editing: Bool = false, windowed: Bool = false, fillers: Int? = nil, stacked: Bool = false,
                                 editableRows: Int = 2, _ verify: (Run) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: !editing, nativeKeys: editing) { host in
-            let run = try Run(host, editing: editing, windowed: windowed, stacked: stacked, editableRows: editableRows)
+            let run = try Run(host, editing: editing, windowed: windowed, fillers: fillers ?? (windowed ? 30 : 0),
+                              stacked: stacked, editableRows: editableRows)
             defer {
                 if editing { host.primaryWindow.window.orderOut(nil) }
                 run.clean()
@@ -1497,7 +1502,7 @@ enum ListColumnsModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        try withRun(editing: true) { run in
+        try withRun(editing: true, fillers: 12) { run in
             for index in trace.states.indices {
                 let step = try trace.state(at: index)
                 guard case .record(let envelope) = step.values, let expected = envelope["state"] else {
