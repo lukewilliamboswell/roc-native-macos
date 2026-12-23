@@ -1,0 +1,23 @@
+; Nine windows hold 36 shortcuts, and each window hears its own.
+(test "Press a shortcut in the last of many windows"
+  (setup (local-storage "window-start" "shortcuts"))
+  (steps
+    (click (within (window "Window 1") (button "Open another")))
+    (click (within (window "Window 2") (button "Open another")))
+    (click (within (window "Window 3") (button "Open another")))
+    (click (within (window "Window 4") (button "Open another")))
+    (click (within (window "Window 5") (button "Open another")))
+    (click (within (window "Window 6") (button "Open another")))
+    (click (within (window "Window 7") (button "Open another")))
+    (click (within (window "Window 8") (button "Open another")))
+    (activate-window (window "Window 9"))
+    (press "cmd+4" :heard true)
+    (expect-visible (within (window "Window 1") (text "Heard: 4 in window 9")))
+    (activate-window (window "Window 1"))
+    (press "cmd+4" :heard true)
+    (expect-visible (within (window "Window 9") (text "Heard: 4 in window 1")))
+    (close-window (window "Window 9"))
+    (expect-absent (window "Window 9"))
+    (activate-window (window "Window 8"))
+    (press "cmd+1" :heard true)
+    (expect-visible (within (window "Window 1") (text "Heard: 1 in window 8")))))

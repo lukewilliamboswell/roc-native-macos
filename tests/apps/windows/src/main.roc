@@ -15,6 +15,7 @@ main = Engine.program_store(
 		Ok("multi") => document_windows(Bool.False, Bool.False)
 		Ok("multi-hover") => document_windows(Bool.False, Bool.True)
 		Ok("same-title") => document_windows(Bool.True, Bool.False)
+		Ok("shortcuts") => shortcut_windows()
 		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
@@ -46,6 +47,7 @@ store = Engine.store(
 		second_count: Engine.cell(0.U64),
 		active_title: Engine.cell(""),
 		shortcut_title: Engine.cell(""),
+		opened: Engine.cell(1.U64),
 	}.Engine.Cells,
 )
 
@@ -69,6 +71,7 @@ cells : {
 	second_count : Engine.Cell(_, U64),
 	active_title : Engine.Cell(_, Str),
 	shortcut_title : Engine.Cell(_, Str),
+	opened : Engine.Cell(_, U64),
 }
 cells = store.cells()
 
@@ -423,6 +426,35 @@ document_window = |first, same_title, tracks_hover| {
 		),
 	)
 }
+
+## Nine windows with four shortcuts each, opened one after another.
+shortcut_windows : () -> Elem(Engine.StoreRoot(_))
+shortcut_windows = ||
+	Ui.windows(
+		[1, 2, 3, 4, 5, 6, 7, 8, 9].map(
+			|number| Engine.when(cells.opened.signal().map(|opened| opened >= number), || shortcut_window(number), Ui.empty),
+		),
+	)
+
+shortcut_window : U64 -> Elem(Engine.StoreRoot(_))
+shortcut_window = |number|
+	Ui.window(
+		{
+			title: Engine.const(Title("Window ${number.to_str()}")),
+			close: Handle(Engine.handle(|_| [cells.opened.set(number - 1)])),
+		},
+		Ui.vstack(
+			{},
+			[
+				Ui.button("Open another", { on_press: Engine.handle(|_| [cells.opened.update(|opened| opened + 1)]) }),
+				Ui.text(cells.shortcut_title.signal().map(|heard| "Heard: ${heard}"), {}),
+			].concat(
+				["1", "2", "3", "4"].map(
+					|key| Ui.shortcut([Ui.command_key(key)], { on_key: Engine.handle(|_| [cells.shortcut_title.set("${key} in window ${number.to_str()}")]) }),
+				),
+			),
+		),
+	)
 
 ## The root may choose its window mode at launch only.
 switch_mode : () -> Elem(Engine.StoreRoot(_))

@@ -1901,10 +1901,9 @@ Use `Ui.shortcut([Ui.command_key("n")], { on_key: Engine.handle(|_key| ...) })`
 for a key outside the menu bar. A shortcut that hears the key prevents its
 default action. Key names follow the DOM (`Enter, Escape, ArrowUp`, …).
 
-An app can have at most 32 `Ui.shortcut` elements at a time, counted over all its
-windows, and stops with an error when one more is mounted. One element takes
-several chords, so give a window's keys to one shortcut and compare the
-payload's `heard` with each chord.
+An app can have any number of `Ui.shortcut` elements, and each window hears only
+its own. One element also takes several chords: compare the payload's `heard`
+with each chord.
 
 Use `Ui.command_key("l")` for a chord that should work even while someone is
 typing. `Ui.control("a")` runs immediately outside text entry and yields

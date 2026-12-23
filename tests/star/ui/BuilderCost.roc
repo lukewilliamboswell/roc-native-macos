@@ -24,7 +24,7 @@ BuilderCost := [].{
 
 	Cost : { allocs : U64, bytes : U64, commands : U64 }
 
-	Builder(ctx) : { name : Str, few : U64, most : Cost, view : (() -> Engine.Elem(ctx)) }
+	Builder(ctx) : { name : Str, most : Cost, view : (() -> Engine.Elem(ctx)) }
 
 	builders : List(Builder(Engine.StoreRoot(_)))
 	builders = [
@@ -148,8 +148,7 @@ BuilderCost := [].{
 		case("progress_bar size", (15, 2754, 224), || Ui.progress_bar(Engine.const(Idle), { label: "Bar", size: Small })),
 		case("progress_spinner", (9, 2042, 134), || Ui.progress_spinner(Engine.const(Indeterminate), { label: "Spinner" })),
 		case("progress_spinner size", (9, 2042, 132), || Ui.progress_spinner(Engine.const(Indeterminate), { label: "Spinner", size: Small })),
-		# See the limit in docs/ui.adoc#keyboard-shortcuts.
-		case_of(2, "shortcut", (22, 2894, 79), || Ui.shortcut([Ui.plain_key("a")], { on_key: Engine.handle(|_| []) })),
+		case("shortcut", (22, 3411, 79), || Ui.shortcut([Ui.plain_key("a")], { on_key: Engine.handle(|_| []) })),
 		case("menu_action", (14, 2318, 144), || Ui.menu_action({ title: "Open", on_run: Engine.handle(|_| []) })),
 		case("menu_action key", (34, 5680, 189), || Ui.menu_action({ title: "Open", on_run: Engine.handle(|_| []), key: Key(Ui.command_key("o")) })),
 		case("menu_toggle", (17, 2454, 148), || Ui.menu_toggle("Show", { checked: Engine.const(Bool.False), on_toggle: Engine.handle(|_| []) })),
@@ -196,12 +195,12 @@ BuilderCost := [].{
 	over! : List(Builder(Engine.StoreRoot(_))) => List(Str)
 	over! = |judged| {
 		var $over = []
-		for { name, few: count, view, most } in judged {
-			few = mounted!("${name} few", count, view)
-			some = mounted!("${name} some", 4 * count, view)
-			many = mounted!("${name} many", 16 * count, view)
-			earlier = each(some, few, 3 * count)
-			cost = each(many, some, 12 * count)
+		for { name, view, most } in judged {
+			few = mounted!("${name} few", 16, view)
+			some = mounted!("${name} some", 64, view)
+			many = mounted!("${name} many", 256, view)
+			earlier = each(some, few, 48)
+			cost = each(many, some, 192)
 			if cost.allocs > most.allocs or cost.bytes > most.bytes or cost.commands > most.commands {
 				$over = $over.append("${name}: ${show(cost)}, of at most ${show(most)}")
 			}
@@ -270,9 +269,7 @@ no_page = { question: {}, version: 0, total: 0, start: 0, rows: Engine.Rows.dist
 
 page_row = |_| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])
 
-case = |name, most, view| case_of(16, name, most, view)
-
-case_of = |few, name, (allocs, bytes, commands), view| { name, few, view, most: { allocs, bytes, commands } }
+case = |name, (allocs, bytes, commands), view| { name, view, most: { allocs, bytes, commands } }
 
 ## Mount a page of `count` views as the host does. It counts in a `while`,
 ## because a loop over a range can allocate for each number.
