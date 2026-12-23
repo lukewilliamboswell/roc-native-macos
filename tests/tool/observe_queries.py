@@ -162,12 +162,12 @@ def check_allocations(capture):
         db.execute("DELETE FROM alloc_totals")
         db.execute("INSERT INTO threads(id,name,role,started_ns,os_tid,first_ns) VALUES(-1,'roc-worker-1','worker',1,1,1)")
         db.execute("""
-            INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,task,wait,outcome,
+            INSERT INTO worker_jobs(thread_id,queued_ns,id,effect_id,started_ns,ended_ns,run_ns,cpu_ns,task,wait,outcome,
                 declared_bytes,reserved_bytes,peak_bytes,retained_bytes,host_ns,paused_cpu_ns,paused_memory_ns,
                 slices,restarts,clock_deliveries,tail_deliveries,host_stops,max_host_call_ns,max_host_gap_ns,
                 arena_peak_usable,arena_peak_committed,host_peak_bytes,stack_peak_bytes,released_bytes,released_by,
                 alloc_calls,alloc_bytes,prepare_alloc_calls,prepare_alloc_bytes,waits,stop_tries)
-            VALUES(-1,1,?1,5,2,10,8,'resize','none','ok',8388608,0,1572864,524288,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner',1,98304,0,0,0,0)
+            VALUES(-1,1,?1,5,2,10,8,3000000,'resize','none','ok',8388608,0,1572864,524288,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,'owner',1,98304,0,0,0,0)
         """, (turn,))
         db.execute("""
             INSERT INTO alloc_totals(thread_id,turn_id,start_ns,end_ns,allocs,reallocs,frees,
@@ -186,8 +186,8 @@ def check_allocations(capture):
         db.execute("UPDATE measurement_status SET status='complete',reason='' "
                    "WHERE family IN ('allocations','worker_jobs','alloc_totals','turns')")
         jobs = reports(db, "workers")[3]
-        assert [(j["task"], j["alloc_calls"], j["alloc_bytes"], j["prepare_alloc_calls"], j["prepare_alloc_bytes"])
-                for j in jobs] == [("resize", 1, 98304, 0, 0)], [dict(j) for j in jobs]
+        assert [(j["task"], j["alloc_calls"], j["alloc_bytes"], j["prepare_alloc_calls"], j["prepare_alloc_bytes"], j["cpu_ms"])
+                for j in jobs] == [("resize", 1, 98304, 0, 0, 3.0)], [dict(j) for j in jobs]
         assert [(j["peak_mib"], j["task_peak_mib"], j["limit_mib"], j["kept_mib"]) for j in jobs] == [(1.5, 1.5, 8, 0.5)], [dict(j) for j in jobs]
         _, _, owners, _, calls, blocks = reports(db, "allocations")
         assert [(r["owner"], r["allocs"]) for r in owners] == [("job resize", 1)], owners
@@ -566,6 +566,14 @@ def comparable_capture(capture, path):
         db.commit()
 
 
+def saw(db, id, start, end, wait=0, tick=0, turn=0, **states):
+    """What the sampler saw of one input wait, tick or turn, in nanoseconds."""
+    states = {f"{state}_ns": states.get(state, 0) for state in
+              ("working", "own_threads", "engine_own_threads", "waiting", "engine_waiting", "recorder", "suspended", "unseen")}
+    db.execute(f"INSERT INTO main_thread (id, start_ns, end_ns, wait_ns, tick_id, turn_id, turn_kind, {', '.join(states)}) "
+               f"VALUES ({', '.join('?' * (7 + len(states)))})", (id, start, end, wait, tick, turn, "event" if turn else "", *states.values()))
+
+
 def check_findings(capture, directory):
     path = directory / "findings.db"
     comparable_capture(capture, path)
@@ -597,18 +605,18 @@ def check_findings(capture, directory):
         assert [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["place"] == "event 11"] == [("fails", "limit")]
 
         # A turn that took a second, of which the thread worked 20 ms.
-        def waited(working=0, waiting=0, recorder=0, unseen=0, engine=None, limits=()):
+        def waited(working=0, waiting=0, recorder=0, unseen=0, own=0, suspended=0, engine=None, engine_own=0, limits=()):
             found(1000)
             db.execute("UPDATE turns SET cpu_ns=? WHERE id=?", (20 * MS, turn["id"]))
-            db.execute("UPDATE ticks SET cpu_ns=? WHERE id=?", (20 * MS, turn["tick_id"]))
+            db.execute("UPDATE ticks SET cpu_ns=?, suspended_ns=?, turns=? WHERE id=?", (20 * MS, suspended * MS, 2 if suspended else 1, turn["tick_id"]))
             db.execute("DELETE FROM main_thread")
             if engine:
                 took, held = engine
                 db.execute("UPDATE turns SET engine_ns=?, engine_cpu_ns=? WHERE id=?", (took * MS, 20 * MS, turn["id"]))
             for number, id in enumerate((turn["id"], 0), 1):
-                db.execute("INSERT INTO main_thread VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)", (
-                    number, turn["start_ns"], turn["start_ns"] + 1000 * MS, turn["tick_id"], id, "event" if id else "",
-                    working * MS, waiting * MS, held * MS if engine else 0, recorder * MS, unseen * MS))
+                saw(db, number, turn["start_ns"], turn["start_ns"] + 1000 * MS, tick=turn["tick_id"], turn=id,
+                    working=working * MS, own_threads=own * MS, engine_own_threads=engine_own * MS, waiting=waiting * MS,
+                    engine_waiting=held * MS if engine else 0, recorder=recorder * MS, suspended=suspended * MS, unseen=unseen * MS)
             (rows,) = reports(db, "findings", limits)
             return [(row["verdict"], row["finding"]) for row in rows if row["place"] == "event 1" or row["measured"] == "main thread"]
 
@@ -620,6 +628,23 @@ def check_findings(capture, directory):
         assert waited(working=700, waiting=200, unseen=100) == [("fails", "freeze")], "what was seen is enough"
         assert waited(working=900, unseen=100) == [("look", "miss")], "what was not seen is too little"
 
+        # The main thread was ready, and the app's own threads had the
+        # processors for all of the time, for half of it, or for none of it.
+        def blamed(**seen):
+            verdicts = waited(**seen)
+            return verdicts, *next((r["value"], r["mostly"], r["part_ms"]) for r in reports(db, "findings")[0] if r["place"] == "event 1")
+
+        assert blamed(working=1000, own=980) == ([("fails", "freeze")], "1000.0 ms", "the app's own threads", 980.0)
+        assert blamed(working=1000, own=490) == ([("fails", "freeze")], "510.0 ms", "the app's own threads", 490.0)
+        assert blamed(working=1000)[:2] == ([("look", "miss")], "20.0 ms")
+        assert blamed(working=20, waiting=980) == ([("fails", "freeze")], "1000.0 ms", "waiting", 980.0)
+
+        # The turn is held up by one of 90 ms inside it, and by a run loop
+        # that suspends it. A tick with two turns has only what was seen.
+        assert waited(working=930, waiting=70) == [("look", "miss")], "the turn inside took too little"
+        assert waited(working=840, waiting=160) == [("fails", "freeze")], "both turns together took too long"
+        assert waited(working=100, suspended=900) == [("look", "miss")], "a suspended turn is not unsure"
+
         # The engine worked for 20 ms, and the layout after it waited for 90.
         def measured(**seen):
             waited(**seen)
@@ -629,6 +654,8 @@ def check_findings(capture, directory):
         assert measured(working=910, waiting=90, engine=(110, 90)) == [("fails", "engine and Roc")], "the engine waited"
         assert measured(working=880, waiting=30, unseen=90, engine=(110, 0)) == [("unsure", "engine and Roc")], "what was not seen can be the engine's"
         assert measured(working=840, waiting=30, unseen=130, engine=(60, 0)) == [("unsure", "whole turn")], "a short engine does not hide a turn that may be a freeze"
+
+        assert measured(working=1000, own=90, engine=(110, 0), engine_own=90) == [("fails", "engine and Roc")], "the app's own threads held up the engine"
 
         # A turn that never ended has no row of its own.
         db.execute("UPDATE metadata SET value='app_crashed' WHERE key='final_state'")
@@ -681,18 +708,19 @@ def check_findings(capture, directory):
         row_of_turns(1, 6)
 
         # Sixty turns of 20 ms, each too short to be seen, in one tick that was.
-        def seen_tick(working=0, waiting=0, unseen=0, ran=600):
+        def seen_tick(working=0, waiting=0, unseen=0, own=0, ran=600):
             row_of_turns(60, 20)
             db.execute("UPDATE turns SET cpu_ns=? WHERE tick_id=?", (ran * MS // 60, turn["tick_id"]))
             db.execute("UPDATE ticks SET cpu_ns=? WHERE id=?", (ran * MS, turn["tick_id"]))
             db.execute("DELETE FROM main_thread")
-            db.execute("INSERT INTO main_thread VALUES (1, ?, ?, 0, ?, 0, '', ?, ?, 0, 0, ?)",
-                       (turn["start_ns"], turn["start_ns"] + 1200 * MS, turn["tick_id"], working * MS, waiting * MS, unseen * MS))
+            saw(db, 1, turn["start_ns"], turn["start_ns"] + 1200 * MS, tick=turn["tick_id"],
+                working=working * MS, own_threads=own * MS, waiting=waiting * MS, unseen=unseen * MS)
             (rows,) = reports(db, "findings", ())
             return [r["verdict"] for r in rows if r["measured"] == "main thread"]
 
         assert seen_tick(working=1200) == ["look"], "another program ran for half of it"
         assert seen_tick(working=600, waiting=600) == ["fails"]
+        assert seen_tick(working=1200, own=600) == ["fails"], "the app's own threads ran for half of it"
         assert seen_tick(working=600, unseen=600) == ["unsure"]
         db.execute("DELETE FROM main_thread")
         row_of_turns(1, 6)
@@ -703,8 +731,8 @@ def check_findings(capture, directory):
             set_turn(db, turn, milliseconds, engine)
             db.execute("UPDATE turns SET cpu_ns=? WHERE id=?", (worked * MS, turn["id"]))
             db.execute("DELETE FROM main_thread")
-            db.execute("INSERT INTO main_thread VALUES (1, ?1, ?1+?2, 0, ?3, ?4, 'event', ?5, ?2-?5, 0, 0, 0)",
-                       (turn["start_ns"], milliseconds * MS, turn["tick_id"], turn["id"], worked * MS))
+            saw(db, 1, turn["start_ns"], turn["start_ns"] + milliseconds * MS, tick=turn["tick_id"], turn=turn["id"],
+                working=worked * MS, waiting=(milliseconds - worked) * MS)
             db.execute("DELETE FROM idle_work WHERE id=8000000")
             if windows:
                 db.execute("INSERT INTO idle_work SELECT 8000000, thread_id, 1, start_ns+1, 'window-close', ? FROM turns WHERE id=?", (windows, turn["id"]))
@@ -727,7 +755,7 @@ def check_findings(capture, directory):
 
         # Input waits while short ticks follow each other. waits cuts the same
         # work into that many waits, with a look at input between them.
-        def waited_for(count, milliseconds=3, waits=1, kind="effect-answer", app=1.0, ran=1.0, seen=0.0, limits=()):
+        def waited_for(count, milliseconds=3, waits=1, kind="effect-answer", app=1.0, ran=1.0, seen=0.0, own=0.0, limits=()):
             db.execute("DELETE FROM ticks WHERE id >= 7000000")
             db.execute("DELETE FROM turns WHERE id >= 7000000")
             db.execute("DELETE FROM input_waits")
@@ -745,8 +773,7 @@ def check_findings(capture, directory):
             for number in range(waits):
                 start = late + number * total
                 db.execute("INSERT INTO input_waits VALUES (?, ?, ?, ?)", (number + 1, start, start + total, round(total * ran)))
-                db.execute("INSERT INTO main_thread VALUES (?, ?, ?, ?, 0, 0, '', ?, ?, 0, 0, 0)",
-                           (number + 1, start, start + total, start, round(total * (1 - seen)), round(total * seen)))
+                saw(db, number + 1, start, start + total, wait=start, working=round(total * (1 - seen)), own_threads=round(total * own), waiting=round(total * seen))
             (rows,) = reports(db, "findings", limits)
             return [(r["verdict"], r["finding"], r["place"]) for r in rows if r["measured"] == "input wait"]
 
@@ -755,6 +782,7 @@ def check_findings(capture, directory):
         assert waited_for(400, waits=100) == [], "the app looked at input between them"
         assert waited_for(400, ran=0.8) == [("look", "miss", "400 effect-answer turns from effect-answer 1")], "another program ran for the rest"
         assert waited_for(400, ran=0.8, seen=0.2)[0][0] == "fails", "the app waited for the rest"
+        assert waited_for(400, ran=0.8, own=0.2)[0][0] == "fails", "the app's own threads ran for the rest"
         assert waited_for(8, 150)[0][:2] == ("fails", "freeze"), "eight misses in a row are one freeze"
         assert waited_for(6, 150) == [], "each of these is listed on its own"
         assert waited_for(1, 1200) == [], "one long turn is listed on its own"
@@ -764,29 +792,42 @@ def check_findings(capture, directory):
         assert waited_for(400, limits=accepts)[0][:2] == ("fails", "freeze"), "no limit accepts an input wait"
         waited_for(0)
 
-        # Layout that goes on without a cause: 14 passes of 72 ms each.
-        def loops(milliseconds, dispatched=0, count=14, measured="unasked passes"):
+        # Layout that goes on without a cause: 14 passes of 72 ms each. Every
+        # third can have been asked for. Then passes that wait as long.
+        def loops(milliseconds, dispatched=0, count=14, measured="unasked passes", every=80, waits=0, own=0, looks=1):
             db.execute("DELETE FROM ticks WHERE id >= 5000000")
+            db.execute("DELETE FROM input_waits")
+            db.execute("DELETE FROM main_thread")
             late = 8 * 10**15
-            changed = {"id": "5000000+?1", "start_ns": f"{late}+?1*{80 * MS}", "end_ns": f"{late}+?1*{80 * MS}+?2", "cpu_ns": "?2", "dispatched": "?3"}
+            changed = {"id": "5000000+?1", "start_ns": f"{late}+?1*{every * MS}", "end_ns": f"{late}+?1*{every * MS}+?2", "cpu_ns": f"?2-{(waits + own) * MS}", "dispatched": "?3"}
             for number in range(count):
                 db.execute(
                     f"INSERT INTO ticks ({', '.join(columns)}) SELECT {', '.join(changed.get(column, column) for column in columns)} FROM ticks WHERE id=?4",
                     (number, milliseconds * MS, dispatched if number % 3 == 0 else 0, poll["id"]))
+                each = milliseconds * MS // looks
+                for look in range(looks):
+                    start = late + number * every * MS + look * each
+                    db.execute("INSERT INTO input_waits (start_ns, end_ns, cpu_ns) VALUES (?, ?, ?)", (start, start + each, (milliseconds - waits - own) * MS // looks))
+                    saw(db, None, start, start + each, wait=start, working=(milliseconds - waits) * MS // looks, own_threads=own * MS // looks, waiting=waits * MS // looks)
             return [(r["verdict"], r["finding"]) for r in reports(db, "findings")[0] if r["measured"] == measured]
 
         assert loops(72) == [("fails", "freeze")]
         assert loops(40) == [("look", "miss")]
         assert loops(16) == [], "an animation draws in short passes"
-        assert loops(72, dispatched=1) == [("look", "miss")] * 4, "each input starts the count again"
+        assert loops(72, dispatched=1) == [("look", "miss")]
+        assert loops(72, dispatched=1, count=21) == [("fails", "freeze")], "a timer does not start the count again"
+        assert loops(72, every=200) == [], "the app rests between them"
+        assert loops(30, waits=28, every=35, count=40) == [("fails", "freeze")], "short waits add up"
+        assert loops(30, waits=28, every=200, count=40) == [], "the app rests between the waits"
+        assert loops(30, own=28, every=35, count=40) == [("fails", "freeze")], "the app's own threads held them up"
         assert loops(1300, count=1) == [], "its input wait reports it"
+        assert loops(1300, count=1, looks=2) == [("fails", "freeze")], "it looked at input half way, so no input wait is a freeze"
+        assert loops(1300, waits=1200, count=1, looks=2) == [("fails", "freeze")]
         # Drawing that an input or a turn led to counts by the pass.
         assert loops(150, dispatched=1, count=1, measured="run loop pass") == [("look", "miss")]
         assert loops(90, dispatched=1, measured="run loop pass") == [], "each pass counts by itself"
-        assert loops(1300, dispatched=1, count=1, measured="run loop pass") == [("fails", "freeze")], "no input wait has it"
-        db.execute("INSERT INTO input_waits SELECT 5000000, start_ns, end_ns, cpu_ns FROM ticks WHERE id=5000000")
+        assert loops(1300, dispatched=1, count=1, looks=2, measured="run loop pass") == [("fails", "freeze")], "no input wait has it"
         assert loops(1300, dispatched=1, count=1, measured="run loop pass") == [], "its input wait reports it"
-        db.execute("DELETE FROM input_waits WHERE id=5000000")
         loops(1, count=0)
 
         sync = db.execute("SELECT id FROM syncs ORDER BY id LIMIT 1").fetchone()["id"]

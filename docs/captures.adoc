@@ -592,7 +592,7 @@ numbers, for this query and for `rises`.
 | main thread | 100 ms | 1,000 ms | A tick, less a slow turn already listed for it
 | input wait | 100 ms | 1,000 ms | All that ran from one look at input to the next, less what is already listed
 | run loop pass | 100 ms | 1,000 ms | What AppKit and the system did in one pass besides its ticks, such as drawing a window. A pass that is part of an input wait of over 1,000 ms is reported there instead.
-| unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up until one is asked for. Layout that never settles shows here. A pass of over 1,000 ms is reported as an input wait.
+| unasked passes | 100 ms | 1,000 ms | Run loop passes of over 16 ms each that no input or tick asked for, added up for as long as the main thread is busy for half of the time or more. Layout that never settles shows here, also while a timer runs, and so does a wait that returns again and again. A pass that is part of an input wait of over 1,000 ms is reported there instead.
 |===
 
 A turn that closes a window waits for the window server. AppKit asks it several
@@ -612,11 +612,14 @@ freeze.
 
 A time is the processor time that the main thread used, and the time that it
 waited for something else, such as a lock or a file. Time in which the thread
-was ready and another program had the processor is left out, and so is a wait
-for the recorder. A wait for the system counts, whoever caused it: on a Mac that
+was ready and the app's own threads had the processors counts too: all of it
+when they used every core, and half when they used half of them. When another
+program had them, that time is left out, and so is a wait for the recorder. A wait for the system counts, whoever caused it: on a Mac that
 is short of memory, or whose window server is busy, the app is slower for a
-person too. xref:captures.adoc#main-thread[`main_thread`] tells the two kinds of
-waiting apart, and which waits were the engine's.
+person too. xref:captures.adoc#main-thread[`main_thread`] tells these kinds of
+waiting apart, and which were the engine's. When most of a finding's time was a
+wait, `mostly` says `waiting`, or `the app's own threads`, and `detail` says in
+which part of the work.
 
 A `miss` is over its target, and a `freeze` over its freeze time.
 `verdict` says what to do. A freeze `fails`, unless a
@@ -698,6 +701,12 @@ began, and every 5 ms from then on. While the app is idle it does not look.
 `main_thread` has a row for each turn, tick and input wait that lasts so long,
 and another for every half second that it goes on, so the recording of an app
 that hangs shows where. A tick has a row even when each turn in it is short.
+A callback of AppKit can begin a tick inside a turn. Both are followed, so the
+outer one also has the time of the inner one.
+
+With each look the sampler reads the processor time of the main thread and of
+the process. The process has the time of all its threads, also of those that
+the system started for the app. The recorder's threads are left out.
 
 [cols="1,3",options="header"]
 |===
@@ -705,9 +714,12 @@ that hangs shows where. A tick has a row even when each turn in it is short.
 | `wait_ns` | When the xref:captures.adoc#input-waits[input wait] began, in the row of an input wait, and zero otherwise
 | `tick_id, turn_id, turn_kind` | The tick, in the row of a tick. The tick, the turn and its kind, in the row of a turn. Zero and empty otherwise.
 | `working_ns` | Time in which the thread ran, or was ready to run
+| `own_threads_ns` | The part of `working_ns` in which it was ready and did not run, times the share of the cores that the app's other threads used then
+| `engine_own_threads_ns` | The part of `own_threads_ns` in which the engine and Roc ran
 | `waiting_ns` | Time in which it waited for something else
 | `engine_waiting_ns` | The part of `waiting_ns` in which the engine and Roc ran
 | `recorder_ns` | Time in which it waited for the recorder, in a lossless recording
+| `suspended_ns` | Time in which a run loop inside this tick or turn ran, such as that of an open panel
 | `unseen_ns` | Time in which the sampler ran too late to look
 |===
 
@@ -826,6 +838,9 @@ a worker registers uses the UI thread, which closed the job.
 completion. A job cancelled before dispatch has `started_ns = ended_ns`.
 `wait` is `cpu` if the job waited for a free worker and `none` otherwise.
 `run_ns` sums the time inside guarded Roc calls, without the job's waits.
+`cpu_ns` is the processor time that the job used in them, on whichever threads
+it ran. A job that computes has nearly as much of it as of `run_ns`. One with
+much less waited for a core, a lock or the system.
 `waits` counts them: how often the job let its thread go in a hosted function.
 `thread_id` is the last thread that it ran on. Cancellation ends the
 effect immediately. Its job may continue to run. The job row closes when

@@ -578,6 +578,14 @@ narrower width. Such a label is now a line taller, and moves what is below it.
 An app that a signal ends, such as a bad memory access, first names the function
 and the thread on standard error, and a failed spec shows them.
 
+`findings` now charges the app when its own threads keep the main thread from a
+core, and `mostly` names them. Before, it took them for another program. Short
+passes of the run loop that wait again and again are added up, and a timer no
+longer starts the sum of `unasked passes` again. A turn that another turn
+interrupts is no longer `unsure`. In capture schema 13 `worker_jobs` has the
+processor time of a job in `cpu_ns`, `workers` shows it as `cpu_ms`, and
+`main_thread` has `own_threads_ns`, `engine_own_threads_ns` and `suspended_ns`.
+
 A capture counts the work of each request, and `expect-work` bounds it. The
 counts are the files opened, the calls and bytes read and the times the main
 thread woke, with those after a cancellation apart. `effects` shows the median

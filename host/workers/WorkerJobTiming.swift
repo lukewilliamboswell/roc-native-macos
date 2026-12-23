@@ -1,3 +1,4 @@
+import Darwin
 import HostCore
 import HostObserve
 import Synchronization
@@ -29,6 +30,11 @@ final class WorkerJobTiming: Sendable {
     private struct Running {
         /// When the current stretch began.
         var since: Int64?
+        /// The processor time of its thread then, and the thread.
+        var cpuSince: Int64 = 0
+        var port: mach_port_t = 0
+        /// Added up over the stretches, since each can be on another thread.
+        var cpu: Int64 = 0
         /// The thread of the last stretch, or zero before the first.
         var thread: Int64 = 0
         var total: Int64 = 0
@@ -53,6 +59,8 @@ final class WorkerJobTiming: Sendable {
     func run(on thread: Int64) {
         running.withLock {
             $0.since = token.now()
+            $0.port = pthread_mach_thread_np(pthread_self())
+            $0.cpuSince = HostClock.threadCPU()
             $0.thread = thread
         }
     }
@@ -73,12 +81,13 @@ final class WorkerJobTiming: Sendable {
     private func end(_ state: inout Running) {
         guard let start = state.since else { return }
         state.since = nil
-        if !state.closed { note(&state, from: start, to: token.now()) }
+        if !state.closed { note(&state, from: start, to: token.now(), cpu: HostClock.threadCPU()) }
     }
 
-    private func note(_ state: inout Running, from start: Int64, to end: Int64) {
+    private func note(_ state: inout Running, from start: Int64, to end: Int64, cpu: Int64) {
         token.span(.roc, thread: state.thread, start: start, end: end)
         state.total += end - start
+        state.cpu += max(0, cpu - state.cpuSince)
     }
 
     /// The task's limit or zero, the most bytes the job had live, and what its
@@ -107,14 +116,17 @@ final class WorkerJobTiming: Sendable {
         let actualEnd = ended.load(ordering: .acquiring)
         let end = actualEnd >= 0 ? min(actualEnd, cutoff) : cutoff
         let start = started ?? end
-        let (thread, run, waits) = running.withLock { state in
+        let (thread, run, cpu, waits) = running.withLock { state in
             state.closed = true
-            if let start = state.since, start <= end { note(&state, from: start, to: end) }
-            return (state.thread, state.total, state.waits)
+            if let start = state.since, start <= end {
+                // It still runs, and can't leave its thread before this returns.
+                note(&state, from: start, to: end, cpu: ObserveSampler.threadCPU(state.port) ?? state.cpuSince)
+            }
+            return (state.thread, state.total, state.cpu, state.waits)
         }
         // A job that never ran has no worker thread. Its end belongs to the UI.
         token.workerJob(thread: thread == 0 ? token.session.ui : thread, task: task,
-                        queued: queued, started: start, ended: end, waited: waited, run: run, waits: waits,
+                        queued: queued, started: start, ended: end, waited: waited, run: run, cpu: cpu, waits: waits,
                         tries: actualEnd >= 0 ? tries.load(ordering: .relaxed) : 0,
                         stop: stopRequested.map { ($0, actualEnd >= 0 ? end : nil) }, outcome: outcome,
                         work: actualEnd >= 0 ? workCost.value : .none, prepare: actualEnd >= 0 ? prepareCost.value : .none,

@@ -503,6 +503,9 @@ package final class ObserveWriter: @unchecked Sendable {
     package let gauges = ObserveGauges()
     let samples = ObserveSampleQueue()
     let watch = MainThreadWatch()
+    private let threadPort = Atomic<mach_port_t>(0)
+    /// The thread that writes the recording.
+    var thread: mach_port_t { threadPort.load(ordering: .acquiring) }
     private let registry: ObserveThreadRegistry
     let lossless: Bool
     private var started = false
@@ -541,6 +544,7 @@ package final class ObserveWriter: @unchecked Sendable {
             ObserveDetailLane(capacity: bytes, lossless: lossless, watch: watch, wake: signal.notify)
         }
         let thread = Thread { [self] in
+            threadPort.store(pthread_mach_thread_np(pthread_self()), ordering: .releasing)
             let (final, error, limited) = autoreleasepool { run(makeSink) }
             if limited && (lossless || error == nil) {
                 flushLimitMessage()

@@ -169,6 +169,11 @@ event, and `mostly` says where its time went:
   update. `detail` counts the nodes that changed. Change fewer of them, or
   show a long list with a windowed one.
 * `AppKit and system` is time between the app's own work.
+* `waiting` is time in which the main thread stood still, such as for a lock or
+  a file. `detail` says in which part of the work.
+* `the app's own threads` had the processors while the main thread was ready.
+  `workers` lists the jobs with their processor time in `cpu_ms`. Ask for fewer
+  at once.
 
 An empty report is a good result. What other programs took from the processor
 is not counted, so you can record while the Mac is busy. The

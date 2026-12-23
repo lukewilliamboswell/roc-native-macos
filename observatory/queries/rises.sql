@@ -76,7 +76,7 @@ turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, 
         CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
         MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
     FROM main.turns AS t JOIN main.ticks AS k ON k.id = t.tick_id
-    LEFT JOIN (SELECT turn_id, SUM(waiting_ns) AS waited, SUM(engine_waiting_ns) AS engine_waited FROM main.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
+    LEFT JOIN (SELECT turn_id, SUM(waiting_ns + own_threads_ns) AS waited, SUM(engine_waiting_ns + engine_own_threads_ns) AS engine_waited FROM main.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
     UNION ALL
     SELECT 'b', t.id, t.kind, t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id),
         MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) + COALESCE(s.waited, 0)),
@@ -87,7 +87,7 @@ turned (side, id, kind, place, total, engine, rest, allocs, alloc_bytes, bytes, 
         CAST(CASE t.kind WHEN 'effect-answer' THEN t.effect_id END AS INTEGER),
         MIN(t.end_ns - t.start_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0))
     FROM other.turns AS t JOIN other.ticks AS k ON k.id = t.tick_id
-    LEFT JOIN (SELECT turn_id, SUM(waiting_ns) AS waited, SUM(engine_waiting_ns) AS engine_waited FROM other.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
+    LEFT JOIN (SELECT turn_id, SUM(waiting_ns + own_threads_ns) AS waited, SUM(engine_waiting_ns + engine_own_threads_ns) AS engine_waited FROM other.main_thread GROUP BY turn_id) AS s ON s.turn_id = t.id
 ),
 -- An update belongs to the last turn of its tick that started before it.
 -- One pass in time order finds that turn even in a tick of many thousands.

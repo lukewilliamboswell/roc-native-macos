@@ -13,7 +13,53 @@ enum WorkerRecordingTests {
     static let cases: [Case] = [
         Case("WorkerRecordingTests.heldReplies", driveHeldReplies),
         Case("WorkerRecordingTests.serviceCapture", process: .own, driveService),
+        Case("WorkerRecordingTests.processorTimeFollowsTheJob", followProcessorTime),
     ]
+
+    /// A job that computes on two threads, one that waits as long, and one that
+    /// still runs when the page goes away.
+    private static func followProcessorTime() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let recording = try Observe(options: .init(lossless: true, destination: directory.path), onFailure: { print($0) }, onLimit: {})
+        defer { recording.writer.stop() }
+        let ui = recording.ui
+        func timing(_ name: String, _ id: UInt32) -> WorkerJobTiming {
+            let timing = WorkerJobTiming(ObservedEffect(recording, id: id, kind: 8), task: name)
+            timing.started = timing.queued
+            return timing
+        }
+        func onThread(_ body: @escaping @Sendable () -> Void) {
+            let done = DispatchSemaphore(value: 0)
+            Thread { body(); done.signal() }.start()
+            done.wait()
+        }
+        let compute: @Sendable () -> Void = {
+            let start = HostClock.threadCPU()
+            while HostClock.threadCPU() - start < 10_000_000 {}
+        }
+        let moves = timing("moves", 1), waits = timing("waits", 2), runs = timing("runs", 3)
+        onThread { moves.run(on: ui); compute(); moves.wait() }
+        onThread { moves.run(on: ui); compute(); moves.pause(); moves.markEnded() }
+        onThread { waits.run(on: ui); usleep(20_000); waits.pause(); waits.markEnded() }
+        let computed = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        Thread { runs.run(on: ui); compute(); computed.signal(); release.wait(); runs.pause() }.start()
+        computed.wait()
+        usleep(1_000)
+        moves.record(outcome: .ok)
+        waits.record(outcome: .ok)
+        runs.record(outcome: .cancelled)
+        release.signal()
+        try check(recording.writer.stop() == .complete, "The recording failed.")
+        let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+        let jobs = try db.prepare("SELECT task, cpu_ns, run_ns FROM worker_jobs ORDER BY effect_id")
+        for (task, least, most) in [("moves", Int64(20_000_000), Int64.max), ("waits", 0, 10_000_000), ("runs", 9_900_000, Int64.max)] {
+            try check(try jobs.step() && jobs.text(0) == task, "The job \(task) is missing.")
+            let cpu = jobs.integer(1) ?? -1
+            try check(cpu >= least && cpu < most, "The job \(task) has \(cpu) ns of processor time in \(jobs.integer(2) ?? 0) ns.")
+        }
+    }
 
     private static func driveHeldReplies() throws {
         let spec = SpecSteps("roc-spec 1\n0\tpool\t2\n0\thold-worker-replies\n1\thold-worker-replies\n2\tawait-work\n")

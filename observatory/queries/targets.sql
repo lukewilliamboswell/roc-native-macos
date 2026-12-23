@@ -7,8 +7,10 @@
 -- A person may notice work over target_ns. Over freeze_ns the app looks
 -- stuck. Both are compared with a cost, which is the time that the main
 -- thread worked, and the time that it waited for something else. The time
--- that it was ready and another program had the processor is left out. A wait
--- for the system, such as for memory, counts whatever caused it.
+-- that it was ready and the app's own threads had the processors counts too,
+-- in proportion to how many they had. The time that another program had them
+-- is left out. A wait for the system, such as for memory, counts whatever
+-- caused it.
 
 CREATE TEMP TABLE targets (measure TEXT PRIMARY KEY, target_ns INTEGER NOT NULL, freeze_ns INTEGER NOT NULL);
 INSERT INTO targets VALUES
@@ -18,7 +20,7 @@ INSERT INTO targets VALUES
     ('main thread',      100000000, 1000000000), -- a tick, less a slow turn listed on its own
     ('input wait',       100000000, 1000000000), -- from one look at input to the next, less what is listed
     ('run loop pass',    100000000, 1000000000), -- what AppKit and the system do in one pass, besides its ticks
-    ('unasked passes',   100000000, 1000000000); -- passes that nothing asked for, since one that was asked for
+    ('unasked passes',   100000000, 1000000000); -- passes that nothing asked for, with little rest between them
 
 -- The same work costs more time on an efficiency core or at a lower clock
 -- speed. A limit in a spec leaves this room above what it names, and a CI Mac

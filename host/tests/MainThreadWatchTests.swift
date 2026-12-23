@@ -11,11 +11,11 @@ enum MainThreadWatchTests {
     static let cases: [Case] = [
         Case("MainThreadWatchTests.shortWorkIsNotSampled") {
             let watch = MainThreadWatch()
-            _ = watch.exchangeTurn(.init(id: 3, kind: 2))
+            watch.beginTurn(3, kind: 2)
             var reads = 0
             _ = watch.look(at: 0) { reads += 1; return .working }
             _ = watch.look(at: 19 * ms) { reads += 1; return .working }
-            _ = watch.exchangeTurn(.init())
+            watch.endTurn(3)
             let last = watch.look(at: 39 * ms) { reads += 1; return .working }
             try check(reads == 0 && last.ended.isEmpty && watch.close().isEmpty,
                       "Work under the patience was sampled.")
@@ -23,8 +23,8 @@ enum MainThreadWatchTests {
         Case("MainThreadWatchTests.divides") {
             let watch = MainThreadWatch()
             watch.waitOpened(at: 0)
-            _ = watch.exchangeTick(7)
-            _ = watch.exchangeTurn(.init(id: 9, kind: 2, engine: true))
+            watch.beginTick(7)
+            watch.beginTurn(9, kind: 2)
             _ = watch.look(at: 0) { .working }
             let first = watch.look(at: 20 * ms) { .working }
             try check(first.sleep == MainThreadWatch.interval, "Open work was not looked at more often.")
@@ -35,13 +35,13 @@ enum MainThreadWatchTests {
             _ = watch.look(at: 35 * ms) { .unknown }
             // Ten milliseconds are believed, and the rest was not seen.
             _ = watch.look(at: 85 * ms) { .waiting }
-            _ = watch.exchangeTurn(.init())
+            watch.endTurn(9)
             let ended = watch.look(at: 90 * ms) { .working }.ended
             try check(ended == [MainThreadWatch.Span(
                 work: MainThreadWatch.Work(tick: 7, turn: 9, kind: 2), start: 0, end: 85 * ms,
                 working: 20 * ms, waiting: 15 * ms, engineWaiting: 5 * ms, recorder: 5 * ms, unseen: 45 * ms)], "Unexpected \(ended)")
             watch.waitClosed()
-            _ = watch.exchangeTick(0)
+            watch.endTick(7)
             let whole = watch.look(at: 95 * ms) { .working }.ended
             try check(whole == [MainThreadWatch.Work(wait: 1), MainThreadWatch.Work(tick: 7)].map {
                 MainThreadWatch.Span(work: $0, start: 0, end: 90 * ms,
@@ -53,14 +53,104 @@ enum MainThreadWatchTests {
         Case("MainThreadWatchTests.shortTurnsAddUp") {
             let watch = MainThreadWatch()
             watch.waitOpened(at: 0)
-            _ = watch.exchangeTick(7)
+            watch.beginTick(7)
             for turn in 1...100 {
-                _ = watch.exchangeTurn(.init(id: Int64(turn), kind: 2))
+                watch.beginTurn(Int64(turn), kind: 2)
                 _ = watch.look(at: Int64(turn) * 3 * ms) { .working }
+                watch.endTurn(Int64(turn))
             }
             let spans = watch.close()
             try check(spans.map(\.work) == [MainThreadWatch.Work(wait: 1), MainThreadWatch.Work(tick: 7)]
                       && spans.allSatisfy { $0.working == $0.end - $0.start && $0.end == 300 * ms }, "Unexpected \(spans)")
+        },
+        // A callback begins a tick and a turn inside a turn, for 90 ms. Then a
+        // run loop starts inside it, and what it suspends stands still.
+        Case("MainThreadWatchTests.nestedWorkKeepsTheOuter") {
+            let watch = MainThreadWatch()
+            var now: Int64 = 0
+            var ended: [MainThreadWatch.Span] = []
+            @MainActor func pass(_ time: Int64, _ state: MainThreadWatch.State = .working) {
+                for _ in 0..<(time / 5) {
+                    ended += watch.look(at: now, read: { state }).ended
+                    now += 5 * ms
+                }
+            }
+            watch.beginTick(1)
+            watch.beginTurn(2, kind: 2)
+            watch.engineReturned()
+            pass(30)
+            watch.beginTick(3)
+            watch.beginTurn(4, kind: 2)
+            pass(90, .waiting)
+            watch.endTurn(4)
+            watch.endTick(3)
+            pass(30)
+            watch.suspend()
+            pass(50, .waiting)
+            watch.resume()
+            pass(30)
+            let open = watch.close()
+            let inner = try require(ended.first { $0.work.turn == 4 }, "The inner turn has no span.")
+            try check(inner.work.tick == 3 && inner.engineWaiting == inner.waiting && inner.waiting > 0, "Unexpected \(inner)")
+            try check(open.map(\.work) == [MainThreadWatch.Work(tick: 1), MainThreadWatch.Work(tick: 1, turn: 2, kind: 2)], "Unexpected \(open)")
+            let turn = open[1]
+            try check(turn.start == 0 && turn.unseen == 0 && turn.waiting == 90 * ms && turn.engineWaiting == 0 && turn.suspended == 50 * ms
+                      && turn.working + turn.waiting + turn.suspended == turn.end, "The outer turn was not followed: \(turn)")
+        },
+        // The main thread is ready for 200 ms and runs for 40 of them.
+        Case("MainThreadWatchTests.ownThreadsAreCharged") {
+            for (share, charged) in [(Int64(0), Int64(0)), (50, 80), (100, 160)] {
+                let watch = MainThreadWatch(cores: 4)
+                watch.beginTurn(5, kind: 2)
+                // macOS adds what a thread used only every 10 ms.
+                func used(_ now: Int64) -> MainThreadWatch.Times {
+                    let at = now / (10 * ms) * (10 * ms)
+                    return MainThreadWatch.Times(main: at / 5, others: at * 4 * share / 100)
+                }
+                for at in stride(from: Int64(0), through: 200 * ms, by: Int(5 * ms)) {
+                    if at == 100 * ms { watch.engineReturned() }
+                    _ = watch.look(at: at, read: { .working }, times: { used(at) })
+                }
+                let span = try require(watch.close().first, "The turn has no span.")
+                try check(abs(span.own - charged * ms) <= 10 * ms && abs(span.engineOwn - charged * ms / 2) <= 10 * ms,
+                          "Threads that used \(share) % of the processors were charged \(span.own) ns, \(span.engineOwn) ns of it in the engine.")
+            }
+        },
+        // Work inside a suspended turn takes nothing off what it was charged.
+        Case("MainThreadWatchTests.suspendedWorkKeepsItsCharge") {
+            let watch = MainThreadWatch(cores: 1)
+            watch.beginTurn(5, kind: 2)
+            for at in stride(from: Int64(0), through: 200 * ms, by: Int(5 * ms)) {
+                if at == 100 * ms { watch.suspend() }
+                let ran = max(0, at - 100 * ms)
+                _ = watch.look(at: at, read: { .working }, times: { .init(main: ran, others: at) })
+            }
+            let span = try require(watch.close().first, "The turn has no span.")
+            try check(span.own == 95 * ms && span.suspended == 105 * ms, "Unexpected \(span)")
+        },
+        Case("MainThreadWatchTests.otherProcessesAreNotCharged") {
+            func others() -> Int64 {
+                // The reading thread is left out by itself, so no other is named.
+                ObserveSampler.times(main: 0, recorder: 0).others
+            }
+            let before = others()
+            let shell = Process()
+            shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+            shell.arguments = ["-c", "i=0; while [ $i -lt 20000 ]; do i=$((i+1)); done"]
+            try shell.run()
+            shell.waitUntilExit()
+            let ran = Int64(HostClock.processorTime(RUSAGE_CHILDREN))
+            let between = others()
+            let done = DispatchSemaphore(value: 0)
+            Thread {
+                let start = HostClock.threadCPU()
+                while HostClock.threadCPU() - start < 5 * ms {}
+                done.signal()
+            }.start()
+            done.wait()
+            let own = others() - between
+            try check(own >= 5 * ms, "A thread of the app that ran for 5 ms counted for \(own) ns.")
+            try check(between - before < ran, "Another process counted as the app: \(between - before) ns of its \(ran) ns.")
         },
         Case("MainThreadWatchTests.idleSamplerWakesForWork") {
             let watch = MainThreadWatch()
@@ -88,7 +178,7 @@ enum MainThreadWatchTests {
         },
         Case("MainThreadWatchTests.hangIsWrittenWhileOpen") {
             let watch = MainThreadWatch()
-            _ = watch.exchangeTurn(.init(id: 4, kind: 2))
+            watch.beginTurn(4, kind: 2)
             var ended: [MainThreadWatch.Span] = []
             for at in stride(from: Int64(0), through: 1_200 * ms, by: Int(5 * ms)) {
                 ended += watch.look(at: at, read: { .waiting }).ended

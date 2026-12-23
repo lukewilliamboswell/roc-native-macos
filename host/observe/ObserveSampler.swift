@@ -238,15 +238,16 @@ final class ObserveSampleQueue: @unchecked Sendable {
     }
 }
 
-enum ObserveSampler {
+package enum ObserveSampler {
     static func start(_ session: Observe, registry: ObserveThreadRegistry, port: mach_port_t) {
         let writer = session.writer
         let origin = session.origin
+        let recorder = writer.thread
         let thread = Thread {
             var next: UInt64 = 0
             while !writer.samples.isClosed {
                 let began = HostClock.now()
-                let (ended, sleep) = session.watch.look(at: Int64(began - origin)) { threadState(port) }
+                let (ended, sleep) = session.watch.look(at: Int64(began - origin), read: { threadState(port) }, times: { times(main: port, recorder: recorder) })
                 ended.forEach(session.recordMainThread)
                 if began >= next { autoreleasepool {
                     next = began + 100_000_000
@@ -271,6 +272,16 @@ enum ObserveSampler {
         thread.qualityOfService = .userInteractive
         thread.start()
     }
+
+    /// The process has the time of every thread, also of those that ended.
+    static func times(main: mach_port_t, recorder: mach_port_t) -> MainThreadWatch.Times {
+        // Whatever runs between the reads belongs to no other thread.
+        let mine = threadCPU(main) ?? 0
+        let apart = mine + (threadCPU(recorder) ?? 0) + HostClock.threadCPU()
+        return MainThreadWatch.Times(main: mine, others: max(0, Int64(HostClock.processorTime(RUSAGE_SELF)) - apart))
+    }
+
+    package static func threadCPU(_ port: mach_port_t) -> Int64? { threadTime(port).map { $0.user + $0.system } }
 
     static func threadTime(_ port: mach_port_t) -> (user: Int64, system: Int64)? {
         guard let info = basicInfo(port) else { return nil }

@@ -137,6 +137,7 @@ LEFT JOIN report AS r ON 1
 ORDER BY r.second;
 
 -- 4. Ended jobs, with time waiting for a free worker, time in Roc and waits in hosted functions.
+--    A job whose cpu_ms is far below its run_ms waited for a processor, a lock or the system.
 -- `task_peak_mib` is the largest peak of any job of the task. Compare it with `limit_mib`.
 -- The peak of a `lost-memory` job has the size that it asked for as it passed its limit.
 WITH
@@ -158,7 +159,7 @@ report AS (
     SELECT j.id AS job_id, j.effect_id, t.name AS thread, j.task, j.outcome, j.wait,
            ROUND(j.queued_ns / 1000000.0, 2) AS queued_ms,
            ROUND((j.started_ns - j.queued_ns) / 1000000.0, 2) AS wait_ms,
-           ROUND(j.run_ns / 1000000.0, 2) AS run_ms, j.waits,
+           ROUND(j.run_ns / 1000000.0, 2) AS run_ms, ROUND(j.cpu_ns / 1000000.0, 2) AS cpu_ms, j.waits,
            ROUND((j.cancel_done_ns - j.cancel_requested_ns) / 1000000.0, 2) AS stop_ms, j.stop_tries,
            ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms,
            j.alloc_calls, j.alloc_bytes, j.prepare_alloc_calls, j.prepare_alloc_bytes,

@@ -195,7 +195,7 @@ read_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/
 size_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/size", run!: |held, _| Ok(held.bytes.len()), memory_limit: Mib(4) })
 
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, EveryCore, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
 
 Answer : [Napped, Counted, Woken, Written(Engine.File)]
 
@@ -204,6 +204,7 @@ store = Engine.store(
 	{
 		scene: Engine.cell(Nothing),
 		naps: Engine.cell(0.U64),
+		presses: Engine.cell(0.U64),
 		told: Engine.cell(""),
 	}.Engine.Cells,
 )
@@ -212,6 +213,7 @@ store = Engine.store(
 cells : {
 	scene : Engine.Cell(_, Scene),
 	naps : Engine.Cell(_, U64),
+	presses : Engine.Cell(_, U64),
 	told : Engine.Cell(_, Str),
 }
 cells = store.cells()
@@ -228,6 +230,9 @@ view = ||
 			Ui.button("Nap five seconds from now", { on_press: ask_for(Later) }),
 			Ui.button("Nap in a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless job", { on_press: ask_for(Endless) }),
+			Ui.button("Endless jobs on every core", { on_press: ask_for(EveryCore) }),
+			Ui.button("Press", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
+			Ui.text(cells.presses.signal().map(|n| "Presses: ${n.to_str()}"), {}),
 			Ui.button("Endless job with a timeout", { on_press: ask_for(EndlessTimed) }),
 			Ui.button("Hold three files", { on_press: ask_for(Holding) }),
 			Ui.button("Keep a file", { on_press: ask_for(Keeping) }),
@@ -267,6 +272,8 @@ plan = |scene| match scene {
 	Later => [Engine.timer(5000).map_ok(|_| Woken).map_err(|_| Failed(NotWritten))]
 	Overdue => [long_nap.ask(minute).map_ok(|_| Napped)]
 	Endless => [endless.ask(2).map_ok(|_| Counted)]
+	# As many as a pool can run at once.
+	EveryCore => List.repeat(endless.ask(2).map_ok(|_| Counted), 31)
 	EndlessTimed => [endless_timed.ask(2).map_ok(|_| Counted)]
 	Writing => [write_large.ask(64).map_ok(|file| Written(file))]
 	# The nap ends while the other job reads, and its answer is what stops it.

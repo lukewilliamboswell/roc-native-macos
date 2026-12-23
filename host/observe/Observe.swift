@@ -212,7 +212,8 @@ package final class Observe: Sendable {
     func recordMainThread(_ span: MainThreadWatch.Span) {
         let work = span.work
         let row = ObserveRecord([ui, span.start, nextID(), span.end, work.wait, work.tick, work.turn, work.kind,
-                                 span.working, span.waiting, span.engineWaiting, span.recorder, span.unseen])
+                                 span.working, span.own, span.engineOwn, span.waiting, span.engineWaiting, span.recorder,
+                                 span.suspended, span.unseen])
         // Neither the sampler nor a page that is quitting may wait here, and
         // the buffer is full just when the main thread waits for it.
         writer.recordLater(.mainThread, row.bytes)
@@ -407,7 +408,6 @@ package final class ObserveTick {
     private let suspendedAtStart: Int64
     private let suspendedCPUAtStart: Int64
     private let cpuAtStart: Int64
-    private let outerTick: Int64
     package var paint = false
     package var input: Int64?
     var engineNs: Int64 = 0
@@ -448,13 +448,13 @@ package final class ObserveTick {
         self.runLoopID = session.runLoop?.beginTick(at: start) ?? 0
         self.suspendedAtStart = session.runLoop?.suspendedNs ?? 0
         self.suspendedCPUAtStart = session.runLoop?.suspendedCPU ?? 0
-        self.outerTick = session.watch.exchangeTick(id)
+        session.watch.beginTick(id)
         self.cpuAtStart = HostClock.threadCPU()
     }
 
     package func finish() {
         let cpu = HostClock.threadCPU() - cpuAtStart
-        _ = session.watch.exchangeTick(outerTick)
+        session.watch.endTick(id)
         session.recordSpecPhases(engine: engineNs, apply: applyNs, layout: layoutNs)
         session.runLoop?.finishTick()
         let heap = session.writer.heapUsage()
@@ -474,12 +474,12 @@ package final class ObserveTick {
         session.beginAllocations()
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
-        let outer = session.watch.exchangeTurn(.init(id: next, kind: Int64(kind.rawValue), engine: true))
+        session.watch.beginTurn(next, kind: Int64(kind.rawValue))
         let outerEffects = turnEffects
         turnEffects = (0, 0)
         let uptime = HostClock.now()
         session.runLoop?.beginTurn(at: Int64(HostClock.elapsed(from: session.origin, to: uptime)), input: input)
-        return Turn(id: next, previous: previous, outer: outer, uptime: uptime, cpu: HostClock.threadCPU(), syncAtStart: syncNs,
+        return Turn(id: next, previous: previous, uptime: uptime, cpu: HostClock.threadCPU(), syncAtStart: syncNs,
                     outerEffects: outerEffects)
     }
 
@@ -489,7 +489,6 @@ package final class ObserveTick {
     package struct Turn {
         package let id: Int64
         let previous: Int64
-        let outer: MainThreadWatch.Turn
         package let uptime: UInt64
         let cpu: Int64
         let syncAtStart: Int64
@@ -509,7 +508,7 @@ package final class ObserveTick {
         allocations += tally
         session.recordAllocations(tally, thread: session.ui, turn: turn.id, started: began)
         session.uiTurn.store(turn.previous, ordering: .relaxed)
-        _ = session.watch.exchangeTurn(turn.outer)
+        session.watch.endTurn(turn.id)
         let elapsed = engineDone - began
         // A live probe has the exact end of application. Tests can also
         // drive a tick directly, without a probe or a window.

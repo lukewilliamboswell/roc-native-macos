@@ -21,9 +21,12 @@
 --           event and 'mount 2' its first reload. Look turn_id up in turns.
 --           An input wait names what filled it, such as '400 event turns'.
 -- measured  What took the time. targets.sql gives the target of each.
--- value     The time that the main thread worked or waited there. Time in
---           which another program had the processor is not counted.
--- mostly    The part that took longest, and part_ms its time.
+-- value     The time that the main thread worked or waited there, or was
+--           ready while the app's own threads had the processors. Time in
+--           which another program had them is not counted.
+-- mostly    The part that took longest, and part_ms its time. When more than
+--           half of value was a wait, or the app's own threads, it names that
+--           and detail names the part.
 --
 -- An empty report with complete evidence is a good result. A lost or partial
 -- family can hide a finding. Work is judged only in a recording made with the
@@ -54,31 +57,39 @@ limits (place, measure, most) AS (
     SELECT place, measure, most FROM spec_rules WHERE rule = 'limit' AND place NOT LIKE 'growth %'
 ),
 -- What the sampler saw of the main thread, for each turn, each tick and each
--- input wait as a whole. engine_waited is the part of a turn's waits in which
--- the engine and Roc ran.
-seen (wait_ns, tick_id, turn_id, waited, engine_waited, known) AS MATERIALIZED (
-    SELECT wait_ns, tick_id, turn_id, SUM(waiting_ns), SUM(engine_waiting_ns), SUM(working_ns + waiting_ns + recorder_ns) FROM main_thread GROUP BY wait_ns, tick_id, turn_id
+-- input wait as a whole. The thread also waited while it was ready and the
+-- app's own threads had the processors, and own is that part. engine_waited
+-- and engine_own are the parts in which the engine and Roc ran.
+seen (wait_ns, tick_id, turn_id, waited, engine_waited, own, engine_own, suspended, known) AS MATERIALIZED (
+    SELECT wait_ns, tick_id, turn_id, SUM(waiting_ns + own_threads_ns), SUM(engine_waiting_ns + engine_own_threads_ns), SUM(own_threads_ns), SUM(engine_own_threads_ns),
+        SUM(suspended_ns), SUM(working_ns + waiting_ns + recorder_ns)
+    FROM main_thread GROUP BY wait_ns, tick_id, turn_id
 ),
-seen_turns AS MATERIALIZED (SELECT turn_id, SUM(waited) AS waited, SUM(engine_waited) AS engine_waited, SUM(known) AS known FROM seen WHERE turn_id <> 0 GROUP BY turn_id),
-seen_ticks AS MATERIALIZED (SELECT tick_id, waited, known FROM seen WHERE tick_id <> 0 AND turn_id = 0),
-seen_waits AS MATERIALIZED (SELECT wait_ns, waited, known FROM seen WHERE wait_ns <> 0),
--- A nested run loop suspends the tick that started it.
+seen_turns AS MATERIALIZED (
+    SELECT turn_id, SUM(waited) AS waited, SUM(engine_waited) AS engine_waited, SUM(own) AS own, SUM(engine_own) AS engine_own, SUM(suspended) AS suspended, SUM(known) AS known
+    FROM seen WHERE turn_id <> 0 GROUP BY turn_id
+),
+seen_ticks AS MATERIALIZED (SELECT tick_id, waited, own, known FROM seen WHERE tick_id <> 0 AND turn_id = 0),
+seen_waits AS MATERIALIZED (SELECT wait_ns, waited, own, known FROM seen WHERE wait_ns <> 0),
+-- A nested run loop suspends the tick that started it, and the turn in it.
+-- A tick with one turn has the exact time.
 timed_turns AS MATERIALIZED (
     SELECT t.id, t.tick_id, t.engine_cpu_ns, MAX(t.cpu_ns - CASE WHEN k.turns = 1 THEN k.suspended_cpu_ns ELSE 0 END, 0) AS cpu, t.kind, t.start_ns, t.end_ns, t.engine_ns, t.apply_ns, t.alloc_calls, t.command_bytes,
         t.kind || ' ' || ROW_NUMBER() OVER (PARTITION BY t.kind ORDER BY t.start_ns, t.id) AS place,
-        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE 0 END, 0) AS total,
+        MAX(t.end_ns - t.start_ns - CASE WHEN k.turns = 1 THEN k.suspended_ns ELSE COALESCE(s.suspended, 0) END, 0) AS total,
+        COALESCE(s.waited, 0) AS waited, COALESCE(s.engine_waited, 0) AS engine_waited, COALESCE(s.own, 0) AS own, COALESCE(s.engine_own, 0) AS engine_own, COALESCE(s.known, 0) AS known,
         ROW_NUMBER() OVER (PARTITION BY t.tick_id ORDER BY t.start_ns, t.id) AS nth_in_tick,
         ROW_NUMBER() OVER (ORDER BY t.start_ns, t.id) AS nth
-    FROM turns AS t JOIN ticks AS k ON k.id = t.tick_id
+    FROM turns AS t JOIN ticks AS k ON k.id = t.tick_id LEFT JOIN seen_turns AS s ON s.turn_id = t.id
 ),
 -- cost is what the thread worked and was seen to wait. most_cost adds what
 -- nobody saw, so a wait between the two leaves the verdict open.
 named AS MATERIALIZED (
-    SELECT t.*, MIN(total, cpu + COALESCE(s.waited, 0)) AS cost,
-        MIN(total, cpu + COALESCE(s.waited, 0) + MAX(total - COALESCE(s.known, 0), 0)) AS most_cost,
-        MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0)) AS engine_cost,
-        MIN(t.engine_ns, t.engine_cpu_ns + COALESCE(s.engine_waited, 0) + MAX(total - COALESCE(s.known, 0), 0)) AS most_engine_cost
-    FROM timed_turns AS t LEFT JOIN seen_turns AS s ON s.turn_id = t.id
+    SELECT *, MIN(total, cpu + waited) AS cost,
+        MIN(total, cpu + waited + MAX(total - known, 0)) AS most_cost,
+        MIN(engine_ns, engine_cpu_ns + engine_waited) AS engine_cost,
+        MIN(engine_ns, engine_cpu_ns + engine_waited + MAX(total - known, 0)) AS most_engine_cost
+    FROM timed_turns
 ),
 -- An update belongs to the last turn of its tick that started before it.
 -- One pass in time order finds that turn even in a tick of many thousands.
@@ -121,14 +132,16 @@ compared_turns AS MATERIALIZED (
 -- the whole turn then has a row only when the rest of it may be one too. A
 -- turn that is no freeze has one row, for what is furthest over its target.
 measured_turns AS (
-    SELECT *, 'mount or window' AS measured, cost AS took, most_cost AS at_most, 0 AS besides FROM compared_turns WHERE opens OR closes
+    SELECT *, 'mount or window' AS measured, cost AS took, most_cost AS at_most, 0 AS besides, waited AS held, own AS held_own FROM compared_turns WHERE opens OR closes
     UNION ALL
-    SELECT *, 'engine and Roc', engine_cost, most_engine_cost, 0 FROM compared_turns
+    SELECT *, 'engine and Roc', engine_cost, most_engine_cost, 0, engine_waited, engine_own FROM compared_turns
     WHERE NOT opens AND (engine_may OR engine_first AND NOT closes AND most_cost <= whole_freeze)
     UNION ALL
     -- Only the wait to close a window has the longer time. What the thread
     -- itself works is held to the freeze of any other turn.
-    SELECT *, 'whole turn', CASE WHEN closes THEN worked ELSE cost END - frozen, CASE WHEN closes THEN worked ELSE most_cost END - frozen, frozen FROM compared_turns
+    SELECT *, 'whole turn', CASE WHEN closes THEN worked ELSE cost END - frozen, CASE WHEN closes THEN worked ELSE most_cost END - frozen, frozen,
+        CASE WHEN closes THEN 0 ELSE waited - CASE WHEN frozen > 0 THEN engine_waited ELSE 0 END END,
+        CASE WHEN closes THEN 0 ELSE own - CASE WHEN frozen > 0 THEN engine_own ELSE 0 END END FROM compared_turns
     WHERE NOT opens AND (CASE WHEN closes THEN worked ELSE most_cost END - frozen > whole_freeze OR NOT closes AND NOT engine_may AND NOT engine_first)
 ),
 judged_turns AS MATERIALIZED (
@@ -161,19 +174,19 @@ listed AS MATERIALIZED (
     SELECT id, tick_id, total, cpu, MAX(took > freeze OR at_most > freeze) AS froze FROM judged_turns WHERE took > target OR at_most > freeze GROUP BY id
 ),
 listed_turns AS MATERIALIZED (
-    SELECT j.tick_id, froze, SUM(total) AS total, SUM(cpu) AS cpu, SUM(s.waited) AS waited, SUM(s.known) AS known
+    SELECT j.tick_id, froze, SUM(total) AS total, SUM(cpu) AS cpu, SUM(s.waited) AS waited, SUM(s.own) AS own, SUM(s.known) AS known
     FROM listed AS j LEFT JOIN seen_turns AS s ON s.turn_id = j.id GROUP BY tick_id, froze
 ),
 whole_ticks AS MATERIALIZED (
     SELECT k.id, k.kind, k.start_ns, k.end_ns, k.thread_id, k.turns, k.turn_ns, k.apply_ns, k.sync_ns, k.paint_ns, k.alloc_calls, k.command_bytes,
         MAX(k.end_ns - k.start_ns - k.suspended_ns, 0) AS total, MAX(k.cpu_ns - k.suspended_cpu_ns, 0) AS cpu,
-        COALESCE(s.waited, 0) AS waited, COALESCE(s.known, 0) AS known
+        COALESCE(s.waited, 0) AS waited, COALESCE(s.own, 0) AS own, COALESCE(s.known, 0) AS known
     FROM ticks AS k LEFT JOIN seen_ticks AS s ON s.tick_id = k.id WHERE k.kind <> 'poll'
 ),
 rest_ticks AS MATERIALIZED (
     SELECT k.*, n.place AS first_place, n.id AS first_turn,
         k.total - COALESCE(f.total, 0) AS thawed_total, k.cpu - COALESCE(f.cpu, 0) AS thawed_cpu,
-        k.waited - COALESCE(f.waited, 0) AS thawed_waited, k.known - COALESCE(f.known, 0) AS thawed_known,
+        k.waited - COALESCE(f.waited, 0) AS thawed_waited, k.own - COALESCE(f.own, 0) AS thawed_own, k.known - COALESCE(f.known, 0) AS thawed_known,
         k.total - COALESCE(f.total, 0) - COALESCE(m.total, 0) AS rest_total, k.cpu - COALESCE(f.cpu, 0) - COALESCE(m.cpu, 0) AS rest_cpu,
         k.waited - COALESCE(f.waited, 0) - COALESCE(m.waited, 0) AS rest_waited,
         ROW_NUMBER() OVER (PARTITION BY k.kind ORDER BY k.start_ns, k.id) AS nth
@@ -210,23 +223,47 @@ passes AS MATERIALIZED (
         AND t.kind <> 'poll' AND +t.thread_id = p.thread_id AND +t.run_loop_id = p.run_loop_id
     WHERE p.kind = 'poll' GROUP BY p.id
 ),
--- AppKit can go on laying out a window that nothing changes. Such a pass has
--- no input and no tick. Each one is short, so they are added up until the
--- next pass that something asked for. A pass that is a freeze by itself is
--- an input wait, which reports it.
+-- A pass waited for its part of what was seen of each input wait in it. The
+-- passes in one wait are a run loop that takes no input.
+pass_waits AS MATERIALIZED (
+    SELECT p.id, MAX(MIN(w.end_ns - w.start_ns, w.cpu_ns + COALESCE(s.waited, 0) + MAX(w.end_ns - w.start_ns - COALESCE(s.known, 0), 0))
+            > (SELECT freeze_ns FROM targets WHERE measure = 'input wait')) AS listed,
+        CAST(SUM(s.waited * MAX(MIN(p.end_ns, w.end_ns) - MAX(p.start_ns, w.start_ns), 0) * 1.0 / MAX(w.end_ns - w.start_ns, 1)) AS INTEGER) AS held,
+        CAST(SUM(s.own * MAX(MIN(p.end_ns, w.end_ns) - MAX(p.start_ns, w.start_ns), 0) * 1.0 / MAX(w.end_ns - w.start_ns, 1)) AS INTEGER) AS held_own
+    FROM passes AS p CROSS JOIN input_waits AS w ON w.start_ns < p.end_ns AND w.end_ns > p.start_ns
+        AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
+    LEFT JOIN seen_waits AS s ON s.wait_ns = MAX(1, w.start_ns)
+    WHERE NOT p.dispatched AND p.ticks = 0 GROUP BY p.id
+),
 asked AS MATERIALIZED (
-    SELECT *, SUM(dispatched OR ticks > 0) OVER (ORDER BY start_ns, id ROWS UNBOUNDED PRECEDING) AS after FROM passes
+    SELECT p.*, COALESCE(w.listed, 0) AS listed, COALESCE(w.held, 0) AS held, COALESCE(w.held_own, 0) AS held_own,
+        SUM(p.end_ns - p.start_ns) OVER (ORDER BY p.start_ns, p.id ROWS UNBOUNDED PRECEDING) - (p.end_ns - p.start_ns) AS busy_before
+    FROM passes AS p LEFT JOIN pass_waits AS w ON w.id = p.id
+),
+-- AppKit can go on laying out a window that nothing changes, or wait again and
+-- again. Such a pass has no input and no tick. Each one is short, so they are
+-- added up for as long as the main thread is busy for half of the time or
+-- more, also with passes in between that something asked for. A pass in
+-- an input wait that is a freeze is reported there instead.
+unasked_passes AS MATERIALIZED (
+    SELECT id, start_ns, end_ns, busy_before, listed, held, held_own, MIN(end_ns - start_ns, cpu + held) AS cost
+    FROM asked WHERE NOT dispatched AND ticks = 0
+),
+stretches AS MATERIALIZED (
+    SELECT *, SUM(rested) OVER (ORDER BY start_ns, id ROWS UNBOUNDED PRECEDING) AS stretch FROM (
+        SELECT *, start_ns - LAG(start_ns, 1, start_ns) OVER (ORDER BY start_ns, id) > 2 * (busy_before - LAG(busy_before, 1, busy_before) OVER (ORDER BY start_ns, id)) AS rested
+        FROM unasked_passes WHERE cost > (SELECT target_ns FROM targets WHERE measure = 'whole turn')
+            AND NOT listed
+    )
 ),
 unasked AS MATERIALIZED (
-    SELECT MIN(id) AS id, MAX(end_ns) AS end_ns, SUM(cpu) AS took, COUNT(*) AS n FROM asked
-    WHERE NOT dispatched AND ticks = 0 AND cpu > (SELECT target_ns FROM targets WHERE measure = 'whole turn')
-        AND cpu <= (SELECT freeze_ns FROM targets WHERE measure = 'input wait') GROUP BY after
+    SELECT MIN(id) AS id, MAX(end_ns) AS end_ns, SUM(cost) AS took, COUNT(*) AS n, SUM(held) AS held, SUM(held_own) AS held_own FROM stretches GROUP BY stretch
 ),
 -- Input waits for all that runs between two looks at it, however short each
 -- part is. A tick that a panel keeps open can span many waits. Waits never
 -- overlap, so the last that starts before a tick or a turn is the first it is in.
 long_waits AS MATERIALIZED (
-    SELECT w.id, w.start_ns, w.end_ns, w.end_ns - w.start_ns AS total, w.cpu_ns AS cpu, COALESCE(s.waited, 0) AS waited, COALESCE(s.known, 0) AS known
+    SELECT w.id, w.start_ns, w.end_ns, w.end_ns - w.start_ns AS total, w.cpu_ns AS cpu, COALESCE(s.waited, 0) AS waited, COALESCE(s.own, 0) AS own, COALESCE(s.known, 0) AS known
     FROM input_waits AS w LEFT JOIN seen_waits AS s ON s.wait_ns = MAX(1, w.start_ns)
     WHERE w.end_ns - w.start_ns > (SELECT target_ns FROM targets WHERE measure = 'input wait')
 ),
@@ -243,6 +280,7 @@ wait_work AS MATERIALIZED (
         SUM(MIN(shared, k.total - CASE WHEN l.at_most > l.freeze THEN 0 ELSE k.thawed_total END)) AS froze_total,
         SUM(MIN(shared, k.cpu - CASE WHEN l.at_most > l.freeze THEN 0 ELSE k.thawed_cpu END)) AS froze_cpu,
         SUM(MIN(shared, k.waited - CASE WHEN l.at_most > l.freeze THEN 0 ELSE k.thawed_waited END)) AS froze_waited,
+        SUM(MIN(shared, k.own - CASE WHEN l.at_most > l.freeze THEN 0 ELSE k.thawed_own END)) AS froze_own,
         SUM(MIN(shared, k.known - CASE WHEN l.at_most > l.freeze THEN 0 ELSE k.thawed_known END)) AS froze_known,
         SUM(CASE WHEN l.id IS NULL THEN MIN(shared, k.rest) ELSE 0 END) AS rest
     FROM wait_ticks AS i JOIN costed_ticks AS k ON k.id = i.tick_id LEFT JOIN long_ticks AS l ON l.id = k.id GROUP BY i.wait_id
@@ -250,12 +288,13 @@ wait_work AS MATERIALIZED (
 costed_waits AS MATERIALIZED (
     SELECT w.*, COALESCE(k.ticks, 0) AS ticks, COALESCE(k.turns, 0) AS turns, COALESCE(k.rest, 0) AS rest,
         w.total - COALESCE(froze_total, 0) AS thawed_total, MAX(0, w.cpu - COALESCE(froze_cpu, 0)) + MAX(0, w.waited - COALESCE(froze_waited, 0)) AS thawed,
+        MAX(0, w.waited - COALESCE(froze_waited, 0)) AS held, MAX(0, w.own - COALESCE(froze_own, 0)) AS held_own,
         MAX(0, w.total - COALESCE(froze_total, 0) - MAX(0, w.known - COALESCE(froze_known, 0))) AS unseen
     FROM long_waits AS w LEFT JOIN wait_work AS k ON k.wait_id = w.id
 ),
 judged_waits AS MATERIALIZED (
     SELECT w.id, w.start_ns, w.end_ns, w.ticks, w.turns, CASE WHEN MIN(thawed_total, thawed + unseen) > freeze_ns THEN MIN(thawed_total, thawed) ELSE rest END AS took,
-        MIN(thawed_total, thawed + unseen) AS at_most, thawed_total AS total, target_ns AS target, freeze_ns AS freeze
+        MIN(thawed_total, thawed + unseen) AS at_most, thawed_total AS total, held, held_own, target_ns AS target, freeze_ns AS freeze
     FROM costed_waits AS w JOIN targets AS g ON g.measure = 'input wait'
     WHERE rest > target_ns OR MIN(thawed_total, thawed + unseen) > freeze_ns
 ),
@@ -274,7 +313,7 @@ wait_fills AS MATERIALIZED (
     FROM judged_waits AS w LEFT JOIN wait_kinds AS k ON k.wait_id = w.id
 ),
 filled_waits AS MATERIALIZED (
-    SELECT id, start_ns, end_ns, ticks, turns, took, at_most, target, freeze, CASE WHEN ns >= other THEN kind END AS kind, n, nth, MAX(COALESCE(ns, 0), other) AS ns
+    SELECT id, start_ns, end_ns, ticks, turns, took, at_most, held, held_own, target, freeze, CASE WHEN ns >= other THEN kind END AS kind, n, nth, MAX(COALESCE(ns, 0), other) AS ns
     FROM wait_fills WHERE rn = 1
 ),
 judged_passes AS MATERIALIZED (
@@ -282,7 +321,7 @@ judged_passes AS MATERIALIZED (
     UNION ALL
     -- AppKit lays out and draws after the ticks of a pass, and no turn has
     -- that time.
-    SELECT g.measure, p.id, p.end_ns, p.cpu, 1, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
+    SELECT g.measure, p.id, p.end_ns, p.cpu, 1, 0, 0, g.target_ns, g.freeze_ns FROM asked AS p JOIN targets AS g ON g.measure = 'run loop pass'
     WHERE (p.dispatched OR p.ticks > 0) AND p.cpu > g.target_ns
         AND NOT EXISTS (SELECT 1 FROM input_waits AS w WHERE w.start_ns < p.end_ns AND w.end_ns > p.start_ns
             AND w.start_ns >= COALESCE((SELECT MAX(start_ns) FROM input_waits WHERE start_ns <= p.start_ns), p.start_ns)
@@ -296,31 +335,32 @@ before (measure, id, at_ns, nth) AS MATERIALIZED (
         UNION ALL SELECT 'input wait', id, NULL, start_ns FROM filled_waits
     )
 ),
-timed (at_place, place, turn_id, sync_id, measured, took, at_most, target, freeze, mostly, part_ns, detail) AS MATERIALIZED (
-    SELECT j.place, j.place, j.id, j.sync_id, j.measured, j.took, j.at_most, j.target, j.freeze, l.part, l.ns,
+timed (at_place, place, turn_id, sync_id, measured, took, at_most, target, freeze, held, held_own, mostly, part_ns, detail) AS MATERIALIZED (
+    SELECT j.place, j.place, j.id, j.sync_id, j.measured, j.took, j.at_most, j.target, j.freeze, j.held, j.held_own, l.part, l.ns,
         CASE WHEN j.besides > 0 THEN 'besides the ' || ROUND(j.besides / 1000000.0, 1) || ' ms of its engine, ' ELSE '' END || j.alloc_calls || ' allocations, ' || j.command_bytes || ' command bytes'
             || COALESCE((SELECT ', ' || s.changed || ' changed nodes, first '
                 || CASE WHEN instr(s.changed_paths, char(10)) > 0 THEN substr(s.changed_paths, 1, instr(s.changed_paths, char(10)) - 1) ELSE s.changed_paths END
                 FROM syncs AS s WHERE s.id = j.sync_id), '')
     FROM judged_turns AS j JOIN largest AS l USING (id, measured) WHERE j.took > j.target OR j.at_most > j.freeze
     UNION ALL
-    SELECT first_place, kind || COALESCE(' tick at ' || first_place, ' tick ' || nth), first_turn, NULL, 'main thread', took, at_most, target, freeze, l.part, l.ns,
+    SELECT first_place, kind || COALESCE(' tick at ' || first_place, ' tick ' || nth), first_turn, NULL, 'main thread', took, at_most, target, freeze, thawed_waited, thawed_own, l.part, l.ns,
         turns || ' turns, ' || alloc_calls || ' allocations, ' || command_bytes || ' command bytes'
     FROM long_ticks JOIN largest_tick AS l USING (id)
     UNION ALL
     -- No place, because no limit accepts these passes or an input wait.
-    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, p.measure, p.took, p.took, p.target, p.freeze, 'AppKit and system', p.took,
+    SELECT NULL, 'run loop after ' || COALESCE(n.place, 'the start'), n.id, NULL, p.measure, p.took, p.took, p.target, p.freeze, p.held, p.held_own, 'AppKit and system', p.took,
         CASE p.measure WHEN 'run loop pass' THEN 'layout, drawing and other work besides the ticks of pass '
             ELSE p.n || ' passes that no input, turn or answer asked for, from pass ' END || p.id
     FROM judged_passes AS p JOIN before AS b ON b.id = p.id AND b.measure = p.measure LEFT JOIN named AS n ON n.nth = b.nth
     UNION ALL
     SELECT NULL, CASE WHEN w.kind IS NOT NULL THEN w.n || ' ' || w.kind || CASE w.n WHEN 1 THEN ' turn from ' ELSE ' turns from ' END || n.place ELSE 'run loop after ' || COALESCE(n.place, 'the start') END,
-        n.id, NULL, 'input wait', w.took, w.at_most, w.target, w.freeze, CASE WHEN w.kind IS NOT NULL THEN w.kind || ' turns' ELSE 'AppKit and system' END, w.ns,
+        n.id, NULL, 'input wait', w.took, w.at_most, w.target, w.freeze, w.held, w.held_own, CASE WHEN w.kind IS NOT NULL THEN w.kind || ' turns' ELSE 'AppKit and system' END, w.ns,
         w.ticks || ' ticks with ' || w.turns || ' turns ran before the app looked at input again, in input wait ' || w.id
     FROM filled_waits AS w JOIN before AS b ON b.id = w.id AND b.measure = 'input wait' LEFT JOIN named AS n ON n.nth = COALESCE(w.nth, b.nth)
 ),
 judged AS MATERIALIZED (
-    SELECT t.*, l.most, l.most * t.target * r.limit_room AS ceiling, r.ci_room, t.took > t.freeze AS froze, t.took <= t.freeze AND t.at_most > t.freeze AS unsure
+    SELECT t.*, l.most, l.most * t.target * r.limit_room AS ceiling, r.ci_room, t.took > t.freeze AS froze, t.took <= t.freeze AND t.at_most > t.freeze AS unsure,
+        CASE WHEN 2 * MIN(t.held_own, t.took) > t.took THEN 'the app''s own threads' WHEN 2 * MIN(t.held - t.held_own, t.took) > t.took THEN 'waiting' END AS cause
     FROM timed AS t JOIN rooms AS r LEFT JOIN limits AS l ON l.place = t.at_place AND l.measure = replace(lower(t.measured), ' ', '-')
 ),
 -- A turn or a tick is written when it ends, so one that the sampler saw and
@@ -342,8 +382,10 @@ report (verdict, finding, place, turn_id, sync_id, measured, value, target, time
     UNION ALL
     SELECT CASE WHEN unsure THEN 'unsure' WHEN NOT froze THEN 'look' WHEN took <= ceiling THEN 'accepted' WHEN took <= ceiling * ci_room THEN 'over' ELSE 'fails' END,
         CASE WHEN froze OR unsure THEN 'freeze' ELSE 'miss' END, place, turn_id, sync_id, measured,
-        ROUND(CASE WHEN unsure THEN at_most ELSE took END / 1000000.0, 1) || ' ms', target / 1000000 || ' ms', ROUND(1.0 * took / target, 1), mostly, ROUND(part_ns / 1000000.0, 1),
-        CASE WHEN unsure THEN 'only ' || ROUND(took / 1000000.0, 1) || ' ms of it was seen, ' WHEN froze AND took > ceiling THEN 'over its limit of ' || most || ' times the target, ' ELSE '' END || replace(detail, char(9), ' '),
+        ROUND(CASE WHEN unsure THEN at_most ELSE took END / 1000000.0, 1) || ' ms', target / 1000000 || ' ms', ROUND(1.0 * took / target, 1), COALESCE(cause, mostly),
+        ROUND(CASE cause WHEN 'waiting' THEN held - held_own WHEN 'the app''s own threads' THEN held_own ELSE part_ns END / 1000000.0, 1),
+        CASE WHEN unsure THEN 'only ' || ROUND(took / 1000000.0, 1) || ' ms of it was seen, ' WHEN froze AND took > ceiling THEN 'over its limit of ' || most || ' times the target, ' ELSE '' END
+            || CASE WHEN cause IS NOT NULL THEN 'in ' || mostly || ', ' ELSE '' END || replace(detail, char(9), ' '),
         CASE WHEN unsure THEN 1 WHEN NOT froze THEN 3 WHEN took <= ceiling THEN 2 ELSE 0 END
     FROM judged
     UNION ALL

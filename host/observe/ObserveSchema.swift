@@ -4,7 +4,7 @@
 /// (Copyright © 2026 Luke Boswell, UPL 1.0). See LICENSE.
 enum ObserveSchema {
     /// `check -- tool --update` copies this to the tool, which reads no other.
-    static let version = "12"
+    static let version = "13"
     static let create = """
         CREATE TABLE metadata (
             key TEXT PRIMARY KEY,
@@ -405,6 +405,7 @@ enum ObserveSchema {
             retained_bytes INTEGER NOT NULL,
             outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'failed', 'cancelled', 'timeout', 'evicted', 'lost-crash', 'lost-memory')),
             run_ns INTEGER NOT NULL,
+            cpu_ns INTEGER NOT NULL,
             host_ns INTEGER NOT NULL,
             paused_cpu_ns INTEGER NOT NULL,
             paused_memory_ns INTEGER NOT NULL,
@@ -493,9 +494,12 @@ enum ObserveSchema {
             turn_id INTEGER NOT NULL,
             turn_kind TEXT NOT NULL,
             working_ns INTEGER NOT NULL,
+            own_threads_ns INTEGER NOT NULL,
+            engine_own_threads_ns INTEGER NOT NULL,
             waiting_ns INTEGER NOT NULL,
             engine_waiting_ns INTEGER NOT NULL,
             recorder_ns INTEGER NOT NULL,
+            suspended_ns INTEGER NOT NULL,
             unseen_ns INTEGER NOT NULL
         );
         CREATE INDEX main_thread_by_start ON main_thread (start_ns);

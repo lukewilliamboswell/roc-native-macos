@@ -284,6 +284,7 @@ package final class ObserveRunLoop {
                 close(at)
                 lastRunLoopID += 1
                 runLoopID = lastRunLoopID
+                watch.suspend()
                 suspendedNs = 0
                 suspendedCPU = 0
             } else if pass?.dispatched == true {
@@ -312,6 +313,7 @@ package final class ObserveRunLoop {
             if loop.looks { look(at: at) }
             guard loop.nested else { return }
             close(at)
+            watch.resume()
             runLoopID = loop.parent
             suspendedNs = loop.parentSuspendedNs + (at - loop.entered)
             suspendedCPU = loop.parentSuspendedCPU + (readCPU() - loop.enteredCPU)

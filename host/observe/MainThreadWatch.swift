@@ -18,6 +18,13 @@ final class MainThreadWatch: Sendable {
 
     enum State: Sendable { case working, waiting, unknown }
 
+    /// Processor time so far, of the main thread and of the app's other
+    /// threads together. The recorder's is in neither.
+    struct Times: Equatable, Sendable {
+        var main: Int64 = 0
+        var others: Int64 = 0
+    }
+
     /// How long one piece of work was seen in each state. A thread that is
     /// queued for a processor counts as working. `unseen` is time in which
     /// the sampler itself ran too late to look.
@@ -26,10 +33,17 @@ final class MainThreadWatch: Sendable {
         let start: Int64
         var end: Int64
         var working: Int64 = 0
+        /// The part of `working` in which the thread was queued and the app's
+        /// own threads had the processors.
+        var own: Int64 = 0
+        /// The part of `own` in which the engine and Roc ran.
+        var engineOwn: Int64 = 0
         var waiting: Int64 = 0
         /// The part of `waiting` in which the engine and Roc ran.
         var engineWaiting: Int64 = 0
         var recorder: Int64 = 0
+        /// A run loop inside this work ran, whose own work is followed apart.
+        var suspended: Int64 = 0
         var unseen: Int64 = 0
     }
 
@@ -41,47 +55,89 @@ final class MainThreadWatch: Sendable {
     static let interval: Int64 = 5_000_000
     /// A process that is killed keeps what was committed before.
     static let longest: Int64 = 500_000_000
+    /// macOS adds a running thread's time when its turn on a core ends, which
+    /// can take 10 ms. Times are compared over several of those.
+    private static let settles: Int64 = 50_000_000
 
-    private enum Seen { case working, waiting, engineWaiting, recorder, unknown }
+    private enum Seen { case working, engineWorking, waiting, engineWaiting, recorder, suspended, unknown }
+
+    /// Where the comparison of processor times began, and what was charged before.
+    private struct Mark {
+        var at: Int64
+        var times: Times
+        var working: Int64 = 0
+        var engineWorking: Int64 = 0
+        var own: Int64 = 0
+        var engineOwn: Int64 = 0
+    }
 
     private struct Progress {
         var work = Work()
         var opened: Int64 = 0
-        var looked: Int64 = 0
         var span: Span?
+        var engineWorking: Int64 = 0
+        var mark = Mark(at: 0, times: Times())
 
-        mutating func look(at now: Int64, on next: Work, read: () -> Seen) -> (ended: Span?, sleep: Int64) {
+        mutating func look(at now: Int64, on next: Work, times: Times, cores: Int64, read: () -> Seen) -> (ended: Span?, sleep: Int64) {
             var ended: Span?
             if next != work {
                 ended = span
-                self = Progress(work: next, opened: now, looked: now)
+                self = Progress(work: next, opened: now, mark: Mark(at: now, times: times))
             }
             guard work.isOpen else { return (ended, idle) }
-            guard now - opened >= patience else {
-                looked = now
-                return (ended, patience)
-            }
-            var open = span ?? Span(work: work, start: looked, end: looked)
+            guard now - opened >= patience else { return (ended, patience) }
+            var open = span ?? Span(work: work, start: opened, end: opened)
             let elapsed = now - open.end
             let seen = min(elapsed, 2 * (span == nil ? patience : interval))
             switch read() {
             case .working: open.working += seen
+            case .engineWorking:
+                open.working += seen
+                engineWorking += seen
             case .waiting: open.waiting += seen
             case .engineWaiting:
                 open.waiting += seen
                 open.engineWaiting += seen
             case .recorder: open.recorder += seen
+            case .suspended: open.suspended += seen
             case .unknown: open.unseen += seen
             }
             open.unseen += elapsed - seen
             open.end = now
+            if open.suspended == (span?.suspended ?? 0) {
+                charge(&open, at: now, times: times, cores: cores)
+            } else {
+                // What the thread used here belongs to the work inside.
+                settle(open, at: now, times: times)
+            }
             if ended == nil, now - open.start >= longest {
                 ended = open
                 span = Span(work: work, start: now, end: now)
+                engineWorking = 0
+                mark = Mark(at: now, times: times)
             } else {
                 span = open
             }
             return (ended, interval)
+        }
+
+        /// Of the time in which the thread was ready and did not run, the app
+        /// answers for the share of the processors that its own threads used.
+        private mutating func charge(_ open: inout Span, at now: Int64, times: Times, cores: Int64) {
+            let elapsed = now - mark.at
+            guard elapsed > 0 else { return }
+            let working = open.working - mark.working
+            let share = min(1, Double(times.others - mark.times.others) / Double(elapsed * cores))
+            // Below zero, time that was still missing before arrived in the mean time.
+            let own = Double(working - (times.main - mark.times.main)) * share
+            let engine = working > 0 ? own * Double(engineWorking - mark.engineWorking) / Double(working) : 0
+            open.own = min(open.working, max(0, mark.own + Int64(own)))
+            open.engineOwn = min(open.own, max(0, mark.engineOwn + Int64(engine)))
+            if elapsed >= settles { settle(open, at: now, times: times) }
+        }
+
+        private mutating func settle(_ open: Span, at now: Int64, times: Times) {
+            mark = Mark(at: now, times: times, working: open.working, engineWorking: engineWorking, own: open.own, engineOwn: open.engineOwn)
         }
 
         mutating func close() -> Span? {
@@ -91,49 +147,89 @@ final class MainThreadWatch: Sendable {
         }
     }
 
-    private let wait = Atomic<Int64>(0)
-    private let tick = Atomic<Int64>(0)
-    private let turn = Atomic<Int64>(0)
-    private let kind = Atomic<Int64>(0)
-    private let engine = Atomic<Bool>(false)
+    /// What the main thread has open. A callback of AppKit can begin a tick
+    /// inside a turn, and a run loop inside either.
+    private struct Open {
+        struct Entry {
+            let work: Work
+            /// The turn is in its engine and Roc.
+            var engine = false
+        }
+
+        var wait: Int64 = 0
+        var entries: [Entry] = []
+        /// How many entries each inner run loop suspends, the innermost last.
+        var suspended: [Int] = []
+
+        init() {
+            entries.reserveCapacity(16)
+            suspended.reserveCapacity(8)
+        }
+
+        /// Shares no storage, so the main thread never has to copy its own.
+        var copy: Open {
+            var copy = Open()
+            copy.wait = wait
+            copy.entries.append(contentsOf: entries)
+            copy.suspended.append(contentsOf: suspended)
+            return copy
+        }
+
+        var isEmpty: Bool { wait == 0 && entries.isEmpty }
+
+        mutating func end(_ work: (Work) -> Bool) {
+            if let index = entries.lastIndex(where: { work($0.work) }) { entries.removeSubrange(index...) }
+        }
+    }
+
+    private let open = Mutex(Open())
     private let recorder = Atomic<Bool>(false)
     /// The sampler sleeps until something opens.
     private let parked = Atomic<Bool>(false)
     private let wake = DispatchSemaphore(value: 0)
     /// Each is followed as a whole, so many short turns add up in their tick,
-    /// and many short ticks in their input wait.
-    private let progress = Mutex((wait: Progress(), tick: Progress(), turn: Progress()))
+    /// and many short ticks in their input wait. What another suspends or
+    /// holds up goes on being followed.
+    private let progress = Mutex((wait: Progress(), stack: [Progress]()))
+    private let cores: Int64
+
+    init(cores: Int = ProcessInfo.processInfo.activeProcessorCount) { self.cores = Int64(max(1, cores)) }
 
     func waitOpened(at: Int64) {
-        wait.store(max(1, at), ordering: .sequentiallyConsistent)
+        open.withLock { $0.wait = max(1, at) }
         opened()
     }
 
-    func waitClosed() { wait.store(0, ordering: .relaxed) }
+    func waitClosed() { open.withLock { $0.wait = 0 } }
 
-    func exchangeTick(_ id: Int64) -> Int64 {
-        let outer = tick.exchange(id, ordering: .sequentiallyConsistent)
-        if id != 0 { opened() }
-        return outer
+    func beginTick(_ id: Int64) {
+        open.withLock { $0.entries.append(.init(work: Work(tick: id))) }
+        opened()
     }
 
-    struct Turn: Sendable {
-        var id: Int64 = 0
-        var kind: Int64 = 0
-        var engine = false
+    func endTick(_ id: Int64) { open.withLock { $0.end { $0.tick == id && $0.turn == 0 } } }
+
+    /// A turn starts in its engine.
+    func beginTurn(_ id: Int64, kind: Int64) {
+        open.withLock {
+            let tick = $0.entries.last?.work.tick ?? 0
+            $0.entries.append(.init(work: Work(tick: tick, turn: id, kind: kind), engine: true))
+        }
+        opened()
     }
 
-    /// A turn starts in its engine. A turn that it interrupted comes back as
-    /// it was.
-    func exchangeTurn(_ next: Turn) -> Turn {
-        let outer = Turn(id: turn.exchange(next.id, ordering: .sequentiallyConsistent),
-                         kind: kind.exchange(next.kind, ordering: .relaxed),
-                         engine: engine.exchange(next.engine, ordering: .relaxed))
-        if next.id != 0 { opened() }
-        return outer
+    func endTurn(_ id: Int64) { open.withLock { $0.end { $0.turn == id } } }
+
+    func engineReturned() {
+        open.withLock {
+            if let index = $0.entries.lastIndex(where: { $0.work.turn != 0 }) { $0.entries[index].engine = false }
+        }
     }
 
-    func engineReturned() { engine.store(false, ordering: .relaxed) }
+    /// A run loop starts inside the open work, whose time then stands still.
+    func suspend() { open.withLock { $0.suspended.append($0.entries.count) } }
+
+    func resume() { open.withLock { _ = $0.suspended.popLast() } }
 
     private func opened() {
         if parked.load(ordering: .sequentiallyConsistent), parked.exchange(false, ordering: .relaxed) { wake.signal() }
@@ -147,7 +243,7 @@ final class MainThreadWatch: Sendable {
         if nanoseconds > Self.patience {
             parked.store(true, ordering: .sequentiallyConsistent)
             // If the exchange fails, whoever opened it has sent the signal.
-            if current.isOpen, parked.exchange(false, ordering: .relaxed) { return }
+            if open.withLock({ !$0.isEmpty }), parked.exchange(false, ordering: .relaxed) { return }
         }
         _ = wake.wait(timeout: .now() + Double(max(0, min(nanoseconds, most))) / 1_000_000_000)
         parked.store(false, ordering: .relaxed)
@@ -161,37 +257,45 @@ final class MainThreadWatch: Sendable {
         if main { recorder.store(false, ordering: .relaxed) }
     }
 
-    private var current: Work {
-        Work(wait: wait.load(ordering: .sequentiallyConsistent), tick: tick.load(ordering: .sequentiallyConsistent),
-             turn: turn.load(ordering: .sequentiallyConsistent), kind: kind.load(ordering: .relaxed))
-    }
-
     /// Look once. Gives the spans that ended, and how long to sleep until the
-    /// next look.
-    func look(at now: Int64, read: () -> State) -> (ended: [Span], sleep: Int64) {
-        let work = current
-        let turn = work.turn == 0 ? Work() : Work(tick: work.tick, turn: work.turn, kind: work.kind)
-        var state: Seen?
-        func once() -> Seen {
-            if let state { return state }
-            let seen: Seen = switch read() {
-            case .working: .working
-            case .waiting: recorder.load(ordering: .relaxed) ? .recorder : engine.load(ordering: .relaxed) ? .engineWaiting : .waiting
+    /// next look. `times` is asked for whenever something is open, since the
+    /// time from its start is compared.
+    func look(at now: Int64, read: () -> State, times: () -> Times = { Times() }) -> (ended: [Span], sleep: Int64) {
+        let open = self.open.withLock { $0.copy }
+        let used = open.isEmpty ? Times() : times()
+        let suspended = open.suspended.last ?? 0
+        var state: State?
+        func seen(engine: Bool) -> Seen {
+            let main = state ?? read()
+            state = main
+            return switch main {
+            case .working: engine ? .engineWorking : .working
+            case .waiting: recorder.load(ordering: .relaxed) ? .recorder : engine ? .engineWaiting : .waiting
             case .unknown: .unknown
             }
-            state = seen
-            return seen
         }
+        // A tick and an input wait are in the engine when their last turn is.
+        let inEngine = open.entries.last { $0.work.turn != 0 }?.engine ?? false
         return progress.withLock { progress in
-            let looks = [progress.wait.look(at: now, on: Work(wait: work.wait), read: once),
-                         progress.tick.look(at: now, on: Work(tick: work.tick), read: once),
-                         progress.turn.look(at: now, on: turn, read: once)]
+            var looks = [progress.wait.look(at: now, on: Work(wait: open.wait), times: used, cores: cores) { seen(engine: inEngine) }]
+            for index in 0..<max(open.entries.count, progress.stack.count) {
+                if index == progress.stack.count { progress.stack.append(Progress()) }
+                let entry = index < open.entries.count ? open.entries[index] : nil
+                looks.append(progress.stack[index].look(at: now, on: entry?.work ?? Work(), times: used, cores: cores) {
+                    guard let entry, index >= suspended else { return .suspended }
+                    return seen(engine: entry.work.turn == 0 ? inEngine : entry.engine)
+                })
+            }
+            progress.stack.removeSubrange(open.entries.count...)
             return (looks.compactMap(\.ended), looks.map(\.sleep).min() ?? Self.idle)
         }
     }
 
     /// The spans that are still open, when the recording stops.
     func close() -> [Span] {
-        progress.withLock { [$0.wait.close(), $0.tick.close(), $0.turn.close()].compactMap { $0 } }
+        progress.withLock { progress in
+            defer { progress.stack = [] }
+            return ([progress.wait.close()] + progress.stack.indices.map { progress.stack[$0].close() }).compactMap { $0 }
+        }
     }
 }
