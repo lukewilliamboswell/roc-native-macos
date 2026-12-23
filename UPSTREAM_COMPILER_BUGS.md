@@ -1767,29 +1767,29 @@ writes once. In a size build, "Clear Completed" as a fold of `remove` requested
 4,985,080 bytes for 256 tasks and 78,314,496 for 1,024. With `apply` it requests
 173,552 and 805,160 bytes, and makes 72 and 78 allocations in place of 823 and 3,127.
 
-Until then one answer also copies the table of the requests in flight in these
-two builds, because an entry of the engine takes apart a page that its caller
-still holds. One answer to a page with 64, 1,024 and 4,096 requests in flight
-requests 24,496, 277,936 and 1,088,944 bytes, and 9,576 at each in a development
-build. In `effects-scaling` of roc-signals these cases grow for that reason. Its page has
-one cell more, which adds 1,312 bytes to each number:
+The entries of the platform don't copy the tables of the requests, although
+`event_for_host` gives the engine `Box.unbox(boxed)` in the call itself. The scaling
+gate of roc-signals showed such copies because it called the entry through a closure
+that held the page. No app does that. These are the bytes of one turn of the pages
+`answers` and `posts` of `bench/app`, with a button added that starts a request and
+cancels it. They were built with `speed --specialize=no` and roc-signals f99073aa, and
+recorded through the Swift host. The last two columns are from a platform that was
+changed to hold the page during the call:
 
-| Case | 64 in flight, bytes | 256 in flight, bytes |
-|---|---|---|
-| `deliver-in-flight` | 25,808 | 76,496 |
-| `tick-in-flight` | 13,496 | 19,640 |
-| `oldest-watched`, `oldest-latest`, `oldest-kept` | 24,152 | 68,840 |
-| `between-watched`, `between-latest`, `between-kept` | 24,224 | 68,912 |
-| `newest-watched`, `newest-latest`, `newest-kept` | 12,512 | 15,584 |
-| `oldest-resource` | 15,408 | 60,096 |
-| `between-resource` | 15,480 | 60,168 |
-| `newest-resource` | 3,768 | 6,840 |
-| `oldest-gathered` | 16,480 | 64,240 |
-| `between-gathered` | 16,552 | 64,312 |
-| `newest-gathered`, `next-to-last-gathered` | 4,840 | 10,984 |
-| `oldest-adopted` | 23,712 | 68,400 |
-| `between-adopted` | 23,784 | 68,472 |
-| `newest-adopted` | 12,072 | 15,144 |
+| Turn | 64 | 256 | 1,024 | Page held, 64 | Page held, 1,024 |
+|---|---|---|---|---|---|
+| A click that starts a request, by the requests in flight | 11,864 | 11,864 | 11,864 | 19,168 | 126,688 |
+| A click that cancels one, by the requests in flight | 9,674 | 9,674 | 9,674 | 10,818 | 26,178 |
+| One answer, by the requests in flight | 12,650 | 12,794 | 12,938 | 17,906 | 94,994 |
+| A click that puts a request in line, by those that wait | 12,936 | 12,936 | 12,936 | 13,048 | 13,048 |
+| A click that takes one out of the line, by those that wait | 9,650 | 9,650 | 9,650 | 9,762 | 9,762 |
+| One answer that lets one leave the line, by those that wait | 12,546 | 12,690 | 12,834 | 602,522 | 602,810 |
+
+In the last three rows 4,096 requests are in flight, so the answer copies their table
+at every length of the line when the page is held. The clicks in those rows don't copy
+the line even then, so they don't show that such a copy would be seen. An entry must not use the page
+after it has given it to the engine. Not measured: `handles_for_host`, which has the form
+of the entry for clicks.
 
 When all four tests pass with the new compiler, remove the records from the two
 folds, `kept_until` from the engine and, with `can_share`, from `platform/Worker.roc`,
