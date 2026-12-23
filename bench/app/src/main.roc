@@ -154,6 +154,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	Outline => outline_rows()
 	Tiles => tile_rows()
 	Breadth => Ui.vstack({ spacing: 2 }, [rows(|key, item| Ui.text(item_label(key, item), {}))])
+	Branches => branches()
 	Depth => nest(size)
 	Readers => readers(size)
 	Resize => Ui.vstack(
@@ -575,6 +576,36 @@ tile_rows = || {
 }
 
 # ------------------------------------------------------- views and controls
+
+## Every row shows its count only after it changed, as a badge is shown, and one
+## of three words for it. Change one gives the first row another branch of each.
+branches : () -> Elem(Engine.StoreRoot(_))
+branches = || Ui.vstack(
+	{ spacing: 2 },
+	[
+		rows(
+			|key, item| Ui.hstack(
+				{ spacing: 4 },
+				[
+					Ui.text(key.map(|id| "Row ${id.to_str()}"), {}),
+					Engine.when(item.signal().map(|value| value > 0), || Ui.text(item_label(key, item), {}), Ui.empty),
+					Engine.switch(
+						item.signal().map(|value| value % 3),
+						[0, 1, 2],
+						|rest| Ui.text(
+							match rest {
+								0 => "none"
+								1 => "one"
+								_ => "two"
+							},
+							{},
+						),
+					),
+				],
+			),
+		),
+	],
+)
 
 ## `depth` stacks, one inside the next. Change one writes the innermost
 ## text, and Change all also writes the text of every level.

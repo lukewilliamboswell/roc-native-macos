@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Kept, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), Wasteful]
+	Scenario : [Rows, TableRows, Heights([InSight, Whole]), Paged, Outline, Tiles, Breadth, Branches, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Kept, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Shortcuts, Keymaps, Files, StoreFile, StoreMany, ReadFile, Database(Grows), DatabaseBook, Tcp(TcpWay), Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -38,6 +38,7 @@ Bench := [].{
 		("outline", Outline),
 		("tiles", Tiles),
 		("breadth", Breadth),
+		("branches", Branches),
 		("depth", Depth),
 		("readers", Readers),
 		("resize", Resize),

@@ -36,6 +36,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `paged` | rows of a collection that the page never holds, a page at a time
 | `outline` | open items, of which the window shows a few
 | `breadth` | mounted text views in one stack
+| `branches` | mounted rows that each show one of two and one of three branches
 | `depth` | stacks inside stacks, with text that wraps in the innermost one
 | `readers` | texts in one block, of which a write reaches one
 | `resize` | rows of a page whose window gets another width, where one text wraps

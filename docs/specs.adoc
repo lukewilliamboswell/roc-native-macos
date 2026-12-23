@@ -777,7 +777,8 @@ counts again, so mark after it.
     (expect-metric-delta-at-most derived_calls_into_roc 2)))
 ----
 
-The metrics are roc-signals': `rows_created, rows_removed, rows_reused`,
+The metrics are roc-signals': `rows_created, branches_filled`,
+`rows_removed, rows_reused`,
 `rows_updated, rows_moved, create_element, set_text`, `set_value`,
 `set_checked, bind_event, registrations_released`, `service_commands`,
 `patches_emitted, derived_calls_into_roc`, `scopes_created`,
@@ -790,6 +791,8 @@ The metrics are roc-signals': `rows_created, rows_removed, rows_reused`,
 `opportunity_cancelled`, `opportunity_delivered` and `opportunity_stale`.
 `effects_issued` counts requests sent to services (`SERVICE_FX`).
 `service_commands` counts commands that need no answer (`SERVICE_CMD`).
+`branches_filled` counts the branches of rows, from `Engine.when` and
+`Engine.switch`, that were filled in from the template their list keeps.
 `derived_calls_into_roc` counts signal reads made to propagate changes.
 The roc-signals testing guide describes the other counters.
 

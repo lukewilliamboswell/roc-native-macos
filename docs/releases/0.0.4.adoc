@@ -37,6 +37,10 @@ needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 `workers` report shows each task's largest peak beside its limit, and
 `(expect-workers :peak-mib-at-most N)` bounds it in a spec.
 
+A list makes each `Engine.when` and `Engine.switch` of its rows once, and every row
+fills it in, so a row with a badge that comes and goes costs little more than one
+that always shows it. The metric `branches_filled` counts them in a spec.
+
 `on_quit: Finish` on a worker task lets a job that saves finish before the app ends.
 Quit and closing the last window wait for it and for the page's turn with its answer.
 A held quit goes on when the window that it asked closes, and then asks the next window that has changes.
