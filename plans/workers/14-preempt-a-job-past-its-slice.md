@@ -63,14 +63,15 @@ does, and the handler always returns.
 - **Prepared states.** A job whose state a busy worker holds waits for that worker, as today.
   A later job whose state is held by an idle worker no longer starts before an earlier one.
   Otherwise a run of such jobs could keep the earlier one waiting for good. The later
-  job's state is kept: the earlier one takes over the state that has been idle the longest only if no
-  job waits for that one, and gets a new worker otherwise.
+  job's state is kept: the earlier one takes over a worker whose state no job waits for, the
+  longest idle first, and gets a new worker if there is none.
 - **`forget`** of a state that is let go runs the app's code, so it is in line like any job.
   Its place, and its age, are those of the moment when the pool asked for it. After its slice its
   worker leaves its place in the pool, so a long one holds up no job and no start.
 - **Long jobs alone.** Up to the limit they are never interrupted. Above it each is
   interrupted once after its first slice and once for each older job that wakes and computes past
-  its slice. They end in about the order in which they came, as today.
+  its slice. The same goes for an older job that waited in the pool for its prepared state. They
+  end in about the order in which they came, as today.
 - A job is switched out only where its next instruction is in Roc's own code
   (`isRoc` in `host/zig/src/stop.zig`). There is no host frame above the guard
   then, so no lock is held and no operation on a handle is in flight. Anywhere
@@ -101,11 +102,11 @@ that was asked for or woke before it and has not had its slice:
   the free thread in that time, and then its slice is added.
 
 A start also waits while the stopped jobs that have not ended, and the jobs in their first
-slice, are `2 * limit + 1` together. A job
-whose prepared state another holds waits for that one to end, which can itself be
-past its slice. A job past its slice waits only for older ones, so it starves only if as many as
-the limit never end. Those hold up the long jobs behind them today too, but no longer the
-short ones.
+slice, are `2 * limit + 1` together. A job whose prepared state another holds waits for that one
+to end, which can itself be past its slice, and later jobs can have their first slices
+meanwhile. A job past its slice waits only for older ones, so it starves only if as many as the
+limit never end. Those hold up the long jobs behind them today too, but no longer the short
+ones.
 
 **How this rule was chosen.** Plain sharing in turns of 10 ms was simulated first, with 7
 places, 31 jobs of 1 s and then 8 of 10 ms. The short ones answered in 1.0 s where today's
@@ -236,10 +237,12 @@ any other wait. A job asks for its turn when it starts, when it wakes and when i
   entry for each job, and sends a message only while a job waits to start. A state that is let
   go has an entry too.
 - **Each note carries the number of its run.** A run begins with each order and each wake. The
-  timer thread says "past", and the job says that it waits, so the two can come in either order.
-  The pool takes "past" only for the run that it knows and while that run does not wait.
-  Otherwise a job that sleeps would count as one that computes, and `advance-time` would wait
-  for it, or the slice of a new run would count as over and one job more would start.
+  order carries its number, and a wake adds one. The pool takes the number from the note,
+  because the board keeps only the newest note of each worker. The timer thread says "past", and
+  the job says that it waits, so the two can come in either order. The pool takes "past" only
+  for the run that it knows and while that run does not wait. Otherwise a job that sleeps would
+  count as one that computes, and `advance-time` would wait for it, or the slice of a new run
+  would count as over and one job more would start.
 - **A job that woke is reported at once**, and not when it has a thread. Otherwise it would
   look as if it still waited, and a spec's clock could move.
 - **Where no job gives way** (Intel, `roc main.roc`, the interpreter) the same line gives the
@@ -357,14 +360,15 @@ slice and its note are two steps, so every other step can come between them. New
 - `invPlaceKept`: a job that gave way keeps its worker, and with it the instance;
 - `invWaitsForAFirstSlice`: whatever runs, a waiting job waits only for a first slice, for the
   holder of its state or for stopped workers, and without slices for one above the limit;
-- `invStartsLeaveAThread`: without slices no more jobs start than leave a thread free;
+- `invStartsLeaveAThread`: without slices each start leaves a thread free, and no more than one
+  job above the limit;
 - `invWaitsAgree` now also holds for the run and for a job past its slice.
 
 Witness runs show a note that comes after its job began to wait, after it woke and after the
 worker took another job. With today's start rule `longJobsHoldNothingUpTest` and
 `wokenJobsHoldNothingUpTest` fail. In the turns, order
 and age are measured apart from the rule that they judge. Each of eight faults put into
-the turns on purpose broke at least one invariant, and each of five in the pool failed a
+the turns on purpose broke at least one invariant, and each of six in the pool failed a
 witness.
 
 A search found one more rule. A job past its slice counts for no place, but when so many jobs
