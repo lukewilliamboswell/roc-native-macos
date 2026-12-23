@@ -4,7 +4,7 @@ import Trace
 ## the same Quint capture interface for every registered model.
 CaptureModels := [].{
 	schemas : List(Trace.Schema)
-	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool, CaptureModels.stream_delivery, CaptureModels.tcp_connection]
+	schemas = [CaptureModels.handle_table, CaptureModels.service_requests, CaptureModels.effect_records, CaptureModels.frame_records, CaptureModels.worker_pool, CaptureModels.worker_turns, CaptureModels.stream_delivery, CaptureModels.tcp_connection]
 
 	stream_delivery : Trace.Schema
 	stream_delivery = {
@@ -72,13 +72,13 @@ CaptureModels := [].{
 		check_action: CaptureModels.pool_action,
 	}
 
-	## The limit, seven counters, the resumes and the workers that are leaving
-	## come first. Then six integers a job, four a worker, and three lists, each
-	## part with its count before it.
+	## The limit, whether jobs give way, seven counters and the workers that are
+	## leaving come first. Then five integers a job, six a worker, and three lists,
+	## each part with its count before it.
 	pool_snapshot : List(I64) -> Bool
 	pool_snapshot = |args| match args {
-		[limit, started, answered, lost, stopped, timed_out, dropped, retired, resumes, leaving, .. as parts] =>
-			limit > 0 and started >= stopped and [answered, lost, stopped, timed_out, dropped, retired, resumes, leaving].all(|count| count >= 0) and [6, 4, 1, 1, 1].fold(
+		[limit, slices, started, answered, lost, stopped, timed_out, dropped, retired, leaving, .. as parts] =>
+			limit > 0 and [0, 1].contains(slices) and started >= stopped and [answered, lost, stopped, timed_out, dropped, retired, leaving].all(|count| count >= 0) and [5, 6, 1, 1, 1].fold(
 				Ok(parts),
 				|rest, width| match rest {
 					Ok([count, .. as items]) if count >= 0 and count.to_u64_wrap() <= items.len() // width =>
@@ -94,11 +94,41 @@ CaptureModels := [].{
 		arity = match action {
 			"submit" => 3
 			"answered" => 4
-			"forgot" | "parked" | "resumed" | "cancel" | "timedOut" | "overran" | "release" => 1
+			"resumed" | "past" => 2
+			"forgot" | "parked" | "cancel" | "timedOut" | "overran" | "release" => 1
 			"pump" | "left" | "teardown" => 0
 			_ => return Unknown
 		}
 		if (args.len() == arity) Valid else Malformed
+	}
+
+	worker_turns : Trace.Schema
+	worker_turns = {
+		model: "worker_turns",
+		constants: ["LIMIT", "SLICES"],
+		valid_snapshot: CaptureModels.turns_snapshot,
+		check_action: CaptureModels.turns_action,
+	}
+
+	## The limit, whether jobs give way and the number of jobs. Then six integers
+	## for each: its number, where it is, its place in line, its age, whether its
+	## thread is lent, and whether it is to give way.
+	turns_snapshot : List(I64) -> Bool
+	turns_snapshot = |args| match args {
+		[limit, slices, count, .. as jobs] => limit > 0 and [0, 1].contains(slices) and count >= 0 and jobs.len() == count.to_u64_wrap() * 6 and jobs.all(|value| value >= 0)
+		_ => Bool.False
+	}
+
+	turns_action : Str, List(I64) -> [Valid, Malformed, Unknown]
+	turns_action = |action, args| {
+		arity = match action {
+			"enter" => 3
+			"given" => 2
+			"leave" | "over" | "gave" | "lend" | "stop" | "asked" => 1
+			"dealt" => 0
+			_ => return Unknown
+		}
+		if (args.len() == arity and args.all(|arg| arg >= 0)) Valid else Malformed
 	}
 
 	frame_records : Trace.Schema
@@ -313,13 +343,16 @@ expect CaptureModels.frame_action("gpuPosted", [-7, 4]) == Malformed
 expect CaptureModels.frame_action("gpu", [7, 4, 1]) == Malformed
 expect CaptureModels.frame_action("invented", [7, 4]) == Unknown
 
-expect CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-expect CaptureModels.pool_snapshot([2, 1, 3, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, 0, 0, 1, 0, 1, 1, 7, 0, 0, 0, 0, 0])
+expect CaptureModels.pool_snapshot([2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+expect CaptureModels.pool_snapshot([2, 0, 3, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, 0, 0, 1, 1, 1, 7, 0, 0, 0, 1, 0, 0, 0])
 expect !CaptureModels.pool_snapshot([2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 7, 0, 0, 0, 1, 0])
 expect !CaptureModels.pool_snapshot([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4])
 expect !CaptureModels.pool_snapshot([2, 1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+expect CaptureModels.turns_snapshot([1, 1, 1, 7, 2, 1, 1, 0, 0]) and !CaptureModels.turns_snapshot([1, 1, 2, 7, 2, 1, 1, 0, 0])
+expect CaptureModels.turns_action("given", [7, 1]) == Valid and CaptureModels.turns_action("dealt", [1]) == Malformed
 expect CaptureModels.pool_action("submit", [7, 0, 1]) == Valid
 expect CaptureModels.pool_action("pump", [1]) == Malformed
+expect CaptureModels.pool_action("past", [1, 2]) == Valid and CaptureModels.pool_action("resumed", [1]) == Malformed
 expect CaptureModels.pool_action("admit", [1]) == Unknown
 
 expect CaptureModels.stream_snapshot([256, 65536, 0, 0, -1, 0])

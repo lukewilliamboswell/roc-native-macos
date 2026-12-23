@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const runtime = @import("runtime.zig");
+const c = @import("zl_header");
+const timers = @import("timers.zig");
 const stops = @import("stop.zig");
 const Task = @import("wait.zig").Task;
 
@@ -76,8 +77,15 @@ pub fn begin(task: *Task, thread: *stops.Thread, machine: *stops.Machine, contex
 
 /// On the job's stack, below what Roc has there.
 fn away(task: *Task) callconv(.c) noreturn {
-    _ = task.slices.fetchAdd(1, .monotonic);
-    runtime.yield();
+    // An older job can have ended since the signal was sent. This one then goes on.
+    if (timers.isToGiveWay(task)) {
+        c.zl_host_parked(task.context, c.ZL_PARK_SLICE);
+        task.offThread();
+        timers.giveWay(task);
+        task.awaitTurn();
+        task.onThread();
+        c.zl_host_resumed(task.context, c.ZL_PARK_SLICE);
+    }
     if (task.stopped.load(.acquire)) stops._longjmp(task.guard.?, 1);
     const go_on: *const fn (*const Registers) callconv(.c) noreturn = @ptrCast(&goOn);
     go_on(&task.registers);

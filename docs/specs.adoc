@@ -517,7 +517,8 @@ run. A spec ends after its last step, through the same teardown as quitting.
 `expect-workers` names any of the pool's counts. For workers they are `:limit`,
 `:live` and `:started`. For jobs they are `:running, :waiting, :queued`, then
 `:answered, :lost, :stopped` and finally `:timed-out, :dropped`. `:prepared`
-counts the preparations that began, those that failed or were stopped too. A job that finds its state in a worker adds none. The jobs that
+counts the preparations that began, those that failed or were stopped too. A job that finds its state in a worker adds none. `:preempted` counts how often a job
+<<slices-in-a-spec,gave way>> after its slice. The jobs that
 `:waiting` counts are running too. They wait in an effect such as `System.sleep!`.
 `:peak-mib-at-most N` bounds the memory of the job that used the most so far,
 in MiB rounded up, as `memory_limit` counts it. A job that passed its limit counts
@@ -643,9 +644,11 @@ answer automatically.
 | `(tick-interval MS)` | ticks every live interval of that period, at the clock's time and in one turn; fails when there is none
 | `(fire-timer MS)` | fires the first pending timer of that delay early, at the clock's time
 | `(advance-time MS)` | adds non-negative milliseconds to the virtual clock, then fires due one-shot timers and answers `Timeout` to due HTTP requests in issue order. It also moves <<job-time,the time of worker jobs>>, all in one jump. The step first lets each job run until it waits or ends, for up to 30 seconds. A xref:services.adoc#report-progress[report of how far a job has come] whose interval is over reaches the app, as it was before the step
+| `(advance-time MS :computing N)` | does so while exactly `N` jobs <<slices-in-a-spec,compute without end>>, and then waits until nothing more changes at the new time
 | `(hold-answers)` | delays acceptance of the real answers of worker jobs and digests until the next `(await-work)` without a number. It doesn't hold what a job reports about how far it has come. Before the first action or `await-work` it belongs in the setup
 | `(database-pages "name" N)` | lets the app's database of that name grow to `N` pages from its next statement, so a spec can fill the disk and make room again
 | `(await-work N)` | gives the app the answer of the `N`th open request that `hold-answers` covers, and <<give-one-held-answer,keeps the others held>>. It waits up to 30 seconds for that one
+| `(await-work :computing N)` | waits up to 30 seconds until `N` jobs compute and nothing else changes until the clock moves. Jobs that the pool has not started do not count
 | `(await-work)` | releases held answers and waits up to 30 seconds for worker jobs, file operations, audio loads and their callbacks, for handles that close and for messages of workers that are on their way. When that takes longer, the message names what is left
 |===
 
@@ -728,9 +731,8 @@ Worker jobs compute for real, and time passes for them only by `(advance-time â€
 `System.sleep!`, a task's `timeout` and the 10 seconds after which `Sqlite`
 answers `StillBusy` never end because the Mac is slow. One step is one
 jump, so a job that sleeps twice needs two. `(await-work)` fails at once when
-only sleeping jobs are left. A job that computes without end never lets the
-clock move, so give a spec of its timeout `(live-effects time)`, which runs all of this on
-the real clock.
+only sleeping jobs are left. A job that computes without end never lets
+`(advance-time MS)` move the clock, so say how many do with `:computing`.
 
 The wall clock and the marks that a job reads through `System` are the virtual
 clock too. Each read moves the job's own time on by a microsecond, so a loop
@@ -751,6 +753,29 @@ scans. A spec that needs such a job to read the same holds the answers with
 `(hold-answers)`, which gives what it holds in one turn. That covers what
 a stream sent before the release, so a spec holds again for what it sends
 afterwards.
+
+[#slices-in-a-spec]
+==== Jobs that compute without end
+
+A job that is not done after xref:architecture-services.adoc#slices[a slice of 10 ms] lets
+short ones run. A slice ends by the spec's clock, so a job stays in its slice until the
+clock moves, however slow the Mac is. With jobs that compute until they are
+cancelled, a spec shows step by step what happens. On a pool of one, with two such jobs and then a short one:
+
+[source,scheme]
+----
+(await-work :computing 1)                     ; the first computes, the others wait
+(advance-time 10 :computing 1)                ; its slice is over, so the second starts
+(await-work :computing 2)
+(advance-time 10 :computing 2)                ; and now the short one passes it
+(await-work :computing 2)
+(expect-workers :answered 1 :preempted 1)
+----
+
+`:computing N` counts jobs that have started and neither wait nor have ended, on a thread or
+in line for one. Count only jobs that cannot end by themselves. When one of them
+answers during the step, it fails, because the number was then right only by luck. When one jump passes
+both a slice and a timeout, it is open whether the job gave way first, so use two.
 
 `(live-effects)` and `(live-effects time)` give jobs the system's clocks, and
 `(live-effects)` and `(live-effects entropy)` the system's random bytes.

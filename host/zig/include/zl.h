@@ -20,13 +20,18 @@ void zl_report_signals(void);
 // in nanoseconds. The report of a signal says how long ago that was.
 void zl_recorded(uint64_t at);
 
-// Starts the process-wide runtime from any thread. Returns 0 for invalid
+// Starts the process-wide runtime from any thread. limit is how many jobs past
+// their slice have a thread. The runtime has 2 * limit + 2. Returns 0 for invalid
 // arguments, a concurrent or prior start, or an executor startup failure.
 // Zero stack_bytes uses zio's default stack. An explicit size is committed
 // in full, with a guard page.
-uint8_t zl_start(uint32_t executors, uint64_t stack_bytes);
+uint8_t zl_start(uint32_t limit, uint64_t stack_bytes);
 
-// Runs step(context) on a coroutine, possibly before spawn returns, or
+// Whether a job gives way in this program after its slice. The answer is the same
+// before the start.
+uint8_t zl_gives_way(void);
+
+// Makes a coroutine that runs step(context) after the first zl_wake, or
 // returns NULL when the system has no memory for its stack. Submit from
 // outside worker coroutines. A nested submission could park a caller with
 // Swift frames, so it stops through zl_host_fatal, as does a submission
@@ -36,9 +41,14 @@ uint8_t zl_start(uint32_t executors, uint64_t stack_bytes);
 // if it never calls Roc.
 zl_task *zl_spawn(zl_step step __attribute__((swift_attr("@Sendable"))), void *context, void *guard);
 
-// From any thread: the task takes another step. A wake is never lost: one
-// that arrives during a step leads to a step after it.
-void zl_wake(zl_task *task);
+// A place in the line for a thread. One that was taken earlier comes first.
+uint64_t zl_place(void);
+
+// From any thread: the task takes another step, once its turn comes. A wake is
+// never lost: one that arrives during a step leads to a step after it. place is
+// from zl_place, which the host took when it was asked for this. order is the
+// number of the run that begins, and each end of a wait adds one to it.
+void zl_wake(zl_task *task, uint64_t place, uint64_t order);
 
 // From any thread: ends the task's wait, and each later one, with
 // ZL_WAIT_STOPPED. It also wakes the task. If the task is in Roc's own code, it
@@ -55,11 +65,14 @@ void *zl_current(void);
 // How often a stop has tried to interrupt the running coroutine: each signal
 // sent, and each time that it was found without a thread. Zero outside one.
 uint32_t zl_stop_tries(void);
-// The stopped job that calls this has left Roc's code for good, so no more
-// signals are sent to it.
+// How often the running coroutine gave way after a slice since the last call, and
+// how often it was asked once more because it had not. Zero outside one.
+uint32_t zl_slices(uint32_t *refusals);
+// The stopped job that calls this has left Roc's code for good. No more signals
+// are sent to it, and zl_host_past is not called for it any more.
 void zl_stop_landed(void);
 
-// Yields the running coroutine, which may resume on another executor thread.
+// Goes behind the tasks that are in line. It may resume on another thread.
 void zl_yield(void);
 
 // The waits. Only a C or Zig frame on a coroutine may call one: the
@@ -88,8 +101,9 @@ void zl_hold(uint8_t on);
 uint8_t zl_can_skip(uint64_t ms);
 uint8_t zl_skip(uint64_t ms);
 
-// Whether every task whose wait has ended has gone on, and every task in
-// zl_look_again has looked after the call of zl_mark that answered since.
+// Whether nothing is due by the clock, no task is to give way, and every task in
+// zl_look_again has looked after the call of zl_mark that answered since. The
+// host has heard of each wait that ended by then.
 uint64_t zl_mark(void);
 uint8_t zl_settled(uint64_t since);
 
@@ -115,8 +129,33 @@ void zl_event_free(zl_event *event);
 // A wait for something outside the app, such as a server. No clock of the app's
 // ends it, and its deadline runs on the Mac's own time.
 #define ZL_PARK_PEER 4u
+// No wait: the task computed past its slice and gave way in Roc's code.
+#define ZL_PARK_SLICE 5u
 void zl_host_parked(void *context, uint8_t kind);
 void zl_host_resumed(void *context, uint8_t kind);
+// Defined by the host. They run on any thread, so they only tell the main thread,
+// and they must not call this runtime. The first says that a wait ended, also when
+// the task has no thread yet, and the second that its first slice is over. order is
+// the number of its run.
+void zl_host_woke(void *context, uint64_t order);
+void zl_host_past(void *context, uint64_t order);
+// Defined by the host, which records the turns (models/worker_turns.qnt). These too
+// run on any thread and must not call this runtime. A step has the number of its task.
+// ZL_TURN_ENTER has its place in line and its age, and ZL_TURN_GIVEN where it is now,
+// 1 in a first slice and 2 past it. zl_host_turns has the whole state: the
+// limit, whether tasks give way, how many tasks there are, and six numbers for each.
+#define ZL_TURN_ENTER 0u
+#define ZL_TURN_LEAVE 1u
+#define ZL_TURN_OVER 2u
+#define ZL_TURN_GAVE 3u
+#define ZL_TURN_LEND 4u
+#define ZL_TURN_STOP 5u
+#define ZL_TURN_GIVEN 6u
+#define ZL_TURN_ASKED 7u
+#define ZL_TURN_DEALT 8u
+uint8_t zl_host_records_turns(void);
+void zl_host_turn(uint8_t step, uint64_t task, uint64_t place, uint64_t age);
+void zl_host_turns(const int64_t *values, uint64_t count);
 
 // Defined by the host, for a hosted function that waits. handle is the token
 // of the handle it waits on, which stays open until the second call, or zero.

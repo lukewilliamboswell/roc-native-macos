@@ -139,7 +139,8 @@ SettleForHost roc_engine_settle(RocBox state, RocList commands, RocList work) {
 }
 
 void roc_engine_forget(RocBox held) {
-    record(ROC_TEST_FORGET);
+    EngineStubResults current = record(ROC_TEST_FORGET);
+    if (current.forgetCall) current.forgetCall(held);
 }
 
 InitForHost roc_engine_init(RocList boot) {
@@ -181,23 +182,6 @@ RocList roc_test_worker_internal_fault(RocList job, RocList handles) {
     static const uint8_t message[] = "internal: test worker invariant";
     roc_crashed(message, sizeof(message) - 1);
     return (RocList){0};
-}
-
-// The Swift test owns one counter per coroutine and reads it only after
-// `roc_test_zig_jobs_finished` has counted every callback.
-static atomic_uint finished;
-uint32_t roc_test_zig_jobs_finished(void) { return atomic_load(&finished); }
-
-uint8_t roc_test_zig_job(void *context) {
-    if (!context || zl_current() != context) return 0;
-    uint32_t *checked = context;
-    for (unsigned i = 0; i < 100; ++i) {
-        zl_yield();
-        if (zl_current() != context) return 0;
-        ++*checked;
-    }
-    atomic_fetch_add(&finished, 1);
-    return 0;
 }
 
 static zl_event *events[ROC_TEST_WAITS];
@@ -250,6 +234,63 @@ static void drop_handles(RocList handles) {
     for (size_t index = 0; index < handles.length; ++index)
         roc_dealloc(((unsigned char **)handles.elements)[index] - ROC_BOX_U64_HEADER_BYTES, ROC_BOX_U64_ALIGNMENT);
     roc_dealloc((unsigned char *)handles.elements - ROC_BOX_U64_LIST_HEADER_BYTES, ROC_BOX_U64_ALIGNMENT);
+}
+
+// Jobs that go on on another thread in the middle of a call. What they compute is
+// in the segment of Roc's own code, and each reads its thread's number outside it.
+static atomic_uint computing, moves;
+static _Atomic(uint64_t) turned;
+uint32_t roc_test_computing(void) { return atomic_load(&computing); }
+uint32_t roc_test_moves(void) { return atomic_load(&moves); }
+uint64_t roc_test_turned(void) { return atomic_load(&turned); }
+
+__attribute__((noinline, section("__ROC_TEXT,__text,regular,pure_instructions")))
+static void compute(uint32_t turns, _Atomic(uint64_t) *count) {
+    for (volatile uint32_t turn = 0; turns == 0 || turn < turns; ++turn) atomic_store_explicit(count, turn, memory_order_relaxed);
+}
+
+static uint64_t thread_number(void) {
+    uint64_t number;
+    if (pthread_threadid_np(NULL, &number) != 0) abort();
+    return number;
+}
+
+static void allocate(size_t bytes) { roc_dealloc(roc_alloc(bytes, 8), 8); }
+
+// Allocates `bytes` before it moves and one more after that.
+static void move(size_t bytes) {
+    allocate(bytes);
+    uint64_t from = thread_number();
+    atomic_fetch_add(&computing, 1);
+    while (thread_number() == from) compute(100000, &turned);
+    atomic_fetch_add(&moves, 1);
+    allocate(bytes + 1);
+}
+
+PrepareForHost roc_test_moving_preparation(RocList job, RocList handles) {
+    uint32_t input = take_index(job);
+    drop_handles(handles);
+    uint64_t *state = roc_alloc(8, 8);
+    *state = input;
+    if (input == ROC_TEST_ENDLESS) {
+        atomic_fetch_add(&computing, 1);
+        compute(0, &turned);
+    }
+    move(ROC_TEST_PREPARE_BYTES);
+    atomic_store(&preparation_status, roc_wait_sleep(1));
+    return (PrepareForHost){ .held = (RocBox)state };
+}
+
+void roc_test_moving_forget(RocBox held) {
+    move(ROC_TEST_FORGET_BYTES);
+    roc_dealloc(held, 8);
+}
+
+AskForHost roc_test_telling_job(RocBox state, RocList job, RocList handles) {
+    unsigned char answer[12] = {0};
+    (void)take_index(job);
+    memcpy(answer + 4, state, 8);
+    return (AskForHost){ .held = state, .out = roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) }) };
 }
 
 PrepareForHost roc_test_ending_preparation(RocList job, RocList handles) {

@@ -87,7 +87,7 @@ enum ObserveAllocationTests {
         try action(directory.path)
     }
 
-    private static func expect(_ db: SqliteLibrary, _ sql: String, _ expected: String?) throws {
+    static func expect(_ db: SqliteLibrary, _ sql: String, _ expected: String?) throws {
         let statement = try db.prepare(sql)
         let result = try statement.step() ? statement.text(0) : nil
         try check(result == expected, "Expected \(String(describing: expected)), got \(String(describing: result)) from \(sql).")

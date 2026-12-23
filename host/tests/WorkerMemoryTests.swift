@@ -130,7 +130,7 @@ private enum Action: UInt8 {
 
 @MainActor
 private final class Worker {
-    private let memory = JobMemory()
+    private let tally = JobTally()
     private let replied = DispatchSemaphore(value: 0)
     private let thread: WorkerThread
     private let outcome: Outcome
@@ -141,14 +141,14 @@ private final class Worker {
     init() {
         let outcome = Outcome(), replied = replied
         self.outcome = outcome
-        thread = WorkerThread(seq: 0, memory: memory) { _, reply in
+        thread = WorkerThread(seq: 0, tally: tally) { _, reply in
             guard case .answered(_, let answer) = reply else { return }
             outcome.value.withLock { $0 = answer }
             replied.signal()
         }
     }
 
-    var peak: Int { memory.peakMib }
+    var peak: Int { tally.peakMib }
 
     func stop() { thread.stop() }
 

@@ -26,8 +26,10 @@ enum AllocationTallyTests {
             stop.initialize(to: Atomic(0))
             let message = UnsafeMutablePointer<UInt8>.allocate(capacity: 512)
             let context = UnsafeMutablePointer<WorkerContext>.allocate(capacity: 1)
+            // The runtime tells it when the test computes for longer than a slice.
+            let worker = WorkerThread(seq: 0) { _, _ in }
             context.initialize(to: WorkerContext(jump: jump, stop: stop, message: message,
-                                                 tableStart: .init(message), worker: .init(message)))
+                                                 tableStart: .init(message), worker: Unmanaged.passUnretained(worker).toOpaque()))
             defer {
                 context.discardHeap()
                 context.deinitialize(count: 1)
@@ -45,6 +47,7 @@ enum AllocationTallyTests {
                 return 0
             }, context, nil), "Could not start a coroutine.")
             defer { zl_drop(task) }
+            zl_wake(task, zl_place(), 1)
             try check(arenaDone.wait(timeout: .now() + 10) == .success, "The arena's coroutine did not finish.")
             if let failure = arenaFailure.withLock({ $0 }) { throw failure }
             try check(pageHeap == page, "A worker's allocator traffic changed the page's counters.")

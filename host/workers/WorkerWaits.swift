@@ -1,8 +1,11 @@
 // What the worker runtime asks of the host around a job's wait
 // (host/zig/include/zl.h). Each function runs on the job's coroutine, above
 // Zig's frames and Roc's, and returns before the coroutine lets its thread go.
+// Only `zl_host_woke`, `zl_host_past` and what records the turns run on any thread,
+// under Zig's lock.
 
 import HostCore
+import HostObserve
 import RocABI
 
 /// What a hosted function answers when its caller may not wait.
@@ -47,7 +50,34 @@ public func workerParked(_ context: UnsafeMutableRawPointer?, _ kind: UInt8) {
 
 @_cdecl("zl_host_resumed")
 public func workerResumed(_ context: UnsafeMutableRawPointer?, _ kind: UInt8) {
-    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed(UInt32(kind))
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.resumed()
+}
+
+@_cdecl("zl_host_woke")
+public func workerWoke(_ context: UnsafeMutableRawPointer?, _ turn: UInt64) {
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.woke(turn: turn)
+}
+
+@_cdecl("zl_host_past")
+public func workerPast(_ context: UnsafeMutableRawPointer?, _ turn: UInt64) {
+    context?.assumingMemoryBound(to: WorkerContext.self).pointee.thread.past(turn: turn)
+}
+
+@_cdecl("zl_host_records_turns")
+public func workerRecordsTurns() -> UInt8 { Observe.current?.recordsSteps == true ? 1 : 0 }
+
+/// By `ZL_TURN_*`, each with how many numbers it has.
+private let turnSteps: [(String, Int)] = [("enter", 3), ("leave", 1), ("over", 1), ("gave", 1), ("lend", 1), ("stop", 1), ("given", 2), ("asked", 1), ("dealt", 0)]
+
+@_cdecl("zl_host_turn")
+public func workerTurn(_ step: UInt8, _ task: UInt64, _ place: UInt64, _ age: UInt64) {
+    let (name, count) = turnSteps[Int(step)]
+    Observe.transition("worker_turns", "turns", name, [task, place, age].prefix(count).map(Int64.init))
+}
+
+@_cdecl("zl_host_turns")
+public func workerTurns(_ values: UnsafePointer<Int64>?, _ count: UInt64) {
+    Observe.snapshot("worker_turns", "turns", Array(UnsafeBufferPointer(start: values, count: Int(count))))
 }
 
 /// Only a task's job may wait here. A preparation may not, nor may the page. The
@@ -113,6 +143,11 @@ public func workerReadEnded() -> UInt8 {
 private func checkWaitSignatures() {
     zl_host_parked(nil, 0)
     zl_host_resumed(nil, 0)
+    zl_host_woke(nil, 0)
+    zl_host_past(nil, 0)
+    _ = zl_host_records_turns()
+    zl_host_turn(0, 0, 0, 0)
+    zl_host_turns(nil, 0)
     _ = zl_host_wait_begins(0)
     zl_host_wait_ended(0, 0)
     _ = zl_host_stored_event()

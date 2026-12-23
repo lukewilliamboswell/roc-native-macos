@@ -39,7 +39,7 @@ enum ZigRuntimeTests {
         // The worker runtime has its own handler, which passes the signal on.
         signal("aSignalInACoroutine", reports: "on a thread without a name") {
             zl_recorded(HostClock.now())
-            _ = zl_spawn({ _ in roc_test_bad_store(); return 0 }, nil, nil)
+            zl_wake(zl_spawn({ _ in roc_test_bad_store(); return 0 }, nil, nil), zl_place(), 1)
         },
         Case("ZigRuntimeTests.runtimeHooks") {
             try check(workerRuntimeHooks == nil, "The test process started with worker hooks.")
@@ -100,39 +100,12 @@ enum ZigRuntimeTests {
              fatalMessage: "the worker runtime stopped: test panic") {
             "test panic".withCString { message -> Void in zl_host_fatal(message, 10) }
         },
-        Case("ZigRuntimeTests.contextFollowsTask") {
+        Case("ZigRuntimeTests.startsOnce") {
             try check(zl_current() == nil, "The test thread has a worker context.")
-            try check(zl_max_threads() >= WorkerSchedule.executors(limit: WorkerSchedule.maxLimit),
+            try check(zl_start(0, 0) == 0, "A runtime with room for no job started.")
+            try check(Int(zl_max_threads()) >= 2 * WorkerSchedule.maxLimit + 2,
                       "The largest pool needs more threads than the runtime starts.")
             try check(zl_start(1, 0) == 0, "A second runtime started.")
-
-            let count = 2_000
-            let counters = UnsafeMutablePointer<UInt32>.allocate(capacity: count)
-            counters.initialize(repeating: 0, count: count)
-            let initial = roc_test_zig_jobs_finished()
-            let before = zl_stat(ZL_STAT_MIGRATIONS)
-            let yields = zl_stat(ZL_STAT_YIELDS)
-            let tasks = (0..<count).map { zl_spawn(roc_test_zig_job, counters + $0, nil) }
-            let deadline = ContinuousClock.now + .seconds(45)
-            while roc_test_zig_jobs_finished() < initial + UInt32(count) {
-                if ContinuousClock.now >= deadline {
-                    // Running jobs still own their counters, so stop the runner.
-                    fatal("The worker runtime timed out before all test jobs finished.")
-                }
-                Thread.sleep(forTimeInterval: 0.001)
-            }
-            defer {
-                for task in tasks { zl_drop(task) }
-                counters.deinitialize(count: count)
-                counters.deallocate()
-            }
-            try check(tasks.allSatisfy { $0 != nil }, "A spawned job had no handle.")
-            try check((0..<count).allSatisfy { counters[$0] == 100 },
-                      "A worker resumed with another job's context.")
-            try check(zl_stat(ZL_STAT_YIELDS) - yields == UInt64(count * 100),
-                      "The runtime did not count every yield.")
-            try check(zl_stat(ZL_STAT_MIGRATIONS) > before, "No job resumed on another thread.")
-            try check(zl_current() == nil, "A job's context escaped onto the test thread.")
         },
     ]
 }

@@ -23,6 +23,7 @@ enum ReplayModels {
         TcpPolicyModelTests.model: .replay(TcpPolicyModelTests.replay),
         TurnQueueModelTests.model: .replay(TurnQueueModelTests.replay),
         WorkerPoolModelTests.model: .replay(WorkerPoolModelTests.replay),
+        "worker_turns": .witnessOnly,
     ]
     private static let hostModels: [String: Model] = [
         KeyDispatchModelTests.model: .replay(KeyDispatchModelTests.replay),

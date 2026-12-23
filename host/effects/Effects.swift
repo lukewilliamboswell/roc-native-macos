@@ -31,6 +31,11 @@ package protocol ServiceHandler: RequestOwner {
     func takeWork(into work: inout WorkCounters)
     /// Whether nothing goes on but by the clock.
     func isAtRest() -> Bool
+    /// How many jobs compute, once nothing else changes until the clock moves. Nil before.
+    func computing() -> Int?
+    /// From now on note whether one of those that compute answers.
+    func watchComputing()
+    var watchedEnded: Bool { get }
     /// What the page waits for, if all of it are jobs that rest. Nil otherwise.
     var restingWork: RestingWork? { get }
     /// From now on the clock of the waits and timeouts of jobs moves only by
@@ -92,6 +97,9 @@ extension ServiceHandler {
     package func updatedJobSummary() -> String { "" }
     package func takeWork(into work: inout WorkCounters) {}
     package func isAtRest() -> Bool { true }
+    package func computing() -> Int? { 0 }
+    package func watchComputing() {}
+    package var watchedEnded: Bool { false }
     package var restingWork: RestingWork? { nil }
     package func holdClock() {}
     package func moveClock(by milliseconds: UInt64) -> Bool { true }

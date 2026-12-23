@@ -49,12 +49,13 @@ enum Runner {
             }
         }
         // All pools of a process share its threads, so the first one mustn't choose how many.
-        if arguments.first == Share.option || isChild(arguments) { WorkerRuntime.start(limit: 8) }
         if arguments.first == Share.option {
+            WorkerRuntime.start(limit: 8)
             exit(run(Share(arguments), of: cases) ? 0 : 1)
         }
         let selected = select(cases, arguments)
         if isChild(arguments) {
+            WorkerRuntime.start(limit: selected[0].process?.threads ?? 8)
             exit(run(selected[0], limit: CaseLimit(), judged: arguments[0] == ChildRun.ownOption) == nil ? 1 : 0)
         }
         exit(supervise(selected, arguments) ? 0 : 1)

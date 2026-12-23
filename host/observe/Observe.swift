@@ -344,6 +344,8 @@ package final class Observe: Sendable {
         current?.step(model, instance, "", state)
     }
 
+    package var recordsSteps: Bool { detail != .summary }
+
     package func handleTable(_ owner: String) -> HandleTable.Record? {
         guard detail != .summary else { return nil }
         let instance = "\(owner)-\(nextID())"

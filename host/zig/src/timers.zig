@@ -1,45 +1,56 @@
 const std = @import("std");
 const coro = @import("coro");
+const c = @import("zl_header");
 const stop = @import("stop.zig");
+const turn = @import("turns.zig");
+const runtime = @import("runtime.zig");
 const Task = @import("wait.zig").Task;
 
 // The deadlines of all waits, on a thread of their own. zio keeps a timer on
 // the executor that armed it, where it fires only when that executor's task
 // lets go, so a job that computes would delay another job's sleep for as long
-// as it ran. The same thread interrupts stopped tasks until they end.
+// as it ran. The same thread interrupts stopped tasks until they end, and ends slices.
+//
+// The turns (`turns.zig`) are under the same lock, so that no wake-up can come between
+// a look at them and a sleep.
 
 const allocator = std.heap.c_allocator;
 
 /// How long a stopped task has to end by itself, and between two interrupts.
 const patience_ms = 1;
 const again_ms = 10;
+/// How long a task computes before others come first, and the longest time
+/// between two signals that ask it to give way.
+const slice_ms = 10;
+const longest_nudge_ms = 8;
 
 /// A task waits for one deadline at a time, so it holds its own entries.
 pub const Entry = struct {
     /// A `look` is a wait for what other work frees, such as a lock, and `peer` one
-    /// for something outside the app.
-    due_to: enum { wake, look, peer, interrupt },
+    /// for something outside the app. A `slice` ends the first slice, or the time that
+    /// a task has to give way before its thread counts as lent. A `nudge` asks it again.
+    due_to: enum { wake, look, peer, slice, interrupt, nudge },
     due: u64 = 0,
     /// Its place in the heap, plus one. Zero when it is not armed.
     place: usize = 0,
-    /// The task has ended, so it is armed no more.
-    over: bool = false,
     /// The mark at the task's last look, or zero before the first.
     looked: u64 = 0,
 
     fn task(entry: *Entry) *Task {
         return switch (entry.due_to) {
             .wake, .look, .peer => @fieldParentPtr("timer", entry),
+            .slice => @fieldParentPtr("slice", entry),
             .interrupt => @fieldParentPtr("pursuit", entry),
+            .nudge => @fieldParentPtr("nudge", entry),
         };
     }
 
     fn heap(entry: *Entry) *Heap {
-        return if (entry.due_to == .wake) &waits else &others;
+        return if (entry.due_to == .wake or entry.due_to == .slice) &waits else &others;
     }
 };
 
-var mutex: coro.Mutex = .init();
+pub var mutex: coro.Mutex = .init();
 var changed: coro.Condition = .init();
 var started = false;
 /// The waits that end at a time of `clock`, and what is due by the Mac's own.
@@ -50,10 +61,12 @@ var others: Heap = .{};
 var held = std.atomic.Value(u64).init(0);
 /// How far the clock was moved ahead of the Mac's.
 var ahead = std.atomic.Value(u64).init(0);
-/// Waits that the timer thread or an event ended, and those of them whose task
-/// went on.
-var fired: u64 = 0;
-var taken: u64 = 0;
+/// The places in line. Whoever asks for a job takes one, and so does each wake.
+var places = std.atomic.Value(u64).init(0);
+pub var turns: turn.Turns = .{ .limit = 1, .slices = false };
+/// Tasks that have a thread now, whose wake-up a thread that computes on would keep
+/// to itself. The timer thread sends it.
+var to_send: ?*Task = null;
 var marks = std.atomic.Value(u64).init(0);
 
 /// Nanoseconds on the clock of the waits.
@@ -108,12 +121,13 @@ pub fn mark() callconv(.c) u64 {
     return marks.fetchAdd(1, .acq_rel) + 1;
 }
 
-/// Whether every task whose wait has ended knows it, and every task that looks
-/// for what other work frees has looked again since `since`.
+/// Whether nothing is due: no wait or slice, no task that is to give way, and no task
+/// that has not looked for what other work frees since `since`. The host heard of
+/// each task that woke before this says so.
 pub fn settled(since: u64) callconv(.c) u8 {
     mutex.lock();
     defer mutex.unlock();
-    if (fired != taken) return 0;
+    if (to_send != null or turns.isAsking()) return 0;
     if (waits.first()) |entry| {
         if (entry.due <= clock()) return 0;
     }
@@ -155,47 +169,275 @@ pub fn looks(task: *Task) void {
     task.timer.looked = marks.load(.acquire);
 }
 
-/// After this the timer thread does not touch the task's wait. Whether it
-/// ended the wait. The host then hears that the task goes on, before `goesOn`.
-pub fn disarm(task: *Task) bool {
+/// After this neither the timer thread nor an event touches the task's wait.
+/// The caller has let go of its event.
+pub fn disarm(task: *Task) void {
     mutex.lock();
     defer mutex.unlock();
-    if (task.timer.place != 0) task.timer.heap().remove(task.timer.place - 1);
-    return task.expired.load(.acquire);
+    cancel(&task.timer);
+    task.next = null;
 }
 
-/// Set an event. One that a task waits for ends the wait, at once for `settled`.
+/// Set an event. One that a task waits for ends the wait.
 pub fn set(state: *std.atomic.Value(usize), to: usize) usize {
     mutex.lock();
     defer mutex.unlock();
     const previous = state.swap(to, .acq_rel);
-    if (previous > to) fired += 1;
+    if (previous > to) ready(@ptrFromInt(previous));
     return previous;
 }
 
-pub fn goesOn() void {
+// MARK: Turns
+
+/// Before the first task. `slices` says whether a task can give way.
+pub fn begin(limit: u32, slices: bool) void {
     mutex.lock();
     defer mutex.unlock();
-    taken += 1;
+    turns = .{ .limit = limit, .slices = slices };
+}
+
+pub fn place() callconv(.c) u64 {
+    return places.fetchAdd(1, .monotonic) + 1;
+}
+
+/// The next step of the task is in line from now, or once it has ended this one.
+/// `number` is that of the run that begins.
+pub fn order(task: *Task, at: u64, number: u64) void {
+    mutex.lock();
+    defer mutex.unlock();
+    queue(task, .{ .place = at, .age = at, .run = number });
+}
+
+/// What the task waited for has come. Under the lock.
+fn ready(task: *Task) void {
+    queue(task, wakes(task));
+}
+
+fn wakes(task: *Task) Task.Next {
+    return .{ .place = place(), .age = task.turn.age, .run = task.run + 1, .woke = true };
+}
+
+fn queue(task: *Task, next: Task.Next) void {
+    // A stopped task unwinds without a turn, and `stop` has woken it.
+    if (task.stopped.load(.acquire) or task.over) return;
+    // It has its thread still, or a turn that another cause gave it.
+    if (task.turn.at != .away) {
+        task.next = next;
+        return;
+    }
+    enter(task, next);
+    deal(.another);
+}
+
+fn enter(task: *Task, next: Task.Next) void {
+    task.next = null;
+    task.run = next.run;
+    if (next.woke) c.zl_host_woke(task.context, task.run);
+    say(c.ZL_TURN_ENTER, task, next.place, next.age);
+    turns.enter(&task.turn, next.place, next.age);
+}
+
+/// The task lets its thread go until the next order, or until its wait has ended. One
+/// that waits for nothing any more, or only yields, goes behind those that are in line.
+pub fn leave(task: *Task, why: enum { waits, waited, yields }) void {
+    mutex.lock();
+    defer mutex.unlock();
+    takeTurn(task);
+    switch (why) {
+        .waits => {},
+        .waited => task.next = wakes(task),
+        .yields => task.next = .{ .place = place(), .age = task.turn.age, .run = task.run },
+    }
+    if (!task.stopped.load(.acquire)) if (task.next) |next| enter(task, next);
+    deal(.leaving);
+}
+
+/// Whether the running task is to give way.
+pub fn isToGiveWay(task: *Task) bool {
+    mutex.lock();
+    defer mutex.unlock();
+    return task.turn.at == .past and (task.turn.asked or task.turn.lent);
+}
+
+/// The task has let its thread go, and goes on when its turn comes. One that need not
+/// give way any more, or was stopped meanwhile, still has its turn and goes on at once.
+pub fn giveWay(task: *Task) void {
+    mutex.lock();
+    defer mutex.unlock();
+    if (task.turn.at != .past or !(task.turn.asked or task.turn.lent)) return;
+    _ = task.slices.fetchAdd(1, .monotonic);
+    cancel(&task.slice);
+    cancel(&task.nudge);
+    task.has_turn.store(false, .release);
+    say(c.ZL_TURN_GAVE, task, 0, 0);
+    turns.gaveWay(&task.turn);
+    deal(.leaving);
+}
+
+fn takeTurn(task: *Task) void {
+    cancel(&task.slice);
+    cancel(&task.nudge);
+    task.has_turn.store(false, .release);
+    if (task.turn.at != .away) say(c.ZL_TURN_LEAVE, task, 0, 0);
+    turns.leave(&task.turn);
+}
+
+/// Carry out what follows from a change of the turns. `by` says whether this thread is
+/// about to look for its next task.
+pub fn deal(by: enum { leaving, another }) void {
+    while (turns.next()) |change| switch (change) {
+        .given => |given| {
+            const task: *Task = @fieldParentPtr("turn", given);
+            say(c.ZL_TURN_GIVEN, task, if (given.at == .first) 1 else 2, 0);
+            if (turns.slices and given.at == .first) add(&task.slice, clock() +| slice_ms * std.time.ns_per_ms);
+            task.has_turn.store(true, .release);
+            if (by == .another and runtime.running() != null) {
+                // It can see its turn before the signal, and have another by now.
+                if (task.is_to_send) continue;
+                task.is_to_send = true;
+                task.retain();
+                task.to_send = to_send;
+                to_send = task;
+                changed.signal();
+            } else task.signal.raise();
+        },
+        .asked => |asked| {
+            const task: *Task = @fieldParentPtr("turn", asked);
+            say(c.ZL_TURN_ASKED, task, 0, 0);
+            task.nudges = 0;
+            cancel(&task.nudge);
+            add(&task.nudge, coro.now());
+            cancel(&task.slice);
+            add(&task.slice, clock() +| slice_ms * std.time.ns_per_ms);
+        },
+    };
+    if (said) say(c.ZL_TURN_DEALT, null, 0, 0);
+    said = false;
+}
+
+/// Steps since the last whole state in the recording.
+var steps: usize = steps_at_once;
+/// A validated window has at most 200 steps (scripts/src/Validate.roc). A new
+/// one starts before a step that causes others, so this leaves room for those.
+const steps_at_once = 100;
+/// Whether something was recorded since the last time that nothing was left to do.
+var said = false;
+var whole: std.ArrayList(i64) = .empty;
+
+/// Record a step. What causes others is recorded before it is done, and so can start
+/// with the whole state.
+fn say(step: u8, of: ?*Task, at: u64, age: u64) void {
+    if (c.zl_host_records_turns() == 0) {
+        steps = steps_at_once;
+        said = false;
+        return;
+    }
+    if (step < c.ZL_TURN_GIVEN) {
+        if (steps >= steps_at_once) saveTurns();
+        said = true;
+    } else if (!said) return;
+    steps += 1;
+    c.zl_host_turn(step, if (of) |task| task.number else 0, at, age);
+}
+
+fn saveTurns() void {
+    steps = 0;
+    whole.clearRetainingCapacity();
+    const count = turns.line.items.items.len + turns.aside.items.items.len + turns.count;
+    whole.ensureTotalCapacity(allocator, 3 + 6 * count) catch @panic("could not allocate a recording of the turns");
+    whole.appendSliceAssumeCapacity(&.{ @intCast(turns.limit), @intFromBool(turns.slices), @intCast(count) });
+    for ([_][]const *turn.Turn{ turns.line.items.items, turns.aside.items.items, turns.threads[0..turns.count] }) |some| {
+        for (some) |one| {
+            const task: *Task = @fieldParentPtr("turn", one);
+            const at: i64 = switch (one.at) {
+                .queued => 0,
+                .first => 1,
+                .past => 2,
+                .aside => 3,
+                .leaving => 4,
+                .away => unreachable,
+            };
+            whole.appendSliceAssumeCapacity(&.{ @intCast(task.number), at, @intCast(one.place), @intCast(one.age), @intFromBool(one.lent), @intFromBool(one.asked) });
+        }
+    }
+    c.zl_host_turns(whole.items.ptr, whole.items.len);
+}
+
+/// The slice of the task is over, or it has not given way for a whole one.
+fn sliceEnded(task: *Task) void {
+    if (task.turn.at == .first) {
+        say(c.ZL_TURN_OVER, task, 0, 0);
+        turns.over(&task.turn);
+        c.zl_host_past(task.context, task.run);
+    } else if (task.turn.asked) {
+        if (!turns.canLend()) {
+            add(&task.slice, clock() +| slice_ms * std.time.ns_per_ms);
+            return;
+        }
+        say(c.ZL_TURN_LEND, task, 0, 0);
+        turns.lend(&task.turn);
+    }
+    deal(.another);
+}
+
+fn nudge(task: *Task) void {
+    if (!task.turn.asked and !task.turn.lent) return;
+    if (task.nudges > 0) _ = task.refusals.fetchAdd(1, .monotonic);
+    stop.slice(task);
+    const pause = @min(longest_nudge_ms, @as(u64, 1) << @min(task.nudges, 3));
+    task.nudges +|= 1;
+    add(&task.nudge, after(pause));
+}
+
+/// `stopped` is set. Whether the task has a thread, and so is to be interrupted. One
+/// that has none unwinds without a turn, because one thread is given to nobody.
+pub fn stopped(task: *Task) void {
+    mutex.lock();
+    defer mutex.unlock();
+    if (task.over) return;
+    cancel(&task.slice);
+    cancel(&task.nudge);
+    if (task.turn.at != .away) say(if (task.turn.hasThread()) c.ZL_TURN_STOP else c.ZL_TURN_LEAVE, task, 0, 0);
+    const has_thread = turns.stop(&task.turn);
+    deal(.another);
+    // `Task.onThread` pursues one that gets a thread later.
+    if (has_thread and task.pursuit.place == 0 and !task.landed) add(&task.pursuit, after(patience_ms));
 }
 
 /// Interrupt a stopped task until it ends or lets its thread go. Most end first.
 pub fn pursue(task: *Task) void {
     mutex.lock();
     defer mutex.unlock();
-    if (!task.pursuit.over and task.pursuit.place == 0) add(&task.pursuit, after(patience_ms));
+    if (!task.landed and task.pursuit.place == 0) add(&task.pursuit, after(patience_ms));
+}
+
+/// The stopped task has left Roc's code for good, so it needs no more signals.
+pub fn landed(task: *Task) void {
+    mutex.lock();
+    defer mutex.unlock();
+    task.landed = true;
+    cancel(&task.pursuit);
+    cancel(&task.slice);
+    cancel(&task.nudge);
 }
 
 /// After this the timer thread does not touch the task.
 pub fn ended(task: *Task) void {
     mutex.lock();
     defer mutex.unlock();
-    task.pursuit.over = true;
-    if (task.pursuit.place != 0) others.remove(task.pursuit.place - 1);
+    task.landed = true;
+    task.over = true;
+    cancel(&task.pursuit);
+    takeTurn(task);
+    deal(.leaving);
 }
 
 fn after(ms: u64) u64 {
     return coro.now() +| ms *| std.time.ns_per_ms;
+}
+
+fn cancel(entry: *Entry) void {
+    if (entry.place != 0) entry.heap().remove(entry.place - 1);
 }
 
 fn add(entry: *Entry, due: u64) void {
@@ -221,6 +463,12 @@ fn wait() ?u64 {
 fn run() void {
     mutex.lock();
     while (true) {
+        while (to_send) |task| {
+            to_send = task.to_send;
+            task.is_to_send = false;
+            task.signal.raise();
+            task.release();
+        }
         const left = wait() orelse {
             changed.wait(&mutex);
             continue;
@@ -230,15 +478,27 @@ fn run() void {
             continue;
         }
         if (waits.first()) |entry| {
-            if (entry.due <= clock()) wake(entry);
+            if (entry.due <= clock()) {
+                if (entry.due_to == .wake) {
+                    wake(entry);
+                } else {
+                    waits.remove(0);
+                    sliceEnded(entry.task());
+                }
+                continue;
+            }
         }
         const entry = others.first() orelse continue;
         if (entry.due > coro.now()) continue;
-        if (entry.due_to != .interrupt) {
+        if (entry.due_to == .look or entry.due_to == .peer) {
             wake(entry);
             continue;
         }
         others.remove(0);
+        if (entry.due_to == .nudge) {
+            nudge(entry.task());
+            continue;
+        }
         // Under the lock, so the task has not ended and still has its thread.
         // `Task.onThread` arms it again if it has none.
         if (stop.interrupt(entry.task())) add(entry, after(again_ms));
@@ -247,10 +507,7 @@ fn run() void {
 
 fn wake(entry: *Entry) void {
     entry.heap().remove(0);
-    fired += 1;
-    const task = entry.task();
-    task.expired.store(true, .release);
-    task.signal.raise();
+    ready(entry.task());
 }
 
 /// A binary heap, the earliest deadline first.

@@ -3589,6 +3589,8 @@ sql_workers =
 	\\ORDER BY r.second;
 	\\
 	\\-- 4. Ended jobs, with time waiting for a free worker, time in Roc and waits in hosted functions.
+	\\--    `ready_ms` is how long a started job could have run and had no thread. `gave_way` counts
+	\\--    how often it let others go first after a slice of 10 ms.
 	\\--    A job whose cpu_ms is far below its run_ms waited for a processor, a lock or the system.
 	\\-- `task_peak_mib` is the largest peak of any job of the task. Compare it with `limit_mib`.
 	\\-- The peak of a `lost-memory` job has the size that it asked for as it passed its limit.
@@ -3612,6 +3614,7 @@ sql_workers =
 	\\           ROUND(j.queued_ns / 1000000.0, 2) AS queued_ms,
 	\\           ROUND((j.started_ns - j.queued_ns) / 1000000.0, 2) AS wait_ms,
 	\\           ROUND(j.run_ns / 1000000.0, 2) AS run_ms, ROUND(j.cpu_ns / 1000000.0, 2) AS cpu_ms, j.waits,
+	\\           ROUND(j.ready_ns / 1000000.0, 2) AS ready_ms, j.gave_way, j.refusals,
 	\\           ROUND((j.cancel_done_ns - j.cancel_requested_ns) / 1000000.0, 2) AS stop_ms, j.stop_tries,
 	\\           ROUND((j.ended_ns - j.queued_ns) / 1000000.0, 2) AS total_ms,
 	\\           j.alloc_calls, j.alloc_bytes, j.prepare_alloc_calls, j.prepare_alloc_bytes,
@@ -3629,6 +3632,9 @@ sql_workers =
 	\\--    what the jobs' own calls allocated, and `prepare_alloc_bytes` what the
 	\\--    preparations did. A task that prepares for nearly every job gets no use of
 	\\--    what its workers keep: its input changes each time, or its jobs are stopped.
+	\\--    `gave_way` counts how often its jobs let others go first after a slice, and
+	\\--    `refusals` how often one was asked once more because it was in a call of the
+	\\--    host. `ready_ms` is how long its started jobs had no thread though they could run.
 	\\WITH
 	\\wanted (family) AS (SELECT 'worker_jobs'),
 	\\evidence AS (
@@ -3649,7 +3655,9 @@ sql_workers =
 	\\           SUM(prepare_alloc_calls > 0) AS prepared,
 	\\           SUM(alloc_calls) AS alloc_calls, SUM(alloc_bytes) AS alloc_bytes,
 	\\           SUM(prepare_alloc_calls) AS prepare_alloc_calls, SUM(prepare_alloc_bytes) AS prepare_alloc_bytes,
-	\\           ROUND(MAX(retained_bytes) / 1048576.0, 2) AS most_kept_mib
+	\\           ROUND(MAX(retained_bytes) / 1048576.0, 2) AS most_kept_mib,
+	\\           SUM(waits) AS waits, SUM(gave_way) AS gave_way, SUM(refusals) AS refusals,
+	\\           ROUND(SUM(ready_ns) / 1000000.0, 2) AS ready_ms, ROUND(MAX(ready_ns) / 1000000.0, 2) AS longest_ready_ms
 	\\    FROM worker_jobs GROUP BY task
 	\\)
 	\\SELECT e.evidence_status, e.evidence_reason, r.*

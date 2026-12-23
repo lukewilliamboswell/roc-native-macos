@@ -898,7 +898,14 @@ used, as `memory_limit` counts it. For a job that passed its limit it has the si
 that the job asked for as it ended. `declared_bytes` is that limit, or zero for
 none, and `retained_bytes` is what the worker still holds after the job, such as
 a prepared state. All three are zero for a job that never ran.
-`slices, restarts` and `reserved_bytes` are zero on macOS.
+`gave_way` counts how often the job let its thread go after a
+xref:architecture-services.adoc#slices[slice], so that others could run.
+`refusals` counts how often it was asked once more to do so, because it was in a
+call of the host. `slices` counts the stretches between which it had no thread, so
+it is one more than `waits` and `gave_way` together, and zero for a job that never
+ran. `ready_ns` is how long the job could have run after it was given to a worker,
+and had no thread. It is part of neither `run_ns` nor the waits.
+`restarts` and `reserved_bytes` are zero on macOS.
 
 `alloc_calls` and `alloc_bytes` count the Roc allocations of the job's own
 call, as the same columns of `turns` do for a turn. They follow from the job's
@@ -1146,5 +1153,5 @@ and null.
 [#capture-reserved]
 == Other families
 
-The shared tables `messages, preempt_ticker, worker_slices`,
-`worker_budget` and `native_calls` are `unavailable` on macOS.
+The shared tables `messages, worker_slices, worker_budget` and `native_calls`
+are `unavailable` on macOS. The `roc-work` spans have the stretches of each job.

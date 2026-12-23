@@ -430,7 +430,10 @@ enum ObserveSchema {
             prepare_alloc_calls INTEGER NOT NULL,
             prepare_alloc_bytes INTEGER NOT NULL,
             waits INTEGER NOT NULL,
-            stop_tries INTEGER NOT NULL
+            stop_tries INTEGER NOT NULL,
+            gave_way INTEGER NOT NULL,
+            refusals INTEGER NOT NULL,
+            ready_ns INTEGER NOT NULL
         );
         CREATE INDEX worker_jobs_by_task ON worker_jobs (task);
 
@@ -445,22 +448,6 @@ enum ObserveSchema {
             ip INTEGER NOT NULL
         );
         CREATE INDEX worker_slices_by_job ON worker_slices (job_id, start_ns);
-
-        CREATE TABLE preempt_ticker (
-            id INTEGER PRIMARY KEY,
-            thread_id INTEGER NOT NULL REFERENCES threads (id),
-            ts_ns INTEGER NOT NULL,
-            attempts INTEGER NOT NULL,
-            deliveries INTEGER NOT NULL,
-            refused_depth INTEGER NOT NULL,
-            refused_fiber INTEGER NOT NULL,
-            refused_outside INTEGER NOT NULL,
-            refused_want INTEGER NOT NULL,
-            retries INTEGER NOT NULL,
-            upkeep INTEGER NOT NULL,
-            apc_failures INTEGER NOT NULL
-        );
-        CREATE INDEX preempt_ticker_by_ts ON preempt_ticker (ts_ns);
 
         CREATE TABLE worker_budget (
             id INTEGER PRIMARY KEY,

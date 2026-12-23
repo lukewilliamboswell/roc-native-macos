@@ -40,7 +40,13 @@ _Noreturn void zl_host_fatal(const char *message, uint64_t length) {
     _Exit(73);
 }
 
-static atomic_uint parked, resumed;
+static zl_task *spawn(zl_step step, void *context, void *guard) {
+    zl_task *task = zl_spawn(step, context, guard);
+    if (task != NULL) zl_wake(task, zl_place(), 1);
+    return task;
+}
+
+static atomic_uint parked, resumed, woken_waits;
 static atomic_bool parked_for_peer;
 static _Atomic(void (*)(void)) as_it_parks;
 void zl_host_parked(void *context, uint8_t kind) {
@@ -55,6 +61,16 @@ void zl_host_resumed(void *context, uint8_t kind) {
     (void)kind;
     atomic_fetch_add(&resumed, 1);
 }
+// They run under the runtime's lock, on any thread. An order is no end of a wait.
+void zl_host_woke(void *context, uint64_t order) {
+    (void)context;
+    check(order > 1, "each end of a wait begins a run");
+    atomic_fetch_add(&woken_waits, 1);
+}
+void zl_host_past(void *context, uint64_t order) { (void)context, (void)order; }
+uint8_t zl_host_records_turns(void) { return 0; }
+void zl_host_turn(uint8_t step, uint64_t task, uint64_t place, uint64_t age) { (void)step, (void)task, (void)place, (void)age; }
+void zl_host_turns(const int64_t *values, uint64_t count) { (void)values, (void)count; }
 uint8_t zl_host_wait_begins(uint64_t handle) {
     check(handle == 0, "a sleep names no handle");
     return zl_current() == NULL ? 254 : 0;
@@ -101,6 +117,21 @@ uint8_t zl_host_stream_offer(RocList update, zl_event **room) {
     return 0;
 }
 
+static uint64_t milliseconds(void) {
+    struct timespec now;
+    check(clock_gettime(CLOCK_MONOTONIC, &now) == 0, "read monotonic clock");
+    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+
+#define AWAIT(ok, what) \
+    do { \
+        const uint64_t begun = milliseconds(); \
+        while (!(ok)) { \
+            check(milliseconds() - begun < 30000, "within 30 seconds, " what); \
+            sched_yield(); \
+        } \
+    } while (0)
+
 static void *start_concurrently(void *unused) {
     (void)unused;
     while (!atomic_load(&start_now)) {
@@ -140,8 +171,8 @@ static void wait_for_completed(uint64_t count) {
 
 static void stress(void) {
     check(zl_current() == NULL, "the pre-start caller is not a coroutine");
-    check(zl_start(0, 0) == 0, "reject zero executors");
-    check(zl_start(UINT32_MAX, 0) == 0, "reject an invalid executor count");
+    check(zl_start(0, 0) == 0, "reject a limit of zero");
+    check(zl_start(UINT32_MAX, 0) == 0, "reject a limit with too many threads");
     check(zl_start(1, UINT64_MAX) == 0, "reject stack-size overflow");
 
     pthread_t threads[starters];
@@ -159,9 +190,9 @@ static void stress(void) {
     unsigned contexts[tasks - 1];
     zl_task *handles[tasks];
     for (unsigned i = 0; i < tasks - 1; i++) {
-        handles[i] = zl_spawn(task, &contexts[i], NULL);
+        handles[i] = spawn(task, &contexts[i], NULL);
     }
-    handles[tasks - 1] = zl_spawn(task, NULL, NULL);
+    handles[tasks - 1] = spawn(task, NULL, NULL);
     wait_for_completed(tasks);
     for (unsigned i = 0; i < tasks; i++) {
         check(handles[i] != NULL, "spawn returned a handle");
@@ -197,22 +228,17 @@ static void startup_failure(void) {
     check(status == 0, "executor startup fails with no descriptors available");
 
     check(zl_start(1, 2 * 1024 * 1024) == 1, "startup can retry after a kqueue failure");
-    zl_task *handle = zl_spawn(fixed_stack_task, NULL, NULL);
+    zl_task *handle = spawn(fixed_stack_task, NULL, NULL);
     wait_for_completed(1);
     zl_drop(handle);
 }
 
 static uint8_t nest(void *context) {
-    (void)zl_spawn(task, context, NULL);
+    (void)spawn(task, context, NULL);
     check(false, "a nested submission must stop before zio can yield");
     return 0;
 }
 
-static uint64_t milliseconds(void) {
-    struct timespec now;
-    check(clock_gettime(CLOCK_MONOTONIC, &now) == 0, "read monotonic clock");
-    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
-}
 
 // Each case that waits runs as one step on a coroutine.
 static uint8_t wait_cases(void *context) {
@@ -228,8 +254,11 @@ static uint8_t wait_cases(void *context) {
     check(milliseconds() - start >= 19, "the deadline was early");
     start = milliseconds();
     check(zl_sleep(20) == ZL_WAIT_DONE && milliseconds() - start >= 19, "a sleep was early");
-    check(zl_sleep(0) == ZL_WAIT_DONE, "a sleep of nothing ends");
-    check(atomic_load(&parked) == 3 && atomic_load(&resumed) == 3, "each wait parked once");
+    check(atomic_load(&parked) == 2 && atomic_load(&resumed) == 2, "each wait parked once");
+    // Each finds its turn before the timer thread could send it.
+    enum { nothings = 1000 };
+    for (int i = 0; i < nothings; ++i) check(zl_sleep(0) == ZL_WAIT_DONE, "a sleep of nothing ends");
+    check(atomic_load(&parked) == 2 + nothings && atomic_load(&resumed) == 2 + nothings, "each sleep of nothing parked once");
     const RocList update = { .length = 3 };
     room_event = event;
     zl_event_set(event);
@@ -275,7 +304,7 @@ static uint8_t sleep_until_stopped(void *context) {
     return 0;
 }
 
-// One thread computes on every executor but one. Its sleeper must still wake.
+// Two compute, and no job gives way here. The sleeper still wakes, on another thread.
 static atomic_bool let_go;
 static uint8_t compute(void *context) {
     atomic_fetch_add((atomic_uint *)context, 1);
@@ -320,67 +349,68 @@ static void waits(void) {
     check(roc_wait_sleep(1) == 254 && roc_wait_stored() == 254 && roc_wait_read() == 254, "the hosted functions refuse a caller outside a task");
     check(roc_wait_tcp_connect((RocList){ .length = 3 }).length == 254, "a connection refuses a caller outside a task");
     check(roc_stream_emit((RocList){ .length = 3 }) == 254, "a stream's update refuses a caller outside a task");
-    check(zl_start(4, 0) == 1, "start the runtime");
+    check(zl_start(1, 0) == 1, "start the runtime");
     zl_event *event = zl_event_new();
-    zl_task *handle = zl_spawn(wait_cases, event, NULL);
+    zl_task *handle = spawn(wait_cases, event, NULL);
     wait_for_completed(1);
     zl_drop(handle);
     zl_event_free(event);
 
     unsigned wanted = 3;
-    handle = zl_spawn(count_steps, &wanted, NULL);
+    handle = spawn(count_steps, &wanted, NULL);
     for (unsigned step = 1; step < wanted; step++) {
-        while (atomic_load(&steps) < step) sched_yield();
-        zl_wake(handle);
+        AWAIT(atomic_load(&steps) >= step, "the task took its step");
+        zl_wake(handle, zl_place(), step + 1);
     }
     wait_for_completed(2);
     zl_drop(handle);
 
     atomic_uint computing = 0;
-    handle = zl_spawn(nap, NULL, NULL);
-    while (atomic_load(&parked) < 4) sched_yield();
-    zl_task *busy[3];
-    for (unsigned i = 0; i < 3; i++) busy[i] = zl_spawn(compute, &computing, NULL);
-    while (atomic_load(&computing) < 3) sched_yield();
+    handle = spawn(nap, NULL, NULL);
+    AWAIT(atomic_load(&parked) >= 4, "the sleeper waited");
+    zl_task *busy[2];
+    for (unsigned i = 0; i < 2; i++) busy[i] = spawn(compute, &computing, NULL);
+    AWAIT(atomic_load(&computing) >= 2, "two tasks computed");
     const uint64_t start = milliseconds();
     while (!atomic_load(&woke)) {
         check(milliseconds() - start < 5000, "a sleeper waited for a task that computes");
         sched_yield();
     }
     atomic_store(&let_go, true);
-    wait_for_completed(6);
+    wait_for_completed(5);
     zl_drop(handle);
-    for (unsigned i = 0; i < 3; i++) zl_drop(busy[i]);
+    for (unsigned i = 0; i < 2; i++) zl_drop(busy[i]);
 
     struct race race = { zl_event_new(), zl_event_new() };
-    zl_task *sides[2] = { zl_spawn(race_waiter, &race, NULL), zl_spawn(race_setter, &race, NULL) };
-    wait_for_completed(8);
+    zl_task *sides[2] = { spawn(race_waiter, &race, NULL), spawn(race_setter, &race, NULL) };
+    wait_for_completed(7);
     zl_drop(sides[0]);
     zl_drop(sides[1]);
     zl_event_free(race.ping);
     zl_event_free(race.pong);
 
     zl_hold(1);
-    handle = zl_spawn(wait_on_a_held_clock, &tcp_steps, NULL);
-    wait_for_completed(9);
+    handle = spawn(wait_on_a_held_clock, &tcp_steps, NULL);
+    wait_for_completed(8);
     zl_drop(handle);
     zl_hold(0);
 
     static zl_task *asleep[sleepers];
     const unsigned before = atomic_load(&parked);
     for (unsigned i = 0; i < sleepers; i++) {
-        asleep[i] = zl_spawn(sleep_until_stopped, NULL, NULL);
+        asleep[i] = spawn(sleep_until_stopped, NULL, NULL);
         check(asleep[i] != NULL, "a stack for each sleeper");
     }
-    while (atomic_load(&parked) < before + sleepers) sched_yield();
+    AWAIT(atomic_load(&parked) >= before + sleepers, "every sleeper waited");
     for (unsigned i = 0; i < sleepers; i++) {
         zl_cancel(asleep[i]);
         // The owner may leave first.
         zl_drop(asleep[i]);
     }
-    wait_for_completed(9 + sleepers);
+    wait_for_completed(8 + sleepers);
     check(atomic_load(&stopped) == sleepers, "every sleeper was stopped");
     check(atomic_load(&parked) == atomic_load(&resumed), "every wait resumed");
+    check(atomic_load(&woken_waits) == atomic_load(&parked) - sleepers, "the host heard of each wait that ended by itself, once");
 }
 
 // The stops find this and expect code that no image holds, as `roc main.roc`
@@ -418,7 +448,8 @@ struct computing {
     uintptr_t image;
 };
 
-enum { executors = 4 };
+// Where no job gives way, as here, so many have a thread. One more is given to nobody.
+enum { limit = 1, executors = 2 * limit + 1 };
 static struct computing jobs[executors];
 
 static uint8_t spinning_job(void *context) {
@@ -522,8 +553,8 @@ static uint8_t racing_job(void *context) {
     return 0;
 }
 
-// It is stopped in its wait while other jobs hold every thread. Then it computes
-// on the thread that it gets, where only a signal can end it.
+// It is stopped in its wait while other jobs hold every thread that is given out. It
+// unwinds on the last one, and computes there, where only a signal can end it.
 static uint8_t starved_job(void *context) {
     struct computing *job = context;
     zl_event *event = zl_event_new();
@@ -571,9 +602,9 @@ static uint8_t unstopped_job(void *context) {
 static void run_jobs(zl_step step, unsigned count) {
     memset(jobs, 0, sizeof(jobs));
     for (unsigned i = 0; i < count; i++) jobs[i].image = images[i % 2];
-    for (unsigned i = 0; i < count; i++) jobs[i].handle = zl_spawn(step, &jobs[i], &jobs[i].guard);
+    for (unsigned i = 0; i < count; i++) jobs[i].handle = spawn(step, &jobs[i], &jobs[i].guard);
     for (unsigned i = 0; i < count; i++) {
-        while (!atomic_load(&jobs[i].running)) sched_yield();
+        AWAIT(atomic_load(&jobs[i].running), "each job started");
     }
 }
 
@@ -612,7 +643,7 @@ static void stops(unsigned races, unsigned strays) {
     generate(0);
     images[1] = images[0];
     // The jobs' stacks are small, so that `narrow_job` soon fills one.
-    check(zl_start(executors, 1024 * 1024) == 1, "start the runtime");
+    check(zl_start(limit, 1024 * 1024) == 1, "start the runtime");
     unsigned completed = 0;
     for (unsigned round = 0; round < 20; round++) {
         if (round == 10) generate(1);
@@ -658,7 +689,7 @@ static void stops(unsigned races, unsigned strays) {
     signals_before = zl_stat(ZL_STAT_SIGNALS);
     zl_cancel(jobs[0].handle);
     static struct computing later;
-    later.handle = zl_spawn(later_job, &later, NULL);
+    later.handle = spawn(later_job, &later, NULL);
     completed += 2;
     wait_for_completed(completed);
     zl_drop(jobs[0].handle);
@@ -687,16 +718,16 @@ static void stops(unsigned races, unsigned strays) {
     }
 
     static struct computing starved;
-    starved.handle = zl_spawn(starved_job, &starved, &starved.guard);
-    while (!atomic_load(&starved.running)) sched_yield();
+    starved.handle = spawn(starved_job, &starved, &starved.guard);
+    AWAIT(atomic_load(&starved.running), "the starved job started");
     run_jobs(host_job, executors);
     zl_cancel(starved.handle);
-    usleep(100 * 1000);
-    check(!atomic_load(&starved.unwound), "every thread was taken");
+    wait_for_completed(++completed);
+    check(atomic_load(&starved.unwound), "a stopped job waited for one that computes");
     for (unsigned i = 0; i < executors; i++) zl_cancel(jobs[i].handle);
     send_strays(strays);
     atomic_store(&host_done, true);
-    completed += executors + 1;
+    completed += executors;
     wait_for_completed(completed);
     for (unsigned i = 0; i < executors; i++) {
         check(atomic_load(&jobs[i].unwound), "a stop during an allocation ended the job later");
@@ -722,11 +753,11 @@ int main(int argc, char **argv) {
         stops((unsigned)strtoul(argv[2], NULL, 10), (unsigned)strtoul(argv[3], NULL, 10));
     } else if (argc == 2 && strcmp(argv[1], "nested") == 0) {
         check(zl_start(1, 0) == 1, "start the nested submission child");
-        (void)zl_spawn(nest, NULL, NULL);
+        (void)spawn(nest, NULL, NULL);
         wait_for_completed(1);
         check(false, "a null payload must not bypass the nested submission check");
     } else if (argc == 2 && strcmp(argv[1], "panic") == 0) {
-        (void)zl_spawn(task, NULL, NULL);
+        (void)spawn(task, NULL, NULL);
         check(false, "pre-start spawn must call zl_host_fatal");
     } else if (argc == 2 && strcmp(argv[1], "startup-failure") == 0) {
         startup_failure();

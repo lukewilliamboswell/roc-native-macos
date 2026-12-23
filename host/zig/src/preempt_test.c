@@ -148,12 +148,18 @@ static int fault_in_child(bool report, char *said, size_t room_to_say) {
         dup2(ends[1], STDERR_FILENO);
         if (report) zl_report_signals();
         else signal(SIGILL, at_fault);
-        check(zl_start(1, stack) == 1, "start the runtime");
+        check(zl_start(limit, stack) == 1, "start the runtime");
         test_code(&jobs_start, &jobs_end);
+        for (unsigned i = 0; i < limit; i++) begin(&many[i], counting_job), await(&many[i].running, "start of a job"), test_slice(many[i].handle);
         begin(&job, faulty_job);
         await(&job.running, "start of a job");
-        while (test_slices(job.handle) == 0) test_slice(job.handle), usleep(20);
+        for (unsigned turns = 0; test_slices(job.handle) == 0; turns++) {
+            check(turns < 1000000, "the job never gave way");
+            test_slice(job.handle);
+            usleep(20);
+        }
         atomic_store(&job.enough, true);
+        for (unsigned i = 0; i < limit; i++) atomic_store(&many[i].enough, true);
         await(&job.over, "fault");
     }
     close(ends[1]);
@@ -187,7 +193,7 @@ static void registers(uint64_t wanted) {
     for (unsigned i = 0; i < 2; i++) pthread_join(askers[i], NULL);
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) check(test_slices(many[i].handle) > 0, "job %u never gave way", i);
     const uint64_t all = slices(), moved = zl_stat(ZL_STAT_MIGRATIONS);
-    // Those without an executor can only end once the others let go.
+    // Those without a thread can only end once the others let go.
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) atomic_store(&many[i].enough, true);
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) end(&many[i]);
     printf("switches %llu, on another thread %llu\n", (unsigned long long)all, (unsigned long long)moved);
@@ -215,18 +221,14 @@ static uint64_t stops_among_slices(unsigned rounds) {
     return gave_way;
 }
 
-// Holds every executor but one, or lets a job be away while something happens.
-static struct job others[executors];
+// Stops a job that is away. It has the thread that the job let go.
 static struct job *victim;
 static uint64_t turns_at_stop;
 static uint8_t stopping_job(void *context) {
     struct job *job = context;
     atomic_store(&job->running, true);
-    while (test_slices(victim->handle) == 0) {
-        test_slice(victim->handle);
-        zl_yield();
-    }
-    // The victim is away, and this has the only free executor.
+    // The victim is away, and gets no thread while the elders compute.
+    check(test_slices(victim->handle) == 1, "a job started where another had given way %u times", test_slices(victim->handle));
     turns_at_stop = victim->turns;
     zl_cancel(victim->handle);
     atomic_store(&job->over, true);
@@ -240,23 +242,58 @@ static void ask_often(struct job *job, unsigned times) {
     }
 }
 
+// Nobody asks here but the timer thread. The oldest jobs are never interrupted, and
+// each of the others gets its slice while they compute.
+static void turns(void) {
+    static struct job line[limit + 4];
+    enum { jobs = limit + 4 };
+    for (unsigned i = 0; i < limit; i++) begin(&line[i], counting_job), await(&line[i].running, "start of a job");
+    usleep(50 * 1000);
+    for (unsigned i = 0; i < limit; i++) check(test_slices(line[i].handle) == 0, "a job gave way while all had room");
+    for (unsigned i = limit; i < jobs; i++) begin(&line[i], counting_job);
+    for (unsigned i = limit; i < jobs; i++) await(&line[i].running, "first slice behind long jobs");
+    for (unsigned i = 0; i < limit; i++) check(test_slices(line[i].handle) == 0, "one of the oldest jobs gave way");
+    for (unsigned i = 0; i < jobs; i++) check(test_slices(line[i].handle) <= 1, "job %u gave way more than once", i);
+    for (unsigned i = 0; i < jobs; i++) atomic_store(&line[i].enough, true);
+    for (unsigned i = 0; i < jobs; i++) end(&line[i]);
+
+    // While the clock is held no slice ends, however long the jobs compute.
+    zl_hold(1);
+    for (unsigned i = 0; i < limit + 2; i++) begin(&line[i], counting_job);
+    for (unsigned i = 0; i < limit + 1; i++) await(&line[i].running, "start of a job");
+    usleep(50 * 1000);
+    check(zl_settled(zl_mark()), "something was due while the clock was held");
+    check(!atomic_load(&line[limit + 1].running), "a slice ended while the clock was held");
+    check(zl_skip(10) == 1, "the clock did not move");
+    await(&line[limit + 1].running, "first slice after the clock moved");
+    for (unsigned i = 0; i < limit + 2; i++) check(test_slices(line[i].handle) == (i == limit), "job %u gave way %u times", i, test_slices(line[i].handle));
+    for (unsigned i = 0; i < limit + 2; i++) atomic_store(&line[i].enough, true);
+    for (unsigned i = 0; i < limit + 2; i++) end(&line[i]);
+    zl_hold(0);
+
+    // None of these can give way. The younger ones count as lent after a slice.
+    for (unsigned i = 0; i < 2 * limit; i++) begin(&line[i], host_job);
+    begin(&line[2 * limit], counting_job);
+    await(&line[2 * limit].running, "first slice beside long calls of the host");
+    for (unsigned i = 0; i < 2 * limit + 1; i++) end(&line[i]);
+}
+
 int main(int argc, char **argv) {
     const uint64_t wanted = argc > 1 ? strtoull(argv[1], NULL, 10) : 20000;
     faults();
-    check(zl_start(executors, stack) == 1, "start the runtime");
+    check(zl_start(limit, stack) == 1, "start the runtime");
     test_code(&jobs_start, &jobs_end);
+    turns();
     registers(wanted);
-    static struct job always, moved;
-    begin(&always, host_job);
-    await(&always.running, "start of a job");
+    static struct job moved;
     enum { forced = 200 };
-    for (unsigned i = 0; i < forced; i++) move(&moved, register_job);
-    end(&always);
+    for (unsigned i = 0; i < forced; i++) move(&moved, register_job, many, counting_job);
     printf("moved each time in %u rounds\n", forced);
     const unsigned rounds = (unsigned)(wanted / 200) + 1;
     const uint64_t among = stops_among_slices(rounds);
     printf("stops %u, among %llu switches\n", rounds * (unsigned)(sizeof many / sizeof *many), (unsigned long long)among);
 
+    hold();
     static struct job job;
     begin(&job, host_job);
     await(&job.running, "start of a job");
@@ -270,11 +307,9 @@ int main(int argc, char **argv) {
     check(test_slices(job.handle) == 0, "a job gave way with too little room on its stack");
     end(&job);
 
-    // Only one executor is left for the victim and the job that stops it.
-    for (unsigned i = 0; i + 1 < executors; i++) {
-        begin(&others[i], host_job);
-        await(&others[i].running, "start of a job");
-    }
+    // A busy Mac can keep the job from giving way for a whole slice. Its thread would
+    // then count as lent, and the job that stops would start beside it.
+    zl_hold(1);
     for (unsigned i = 0; i < 200; i++) {
         static struct job stopping;
         victim = &job;
@@ -284,7 +319,11 @@ int main(int argc, char **argv) {
         const unsigned before = test_slices(job.handle);
         check(before == 0, "a new job had given way");
         begin(&stopping, stopping_job);
-        while (!atomic_load(&stopping.running)) test_slice(job.handle), usleep(20);
+        for (unsigned turns = 0; !atomic_load(&stopping.running); turns++) {
+            check(turns < 1000000, "no start of the job that stops");
+            test_slice(job.handle);
+            usleep(20);
+        }
         await(&job.over, "end of a stopped job");
         await(&stopping.over, "end of the job that stops");
         check(!atomic_load(&job.enough), "the stop ended the job");
@@ -292,7 +331,8 @@ int main(int argc, char **argv) {
         zl_drop(job.handle);
         zl_drop(stopping.handle);
     }
-    for (unsigned i = 0; i + 1 < executors; i++) end(&others[i]);
+    zl_hold(0);
+    let_go();
     puts("switch test passed");
     return 0;
 }

@@ -115,34 +115,66 @@ extension Host {
         }
     }
 
+    /// `(await-work :computing N)`: wait until N jobs compute and nothing else changes
+    /// until the clock moves. Nil for any number. Answers what is wrong.
+    private func awaitComputing(_ number: Int?) async -> String? {
+        let deadline = HostClock.now() + 30_000_000_000
+        while let pool = serviceTable[8] {
+            let found = pool.computing()
+            if let found, number == nil || found == number { return nil }
+            guard HostClock.now() < deadline else {
+                let state = found.map { "\($0) worker jobs compute" } ?? "worker jobs still started, ended or changed"
+                return "\(state) after 30 s\(number.map { ", and the step waits for \($0) that compute" } ?? ""): \(pool.updatedJobSummary())"
+            }
+            try? await ContinuousClock().sleep(for: .milliseconds(1))
+            guard !Task.isCancelled else { return nil }
+        }
+        return number ?? 0 == 0 ? nil : "the app has no worker jobs"
+    }
+
+    /// Move the clock while `computing` jobs compute, and wait until nothing changes.
+    private func advanceTime(by ms: Int64, held: HeldEffects, computing: Int?) async -> Performed {
+        // Jobs compute in real time, so let each get to its wait first.
+        if let problem = await awaitComputing(computing ?? 0) {
+            return .failed("the time can't advance, because \(problem)", nil)
+        }
+        guard !Task.isCancelled else { return .next }
+        serviceTable[8]?.watchComputing()
+        // A job that the page asks for in one of these turns starts at the new time.
+        guard serviceTable[8]?.moveClock(by: UInt64(ms)) ?? true else { return .failed("advance-time moves the clock of worker jobs by at most 146 years in all", nil) }
+        if let problem = held.advanceTime(by: ms, deliver: deliverHeld) { return .failed(problem, nil) }
+        serviceTable[8]?.endOverdue()
+        guard computing != nil else { return .next }
+        if let problem = await awaitComputing(nil) { return .failed(problem, nil) }
+        if serviceTable[8]?.watchedEnded == true {
+            return .failed("a job that this step counted as computing has answered, so how many compute depends on the Mac: count only jobs that compute until they are cancelled", nil)
+        }
+        return .next
+    }
+
     /// The effect steps, or nil for a verb that is not one.
     func performEffect(_ line: SpecSteps.Line) -> Performed? {
         guard let held else { return nil }
         let f = line.fields
         switch line.verb {
         case "advance-time":
-            guard f.count == 1, let ms = Int64(f[0]), ms >= 0 else {
+            guard (1...2).contains(f.count), let ms = Int64(f[0]), ms >= 0 else {
                 return .failed("advance-time needs a non-negative 64-bit integer", nil)
             }
-            return .later { [self] in
-                // Jobs compute in real time, so let each get to its wait first.
-                let deadline = HostClock.now() + 30_000_000_000
-                while let pool = serviceTable[8], !pool.isAtRest() {
-                    guard HostClock.now() < deadline else { return .failed("a worker job still ran after 30 s, so the time cannot advance: \(pool.updatedJobSummary())", nil) }
-                    try? await ContinuousClock().sleep(for: .milliseconds(1))
-                    guard !Task.isCancelled else { return .next }
-                }
-                // A job that the page asks for in one of these turns starts at the new time.
-                guard serviceTable[8]?.moveClock(by: UInt64(ms)) ?? true else { return .failed("advance-time moves the clock of worker jobs by at most 146 years in all", nil) }
-                if let problem = held.advanceTime(by: ms, deliver: deliverHeld) { return .failed(problem, nil) }
-                serviceTable[8]?.endOverdue()
-                return .next
-            }
+            let computing = f.count == 2 ? Int(f[1]) : nil
+            guard f.count == 1 || computing != nil else { return .failed("advance-time counts the jobs that compute with an integer", nil) }
+            return .later { [self] in await advanceTime(by: ms, held: held, computing: computing) }
         case "run-effect":
             guard let k = Int(f.first ?? "") else {
                 return .failed("there is no effect #\(f.first ?? "") yet: the app has issued \(held.issued.count)", nil)
             }
             if let problem = held.runEffect(index: k, spelling: f.first, deliver: deliverHeld) { return .failed(problem, nil) }
+        case "await-work" where f.first == "computing":
+            guard f.count == 2, let number = Int(f[1]), number > 0 else { return .failed("await-work counts the jobs that compute from 1", nil) }
+            return .later { [self] in
+                specSteps?.measureAgain()
+                return await awaitComputing(number).map { .failed($0, nil) } ?? .next
+            }
         case "await-work":
             return .awaitWork
         case "metrics", "work":
@@ -155,7 +187,7 @@ extension Host {
                 hex.append(digits[Int(b & 15)])
             }
             emit("@\(line.k) obs")
-            emit("|work \(String(decoding: hex, as: UTF8.self))")
+            emit("|work \(hex.withUnsafeBufferPointer { String(decoding: $0, as: UTF8.self) })")
             // The page heap's counts so far (Runtime.swift).
             emit("|heap allocations \(pageHeap.allocs)")
             emit("|heap reallocations \(pageHeap.reallocs)")

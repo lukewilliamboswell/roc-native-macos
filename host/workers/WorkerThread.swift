@@ -81,6 +81,7 @@ struct JobOrder: Sendable {
     var system: JobSystem.Ledger? = nil
     /// Whether the page wants to know how far the job has come.
     var isFollowed = false
+    var turn: UInt64 = 1
 }
 
 /// What an instance holds between two jobs.
@@ -112,7 +113,17 @@ enum JobOutcome: Sendable {
 
 enum WorkerMessage: Sendable {
     case run(JobOrder)
-    case forget
+    /// Its number is that of the run that begins with it, as an order has it.
+    case forget(turn: UInt64)
+}
+
+extension WorkerMessage {
+    var turn: UInt64 {
+        switch self {
+        case .run(let order): order.turn
+        case .forget(let turn): turn
+        }
+    }
 }
 
 enum WorkerReply: Sendable {
@@ -137,7 +148,7 @@ final class WorkerThread: @unchecked Sendable {
     private let stopFlag: UnsafeMutablePointer<Atomic<UInt8>>
     private let reply: @Sendable (WorkerThread, WorkerReply) -> Void
     private let waits: WaitBoard
-    private let memory: JobMemory
+    private let tally: JobTally
     /// The main thread's handle, once the coroutine has started.
     private var task: OpaquePointer?
 
@@ -167,12 +178,12 @@ final class WorkerThread: @unchecked Sendable {
     #endif
 
     init(seq: Int, observation: Observe? = Observe.current, waits: WaitBoard = WaitBoard(),
-         memory: JobMemory = JobMemory(), reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
+         tally: JobTally = JobTally(), reply: @escaping @Sendable (WorkerThread, WorkerReply) -> Void) {
         self.seq = seq
         self.observation = observation
         self.reply = reply
         self.waits = waits
-        self.memory = memory
+        self.tally = tally
         table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
         files = JobFiles(table, waits)
         stopFlag = .allocate(capacity: 1)
@@ -194,12 +205,13 @@ final class WorkerThread: @unchecked Sendable {
         stopFlag.deallocate()
     }
 
-    /// Post a message. The first one starts the coroutine.
+    /// Post a message. The first one starts the coroutine. `place` is its place in the
+    /// line for a thread, from `zl_place`.
     @MainActor
-    func send(_ message: WorkerMessage) {
+    func send(_ message: WorkerMessage, place: UInt64 = zl_place()) {
         guard task != nil || start() else { return refuse(message) }
         mailbox.post(message)
-        zl_wake(task)
+        zl_wake(task, place, message.turn)
     }
 
     /// Stop this worker. Its job unwinds, wherever it is
@@ -241,43 +253,12 @@ final class WorkerThread: @unchecked Sendable {
         }
     }
 
-    /// Carry out the orders that are here. Returns whether to wait for more.
+    /// Carry out the order that is here, if there is one. Returns whether to wait for
+    /// the next, which has a place of its own in the line for a thread.
     func step() -> Bool {
-        while stopFlag.pointee.load(ordering: .relaxed) == 0 {
-            guard let message = mailbox.take() else { return true }
-            noteThread()
-            switch message {
-            case .forget:
-                let start = observation?.now()
-                forget()
-                recordAllocations(started: start)
-                reply(self, .forgot)
-            case .run(let order):
-                context.pointee.job = order.id
-                context.pointee.observedJob = order.timing?.token.key ?? observation?.nextID() ?? 0
-                timing = order.timing
-                streaming = order.stream.map { (order, $0) }
-                answering = order.stream == nil ? order : nil
-                context.pointee.system = JobSystem(order.system)
-                let start = observation?.now()
-                let outcome = run(order)
-                timing = nil
-                streaming = nil
-                answering = nil
-                order.system?.time = context.pointee.system.time
-                memory.note(peak: context.jobPeak)
-                order.timing?.setMemory(limit: order.memoryLimit == unlimitedBytes ? 0 : order.memoryLimit,
-                                        peak: context.jobPeak, kept: context.pointee.liveBytes)
-                // What the worker does between two jobs has no limit.
-                context.beginJob(limit: unlimitedBytes)
-                order.timing?.markEnded(tries: zl_stop_tries())
-                recordAllocations(started: start)
-                if stopFlag.pointee.load(ordering: .relaxed) == 0 {
-                    order.timing?.token.resultPosted(outcome.observed)
-                    reply(self, .answered(order.id, outcome))
-                }
-                context.pointee.observedJob = 0
-            }
+        if stopFlag.pointee.load(ordering: .relaxed) == 0 {
+            if let message = mailbox.take() { carryOut(message) }
+            return true
         }
         if Settings.current.trace { fputs("worker \(seq): ended; instance discarded (\(context.pointee.liveCount) allocations freed)\n", __stderrp) }
         noteThread()
@@ -285,8 +266,50 @@ final class WorkerThread: @unchecked Sendable {
         while mailbox.take() != nil {}
         discard()
         reply(self, .retired)
+        // After this the timer thread says nothing more of this worker.
+        zl_stop_landed()
         Unmanaged.passUnretained(self).release()
         return false
+    }
+
+    private func carryOut(_ message: WorkerMessage) {
+        noteThread()
+        turn = message.turn
+        switch message {
+        case .forget:
+            let start = observation?.now()
+            forget()
+            recordAllocations(started: start)
+            reply(self, .forgot)
+        case .run(let order):
+            context.pointee.job = order.id
+            context.pointee.observedJob = order.timing?.token.key ?? observation?.nextID() ?? 0
+            timing = order.timing
+            var refusals: UInt32 = 0
+            _ = zl_slices(&refusals)
+            streaming = order.stream.map { (order, $0) }
+            answering = order.stream == nil ? order : nil
+            context.pointee.system = JobSystem(order.system)
+            let start = observation?.now()
+            let outcome = run(order)
+            timing = nil
+            streaming = nil
+            answering = nil
+            order.system?.time = context.pointee.system.time
+            tally.note(peak: context.jobPeak)
+            order.timing?.setMemory(limit: order.memoryLimit == unlimitedBytes ? 0 : order.memoryLimit,
+                                    peak: context.jobPeak, kept: context.pointee.liveBytes)
+            // What the worker does between two jobs has no limit.
+            context.beginJob(limit: unlimitedBytes)
+            let gaveWay = zl_slices(&refusals)
+            order.timing?.markEnded(tries: zl_stop_tries(), slices: (gaveWay, refusals))
+            recordAllocations(started: start)
+            if stopFlag.pointee.load(ordering: .relaxed) == 0 {
+                order.timing?.token.resultPosted(outcome.observed)
+                reply(self, .answered(order.id, outcome))
+            }
+            context.pointee.observedJob = 0
+        }
     }
 
     // MARK: Streams
@@ -324,45 +347,65 @@ final class WorkerThread: @unchecked Sendable {
 
     // MARK: Waits
 
+    /// The number of the worker's run. The thread that ends a wait writes it, while
+    /// the coroutine has none.
+    private var turn: UInt64 = 0
+    /// Why the coroutine has let its thread go, one of `ZL_PARK_*`.
+    private var parkedAs = UInt32(ZL_PARK_WAIT)
+
     /// The job is about to let its thread go. One that only yields stays ready
-    /// to run, so it keeps its place in the pool. One that reads a file keeps it
-    /// until the read stalls.
+    /// to run, so it keeps its place in the pool, and one that gives way after its
+    /// slice has lost it already. One that reads a file keeps it until the read stalls.
     func parked(_ kind: UInt32) {
-        timing?.wait()
+        timing?.wait(isWait: kind != ZL_PARK_SLICE)
         // Another producer may need the chunk before this job runs again.
         context.flushAllocationDetail()
+        parkedAs = kind
         switch kind {
         case ZL_PARK_YIELD: break
         case ZL_PARK_PEER:
             publishHeapUsage()
             // First, so that nobody finds the job at rest.
             waits.waitsElsewhere(true)
-            note(context.pointee.job, parked: true, looks: false)
+            note(.init(.parked, turn: turn))
+        case ZL_PARK_SLICE: tally.gaveWay()
         case ZL_PARK_READ:
             publishHeapUsage()
-            files.parksForPiece { [self, job = context.pointee.job] parked in note(job, parked: parked, looks: false) }
+            files.parksForPiece { [self, turn] parked in
+                note(parked ? .init(.parked, turn: turn) : .init(.resumed, turn: turn + 1))
+            }
         default:
             publishHeapUsage()
-            note(context.pointee.job, parked: true, looks: kind == ZL_PARK_LOOK)
+            note(.init(.parked, turn: turn), looks: kind == ZL_PARK_LOOK)
         }
     }
+
+    /// The job's wait has ended, and it may still have to wait for a thread. The
+    /// caller is any thread and holds the runtime's lock, so this only leaves notes.
+    func woke(turn: UInt64) {
+        self.turn = turn
+        timing?.becomesReady()
+        switch parkedAs {
+        case ZL_PARK_YIELD, ZL_PARK_SLICE: break
+        case ZL_PARK_READ: files.resumesWithPiece()
+        default: note(.init(.resumed, turn: turn), looks: parkedAs == ZL_PARK_LOOK)
+        }
+    }
+
+    /// The first slice of the run is over. The timer thread calls this at any time
+    /// before the worker's last step ends, so it reads nothing that changes.
+    func past(turn: UInt64) { note(.init(.past, turn: turn)) }
 
     /// The job runs again, on this thread.
-    func resumed(_ kind: UInt32) {
+    func resumed() {
         noteThread()
         timing?.run(on: thread)
-        switch kind {
-        case ZL_PARK_YIELD: break
-        case ZL_PARK_READ: files.resumesWithPiece()
-        case ZL_PARK_PEER:
-            note(context.pointee.job, parked: false, looks: false)
-            waits.waitsElsewhere(false)
-        default: note(context.pointee.job, parked: false, looks: kind == ZL_PARK_LOOK)
-        }
+        // Also for a job that was stopped, which nothing wakes.
+        if parkedAs == ZL_PARK_PEER { waits.waitsElsewhere(false) }
     }
 
-    private func note(_ job: WorkerSchedule.JobID, parked: Bool, looks: Bool) {
-        if waits.note(job, on: seq, parked: parked, looks: looks) { reply(self, .board) }
+    private func note(_ note: WorkerSchedule.Note, looks: Bool = false) {
+        if waits.note(note, on: seq, looks: looks) { reply(self, .board) }
     }
 
     func wantsPlace(_ request: DatabasePlaces.Request) { reply(self, .wantsPlace(request)) }

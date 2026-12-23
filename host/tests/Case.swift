@@ -32,9 +32,12 @@ struct OwnProcess {
     var directory: String?
     /// Judges the child. Without one, the body has to pass in it.
     var judge: (@MainActor (ChildRun) throws -> Void)?
+    /// So many jobs past their slice have a thread in it.
+    var threads = 8
 
     static var own: OwnProcess { OwnProcess() }
     static func own(_ judge: @escaping @MainActor (ChildRun) throws -> Void) -> OwnProcess { OwnProcess(judge: judge) }
+    static func own(threads: Int) -> OwnProcess { OwnProcess(threads: threads) }
 }
 
 @MainActor

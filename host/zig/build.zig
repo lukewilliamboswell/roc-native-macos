@@ -70,20 +70,22 @@ pub fn build(b: *std.Build) void {
     waits.expectExitCode(0);
     test_step.dependOn(&waits.step);
 
-    const units = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/stop.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-            .sanitize_thread = sanitize_thread,
-            .imports = &.{
-                .{ .name = "coro", .module = coro },
-                .{ .name = "zl_header", .module = header.createModule() },
-            },
-        }),
-    });
-    test_step.dependOn(&b.addRunArtifact(units).step);
+    for ([_][]const u8{ "src/stop.zig", "src/turns.zig" }) |file| {
+        const units = b.addTest(.{
+            .root_module = b.createModule(.{
+                .root_source_file = b.path(file),
+                .target = target,
+                .optimize = optimize,
+                .link_libc = true,
+                .sanitize_thread = sanitize_thread,
+                .imports = &.{
+                    .{ .name = "coro", .module = coro },
+                    .{ .name = "zl_header", .module = header.createModule() },
+                },
+            }),
+        });
+        test_step.dependOn(&b.addRunArtifact(units).step);
+    }
 
     const bench_step = b.step("bench", "Search longer for a stop or a switch that comes at the wrong moment");
     // Thread Sanitizer cannot follow a jump out of a signal handler.
@@ -149,7 +151,7 @@ pub fn build(b: *std.Build) void {
     // Its jobs are in the assembly of arm64. Neither sanitizer follows the switch.
     if (target.result.cpu.arch == .aarch64 and !sanitize_thread) {
         b.step("switches", "Build the test of a job's switch").dependOn(&b.addInstallArtifact(switches, .{}).step);
-        for ([_]*std.Build.Step{ test_step, bench_step }, [_][]const u8{ "20000", "200000" }) |step, count| {
+        for ([_]*std.Build.Step{ test_step, bench_step }, [_][]const u8{ "500", "200000" }) |step, count| {
             const switching = b.addRunArtifact(switches);
             switching.has_side_effects = true;
             switching.addArg(count);

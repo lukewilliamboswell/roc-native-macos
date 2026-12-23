@@ -145,6 +145,8 @@ enum WorkerRecordingTests {
         try ServiceTableTests.recording(configure: { $0.workCall = workerRecordingStub }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 1
+            // The jobs here block their threads. Once their slice was over the next would start.
+            service.holdClock()
             host.apply([0] + effect(1), layout: false)
             try MainLoop.wait { ServiceTableTests.received.count == 1 }
             host.apply([0] + effect(2, finish: true), layout: false)
@@ -153,6 +155,8 @@ enum WorkerRecordingTests {
             host.apply([0] + effect(3) + effect(4, timeout: 100), layout: false)
             service.pumpWork()
             host.apply([0] + ServiceTableTests.cancel(3), layout: false)
+            try check(service.moveClock(by: 100), "The clock did not move.")
+            service.endOverdue()
             try MainLoop.wait { ServiceTableTests.received.map(\.id) == [1, 4] }
             host.apply([0] + ServiceTableTests.cancel(2), layout: false)
             try check(host.request(2) == nil && host.pending.requests == 1,
@@ -211,7 +215,7 @@ enum WorkerRecordingTests {
         try checkJobs(db, releasedAt: releasedAt, shutdownEnd: shutdownEnd)
         try checkActions(db)
         // 3 left while it waited, and the pool had been asked to look for it.
-        // Cancelling 2 asks the pool to look again, and later 2 answers. 5 was
+        // The end of 4 asks it again, so cancelling 2 adds none, and later 2 answers. 5 was
         // stopped, which the main thread hears later.
         let wakes = try db.prepare("""
             SELECT group_concat(line, ', ') FROM (
@@ -220,7 +224,7 @@ enum WorkerRecordingTests {
               WHERE r.op = 'main-wake' AND w.id IN (2, 3, 5) ORDER BY w.id, r.part)
             """)
         let found = try wakes.step() ? wakes.text(0) ?? "" : ""
-        try check(found == "2 after-end 2, 2 request 1, 3 after-end 1, 5 after-end 1, 5 request 2", "The jobs woke the main thread otherwise: \(found).")
+        try check(found == "2 after-end 1, 2 request 1, 3 after-end 1, 5 after-end 1, 5 request 2", "The jobs woke the main thread otherwise: \(found).")
         let summary = try ObserveSummary(db: db).render()
         try check(summary.contains("9 jobs, 1 ok,"), "The summary counted the rejected file reply as a success.")
     }

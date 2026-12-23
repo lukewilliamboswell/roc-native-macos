@@ -134,6 +134,7 @@ CaptureChecks := [].{
 		CaptureChecks.effect_corruption!(dir, effects, effect_rows_sql)?
 		CaptureChecks.frame_corruption!(dir, frames, frame_rows_sql)?
 		CaptureChecks.worker_corruption!(dir, $worker_file)?
+		CaptureChecks.turn_corruption!(dir, $worker_file)?
 		CaptureChecks.stream_corruption!(dir, $stream_file)?
 		CaptureChecks.line_corruption!(dir, $line_file)?
 		Path.delete_all!(Path.utf8(dir)).map_err(|_| "Could not remove successful capture checks from ${dir}.")
@@ -366,6 +367,19 @@ CaptureChecks := [].{
 		} else {
 			Err("Concurrent capture validation returned ${Str.inspect(result.status)}.")
 		}
+	}
+
+	## A job that just came goes on past its slice in this capture, and not in a first one.
+	turn_corruption! : Str, Str => Try({}, Str)
+	turn_corruption! = |dir, source| {
+		first = "SELECT min(seq) FROM transitions WHERE model='worker_turns' AND action='given'"
+		seq = Validate.sqlite!(source, "${first};")?.trim()
+		if U64.from_str(seq).is_err() {
+			return Err("The workers spec did not record which job got a thread.")
+		}
+		bad = "${dir}/bad-worker-turn.db"
+		CaptureChecks.change!(source, bad, "UPDATE transitions SET args=substr(args, 1, instr(args, ' ')) || '2' WHERE seq=(${first});")?
+		CaptureChecks.refused!(bad, ["worker_turns/turns given failed at seq ${seq}", "QNT513"])
 	}
 
 	worker_corruption! : Str, Str => Try({}, Str)

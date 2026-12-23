@@ -211,7 +211,7 @@ read_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/
 size_filled = filled.task({ name: "roc-native-macos.fixture/worker-waits/filled/size", run!: |held, _| Ok(held.bytes.len()), memory_limit: Mib(4) })
 
 ## What the page asks for.
-Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, EveryCore, EndlessTimed, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
+Scene : [Nothing, Naps, CountBesideNaps, OneNap, Timed, Later, Overdue, Preparing, Endless, Behind, EveryCore, EndlessTimed, TimedBehind, Writing, Reading(Engine.File), Holding, Keeping, LettingGo, Filling, FillingAlone, FillingWithin, PreparingBytes({ init : U64, input : U64 }), SizingBytes, Ending([Crashes, NeverEnds, Prepares]), EndingSoon]
 
 Answer : [Napped, Counted, Woken, Written(Engine.File)]
 
@@ -246,10 +246,12 @@ view = ||
 			Ui.button("Nap five seconds from now", { on_press: ask_for(Later) }),
 			Ui.button("Nap in a preparation", { on_press: ask_for(Preparing) }),
 			Ui.button("Endless job", { on_press: ask_for(Endless) }),
+			Ui.button("Count behind two endless jobs", { on_press: ask_for(Behind) }),
 			Ui.button("Count on every core", { on_press: ask_for(EveryCore) }),
 			Ui.button("Press", { on_press: Engine.handle(|_| [cells.presses.update(|n| n + 1)]) }),
 			Ui.text(cells.presses.signal().map(|n| "Presses: ${n.to_str()}"), {}),
 			Ui.button("Endless job with a timeout", { on_press: ask_for(EndlessTimed) }),
+			Ui.button("Timeout behind an endless job", { on_press: ask_for(TimedBehind) }),
 			Ui.button("Hold three files", { on_press: ask_for(Holding) }),
 			Ui.button("Keep a file", { on_press: ask_for(Keeping) }),
 			Ui.button("Stop the job that keeps it", { on_press: ask_for(LettingGo) }),
@@ -333,6 +335,9 @@ plan = |scene| match scene {
 	# themselves when nothing stops them.
 	EveryCore => List.repeat(count.ask(20_000).map_ok(|_| Napped), 31)
 	EndlessTimed => [endless_timed.ask(2).map_ok(|_| Counted)]
+	# Both give way after a slice, so that what comes after them answers.
+	Behind => [endless.ask(2).map_ok(|_| Counted), endless.ask(2).map_ok(|_| Counted), count.ask(1_000).map_ok(|_| Napped)]
+	TimedBehind => [endless.ask(2).map_ok(|_| Counted), endless_timed.ask(2).map_ok(|_| Counted)]
 	Writing => [write_large.ask(64).map_ok(|file| Written(file))]
 	# The nap ends while the other job reads, and its answer is what stops it.
 	Reading(file) => [read_on.ask(file).map_ok(|_| Napped), nap.ask(50).map_ok(|_| Counted)]

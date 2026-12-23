@@ -346,10 +346,12 @@ Spec := [].{
 		TickInterval(I64),
 		FireTimer(I64),
 		AdvanceTime(I64),
+		AdvanceWhile({ ms : I64, computing : I64 }),
 		HoldAnswers,
 		DatabasePages(Str, I64),
 		AwaitWork,
 		AwaitAnswer(I64),
+		AwaitComputing(I64),
 		SetMedia(Str, Bool),
 		ExpectMediaSubscriptions(Str, I64),
 		ExpectPendingEffects(I64),
@@ -1205,7 +1207,7 @@ Spec := [].{
 
 	## The worker-pool fields `expect-workers` may name.
 	worker_fields : List(Str)
-	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped", "prepared", "peak-mib-at-most"]
+	worker_fields = ["limit", "live", "running", "waiting", "queued", "started", "answered", "lost", "stopped", "timed-out", "dropped", "prepared", "preempted", "peak-mib-at-most"]
 
 	## The kinds of handle `expect-handles` may name.
 	handle_kinds : List(Str)
@@ -1399,7 +1401,7 @@ bounded_source = |source, limit| {
 awaits : Spec.Op -> Bool
 awaits = |op|
 	match op {
-		AwaitWork | AwaitAnswer(_) => Bool.True
+		AwaitWork | AwaitAnswer(_) | AwaitComputing(_) => Bool.True
 		_ => Bool.False
 	}
 
@@ -1409,7 +1411,7 @@ acts : Spec.Op -> Bool
 acts = |op|
 	match op {
 		Press(_) | Focus(_) => Bool.True
-		HoldAnswers | AwaitWork | AwaitAnswer(_) | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		HoldAnswers | AwaitWork | AwaitAnswer(_) | AwaitComputing(_) | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
 
@@ -2254,14 +2256,16 @@ step_form = |form, number, source_bytes| {
 		("fire-timer", [Int(ms, _)]) if ms >= 0 => FireTimer(ms)
 		("fire-timer", _) => return usage("(fire-timer MS), a timer's delay")
 		("advance-time", [Int(ms, _)]) if ms >= 0 => AdvanceTime(ms)
-		("advance-time", _) => return usage("(advance-time MS), MS is a non-negative 64-bit integer")
+		("advance-time", [Int(ms, _), Sym(":computing", _), Int(computing, _)]) if ms >= 0 and computing >= 1 => AdvanceWhile({ ms, computing })
+		("advance-time", _) => return usage("(advance-time MS) or (advance-time MS :computing N), where MS is a non-negative 64-bit integer and N counts the jobs that compute, from 1")
 		("hold-answers", []) => HoldAnswers
 		("database-pages", [Text(name, at), Int(pages, _)]) if pages >= 1 => DatabasePages(database_name(name, at)?, pages)
 		("database-pages", _) => return usage(database_pages_usage)
 		("hold-answers", _) => return usage("(hold-answers)")
 		("await-work", []) => AwaitWork
 		("await-work", [Int(n, _)]) if n >= 1 => AwaitAnswer(n)
-		("await-work", _) => return usage("(await-work) or (await-work N), N counting the held requests from 1")
+		("await-work", [Sym(":computing", _), Int(n, _)]) if n >= 1 => AwaitComputing(n)
+		("await-work", _) => return usage("(await-work), (await-work N), N counting the held requests from 1, or (await-work :computing N), N counting the jobs that compute from 1")
 		("set-media", [Text(query, qp), Sym(value, bp)]) => SetMedia(media_query(query, qp)?, boolean(value, bp)?)
 		("set-media", _) => return usage("(set-media \"QUERY\" true|false)")
 		("expect-media-subscriptions", [Text(query, qp), Int(count, _)]) if count >= 0 => ExpectMediaSubscriptions(media_query(query, qp)?, count)
@@ -3329,10 +3333,12 @@ lowered = |op|
 		TickInterval(ms) => ["tick-interval", ms.to_str()]
 		FireTimer(ms) => ["fire-timer", ms.to_str()]
 		AdvanceTime(ms) => ["advance-time", ms.to_str()]
+		AdvanceWhile({ ms, computing }) => ["advance-time", ms.to_str(), computing.to_str()]
 		HoldAnswers => ["hold-answers"]
 		DatabasePages(name, pages) => ["database-pages", name, pages.to_str()]
 		AwaitWork => ["await-work"]
 		AwaitAnswer(n) => ["await-work", n.to_str()]
+		AwaitComputing(n) => ["await-work", "computing", n.to_str()]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
 		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
 		ExpectPendingEffects(_) | ExpectWaitingEffects(_) => ["effects"]
@@ -4997,7 +5003,8 @@ expect {
 		and setup("(worker-pool 2)", "(await-work) (hold-answers)").is_ok()
 		and setup("(hold-answers 1)", "(await-work)").is_err()
 		and setup("(hold-answers)", "(await-work 2)").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\thold-answers\n1\tawait-work\t2\n")
-		and ["(await-work 0)", "(await-work -1)", "(await-work 1 2)"].all(|step| setup("(hold-answers)", step).is_err())
+		and setup("(worker-pool 1)", "(await-work :computing 2) (advance-time 10 :computing 1)").map_ok(Spec.lower) == Ok("roc-spec 1\n0\ttime\t0\n0\tpool\t1\n1\tawait-work\tcomputing\t2\n2\tadvance-time\t10\t1\n")
+		and ["(await-work :computing 0)", "(advance-time 10 :computing 0)", "(advance-time 10 1)", "(await-work 0)", "(await-work -1)", "(await-work 1 2)"].all(|step| setup("(hold-answers)", step).is_err())
 }
 
 expect {

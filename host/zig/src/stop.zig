@@ -76,6 +76,19 @@ fn mayGiveWay(arch: std.Target.Cpu.Arch, in: Program) bool {
     return arch == .aarch64 and in == .compiled;
 }
 
+fn thisProgram() Program {
+    const run_mode_only: ?*anyopaque = @ptrFromInt(@as(usize, @bitCast(@as(isize, -5)))); // RTLD_MAIN_ONLY
+    // The run shims export this. Their own code is no job's, and it may hold
+    // locks, so it never counts as Roc's.
+    if (std.c.dlsym(run_mode_only, "roc_entrypoint") != null) return .run;
+    if (std.c.dlsym(run_mode_only, "roc_entrypoint_from_image") != null) return .interpreted;
+    return .compiled;
+}
+
+pub fn givesWay() callconv(.c) u8 {
+    return @intFromBool(mayGiveWay(builtin.cpu.arch, thisProgram()));
+}
+
 /// For the test that is to run the switch on an Intel Mac.
 pub fn giveWayOnAnyProcessor() void {
     gives_way = mayGiveWay(.aarch64, program);
@@ -89,12 +102,8 @@ pub fn init() void {
     // to look for a task here.
     _ = runtime.running();
 
-    const run_mode_only: ?*anyopaque = @ptrFromInt(@as(usize, @bitCast(@as(isize, -5)))); // RTLD_MAIN_ONLY
-    // The run shims export this. Their own code is no job's, and it may hold
-    // locks, so it never counts as Roc's.
-    generates = std.c.dlsym(run_mode_only, "roc_entrypoint") != null;
-    const interprets = std.c.dlsym(run_mode_only, "roc_entrypoint_from_image") != null;
-    program = if (generates) .run else if (interprets) .interpreted else .compiled;
+    program = thisProgram();
+    generates = program == .run;
     gives_way = mayGiveWay(builtin.cpu.arch, program);
     findCode();
     if (generates) {

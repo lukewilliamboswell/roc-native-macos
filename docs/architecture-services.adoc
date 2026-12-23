@@ -635,16 +635,18 @@ roc-signals' default `maxWorkers`; the engine's in-flight bound (32 by
 default) bounds the queue. Workers start when a job needs one. `ROC_WORKERS=N`
 sets it, as does a spec's `(worker-pool N)` setup, up to 31: the runtime has 64
 threads at most, and a pool needs two for each place and two more.
-Waits:: A job that waits leaves its place to a queued one. A job that wakes
-runs again whatever the limit, because its memory is in use already. So that
-woken jobs cannot hold back the queue for good, a queued job starts after
-every four of them. At most 10,000 waiting jobs leave their places; past that
-number a waiting job counts, which slows new starts and refuses nothing.
-When woken jobs have finished, the pool lets go of workers above its limit.
-Threads:: The workers share `2 * limit + 2` threads. Jobs that compute from
-their start, and stopped workers that have not ended, take all but one at
-most, so a job that wakes finds a thread. A woken job that then computes keeps
-its thread until it waits or ends.
+Order:: Jobs start in the order in which they were asked for. Below the limit a
+waiting job starts at once. At the limit one more starts only when no job is in its
+first <<slices,slice>> since its start, so a queue of short jobs starts nothing extra.
+Waits:: A job that waits leaves its place to a queued one. One that wakes takes a
+new place at the end of the line, so it passes nobody who came before. At most
+10,000 waiting jobs leave their places; past that number a waiting job counts,
+which slows new starts and refuses nothing. When woken jobs have finished, the pool
+lets go of workers above its limit.
+Threads:: The workers share `2 * limit + 2` threads. Of these `limit + 1` compute at
+most. Up to `limit` more take the place of one that is in a long call of the host or
+was stopped and has not ended, and one is given to nobody, so a stopped job without
+a thread can always unwind.
 Placement:: As roc-signals' pool: a job of a preparation's task runs on an
 idle worker that holds its state (`ask`), or waits for a busy one that does;
 any other job takes an idle worker holding nothing, a new worker while the
@@ -691,6 +693,54 @@ has its worker stopped, and `Timeout` (tag 7) is delivered. A job that was
 finishing has its worker stopped and delivers nothing.
 Teardown:: `Host.stop` stops every worker and drops every job; nothing is
 delivered after it, and the temporary files builders wrote are removed.
+
+[#slices]
+==== Slices
+
+A job that computes for long does not keep a short one waiting. Each job has a slice
+of 10 ms soon after it starts or wakes. One that is not done by then has a thread
+only while it is among the oldest such jobs, as many as the limit. The others give way
+and go on when it is their turn, perhaps on another thread. `turns.zig` decides this,
+and `timers.zig` carries it out. `models/worker_turns.qnt` has the rule and what it
+promises: nobody in line is passed by a job that came later, and the oldest
+long jobs are never interrupted.
+
+[mermaid]
+....
+stateDiagram-v2
+    [*] --> line: asked for, and started by the pool
+    line --> first: a thread is free
+    first --> waits: the job waits
+    waits --> line: the wait ends
+    first --> past: 10 ms are over
+    past --> aside: it is asked to give way
+    aside --> past: it is among the oldest
+    past --> waits
+    first --> [*]: answered
+    past --> [*]: answered
+....
+
+How a job gives way:: The timer thread sends a signal to the thread of the job. Its
+handler looks at the next instruction. If that is Roc's own code, no function of the
+host is half done and no lock is held. The handler then copies the registers and has the
+thread go on in a function of the host, on the job's stack, which lets the thread go.
+Anywhere else the signal does nothing and is sent again after 1, 2, 4 and then
+every 8 ms. No frame of the kernel stays on the job's stack.
+A long call of the host:: Such a job cannot give way. After a whole slice it no longer
+counts, and another job gets a thread in its place.
+What the pool hears:: That a slice is over, as it hears of waits: a note on the
+`WaitBoard`. Each note has the number of the job's run, which goes up at every wake, so a
+late note counts for nothing.
+What a recording has:: At standard and full detail, each step of the line and of the threads as a
+transition of `worker_turns`: who came, was given a thread, was asked to give way, did so, or
+left. `models/worker_turns.qnt` has the rule, and `blueprint run test-models -- validate`
+replays them through it. The `roc-work` spans have each stretch of a job with its thread and
+times, and `workers` how often it gave way and how long it could have run without a thread.
+The clock:: A slice ends by the clock of the waits, which a spec holds. So in a spec
+a job stays in its slice until `(advance-time …)`, however slow the Mac is.
+Where no job gives way:: On an Intel Mac, and when an app runs with the interpreter, a job keeps
+its thread until it waits or ends. The pool then counts woken jobs too, starts at most
+one job above its limit, and has `2 * limit + 1` threads for all of them.
 
 [#streams]
 ==== Streams

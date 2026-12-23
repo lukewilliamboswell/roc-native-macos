@@ -92,7 +92,7 @@ extension FileService {
             if held == nil { held = [] }
             // In an app with workers, their service hears the step too.
             return host.grants.contains(.workers) ? nil : .next
-        case "await-work":
+        case "await-work" where f.isEmpty:
             let waiting = held ?? []
             held = nil
             for asked in waiting { asked.setGate(.whole) }

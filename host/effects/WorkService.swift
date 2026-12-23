@@ -246,7 +246,7 @@ final class WorkService: ServiceHandler {
         case "hold-answers":
             guard line.fields.isEmpty else { return .failed("hold-answers takes no arguments", nil) }
             if work.heldAnswers == nil { work.heldAnswers = HeldAnswers() }
-        case "await-work" where work.heldAnswers != nil:
+        case "await-work" where line.fields.isEmpty && work.heldAnswers != nil:
             // The group is the same on any Mac (docs/specs.adoc, "Effects").
             return .later { [weak self, weak host] in
                 guard let self, let host else { return .awaitWork }
@@ -262,7 +262,7 @@ final class WorkService: ServiceHandler {
             heedWaits()
             let schedule = work.schedule, counts = work.counts
             host.emit("@\(line.k) obs")
-            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("prepared", counts.prepared), ("peak-mib", work.memory.peakMib)] {
+            for (name, count) in [("limit", schedule.limit), ("live", schedule.live), ("running", schedule.running), ("waiting", schedule.asleep), ("queued", schedule.waiting), ("started", counts.started), ("answered", counts.answered), ("lost", counts.lost), ("stopped", counts.stopped), ("timed-out", counts.timedOut), ("dropped", counts.dropped), ("prepared", counts.prepared), ("preempted", work.tally.preempted), ("peak-mib", work.tally.peakMib)] {
                 host.emit("|\(name) \(count)")
             }
         default:

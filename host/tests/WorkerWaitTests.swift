@@ -47,7 +47,7 @@ enum WorkerWaitTests {
     private static let crowd = Int(ROC_TEST_WAITS)
     #endif
 
-    private static func withService(job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_waiting_job,
+    static func withService(job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_waiting_job,
                                     preparation: @escaping @convention(c) (RocList, RocList) -> PrepareForHost = roc_test_waiting_preparation,
                                     _ body: (Host, WorkService) throws -> Void) throws {
         installWorkerHooks()
@@ -64,7 +64,7 @@ enum WorkerWaitTests {
     }
 
     /// A job that waits until `roc_test_wake(index)`. Its request is `index + 1`.
-    private static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false, file: UInt64? = nil) -> [UInt8] {
+    static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false, file: UInt64? = nil) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, "wait")
         Wire.putU32(&body, 4)  // input byte count
@@ -410,7 +410,7 @@ enum WorkerWaitTests {
             // Its worker has changed the board and has yet to post the message.
             let board = service.work.waits, worker = try require(service.work.workers.keys.first, "The job has no worker.")
             _ = board.listen(true)
-            try check(board.note(1, on: worker, parked: true), "The change sends no message.")
+            try check(board.note(.init(.parked, turn: 0), on: worker), "The change sends no message.")
             for _ in 0..<3 {
                 try check(!service.isAtRest(), "The worker was about to send a message, and all was at rest.")
                 usleep(5_000)

@@ -14,14 +14,22 @@ var task_key: coro.TaskLocal(*Task) = .{};
 
 var yields = std.atomic.Value(u64).init(0);
 var migrations = std.atomic.Value(u64).init(0);
+var spawned = std.atomic.Value(u64).init(0);
 var completed = std.atomic.Value(u64).init(0);
 
 pub fn maxThreads() callconv(.c) u32 {
     return coro.max_executors;
 }
 
-pub fn start(executors: u32, stack_bytes: u64) callconv(.c) u8 {
-    if (executors == 0 or executors > coro.max_executors) return 0;
+/// The threads for `limit` jobs past their slice, for as many in long calls of the
+/// host, one for first slices, and one that is given to nobody.
+fn executorsFor(limit: u32) u32 {
+    return 2 *| limit +| 2;
+}
+
+pub fn start(limit: u32, stack_bytes: u64) callconv(.c) u8 {
+    const executors = executorsFor(limit);
+    if (limit == 0 or executors > coro.max_executors) return 0;
 
     var options: coro.RuntimeOptions = .{
         .executors = .exact(@intCast(executors)),
@@ -45,6 +53,7 @@ pub fn start(executors: u32, stack_bytes: u64) callconv(.c) u8 {
         return 0;
     };
     stop.init();
+    timers.begin(limit, stop.gives_way);
     active.store(instance, .release);
     return 1;
 }
@@ -54,7 +63,7 @@ pub fn spawn(step: c.zl_step, context: ?*anyopaque, guard: ?*anyopaque) callconv
     // zio may yield the spawning task for backpressure on a busy executor.
     if (running() != null) @panic("zl_spawn cannot run inside a worker coroutine");
     const task = allocator.create(Task) catch return null;
-    task.* = .{ .step = step orelse @panic("zl_spawn requires a step function"), .context = context, .guard = guard };
+    task.* = .{ .step = step orelse @panic("zl_spawn requires a step function"), .context = context, .guard = guard, .number = spawned.fetchAdd(1, .monotonic) + 1 };
     var handle = instance.spawn(run, .{task}) catch {
         allocator.destroy(task);
         return null;
@@ -69,16 +78,15 @@ fn run(task: *Task) void {
     var binding: @TypeOf(task_key).Node = .unset;
     task_key.set(&binding, task);
     task.lowest = @frameAddress() - stack_bytes_each;
-    task.onThread();
-    while (task.step(task.context) != 0) {
-        task.offThread();
-        task.orders.wait();
-        // Whoever wakes the task has posted its order first, and the next
-        // step reads the orders after this.
-        task.orders.clear();
+    while (true) {
+        // Whoever wakes the task has posted its order first.
+        task.awaitTurn();
         task.onThread();
+        const goes_on = task.step(task.context) != 0;
+        task.offThread();
+        if (!goes_on) break;
+        timers.leave(task, .waits);
     }
-    task.offThread();
     timers.ended(task);
     task_key.clear(&binding);
     _ = completed.fetchAdd(1, .acq_rel);
@@ -89,8 +97,8 @@ pub fn running() ?*Task {
     return task_key.get();
 }
 
-pub fn wake(task: ?*c.zl_task) callconv(.c) void {
-    Task.of(task).orders.raise();
+pub fn wake(task: ?*c.zl_task, place: u64, order: u64) callconv(.c) void {
+    timers.order(Task.of(task), place, order);
 }
 
 pub fn cancel(task: ?*c.zl_task) callconv(.c) void {
@@ -103,12 +111,18 @@ pub fn drop(task: ?*c.zl_task) callconv(.c) void {
 
 pub fn stopLanded() callconv(.c) void {
     const task = running() orelse return;
-    if (task.stopped.load(.acquire)) timers.ended(task);
+    timers.landed(task);
 }
 
 pub fn stopTries() callconv(.c) u32 {
     const task = running() orelse return 0;
     return task.tries.load(.monotonic);
+}
+
+pub fn slices(refusals: [*c]u32) callconv(.c) u32 {
+    const task = running();
+    if (refusals != null) refusals.* = if (task) |one| one.refusals.swap(0, .monotonic) else 0;
+    return if (task) |one| one.slices.swap(0, .monotonic) else 0;
 }
 
 pub fn current() callconv(.c) ?*anyopaque {
@@ -120,7 +134,8 @@ pub fn yield() callconv(.c) void {
     const before = std.c.pthread_self();
     const task = running().?;
     task.offThread();
-    coro.yieldBehind();
+    timers.leave(task, .yields);
+    task.awaitTurn();
     task.onThread();
     if (std.c.pthread_self() != before) _ = migrations.fetchAdd(1, .monotonic);
     _ = yields.fetchAdd(1, .monotonic);

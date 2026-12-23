@@ -115,8 +115,16 @@ static void crash_after_a_slice(void) {
     uint32_t gave_way = 0;
     for (unsigned i = 0; gave_way == 0; i++) {
         check(i < 1000, "no job gave way before it crashed");
+        hold();
         begin(&crashing, crashing_job);
-        while (!atomic_load(&crashing.over)) test_slice(crashing.handle);
+        for (unsigned turns = 0; !atomic_load(&crashing.over) && test_slices(crashing.handle) == 0; turns++) {
+            check(turns < 1000000, "a job neither gave way nor crashed in %u turns", turns);
+            test_slice(crashing.handle);
+            usleep(20);
+        }
+        // It has no thread to crash on before one of the older jobs ends.
+        let_go();
+        await(&crashing.over, "crash of a job that gave way");
         gave_way = test_slices(crashing.handle);
         zl_drop(crashing.handle);
     }
@@ -124,13 +132,8 @@ static void crash_after_a_slice(void) {
 }
 
 // Any use of storage that belongs to a thread would go wrong here.
-static void move_each(void) {
-    enum { rounds = 20 };
-    static struct job always;
-    begin(&always, host_job);
-    await(&always.running, "start of a job");
-    for (unsigned i = 0; i < rounds * kinds; i++) moved_kind = i % kinds, move(&moved, roc_job);
-    end(&always);
+static void move_each(unsigned rounds) {
+    for (unsigned i = 0; i < rounds * kinds; i++) moved_kind = i % kinds, move(&moved, roc_job, many, roc_job);
     printf("each moved to another thread %u times\n", rounds);
 }
 
@@ -169,14 +172,14 @@ static int stay(void) {
 int main(int argc, char **argv) {
     const uint64_t wanted = argc > 1 ? strtoull(argv[1], NULL, 10) : 20000;
     pthread_t askers[2];
-    check(zl_start(executors, 64 * 1024 * 1024) == 1, "start the runtime");
+    check(zl_start(limit, 64 * 1024 * 1024) == 1, "start the runtime");
     begin(&single, alone_job);
     await(&single.over, "end of a job");
     zl_drop(single.handle);
     if (wanted == 0) return stay();
     if (argc > 2 && strcmp(argv[2], "anyway") == 0) test_any_processor();
     crash_after_a_slice();
-    move_each();
+    move_each((unsigned)(wanted / 1000) + 1);
     for (unsigned i = 0; i < sizeof many / sizeof *many; i++) begin(&many[i], roc_job);
     for (unsigned i = 0; i < 2; i++) check(pthread_create(&askers[i], NULL, ask, NULL) == 0, "start a thread");
     uint64_t before = 0, idle = 0;
@@ -195,6 +198,5 @@ int main(int argc, char **argv) {
         check(atomic_load(&calls[kind]) > 0, "%s never ended", names[kind]);
         printf("%s: %llu switches in %u calls of %llu allocations\n", names[kind], (unsigned long long)gave_way[kind], atomic_load(&calls[kind]), (unsigned long long)alone[kind].allocations);
     }
-    printf("on another thread %llu\n", (unsigned long long)zl_stat(ZL_STAT_MIGRATIONS));
     return 0;
 }

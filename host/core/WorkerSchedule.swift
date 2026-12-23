@@ -9,7 +9,8 @@
 ///
 /// The limit is on workers that run or rest. A job that waits in a hosted
 /// function is parked: its worker holds no thread and leaves its place to
-/// another, so far more workers than the limit can be alive.
+/// another. So does one that has computed past its slice. So far more workers
+/// than the limit can be alive.
 package struct WorkerSchedule {
     /// The id of the job's request. It is never used again, and a later job has
     /// a larger one.
@@ -30,11 +31,29 @@ package struct WorkerSchedule {
         }
     }
 
+    /// An order carries the number of the run that begins with it.
     package enum Command: Hashable {
         case start(WorkerID)
-        case run(JobID, on: WorkerID, Mode)
-        case forget(WorkerID)
+        case run(JobID, on: WorkerID, Mode, turn: UInt64)
+        case forget(WorkerID, turn: UInt64)
         case stop(WorkerID, job: JobID?)
+    }
+
+    /// What a worker's coroutine or the timer thread says of a run. The end of a
+    /// wait begins the next one.
+    package struct Note: Hashable, Sendable {
+        package enum Place: Int, Sendable { case resumed, past, parked }
+        package let at: Place
+        package let turn: UInt64
+
+        package init(_ at: Place, turn: UInt64) {
+            self.at = at
+            self.turn = turn
+        }
+
+        /// The end of a run's slice comes after its start and before its wait,
+        /// whichever is said first.
+        package func isNewer(than other: Note) -> Bool { (turn, at.rawValue) > (other.turn, other.at.rawValue) }
     }
 
     /// Where a job was when it left the schedule.
@@ -59,25 +78,21 @@ package struct WorkerSchedule {
         package var prepared = 0
     }
 
-    /// Where a job is with its waits in hosted functions.
+    /// Where a worker is with what it was ordered to do.
     enum Wait: Int64 {
+        /// It is in the first slice since its order.
         case never
-        /// It does not count towards the limit.
+        /// It waits in a hosted function, and does not count towards the limit.
         case parked
         /// It counts, because `waitingCap` jobs are parked already.
         case crowded
         case woken
+        /// It computed past its slice, and does not count towards the limit.
+        case past
     }
 
-    /// The threads that a pool's workers share. Beyond the limit it has room
-    /// for as many woken jobs, for a job that a run of resumes let start, and
-    /// for one more, which stays free for a job that wakes (`mayStart`).
-    package static func executors(limit: Int) -> Int { 2 * limit + 2 }
-    /// The largest limit whose threads the runtime can start, which is
-    /// `zl_max_threads` of them.
+    /// The largest limit whose threads the runtime can start (`zl_start`).
     package static let maxLimit = 31
-    /// A job waits for a place after this many resumes at most.
-    private static let resumesPerStart = 4
 
     private struct Job {
         let group: GroupID
@@ -90,7 +105,6 @@ package struct WorkerSchedule {
         var worker: WorkerID?
         var waited = false
         var finishing = false
-        var wait = Wait.never
         var previous: JobID?, next: JobID?
     }
 
@@ -99,7 +113,11 @@ package struct WorkerSchedule {
         /// The preparation whose state it holds, or `plain`.
         var group = WorkerSchedule.plain
         var forgetting = false
-        var previous: WorkerID?, next: WorkerID?
+        var wait = Wait.never
+        /// The number of its run.
+        var turn: UInt64 = 0
+        /// Its place among the workers that rest and hold a state.
+        var restsSince: UInt64?
     }
 
     /// The waiting jobs that share a preparation, oldest first. The plain
@@ -137,13 +155,16 @@ package struct WorkerSchedule {
 
     /// Workers that wait for a job and hold no state.
     private var idle: [WorkerID] = []
-    /// Workers that wait and hold a state, in the order they became idle.
-    private var firstHolder: WorkerID?, lastHolder: WorkerID?
+    /// Workers that rest and hold a state which no job waits for, by `restsSince`.
+    /// An entry goes stale when a job comes for the state or the worker goes on.
+    private var unwanted = EarliestFirst()
+    private var nextRest: UInt64 = 1
     package private(set) var forgetting = 0
-    /// Running jobs that have never waited, and those that are parked.
-    private var fresh = 0, parked = 0
-    /// Jobs that resumed since a job last started.
-    private var resumes = 0
+    /// The jobs in their first slice since they started, those that have waited and
+    /// run, and those that are parked.
+    private var fresh = 0, woken = 0, parked = 0
+    /// Workers that let go of a state in their first slice, and those past theirs.
+    private var lettingGo = 0, past = 0
     /// Stopped workers that can still hold an executor.
     package private(set) var leaving = 0
     /// Whether a worker lets go of a state or is on its way out. A queued job can
@@ -151,6 +172,8 @@ package struct WorkerSchedule {
     package var isChangingWorkers: Bool { !closed && (forgetting > 0 || leaving > 0) }
     /// The most jobs that can wait without counting towards the limit.
     let waitingCap: Int
+    /// Whether a job gives way after its slice in this program.
+    let slices: Bool
     /// The first job of each group whose holder is idle. An entry goes stale
     /// as one in `ready` does.
     private var askable = EarliestFirst()
@@ -159,8 +182,9 @@ package struct WorkerSchedule {
     private var ready = EarliestFirst()
     private var deadlines = EarliestFirst()
 
-    package init(limit: Int, waitingCap: Int = 10_000) {
+    package init(limit: Int, slices: Bool, waitingCap: Int = 10_000) {
         self.limit = limit
+        self.slices = slices
         self.waitingCap = waitingCap
         groups[Self.plain] = Group(key: nil)
     }
@@ -168,7 +192,7 @@ package struct WorkerSchedule {
     #if HOST_TEST
     /// The entries read so far. A test compares it at two numbers of waiting
     /// jobs, so a transition that looks through them all fails there.
-    var reads: Int { jobs.meter.reads + workers.meter.reads + groups.meter.reads + ready.moves + askable.moves + deadlines.moves }
+    var reads: Int { jobs.meter.reads + workers.meter.reads + groups.meter.reads + ready.moves + askable.moves + unwanted.moves + deadlines.moves }
     #endif
 
     package var live: Int { workers.count }
@@ -186,9 +210,12 @@ package struct WorkerSchedule {
     }
     /// Whether it waits in a hosted function.
     package func isAsleep(_ id: JobID) -> Bool {
-        let wait = jobs[id]?.wait
+        guard let worker = jobs[id]?.worker else { return false }
+        let wait = workers[worker]?.wait
         return wait == .parked || wait == .crowded
     }
+    /// The job of a worker that has one.
+    package func job(on worker: WorkerID) -> JobID? { workers[worker]?.job }
     package func isFinishing(_ id: JobID) -> Bool { jobs[id]?.finishing == true }
     /// Whether the job has a place on a worker.
     package func isRunning(_ id: JobID) -> Bool { jobs[id].map { $0.worker != nil } ?? false }
@@ -215,29 +242,35 @@ package struct WorkerSchedule {
         }
     }
 
-    /// Hand waiting jobs to workers. A job whose state an idle worker holds
-    /// goes there first. The others follow in order, each to an idle worker
-    /// that holds nothing, to a new worker while there is room, or to the
-    /// holder idle the longest. A job whose state a busy worker holds waits.
+    /// Hand waiting jobs to workers, in the order in which they were asked for. A job
+    /// goes to the worker that holds its state, and waits while that one is busy. A
+    /// job without a held state gets a worker that rests and holds nothing, a new one
+    /// while there is room, or the one that rests longest with a state that no job
+    /// waits for.
     package mutating func pump() -> [Command] {
         guard !closed else { return [] }
         var commands: [Command] = []
-        while mayStart, let (group, id) = nextAskable() {
-            askable.removeFirst()
-            let holder = groups[group]!.holder!
-            unlinkHolder(holder)
-            place(id, on: holder, .ask, &commands)
-        }
-        while mayStart, let (group, id) = nextReady(), let worker = freeWorker(&commands) {
-            ready.removeFirst()
-            if group == Self.plain {
-                place(id, on: worker, .work, &commands)
-                offer(group)
+        while mayStart {
+            let asks = nextAskable(), starts = nextReady()
+            if let (group, id) = asks, id < starts?.1 ?? .max {
+                askable.removeFirst()
+                let holder = groups[group]!.holder!
+                workers[holder]!.restsSince = nil
+                place(id, on: holder, .ask, &commands)
+            } else if let (group, id) = starts {
+                ready.removeFirst()
+                let worker = freeWorker(&commands)
+                if group == Self.plain {
+                    place(id, on: worker, .work, &commands)
+                    offer(group)
+                } else {
+                    abandon(workers[worker]!.group)
+                    workers[worker]!.group = group
+                    groups[group]!.holder = worker
+                    place(id, on: worker, .prepare, &commands)
+                }
             } else {
-                abandon(workers[worker]!.group)
-                workers[worker]!.group = group
-                groups[group]!.holder = worker
-                place(id, on: worker, .prepare, &commands)
+                break
             }
         }
         trim(&commands)
@@ -253,12 +286,11 @@ package struct WorkerSchedule {
         guard !closed, workers[worker]?.job == id else { return (.stale, []) }
         if failed { giveUp(workers[worker]!.group) }
         let job = jobs.removeValue(forKey: id)!
-        stopCounting(job)
         defer { note("answered", [Int64(id), Int64(worker), held ? 1 : 0, lost ? 1 : 0]) }
         trimDeadlines()
         if lost { counts.lost += 1 } else if !job.finishing { counts.answered += 1 }
         if job.finishing { counts.dropped += 1 }
-        workers[worker]!.job = nil
+        change(worker) { ($0.job, $0.wait) = (nil, .never) }
         if !held {
             abandon(workers[worker]!.group)
             workers[worker]!.group = Self.plain
@@ -272,7 +304,7 @@ package struct WorkerSchedule {
     /// The worker released its state.
     package mutating func forgot(_ worker: WorkerID) -> [Command] {
         guard !closed, workers[worker]?.forgetting == true else { return [] }
-        workers[worker]!.forgetting = false
+        change(worker) { ($0.forgetting, $0.wait) = (false, .never) }
         forgetting -= 1
         idle.append(worker)
         var commands: [Command] = []
@@ -281,24 +313,33 @@ package struct WorkerSchedule {
         return commands
     }
 
-    /// `id` waits in a hosted function on `worker`, which holds no thread.
-    package mutating func parked(_ id: JobID, on worker: WorkerID) {
-        guard !closed, workers[worker]?.job == id else { return }
-        if jobs[id]!.wait == .never { fresh -= 1 }
-        jobs[id]!.wait = parked < waitingCap ? .parked : .crowded
-        if jobs[id]!.wait == .parked { parked += 1 }
-        note("parked", [Int64(id)])
-    }
-
-    /// Its wait ended, and it runs again whatever the limit.
-    package mutating func resumed(_ id: JobID, on worker: WorkerID) -> [Command] {
-        guard !closed, workers[worker]?.job == id else { return [] }
-        if jobs[id]!.wait == .parked { parked -= 1 }
-        jobs[id]!.wait = .woken
-        resumes += 1
+    /// Bring the schedule up to where a worker is. A note of an earlier run than the
+    /// known one is late and counts for nothing.
+    package mutating func heard(_ said: Note, from id: WorkerID) -> [Command] {
+        guard !closed, let known = workers[id]?.turn, said.turn >= known else { return [] }
         var commands: [Command] = []
-        trim(&commands)
-        note("resumed", [Int64(id)])
+        // It can have waited more than once since the last note.
+        if said.turn > known {
+            change(id) { ($0.wait, $0.turn) = (.woken, said.turn) }
+            trim(&commands)
+            note("resumed", [Int64(id), Int64(said.turn)])
+        }
+        let worker = workers[id]!
+        guard worker.wait == .never || worker.wait == .woken || worker.wait == .past else { return commands }
+        switch said.at {
+        case .resumed: break
+        case .parked:
+            guard worker.job != nil else { break }
+            let wait = parked < waitingCap ? Wait.parked : .crowded
+            change(id) { $0.wait = wait }
+            // One past its slice counts again when this many wait.
+            trim(&commands)
+            note("parked", [Int64(id)])
+        case .past:
+            guard worker.wait != .past, worker.job != nil || worker.forgetting else { break }
+            change(id) { $0.wait = .past }
+            note("past", [Int64(id), Int64(said.turn)])
+        }
         return commands
     }
 
@@ -374,7 +415,7 @@ package struct WorkerSchedule {
         let commands = workers.map { Command.stop($0.key, job: $0.value.job) }
         note("teardown", [])
         let last = counts
-        self = WorkerSchedule(limit: limit, waitingCap: waitingCap)
+        self = WorkerSchedule(limit: limit, slices: slices, waitingCap: waitingCap)
         counts = last
         closed = true
         return commands
@@ -401,61 +442,78 @@ package struct WorkerSchedule {
     // MARK: Workers
 
     /// The workers that count towards the limit.
-    private var active: Int { workers.count - parked }
+    private var active: Int { workers.count - parked - past }
+    /// The jobs that may compute, whether they have a thread now or not.
+    private var runnable: Int { running - parked }
 
-    /// Whether the executors have room for one more job. Those that compute
-    /// from their start, and workers on their way out, never take the last
-    /// one, so a job that wakes does not wait for them. After some resumes a
-    /// job starts above the limit too, or woken jobs could keep the pool full
-    /// for good.
+    /// Whether one more job may start. At the limit one does only when each job
+    /// before it has had its first slice, has waited or is over. So short jobs start
+    /// nothing extra, and nothing long holds a waiting job up.
+    ///
+    /// The threads have room for two for each place of the limit, and for one more
+    /// (`zl_start`). Where no job gives way, one that computes can keep its thread
+    /// for good. So all that may compute leave one free, and no more than one starts
+    /// above the limit.
     private var mayStart: Bool {
-        fresh + leaving < Self.executors(limit: limit) - 1
-            && (running - parked < limit || resumes >= Self.resumesPerStart)
+        fresh + leaving + (slices ? 0 : woken + lettingGo) < 2 * limit + 1
+            && (runnable < limit || fresh == 0 && (slices || runnable < limit + 1))
     }
 
-    private mutating func freeWorker(_ commands: inout [Command]) -> WorkerID? {
+    private mutating func freeWorker(_ commands: inout [Command]) -> WorkerID {
         if let worker = idle.popLast() { return worker }
-        if active >= limit {
-            // One that is letting go is free soon. Do not replace another's state.
-            if forgetting > 0 { return nil }
-            if let worker = firstHolder {
-                unlinkHolder(worker)
-                return worker
-            }
-        }
+        if active >= limit, let worker = takeUnwanted() { return worker }
         counts.started += 1
         workers[counts.started] = Worker()
         commands.append(.start(counts.started))
         return counts.started
     }
 
+    /// The worker that rests longest with a state that no job waits for.
+    private mutating func takeUnwanted() -> WorkerID? {
+        while let first = unwanted.first {
+            unwanted.removeFirst()
+            guard isUnwanted(first) else { continue }
+            let worker = WorkerID(first.value)
+            workers[worker]!.restsSince = nil
+            return worker
+        }
+        return nil
+    }
+
+    private func isUnwanted(_ entry: (key: UInt64, value: UInt64)) -> Bool {
+        guard let worker = workers[WorkerID(entry.value)], worker.restsSince == entry.key else { return false }
+        return groups[worker.group]!.first == nil
+    }
+
     /// Woken jobs took the pool above its limit. Let a worker go that has no
     /// job, unless a job waits for the state it holds.
     private mutating func trim(_ commands: inout [Command]) {
-        while active > limit {
-            let worker: WorkerID
-            if let last = idle.popLast() {
-                worker = last
-            } else if let first = firstHolder, groups[workers[first]!.group]!.first == nil {
-                unlinkHolder(first)
-                worker = first
-            } else {
-                return
-            }
-            let gone = workers.removeValue(forKey: worker)!
-            abandon(gone.group)
+        while active > limit, let worker = idle.popLast() ?? takeUnwanted() {
+            abandon(workers.removeValue(forKey: worker)!.group)
             counts.retired += 1
             leaving += 1
             commands.append(.stop(worker, job: nil))
         }
     }
 
-    /// A running job left the pool.
-    private mutating func stopCounting(_ job: Job) {
-        switch job.wait {
-        case .never: fresh -= 1
-        case .parked: parked -= 1
-        case .crowded, .woken: break
+    /// Change what a worker does, and what counts it.
+    private mutating func change(_ id: WorkerID, _ body: (inout Worker) -> Void) {
+        count(workers[id]!, -1)
+        body(&workers[id]!)
+        count(workers[id]!, 1)
+    }
+
+    private mutating func count(_ worker: Worker, _ one: Int) {
+        if worker.wait == .past { past += one }
+        guard worker.job != nil else {
+            if worker.forgetting, worker.wait != .past { lettingGo += one }
+            return
+        }
+        switch worker.wait {
+        case .never: fresh += one
+        case .parked: parked += one
+        case .woken: woken += one
+        case .crowded, .past: break
         }
     }
 
@@ -463,11 +521,12 @@ package struct WorkerSchedule {
         unlink(id)
         jobs[id]!.waited = jobs[id]!.pumps < pumps
         jobs[id]!.worker = worker
-        workers[worker]!.job = id
+        change(worker) {
+            ($0.job, $0.wait) = (id, .never)
+            $0.turn += 1
+        }
         if mode == .prepare { counts.prepared += 1 }
-        fresh += 1
-        resumes = 0
-        commands.append(.run(id, on: worker, mode))
+        commands.append(.run(id, on: worker, mode, turn: workers[worker]!.turn))
     }
 
     /// The worker has no job. Keep what it holds, unless the page let go.
@@ -475,10 +534,16 @@ package struct WorkerSchedule {
         let id = workers[worker]!.group
         guard id != Self.plain, let group = groups[id] else { return idle.append(worker) }
         if group.revoked, group.first == nil { return evict(worker, &commands) }
-        workers[worker]!.previous = lastHolder
-        if let lastHolder { workers[lastHolder]!.next = worker } else { firstHolder = worker }
-        lastHolder = worker
+        workers[worker]!.restsSince = nextRest
+        nextRest += 1
+        noteUnwanted(worker)
         offer(id)
+    }
+
+    private mutating func noteUnwanted(_ worker: WorkerID) {
+        guard let since = workers[worker]!.restsSince, groups[workers[worker]!.group]!.first == nil else { return }
+        if unwanted.count > 2 * workers.count + 64 { unwanted.keep(isUnwanted) }
+        unwanted.insert(UInt64(worker), at: since)
     }
 
     /// Ask an idle holder to release a state whose file the page released,
@@ -487,7 +552,7 @@ package struct WorkerSchedule {
         guard let group = groups[id], group.revoked, group.first == nil,
               let holder = group.holder, workers[holder]!.job == nil else { return [] }
         var commands: [Command] = []
-        unlinkHolder(holder)
+        workers[holder]!.restsSince = nil
         evict(holder, &commands)
         return commands
     }
@@ -495,27 +560,23 @@ package struct WorkerSchedule {
     private mutating func evict(_ worker: WorkerID, _ commands: inout [Command]) {
         abandon(workers[worker]!.group)
         workers[worker]!.group = Self.plain
-        workers[worker]!.forgetting = true
+        change(worker) {
+            ($0.forgetting, $0.wait) = (true, .never)
+            $0.turn += 1
+        }
         forgetting += 1
-        commands.append(.forget(worker))
+        commands.append(.forget(worker, turn: workers[worker]!.turn))
     }
 
     private mutating func stop(_ worker: WorkerID) -> Command {
         let gone = workers.removeValue(forKey: worker)!
-        stopCounting(jobs.removeValue(forKey: gone.job!)!)
+        count(gone, -1)
+        _ = jobs.removeValue(forKey: gone.job!)
         trimDeadlines()
         counts.stopped += 1
         leaving += 1
         abandon(gone.group)
         return .stop(worker, job: gone.job)
-    }
-
-    private mutating func unlinkHolder(_ worker: WorkerID) {
-        let (previous, next) = (workers[worker]!.previous, workers[worker]!.next)
-        if let previous { workers[previous]!.next = next } else { firstHolder = next }
-        if let next { workers[next]!.previous = previous } else { lastHolder = previous }
-        workers[worker]!.previous = nil
-        workers[worker]!.next = nil
     }
 
     // MARK: Groups
@@ -597,8 +658,9 @@ package struct WorkerSchedule {
         _ = jobs.removeValue(forKey: id)
         trimDeadlines()
         if wasFirst { offer(group) }
-        // The last job that kept a released state is gone.
+        // The last job that kept a released state is gone, or that wanted one.
         var commands = letGo(group)
+        if let holder = groups[group]?.holder { noteUnwanted(holder) }
         collect(group)
         trim(&commands)
         if ready.count > 2 * groups.count + 64 { ready.keep(isReady) }
@@ -620,30 +682,24 @@ package struct WorkerSchedule {
 
 extension WorkerSchedule {
     struct View: Equatable {
-        struct Job: Equatable { let id: JobID, group: GroupID, finish: Bool, finishing: Bool, worker: WorkerID?, wait: Wait }
-        struct Worker: Equatable { let id: WorkerID, job: JobID?, group: GroupID, forgetting: Bool }
+        struct Job: Equatable { let id: JobID, group: GroupID, finish: Bool, finishing: Bool, worker: WorkerID? }
+        struct Worker: Equatable { let id: WorkerID, job: JobID?, group: GroupID, forgetting: Bool, wait: Wait, turn: UInt64 }
         /// In order of id, so those without a worker are the queue.
         let jobs: [Job]
         let workers: [Worker]
         let idle: [WorkerID]
         let holders: [WorkerID]
         let revoked: [GroupID]
-        let resumes: Int
     }
 
     /// Reads every job and worker, so a capture takes one now and then.
     var view: View {
-        var holders: [WorkerID] = []
-        var next = firstHolder
-        while let worker = next {
-            holders.append(worker)
-            next = workers[worker]!.next
-        }
         return View(
-            jobs: jobs.sorted { $0.key < $1.key }.map { .init(id: $0.key, group: $0.value.group, finish: $0.value.finish, finishing: $0.value.finishing, worker: $0.value.worker, wait: $0.value.wait) },
-            workers: workers.sorted { $0.key < $1.key }.map { .init(id: $0.key, job: $0.value.job, group: $0.value.group, forgetting: $0.value.forgetting) },
-            idle: idle, holders: holders,
-            revoked: groups.filter { $0.value.revoked }.map(\.key).sorted(), resumes: resumes)
+            jobs: jobs.sorted { $0.key < $1.key }.map { .init(id: $0.key, group: $0.value.group, finish: $0.value.finish, finishing: $0.value.finishing, worker: $0.value.worker) },
+            workers: workers.sorted { $0.key < $1.key }.map { .init(id: $0.key, job: $0.value.job, group: $0.value.group, forgetting: $0.value.forgetting, wait: $0.value.wait, turn: $0.value.turn) },
+            idle: idle,
+            holders: workers.compactMap { id, worker in worker.restsSince.map { ($0, id) } }.sorted { $0.0 < $1.0 }.map(\.1),
+            revoked: groups.filter { $0.value.revoked }.map(\.key).sorted())
     }
 
     func key(of group: GroupID) -> PrepKey? { groups[group]?.key }
@@ -657,22 +713,22 @@ extension WorkerSchedule {
     }
 
     /// The head of a snapshot, in the order that the capture's model reads.
-    static func totals(limit: Int, counts: Counts, resumes: Int, leaving: Int) -> [Int64] {
-        [limit, counts.started, counts.answered, counts.lost, counts.stopped, counts.timedOut,
-         counts.dropped, counts.retired, resumes, leaving].map(Int64.init)
+    static func totals(limit: Int, slices: Bool, counts: Counts, leaving: Int) -> [Int64] {
+        [limit, slices ? 1 : 0, counts.started, counts.answered, counts.lost, counts.stopped, counts.timedOut,
+         counts.dropped, counts.retired, leaving].map(Int64.init)
     }
 
     private mutating func save() {
         let view = view
-        var state = Self.totals(limit: limit, counts: counts, resumes: resumes, leaving: leaving)
+        var state = Self.totals(limit: limit, slices: slices, counts: counts, leaving: leaving)
         state.append(Int64(view.jobs.count))
         for job in view.jobs {
-            state += [Int64(job.id), Int64(job.group), job.finish ? 1 : 0, job.finishing ? 1 : 0, Int64(job.worker ?? 0),
-                      job.wait.rawValue]
+            state += [Int64(job.id), Int64(job.group), job.finish ? 1 : 0, job.finishing ? 1 : 0, Int64(job.worker ?? 0)]
         }
         state.append(Int64(view.workers.count))
         for worker in view.workers {
-            state += [Int64(worker.id), Int64(worker.job ?? 0), Int64(worker.group), worker.forgetting ? 1 : 0]
+            state += [Int64(worker.id), Int64(worker.job ?? 0), Int64(worker.group), worker.forgetting ? 1 : 0,
+                      worker.wait.rawValue, Int64(worker.turn)]
         }
         for list in [view.idle.map(Int64.init), view.holders.map(Int64.init), view.revoked.map(Int64.init)] {
             state.append(Int64(list.count))

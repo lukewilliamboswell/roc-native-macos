@@ -281,8 +281,8 @@ not. This work leaves the rest as it is.
 - **A cooperative yield at an allocation.** It would park a Swift frame of
   `roc_alloc`, which the rules for parked frames forbid. A job that allocates most of
   the time refuses many signals, so refusals are counted for each job. If a computing
-  job in the bench `spin` holds its executor for more than two slices because of
-  refusals, add the yield, in a frame of C or Zig.
+  job in a capture has many of them (`refusals` in `workers`), so that it holds its thread for
+  more than two slices, add the yield, in a frame of C or Zig.
 - **A poll in compiled code.** If Roc's compiler emitted one at loop back-edges and
   calls, a job would yield at a known point and no signal would be needed. A proposal
   is drafted for the Roc team and has not been sent.
@@ -368,7 +368,7 @@ Witness runs show a note that comes after its job began to wait, after it woke a
 worker took another job. With today's start rule `longJobsHoldNothingUpTest` and
 `wokenJobsHoldNothingUpTest` fail. In the turns, order
 and age are measured apart from the rule that they judge. Each of eight faults put into
-the turns on purpose broke at least one invariant, and each of six in the pool failed a
+the turns on purpose broke at least one invariant, and each of five in the pool failed a
 witness.
 
 A search found one more rule. A job past its slice counts for no place, but when so many jobs
@@ -429,11 +429,11 @@ What it costs, and what a spec cannot show:
   A thread is lent after a whole slice by the same clock, so none is in a spec. That is
   left to the host tests, as is the real timer.
 
-The specs, in `tests/apps/workers` with `(worker-pool 1)`:
+The specs, in `tests/apps/worker-waits` with `(worker-pool 1)`:
 
-- *Step by step.* Two endless jobs and then short ones are sent. With `:computing 1` the first
+- *Step by step.* Two endless jobs and then a short one are sent. With `:computing 1` the first
   runs and the rest are queued. After 10 ms the second starts too, so 2 compute. After 10 more
-  the short ones pass it, and all answer while both still compute. Each step has its exact
+  the short one passes it, and answers while both still compute. Each step has its exact
   `:started`, `:running` and `:queued`, and `:preempted` is 1.
 - *A job alone* is never preempted, however far the clock moves.
 - *A timeout* of a job that computes, and one of a job that waits for its turn.
@@ -468,26 +468,26 @@ Sanitizer holds signals back, and neither sanitizer knows zio's stack switches. 
 tests of the switch run in plain builds, as the stop's do. The turns are tested under
 Thread Sanitizer without signals.
 
-**The bench.** A scenario `behind` in `bench/app`: long jobs fill the pool, twice as many
-again wait behind them, and then 8, 32 and 128 short ones are sent. It judges, for each short
-job, the slices of others that it waited for, and counts the workers that started. The slices
-are at most two for each job before it. The long jobs still compute when the last short one has
-answered. With today's start rule it fails, because no short job answers before a long
-one ends.
+**The bench.** A scenario `behind` in `bench/app`: six jobs without an end are asked for
+in a pool for two, and then 8, 32 and 128 short ones. A slice ends by the spec's
+clock, so the spec counts slices and not time. Every short job answers once five slices are over,
+whatever their number, while all six long ones still compute. The number of workers and of
+switches is the same at each size, and an input that comes meanwhile costs the page no
+more. With the old start rule it fails, because no third job starts.
 
-The scenario also sends input to the page all the while. Each input has its own turn, in order
-and with the same commands, whether the pool is empty or full. How long an input waited for its
+Its counts also bound the switches of long jobs: none for as many as the limit, and one for each
+other. The random walk in `turns.zig` has the wakes too. How long an input waited for its
 turn is read from the captures by the queries `input_latency` and `turns`, against the targets
 that `targets` holds already. There is no table of times.
 
-A scenario `spin` runs 4, 16 and 64 long jobs alone. It judges the switches, at most two for
-each job, and none for as many jobs as the limit.
-
-**What the recordings lack.** `worker_jobs.slices` is always zero, and `worker_slices`
-and `preempt_ticker` are unavailable. This fills the first two: how often each job was
-preempted and refused, and how long it was ready. `preempt_ticker` goes, because
-nothing ticks; the wake-ups of the timer thread for slices take its place. `workers`
-shows them for each task.
+**What the recordings get.** `worker_jobs` has `gave_way`, how often a job gave way
+after a slice, `refusals`, how often it was asked once more because it was in a call of
+the host, and `ready_ns`, how long it could have run and had no thread. `slices` counts its
+stretches, which was always zero. `workers` shows them for each job and each task. The
+`roc-work` spans have each stretch already, with its thread and times, so
+`worker_slices` stays unavailable and the manual says where to look. `preempt_ticker` goes,
+because nothing ticks. Each step of the line is a transition of `worker_turns`, with the
+whole state every 100 steps, and `test-models -- validate` replays them through the model.
 
 ## Open check: Intel
 
@@ -511,6 +511,11 @@ runs the switch there all the same. Two runs tell the most if it fails: one that
 the general registers back, and one that asks once for each switch. The scan of the machine
 code leaves out Intel programs, and still takes some text between their functions for code.
 Fix that before the switch is turned on.
+
+The specs `slices`, `slice-alone` and `slice-timeout` of `tests/apps/worker-waits` and the
+bench `behind` need slices, so they fail where no job gives way. They pass on Intel once the
+switch is on there. Until then the Intel run of CI fails at them, which is right: the
+promise that they check does not hold there yet.
 
 ## Documentation
 
@@ -538,10 +543,10 @@ arriving. No code is added to Checksum. One Checksum spec shows it, and the spec
 ## Performance
 
 - **What can grow:** Long jobs, jobs that wait to start, and jobs that wake often. A turn must cost a few steps in a heap whatever their number, and a long job alone no switch.
-- **Record:** The specs of `tests/apps/workers` above, and the scenarios `behind` and `spin` in `bench/app`. `bench/waits`, whose waits and stops must cost no more than before.
+- **Record:** The specs above in `tests/apps/worker-waits`, and the scenario `behind` in `bench/app`. `bench/waits`, whose waits and stops must cost no more than before.
 - **Expected cost:** One entry of the timer for each start and each wake-up that computes for 10 ms. One switch for each job above the limit, with one signal and one trap. A message to the main thread for each job that is past its slice while others wait to start, and one extra instance for each of those that then start. A job's allocations are unchanged. No page turns or commands.
 - **Look for:** Signals that are refused again and again for one job. A switch while all have room. A timer that wakes for a job past its slice. A short job that waits for more slices than the bound gives.
-- **Queries:** `growth`, `workers` (preemptions, refusals and time without a thread of each task), `resources` (`wakeups`, `threads_os`), `transitions` (`preempt`, `resume`, `asked`, `given`) and `compare`.
+- **Queries:** `growth`, `workers` (preemptions, refusals and time without a thread of each task), `resources` (`wakeups`, `threads_os`), `transitions` (`asked`, `gave`, `given` and `lend` of `worker_turns`), `spans` (`roc-work`, each stretch of a job) and `compare`.
 
 The method is in [Show that it is efficient](../../docs/conventions.adoc#show-that-it-is-efficient).
 
@@ -559,6 +564,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] No more than `limit + 1` jobs compute at once, apart from long calls of the host.
 - [ ] `host/interfaces.json` and the pin of zio are unchanged.
 - [ ] The recordings count each job's preemptions and refusals, and `workers` shows none while all have room.
+- [ ] The `roc-work` spans of a job that gave way have each of its stretches with its thread. `worker_slices` stays unavailable, and `docs/captures.adoc` says so.
 - [ ] No assertion of a spec that is there today is loosened, and a spec shows the rule step by step with exact counts.
 - [ ] Jobs have a lower quality of service than the main thread, and with a full pool the page meets its targets.
 - [ ] The specs, the scenarios, the host tests and the Checksum spec pass, and the docs are in step.

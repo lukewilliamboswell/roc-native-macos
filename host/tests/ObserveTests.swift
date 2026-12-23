@@ -84,7 +84,7 @@ enum ObserveTests {
                 effect.record(.started)
                 let task = "X\0" + String(repeating: "a", count: 123) + "🐑"
                 effect.workerJob(thread: Int64.max, task: task, queued: 1, started: 2, ended: 3,
-                                 waited: true, run: 1, cpu: 4, waits: 6, tries: 7, stop: (2, 3), outcome: .lostCrash, work: AllocationCost(calls: 3, bytes: 99), memory: (8, 7, 5))
+                                 waited: true, run: 1, cpu: 4, waits: 6, tries: 7, slices: (2, 3, 9), stop: (2, 3), outcome: .lostCrash, work: AllocationCost(calls: 3, bytes: 99), memory: (8, 7, 5))
                 effect.span(.roc, thread: Int64.max, start: 2, end: 3)
                 effect.record(.completed, outcome: .lostCrash)
                 tick.recordSync(window: 22, start: 20, end: 60, turns: 1, bytes: 17,
@@ -122,7 +122,7 @@ enum ObserveTests {
                     ("SELECT COUNT(*) FROM spec_rules WHERE rule='jobs' AND measure='cancelled' AND most=8", "1"),
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "4"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "25"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT status FROM measurement_status WHERE family='findings'", "not_recorded"),
@@ -140,6 +140,7 @@ enum ObserveTests {
                     ("SELECT outcome FROM effects WHERE event='completed'", "lost-crash"),
                     ("SELECT length(task) FROM worker_jobs WHERE substr(task, 1, 3)='X\\0' AND outcome='lost-crash' AND wait='cpu' AND run_ns=1 AND cpu_ns=4 AND waits=6 AND stop_tries=7 AND cancel_done_ns-cancel_requested_ns=1 AND effect_id=42", "126"),
                     ("SELECT declared_bytes || '/' || peak_bytes || '/' || retained_bytes || '/' || reserved_bytes FROM worker_jobs", "8/7/5/0"),
+                    ("SELECT slices || '/' || gave_way || '/' || refusals || '/' || ready_ns FROM worker_jobs", "9/2/3/9"),
                     ("SELECT alloc_bytes FROM worker_jobs WHERE alloc_calls=3 AND prepare_alloc_calls=0 AND prepare_alloc_bytes=0", "99"),
                     ("SELECT arg FROM spans WHERE span='roc-work' AND end_ns-start_ns=1", "42"),
                     ("SELECT COUNT(*) FROM turns WHERE kind='handles' AND coalesced=0", "1"),

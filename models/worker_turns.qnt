@@ -241,11 +241,77 @@ module worker_turns_machine {
   }
 }
 
+// The line and the threads as the host records them, one step at a time. A step that
+// follows from the rule has to be what the rule asks for (models/captures/worker_turns.qnt).
+module worker_turns_rules {
+  const LIMIT: int
+  const SLICES: int
+  import worker_turns_machine(LIMIT = LIMIT, SLICES = (SLICES == 1)) as machine
+
+  var line: int -> machine::Job
+  pure val PLACES = List("queued", "first", "past", "aside", "leaving")
+
+  action become(js) = all {
+    line' = js, machine::jobs' = machine::jobs, machine::arrival' = machine::arrival, machine::seen' = machine::seen,
+    machine::notes' = machine::notes, machine::pumpDue' = machine::pumpDue, machine::passedOver' = machine::passedOver,
+    machine::came' = machine::came, machine::outOfOrder' = machine::outOfOrder,
+  }
+  // Both constants and the number of jobs. Then six integers for each.
+  pure def decode(data: List[int]): int -> machine::Job =
+    0.range(data[2]).foldl(Map(), (acc, i) => { val p = 3 + i * 6
+      acc.put(data[p], { at: PLACES[data[p + 1]], ticket: data[p + 2], age: data[p + 3], turn: 0,
+        lent: data[p + 4] == 1, asked: data[p + 5] == 1 }) })
+  action restore(data) = all { data[0] == LIMIT, data[1] == SLICES, line' = decode(data), machine::init }
+  def matches(data) = decode(data) == line
+  action checkpoint = all {
+    machine::onThreads(line).size() <= machine::THREADS, machine::lent(line).size() <= LIMIT, become(line),
+  }
+
+  def isAt(j, places) = line.keys().contains(j) and line.get(j).at.in(places)
+  // It is in line with this place, and has this age.
+  action capture_enter(args) = all { not(line.keys().contains(args[0])),
+    become(line.put(args[0], { ...machine::newJob("queued", args[1]), age: args[2] })) }
+  action capture_leave(args) = all { line.keys().contains(args[0]),
+    become(line.keys().exclude(Set(args[0])).mapBy(j => line.get(j))) }
+  action capture_over(args) = all { isAt(args[0], Set("first")), become(line.setBy(args[0], job => { ...job, at: "past" })) }
+  action capture_gave(args) = all { isAt(args[0], Set("past")), line.get(args[0]).asked or line.get(args[0]).lent,
+    become(line.setBy(args[0], job => { ...job, at: "aside", lent: false, asked: false })) }
+  action capture_lend(args) = all { isAt(args[0], Set("past")), line.get(args[0]).asked, machine::lent(line).size() < LIMIT,
+    become(line.setBy(args[0], job => { ...job, lent: true, asked: false })) }
+  action capture_stop(args) = all { isAt(args[0], Set("first", "past")),
+    become(line.setBy(args[0], job => { ...job, at: "leaving", asked: false,
+      lent: job.lent or SLICES == 1 and machine::lent(line).size() < LIMIT })) }
+  // It has a thread now, for a first slice or to go on.
+  action capture_given(args) = all { isAt(args[0], Set("queued", "aside")),
+    machine::dealt(line).get(args[0]).at == PLACES[args[1]],
+    become(line.setBy(args[0], job => { ...job, at: PLACES[args[1]] })) }
+  action capture_asked(args) = all { isAt(args[0], Set("past")), not(line.get(args[0]).asked), machine::dealt(line).get(args[0]).asked,
+    become(line.setBy(args[0], job => { ...job, asked: true })) }
+  // Nothing is left to do. One that need not give way any more is not asked.
+  action capture_dealt(args) = all { args == List(),
+    machine::dealt(line).keys().forall(j => { val job = machine::dealt(line).get(j)
+      job.at == line.get(j).at and (job.asked implies line.get(j).asked) }),
+    become(machine::dealt(line)) }
+}
+
 module worker_turns {
   // A Mac with two cores has one place, and so two threads that compute.
   import worker_turns_machine(LIMIT = 1, SLICES = true) as one
   import worker_turns_machine(LIMIT = 1, SLICES = false) as whole
   import worker_turns_machine(LIMIT = 2, SLICES = true).*
+  import worker_turns_rules(LIMIT = 1, SLICES = 1) as recorded
+
+  // Two long jobs and a short one, as a recording has them.
+  run captureTest = recorded::restore(List(1, 1, 0)).then(recorded::capture_enter(List(7, 1, 1))).then(recorded::capture_given(List(7, 1)))
+    .then(recorded::capture_dealt(List())).then(recorded::capture_over(List(7))).then(recorded::capture_enter(List(8, 2, 2)))
+    .then(recorded::capture_given(List(8, 1))).then(recorded::capture_dealt(List())).then(recorded::capture_enter(List(9, 3, 3)))
+    .then(recorded::capture_dealt(List())).then(recorded::capture_over(List(8))).then(recorded::capture_asked(List(8)))
+    .then(recorded::capture_dealt(List())).then(recorded::capture_gave(List(8))).then(recorded::capture_given(List(9, 1)))
+    .then(recorded::capture_dealt(List())).then(recorded::capture_leave(List(9))).then(recorded::capture_dealt(List()))
+    .expect(recorded::matches(List(1, 1, 2, 7, 2, 1, 1, 0, 0, 8, 3, 2, 2, 0, 0)))
+  // The job that gave way has no thread while the older one computes.
+  run captureOfAWrongTurnTest = recorded::restore(List(1, 1, 2, 7, 2, 1, 1, 0, 0, 8, 3, 2, 2, 0, 0))
+    .then(recorded::capture_given(List(8, 2))).fail()
 
   action start(j) = ask(j).then(pump)
   action turns(j) = passes(j).then(pump)

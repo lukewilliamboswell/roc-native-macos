@@ -22,6 +22,7 @@ module worker_pool_capture {
     else if (row.name == "overran") rules::capture_overran(row.args)
     else if (row.name == "parked") rules::capture_parked(row.args)
     else if (row.name == "resumed") rules::capture_resumed(row.args)
+    else if (row.name == "past") rules::capture_past(row.args)
     else if (row.name == "left") rules::capture_left(row.args)
     else if (row.name == "release") rules::capture_release(row.args)
     else if (row.name == "teardown") rules::capture_teardown(row.args)

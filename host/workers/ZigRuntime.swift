@@ -31,7 +31,7 @@ enum WorkerRuntime {
 
     static func start(limit: Int) {
         guard !started else { return }
-        guard zl_start(UInt32(WorkerSchedule.executors(limit: limit)), stackBytes) == 1 else {
+        guard zl_start(UInt32(limit), stackBytes) == 1 else {
             fatal("the host could not start its worker threads")
         }
         started = true

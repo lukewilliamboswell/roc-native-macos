@@ -10,6 +10,7 @@ const tcp = @import("tcp.zig");
 const cmd = @import("cmd.zig");
 const crash = @import("crash.zig");
 const timers = @import("timers.zig");
+const stop = @import("stop.zig");
 
 pub const std_options_debug_io = std.Io.failing;
 pub const std_options_debug_threaded_io = null;
@@ -31,6 +32,8 @@ comptime {
     checkExport("zl_start", runtime.start);
     checkExport("zl_spawn", runtime.spawn);
     checkExport("zl_wake", runtime.wake);
+    checkExport("zl_place", timers.place);
+    checkExport("zl_gives_way", stop.givesWay);
     checkExport("zl_cancel", runtime.cancel);
     checkExport("zl_sleep", wait.sleep);
     checkExport("zl_clock", timers.clock);
@@ -63,6 +66,7 @@ comptime {
     checkExport("zl_current", runtime.current);
     checkExport("zl_stop_landed", runtime.stopLanded);
     checkExport("zl_stop_tries", runtime.stopTries);
+    checkExport("zl_slices", runtime.slices);
     checkExport("zl_yield", runtime.yield);
     checkExport("zl_stat", runtime.stat);
     checkExport("zl_max_threads", runtime.maxThreads);

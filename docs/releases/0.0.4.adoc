@@ -447,6 +447,17 @@ either takes is 31, no longer 64.
 of the process and their wakeups to `samples`, and a job's waits to
 `worker_jobs`.
 
+A worker job that computes for long no longer keeps short ones waiting. Each job gets a
+slice of 10 ms soon after it starts or wakes, and one that is not done by then lets others go first,
+except for the oldest such jobs, as many as the pool's limit. So more jobs than the
+limit can have started, and the answers of a pool of one can come in another order
+than the requests. Watch the request, not the order. On an Intel Mac, and when an app runs with
+the interpreter, a job keeps its thread as before. A spec ends slices by its own
+clock with `(advance-time MS :computing N)` and `(await-work :computing N)`, and
+`(expect-workers :preempted N)` counts them. Capture schema 15 adds `gave_way`, `refusals` and `ready_ns`
+to `worker_jobs` and drops the empty table `preempt_ticker`, and `workers` shows them.
+See xref:../architecture-services.adoc#slices[Slices].
+
 A cancelled or timed-out worker job now stops within about 20 ms, even in a
 loop that never allocates or calls the host. The host handles `SIGUSR1` for
 this. `(await-work)` also waits for stopped jobs to end and for handles to close. In capture schema 8

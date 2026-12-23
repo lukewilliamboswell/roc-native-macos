@@ -1,20 +1,19 @@
 import HostCore
 import Synchronization
 
-/// Which jobs wait, which streams have updates and which jobs say how far they
-/// have come, for the main thread. A job
-/// changes this far faster than the main thread needs to know. So a job has one
-/// entry however often it waits, and all that is here shares one message. While
-/// no wait can change what the main thread does a wait sends none, and the main
-/// thread takes the changes before it next looks at the schedule.
+/// Which jobs wait or have computed past their slice, which streams have updates and
+/// which jobs say how far they have come, for the main thread. A job changes this far
+/// faster than the main thread needs to know. So a worker has one entry, the newest
+/// note, and all that is here shares one message. While no wait can change what the
+/// main thread does a note sends none, and the main thread takes the changes before
+/// it next looks at the schedule.
+///
+/// The timer thread writes here too, while it holds the runtime's lock. So nothing
+/// that holds the lock here calls the runtime.
 final class WaitBoard: Sendable {
     struct Change {
-        let job: WorkerSchedule.JobID
         let worker: WorkerSchedule.WorkerID
-        /// Where the job is now.
-        var parked: Bool
-        /// It has parked and resumed since the main thread last looked.
-        var turned = false
+        var note: WorkerSchedule.Note
         /// It waits between two looks for what other work frees.
         var looks: Bool
         /// It only looked again for what other work frees, and did not find it.
@@ -30,7 +29,7 @@ final class WaitBoard: Sendable {
 
     private struct State {
         var changes: [Change] = []
-        var places: [WorkerSchedule.JobID: Int] = [:]
+        var places: [WorkerSchedule.WorkerID: Int] = [:]
         var news = News()
         var listens = true
         /// A message is on its way. Whatever comes before it arrives needs no other.
@@ -50,17 +49,18 @@ final class WaitBoard: Sendable {
 
     /// Whether the caller must tell the main thread to take the changes.
     @inline(never)
-    func note(_ job: WorkerSchedule.JobID, on worker: WorkerSchedule.WorkerID, parked: Bool, looks: Bool = false) -> Bool {
+    func note(_ note: WorkerSchedule.Note, on worker: WorkerSchedule.WorkerID, looks: Bool = false) -> Bool {
         state.withLock { state in
-            if let place = state.places[job] {
-                state.changes[place].parked = parked
-                state.changes[place].turned = true
-                state.changes[place].looks = parked && looks
+            if let place = state.places[worker] {
                 if !looks { state.changes[place].onlyLooked = false }
+                if note.isNewer(than: state.changes[place].note) {
+                    state.changes[place].note = note
+                    state.changes[place].looks = note.at == .parked && looks
+                }
                 return false
             }
-            state.places[job] = state.changes.count
-            state.changes.append(Change(job: job, worker: worker, parked: parked, looks: parked && looks, onlyLooked: looks))
+            state.places[worker] = state.changes.count
+            state.changes.append(Change(worker: worker, note: note, looks: note.at == .parked && looks, onlyLooked: looks))
             return state.listens && tell(&state)
         }
     }

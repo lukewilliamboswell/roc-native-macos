@@ -267,26 +267,26 @@ enum StreamTests {
     /// decided by them. The wait is never lost, and sends a message only when waits
     /// mattered already.
     private static func aWaitThatDoesNotMatterWakesNobody() throws {
-        let board = WaitBoard()
+        let board = WaitBoard(), waits = WorkerSchedule.Note(.parked, turn: 1)
         /// A pass over the board. `late` comes while the pass applies the first wait.
-        func pass(late: WorkerSchedule.JobID, matters: Bool) throws -> (heeded: [WorkerSchedule.JobID], told: Bool) {
-            _ = board.note(1, on: 1, parked: true)
+        func pass(late: WorkerSchedule.WorkerID, matters: Bool) throws -> (heeded: [WorkerSchedule.WorkerID], told: Bool) {
+            _ = board.note(waits, on: 1)
             var told = false, isFirst = true
             let heeded = board.heed({ _ in
-                if isFirst { told = board.note(late, on: 2, parked: true) }
+                if isFirst { told = board.note(waits, on: late) }
                 isFirst = false
             }, matters: { matters })
-            return (heeded.map(\.job), told)
+            return (heeded.map(\.worker), told)
         }
         board.listen(false)
         let unheard = try pass(late: 2, matters: false)
         try check(unheard.heeded == [1] && !unheard.told && board.messages == 0, "A wait that matters to nobody sent a message: \(unheard)")
-        // Job 2 is still on the board. From this pass on, waits matter.
+        // Worker 2 is still on the board. From this pass on, waits matter.
         let turned = try pass(late: 3, matters: true)
         try check(turned.heeded == [2, 1, 3] && !turned.told && board.messages == 0, "The pass did not see each wait itself: \(turned)")
-        try check(board.isEmpty && board.note(4, on: 4, parked: true) && board.messages == 1, "A wait that matters sent no message.")
+        try check(board.isEmpty && board.note(waits, on: 4) && board.messages == 1, "A wait that matters sent no message.")
         let last = board.heed({ _ in }, matters: { true })
-        try check(last.map(\.job) == [4], "The wait of the message was lost.")
+        try check(last.map(\.worker) == [4], "The wait of the message was lost.")
     }
 
     /// The page asks for a job, a stream that stays open, a stream that ends with

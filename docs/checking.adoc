@@ -437,8 +437,8 @@ and allocations must stay the same.
 `--bench` runs only the longer of these. It stops jobs in 500 rounds of races in
 place of 100, with 20,000 signals in place of 500. It counts the signals that the
 jobs' threads take, not those that it sends. It has C jobs give way
-200,000 times in place of 20,000. It builds the Roc jobs as an app ships, and also
-with Roc's interpreter, where no job may give way.
+200,000 times in place of 500, and Roc jobs 20,000 times in place of 500. It builds
+the Roc jobs as an app ships too, and also with Roc's interpreter, where no job may give way.
 
 The test runner replaces the app's
 `Main.swift` and a C stub provides the engine entry points. Sanitizer

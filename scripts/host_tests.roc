@@ -81,8 +81,9 @@ run! = |args| {
 		}
 		return report([
 			{ name: "long searches of the Zig runtime", result: ran(ZigBuild.bench!(target)) },
-			{ name: "switches of Roc's code, as an app ships", result: ran(check_switches!(target, Speed)) },
-			{ name: "no switches in Roc's interpreter", result: ran(check_switches!(target, Interpreter)) },
+			{ name: "many switches of Roc's code", result: ran(check_switches!(target, Dev, "20000")) },
+			{ name: "switches of Roc's code, as an app ships", result: ran(check_switches!(target, Speed, "20000")) },
+			{ name: "no switches in Roc's interpreter", result: ran(check_switches!(target, Interpreter, "0")) },
 		])
 	}
 	sanitizers = Build.host_test_sanitizers(mode, chosen)
@@ -125,7 +126,7 @@ run! = |args| {
 		# Run the C interface stress and panic tests once, in the plain pass.
 		$outcomes = $outcomes.concat([
 			{ name: "Zig tests", result: ran(ZigBuild.test!(target)) },
-			{ name: "switches of Roc's code", result: ran(check_switches!(target, Dev)) },
+			{ name: "switches of Roc's code", result: ran(check_switches!(target, Dev, "500")) },
 			{ name: "imports", result: ran(check_imports!(target)) },
 			{ name: "refused code", result: ran(check_concurrency!(target, diagnostics)) },
 		])
@@ -196,19 +197,19 @@ expect report([{ name: "a", result: Failed("One case.") }, { name: "b", result: 
 ## does. The host's code gets the section that it has in an app, so that only
 ## Roc's is interrupted. No job may give way in an interpreter, under
 ## `roc main.roc` or on an Intel Mac (`mayGiveWay` in host/zig/src/stop.zig).
-check_switches! : Build.HostTarget, [Dev, Speed, Interpreter] => Try({}, Str)
-check_switches! = |target, profile| {
+check_switches! : Build.HostTarget, [Dev, Speed, Interpreter], Str => Try({}, Str)
+check_switches! = |target, profile, wanted| {
 	library = ZigBuild.switch_host!(target)?
 	bytes = Path.read_bytes!(Path.utf8(library)) ? |_| "Could not read ${library}."
 	host = Build.host_section(bytes)?
 	inputs = "tests/switch/targets/${target.roc}"
 	Path.create_all!(Path.utf8(inputs)) ? |_| "Could not create ${inputs}."
 	Path.write_bytes!(Path.utf8("${inputs}/libhost.a"), host.bytes) ? |_| "Could not write ${inputs}/libhost.a."
-	many = if (target.roc == "arm64mac") "20000" else "0"
-	(name, flags, switches) = match profile {
-		Dev => ("dev", ["--opt=dev"], many)
-		Speed => ("speed", ["--opt=speed", "--specialize=no"], many)
-		Interpreter => ("interpreter", ["--opt=interpreter"], "0")
+	switches = if (target.roc == "arm64mac") wanted else "0"
+	(name, flags) = match profile {
+		Dev => ("dev", ["--opt=dev"])
+		Speed => ("speed", ["--opt=speed", "--specialize=no"])
+		Interpreter => ("interpreter", ["--opt=interpreter"])
 	}
 	program = "${Build.zig_dir(target, Plain)}/switch-${name}"
 	build = Jobs.step("roc", ["build"].concat(flags).concat(["--output=${program}", "tests/switch/main.roc"]))

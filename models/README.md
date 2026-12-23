@@ -36,6 +36,11 @@ policies in an offscreen collection view.
 against `WorkerSchedule`. Its worker threads exist in the model only. Run
 `blueprint run test-models -- worker_pool`.
 
+`worker_turns` has the rule for which jobs have a thread, and when one gives way.
+A random walk in `host/zig/src/turns.zig` compares the host's rule with a plain form of it, and
+a capture has each step, which `blueprint run test-models -- validate` replays. Run
+`blueprint run test-models -- worker_turns`.
+
 `sqlite_db` replays streams of rows, writes and transactions against the system's
 SQLite. Run `blueprint run test-models -- sqlite_db`.
 

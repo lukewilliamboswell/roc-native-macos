@@ -563,14 +563,21 @@ timed! = |work!| {
 }
 ----
 
-The pool:: The pool starts as many jobs at once as there are cores but one,
-from one to eight. Jobs beyond that wait their turn. A job in `System.sleep!`
+The pool:: The size of the pool is the number of cores but one, from one to
+eight. Jobs start in the order in which the page asked for them. A job in `System.sleep!`
 does not count, so another starts meanwhile. A job that reads a file counts,
-until the read stalls. When the wait ends, its job goes on at
-once, even above that number: if many wake together and then compute, up to
-twice that number plus two run at once. To keep cores free for other work, do
-the long computation in a job that never waits. `System.sleep!(0)` only lets
-other running jobs go first. Its job still counts, so no queued job starts.
+until the read stalls. When the wait ends, its job goes behind those that are
+ready already. `System.sleep!(0)` lets these go first too, but the job still counts.
+Long jobs:: A long job does not hold up a short one, so there is no need to cut long work into
+pieces. Each job gets 10 ms of computing soon after it starts or wakes. One that needs more
+goes on at once while it is among the oldest such jobs, as many as the size of the
+pool, and otherwise lets others go first. It keeps its state and its files meanwhile, and
+that time counts towards its timeout. So answers can come in another order than
+the requests. At most one job more than the size of the pool computes at once, beside
+those in a long call of the host, such as a slow SQL statement, which can't be
+interrupted. On an Intel Mac, and with `--opt=interpreter`, a job keeps its thread until it
+waits or ends. If jobs that slept then wake together and compute, up to twice the size
+of the pool plus one run at once. See xref:architecture-services.adoc#slices[Slices].
 Stopping:: A stopped job ends at its next allocation or call to the host, or at
 once if it waits, also for a file that never comes. One
 that only computes usually ends within about 20 ms. It takes longer in a loop

@@ -1211,7 +1211,7 @@ extension Host {
             }
         default:
             if let done = drawingStep(line) { return done }
-            if line.verb == "await-work", let number = f.first {
+            if line.verb == "await-work", let number = f.first, number != "computing" {
                 guard f.count == 1, let number = Int(number), number > 0 else { return .failed("await-work takes the number of a request", nil) }
                 return .later { [self] in await giveHeldAnswer(number) }
             }
