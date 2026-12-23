@@ -1,7 +1,7 @@
 ## Exercise contact logic on generated data. See perf.roc for growth
 ## bounds and the logic modules for fixed input and output checks.
 app [target] {
-	engine: "../../../../../wt-signals-bd8bf5a8/engine/main.roc",
+	engine: "../../../../../wt-signals-83166043/engine/main.roc",
 	logic: "../../logic/main.roc",
 	star: platform "https://github.com/lukewilliamboswell/roc-star/releases/download/0.10.0/HvZo5etN2kJru2755g1baLos2sRtLGWk4YAsX8k6Lokp.tar.zst",
 }

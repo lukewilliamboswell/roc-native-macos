@@ -343,10 +343,10 @@ take_list = |board, lists| match lists {
 	_ => compare_with(board, Broken("Choose one checksum list at a time."))
 }
 
-## Insert each file, so that the list keeps the rows it has already drawn. A
-## new table in the cell would make it start again.
+## Add every file in one write. The list keeps the rows it has already drawn,
+## and a new table in the cell would make it start again.
 added : Entries, List(Job) -> Entries
-added = |held, jobs| jobs.fold(held, |all, { id, file }| all.insert(id, { name: file.name(), size: file.size(), outcome: Pending }))
+added = |held, jobs| held.apply(jobs.map(|{ id, file }| Put(id, { name: file.name(), size: file.size(), outcome: Pending })))
 
 ## Release pending list reads. The next ID becomes the first one that counts,
 ## so a late digest of a file that was cleared changes nothing.

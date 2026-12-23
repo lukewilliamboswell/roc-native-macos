@@ -212,6 +212,10 @@ crash" and "Omitted signal defaults crash lambda-set solving", and the wrong
 values in "Specialized optimized builds can write the wrong cell". Fixing one of
 them is not enough to remove it.
 
+Before the option goes, count the bytes of a fold that adds or removes many rows of
+an `OrderedTable` in a specialized speed build. With Roc 0.1.0 it copies the table
+each time there: 10.7 MB for 800 rows and 167 MB for 3,200. The cause is not known.
+
 `BuildProfile.specialization` holds the option. The tool, the roc-star
 campaigns and the demo recordings take it from there. The release
 workflow repeats it, because its job has no checkout. `Repo.matrix_apps` builds
@@ -1485,6 +1489,137 @@ fixes it, after 0.1.0.
 room. Once the pinned compiler has the fix, either form works, so remove the
 mark. No other list in this repository is reserved, joined to another while it
 is empty and then extended.
+
+## A call that gets one value twice can change it while it is read
+
+- Name: `one-value-twice`
+- Seen with: 0.1.0
+- Marked in: `docs/lists.adoc`
+- Upstream: none found with this program.
+
+In a build that is not specialized, a function that gets one value as two
+arguments can see its first argument change when it writes the second. The
+compiler counts one holder too few, so the write goes to the memory that is
+still read. The value is wrong, and nothing says so. When the write makes the
+memory larger, the function can read memory that has been freed. Save this as
+`twice.roc`:
+
+```roc
+## Writes `state`, then reads `list`, which must still hold its own value.
+write_then_read : List(U64), List(U64) -> U64
+write_then_read = |list, state| {
+	written = state.set(3, 100) ?? state
+	(list.get(3) ?? 0) + (written.get(0) ?? 0) * 0
+}
+
+expect {
+	list = List.repeat(5.U64, 4)
+	write_then_read(list, list) == 5
+}
+
+expect {
+	list = List.repeat(5.U64, 4)
+	list.fold(list, |state, value| if (value == 100) (state.set(0, 7) ?? state) else (state.set(3, 100) ?? state)) == [5, 5, 5, 100]
+}
+
+expect {
+	list = List.repeat(5.U64, 4)
+	var $state = list
+	for value in list {
+		$state = if (value == 100) ($state.set(0, 7) ?? $state) else ($state.set(3, 100) ?? $state)
+	}
+	$state == [5, 5, 5, 100]
+}
+
+expect {
+	list = List.repeat(5.U64, 4)
+	list.fold({ list: list }, |{ list: state }, value| { list: if (value == 100) (state.set(0, 7) ?? state) else (state.set(3, 100) ?? state) }).list == [5, 5, 5, 100]
+}
+```
+
+```sh
+roc test twice.roc
+roc test --opt=dev twice.roc
+roc test --opt=size twice.roc
+roc test --opt=speed --specialize=no twice.roc
+roc test --opt=interpreter twice.roc
+roc test --opt=speed twice.roc
+roc test --opt=dev --specialize=yes twice.roc
+```
+
+In the first five, the first two tests fail, and the last two tests pass. In the
+last two commands, all four pass. The builds that the tool makes are not specialized,
+so they have the defect. The value must be made while the program runs and must
+have no other holder.
+
+| Call, where the function writes one of its arguments and then reads the other | Result |
+|---|---|
+| `f(x, x)`, also with another argument between them or under two names | wrong |
+| `f(r, r)` and `f(r.items, r)` for a record | wrong |
+| `f(table, table)` for a `Table` of roc-signals, in dev and size | wrong for most writes |
+| `g(r.table, r)`, where `g` puts a text that `r` holds into the table, in dev | wrong |
+| the same in size and `speed --specialize=no` | right, because the write copies the table (see below) |
+| `list.fold(list, …)`, `list.fold_rev(list, …)`, `dict.fold(dict, …)` | wrong |
+| `r.items.fold(r, …)` that writes `items` | wrong |
+| `f(x, { items: x })`, and the same with a tuple, a tag or a list around `x` | right |
+| `list.fold({ list: list }, …)` | right |
+| `f(x, \|\| write(x))`, and `list.map(…)` with a function that holds `list` | right |
+| `for value in x` that starts from `x` | right |
+| `a.concat(a)`, `dict.insert_all(dict)`, `set.union(set)`, `set.difference(set)` | right |
+
+`Table.fold` and `OrderedTable.fold` in roc-signals' engine put what they walk
+in a record first, as in the fourth test, so
+`table.fold(table, |kept, key, row| …)` is right. The scaling gate
+`table-walk-scaling` there holds that in every kind of build.
+
+Nothing can protect a function of the app that gets one value twice, or a fold
+over a plain list or dictionary. The marked section of the manual tells authors
+how to write those.
+
+The defect also stops two larger changes. Both have been written and work, and
+both take away the second holder that hides this defect in the builds that apps
+ship. Take them up again when the pinned compiler has the fix.
+
+- **An engine that writes a large list or table of a store in place.** With it,
+  "Clear Completed" in To-Do left completed tasks in the list. So a write to a
+  store still copies (see "An unspecialized build copies a list written through a
+  generic record").
+- **Keyed writes that own their table.** In size and `speed --specialize=no` a caller that
+  holds the text of a row keeps its hold on the table that it gives to a write, so
+  each write copies the table (a form of roc-lang/roc#13624). With the change,
+  `g(r.table, r)` is wrong there too.
+
+The examples therefore list their changes and give them to `Table.apply`, which
+writes once. In a size build, "Clear Completed" as a fold of `remove` requested
+4,985,080 bytes for 256 tasks and 78,314,496 for 1,024. With `apply` it requests
+173,552 and 805,160 bytes, and makes 72 and 78 allocations in place of 823 and 3,127.
+
+Until then one answer also copies the table of the requests in flight in these
+two builds, because an entry of the engine takes apart a page that its caller
+still holds. One answer to a page with 64, 1,024 and 4,096 requests in flight
+requests 24,496, 277,936 and 1,088,944 bytes, and 9,576 at each in a development
+build. In `effects-scaling` of roc-signals these cases grow for that reason. Its page has
+one cell more, which adds 1,312 bytes to each number:
+
+| Case | 64 in flight, bytes | 256 in flight, bytes |
+|---|---|---|
+| `deliver-in-flight` | 25,808 | 76,496 |
+| `tick-in-flight` | 13,496 | 19,640 |
+| `oldest-watched`, `oldest-latest`, `oldest-kept` | 24,152 | 68,840 |
+| `between-watched`, `between-latest`, `between-kept` | 24,224 | 68,912 |
+| `newest-watched`, `newest-latest`, `newest-kept` | 12,512 | 15,584 |
+| `oldest-resource` | 15,408 | 60,096 |
+| `between-resource` | 15,480 | 60,168 |
+| `newest-resource` | 3,768 | 6,840 |
+| `oldest-gathered` | 16,480 | 64,240 |
+| `between-gathered` | 16,552 | 64,312 |
+| `newest-gathered`, `next-to-last-gathered` | 4,840 | 10,984 |
+| `oldest-adopted` | 23,712 | 68,400 |
+| `between-adopted` | 23,784 | 68,472 |
+| `newest-adopted` | 12,072 | 15,144 |
+
+When all four tests pass with the new compiler, remove the records from the two
+folds and the section from the manual. Keep the gate and the tests.
 
 ## An unspecialized build frees a tree that is still used
 

@@ -71,7 +71,7 @@ Book := { table : Table([Heading(Str), Contact(U64)], [Letter(Str), Person(Conta
 
 	## Put a person into the directory, and the heading if it lacks it.
 	put_person : Lines, U64, Contact -> Lines
-	put_person = |lines, id, contact| Book.lines_of(id, contact).fold(lines, |all, { key, row }| all.put(key, row))
+	put_person = |lines, id, contact| lines.apply(Book.lines_of(id, contact).map(|{ key, row }| Put(key, row)))
 
 	## Change the person of a key, who can come under another heading.
 	edit_person : Lines, U64, (Contact -> Contact) -> Lines

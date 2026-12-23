@@ -17,7 +17,7 @@ The drop of 4,096 files makes 45,881 allocations of 22.4 MB in all, which is 11 
 - Checksum used to build a new table for each drop. That turn made 41,759 allocations. Inserting each file makes more allocations, and yet the engine and Roc take less time. The capture must explain both.
 - The table itself is a small part. Inserting 4,096 rows makes 4,154 allocations with roc-signals 0.10.0, and 58 with its commit 87d78c64.
 - Each answer copies the table of files to change one row, and Roc 0.1.0 is the cause (`generic-record-write` in `UPSTREAM_COMPILER_BUGS.md`). `Table.update` by itself allocates nothing. The same write through a cell of the store copies the table once. Several writes in one turn each copy it again, so answers must share a write, and sharing a turn is not enough.
-- The engine finds an answer's request in an index of its site. An answer copies the path to its own request there, so its bytes grow only with the logarithm of the requests that wait.
+- The engine finds an answer's request in an index of its site. An answer copies the path to its own request there, so in a development build its bytes grow only with the logarithm of the requests that wait. In the builds that apps ship, an answer also copies the table of the requests in flight: 24,496 bytes with 64 in flight and 1,088,944 with 4,096 (`one-value-twice` in `UPSTREAM_COMPILER_BUGS.md`). One request for the whole drop avoids that without a write in place, and Checksum is the only app here that has thousands in flight.
 
 ## One request for many files
 

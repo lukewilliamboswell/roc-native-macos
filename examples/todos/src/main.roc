@@ -574,29 +574,24 @@ task_values : Table(U64, Todos.Todo) -> List(Todos.Todo)
 task_values = |table| table.fold([], |tasks, _, task| tasks.append(task))
 
 # tag::mark-all[]
-## Write the changed rows in the same table, keeping their keys and other fields.
+## List the tasks that change, then write the table once. A task that is written
+## under its own key keeps its place and its row.
 mark_all : Table(U64, Todos.Todo), Bool -> Table(U64, Todos.Todo)
 mark_all = |table, done| {
 	state = if (done) Done else Open
-	table.fold(
-		table,
-		|updated, key, task| {
-			if task.state == state {
-				updated
-			} else {
-				updated.update(key, |item| { ..item, state })
-			}
-		},
-	)
+	table.apply(table.fold([], |changes, key, task| if (task.state == state) changes else changes.append(Put(key, { ..task, state }))))
 }
 
 # end::mark-all[]
 
-## Remove only the completed keys. Leaving the open rows in the table
-## keeps their view identity and leaves the next key alone.
+# tag::clear-completed[]
+## Remove only the completed keys. The open tasks stay as they are, with
+## their rows and what a row remembers, and the next key does not change.
 cleared : Table(U64, Todos.Todo) -> Table(U64, Todos.Todo)
 cleared = |table|
-	table.fold(table, |kept, key, task| if (Todos.matches(task, Done)) kept.remove(key) else kept)
+	table.apply(table.fold([], |changes, key, task| if (Todos.matches(task, Done)) changes.append(Remove(key)) else changes))
+
+# end::clear-completed[]
 
 ## To-Do declares no grants.
 expect Grants.check(grants) == Ok({})
@@ -627,13 +622,11 @@ expect {
 ## A whitespace-only draft never writes the store.
 expect added({ title: " \t", key: 3, id: 5 }).is_empty()
 
-## Clearing leaves the open row's existing key intact, even when it
-## shares a saved id with a completed task.
+## Clearing removes every completed row and leaves the existing keys of the
+## open rows intact, even when they share a saved id with a completed task.
 expect {
-	table = Table.from_list([
-		{ key: 2, row: { id: 42, title: "Buy milk", state: Done, notes: "", due: NoDueDate, reminder: NoReminder } },
-		{ key: 5, row: { id: 42, title: "Get tea", state: Open, notes: "", due: NoDueDate, reminder: NoReminder } },
-	])?
+	task = |key| { id: 42, title: "Task ${key.to_str()}", state: if (key % 3 == 0) Open else Done, notes: "", due: NoDueDate, reminder: NoReminder }
+	table = Table.from_list((0.U64).until(8).map(|key| { key, row: task(key) }).collect())?
 	kept = cleared(table)
-	kept.len() == 1 and kept.get(5) == Ok({ id: 42, title: "Get tea", state: Open, notes: "", due: NoDueDate, reminder: NoReminder })
+	kept.len() == 3 and [0, 3, 6].all(|key| kept.get(key) == Ok(task(key)))
 }

@@ -460,6 +460,41 @@ to use the same tasks.
 include::../examples/todos/src/main.roc[tag=mark-all]
 ----
 
+To change many rows, list the changes and give the list to `table.apply`. A
+`Put(key, row)` adds or replaces a row, and a `Remove(key)` takes one away. The
+table is written once, however many rows change, and each view of it handles only
+those rows. `replace_all` is for loading a whole new table: every view then filters
+and sorts all of the rows again. “Clear Completed” removes rows with `apply` too:
+
+[source,roc]
+----
+include::../examples/todos/src/main.roc[tag=clear-completed]
+----
+
+[#one-value-twice]
+=== Give a function each value once
+// TODO(one-value-twice)
+
+Don't give a function one list, dictionary or table twice when it changes one of
+the two and then reads the other. A defect in Roc 0.1.0 can then change the value
+that you read, in every kind of build that the tool makes. Nothing reports it. These
+calls have the shape:
+
+* `renamed(table, table)`, where `renamed` writes one and reads the other,
+  whatever its arguments are called.
+* `renamed(page.table, page)`, a record and a part of it.
+* `list.fold(list, …)`, `list.fold_rev(list, …)` and `dict.fold(dict, …)`, which walk what they
+  start from. With a `Table` or an `OrderedTable` this fold is right.
+
+Give the value once instead. The function can keep the old one under a name of its
+own, as in `{ old: table, new: table.update_all(…) }`. To change a list or a dictionary
+while you walk it, use `for` and write to a `var` that starts from it, or build a new
+one from an empty list.
+
+It shows most in a worker's job and in a value that a function has just made,
+because nothing else holds that value. `Dict.insert_all`, `List.concat` and the
+operations on sets are right with the same value twice.
+
 === Save the whole list
 
 Watch the table so a change to a hidden task is saved too. Sort by table

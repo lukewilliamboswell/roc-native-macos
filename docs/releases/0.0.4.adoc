@@ -642,6 +642,11 @@ thread woke, with those after a cancellation apart. `effects` shows the median
 and the largest of each kind. File
 requests now show the wait for a place apart from the time they ran.
 
+A `fold` that starts from its own table, as `table.fold(table, …)` does, no longer
+misses rows in a job or in a table that a function has just made. With a plain list
+or dictionary, use `for`: see
+xref:../lists.adoc#one-value-twice[Give a function each value once].
+
 Recordings count the readers that the engine went over in each turn, as
 `readers_tested` in `turns` and as the counter `readers-tested`, which
 `(expect-work …)` can bound. The version of a recording's tables is now 14.
