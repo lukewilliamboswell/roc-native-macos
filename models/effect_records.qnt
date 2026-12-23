@@ -1,5 +1,7 @@
 // Each slot is one use of a wire id. Producer actions describe a crossing
 // without moving the main actor's lifecycle or adding an author-facing row.
+// The one exception is `post`: the producer itself says that its work starts,
+// once it has its place. The main actor may have cancelled the request first.
 module effect_records_machine {
   const IDS: int
   type Flight = {
@@ -20,7 +22,7 @@ module effect_records_machine {
     Set("asked", "queued", "running").contains(f.phase)
   pure def save(f: Flight): bool = f.command and f.kind == 107
   pure def queuedWork(f: Flight): bool =
-    if (f.command) save(f) else Set(8, 11, 13).contains(f.kind)
+    if (f.command) save(f) else Set(8, 11, 13, 14).contains(f.kind)
   pure def reply(outcome: int): bool = Set(0, 3, 4, 5).contains(outcome)
 
   action update(id, f) = state' = state.replaceAt(id - 1, f)
@@ -254,6 +256,18 @@ module effect_records {
     .then(effect(1, 11)).then(startWork(1)).then(post(1))
     .then(resultPosted(1, 0)).then(cancelEffect(1))
     .expect(flight(1).rows == List("requested", "queued", "started", "cancelled") and allInvariants)
+
+  // A request cancelled while it waits for a place never starts.
+  run cancelledWhileWaitingTest = init
+    .then(effect(1, 13)).then(startWork(1))
+    .then(effect(2, 14)).then(startWork(2)).then(post(2))
+    .then(cancelEffect(1))
+    .then(resultPosted(2, 0)).then(resultDelivered(2, 0)).then(complete(2, 0)).then(send(2))
+    .expect(flight(1).rows == List("requested", "queued", "cancelled") and
+      flight(2).rows == List("requested", "queued", "started", "completed", "delivered") and allInvariants)
+
+  run cancelledWhileWaitingCannotStartTest = init
+    .then(effect(1, 13)).then(startWork(1)).then(cancelEffect(1)).then(post(1)).fail()
 
   run timeoutThenLateReplyTest = init
     .then(effect(1, 1)).then(timedOut(1)).then(send(1)).then(resultPosted(1, 3))

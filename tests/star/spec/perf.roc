@@ -254,7 +254,7 @@ announcement_input = |n| {
 	source = "(test \"announcements\" (steps\n${Str.join_with(steps, "\n")}\n(expect-announcements ${n.to_str()})))"
 	parsed = Spec.parse(source) ?? crash "The announcement workload must parse"
 	observed = numbers.map(|i| { step: i, lines: ["polite \"Message ${i.to_str()}\""] })
-	run = { observed: observed.append({ step: n + 1, lines: ["count ${n.to_str()}"] }), failed: Err(None), skipped: Err(None), done: Bool.True }
+	run = { observed: observed.append({ step: n + 1, lines: ["count ${n.to_str()}"] }), failed: Err(None), skipped: Err(None), late: [], done: Bool.True }
 	{ parsed, run }
 }
 

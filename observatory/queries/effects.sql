@@ -4,7 +4,7 @@
 --
 --   sqlite3 -readonly -header -column cap.db < observatory/queries/effects.sql
 --
--- Each effect is a run of lifecycle events with one effect_id.
+-- Each effect is a run of lifecycle events with one request.
 -- Check evidence_reason to see whether the host recorded this family.
 -- Per effect kind:
 --
@@ -13,9 +13,9 @@
 --   delivery    completed -> delivered  waiting for the UI thread's turn
 --   total       requested -> delivered
 --
--- Kinds are the platform's service numbers. A page may reuse a wire id,
--- including after a reload. Start a new group on every request in capture
--- order. A command has a negative capture-local id and no delivery.
+-- Kinds are the platform's service numbers. The app may use an effect_id
+-- again, and request tells the uses apart. A command has a negative
+-- capture-local effect_id and no delivery.
 --
 -- Timers and other effects that never visit a worker have no queue wait
 -- or run. Percentiles are nearest rank.
@@ -36,12 +36,6 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
-occurrences AS (
-    SELECT *, SUM(event = 'requested') OVER (
-        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
-    ) AS occurrence
-    FROM effects
-),
 lifecycle AS (
     SELECT
         effect_id,
@@ -51,8 +45,8 @@ lifecycle AS (
         MIN(CASE WHEN event = 'started' THEN ts_ns END) AS started,
         MAX(CASE WHEN event IN ('completed', 'timed-out') THEN ts_ns END) AS completed,
         MAX(CASE WHEN event = 'delivered' THEN ts_ns END) AS delivered
-    FROM occurrences
-    GROUP BY effect_id, occurrence
+    FROM effects
+    GROUP BY request
 ),
 latencies (kind, ord, metric, v) AS (
     SELECT kind, 1, 'queue wait', started - queued FROM lifecycle WHERE started IS NOT NULL AND queued IS NOT NULL
@@ -126,12 +120,6 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
-occurrences AS (
-    SELECT *, SUM(event = 'requested') OVER (
-        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
-    ) AS occurrence
-    FROM effects
-),
 per_effect AS (
     SELECT
         effect_id,
@@ -145,8 +133,8 @@ per_effect AS (
         MAX(event = 'timed-out') AS timed_out,
         SUM(event = 'progress') AS progress,
         SUM(bytes) AS bytes
-    FROM occurrences
-    GROUP BY effect_id, occurrence
+    FROM effects
+    GROUP BY request
 ),
 report AS (
     SELECT
@@ -186,12 +174,6 @@ evidence AS (
     FROM wanted AS w
     LEFT JOIN measurement_status AS m ON m.family = w.family
 ),
-occurrences AS (
-    SELECT *, SUM(event = 'requested') OVER (
-        PARTITION BY effect_id ORDER BY id ROWS UNBOUNDED PRECEDING
-    ) AS occurrence
-    FROM effects
-),
 lifecycle AS (
     SELECT
         effect_id,
@@ -204,8 +186,8 @@ lifecycle AS (
         MAX(CASE WHEN event = 'requested' THEN turn_id END) AS requested_in_turn,
         MAX(CASE WHEN event = 'delivered' THEN turn_id END) AS turn_id,
         MAX(CASE WHEN event IN ('completed', 'timed-out') THEN outcome END) AS outcome
-    FROM occurrences
-    GROUP BY effect_id, occurrence
+    FROM effects
+    GROUP BY request
 ),
 report AS (
     SELECT
@@ -228,3 +210,90 @@ SELECT e.evidence_status, e.evidence_reason, r.*
 FROM evidence AS e
 LEFT JOIN report AS r ON 1
 ORDER BY r.total_ms DESC;
+
+-- 4. What one request of each kind did: the median and the largest count. A
+--    request that did none of a kind's work counts as zero. most_in_request is
+--    the request of the largest, for `request` in request_work and effects.
+--    part 'prepare' is what a job read to prepare a state, and 'after-end' is
+--    what was still done for a request that had ended. When the app quit while
+--    such work went on, its 'after-end' part is unknown.
+WITH
+wanted (family) AS (VALUES ('effects'), ('request_work')),
+evidence AS (
+    SELECT
+        CASE
+            WHEN SUM(m.status IS NULL OR m.status NOT IN ('complete', 'partial')) > 0 THEN 'not known'
+            WHEN SUM(m.status = 'partial') > 0 THEN 'partial: ' || SUM(m.omitted_events) || ' omitted'
+            ELSE 'complete'
+        END AS evidence_status,
+        group_concat(w.family || '=' || COALESCE(m.status || CASE WHEN m.reason <> '' THEN ' (' || m.reason || ')' ELSE '' END, 'no status row'), '; ')
+            || CASE WHEN (SELECT value FROM metadata WHERE key = 'pressure') = 'wait'
+             THEN '; lossless recording: timings include producer waits' ELSE '' END AS evidence_reason
+    FROM wanted AS w
+    LEFT JOIN measurement_status AS m ON m.family = w.family
+),
+ended AS (
+    SELECT request, MAX(kind) AS kind
+    FROM effects
+    GROUP BY request
+    HAVING MAX(event IN ('completed', 'timed-out', 'cancelled'))
+),
+ops AS (
+    SELECT DISTINCT e.kind, w.part, w.op
+    FROM request_work AS w
+    JOIN ended AS e ON e.request = w.request
+),
+counts AS (
+    SELECT e.kind, o.part, o.op, e.request, COALESCE(w.count, 0) AS count
+    FROM ended AS e
+    JOIN ops AS o ON o.kind = e.kind
+    LEFT JOIN request_work AS w ON w.request = e.request AND w.part = o.part AND w.op = o.op
+),
+ranked AS (
+    SELECT
+        kind, part, op, request, count,
+        ROW_NUMBER() OVER (PARTITION BY kind, part, op ORDER BY count, request DESC) AS rn,
+        COUNT(*) OVER (PARTITION BY kind, part, op) AS n
+    FROM counts
+),
+report AS (
+    SELECT
+        kind,
+        CASE kind
+            WHEN 1 THEN 'http'
+            WHEN 2 THEN 'local storage get'
+            WHEN 3 THEN 'timer'
+            WHEN 4 THEN 'interval'
+            WHEN 8 THEN 'roc worker'
+            WHEN 11 THEN 'file read'
+            WHEN 13 THEN 'file digest'
+            WHEN 14 THEN 'file url'
+            WHEN 16 THEN 'media changes'
+            WHEN 17 THEN 'session storage get'
+            WHEN 22 THEN 'environment'
+            WHEN 102 THEN 'local storage set'
+            WHEN 103 THEN 'local storage remove'
+            WHEN 104 THEN 'session storage set'
+            WHEN 105 THEN 'session storage remove'
+            WHEN 106 THEN 'window title'
+            WHEN 107 THEN 'file save'
+            WHEN 340 THEN 'audio control'
+            WHEN 341 THEN 'audio events'
+            WHEN 342 THEN 'audio status'
+            WHEN 343 THEN 'audio analysis'
+            ELSE 'kind ' || kind
+        END AS kind_name,
+        part,
+        op,
+        MAX(n) AS requests,
+        MAX(CASE WHEN rn = (n * 50 + 99) / 100 THEN count END) AS p50,
+        MAX(count) AS max,
+        SUM(count) AS total,
+        MAX(CASE WHEN rn = n THEN request END) AS most_in_request
+    FROM ranked
+    GROUP BY kind, part, op
+)
+SELECT e.evidence_status, e.evidence_reason, r.*
+FROM evidence AS e
+LEFT JOIN report AS r ON 1
+ORDER BY r.kind, r.part DESC, r.op;

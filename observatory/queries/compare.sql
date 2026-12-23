@@ -14,8 +14,9 @@
 -- change_pct is 100 * (b - a) / a, computed before rounding. Compare captures of the same
 -- app doing the same thing at the same detail level, such as two spec
 -- runs: the times depend on the machine and what else it was doing.
--- Percentiles are nearest rank. sync_work and appkit_work add up only the
--- counters that both captures have, and evidence_reason names the others.
+-- Percentiles are nearest rank. sync_work, appkit_work and request_work add up
+-- only the counters that both captures have, and evidence_reason names the
+-- others.
 
 -- 1. Distributions side by side.
 WITH
@@ -138,7 +139,8 @@ busy AS (
 -- metadata, so one it names and has no row for is zero.
 gaps (op, gap) AS (
     SELECT o.op, 'not recorded ' || l.side
-    FROM (SELECT op FROM main.sync_work UNION SELECT op FROM other.sync_work) AS o
+    FROM (SELECT op FROM main.sync_work UNION SELECT op FROM other.sync_work
+          UNION SELECT op FROM main.request_work UNION SELECT op FROM other.request_work) AS o
     CROSS JOIN (
         SELECT 'before' AS side, (SELECT value FROM main.metadata WHERE key = 'work_counters') AS names
         UNION ALL SELECT 'after', (SELECT value FROM other.metadata WHERE key = 'work_counters')
@@ -156,7 +158,10 @@ a AS (
         (SELECT SUM(alloc_bytes) FROM main.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM main.syncs) AS syncs,
         (SELECT SUM(count) FROM main.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
-        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
+        (SELECT SUM(count) FROM main.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work,
+        (SELECT COUNT(DISTINCT request) FROM main.effects) AS requests,
+        (SELECT SUM(count) FROM main.request_work WHERE op NOT LIKE '%-bytes' AND op NOT IN (SELECT op FROM gaps)) AS request_work,
+        (SELECT SUM(count) FROM main.request_work WHERE op LIKE '%-bytes' AND op NOT IN (SELECT op FROM gaps)) AS request_bytes
 ),
 b AS (
     SELECT
@@ -169,7 +174,10 @@ b AS (
         (SELECT SUM(alloc_bytes) FROM other.turns) AS alloc_bytes,
         (SELECT COUNT(*) FROM other.syncs) AS syncs,
         (SELECT SUM(count) FROM other.sync_work WHERE op NOT IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS sync_work,
-        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work
+        (SELECT SUM(count) FROM other.sync_work WHERE op IN ('constraint-pass', 'size-request', 'view-measure', 'text-layout') AND op NOT IN (SELECT op FROM gaps)) AS appkit_work,
+        (SELECT COUNT(DISTINCT request) FROM other.effects) AS requests,
+        (SELECT SUM(count) FROM other.request_work WHERE op NOT LIKE '%-bytes' AND op NOT IN (SELECT op FROM gaps)) AS request_work,
+        (SELECT SUM(count) FROM other.request_work WHERE op LIKE '%-bytes' AND op NOT IN (SELECT op FROM gaps)) AS request_bytes
 ),
 stat_rows (ord, stat, family, also, scale, a, b) AS (
     SELECT 1, 'span_ms', 'ticks', NULL, 1000000.0, a.span_ns, b.span_ns FROM a, b
@@ -188,6 +196,9 @@ stat_rows (ord, stat, family, also, scale, a, b) AS (
     UNION ALL SELECT 11, 'sync_work_per_sync', 'sync_work', 'syncs', 1.0,
         1.0 * a.sync_work / NULLIF(a.syncs, 0), 1.0 * b.sync_work / NULLIF(b.syncs, 0) FROM a, b
     UNION ALL SELECT 12, 'appkit_work', 'sync_work', NULL, NULL, a.appkit_work, b.appkit_work FROM a, b
+    UNION ALL SELECT 13, 'requests', 'effects', NULL, NULL, a.requests, b.requests FROM a, b
+    UNION ALL SELECT 14, 'request_work', 'request_work', NULL, NULL, a.request_work, b.request_work FROM a, b
+    UNION ALL SELECT 15, 'request_bytes', 'request_work', NULL, NULL, a.request_bytes, b.request_bytes FROM a, b
 ),
 wanted (stat, family) AS (
     SELECT stat, family FROM stat_rows
@@ -221,7 +232,7 @@ evidence AS (
                 THEN '; a: lossless recording, timings include producer waits' ELSE '' END
         || CASE WHEN (SELECT value FROM other.metadata WHERE key = 'pressure') = 'wait'
                 THEN '; b: lossless recording, timings include producer waits' ELSE '' END
-        || CASE WHEN MAX(family = 'sync_work') THEN COALESCE((SELECT '; left out: ' || group_concat(op || ' (' || gap || ')', ', ') FROM gaps), '') ELSE '' END AS evidence_reason
+        || CASE WHEN MAX(family IN ('sync_work', 'request_work')) THEN COALESCE((SELECT '; left out: ' || group_concat(op || ' (' || gap || ')', ', ') FROM gaps), '') ELSE '' END AS evidence_reason
     FROM side_evidence
     GROUP BY stat
 ),

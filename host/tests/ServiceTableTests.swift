@@ -371,6 +371,8 @@ enum ServiceTableTests {
                 let handler = try require(host.serviceTable[1] as? HttpService, "The host has no HTTP handler.")
                 // Decode and issue real transport tasks without resuming them.
                 handler.transport.startsSuspended = true
+                let work = RequestCounts()
+                host.requests.specWork = work
                 let body = HttpGrantTests.requestBody("https://example.test/")
                 let batch = [UInt8(0)] + effect(id, kind: 1, progressMS: 16, body: body)
                 @MainActor func issue() throws -> (HttpFlight, URLSessionTask, ServiceRequest) {
@@ -418,6 +420,7 @@ enum ServiceTableTests {
                 expected.append(Frame(id: id, bytes: timeout))
                 try check(received == expected && host.request(id) == nil && handler.flights[id] == nil,
                           "Timeout did not close the request or allowed a late callback.")
+                try check(work.read().mainWake == 2, "The sample and the timeout are not one wake each: \(work.read().mainWake).")
             }
         },
         Case("ServiceTableTests.workerInternalFault") {

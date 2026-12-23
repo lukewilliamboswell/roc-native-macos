@@ -1,8 +1,10 @@
-/// Capture format 4. Keep the platform columns alongside the common
+/// The tables of a capture. Keep the platform columns alongside the common
 /// columns so the same query can read captures from both hosts.
 /// The reserved tables follow roc-native-windows/host/src/observe/schema.sql
 /// (Copyright © 2026 Luke Boswell, UPL 1.0). See LICENSE.
 enum ObserveSchema {
+    /// `check -- tool --update` copies this to the tool, which reads no other.
+    static let version = "11"
     static let create = """
         CREATE TABLE metadata (
             key TEXT PRIMARY KEY,
@@ -90,7 +92,9 @@ enum ObserveSchema {
             alloc_calls INTEGER NOT NULL,
             effect_id INTEGER NOT NULL,
             cpu_ns INTEGER NOT NULL,
-            engine_cpu_ns INTEGER NOT NULL
+            engine_cpu_ns INTEGER NOT NULL,
+            effects_started INTEGER NOT NULL,
+            effects_start_ns INTEGER NOT NULL
         );
 
         CREATE TABLE logs (
@@ -243,9 +247,18 @@ enum ObserveSchema {
             ts_ns INTEGER NOT NULL,
             bytes INTEGER NOT NULL,
             outcome TEXT,
-            turn_id INTEGER NOT NULL
+            turn_id INTEGER NOT NULL,
+            request INTEGER NOT NULL
         );
+        CREATE TABLE request_work (
+            request INTEGER NOT NULL,
+            part TEXT NOT NULL CHECK (part IN ('request', 'prepare', 'after-end')),
+            op TEXT NOT NULL,
+            count INTEGER NOT NULL,
+            PRIMARY KEY (request, part, op)
+        ) WITHOUT ROWID;
         CREATE INDEX effects_by_effect ON effects (effect_id, ts_ns);
+        CREATE INDEX effects_by_request ON effects (request, ts_ns);
         CREATE INDEX effects_by_ts ON effects (ts_ns);
 
         CREATE TABLE spans (

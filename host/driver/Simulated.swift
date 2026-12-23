@@ -26,6 +26,7 @@ extension Host {
         enqueueAnswer(delivery, payload: reply.payload)
     }
 
+    /// What the host did in this spec, without the work of requests.
     func specWork(_ steps: SpecSteps) -> WorkCounters {
         collectServiceWork()
         var total = steps.retiredWork
@@ -35,11 +36,10 @@ extension Host {
     }
 
     private func measureSpecWork(_ line: SpecSteps.Line) -> Performed? {
-        guard let steps = specSteps else { return nil }
-        let work = steps.measuredWork ?? WorkCounters.delta(from: steps.workBaseline, to: specWork(steps))
-        steps.measuredWork = work
         let compact = line.verb == "work"
-        if !compact, line.fields.isEmpty { return nil }
+        // Without fields, `metrics` asks for the engine's counters alone.
+        guard let steps = specSteps, compact || !line.fields.isEmpty else { return nil }
+        let work = steps.measure(specWork(steps))
 
         let omitted = SpecSteps.omittedWorkSource
         let position = line.fields.dropLast(compact ? 0 : 1)
@@ -66,6 +66,10 @@ extension Host {
                                              column: action.column, text: action.text, expectation: expectation, work: work)
         }
         return nil
+    }
+
+    func emitSteps(_ work: WorkCounters) {
+        for op in WorkOp.allCases where work[op] > 0 { emit("|step \(op.name) \(work[op])") }
     }
 
     /// The effect steps, or nil for a verb that is not one.
@@ -103,9 +107,7 @@ extension Host {
             emit("|heap allocated_bytes \(pageHeap.allocatedBytes)")
             if let work = specSteps?.measuredWork {
                 emit("|native-work")
-                for op in WorkOp.allCases where work[op] > 0 {
-                    emit("|step \(op.name) \(work[op])")
-                }
+                emitSteps(work)
             }
         case "handles":
             emit("@\(line.k) obs")

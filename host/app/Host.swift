@@ -177,7 +177,7 @@ package final class Host: NSObject {
         self.grants = grants ?? services.grants
         probes = windowHost?.probes ?? launchProbes
         pending = Pending()
-        requests = Requests(pending: pending, probes: probes) { Observe.current?.writer.gauges.effects($0) }
+        requests = Requests(pending: pending, probes: probes, recordsWork: Observe.current != nil) { Observe.current?.writer.gauges.effects($0) }
         bench = probes.observers.first { $0 is Bench } as? Bench
         captureProbe = probes.observers.first { $0 is CaptureProbe } as? CaptureProbe
         pageHandleRange = PageHandleRange(pageHandles)
@@ -733,8 +733,11 @@ package final class Host: NSObject {
         guard let serviceTable, let main = documentWindows.first ?? closingWindow else { return }
         var work = WorkCounters()
         for handler in serviceTable.handlers { handler.takeWork(into: &work) }
-        main.addWorkOutsideUpdates(work)
         serviceWork.add(work)
+        // How often the host wakes for nothing depends on the Mac, and says
+        // nothing about a step of a spec.
+        work.wakeWithoutTurn = 0
+        main.addWorkOutsideUpdates(work)
     }
 
     /// Close `window`'s idle work where a turn, or an update outside one,

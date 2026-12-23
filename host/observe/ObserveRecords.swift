@@ -11,6 +11,14 @@ struct ObserveRecord {
         for string in strings { Wire.putStr(&bytes, string) }
     }
 
+    /// Each counter that moved, to the end of the record.
+    mutating func put(_ work: WorkCounters) {
+        for op in WorkOp.allCases where work[op] > 0 {
+            Wire.putI64(&bytes, Int64(op.rawValue))
+            Wire.putI64(&bytes, work[op])
+        }
+    }
+
     /// A log may contain an embedded NUL. Escape that scalar before applying
     /// the byte budget, since the SQLite text interface uses a terminator.
     static func message(_ text: String) -> String {
@@ -45,6 +53,14 @@ struct ObserveRecord {
             guard bytes.count - position >= 8 else { throw Malformed() }
             defer { position += 8 }
             return Int64(littleEndian: bytes.loadUnaligned(fromByteOffset: position, as: Int64.self))
+        }
+
+        /// The next counter of `put`.
+        mutating func work() throws -> (op: WorkOp, count: Int64) {
+            guard let op = WorkOp(rawValue: Int(try integer())) else { throw Malformed() }
+            let count = try integer()
+            guard count > 0 else { throw Malformed() }
+            return (op, count)
         }
 
         mutating func text() throws -> String {
@@ -88,6 +104,7 @@ extension ObserveFamily {
         case .specRules: "spec_rules"
         case .mainThread: "main_thread"
         case .inputWaits: "input_waits"
+        case .requestWork: "request_work"
         }
     }
 }

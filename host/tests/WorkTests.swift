@@ -1,5 +1,6 @@
 @testable import HostCore
 @testable import HostTestSupport
+import Synchronization
 
 @MainActor
 enum WorkTests {
@@ -7,8 +8,8 @@ enum WorkTests {
         Case("WorkTests.generatedDeltas") {
             let names = specWorkCounterNames
             let ops = WorkOp.allCases
-            // AppKit chooses when to draw, so a spec cannot bound what a drawing counts.
-            try check(ops.filter { $0 != .textDraw }.map(\.name) == names, "The native counter names or order changed.")
+            // AppKit chooses when to draw and the system when to wake the app, so a spec cannot bound either.
+            try check(ops.filter { $0 != .textDraw && $0 != .wakeWithoutTurn }.map(\.name) == names, "The native counter names or order changed.")
             try check(MemoryLayout<WorkCounters>.size == ops.count * MemoryLayout<Int64>.size,
                       "The counters must fit in one inline value.")
             var state: UInt64 = 0x419
@@ -34,8 +35,64 @@ enum WorkTests {
                 }
             }
         },
+        // A spec bounds a request's work in a run that records nothing.
+        Case("WorkTests.requestWorkNeedsNoRecording") {
+            let requests = Requests(pending: Pending()), total = RequestCounts()
+            requests.specWork = total
+            var reads: Int64 = 0
+            let payload = Wire.serviceAnswer(tag: 16, [], handleCount: 0, last: true)
+            let ends: [(name: String, end: @MainActor (ServiceRequest) -> Void)] = [
+                ("answered", { requests.answered($0, payload: payload, last: true); requests.finish($0) }),
+                ("cancelled", { requests.cancel($0.id, cancelHeld: { _ in false }, drop: { _ in }) }),
+                ("torn down", { _ in requests.teardown() }),
+            ]
+            for (name, end) in ends {
+                requests.begin(5, kind: 11, handler: nil, allowsUpdates: false)
+                let flight = try require(requests[5], "The request did not start.")
+                for when in ["in flight", name] {
+                    if when == name { end(flight.request) }
+                    flight.work?.count(.fileRead)
+                    reads += 1
+                    try check(total.read().fileRead == reads, "The work of a request that was \(when) is not in the total.")
+                }
+            }
+        },
+        Case("WorkTests.workWithoutAnEndBelongsToTheRequest") {
+            for ends in [true, false] {
+                let found = Mutex<[String]>([])
+                var work: RequestWork? = RequestWork { part, counts in found.withLock { $0.append("\(part.rawValue) \(counts.fileRead)") } }
+                work?.count(.fileRead)
+                if ends { work?.end() }
+                work?.count(.fileRead, by: 2)
+                work = nil
+                let lines = found.withLock { $0 }
+                try check(lines == (ends ? ["request 1", "after-end 2"] : ["request 3"]), "The counts went to \(lines).")
+            }
+        },
+        // Each read of a request is in one measurement, or in the end's.
+        Case("WorkTests.requestWorkAfterAMeasurementIsNotLost") {
+            let steps = SpecSteps("roc-spec 1")
+            func measured() -> Int64 { steps.measure(WorkCounters()).fileRead }
+            func read(_ count: Int) { RequestWork(total: steps.requestWork).count(.fileRead, by: count) }
+            read(1)
+            try check(measured() == 1, "The mount's read was not measured.")
+            read(2)
+            try check(measured() == 1 && steps.unmeasuredWork().fileRead == 2, "A second assertion saw other work than the first.")
+            steps.beginAction(WorkCounters())
+            read(4)
+            try check(steps.unmeasuredWork().fileRead == 2, "The work of an action that nothing measures was judged.")
+            steps.beginAction(WorkCounters())
+            read(8)
+            try check(measured() == 10, "The next measurement lacks the reads after the last one.")
+            read(16)
+            steps.measureAgain()
+            try check(measured() == 26 && steps.unmeasuredWork().isZero, "Measuring again lost or repeated a read.")
+            read(32)
+            try check(steps.unmeasuredWork().fileRead == 32, "The end of the spec lacks the last read.")
+        },
         Case("WorkTests.judgesEveryCounter") {
-            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored]
+            let exempt: Set<WorkOp> = [.rocTurn, .commandBytes, .layoutPass, .viewMeasure, .textLayout, .displayForced, .analysisWake, .textDraw, .inputIgnored,
+                                       .fileOpen, .fileRead, .fileReadBytes, .mainWake, .wakeWithoutTurn]
             var seed: UInt64 = 0x51ac
             for index in 0..<2048 {
                 seed = seed &* 6364136223846793005 &+ 1

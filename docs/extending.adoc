@@ -252,6 +252,19 @@ every build and run mode. For conditional operations, place the
 increment inside the branch that does the work. Drive a spec that
 exercises the call, capture it and check its count in `sync_work`.
 
+Work a request does belongs to that request. Take its `RequestWork` from
+`context.requests[id]?.work` on the main thread, carry it to the thread that
+does the work, and call `count` there once for each batch of work. It is nil
+when nobody asked for counts. Let go of it when the work stops, because the
+request's work is complete only then. Bring the main thread back with
+`context.post(for:)`, which counts the wake, or count `mainWake` yourself in a
+timer or a callback. Each run counts, although several can run in one wake. A
+run that serves several requests counts for the first.
+A command has no request to hold its counts, so its service gets them from
+`Requests.countedWork(for:)`. It calls `end` when the command is over, so that
+what is done later counts as `after-end`. Count work that no request asked for in the handler's
+`takeWork(into:)`, and add its name to `WorkBudget.idle`.
+
 [stage=examples]
 [#refresh-example-screenshots]
 == Refresh the example screenshots

@@ -521,3 +521,9 @@ narrower width. Such a label is now a line taller, and moves what is below it.
 
 An app that a signal ends, such as a bad memory access, first names the function
 and the thread on standard error, and a failed spec shows them.
+
+A capture counts the work of each request, and `expect-work` bounds it. The
+counts are the files opened, the calls and bytes read and the times the main
+thread woke, with those after a cancellation apart. `effects` shows the median
+and the largest of each kind. File
+requests now show the wait for a place apart from the time they ran.

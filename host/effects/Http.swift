@@ -48,12 +48,14 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let noStore: Bool
         let progress: Bool
         let timing: EffectJob?
+        let work: RequestWork?
         var body = Data()
         var redirects = 0
         var failure: [UInt8]?
         var redirectResponse: HTTPURLResponse?
         var total: UInt64?
-        init(id: UInt32, noStore: Bool, progress: Bool, observing token: ObservedEffect? = nil) {
+        init(id: UInt32, noStore: Bool, progress: Bool, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+            self.work = work
             timing = token.map(EffectJob.init)
             self.id = id
             self.noStore = noStore
@@ -88,14 +90,14 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
     @MainActor func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool,
-                          observing token: ObservedEffect? = nil) -> URLSessionTask {
+                          observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)
         #if HOST_TEST
         let suspended = startsSuspended
         #endif
         queue.addOperation {
-            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress, observing: token)
+            self.transfers[task.taskIdentifier] = Transfer(id: id, noStore: noStore, progress: progress, observing: token, counting: work)
             #if HOST_TEST
             if suspended { return }
             #endif
@@ -112,7 +114,8 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
     private func deliver(_ transfer: Transfer, _ task: URLSessionTask, _ payload: [UInt8]) {
         let id = transfer.id
         let result = transfer.timing?.finish(payload.first == 1 ? .ok : .failed)
-        MainActorFIFO.shared.post {
+        MainActorFIFO.shared.post { [work = transfer.work] in
+            work?.count(.mainWake)
             if let result { self.measured(id, task, result) }
             self.finished(id, task, payload)
         }
@@ -123,7 +126,10 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         let payload = httpProgress(direction: direction, done: done, total: total)
         let id = transfer.id
         transfer.timing?.token.requestCapture?.record(.progressHttpPosted)
-        MainActorFIFO.shared.post { self.progressed(id, task, payload) }
+        MainActorFIFO.shared.post { [work = transfer.work] in
+            work?.count(.mainWake)
+            self.progressed(id, task, payload)
+        }
     }
 
     // MARK: URLSession delegate (on `queue`)

@@ -181,6 +181,7 @@ private struct OpenedFiles: Sendable {
     /// How many of the paths were files. The app learns how many it did
     /// not get.
     private(set) var count = 0
+    private(set) var opens = 0
 
     /// Holds at most `room` descriptors at once. None when `job` is cancelled.
     init(_ paths: [String], room: Int, _ job: FileJob) {
@@ -192,6 +193,7 @@ private struct OpenedFiles: Sendable {
             switch FileEntry.open(path) {
             case .opened(let entry):
                 count += 1
+                opens += 1
                 if entries.count < room { entries.append(entry) }
             case .noDescriptor: count += 1
             case .notAFile: break
@@ -223,6 +225,7 @@ extension Host {
         files.opening.add(job) { [weak self, weak files, weak target, weak owner] job in
             let opened = OpenedFiles(job.next() ? paths() : [], room: room, job)
             MainActorHop.post {
+                files?.opened(opened.opens)
                 // The next job is counted before this one ends.
                 guard let end = files?.takeSelection(job) else { return }
                 defer { end() }

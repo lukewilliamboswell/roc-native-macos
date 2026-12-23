@@ -4,7 +4,7 @@
 -- use. A row is a rule that failed, and a sentence that says how. A good
 -- recording returns no rows. findings.sql judges times and native work.
 WITH
-required(family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('findings'), ('logs'), ('sync_work'), ('alloc_totals'), ('spec_rules'), ('main_thread'), ('input_waits')),
+required(family) AS (VALUES ('ticks'), ('turns'), ('syncs'), ('findings'), ('logs'), ('sync_work'), ('alloc_totals'), ('request_work'), ('spec_rules'), ('main_thread'), ('input_waits')),
 -- A worker fault produces both a log and a terminal job row. Judge it
 -- once through the job, which the spec must expect in expect-jobs.
 -- An unrelated page crash, a second crash or a failed expect always fails.

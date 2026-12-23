@@ -8,6 +8,8 @@ final class MediaService: ServiceHandler {
     private var media = MediaQueries()
     private var initial: [String: Bool] = [:]
     private var live = false
+    /// Messages from the system that changed none of the app's settings.
+    private var idleWakes: Int64 = 0
     private var observer: NSObjectProtocol?
     private var appearanceObserver: NSKeyValueObservation?
 
@@ -28,12 +30,12 @@ final class MediaService: ServiceHandler {
             // A fixed window appearance won't change with the system.
             // Observe the application independently of any window.
             appearanceObserver = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
-                MainActorHop.post { [weak self] in self?.settingsDidChange() }
+                MainActorHop.post { [weak self] in self?.systemDidChange() }
             }
             observer = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.settingsDidChange() }
+                MainActor.assumeIsolated { self?.systemDidChange() }
             }
         }
         let facts = live ? Self.readFacts() : nil
@@ -55,6 +57,18 @@ final class MediaService: ServiceHandler {
             reduceMotion: workspace.accessibilityDisplayShouldReduceMotion,
             reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
             invertColors: workspace.accessibilityDisplayShouldInvertColors)
+    }
+
+    /// The system says that a setting changed, perhaps one the app does not ask for.
+    private func systemDidChange() {
+        let before = media.settings
+        settingsDidChange()
+        if media.settings == before { idleWakes += 1 }
+    }
+
+    func takeWork(into work: inout WorkCounters) {
+        work.wakeWithoutTurn += idleWakes
+        idleWakes = 0
     }
 
     func settingsDidChange() {
@@ -80,6 +94,7 @@ final class MediaService: ServiceHandler {
         let answers = media.deliverChange().compactMap { update in
             context.requests[update.id].map { ($0.request, update.matches) }
         }
+        if let first = answers.first { context.woke(first.0) }
         for (request, matches) in answers where context.requests.contains(request) {
             context.answer(request, tag: 22, [matches ? 1 : 0], last: false)
         }
@@ -100,7 +115,7 @@ final class MediaService: ServiceHandler {
             }
             postChange(wasInFlight: wasInFlight)
         } else {
-            context.post { [weak self] in
+            context.post(for: context.requests[id]?.work) { [weak self] in
                 guard let self, self.context.canTurn(), self.context.requests.contains(request),
                       let declarations = self.context.declarations() else { return }
                 self.settingsDidChange()

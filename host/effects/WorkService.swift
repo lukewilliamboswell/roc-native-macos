@@ -16,6 +16,11 @@ final class WorkService: ServiceHandler {
     var jobSummary: String { work.summary }
     var pageHandles: HandleTable { context.pageHandles }
 
+    func takeWork(into counts: inout WorkCounters) {
+        counts.wakeWithoutTurn += work.idleWakes
+        work.idleWakes = 0
+    }
+
     func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard progressMS == 0 else { fatal("a worker request expects no progress") }
         startWork(id: id, handles: handles, &r)
@@ -45,7 +50,7 @@ final class WorkService: ServiceHandler {
         guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }
         var taskPrefix: [UInt8] = []
         Wire.putStr(&taskPrefix, task)
-        let effect = context.observe(id)
+        let effect = context.observe(id), counts = context.requests[id]?.work
         var prep: (key: PrepKey, prepare: [UInt8])?
         var initLen = 0, initFiles = 0
         switch flag {
@@ -68,7 +73,7 @@ final class WorkService: ServiceHandler {
             fatal("a request names a handle with an operation in flight on the page")
         }
         let job = WorkJob(request: request, task: task, payload: taskPrefix + input[initLen...], handles: taskHandles,
-                          prepared: prep.map { ($0.key, $0.prepare, stateHandles) }, token: effect?.token)
+                          prepared: prep.map { ($0.key, $0.prepare, stateHandles) }, token: effect?.token, work: counts)
         context.requests.holdPending(request)
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")

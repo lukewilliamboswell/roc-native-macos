@@ -1,4 +1,5 @@
 import Dispatch
+import HostCore
 import Synchronization
 
 /// A piece of blocking file work, and whether it still moves.
@@ -9,6 +10,10 @@ package final class FileJob: Sendable {
     fileprivate let serial = FileJob.made.add(1, ordering: .relaxed).newValue
     private let cancelled = Atomic(false)
     private let steps = Atomic<UInt64>(0)
+    /// Where the job counts what it does, or nil when nobody asks.
+    let work: RequestWork?
+
+    init(counting work: RequestWork? = nil) { self.work = work }
 
     func cancel() { cancelled.store(true, ordering: .relaxed) }
 

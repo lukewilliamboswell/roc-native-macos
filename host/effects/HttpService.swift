@@ -72,7 +72,7 @@ final class HttpService: ServiceHandler {
         context.trace("HTTP \(id) \(request.method) \(request.url) timeout \(request.timeoutMs) ms cache \(request.cache) credentials \(request.credentials) progress \(request.progressMs) ms")
         let token = context.observe(id)?.token
         let task = transport.start(id: id, q, noStore: request.cache == 2, progress: request.progressMs > 0,
-                                   observing: token)
+                                   observing: token, counting: context.requests[id]?.work)
         let flight = HttpFlight(request: ticket, progressMs: request.progressMs, task: task)
         flights[id] = flight
         if request.timeoutMs > 0 {
@@ -100,6 +100,7 @@ final class HttpService: ServiceHandler {
         guard let flight = flights.removeValue(forKey: id) else { return }
         flight.stop()
         flight.task.cancel()
+        context.woke(flight.request)
         context.trace("HTTP \(id) timed out")
         context.answer(flight.request, [7], last: true)
     }
@@ -126,6 +127,7 @@ final class HttpService: ServiceHandler {
             MainActor.assumeIsolated {
                 guard let self, let flight, self.flights[id] === flight else { return }
                 flight.sample = nil
+                self.context.woke(flight.request)
                 if let report = flight.latest {
                     flight.latest = nil
                     self.context.answer(flight.request, report, last: false)

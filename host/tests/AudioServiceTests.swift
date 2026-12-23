@@ -153,6 +153,8 @@ enum AudioServiceTests {
         Case("AudioServiceTests.observeClicks", process: .own) { try observeClicks() },
         Case("AudioServiceTests.statusWireAndCoalescing") {
             try Services.recording { host in
+                let work = RequestCounts()
+                host.requests.specWork = work
                 var batch = [UInt8(0)] + Services.effect(5, kind: 342, body: period)
                 batch += Services.command(340, body: [7, 0, 0, 0, 0])
                 batch += Services.command(340, body: [7, 0, 0, 0, 63]) // 0.5
@@ -170,6 +172,7 @@ enum AudioServiceTests {
                 try check(Services.received == [Services.Frame(id: 5, bytes: header + status)],
                           "Expected only the latest status, with a non-final tag and little-endian EQ values.")
                 try check(host.request(5) != nil, "A status frame ended its subscription.")
+                try check(work.read().mainWake == 1, "One status is not one wake: \(work.read().mainWake).")
             }
         },
         Case("AudioServiceTests.reentrantEventsShareTheBacklogBound") {

@@ -171,8 +171,8 @@ enum WindowOwnershipModelTests {
             try check(recording.writer.stop() == .complete, "Could not finish the capture.")
             let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader)
             for (sql, expected) in [
-                ("SELECT COUNT(*) FROM spec_step_work WHERE op IN ('analysis-wake', 'text-draw')", 0),
-                ("SELECT COUNT(*) FROM spec_step_work", WorkOp.allCases.count - 2),
+                ("SELECT COUNT(*) FROM spec_step_work WHERE op IN ('analysis-wake', 'text-draw', 'wake-without-turn')", 0),
+                ("SELECT COUNT(*) FROM spec_step_work", WorkOp.allCases.count - 3),
             ] {
                 let row = try db.prepare(sql)
                 try check(try row.step() && row.integer(0) == Int64(expected), "Expected \(expected) from \(sql).")

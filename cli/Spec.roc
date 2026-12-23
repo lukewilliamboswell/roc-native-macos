@@ -29,8 +29,9 @@ Spec := [].{
 	## What is wrong, and where.
 	Problem : { pos : Pos, message : Str }
 
-	## The native work counters measured on the spec's window.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored]
+	## The counters of native work: what the windows did, and what was done for
+	## requests.
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, MainWake]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -640,7 +641,6 @@ Spec := [].{
 				return input
 			}
 		}
-		# The bare work verb is shorter than the ordinary metrics verb.
 		Spec.lower_options(parsed, options, Capture({ file, detail: Measurements, digest }))
 	}
 
@@ -793,18 +793,20 @@ Spec := [].{
 
 	## What the host printed, read back: the observation of each step that
 	## made one, the step that failed and why, and whether it finished.
-	Run : { observed : List({ step : U64, lines : List(Str) }), failed : Try({ step : U64, message : Str, lines : List(Str) }, [None]), skipped : Try(U64, [None]), done : Bool }
+	Run : { observed : List({ step : U64, lines : List(Str) }), failed : Try({ step : U64, message : Str, lines : List(Str) }, [None]), skipped : Try(U64, [None]), late : List(Str), done : Bool }
 
 	## Read the host's standard output: `@k obs` or `@k fail MESSAGE`
 	## starts a record, each `|LINE` adds a line to it, `@k skip WHY` says the
 	## run ended at step `k` without judging the rest (`require-metal` on a
-	## Mac without a Metal device), and `@done` says every step ran. Anything
+	## Mac without a Metal device), `@late` starts what requests did after the
+	## last measurement, and `@done` says every step ran. Anything
 	## else is the app's own output, and ignored.
 	read_run : Str -> Run
 	read_run = |printed| {
 		var $observed = []
 		var $failed = Err(None)
 		var $skipped = Err(None)
+		var $late = []
 		var $done = Bool.False
 		var $current = Err(None)
 		for line in printed.split_on("\n") {
@@ -815,6 +817,9 @@ Spec := [].{
 				$current = Err(None)
 				words = line.drop_prefix("@").split_on(" ")
 				match words {
+					["late"] => {
+						$current = Err(Late)
+					}
 					[k, "obs"] =>
 						match U64.from_str(k) {
 							Ok(step) => {
@@ -845,6 +850,9 @@ Spec := [].{
 					Ok(open) => {
 						$current = Ok({ ..open, lines: open.lines.append(body) })
 					}
+					Err(Late) => {
+						$late = $late.append(body)
+					}
 					Err(Failure) =>
 						match $failed {
 							Ok(f) => {
@@ -856,7 +864,7 @@ Spec := [].{
 				}
 			}
 		}
-		{ observed: close($observed, $current), failed: $failed, skipped: $skipped, done: $done }
+		{ observed: close($observed, $current), failed: $failed, skipped: $skipped, late: $late, done: $done }
 	}
 
 	## An allocation bound and where it is written.
@@ -931,6 +939,10 @@ Spec := [].{
 		var $result = { problems: [], reported: [], held: [] }
 		var $mark = Err(NoMark)
 		var $acting = mount_source
+		# The work bounds that share the last measurement, and what it saw.
+		var $bounds = []
+		var $last = { lines: [], step: "" }
+		var $measuring = Bool.False
 		for step in steps {
 			match run.failed {
 				Ok(f) if f.step == step.number => return { ..$result, problems: $result.problems.append({ pos: step.pos, message: failure_message(f.message, f.lines) }) }
@@ -944,6 +956,14 @@ Spec := [].{
 			seen = $by_step.get(step.number) ?? Err(Missing)
 			if acts(step.op) {
 				$acting = { text: step.text, pos: step.pos }
+			}
+			if acts(step.op) or step.op == AwaitWork {
+				$measuring = Bool.False
+			}
+			if is_work_expectation(step.op) {
+				$bounds = if ($measuring) $bounds.append(step) else [step]
+				$last = { lines: seen ?? [], step: $acting.text }
+				$measuring = Bool.True
 			}
 			if step.op == MarkMetrics {
 				$mark = seen.map_ok(counters_of).map_err(|_| NoMark)
@@ -981,9 +1001,8 @@ Spec := [].{
 				Err(NotABound) =>
 					match (step.op, seen) {
 						(ExpectWork(rules), Ok(lines)) => {
-							acting = $acting.text.replace_each("\n", "\\n").replace_each("\r", "\\r").replace_each("\t", "\\t")
 							problems = if lines.contains("native-work") {
-								Spec.judge_work({ rules, observed: step_work(lines), step: acting, pos: step.pos })
+								Spec.judge_work({ rules, observed: step_work(lines), step: one_line($acting.text), pos: step.pos })
 							} else {
 								[{ pos: step.pos, message: "the host did not report native work for this step" }]
 							}
@@ -999,6 +1018,7 @@ Spec := [].{
 					}
 			}
 		}
+		$result = { ..$result, problems: $result.problems.concat(judge_late({ bounds: $bounds, observed: step_work($last.lines), step: one_line($last.step) }, step_work(run.late), $result.problems)) }
 		if !run.done and run.failed.is_err() {
 			last = steps.last().map_ok(|s| s.pos) ?? { line: 1, column: 1 }
 			{ ..$result, problems: $result.problems.append({ pos: last, message: "the app stopped before every step had run" }) }
@@ -1378,6 +1398,10 @@ work_counters_by_name = [
 	("display-forced", DisplayForced),
 	("analysis-wake", AnalysisWake),
 	("input-ignored", InputIgnored),
+	("file-open", FileOpen),
+	("file-read", FileRead),
+	("file-read-bytes", FileReadBytes),
+	("main-wake", MainWake),
 ]
 
 work_counter_name : Spec.WorkCounter -> Str
@@ -1413,6 +1437,36 @@ work_rule = |clause, pos| {
 		_ => return Err(bad_limit)
 	}
 	Ok({ counter, bound, limit })
+}
+
+one_line : Str -> Str
+one_line = |text| text.replace_each("\n", "\\n").replace_each("\r", "\\r").replace_each("\t", "\\t")
+
+## Requests can go on after the last measurement. Hold its bounds to that work
+## too, unless they failed already. A recording has growth's counts as they were
+## measured, so nothing may follow them.
+judge_late : { bounds : List(Spec.Step), observed : List({ counter : Spec.WorkCounter, count : U64 }), step : Str }, List({ counter : Spec.WorkCounter, count : U64 }), List(Spec.Problem) -> List(Spec.Problem)
+judge_late = |{ bounds, observed, step }, late, found| {
+	if late.is_empty() {
+		return []
+	}
+	count_in = |work, counter| work.find_first(|entry| entry.counter == counter).map_ok(|entry| entry.count) ?? 0
+	kept = observed.map(|entry| { ..entry, count: entry.count + count_in(late, entry.counter) })
+	added = late.keep_if(|entry| !observed.any(|seen| seen.counter == entry.counter))
+	moved = Str.join_with(late.map(|{ counter, count }| "${work_counter_name(counter)} ${count.to_str()}"), ", ")
+	bounds.join_map(
+		|bound| {
+			if found.any(|problem| problem.pos == bound.pos) {
+				return []
+			}
+			match bound.op {
+				ExpectWork(rules) =>
+					Spec.judge_work({ rules, observed: kept.concat(added), step, pos: bound.pos })
+						.map(|problem| { ..problem, message: "${problem.message}, after the measurement: ${moved}" })
+				_ => [{ pos: bound.pos, message: "the requests of ${step} went on after their growth was measured (${moved}): put (await-work) before this step" }]
+			}
+		},
+	)
 }
 
 step_work : List(Str) -> List({ counter : Spec.WorkCounter, count : U64 })
@@ -3006,7 +3060,8 @@ lowered = |op|
 		ExpectInterval(_, _) => ["effects"]
 		ExpectRequest(_, _) => ["effects"]
 		ExpectEffectState(_, _) => ["effects"]
-		MarkMetrics | ExpectWork(_) | ExpectGrowth(_) => ["metrics"]
+		MarkMetrics => ["metrics"]
+		ExpectWork(_) | ExpectGrowth(_) => ["work"]
 		ExpectMetricDelta(_, _) => ["metrics"]
 		ExpectMetricDeltaAtMost(_, _, _) => ["metrics"]
 		ExpectAllocationsAtMost(_) => ["metrics"]
@@ -3090,7 +3145,7 @@ unescape = |s| {
 
 # ------------------------------------------------------------------ judging
 
-close : List({ step : U64, lines : List(Str) }), Try({ step : U64, lines : List(Str) }, [None, Failure]) -> List({ step : U64, lines : List(Str) })
+close : List({ step : U64, lines : List(Str) }), Try({ step : U64, lines : List(Str) }, [None, Failure, Late]) -> List({ step : U64, lines : List(Str) })
 close = |observed, current|
 	match current {
 		Ok(open) => observed.append(open)
@@ -4000,6 +4055,30 @@ expect {
 	}
 }
 
+## The app reads a file twice where once is enough. The sentence says which
+## action did it, what was allowed and what else that action did.
+expect {
+	source = "(test \"inspect\" (steps (click (button \"Inspect\")) (await-work) (expect-work (file-read = 1) (main-wake <= 4))))"
+	wasteful = Spec.read_run("@3 obs\n|native-work\n|step roc-turn 3\n|step file-read 2\n|step file-read-bytes 42\n|step main-wake 4\n@done\n")
+	Spec.parse(source).map_ok(|parsed| Spec.judge(parsed, wasteful, Judged).problems.map(|problem| problem.message))
+		== Ok(["expected file-read = 1 for (click (button \"Inspect\")), saw 2 (moved: roc-turn 3, file-read 2, file-read-bytes 42, main-wake 4)"])
+}
+
+## The app reads the file again after its bound was checked. The end of the
+## spec holds the last measured action to that read too, and to no other bound.
+expect {
+	judged = |steps, printed| Spec.parse("(test \"late\" (steps ${steps}))").map_ok(|parsed| Spec.judge(parsed, Spec.read_run(printed), Judged).problems.map(|problem| (problem.pos.column, problem.message)))
+	once = "(click (button \"A\")) (expect-work (file-read <= 1)) (expect-work (file-read-bytes <= 99))"
+	seen = |k| "@${k} obs\n|native-work\n|step file-read 1\n"
+	late = "@late\n|step file-read 1\n|step main-wake 1\n@done\n"
+	message = "expected file-read <= 1 for (click (button \"A\")), saw 2 (moved: file-read 2, main-wake 1), after the measurement: file-read 1, main-wake 1"
+	judged(once, "${seen("2")}${seen("3")}@done\n") == Ok([])
+		and judged(once, "${seen("2")}${seen("3")}${late}") == Ok([(42, message)])
+		and judged("${once} (click (button \"B\"))", "${seen("2")}${seen("3")}${late}") == Ok([(42, message)])
+		and judged("(click (button \"A\")) (expect-work (file-read <= 1)) (await-work) (expect-work (file-read <= 2))", "${seen("2")}${seen("4")}${late}") == Ok([])
+		and judged("(click (button \"A\")) (mark-metrics)", late) == Ok([])
+}
+
 ## Lowering writes one line per step, with the locators' parts as fields.
 expect
 	Spec.parse(counter_spec).map_ok(Spec.lower)
@@ -4567,7 +4646,7 @@ expect {
 			Spec.lower_observed(parsed, { digest: "", out: "", failure_shot: NoFailureShot, metrics: Bool.False, file: "a\tb\\c.scm" }),
 		),
 	) == Ok((
-		"roc-spec 1\n0\ttime\t0\n1\tmetrics\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\n",
+		"roc-spec 1\n0\ttime\t0\n1\twork\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\twork\n",
 		"roc-spec 1\n0\ttime\t0\n0\tspec-source\ta\\tb\\\\c.scm\twork\n1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 1))\n2\tclick\t1\tbutton\t+\n3\thold-worker-replies\n4\tawait-work\n5\tmetrics\t2\t3\t(click\\n\\t(button \"+\"))\t(expect-work (view-create = 0))\n",
 	))
 }
@@ -4660,12 +4739,11 @@ expect {
 				Ok(parsed) => {
 					plain = Spec.lower(parsed)
 					observed = Spec.lower_observed(parsed, { digest: "", file: "many.scm", out: "", metrics: Bool.False, failure_shot: NoFailureShot })
-					plain.count_utf8_bytes() == 296_914
+					plain.count_utf8_bytes() == 230_914
 						and observed.count_utf8_bytes() <= Spec.input_limit
 						and (
 							if compact {
-								observed.count_utf8_bytes() < plain.count_utf8_bytes()
-									and observed.contains("1\twork\t0\t0\n")
+								observed.contains("1\twork\t0\t0\n")
 									and observed.ends_with("22000\twork\n")
 							} else {
 								observed.contains("1\tmetrics\t0\t0\tmount\t(expect-work (view-create >= 0))\n")

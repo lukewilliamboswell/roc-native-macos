@@ -11,12 +11,15 @@ enum Runner {
     private static let selfChecks: [Case] = RunnerTests.selfChecks
     private static let childCases: [Case] = RunnerTests.childCases
 
+    /// These run as an app does that nobody records and no spec drives.
+    private static let uncounted = [RocListTests.releaseCase, FileServiceTests.uncountedCase]
+
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
         installFatalHandler()
         // Whole lines, because several processes write to one place.
         setvbuf(__stdoutp, nil, _IOLBF, 0)
-        Settings.start(observing: !isChild(arguments) || arguments.last != RocListTests.releaseCase, allowsAlerts: false)
+        Settings.start(observing: !isChild(arguments) || !uncounted.contains(arguments.last!), allowsAlerts: false)
         let cases = GeneratedCases.all.sorted { $0.name < $1.name }
         var names = Set<String>()
         for test in cases + selfChecks + childCases where !names.insert(test.name).inserted {

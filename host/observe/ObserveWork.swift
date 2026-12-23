@@ -54,12 +54,20 @@ package struct ObservedEffect: Sendable {
         case timedOut = "timed-out"
     }
 
-    @MainActor
-    func record(_ event: Event, at: Int64? = nil, turn: Int64 = 0, bytes: Int = 0, outcome: ObserveOutcome? = nil) {
+    /// `thread` is nil for the main thread.
+    func record(_ event: Event, thread: Int64? = nil, at: Int64? = nil, turn: Int64 = 0, bytes: Int = 0,
+                outcome: ObserveOutcome? = nil) {
         let row = ObserveRecord([
-            session.ui, at ?? now(), session.nextID(), id, Int64(kind), turn, Int64(bytes),
+            thread ?? session.ui, at ?? now(), session.nextID(), id, Int64(kind), turn, Int64(bytes), key,
         ], [event.rawValue, outcome?.name ?? ""])
         session.writer.record(.effects, row.bytes)
+    }
+
+    /// From any thread, since the last to work for the request records it.
+    package func recordWork(_ part: RequestWork.Part, _ work: WorkCounters) {
+        var row = ObserveRecord([session.ui, now(), key], [part.rawValue])
+        row.put(work)
+        session.writer.record(.requestWork, row.bytes)
     }
 
     package enum Span: String, Sendable {
@@ -117,10 +125,7 @@ extension ObserveTick {
             self.start, self.window, views,
         ], [paths])
         // The sync and its work must survive or be dropped together.
-        for op in WorkOp.allCases where work[op] > 0 {
-            Wire.putI64(&row.bytes, Int64(op.rawValue))
-            Wire.putI64(&row.bytes, work[op])
-        }
+        row.put(work)
         session.writer.record(.syncs, row.bytes)
         if let input { session.runLoop?.sync(input: input, window: window, id: sync, at: end) }
         return sync

@@ -144,6 +144,11 @@ enum AllocationTallyTests {
             let tick = ObserveTick(recording, window: 0)
             let outer = tick.beginTurn()
             let first = rocAlloc(32, 8)
+            tick.startedEffect(since: tick.startEffect())
+            // A turn can interrupt another in its own tick, or in one of its own.
+            let within = tick.beginTurn()
+            for _ in 0..<2 { tick.startedEffect(since: tick.startEffect()) }
+            tick.finishTurn(within, engineDone: recording.now(), event: nil, handles: false, bytes: 0, layout: true)
             let nestedTick = ObserveTick(recording, window: 0)
             let inner = nestedTick.beginTurn()
             let second = rocRealloc(nil, 1024, 8)
@@ -162,6 +167,8 @@ enum AllocationTallyTests {
                 ("SELECT allocs||','||reallocs||','||frees FROM alloc_totals WHERE turn_id=\(inner.id)", "0,1,1"),
                 ("SELECT alloc_calls||','||alloc_bytes||','||free_calls FROM ticks WHERE id=\(tick.id)", "1,32,1"),
                 ("SELECT alloc_calls||','||alloc_bytes||','||free_calls FROM ticks WHERE id=\(nestedTick.id)", "0,1024,1"),
+                ("SELECT group_concat(effects_started) FROM (SELECT effects_started FROM turns ORDER BY id)", "1,2,0"),
+                ("SELECT effects_started FROM ticks WHERE id=\(tick.id)", "3"),
                 ("SELECT value FROM metadata WHERE key='poison'", "1"),
                 ("SELECT CAST(value AS INTEGER)>=1024 FROM metadata WHERE key='roc_peak_bytes'", "1"),
             ] {

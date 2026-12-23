@@ -34,8 +34,8 @@ final class ObserveDatabase: ObserveSink {
         try transaction {
             try db.execute(ObserveSchema.create)
             for (key, value) in [
-                ("schema_version", "10"), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
-                ("platform_tables", "surface_frames,audio_clicks,idle_work,spec_rules,main_thread,input_waits,size_requests,handle_samples"),
+                ("schema_version", ObserveSchema.version), ("platform", "macos"), ("pressure", options.lossless ? "wait" : "drop"),
+                ("platform_tables", "surface_frames,audio_clicks,idle_work,request_work,spec_rules,main_thread,input_waits,size_requests,handle_samples"),
                 ("work_counters", WorkOp.allCases.map(\.name).joined(separator: ",")),
                 ("detail", options.detail.rawValue), ("sqlite_version", SqliteLibrary.version),
                 ("clock_source", "clock_gettime_nsec_np(CLOCK_UPTIME_RAW)"), ("clock_origin_ns", String(origin)),
@@ -279,11 +279,11 @@ final class ObserveDatabase: ObserveSink {
             let tickStart = try record.integer()
             try ensureTick(tick, thread, window, tickStart)
             var numbers = [thread, at, tick]
-            for _ in 0..<13 { numbers.append(try record.integer()) }
+            for _ in 0..<15 { numbers.append(try record.integer()) }
             try insert("""
                 INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
-                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id,cpu_ns,engine_cpu_ns)
-                VALUES(?4,?3,?1,?17,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,CASE WHEN ?5=4294967295 AND ?17 IN ('handles','effect-answer') THEN ?6 ELSE 0 END,?15,?16)
+                    payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns,effect_id)
+                VALUES(?4,?3,?1,?19,?5,?6,?2,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,CASE WHEN ?5=4294967295 AND ?19 IN ('handles','effect-answer') THEN ?6 ELSE 0 END)
                 """, numbers, [try record.text()])
         case .syncs:
             var numbers = [thread, at]
@@ -298,9 +298,7 @@ final class ObserveDatabase: ObserveSink {
                 """, numbers, [try record.text()])
             var work = WorkCounters()
             while !record.done {
-                guard let op = WorkOp(rawValue: Int(try record.integer())) else { throw ObserveRecord.Malformed() }
-                let count = try record.integer()
-                guard count > 0 else { throw ObserveRecord.Malformed() }
+                let (op, count) = try record.work()
                 try insert("INSERT INTO sync_work(sync_id,op,count) VALUES(?1,?3,?2)", [numbers[2], count], [op.name])
                 if options.sentry { work[op] = count }
             }
@@ -355,9 +353,8 @@ final class ObserveDatabase: ObserveSink {
                 try insert("INSERT INTO spec_step_spans(step_id,duration_ns,phase) VALUES(?1,?2,?3)", [id, duration], [phase])
             }
             while !record.done {
-                guard let op = WorkOp(rawValue: Int(try record.integer())) else { throw ObserveRecord.Malformed() }
-                try insert("INSERT INTO spec_step_work(step_id,count,op) VALUES(?1,?2,?3)",
-                           [id, try record.integer()], [op.name])
+                let (op, count) = try record.work()
+                try insert("INSERT INTO spec_step_work(step_id,count,op) VALUES(?1,?2,?3)", [id, count], [op.name])
             }
         case .commands:
             let turn = try record.integer()
@@ -376,11 +373,18 @@ final class ObserveDatabase: ObserveSink {
                 """, numbers)
         case .effects:
             var numbers = [thread, at]
-            for _ in 0..<5 { numbers.append(try record.integer()) }
+            for _ in 0..<6 { numbers.append(try record.integer()) }
             try insert("""
-                INSERT INTO effects(thread_id,ts_ns,id,effect_id,kind,turn_id,bytes,event,outcome)
-                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,NULLIF(?9,''))
+                INSERT INTO effects(thread_id,ts_ns,id,effect_id,kind,turn_id,bytes,request,event,outcome)
+                VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,NULLIF(?10,''))
                 """, numbers, [try record.text(), try record.text()])
+        case .requestWork:
+            let request = try record.integer()
+            let part = try record.text()
+            while !record.done {
+                let (op, count) = try record.work()
+                try insert("INSERT INTO request_work(request,count,part,op) VALUES(?1,?2,?3,?4)", [request, count], [part, op.name])
+            }
         case .surfaceFrames:
             let window = try record.integer()
             let id = try record.integer()
@@ -578,6 +582,7 @@ final class ObserveDatabase: ObserveSink {
                 switch family {
                 case .threads: rows = Int64(threads.count)
                 case .allocTotals: rows = try scalar("SELECT COUNT(*) FROM alloc_totals")
+                case .requestWork: rows = try scalar("SELECT COUNT(*) FROM request_work")
                 default: rows = measured[index]
                 }
                 try status(family.name, complete && !deferringCompletion ? "complete" : "partial", reason, detail: required(family),

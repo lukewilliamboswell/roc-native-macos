@@ -1,9 +1,11 @@
-; Inspect shows the file's size, type, SHA-256, preview and file URL.
+; Inspect shows the file's size, type, SHA-256, preview and file URL. The file
+; of 21 bytes is read once for the digest and once for the preview.
 (test "inspect"
   (steps
     (files (file-button "Choose Files…") "tests/fixtures/hello.txt")
     (click (button "Inspect"))
     (await-work)
+    (expect-work (file-open = 0) (file-read = 2) (file-read-bytes = 42) (main-wake = 6))
     (expect-dump (window :width _ :height _
                    (vstack :views 1
                      (vstack :views 5

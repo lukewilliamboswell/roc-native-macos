@@ -335,11 +335,14 @@ def check_effect_reuse(capture):
             (1, "delivered", 8000000, None, 12),
         ]
         db.executemany(
-            "INSERT INTO effects(id,thread_id,effect_id,kind,event,ts_ns,bytes,outcome,turn_id) "
-            "VALUES(?,?,1,?,?,?,0,?,?)",
-            [(i, thread, *event) for i, event in enumerate(events, start=1)],
+            "INSERT INTO effects(id,thread_id,effect_id,request,kind,event,ts_ns,bytes,outcome,turn_id) "
+            "VALUES(?,?,1,?,?,?,?,0,?,?)",
+            [(i, thread, 1 if i < 4 else 2 if i < 9 else 3, *event) for i, event in enumerate(events, start=1)],
         )
-        timings, counts, longest = reports(db, "effects")
+        db.execute("DELETE FROM request_work")
+        db.execute("UPDATE measurement_status SET status = 'complete', reason = '' WHERE family = 'request_work'")
+        timings, counts, longest, work = reports(db, "effects")
+        assert [r["op"] for r in work] == [None] and work[0]["evidence_status"] == "complete", work
         assert [(r["kind"], r["requested"], r["delivered"]) for r in counts] == [(1, 2, 2), (13, 1, 1)], counts
         assert counts[0]["timed_out"] == 1 and counts[1]["failed"] == 1, counts
         assert [(r["kind_name"], r["p95_ms"]) for r in timings if r["metric"] == "total"] == [
@@ -348,6 +351,15 @@ def check_effect_reuse(capture):
         assert [(r["requested_in_turn"], r["delivered_in_turn"], r["outcome"]) for r in longest] == [
             (9, 10, "failed"), (7, 8, "ok"), (11, 12, "timeout")
         ], longest
+        # The third request did nothing, so the median of its kind is zero.
+        db.executemany("INSERT INTO request_work(request,part,op,count) VALUES(?,?,?,?)",
+                       [(1, "request", "main-wake", 4), (2, "after-end", "file-read", 2),
+                        (2, "request", "file-read", 3), (2, "request", "file-read-bytes", 900)])
+        work = reports(db, "effects")[3]
+        assert [(r["kind"], r["part"], r["op"], r["requests"], r["p50"], r["max"], r["total"], r["most_in_request"]) for r in work] == [
+            (1, "request", "main-wake", 2, 0, 4, 4, 1), (13, "request", "file-read", 1, 3, 3, 3, 2),
+            (13, "request", "file-read-bytes", 1, 900, 900, 900, 2), (13, "after-end", "file-read", 1, 2, 2, 2, 2)
+        ], work
 
 
 def check_run_loop(capture):
@@ -836,9 +848,9 @@ def check_rises(capture, directory):
             for effect, (answer, kind) in enumerate(zip(answers, (11, 13, 13))):
                 db.execute(f"UPDATE {schema}.turns SET kind='effect-answer', alloc_calls=100, effect_id=? WHERE id=?", (1000000 + effect, answer))
                 db.execute(
-                    f"INSERT INTO {schema}.effects (thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
-                    f"SELECT thread_id, ?, ?, 'requested', start_ns + ?, 0, id FROM {schema}.turns WHERE id=?",
-                    (1000000 + effect, kind, effect, turn["id"]),
+                    f"INSERT INTO {schema}.effects (thread_id, effect_id, request, kind, event, ts_ns, bytes, turn_id) "
+                    f"SELECT thread_id, ?, ?, ?, 'requested', start_ns + ?, 0, id FROM {schema}.turns WHERE id=?",
+                    (1000000 + effect, 1000000 + effect, kind, effect, turn["id"]),
                 )
 
         def answered(*calls):
@@ -930,8 +942,8 @@ def check_query_growth(capture, directory):
             copies("turns", first_event(db)["id"], {"id": "1000000+i", "tick_id": owner, "start_ns": start, "end_ns": f"{start}+{20 * MS}", "cpu_ns": f"{20 * MS}", "engine_ns": "0", **answer})
             if answer:
                 db.execute(
-                    "INSERT INTO effects (thread_id, effect_id, kind, event, ts_ns, bytes, turn_id) "
-                    "SELECT thread_id, 2000001+id, 8, 'requested', start_ns, 0, id FROM turns WHERE id > 1000000 AND kind='event'"
+                    "INSERT INTO effects (thread_id, effect_id, request, kind, event, ts_ns, bytes, turn_id) "
+                    "SELECT thread_id, 2000001+id, 2000001+id, 8, 'requested', start_ns, 0, id FROM turns WHERE id > 1000000 AND kind='event'"
                 )
             sync = db.execute("SELECT id FROM syncs ORDER BY id DESC LIMIT 1").fetchone()["id"]
             copies("syncs", sync, {"id": "1000000+i", "tick_id": owner, "start_ns": f"{start}+1", "end_ns": f"{start}+2"})

@@ -1,6 +1,6 @@
--- Compare the public event stream to the private transition stream. Both are
--- written serially on the main actor, so comparing ordinals also covers reuse
--- of a wire id without requiring a new column in the public effects table.
+-- Compare the public event stream to the private transition stream. One request
+-- writes both in one order, whichever thread it is on, so compare them by its
+-- ordinals. Two requests on two threads have no common order.
 WITH arguments AS (
     SELECT seq, instance, action, thread_id, turn_id,
            CAST(substr(args, 1, instr(args, ' ') - 1) AS INTEGER) AS effect_id,
@@ -30,7 +30,7 @@ WITH arguments AS (
            END AS event
       FROM trace
 ), expected AS (
-    SELECT row_number() OVER (ORDER BY seq) AS ordinal,
+    SELECT row_number() OVER (PARTITION BY instance ORDER BY seq) AS ordinal,
            instance, seq, effect_id, kind, event, thread_id,
            CASE WHEN event IN ('requested', 'delivered') THEN turn_id ELSE 0 END AS turn_id,
            CASE WHEN event IN ('completed', 'timed-out', 'cancelled') THEN
@@ -39,21 +39,21 @@ WITH arguments AS (
            END AS outcome
       FROM public_events WHERE event IS NOT NULL
 ), actual AS (
-    SELECT row_number() OVER (ORDER BY id) AS ordinal, * FROM effects
+    SELECT row_number() OVER (PARTITION BY request ORDER BY id) AS ordinal, 'effect-' || request AS instance, * FROM effects
 )
 SELECT 'Missing or different effect row for transition ' || e.seq
-  FROM expected e LEFT JOIN actual a USING (ordinal)
+  FROM expected e LEFT JOIN actual a USING (instance, ordinal)
  WHERE a.id IS NULL OR
        (a.effect_id, a.kind, a.event, a.thread_id, a.turn_id, a.outcome)
             IS NOT (e.effect_id, e.kind, e.event, e.thread_id, e.turn_id, e.outcome)
 UNION ALL
 SELECT 'Unexpected effect row ' || a.id
-  FROM actual a LEFT JOIN expected e USING (ordinal)
+  FROM actual a LEFT JOIN expected e USING (instance, ordinal)
  WHERE e.seq IS NULL
 UNION ALL
 SELECT 'Unexpected thread for effect transition ' || r.seq
   FROM trace r LEFT JOIN threads h ON h.id = r.thread_id
- WHERE h.id IS NULL OR (r.action = 'resultPosted') = (h.role = 'ui')
+ WHERE h.id IS NULL OR (r.action = 'resultPosted' OR (r.action = 'post' AND r.kind <> 8)) = (h.role = 'ui')
 UNION ALL
 SELECT 'Missing request turn for effect transition ' || r.seq
   FROM expected r LEFT JOIN turns t ON t.id = r.turn_id
@@ -62,7 +62,7 @@ UNION ALL
 SELECT 'Missing or early answer turn for effect transition ' || r.seq
   FROM expected r
   JOIN expected prior ON prior.instance = r.instance AND prior.event IN ('completed', 'timed-out')
-  JOIN actual terminal ON terminal.ordinal = prior.ordinal
+  JOIN actual terminal ON terminal.instance = prior.instance AND terminal.ordinal = prior.ordinal
   LEFT JOIN turns t ON t.id = r.turn_id
  WHERE r.event = 'delivered'
    AND (t.id IS NULL OR t.handler <> r.effect_id OR t.effect_id <> r.effect_id OR t.node <> 4294967295

@@ -125,6 +125,7 @@ extension Host {
                 Task { @MainActor in await finishSpec() }
                 return
             }
+            emitUnmeasuredWork()
             emit("@done")
         }
         endSpec(0)
@@ -134,6 +135,7 @@ extension Host {
     /// is applied, before mount.
     func drive(_ steps: SpecSteps, reloading: Bool = false) {
         specSteps = steps
+        requests.specWork = steps.requestWork
         held = HeldEffects(clock: steps.clock)
         setUp(steps, reloading: reloading)
         if !reloading, steps.workSource != nil || steps.lines.contains(where: { $0.verb == "work" }) {
@@ -252,9 +254,7 @@ extension Host {
                 steps.next += 1
                 if line.startsWork {
                     steps.hasWorkAction = true
-                    steps.workBaseline = host.specWork(steps)
-                    steps.measuredWork = nil
-                    steps.measuredSource = nil
+                    steps.beginAction(host.specWork(steps))
                     if steps.capturedWorkStart != nil {
                         steps.capturedWorkStart = Observe.current?.beginSpecStep()
                     }
@@ -276,7 +276,7 @@ extension Host {
                     host.emit("@\(line.k) skip \(why)")
                     await host.finishSpec()
                 case .awaitWork:
-                    steps.measuredWork = nil
+                    steps.measureAgain()
                     let settled = await host.awaitWorkOrTimeout()
                     guard !Task.isCancelled else { return }
                     if !settled, host.canTurn() {
@@ -297,7 +297,15 @@ extension Host {
         }
     }
 
+    /// The tool judges the bounds of the last measured action with this too.
+    private func emitUnmeasuredWork() {
+        guard let work = specSteps?.unmeasuredWork(), !work.isZero else { return }
+        emit("@late")
+        emitSteps(work)
+    }
+
     private func finishSpec() async -> Never {
+        emitUnmeasuredWork()
         if let recording = specRecording {
             do {
                 let (count, duration) = try await recording.finish()

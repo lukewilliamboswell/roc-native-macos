@@ -12,14 +12,16 @@ import SpecRun
 ## Exercise the real SQLite schema, queries and the tool's judge together. Each
 ## case starts with a clean database so one broken rule cannot hide another.
 CaptureFixtures := [].{
-	run! : () => Try(List(Str), _)
-	run! = || {
+
+	## `version` is the capture schema's.
+	run! : Str => Try(List(Str), _)
+	run! = |version| {
 		swift = Path.read_utf8!(Path.utf8("host/observe/ObserveSchema.swift"))?
 		schema = match swift.split_on("static let create = \"\"\"") {
 			[_, body] => body.split_on("\"\"\"").first() ?? ""
 			_ => return Ok(["Could not read the capture schema from ObserveSchema.swift."])
 		}
-		healthy = Path.read_utf8!(Path.utf8("tests/tool/capture_baseline.sql"))?
+		healthy = Path.read_utf8!(Path.utf8("tests/tool/capture_baseline.sql"))?.concat("INSERT INTO metadata VALUES ('schema_version','${version}');\n")
 		query = Path.read_utf8!(Path.utf8("observatory/queries/checks.sql"))?
 		# SQLite may reject a truncated file before the SELECT runs. Use
 		# a readable in-memory database as well, to exercise checks.sql's
@@ -61,6 +63,7 @@ CaptureFixtures := [].{
 			("Its recording cannot be judged, because sync_work is partial.", "UPDATE measurement_status SET status='partial' WHERE family='sync_work';"),
 			("Its recording cannot be judged, because findings is not recorded.", "UPDATE measurement_status SET status='not_recorded' WHERE family='findings';"),
 			("Its recording cannot be judged, because alloc_totals is missing.", "DELETE FROM measurement_status WHERE family='alloc_totals';"),
+			("Its recording cannot be judged, because request_work is missing.", "DELETE FROM measurement_status WHERE family='request_work';"),
 			("Its recording cannot be judged, because spec_rules is missing.", "DELETE FROM measurement_status WHERE family='spec_rules';"),
 			("Its recording holds only a part of effects.", "UPDATE measurement_status SET status='partial' WHERE family='effects';"),
 			("No turn started its app.", "UPDATE turns SET kind='event';"),

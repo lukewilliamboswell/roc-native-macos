@@ -78,6 +78,20 @@ package struct ServiceContext {
         requests[id]?.observation as? EffectObservation
     }
 
+    /// Post work for the request that owns `work`, as a wake of its own.
+    package func post(for work: RequestWork?, _ body: @escaping @MainActor @Sendable () -> Void) {
+        post {
+            work?.count(.mainWake)
+            body()
+        }
+    }
+
+    /// The main thread works for `request` now, outside the turn that made it.
+    package func woke(_ request: ServiceRequest) {
+        guard requests.contains(request) else { return }
+        requests[request.id]?.work?.count(.mainWake)
+    }
+
     package func resolve(_ token: UInt64) -> FileEntry {
         guard let entry = pageHandles.batchFile(token) else { fatal("a request names file token \(token), which the host does not hold") }
         return entry
@@ -179,7 +193,8 @@ extension Host {
         case .run, .deny: break
         }
         validateServiceHandles(handles)
-        observation?.effectsStarted += 1
+        let tick = observation, starting = tick?.startEffect()
+        defer { if let starting { tick?.startedEffect(since: starting) } }
         if case .deny(let payload) = decision {
             guard kind == 1, handles.isEmpty else { fatal("invalid denied HTTP request") }
             let request = HttpRequest(&r, progressMS: progressMS)
@@ -226,7 +241,9 @@ extension Host {
         } else {
             denial = nil
         }
+        let work = requests[id]?.work
         post { [weak self] in
+            work?.count(.mainWake)
             guard let self, self.requests.contains(ticket) else { return }
             if let instance = denial {
                 Observe.transition("service_requests", instance, "denialDelivered",
@@ -248,7 +265,8 @@ extension Host {
         // A command never replies to Roc. Count its acceptance in this tick.
         // The handler may report completion later, as a file save does.
         let command = Observe.current.map { EffectObservation($0, id: nil, kind: kind) }
-        observation?.effectsStarted += 1
+        let tick = observation, starting = tick?.startEffect()
+        defer { if let starting { tick?.startedEffect(since: starting) } }
         handler.command(kind: kind, handles: handles, &r, observation: command)
         guard r.done else { fatal("service command kind \(Int(kind)) has trailing bytes") }
         observation?.effectsCompleted += 1
@@ -355,4 +373,8 @@ extension EffectObservation: RequestObservation {
     }
 
     package func requestFinished() { step(.send) }
+
+    package nonisolated func requestWorked(_ part: RequestWork.Part, _ work: WorkCounters) {
+        token.recordWork(part, work)
+    }
 }

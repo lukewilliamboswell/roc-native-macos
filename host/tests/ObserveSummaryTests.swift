@@ -10,11 +10,11 @@ enum ObserveSummaryTests {
         Case("ObserveSummaryTests.recordedWork") {
             try compare("""
                 INSERT INTO syncs VALUES(1,1,1,1,3000001,1,13,7,2,1,1,0,2000000,0,0,'ui-button',3);
-                INSERT INTO effects VALUES(1,1,1,8,'requested',1,0,NULL,1),
-                                           (2,1,1,8,'timed-out',2,5,'timeout',0),
-                                           (3,1,1,8,'delivered',3,0,NULL,2),
-                                           (4,1,1,1,'requested',4,0,NULL,2),
-                                           (5,1,1,1,'cancelled',5,0,'cancelled',0);
+                INSERT INTO effects VALUES(1,1,1,8,'requested',1,0,NULL,1,1),
+                                           (2,1,1,8,'timed-out',2,5,'timeout',0,1),
+                                           (3,1,1,8,'delivered',3,0,NULL,2,1),
+                                           (4,1,1,1,'requested',4,0,NULL,2,2),
+                                           (5,1,1,1,'cancelled',5,0,'cancelled',0,2);
                 INSERT INTO worker_jobs VALUES
                     (1,1,1,'scan',1,2,2500002,'none',0,0,0,0,'timeout',2500000,0,0,0,0,0,0,0,0,0,0,NULL,NULL,0,0,0,0,0,'owner',0,0,0,0,0,0);
                 """, header + tick +
@@ -95,9 +95,9 @@ enum ObserveSummaryTests {
                 free_calls,live_bytes,peak_live_bytes,turns,command_bytes)
                 SELECT n,1,1,'deliver',1,n*1000000+1,0,0,0,0,0,0,0,0,0,0,0,0,0,0 FROM times;
             INSERT INTO turns(id,tick_id,thread_id,kind,node,handler,start_ns,end_ns,engine_ns,apply_ns,
-                payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id,cpu_ns,engine_cpu_ns)
-                VALUES(2,2,1,'event',42,8,2,67050002,0,0,0,0,0,0,0,0,0,0),
-                      (1,1,1,'event',41,7,1,67050001,0,0,0,0,0,0,0,0,0,0);
+                payload_bytes,command_bytes,coalesced,alloc_bytes,alloc_calls,effect_id,cpu_ns,engine_cpu_ns,effects_started,effects_start_ns)
+                VALUES(2,2,1,'event',42,8,2,67050002,0,0,0,0,0,0,0,0,0,0,0,0),
+                      (1,1,1,'event',41,7,1,67050001,0,0,0,0,0,0,0,0,0,0,0,0);
             """)
         if !change.isEmpty { try db.execute(change) }
         let actual = try ObserveSummary(db: db).render()

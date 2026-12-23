@@ -2,8 +2,9 @@
 :form: reference
 :audience: author
 
-A macOS observatory file uses SQLite schema version 10. SQLite 3.8.2 or
-later can read the file, regardless of which macOS version wrote it.
+A macOS observatory file is a SQLite database. SQLite 3.8.2 or later can
+read the file, regardless of which macOS version wrote it. The tool reads
+only the captures of its own release's schema.
 During recording, read the database in place so SQLite can see its
 write-ahead log. Close the app before copying the file: it then puts the log
 into the capture, and the one file is whole. See
@@ -31,14 +32,14 @@ also records text written in the spec.
 [cols="1,3",options="header"]
 |===
 | Key | Meaning
-| `schema_version, platform` | `10` and `macos`
+| `schema_version, platform` | The version of the tables, a number that goes up when they change, and `macos`
 | `detail` | `summary, standard` or `full`
 | `alloc_sample_rate` | Sampling denominator for small Roc blocks
 | `alloc_sample_always_bytes` | Smallest request that always qualifies, 65,536 bytes
 | `alloc_workload_cutoff_ns` | At `full` detail, the capture-relative timestamp immediately before final app or spec teardown, when recorded
 | `deferred_indexes` | At `full` detail, `pending` until the address index has been built, then `built`
-| `platform_tables` | Additional macOS tables, `surface_frames`, `audio_clicks`, `idle_work`, `spec_rules`, `main_thread`, `input_waits`, `size_requests` and `handle_samples`, joined by commas
-| `work_counters` | The names of the counters this host records in `sync_work` and `idle_work`, joined by commas. A recorder from before this key does not write it
+| `platform_tables` | Additional macOS tables, `surface_frames`, `audio_clicks`, `idle_work`, `request_work`, `spec_rules`, `main_thread`, `input_waits`, `size_requests` and `handle_samples`, joined by commas
+| `work_counters` | The names of the counters this host records in `sync_work`, `idle_work` and `request_work`, joined by commas. A recorder from before this key does not write it
 | `pressure` | `drop` counts losses when the writer falls behind. `wait` waits for space and can increase measured durations.
 | `sqlite_version` | System SQLite version used for writing
 | `clock_source` | `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`
@@ -140,8 +141,8 @@ the two larger sizes when running `growth`.
 | `turns` | Which kinds of turns and which node and handler pairs spent the most time
 | `syncs` | Which native updates and view operations cost the most
 | `mounts` | What each turn that made views allocated, for each view it made or removed and for each byte of commands. A rate includes the fixed cost of the turn, so compare turns that made about as many views
-| `idle_work` | The most work AppKit's layout, its drawing of long labels and the audio worker did between updates
-| `effects` | Queue, run and delivery times for effects and their outcomes
+| `idle_work` | The most work that happened between updates, such as AppKit's layout, and the times the host woke for nothing
+| `effects` | Queue, run and delivery times for effects, their outcomes, and what one request of each kind did
 | `workers` | Work on other threads and queue depth over time
 | `frames` | Frame pacing by surface and renderer, and the latest presentations with their overlapping turns
 | `input_latency` | Queue time and time to the Roc return, window sync and run loop boundary for each recorded input
@@ -412,6 +413,9 @@ engine work or `private` for the startup acknowledgement.
 `coalesced` is `1` when layout is deferred to a later turn in this tick,
 otherwise `0`. `alloc_bytes` counts requested bytes for this turn's
 allocations and reallocations. `alloc_calls` counts its `roc_alloc` calls.
+`effects_started` counts the requests and commands the turn started, and
+`effects_start_ns` is the time the host took to start them, which is part of
+`apply_ns`.
 
 [#capture-syncs]
 == Window updates
@@ -472,6 +476,11 @@ its own work. A dropped sync takes all its work rows with it.
 | `analysis-wake` | Times the worker that measures audio woke. The main window has the count, in `idle_work` alone
 | `text-draw` | Characters given to AppKit to draw labels with more than three paragraphs, in UTF-16 units. It is in `idle_work` alone, and no spec can bound it
 | `input-ignored` | Clicks, keys, edits and other single actions that the app could not hear, because their element had left the page, their window, sheet or popover had closed or changed, an alert had come to ask something else, a tile could no longer be selected, or a row had not loaded when the next action came. The capture has a `notice` in `logs` for each, with the event and the reason. `(expect-work (input-ignored = 0))` checks a step
+| `file-open` | Files the host opened: for a choice or a drop, in `idle_work` of the main window, and by a save or a job that builds a file, in `request_work`. A read opens nothing, because the app holds the file open
+| `file-read` | Calls that read from a file, in `request_work`. One call reads at most 1 MiB
+| `file-read-bytes` | Bytes those calls read
+| `main-wake` | Times the main thread ran something for a request after the turn that made it, in `request_work`: a task or a job that starts, a timer, a sample, a report of progress or a result. Several can run in one wake. When one run serves several requests, the first of them has the count, so for subscriptions read `total` and not `p50`
+| `wake-without-turn` | Times a timer or a callback of the host ran and changed nothing. The main window has the count, in `idle_work` alone, and no spec can bound it
 |===
 
 The counters describe host operations. `constraint-pass` and
@@ -492,8 +501,8 @@ work, so `sync_work` leaves it out and `idle_work` records it. Each
 `idle_work` row covers one window from the end of a turn or update to the
 start of the next, or to the window's close. The first one covers the
 window's setup, before any turn. It gives the window, the time it ended,
-one of `constraint-pass`, `size-request`, `analysis-wake` and `text-draw`, and its
-positive count. The sentry does not judge these
+one of `constraint-pass`, `size-request`, `analysis-wake`, `text-draw`,
+`file-open` and `wake-without-turn`, and its positive count. The sentry does not judge these
 rows, because a live resize can do any amount of this work. In a window
 at rest, a large count shows a control that never settles.
 
@@ -711,8 +720,8 @@ Multiple assertions about the same action have separate rows.
 |===
 
 `spec_step_work` joins through `step_id`, and holds `op` and `count` for
-each native counter that moved. It leaves out `analysis-wake` and
-`text-draw`, which can fall inside a step in one run and after it in
+each native counter that moved. It leaves out `analysis-wake`,
+`text-draw` and `wake-without-turn`, which can fall inside a step in one run and after it in
 another. The `spec_step_spans` table joins the same way. It gives each
 phase's duration in `duration_ns` for `engine`, `apply` and `layout`.
 These durations describe main-thread work. The `spec_steps` query
@@ -736,7 +745,10 @@ for any sensitive values written in the spec.
 `effects` has one row per event. `kind` is the
 xref:wire-numbers.adoc#service-kinds[service number]. The `requested`
 row names the issuing turn in `turn_id`. A file or worker job can have
-`queued` and `started` rows. Each delivered HTTP progress sample adds
+`queued` and `started` rows. File work writes `started` itself, on its own
+thread, once it has one of the few places, so `queued` to `started` is the
+wait for a place. A request cancelled before that has no `started`, and one
+that never returns has `started` and no end. Each delivered HTTP progress sample adds
 `progress`. The final result adds `completed` with its `outcome`, or
 `timed-out` for a timeout. A cancellation before a result adds `cancelled`.
 A late answer to a cancelled request adds no event.
@@ -744,15 +756,44 @@ A late answer to a cancelled request adds no event.
 `delivered` names the turn that took the final answer, including a timeout.
 Its `effect_id` matches the turn's `handler`. Other than `requested` and
 `delivered`, rows have a zero `turn_id`. `ts_ns` is the event time and
-`bytes` counts the answer envelope where present. The host can reuse an
-`effect_id`, so read events in `id` order and start a new group at each
-`requested`. The `effects` query does this for you.
+`bytes` counts the answer envelope where present. For file and worker jobs
+`completed` has the time their work ended, so the wait for the main thread is
+between `completed` and `delivered`. For an HTTP request that is when its
+transfer ended, on the transfer's own thread. A refused request has the time
+of its answer. The host can reuse an `effect_id`.
+`request` is a number of the capture's own for one use of it, and
+`worker_jobs.id` is the same number.
 
 A one-way command uses a negative ID local to this capture. It has no
 `delivered` event. Storage, window and audio commands record `completed`
 when the service accepts them. A save records the outcome of the copy.
 Dismissing the panel, skipping the save in a spec or retiring its page
 before completion records `cancelled`.
+
+[#capture-request-work]
+=== The work of a request
+
+`request_work` says what each request did, at every detail level. Join
+`request` to `effects.request`. Each row names an `op` from the
+xref:captures.adoc#capture-sync-work[table of native work] and gives its
+positive `count`. A counter that `metadata.work_counters` names and that has
+no row for a request is zero. `part` says which work that was:
+
+[cols="1,3",options="header"]
+|===
+| `part` | What it counts
+
+| `request` | What the request did until it was answered, cancelled or timed out
+| `prepare` | What a worker job opened and read to prepare a state. Which job does so depends on the pool, as with `worker_jobs.prepare_alloc_calls`
+| `after-end` | What was still done for a request that had ended, such as the read of a chunk that a cancellation could not interrupt, or the wake with a result that nobody waits for. It is waste, unless the app asked for it, as with a job that finishes after its cancellation or a save whose page is gone
+|===
+
+The first two are written when the request ends. `after-end` is written once
+nothing works for the request any more. If the app quits before that, the
+recording has no `after-end` for it.
+
+The host makes a request's counters only while an app is recorded or runs a
+spec. Without either, a request allocates nothing for them.
 
 [#capture-worker-jobs]
 == Worker jobs and spans

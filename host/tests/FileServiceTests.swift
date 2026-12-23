@@ -1,6 +1,7 @@
 import AppKit
 import EngineStub
 @testable import HostCore
+@testable import HostObserve
 @testable import HostTestSupport
 @testable import RocHost
 
@@ -93,6 +94,8 @@ enum FileServiceTests {
             }
         },
         Case("FileServiceTests.lastHolderClosesTheDescriptor") {
+            // An earlier case's files can still be closing.
+            drain(FileEntry.closing)
             let before = openDescriptors()
             var entries = (0..<100).compactMap { _ in FileEntry.open("host/tests/corpus/todos-declarations.bin").file }
             try check(entries.count == 100 && openDescriptors() == before + 100, "Each held file must hold one descriptor.")
@@ -127,6 +130,7 @@ enum FileServiceTests {
             try ServiceTableTests.recording(.core) { host in
                 let files = try require(host.fileService, "Missing file service.")
                 host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
+                drain(FileEntry.closing)
                 let before = openDescriptors()
                 let reached = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0)
                 let path = "host/tests/corpus/todos-declarations.bin"
@@ -161,7 +165,23 @@ enum FileServiceTests {
         done.wait()
     }
 
-    private static func openDescriptors() -> Int { (0..<Int32(1024)).count { fcntl($0, F_GETFD) != -1 } }
+    /// The descriptors on the corpus, whose files these cases open. The rest of
+    /// the process opens and closes others meanwhile.
+    private static func openDescriptors() -> Int {
+        let resolved = realpath("host/tests/corpus", nil)
+        defer { free(resolved) }
+        guard let resolved else { return 0 }
+        let corpus = String(cString: resolved)
+        return (0..<Int32(1024)).count { descriptor in
+            withUnsafeTemporaryAllocation(of: CChar.self, capacity: Int(MAXPATHLEN)) { path in
+                guard fcntl(descriptor, F_GETPATH, path.baseAddress!) != -1 else { return false }
+                let name = String(cString: path.baseAddress!)
+                return name == corpus || name.hasPrefix(corpus + "/")
+            }
+        }
+    }
+
+    static let uncountedCase = "FileServiceTests.nothingIsCountedUntilSomebodyAsks"
 
     private static let readCases: [Case] = [
         Case("FileServiceTests.cancelInBatchAndReuseFileRequest") {
@@ -193,7 +213,125 @@ enum FileServiceTests {
                           "The cancelled read started on the file queue, answered, or kept its flight.")
             }
         },
+        // Nobody asks for counts in a process of its own.
+        Case(uncountedCase, process: .own) {
+            try withFile { host, token in
+                host.apply([0] + read(3, token), layout: false)
+                let flight = try require(host.requests[3], "The read did not start.")
+                try check(flight.work == nil && host.requests.countedWork(for: nil) == nil, "A counter was made for nobody.")
+                try MainLoop.wait { host.pending.requests == 0 }
+            }
+        },
+        Case("FileServiceTests.aWaitingRequestHasNotStarted") {
+            try recordingFile { host, token, query in
+                let gate = DispatchSemaphore(value: 0)
+                let files = try require(host.fileService, "Missing file service.")
+                for _ in 0..<4 { files.reads.add { _ in gate.wait() } }
+                host.apply([0] + read(3, token) + read(4, token), layout: false)
+                try MainLoop.wait { files.reads.load.waiting == 2 }
+                host.apply([0] + ServiceTableTests.cancel(3), layout: false)
+                for _ in 0..<4 { gate.signal() }
+                try MainLoop.wait { host.pending.requests == 0 }
+                try query("SELECT group_concat(event) FROM (SELECT event FROM effects WHERE effect_id=3 ORDER BY id)", "requested,queued,cancelled")
+                try query("SELECT group_concat(event) FROM (SELECT event FROM effects WHERE effect_id=4 ORDER BY id)",
+                          "requested,queued,started,completed,delivered")
+            }
+        },
+        // A cancel cannot stop a call to the system. The read still counts as
+        // pending work until that call has returned.
+        Case("FileServiceTests.aCancelledReadIsPendingUntilItStops") {
+            try recordingFile { host, token, query in
+                let total = RequestCounts(), files = try require(host.fileService, "Missing file service.")
+                host.requests.specWork = total
+                files.queue.suspend()
+                do {
+                    defer { files.queue.resume() }
+                    host.apply([0] + read(3, token), layout: false)
+                    try MainLoop.wait { files.reads.load.running == 1 }
+                    host.apply([0] + ServiceTableTests.cancel(3), layout: false)
+                    try MainLoop.wait { total.read().mainWake == 2 }
+                    try check(host.request(3) == nil && host.pending.requests == 1, "A cancelled read was forgotten while its job was still running.")
+                }
+                try MainLoop.wait { host.pending.requests == 0 }
+                try check(total.read().mainWake == 3, "The end of the job did not count.")
+            }
+        },
+        // Nobody writes a save without a panel or a folder. It took a wake to
+        // find that out.
+        Case("FileServiceTests.aSaveThatIsNotWrittenKeepsItsCounts") {
+            try recordingFile { host, token, query in
+                host.specSteps = SpecSteps("roc-spec 1")
+                defer { host.specSteps = nil }
+                var body: [UInt8] = []
+                for number in [0, 4] as [UInt64] { Wire.putU64(&body, number) }
+                Wire.putStr(&body, "copy")
+                host.apply([0] + ServiceTableTests.command(107, handles: [token], body: body), layout: false)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try query("""
+                    SELECT group_concat(e.event || ' ' || w.part || ' ' || w.op || ' ' || w.count)
+                    FROM request_work AS w JOIN effects AS e ON e.request = w.request AND e.outcome IS NOT NULL
+                    """, "cancelled request main-wake 1")
+            }
+        },
+        // A bound on one read's counts fails when the file is read twice.
+        Case("FileServiceTests.eachReadCounts") {
+            try recordingFile { host, token, query in
+                let total = RequestCounts()
+                host.requests.specWork = total
+                for reads in 1...2 {
+                    let before = total.read()
+                    host.apply([0] + (0..<UInt32(reads)).flatMap { read(3 + $0, token) }, layout: false)
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    let work = WorkCounters.delta(from: before, to: total.read()), count = Int64(reads)
+                    try check(work.fileOpen == 0 && work.fileRead == count && work.fileReadBytes == 4 * count && work.mainWake == 2 * count,
+                              "\(reads) reads counted \(work.fileOpen) opens, \(work.fileRead) reads, \(work.fileReadBytes) bytes and \(work.mainWake) wakes.")
+                }
+                try query("SELECT group_concat(op || ' ' || n) FROM (SELECT op, SUM(count) AS n FROM request_work GROUP BY op ORDER BY op)",
+                          "file-read 3,file-read-bytes 12,main-wake 6")
+            }
+        },
     ]
+
+    private static func read(_ id: UInt32, _ token: UInt64) -> [UInt8] {
+        var body: [UInt8] = [1]
+        for number in [0, 4, 4] as [UInt64] { Wire.putU64(&body, number) }
+        return ServiceTableTests.effect(id, kind: 11, handles: [token], body: body)
+    }
+
+    /// A page that holds a file of four bytes.
+    private static func withFile(_ body: (Host, UInt64) throws -> Void) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data([1, 2, 3, 4]).write(to: url)
+        try ServiceTableTests.recording(.core) { host in
+            let entry = try require(FileEntry.open(url.path).file, "Missing file entry.")
+            let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
+            defer { host.pageHandles.releaseUnsent(box) }
+            try body(host, RocBoxU64.value(of: box))
+        }
+    }
+
+    /// The same page in a recording. `query` gives the text it expects.
+    private static func recordingFile(_ body: (Host, UInt64, (String, String) throws -> Void) throws -> Void) throws {
+        let path = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString + ".db").path
+        let session = try Observe(options: .init(lossless: true, destination: path), onFailure: { print($0) }, onLimit: {})
+        defer {
+            session.writer.stop()
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        var expected: [(sql: String, text: String)] = []
+        try session.withTestRecording {
+            try withFile { host, token in try body(host, token) { expected.append(($0, $1)) } }
+        }
+        try check(session.writer.stop() == .complete, "The recording failed.")
+        let db = try SqliteLibrary(path: path, flags: SqliteLibrary.reader)
+        for (sql, text) in expected {
+            let statement = try db.prepare(sql)
+            let found = try statement.step() ? statement.text(0) ?? "" : ""
+            try check(found == text, "\(sql) gave \(found).")
+        }
+    }
+
     private static let panelCases: [Case] = [
         Case("FileServiceTests.retiredSheetDropsDeferredFilesBeforeSendingHandles") {
             try ServiceTableTests.recording(.core) { host in

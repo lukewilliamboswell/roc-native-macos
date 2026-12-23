@@ -1,8 +1,9 @@
 import HostCore
+import Synchronization
 
-/// The main actor owns one instance per use of an effect id. A background
-/// callback holds only the immutable ObservedEffect. A late result can
-/// therefore describe a queue crossing without reopening a cancelled use.
+/// The lifecycle of one use of an effect id. The main actor moves it, except
+/// that file work says itself when it starts (`EffectObservation.begin`). A late
+/// result describes a queue crossing without reopening a cancelled use.
 package struct EffectRecords {
     enum Phase: String {
         case fresh, asked, queued, running, answered, timedOut, cancelled, delivered
@@ -77,50 +78,87 @@ package struct EffectJob: Sendable {
     package let token: ObservedEffect
     let start: Int64
 
-    package init(_ token: ObservedEffect) {
+    package init(_ token: ObservedEffect) { self.init(token, start: token.now()) }
+
+    fileprivate init(_ token: ObservedEffect, start: Int64) {
         self.token = token
-        self.start = token.now()
+        self.start = start
     }
 
     package struct Result: Sendable {
         let key: Int64
         let outcome: ObserveOutcome
+        let end: Int64
     }
 
     package func finish(_ outcome: ObserveOutcome) -> Result {
         let end = token.now()
         token.span(.job, thread: Observe.threadID(), start: start, end: end)
         token.resultPosted(outcome)
-        return Result(key: token.key, outcome: outcome)
+        return Result(key: token.key, outcome: outcome, end: end)
     }
 }
 
-@MainActor
-package final class EffectObservation {
+package final class EffectObservation: Sendable {
     package let token: ObservedEffect
-    private var records = EffectRecords()
+    /// Held while a row is written, so that rows and transitions have one order.
+    private let records = Mutex(EffectRecords())
+    /// When the work of an accepted result ended.
+    @MainActor private var workEnded: Int64?
 
-    package init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
+    @MainActor package init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         token = ObservedEffect(session, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates)
         session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
         step(.effect)
     }
 
+    @MainActor
     package func step(_ action: EffectRecords.Action, at: Int64? = nil, outcome: ObserveOutcome = .ok, bytes: Int = 0) {
-        token.transition(action, outcome: outcome)
-        guard let event = records.apply(action) else { return }
-        let turn = event == .requested || event == .delivered ? token.session.currentTurn : 0
-        let terminal = event == .completed || event == .cancelled || event == .timedOut
-        token.record(event, at: at, turn: turn, bytes: bytes, outcome: terminal ? outcome : nil)
+        records.withLock { records in
+            token.transition(action, outcome: outcome)
+            guard let event = records.apply(action) else { return }
+            let turn = event == .requested || event == .delivered ? token.session.currentTurn : 0
+            let terminal = event == .completed || event == .cancelled || event == .timedOut
+            token.record(event, at: at, turn: turn, bytes: bytes, outcome: terminal ? outcome : nil)
+        }
     }
 
+    /// The work starts on this thread, now that it has its place. A recording
+    /// of a hang then shows what was running. Nil when the request was
+    /// cancelled first.
+    package func begin() -> EffectJob? {
+        records.withLock { records in
+            guard records.phase == .queued else { return nil }
+            let start = token.now()
+            token.transition(.post, outcome: .ok)
+            guard let event = records.apply(.post) else { return nil }
+            token.record(event, thread: Observe.threadID(), at: start)
+            return EffectJob(token, start: start)
+        }
+    }
+
+    @MainActor
     package func accept(_ result: EffectJob.Result) {
         guard result.key == token.key else { return }
-        step(.resultDelivered, outcome: result.outcome)
+        accept(result.outcome, ended: result.end)
+    }
+
+    /// The wait from `ended` to this call is part of the delivery.
+    @MainActor
+    package func accept(_ outcome: ObserveOutcome, ended: Int64?) {
+        workEnded = ended
+        step(.resultDelivered, outcome: outcome)
+    }
+
+    /// A command's work has ended.
+    @MainActor
+    package func finish(_ outcome: ObserveOutcome) {
+        step(.complete, at: workEnded, outcome: outcome)
     }
 
     /// The same envelope is used by real services and held spec answers.
     /// Status depends only on the answer tag and the worker fault byte.
+    @MainActor
     package func answer(_ payload: [UInt8], last: Bool) {
         if !last {
             if token.kind == 1 { step(.progressHttp, bytes: payload.count) }
@@ -131,10 +169,10 @@ package final class EffectObservation {
         switch (token.kind, outcome) {
         case (_, .timeout): action = .timedOut
         case (1, _): action = .finishHttp
-        case (8, _) where records.phase == .running: action = .workerReplied
+        case (8, _) where records.withLock({ $0.phase }) == .running: action = .workerReplied
         default: action = .complete
         }
-        step(action, outcome: outcome, bytes: payload.count)
+        step(action, at: workEnded, outcome: outcome, bytes: payload.count)
     }
 }
 

@@ -131,6 +131,7 @@ enum HttpGrantTests {
         Case("HttpGrantTests.malformedInitialURLKeepsItsNetworkFailure") {
             try ServiceTableTests.recording(services(), grants: table()) { host in
                 host.drive(SpecSteps("roc-spec 1"))
+                let work = try require(host.requests.specWork, "A spec counts no work.")
                 host.apply([0] + effect(5, "relative/path"), layout: false)
                 try check(host.held?.issued.map(\.stateName) == ["denied"], "A malformed URL was held as a runnable request.")
                 try check(ServiceTableTests.received.isEmpty, "A malformed URL answered synchronously.")
@@ -138,6 +139,7 @@ enum HttpGrantTests {
                 let reason = Array("not an absolute http(s) URL: relative/path".utf8)
                 let wanted = Wire.serviceAnswer(tag: 2, reason, handleCount: 0, last: true)
                 try check(ServiceTableTests.received == [.init(id: 5, bytes: wanted)], "The malformed URL changed its Network failure.")
+                try check(work.read().mainWake == 1, "A refusal is not one wake.")
             }
         },
         Case("HttpGrantTests.sameOriginRedirectFollowsUpToLimit") {

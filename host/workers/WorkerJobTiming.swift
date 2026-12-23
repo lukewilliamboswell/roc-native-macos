@@ -76,6 +76,12 @@ final class WorkerJobTiming: Sendable {
         ended.store(token.now(), ordering: .releasing)
     }
 
+    /// When the job ended, or nil while it runs.
+    var endedAt: Int64? {
+        let end = ended.load(ordering: .acquiring)
+        return end >= 0 ? end : nil
+    }
+
     @MainActor
     func record(outcome: ObserveOutcome, cutoff: Int64? = nil) {
         let cutoff = cutoff ?? token.now()

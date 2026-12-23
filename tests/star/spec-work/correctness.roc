@@ -81,7 +81,7 @@ agrees = |{ counter, expected, actual }| {
 			matches_reference = problems.map(|problem| problem.message.split_first(" for ").map_ok(|{ before, .. }| before) ?? "") == failed_bounds
 			parsed.steps.last().map_ok(|step| step.op) == Ok(ExpectWork(rules))
 				and normal_steps.len() == 3 and captured_steps.len() == 3
-				and normal_steps.last() == Ok("3\tmetrics") and captured_steps.last().map_ok(|row| row.starts_with("3\tmetrics\t")) == Ok(Bool.True)
+				and normal_steps.last() == Ok("3\twork") and captured_steps.last().map_ok(|row| row.starts_with("3\tmetrics\t")) == Ok(Bool.True)
 				and matches_reference
 				and problems.all(|p| p.message.ends_with("(moved: ${Str.join_with(moved, ", ")})"))
 		}

@@ -6,10 +6,12 @@ package protocol RequestOwner: AnyObject {
 }
 
 @MainActor
-package protocol RequestObservation: AnyObject {
+package protocol RequestObservation: AnyObject, Sendable {
     func answer(_ payload: [UInt8], last: Bool)
     func requestCancelled()
     func requestTornDown()
+    /// What the request did, or what was still done for it after its end.
+    nonisolated func requestWorked(_ part: RequestWork.Part, _ work: WorkCounters)
     func requestDelivered(_ delivery: ServiceDelivery, payload: [UInt8])
     func requestFinished()
 }
@@ -25,6 +27,7 @@ package final class Requests {
         let startedAt: UInt64
         let allowsUpdates: Bool
         package let observation: (any RequestObservation)?
+        package let work: RequestWork?
         var recordEnd: ((String) -> Void)? = nil
         var task: Task<Void, Never>? = nil
         var holdsPending = false
@@ -35,10 +38,16 @@ package final class Requests {
     private let effectCountChanged: (Int) -> Void
     private var flights: [UInt32: Flight] = [:]
     private var sequence: UInt64 = 0
+    /// Whether a recording wants the work of each request.
+    private let recordsWork: Bool
+    /// Where a spec wants the work of all requests.
+    package var specWork: RequestCounts?
     package private(set) var closed = false
 
-    package init(pending: Pending, probes: Probes = .empty, effectCountChanged: @escaping (Int) -> Void = { _ in }) {
+    package init(pending: Pending, probes: Probes = .empty, recordsWork: Bool = false,
+                 effectCountChanged: @escaping (Int) -> Void = { _ in }) {
         self.pending = pending
+        self.recordsWork = recordsWork
         self.probes = probes
         self.effectCountChanged = effectCountChanged
     }
@@ -53,9 +62,9 @@ package final class Requests {
         guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
         sequence += 1
         let request = ServiceRequest(id: id, sequence: sequence)
-        let startedAt = HostClock.now()
+        let startedAt = HostClock.now(), observation = observe(request)
         flights[id] = Flight(request: request, kind: kind, handler: handler, startedAt: startedAt,
-                             allowsUpdates: allowsUpdates, observation: observe(request))
+                             allowsUpdates: allowsUpdates, observation: observation, work: countedWork(for: observation))
         effectCountChanged(1)
         probes.report { $0.requestStarted(id: id, kind: kind, at: startedAt) }
     }
@@ -63,6 +72,14 @@ package final class Requests {
     package func recordEnd(_ request: ServiceRequest, _ record: @escaping (String) -> Void) {
         guard contains(request) else { return }
         flights[request.id]?.recordEnd = record
+    }
+
+    /// Nil when nothing wants the counts. A command has no flight, so its
+    /// service keeps the object and ends it.
+    package func countedWork(for observation: (any RequestObservation)?) -> RequestWork? {
+        let recorded = recordsWork ? observation : nil
+        guard recorded != nil || specWork != nil else { return nil }
+        return RequestWork(total: specWork, record: recorded?.requestWorked)
     }
 
     /// Work that can outlive a wire flight, or starts from a command.
@@ -79,7 +96,8 @@ package final class Requests {
         guard let flight = flights[request.id], flight.request == request else { return }
         precondition(flight.task == nil)
         if awaitingWork { holdPending(request) }
-        flights[request.id]?.task = Task { @MainActor in
+        flights[request.id]?.task = Task { @MainActor [work = flight.work] in
+            work?.count(.mainWake)
             guard !Task.isCancelled else { return }
             await operation()
         }
@@ -103,6 +121,7 @@ package final class Requests {
 
     package func answered(_ request: ServiceRequest, payload: [UInt8], last: Bool) {
         guard let flight = flights[request.id], flight.request == request else { return }
+        if last { flight.work?.end() }
         flight.observation?.answer(payload, last: last)
         probes.report { $0.requestAnswered(id: request.id, last: last, bytes: payload.count, at: $1) }
     }
@@ -121,6 +140,7 @@ package final class Requests {
     package func cancel(_ id: UInt32, cancelHeld: (UInt32) -> Bool, drop: (ServiceRequest) -> Void) {
         guard let flight = take(id) else { return }
         flight.recordEnd?("cancelEffect")
+        flight.work?.end()
         flight.observation?.requestCancelled()
         reportEnd(flight, outcome: .cancelled)
         drop(flight.request)
@@ -136,6 +156,7 @@ package final class Requests {
         effectCountChanged(-active.count)
         for flight in active.values {
             flight.recordEnd?("cancelEffect")
+            flight.work?.end()
             flight.observation?.requestTornDown()
             reportEnd(flight, outcome: .tornDown)
             flight.task?.cancel()

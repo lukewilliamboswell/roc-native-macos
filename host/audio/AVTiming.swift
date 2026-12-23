@@ -98,12 +98,16 @@ package final class AVTiming {
         audio?.markOnsets()
     }
 
-    package func drainAudioClicks(to session: Observe?, mayWait: Bool = true) {
-        guard recording, let session, session.recordsSurfaceFrames, let audio else { return }
-        for click in audio.takeTimedClicks() {
+    /// Whether there were any.
+    @discardableResult
+    package func drainAudioClicks(to session: Observe?, mayWait: Bool = true) -> Bool {
+        guard recording, let session, session.recordsSurfaceFrames, let audio else { return false }
+        let clicks = audio.takeTimedClicks()
+        for click in clicks {
             let heard = Self.audibleTime(host: click.host, offset: click.offset, rate: click.rate, latency: click.latency)
             session.audioClick(heard: heard, latency: click.latency, mayWait: mayWait)
         }
+        return !clicks.isEmpty
     }
 
     package static func audibleTime(host: UInt64, offset: Int64, rate: Double, latency: Double) -> Double {

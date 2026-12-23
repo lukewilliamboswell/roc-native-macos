@@ -162,6 +162,17 @@ enum WorkerRecordingTests {
         let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
         try checkJobs(db, releasedAt: releasedAt, shutdownEnd: shutdownEnd)
         try checkActions(db)
+        // 3 left while it waited, and the pool had been asked to look for it.
+        // Cancelling 2 asks the pool to look again, and later 2 answers. 6 was
+        // stopped, which the main thread hears later.
+        let wakes = try db.prepare("""
+            SELECT group_concat(line, ', ') FROM (
+              SELECT w.id || ' ' || r.part || ' ' || r.count AS line
+              FROM request_work r JOIN (SELECT DISTINCT request, effect_id AS id FROM effects) w ON w.request = r.request
+              WHERE r.op = 'main-wake' AND w.id IN (2, 3, 6) ORDER BY w.id, r.part)
+            """)
+        let found = try wakes.step() ? wakes.text(0) ?? "" : ""
+        try check(found == "2 after-end 2, 2 request 1, 3 after-end 1, 6 after-end 1, 6 request 2", "The jobs woke the main thread otherwise: \(found).")
         let summary = try ObserveSummary(db: db).render()
         try check(summary.contains("9 jobs, 1 ok,"), "The summary counted the rejected file reply as a success.")
     }

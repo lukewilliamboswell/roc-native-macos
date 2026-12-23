@@ -632,7 +632,25 @@ a weak window lookup.
 `Requests` assigns each use of a wire ID its own sequence number, records
 its start and holds its task and pending-work claim where applicable. A
 callback carries that request's ticket. Only the main actor can accept an
-answer and record `resultDelivered`. The `delivered` event waits until
+answer and record `resultDelivered`.
+
+A recording and a spec count the work of each request. The counts are atomic
+integers that belong to the request, because its work can be on another
+thread when the main thread ends it. They know their recorder from the start. The end takes what is counted so far and
+waits for nobody. Whatever works for the request holds its `RequestWork`, and
+the last to let go records what was counted since. The same call adds to one
+total for the whole spec, across reloads, from which a step reads its share.
+A file's descriptor is opened when the
+person chooses the file, before any request exists, so that open is counted
+between updates and not in a request. File work records its own `post`,
+because at most four files are read at once and only the work knows when it
+has its place. An `EffectObservation` therefore holds its state in a mutex.
+Workers record `post` on the main actor, which gives them their slot. A
+file's `resultDelivered` carries the time its work ended, and the terminal
+row takes that time, so that a busy main thread does not look like a slow
+disk.
+
+The `delivered` event waits until
 the answer actually starts a turn, because a cancellation in the same batch
 can still drop it.
 

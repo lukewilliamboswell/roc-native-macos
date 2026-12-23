@@ -64,6 +64,7 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 - [ ] The turn that receives 4,096 files takes under 100 ms on a quiet Mac.
 - [ ] The pull request lists the allocations that remain for each file, with the reason for each.
 - [ ] The turn of Checksum's `files-32` that receives 32 files makes at most 1,561 allocations again, as it did before the page could hold thousands (1,959 since), or this plan names what the extra ones buy.
+- [ ] In the turn of Checksum's `files-1000` that receives the files, adding the rows no longer costs more than starting the requests. `turns.effects_start_ns` holds the second. The rest of `engine_ns` and `apply_ns` is the first, and it is the larger one today.
 - [ ] The count for each file is the same at 32, 300, 1,000 and 4,096 files, apart from the fixed cost of the turn.
 - [ ] The pull request lists the bytes that a whole drop allocates at 32, 300, 1,000 and 4,096 files. The number of table writes equals the number of frames, and does not follow the files while results wait together.
 - [ ] The scenario `files` of `bench/app` bounds the frames of a drop at 16, 256 and 4,000 files to the files divided by `N`, rounded up, and bounds the bytes of the whole drop.

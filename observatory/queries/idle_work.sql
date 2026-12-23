@@ -1,4 +1,4 @@
--- idle_work.sql: what work did AppKit's layout, its drawing of long labels and the audio worker do between updates?
+-- idle_work.sql: what work happened between updates, which no turn, update or request asked for?
 --
 --   sqlite3 -readonly -header -column cap.db < observatory/queries/idle_work.sql
 --
@@ -8,7 +8,9 @@
 -- analysis-wake counts how often the worker that measures audio woke. It is
 -- zero while playback is paused. text-draw counts the characters given to
 -- AppKit to draw long labels, whenever it drew them. It follows what a window
--- shows, and never the length of a text.
+-- shows, and never the length of a text. file-open counts the files opened
+-- for a choice or a drop. wake-without-turn counts the times a timer or a
+-- callback of the host ran and changed nothing.
 -- Only macOS captures record this table.
 
 -- The 20 largest counts, with the turn that ended each one.

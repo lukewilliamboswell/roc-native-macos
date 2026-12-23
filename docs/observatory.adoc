@@ -116,6 +116,36 @@ counts with your recording after importing the large directory. The
 xref:captures.adoc#capture-sync-work[native work reference] describes each
 counter.
 
+[specs="tests/apps/files/tests/specs/inspect.scm"]
+[#find-a-request-that-does-too-much]
+== Find a request that does too much
+
+A request can be quick on your Mac and still do more than its answer needs,
+such as read a whole file to show its first line. Record the action and read
+the last table of the `effects` report.
+
+[source,shell]
+----
+roc run macos observe CAPTURE effects
+----
+
+Each row is one kind of request and one kind of work, with the median and
+the largest count of a single request. Compare the count with what the app
+showed: `file-read-bytes` with the bytes it used, and `main-wake` with the
+two that a file request needs. A row whose `part` is `after-end` is work for
+a request that nobody waited for any more. A `max` far above `p50` is one request that
+did more than the others. Substitute its `most_in_request` for `REQUEST` to
+see when it ran and how it ended.
+
+[source,shell]
+----
+sqlite3 -readonly -header -column CAPTURE \
+  "SELECT event, ts_ns, outcome, turn_id FROM effects WHERE request = REQUEST ORDER BY id"
+----
+
+Then hold the count in a spec with
+xref:specs.adoc#request-work[`expect-work`], so that it cannot grow again.
+
 [specs="examples/contacts/tests/specs/search-select.scm"]
 [#find-what-was-slow]
 == Find what was slow

@@ -653,18 +653,22 @@ final class AudioService: ServiceHandler, TimingAudio {
         leaseTimer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.capturesClicks { AVTiming.shared.drainAudioClicks(to: Observe.current) }
+                let drained = self.capturesClicks && AVTiming.shared.drainAudioClicks(to: Observe.current)
                 let consumed = self.consumed
                 if !consumed || (self.capturesClicks && !self.tapped && HostClock.elapsed(from: self.nativeLease, to: HostClock.now()) >= 1_000_000_000) {
                     self.leaseTimer?.invalidate()
                     self.leaseTimer = nil
                     if !consumed { self.updateAnalysis() }
+                } else if !drained {
+                    self.idleWakes += 1
                 }
             }
         }
         RunLoop.main.add(leaseTimer!, forMode: .common)
     }
     private var leaseTimer: Timer?
+    /// Lease timer firings that changed nothing.
+    private var idleWakes: Int64 = 0
 
     /// How far before the frame being heard the chosen snapshot's window
     /// centre sits: half a window, so the window ends where the listener
@@ -783,6 +787,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             while !Task.isCancelled {
                 do { try await clock.sleep(until: deadline) } catch { return }
                 guard !Task.isCancelled, let self, let feed, !feed.cancelled else { return }
+                self.context.woke(feed.request)
                 guard !self.manual, self.state == .playing else { return }
                 deadline = max(deadline, clock.now).advanced(by: interval)
                 if feed.kind == 342 {
@@ -849,6 +854,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             return
         }
         scheduled = false
+        if let first = feeds.first(where: { !$0.waiting.isEmpty }) { context.woke(first.request) }
         for feed in feeds {
             // Keep undelivered frames in the queue while Roc handles each
             // answer. Frames appended during delivery wait for the next drain.
@@ -906,7 +912,11 @@ final class AudioService: ServiceHandler, TimingAudio {
         return bytes
     }
 
-    func takeWork(into work: inout WorkCounters) { work.analysisWake += analysis.takeWakes() }
+    func takeWork(into work: inout WorkCounters) {
+        work.analysisWake += analysis.takeWakes()
+        work.wakeWithoutTurn += idleWakes
+        idleWakes = 0
+    }
 
     // MARK: Teardown (quit and reload)
 

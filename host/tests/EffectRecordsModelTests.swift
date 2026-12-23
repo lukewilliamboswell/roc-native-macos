@@ -104,24 +104,25 @@ enum EffectRecordsModelTests {
         let asked = tick.beginTurn()
         let dropped = EffectObservation(recording, id: 1, kind: 11)
         dropped.step(.startWork)
-        dropped.step(.post)
         let accepted = EffectObservation(recording, id: 2, kind: 11)
         accepted.step(.startWork)
-        accepted.step(.post)
+        let waiting = EffectObservation(recording, id: 3, kind: 11)
+        waiting.step(.startWork)
+        waiting.step(.cancelEffect, outcome: .cancelled)
         tick.finishTurn(asked, engineDone: recording.now(), event: nil, handles: false, bytes: 0, layout: false)
 
-        let droppedToken = dropped.token
-        let acceptedToken = accepted.token
         let posted = DispatchSemaphore(value: 0)
         let producerDone = DispatchGroup()
-        var delivered = false
+        var delivered = false, startedAsExpected = false
         producerDone.enter()
         Thread {
             recording.registerThread("capture-file")
-            droppedToken.resultPosted(.ok)
-            acceptedToken.resultPosted(.failed)
+            let neverStarted = waiting.begin() == nil
+            let late = dropped.begin()?.finish(.ok)
+            let result = accepted.begin()?.finish(.failed)
             MainActorHop.post {
-                accepted.step(.resultDelivered, outcome: .failed)
+                startedAsExpected = neverStarted && late != nil
+                if let result { accepted.accept(result) }
                 let payload = Wire.serviceAnswer(tag: 13, [], handleCount: 0, last: true)
                 accepted.answer(payload, last: true)
                 let answer = tick.beginTurn()
@@ -139,6 +140,7 @@ enum EffectRecordsModelTests {
         try MainLoop.wait { delivered }
         producerDone.wait()
         tick.finish()
+        try check(startedAsExpected, "A cancelled request started, or one that ran did not.")
         try check(recording.writer.stop() == .complete, "Effect capture did not finish.")
 
         let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
@@ -147,7 +149,7 @@ enum EffectRecordsModelTests {
              WHERE model = 'effect_records' AND action IN ('resultPosted', 'resultDelivered', 'cancelEffect')
              ORDER BY seq
             """)
-        for (action, thread) in [("resultPosted", "capture-file"), ("resultPosted", "capture-file"),
+        for (action, thread) in [("cancelEffect", "ui"), ("resultPosted", "capture-file"), ("resultPosted", "capture-file"),
                                  ("cancelEffect", "ui"), ("resultDelivered", "ui")] {
             try check(try crossings.step() && crossings.text(0) == action && crossings.text(1) == thread,
                       "The result crossing lost its thread or order.")
@@ -158,8 +160,9 @@ enum EffectRecordsModelTests {
             SELECT effect_id, event, coalesce(outcome, '') FROM effects ORDER BY id
             """)
         for (id, event, outcome) in [
-            (1, "requested", ""), (1, "queued", ""), (1, "started", ""),
-            (2, "requested", ""), (2, "queued", ""), (2, "started", ""),
+            (1, "requested", ""), (1, "queued", ""), (2, "requested", ""), (2, "queued", ""),
+            (3, "requested", ""), (3, "queued", ""), (3, "cancelled", "cancelled"),
+            (1, "started", ""), (2, "started", ""),
             (1, "cancelled", "cancelled"), (2, "completed", "failed"), (2, "delivered", ""),
         ] {
             try check(try rows.step() && rows.integer(0) == Int64(id) && rows.text(1) == event && rows.text(2) == outcome,

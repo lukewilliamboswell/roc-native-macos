@@ -722,6 +722,30 @@ counter that moved.
 expected view-create = 0 for (click (button "+")), saw 12 (moved: view-create 12, attr-apply 40, layout-pass 1)
 ----
 
+[#request-work]
+=== Work of requests
+
+`expect-work` also bounds what the action's requests did: `file-open`,
+`file-read`, `file-read-bytes` and `main-wake`. Work counts when the host does
+it, for the action that is running then, even if the request has yet to end or
+was cancelled. So an action answers for what an earlier one left running, and
+for what was done between the last assertion and the action itself. When the
+spec ends, the tool checks the last assertions again, with what requests did
+since. Put `(await-work)` before the assertion, and all of the work is in it.
+A file read that was cancelled is part of what `(await-work)` waits for, until
+the call to the system has returned.
+
+[source,scheme]
+----
+(click (button "Inspect"))
+(await-work)
+(expect-work (file-open = 0) (file-read-bytes <= 42))
+----
+
+xref:specs.adoc#growth[`expect-growth`] judges them too. A recording keeps the
+counts as they were at that step, so the spec fails when requests go on after
+the last one.
+
 [#growth]
 === Growth
 
@@ -1098,8 +1122,8 @@ If the excerpts would push the lowered input past 1 MiB, the tool uses
 the shorter `work` verb. Its first measurement may carry line and column
 fields. The host supplies the omission marker for missing text. As the
 input approaches the limit, the tool can omit positions, then omit
-`spec-source`. A `work` line without fields is shorter than the equivalent
-`metrics` line in an unrecorded run.
+`spec-source`. An unrecorded run measures with a `work` line without fields.
+A `metrics` line without fields reads only the engine's counters.
 
 A `metrics` observation reports the engine's work record and the page
 heap counters used by the recorder. The `stats` step groups the same
@@ -1127,6 +1151,8 @@ size.
 The app writes the output of each step before the next one starts, and exits
 0 after `@done`. When a step cannot run, the app ends with `@k fail MESSAGE` and exits 1. A platform-dependent
 prerequisite can print `@k skip REASON` followed by `@done` and exit 0.
+Before `@done`, `@late` and its `|step NAME COUNT` lines give what requests did
+after the last measurement.
 `roc run macos test` compares the observations with the spec's expectations.
 The app's own output, such as `dbg`, goes to standard error. When a signal
 ends the app, that is also where it names the function and the thread

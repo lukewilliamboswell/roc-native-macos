@@ -50,6 +50,7 @@ private extension Clock where Duration == Swift.Duration {
             repeat {
                 do { try await sleep(until: deadline, tolerance: .zero) } catch { return }
                 guard !Task.isCancelled, context.requests.contains(request) else { return }
+                context.woke(request)
                 let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
                 var body: [UInt8] = []
                 Wire.putI64(&body, timestamp)

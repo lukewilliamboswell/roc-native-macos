@@ -55,6 +55,8 @@ struct JobOrder: Sendable {
     let prepareHandles: SentHandles
     let maxOutput: UInt64
     var timing: WorkerJobTiming? = nil
+    /// Where the job counts what it does, or nil when nobody asks.
+    var work: RequestWork? = nil
 }
 
 /// How a job ended, as the worker hands it back: plain Swift data.
@@ -314,8 +316,13 @@ final class WorkerThread: @unchecked Sendable {
         // Each C guard catches its own longjmp and returns to this scope.
         let interval = Signposts.begin(.job(id: order.timing?.token.key ?? Int64(order.id)))
         defer { interval?.end() }
-        files.begin(maxOutput: order.maxOutput)
+        files.begin(maxOutput: order.maxOutput, counting: order.work)
+        defer {
+            files.finish()
+            order.work?.setPreparing(false)
+        }
         if order.mode == .prepare {
+            order.work?.setPreparing(true)
             if let state = held {
                 held = nil
                 enter()
@@ -336,6 +343,7 @@ final class WorkerThread: @unchecked Sendable {
             guard let state = prepared else { return lost() }
             held = state
             drain()
+            order.work?.setPreparing(false)
             guard !table.holdsExclusive else {
                 return contractLost("contract: a preparation keeps a handle that one holder uses at a time, so its first job could give it away")
             }

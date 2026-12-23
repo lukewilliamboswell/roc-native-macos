@@ -1,9 +1,11 @@
 import Foundation
+import Synchronization
 
 package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
+    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn
 
     package var name: String {
         switch self {
@@ -29,6 +31,11 @@ package enum WorkOp: Int, CaseIterable {
         case .analysisWake: "analysis-wake"
         case .textDraw: "text-draw"
         case .inputIgnored: "input-ignored"
+        case .fileOpen: "file-open"
+        case .fileRead: "file-read"
+        case .fileReadBytes: "file-read-bytes"
+        case .mainWake: "main-wake"
+        case .wakeWithoutTurn: "wake-without-turn"
         }
     }
 }
@@ -63,13 +70,25 @@ package struct WorkCounters {
     package var textDraw: Int64 = 0
     /// What a person did that the app could not hear any more.
     package var inputIgnored: Int64 = 0
+    /// Files the host opened for the app.
+    package var fileOpen: Int64 = 0
+    /// Calls that read from a file.
+    package var fileRead: Int64 = 0
+    package var fileReadBytes: Int64 = 0
+    /// Times the main thread ran something for a request after the turn that
+    /// made it. A run that serves several requests counts for the first.
+    package var mainWake: Int64 = 0
+    /// Times a timer or a callback of the host ran and changed nothing.
+    package var wakeWithoutTurn: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
                  constraintPass: Int64 = 0, sizeRequest: Int64 = 0, viewMeasure: Int64 = 0, textLayout: Int64 = 0,
                  fittingSize: Int64 = 0, windowResize: Int64 = 0,
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
-                 menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0, textDraw: Int64 = 0) {
+                 menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0, textDraw: Int64 = 0,
+                 fileOpen: Int64 = 0, fileRead: Int64 = 0, fileReadBytes: Int64 = 0, mainWake: Int64 = 0,
+                 wakeWithoutTurn: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -91,6 +110,11 @@ package struct WorkCounters {
         self.displayForced = displayForced
         self.analysisWake = analysisWake
         self.textDraw = textDraw
+        self.fileOpen = fileOpen
+        self.fileRead = fileRead
+        self.fileReadBytes = fileReadBytes
+        self.mainWake = mainWake
+        self.wakeWithoutTurn = wakeWithoutTurn
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -118,6 +142,11 @@ package struct WorkCounters {
             case .analysisWake: analysisWake
             case .textDraw: textDraw
             case .inputIgnored: inputIgnored
+            case .fileOpen: fileOpen
+            case .fileRead: fileRead
+            case .fileReadBytes: fileReadBytes
+            case .mainWake: mainWake
+            case .wakeWithoutTurn: wakeWithoutTurn
             }
         }
         set {
@@ -144,6 +173,11 @@ package struct WorkCounters {
             case .analysisWake: analysisWake = newValue
             case .textDraw: textDraw = newValue
             case .inputIgnored: inputIgnored = newValue
+            case .fileOpen: fileOpen = newValue
+            case .fileRead: fileRead = newValue
+            case .fileReadBytes: fileReadBytes = newValue
+            case .mainWake: mainWake = newValue
+            case .wakeWithoutTurn: wakeWithoutTurn = newValue
             }
         }
     }
@@ -161,6 +195,98 @@ package struct WorkCounters {
     package mutating func add(_ other: Self) {
         for op in WorkOp.allCases { self[op] += other[op] }
     }
+
+    package var isZero: Bool { WorkOp.allCases.allSatisfy { self[$0] == 0 } }
+}
+
+/// Counts of what requests do, on whichever threads that is.
+package final class RequestCounts: Sendable {
+    private let fileOpen = Atomic<Int64>(0)
+    private let fileRead = Atomic<Int64>(0)
+    private let fileReadBytes = Atomic<Int64>(0)
+    private let mainWake = Atomic<Int64>(0)
+
+    package init() {}
+
+    fileprivate func count(_ op: WorkOp, by amount: Int) {
+        let amount = Int64(amount)
+        switch op {
+        case .fileOpen: fileOpen.add(amount, ordering: .relaxed)
+        case .fileRead: fileRead.add(amount, ordering: .relaxed)
+        case .fileReadBytes: fileReadBytes.add(amount, ordering: .relaxed)
+        case .mainWake: mainWake.add(amount, ordering: .relaxed)
+        default: fatal("a request does not count \(op.name)")
+        }
+    }
+
+    package func read() -> WorkCounters {
+        WorkCounters(fileOpen: fileOpen.load(ordering: .relaxed), fileRead: fileRead.load(ordering: .relaxed),
+                     fileReadBytes: fileReadBytes.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed))
+    }
+
+    /// The counts since the last call.
+    fileprivate func take() -> WorkCounters {
+        WorkCounters(fileOpen: fileOpen.exchange(0, ordering: .relaxed), fileRead: fileRead.exchange(0, ordering: .relaxed),
+                     fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed))
+    }
+}
+
+/// The counts of one request. They exist only while a spec or a recording
+/// wants them. Whatever works for the request holds this and lets go when that
+/// work has stopped, which can be after the request's end.
+package final class RequestWork: Sendable {
+    package enum Part: String, Sendable {
+        case request, prepare
+        case afterEnd = "after-end"
+    }
+    package typealias Record = @Sendable (Part, WorkCounters) -> Void
+
+    private let own = RequestCounts()
+    private let prepare = RequestCounts()
+    private let total: RequestCounts?
+    private let preparing = Atomic(false)
+    private let ended = Atomic(false)
+    private let record: Record?
+
+    /// `total` adds up the work of every request of a spec. `record` takes the
+    /// counts of this one.
+    package init(total: RequestCounts? = nil, record: Record? = nil) {
+        self.total = total
+        self.record = record
+    }
+
+    deinit {
+        if !ended.load(ordering: .relaxed) {
+            recordParts()
+            return
+        }
+        var late = own.take()
+        late.add(prepare.take())
+        if !late.isZero { record?(.afterEnd, late) }
+    }
+
+    private func recordParts() {
+        guard let record else { return }
+        for (part, counts) in [(Part.request, own.take()), (.prepare, prepare.take())] where !counts.isZero {
+            record(part, counts)
+        }
+    }
+
+    package func count(_ op: WorkOp, by amount: Int = 1) {
+        let part = op != .mainWake && preparing.load(ordering: .relaxed) ? prepare : own
+        part.count(op, by: amount)
+        total?.count(op, by: amount)
+    }
+
+    /// The job prepares a state until it says otherwise. That depends on the
+    /// pool, so what it reads then is a part of its own.
+    package func setPreparing(_ on: Bool) { preparing.store(on, ordering: .relaxed) }
+
+    /// The request ends. What is counted from now on was done after its end.
+    /// Without this call, all of it is the request's.
+    package func end() {
+        if !ended.exchange(true, ordering: .relaxed) { recordParts() }
+    }
 }
 
 /// The same rules apply to a live pass and to its row in the writer.
@@ -173,10 +299,10 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + ofNoUpdate
+    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen]
     /// Work whose moment the app doesn't choose, so neither an update nor a
     /// step of a spec counts it.
-    package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw]
+    package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw, .wakeWithoutTurn]
 
     package struct Finding: Equatable {
         package let op: WorkOp

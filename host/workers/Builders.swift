@@ -36,9 +36,9 @@ final class Builder: HostResource {
     /// Copy a range of another file in. A built file is one temporary file,
     /// so appending a file copies its bytes; as the API specifies, they do
     /// not count against the job's output bound.
-    func append(_ entry: FileEntry, _ start: UInt64, _ len: UInt64) -> Bool {
+    func append(_ entry: FileEntry, _ start: UInt64, _ len: UInt64, counting work: RequestWork?) -> Bool {
         var ok = true
-        let progress = FileService.chunks(entry, start, len, nil) { if ok { ok = write($0) } }
+        let progress = FileService.chunks(entry, start, len, nil, counting: work) { if ok { ok = write($0) } }
         return progress.isDone && ok
     }
 
@@ -75,11 +75,18 @@ final class JobFiles {
     private let table: HandleTable
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
+    private var work: RequestWork?
 
     init(_ table: HandleTable) { self.table = table }
 
     /// A job starts, and its builders may write this many bytes.
-    func begin(maxOutput: UInt64) { outputLeft = maxOutput }
+    func begin(maxOutput: UInt64, counting work: RequestWork? = nil) {
+        outputLeft = maxOutput
+        self.work = work
+    }
+
+    /// The job has ended. Its request may be waiting to hear so.
+    func finish() { work = nil }
 
     /// Close every builder the call that just returned opened: a builder
     /// never outlives its call, so one a prepared state kept is refused
@@ -106,7 +113,7 @@ final class JobFiles {
         guard let entry = table.batchFile(token), start <= entry.size, len <= entry.size - start else { return nil }
         var bytes: [UInt8] = []
         bytes.reserveCapacity(Int(len))
-        return FileService.chunks(entry, start, len, nil, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
+        return FileService.chunks(entry, start, len, nil, counting: work, { bytes.append(contentsOf: $0) }).isDone ? bytes : nil
     }
 
     func size(_ token: UInt64) -> UInt64 {
@@ -119,10 +126,11 @@ final class JobFiles {
     func open(_ token: UInt64, _ name: String, _ mime: String, _ from: UInt64, _ start: UInt64, _ len: UInt64) -> UInt8? {
         guard table.held(token, as: .file) is EmptyFileHandle else { return 2 }
         guard let (temp, stream) = TempFile.create() else { return nil }
+        work?.count(.fileOpen)
         let builder = Builder(temp: temp, stream: stream, name: name, mime: mime)
         if from != 0 {
             guard let source = table.batchFile(from), start <= source.size, len <= source.size - start else { return 2 }
-            if !builder.append(source, start, len) { return nil }
+            if !builder.append(source, start, len, counting: work) { return nil }
         }
         table.update(token, with: builder, as: .file)
         opened.append(token)
@@ -143,13 +151,14 @@ final class JobFiles {
         guard let b = table.held(token, as: .file) as? Builder,
               let source = table.batchFile(file), start <= source.size, len <= source.size - start
         else { return 2 }
-        return b.append(source, start, len) ? 0 : nil
+        return b.append(source, start, len, counting: work) ? 0 : nil
     }
 
     func finish(_ token: UInt64, _ file: UInt64) -> UInt8? {
         if let status = refusal(token) { return status }
         guard let b = table.held(token, as: .file) as? Builder, table.held(file, as: .file) is EmptyFileHandle else { return 2 }
         guard b.finish(), let entry = FileEntry.open(b.temp, name: b.name, mime: b.mime) else { return nil }
+        work?.count(.fileOpen)
         table.update(file, with: entry, as: .file)
         table.update(token, with: FinishedBuilderHandle(), as: .file)
         return 0

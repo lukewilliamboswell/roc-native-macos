@@ -68,6 +68,7 @@ enum MediaServiceTests {
                 host.apply([0] + subscribe(7, motion) + subscribe(8, motion), layout: false)
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(ServiceTableTests.received.isEmpty, "Mount resent a seeded value.")
+                let work = try require(host.requests.specWork, "A spec counts no work.")
                 try set(motion, "false", on: host)
                 host.cancelEffect(id: 7)
                 host.apply([0] + subscribe(7, light) + ServiceTableTests.effect(9, kind: 22), layout: false)
@@ -96,6 +97,15 @@ enum MediaServiceTests {
                 try set(motion, "false", on: host)
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(ServiceTableTests.received == frames, "Setting the same value emitted another update.")
+                try check(work.read().mainWake == 2, "The update and the snapshot are not one wake each: \(work.read().mainWake).")
+                // This one hears first that the value changed since the start.
+                host.apply([0] + subscribe(10, motion), layout: false)
+                try MainLoop.wait { host.pending.posted == 0 }
+                let before = work.read().mainWake
+                try set(motion, "true", on: host)
+                try MainLoop.wait { host.pending.posted == 0 }
+                try check(ServiceTableTests.received.dropFirst(2).map(\.id) == [10, 8, 10] && work.read().mainWake == before + 1,
+                          "An update that two subscriptions share is not one wake.")
             }
         },
         Case("MediaServiceTests.liveAppearanceAndBootGap") {

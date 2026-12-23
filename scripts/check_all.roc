@@ -552,7 +552,7 @@ bundle_module! = || Ok(Release.development_bundle(tracked!(Release.template_dirs
 update_tool! : () => Try(List(Str), _)
 update_tool! = || {
 	regenerate!("cli/Bundle.roc", bundle_module!()?)?
-	regenerate!("cli/Queries.roc", Release.query_module(query_sources!()?))?
+	regenerate!("cli/Queries.roc", Release.query_module(capture_schema!()?, query_sources!()?))?
 	Ok([])
 }
 
@@ -574,8 +574,8 @@ tool! = || {
 			}
 		}
 	}
-	if Path.read_utf8!(Path.utf8("cli/Queries.roc")) != Ok(Release.query_module(query_sources!()?)) {
-		$problems = $problems.append("cli/Queries.roc differs from observatory/queries/: run `blueprint run check -- tool --update` and review the diff")
+	if Path.read_utf8!(Path.utf8("cli/Queries.roc")) != Ok(Release.query_module(capture_schema!()?, query_sources!()?)) {
+		$problems = $problems.append("cli/Queries.roc differs from observatory/queries/ or the schema version in host/observe/ObserveSchema.swift: run `blueprint run check -- tool --update` and review the diff")
 	}
 	for name in Repo.shared_modules {
 		if Path.read_utf8!(Path.utf8("cli/${name}"))? != Path.read_utf8!(Path.utf8("scripts/src/${name}"))? {
@@ -597,6 +597,18 @@ tool! = || {
 		$problems = $problems.concat(run!("python3", [path, launcher])?)
 	}
 	Ok($problems)
+}
+
+## The version the recorder writes into a capture. The tool reads no other.
+capture_schema! : () => Try(Str, _)
+capture_schema! = || {
+	path = "host/observe/ObserveSchema.swift"
+	marker = "    static let version = \""
+	line = Path.read_utf8!(Path.utf8(path))?.split_on("\n").find_first(|text| text.starts_with(marker))
+	match line {
+		Ok(text) => Ok(text.drop_prefix(marker).drop_suffix("\""))
+		Err(_) => Err(Failed("${path} names no schema version"))
+	}
 }
 
 query_sources! : () => Try(List({ filename : Str, sql : Str }), _)
@@ -796,7 +808,7 @@ scripts! = || {
 	for script in tracked!(["scripts/*.roc"])?.drop_if(|path| path.starts_with("scripts/src/")) {
 		$problems = $problems.concat(run!("roc-stable", ["test", script])?)
 	}
-	$problems = $problems.concat(CaptureFixtures.run!()?)
+	$problems = $problems.concat(CaptureFixtures.run!(capture_schema!()?)?)
 	$problems = $problems.concat(run!("python3", ["tests/release/archive_inventory.py"])?)
 	$problems = $problems.concat(grant_entry_points!()?)
 	var $maps = []

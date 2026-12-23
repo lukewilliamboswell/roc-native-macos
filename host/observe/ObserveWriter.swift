@@ -5,7 +5,7 @@ import Synchronization
 
 enum ObserveFamily: UInt8, CaseIterable, Sendable {
     case threads, ticks, turns, logs, transitions, allocTotals, arenaReleased, samples
-    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks, allocations, specSteps, input, idleWork, specRules, mainThread, inputWaits, sizeRequests
+    case syncs, commands, effects, workerJobs, spans, surfaceFrames, audioClicks, allocations, specSteps, input, idleWork, specRules, mainThread, inputWaits, sizeRequests, requestWork
 }
 
 enum ObserveWriterState: String, Sendable {

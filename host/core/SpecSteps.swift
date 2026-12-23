@@ -34,8 +34,13 @@ package final class SpecSteps {
     // An action can remove the window that performed it. Preserve its
     // counters when it leaves the live window list, including on reload.
     package var retiredWork = WorkCounters()
-    package var workBaseline = WorkCounters()
-    package var measuredWork: WorkCounters?
+    /// The work of every request that a page of this spec made.
+    package let requestWork = RequestCounts()
+    private var workBaseline = WorkCounters()
+    package private(set) var measuredWork: WorkCounters?
+    // A request can go on after the measurement of its action. That part is
+    // `unjudged` until a later measurement takes it.
+    private var requestsBegan = WorkCounters(), requestsMeasured: WorkCounters?, unjudged = WorkCounters()
     package var workSource: (file: String, test: String)?
     package var measuredSource: (line: Int64, column: Int64, text: String)?
     package var capturedWorkStart: SpecStepStart?
@@ -53,6 +58,37 @@ package final class SpecSteps {
     /// and the boot facts read. Only `advance-time` moves it, and it
     /// carries over a reload.
     package let clock = SpecClock()
+
+    private func workAfterMeasurement(until now: WorkCounters) -> WorkCounters {
+        requestsMeasured.map { WorkCounters.delta(from: $0, to: now) } ?? unjudged
+    }
+
+    /// An action starts. `work` is what the host has done so far, without its
+    /// requests.
+    package func beginAction(_ work: WorkCounters) {
+        let now = requestWork.read()
+        unjudged = workAfterMeasurement(until: now)
+        (workBaseline, requestsBegan, requestsMeasured) = (work, now, nil)
+        measuredWork = nil
+        measuredSource = nil
+    }
+
+    /// The work of the action so far. It stays the same until `measureAgain`.
+    package func measure(_ work: WorkCounters) -> WorkCounters {
+        if let measuredWork { return measuredWork }
+        let now = requestWork.read()
+        var moved = WorkCounters.delta(from: workBaseline, to: work)
+        moved.add(WorkCounters.delta(from: requestsBegan, to: now))
+        moved.add(unjudged)
+        requestsMeasured = now
+        measuredWork = moved
+        return moved
+    }
+
+    package func measureAgain() { measuredWork = nil }
+
+    /// What requests did that no measurement has, at the end of the spec.
+    package func unmeasuredWork() -> WorkCounters { workAfterMeasurement(until: requestWork.read()) }
 
     package init(_ text: String, appDirectory: String? = nil) {
         if let appDirectory, appDirectory != "/" {

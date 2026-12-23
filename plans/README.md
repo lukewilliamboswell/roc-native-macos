@@ -10,13 +10,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-138 plans: 30 small, 70 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+136 plans: 30 small, 68 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
 1. The way to SQLite, because Contacts works on its whole book on the UI
-   thread until it is done: the counts of `observatory/18`, `network/04`, and `network/05`, which moves Contacts.
+   thread until it is done: `network/04`, and `network/05`, which moves
+   Contacts.
 2. The rest of the pool, and streams and fairness: `workers/13`, `06`,
    `15`, `04`, `14`, and asking a prepared state by handle, `workers/16`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
@@ -30,12 +31,36 @@ go before all of them. `media/16` breaks the rule that the main thread never
 waits. `collections/16` comes first of all, because a list can start a range at
 a row that the app no longer has selected.
 
+A capture counts work under a name that says what one unit is, and never where
+the code is. The names are one enumeration, `WorkOp`, and
+[Count a new kind of native work](../docs/extending.adoc#count-native-work)
+says how to add one. A plan that adds a service or a view adds these:
+
+| `op` | Where it is counted | Added by |
+|---|---|---|
+| `entry-scan`, `entry-stat` | `request_work` | "Add folder handles: choose a folder, list it and open its children" |
+| `database-step`, `database-prepare`, `database-row` | `request_work` | "Query SQLite databases from a worker job with `Sqlite`" |
+| `request-bytes` | `request_work`: the bytes of the request as the page sent it | "Ask a prepared state by handle, without encoding its input again" |
+| the work of a program a job runs | `request_work` | "Run other programs from a worker task with `Cmd`" |
+| `menu-item-build`, `status-item-write` | `sync_work` | the menu and status item plans |
+| `pasteboard-read`, `drop-validate` | `idle_work` in a drag or a menu, `request_work` for an ask | the pasteboard, paste and drag plans |
+| `print-page`, `image-decode`, `png-encode` | `request_work` | the print, dock tile and pasteboard plans |
+| `pcm-wait`, `pcm-frames`, `pcm-silent-frames`, `hid-report`, `hid-report-drop`, `process-read`, `counter-read` | `request_work` | the sound, HID and telemetry plans |
+| `mark-decode`, `mark-draw` | `sync_work` for the page's own marks, `request_work` and `idle_work` for a drawing from a job | "Send a surface only the marks that changed" and "Build a large drawing in a worker job", whose index is in "Find, highlight and hide the marks of a large drawing" |
+| `surface-draw`, `text-layout`, `dash-run`, `layer-draw`, `picture-bytes` | `idle_work`, by window | the drawing surface plans |
+| `pick-test` | `idle_work`: outlines tested for the pointer | "Report which mark of a surface the pointer is over" |
+| `a11y-element` | `sync_work`: accessibility elements created | "Reach a surface's pickable marks from the keyboard and VoiceOver" |
+| `export-pixels`, `label-measure` | `request_work` | the export and label width plans |
+| `access-start`, `access-stop` | `request_work` when a request does it, `idle_work` otherwise | "Let an app opt in to the App Sandbox" |
+| `bookmark-write`, `bookmark-write-bytes` | `request_work` | "Reopen a chosen file after a relaunch with a bookmark" |
+| `shader-compile`, `texture-upload`, `texture-upload-bytes` | `idle_work` | "Let a surface's shaders read textures of the app's own" |
+
 | Milestone | Plans | S | M | L |
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 9 | 2 | 5 | 2 |
-| 4. Apps and native UI | 20 | 6 | 8 | 6 |
+| 3. Engine 0.10.0, grants, observatory | 8 | 2 | 4 | 2 |
+| 4. Apps and native UI | 19 | 6 | 7 | 6 |
 | 5. Files, desktop and security | 34 | 7 | 23 | 4 |
 | 6. Workers, network and media | 43 | 8 | 21 | 14 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
@@ -61,7 +86,6 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 275 | [Keep a selection by row, so it survives a search and stays cheap](collections/16-selection-ranges.md) | collections | L | 1 |
-| 260 | [Count the work of each request in the capture](observatory/18-count-the-work-of-each-request.md) | observatory | M | 17 |
 | 283 | [Charge the app for the time its own threads and waits take](observatory/19-charge-the-app-for-its-own-threads.md) | observatory | M |  |
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |

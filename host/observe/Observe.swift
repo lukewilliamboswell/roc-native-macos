@@ -124,10 +124,9 @@ package final class Observe: Sendable {
             specEngineNs - start.engine, specApplyNs - start.apply, specLayoutNs - start.layout,
         ], [ObserveRecord.message(file), ObserveRecord.label(test), ObserveRecord.message(text),
             ObserveRecord.message(expectation)])
-        for op in WorkOp.allCases where work[op] > 0 && !WorkBudget.ofNoUpdate.contains(op) {
-            Wire.putI64(&row.bytes, Int64(op.rawValue))
-            Wire.putI64(&row.bytes, work[op])
-        }
+        var counted = work
+        for op in WorkBudget.ofNoUpdate { counted[op] = 0 }
+        row.put(counted)
         writer.record(.specSteps, row.bytes)
     }
 
@@ -415,9 +414,27 @@ package final class ObserveTick {
     var arrangeNs: Int64 = 0
     package var effectsStarted: Int64 = 0
     package var effectsCompleted: Int64 = 0
+    /// Time the host took to start requests and commands.
+    package var effectsStartNs: Int64 = 0
+    /// The same for the turn in progress, which another can interrupt.
+    private var turnEffects: (started: Int64, ns: Int64) = (0, 0)
     private var turns: Int64 = 0
     private var commands: Int64 = 0
     private var allocations = AllocTally()
+
+    /// The host begins to start a request or a command. Give the result to
+    /// `startedEffect`.
+    package func startEffect() -> Int64 {
+        effectsStarted += 1
+        turnEffects.started += 1
+        return session.now()
+    }
+
+    package func startedEffect(since start: Int64) {
+        let spent = session.now() - start
+        effectsStartNs += spent
+        turnEffects.ns += spent
+    }
 
     package init(_ session: Observe, window: Int64, activity: Activity? = nil) {
         self.session = session
@@ -455,10 +472,13 @@ package final class ObserveTick {
         let next = session.nextID()
         let previous = session.uiTurn.exchange(next, ordering: .relaxed)
         let outer = session.watch.exchangeTurn(.init(id: next, kind: Int64(kind.rawValue), engine: true))
+        let outerEffects = turnEffects
+        turnEffects = (0, 0)
         preparing()
         let uptime = HostClock.now()
         session.runLoop?.beginTurn(at: Int64(HostClock.elapsed(from: session.origin, to: uptime)), input: input)
-        return Turn(id: next, previous: previous, outer: outer, uptime: uptime, cpu: HostClock.threadCPU(), syncAtStart: syncNs)
+        return Turn(id: next, previous: previous, outer: outer, uptime: uptime, cpu: HostClock.threadCPU(), syncAtStart: syncNs,
+                    outerEffects: outerEffects)
     }
 
     /// The rest of the turn applies commands and updates windows.
@@ -471,6 +491,7 @@ package final class ObserveTick {
         package let uptime: UInt64
         let cpu: Int64
         let syncAtStart: Int64
+        let outerEffects: (started: Int64, ns: Int64)
     }
 
     package func finishTurn(_ turn: Turn, engineDone: Int64, engineCPU: Int64? = nil, event: QueuedEvent?, handles: Bool, bytes: Int,
@@ -498,7 +519,9 @@ package final class ObserveTick {
             Int64(event?.handler ?? 0), end, elapsed, applied, Int64(event?.payload.count ?? 0),
             Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs,
             cpu - turn.cpu, (engineCPU ?? cpu) - turn.cpu,
+            turnEffects.started, turnEffects.ns,
         ], [Self.kind(event, handles: handles)])
+        turnEffects = turn.outerEffects
         // Nested layouts can finish their own turn first. Keep each batch's
         // opcodes behind its parent, even across a buffer swap or a cutoff.
         guard session.writer.record(.turns, row.bytes, commandRows: totals.count) else { return }

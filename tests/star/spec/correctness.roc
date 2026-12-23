@@ -190,13 +190,14 @@ read_output = Fuzz.target_with({
 })
 
 host_output : Str
-host_output = "|no record yet\n@4 obs\n|first\napp output 🎵\n||second\n@oops obs\n|discard\n@2 obs\n|\n@3 fail could not open\n|a reason\n@5 skip unavailable\n@done\n"
+host_output = "|no record yet\n@4 obs\n|first\napp output 🎵\n||second\n@oops obs\n|discard\n@2 obs\n|\n@3 fail could not open\n|a reason\n@5 skip unavailable\n@late\n|step file-read 1\n@done\n"
 
 ## Malformed markers end the current record, and payload is kept on its own record.
 expect Spec.read_run(host_output) == {
 	observed: [{ step: 4, lines: ["first", "|second"] }, { step: 2, lines: [""] }],
 	failed: Ok({ step: 3, message: "could not open", lines: ["a reason"] }),
 	skipped: Ok(5),
+	late: ["step file-read 1"],
 	done: Bool.True,
 }
 

@@ -108,7 +108,7 @@ enum ObserveTests {
                 let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
                 for (sql, expected) in [
                     ("PRAGMA quick_check", "ok"), ("PRAGMA journal_mode", "delete"),
-                    ("SELECT value FROM metadata WHERE key='schema_version'", "10"),
+                    ("SELECT value FROM metadata WHERE key='schema_version'", ObserveSchema.version),
                     ("SELECT value FROM metadata WHERE key='platform'", "macos"),
                     ("SELECT value FROM metadata WHERE key='final_state'", "complete"),
                     ("SELECT value FROM metadata WHERE key='clean_shutdown'", "1"),
@@ -121,10 +121,10 @@ enum ObserveTests {
                     ("SELECT name FROM threads WHERE exited_ns=3", "worker-8"),
                     ("SELECT COUNT(*) FROM threads WHERE name='ui'", "1"),
                     ("SELECT COUNT(*) FROM measurement_status WHERE status='unavailable'", "5"),
-                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "24"),
+                    ("SELECT COUNT(*) FROM measurement_status WHERE status='complete'", "25"),
                     ("SELECT status FROM measurement_status WHERE family='audio_clicks'", "not_recorded"),
                     ("SELECT status FROM measurement_status WHERE family='findings'", "not_recorded"),
-                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks,idle_work,spec_rules,main_thread,input_waits,size_requests,handle_samples"),
+                    ("SELECT value FROM metadata WHERE key='platform_tables'", "surface_frames,audio_clicks,idle_work,request_work,spec_rules,main_thread,input_waits,size_requests,handle_samples"),
                     ("SELECT value FROM metadata WHERE key='work_counters'", WorkOp.allCases.map(\.name).joined(separator: ",")),
                     ("SELECT turns FROM ticks WHERE command_bytes=40", "2"),
                     ("SELECT command_bytes FROM syncs WHERE window_id=22 AND full_sync=1 AND changed_paths='ui-vstack/ui-button' AND arrange_ns=5 AND layout_ns=16 AND changed=2 AND structure=1 AND removed=1", "17"),
@@ -222,6 +222,110 @@ enum ObserveTests {
                     try check(try query(db, sql) == expected, "Unexpected result from \(sql).")
                 }
                 try check(try query(db, "PRAGMA foreign_key_check") == nil, "Sync work survived a dropped parent.")
+            }
+        },
+        Case("ObserveTests.requestWorkEndsWithItsRequest") {
+            try inDirectory { directory in
+                let session = try record(.init(detail: .summary, lossless: true, destination: directory + "/work.db"))
+                defer { session.writer.stop() }
+                let requests = Requests(pending: Pending(), recordsWork: true)
+                @MainActor func ask(_ id: UInt32, _ reads: Int, _ end: @MainActor (ServiceRequest) -> Void) throws {
+                    requests.begin(id, kind: 11, handler: nil, allowsUpdates: false) {
+                        EffectObservation(session, id: id, kind: 11, request: $0)
+                    }
+                    let flight = try require(requests[id], "The request did not start.")
+                    for _ in 0..<reads { flight.work?.count(.fileRead) }
+                    flight.work?.count(.fileReadBytes, by: reads * 10)
+                    end(flight.request)
+                }
+                let payload = Wire.serviceAnswer(tag: 16, [], handleCount: 0, last: true)
+                try ask(5, 3) {
+                    requests.answered($0, payload: payload, last: true)
+                    requests.finish($0)
+                }
+                try ask(5, 2) { _ in requests.cancel(5, cancelHeld: { _ in false }, drop: { _ in }) }
+                try ask(5, 0) {
+                    requests.answered($0, payload: payload, last: true)
+                    requests.finish($0)
+                }
+                // What outlives the request has a row of its own, once nobody
+                // works for it any more. So has the state a job prepared.
+                requests.begin(7, kind: 8, handler: nil, allowsUpdates: false) {
+                    EffectObservation(session, id: 7, kind: 8, request: $0)
+                }
+                var late = requests[7]?.work
+                late?.setPreparing(true)
+                late?.count(.fileRead, by: 4)
+                late?.count(.mainWake)
+                late?.setPreparing(false)
+                requests.cancel(7, cancelHeld: { _ in false }, drop: { _ in })
+                late?.count(.fileRead, by: 8)
+                late = nil
+                try ask(6, 1) { _ in requests.teardown() }
+                try check(session.writer.stop() == .complete, "Recording failed.")
+                let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                let rows = try db.prepare("""
+                    SELECT e.effect_id || ' ' || e.event || ' ' || w.part || ' ' || w.op || ' ' || w.count
+                    FROM request_work AS w JOIN effects AS e ON e.request = w.request AND e.outcome IS NOT NULL
+                    ORDER BY e.id, w.part, w.op
+                    """)
+                for expected in ["5 completed request file-read 3", "5 completed request file-read-bytes 30",
+                                 "5 cancelled request file-read 2", "5 cancelled request file-read-bytes 20",
+                                 "7 cancelled after-end file-read 8", "7 cancelled prepare file-read 4",
+                                 "7 cancelled request main-wake 1",
+                                 "6 cancelled request file-read 1", "6 cancelled request file-read-bytes 10"] {
+                    try check(try rows.step() && rows.text(0) == expected, "Expected \(expected).")
+                }
+                try check(try !rows.step(), "A request that did nothing has counts, or kept those of an earlier use of its id.")
+                try check(try query(db, "SELECT COUNT(DISTINCT request) FROM effects") == "5", "Two uses of one id share a request.")
+                try check(try query(db, "SELECT status || rows_recorded FROM measurement_status WHERE family='request_work'") == "complete9",
+                          "The counts have no status.")
+            }
+        },
+        Case("ObserveTests.droppedRequestWorkIsReported") {
+            try inDirectory { directory in
+                let output = try ObserveOutput.reserve(directory)
+                let database = try ObserveDatabase(output: output, options: .init(), ui: 1,
+                                                   origin: clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+                var work = WorkCounters()
+                work.fileRead = 7
+                work.mainWake = 2
+                let buffer = ObserveBuffer(capacity: 128)
+                for (key, expected) in [(1, ObserveBuffer.Append.appended), (2, .dropped)] as [(Int64, ObserveBuffer.Append)] {
+                    var row = ObserveRecord([9, 20 + key, key], ["request"])
+                    row.put(work)
+                    try check(row.bytes.withUnsafeBytes { buffer.append(.requestWork, $0, wait: false) } == expected,
+                              "The counts of request \(key) should be \(expected).")
+                }
+                _ = try database.write(buffer.swapBatch())
+                buffer.didCommit()
+                buffer.stop(crashed: false)
+                try database.finish(buffer.seal())
+                let db = try SqliteLibrary(path: output.path, flags: SqliteLibrary.reader)
+                try check(try query(db, "SELECT group_concat(request || ' ' || op || ' ' || count) FROM request_work") == "1 file-read 7,1 main-wake 2",
+                          "The counts of the two requests are wrong.")
+                try check(try query(db, "SELECT status || dropped FROM measurement_status WHERE family='request_work'") == "partial1",
+                          "The status hides the dropped counts.")
+            }
+        },
+        Case("ObserveTests.aJobThatNeverEndsHasStarted") {
+            try inDirectory { directory in
+                let session = try record(.init(detail: .summary, lossless: true, destination: directory + "/work.db"))
+                defer { session.writer.stop() }
+                let effect = EffectObservation(session, id: 1, kind: 13)
+                effect.step(.startWork)
+                let began = DispatchSemaphore(value: 0)
+                Thread {
+                    _ = effect.begin()
+                    began.signal()
+                }.start()
+                began.wait()
+                session.writer.stop()
+                let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
+                try check(try query(db, "SELECT group_concat(event) FROM (SELECT event FROM effects ORDER BY id)") == "requested,queued,started",
+                          "The recording does not show what was running.")
+                try check(try query(db, "SELECT COUNT(*) FROM effects WHERE event='started' AND thread_id=(SELECT id FROM threads WHERE role='ui')") == "0",
+                          "The main thread said that the job started.")
             }
         },
         Case("ObserveTests.handleTableDetail") {

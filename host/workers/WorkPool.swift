@@ -14,6 +14,8 @@ final class WorkJob {
     let prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?
     private let performed = HostClock.now()
     let timing: WorkerJobTiming?
+    /// Where the job counts what it does, or nil when nobody asks.
+    let work: RequestWork?
     /// A cancelled job that finishes. The revoked request has no reply, and
     /// its worker still owes its native completion to await-work.
     var finishingClaim: Pending.Request?
@@ -21,12 +23,13 @@ final class WorkJob {
     var elapsedMS: UInt64 { HostClock.elapsed(from: performed, to: HostClock.now()) / 1_000_000 }
     func end(after milliseconds: UInt32) -> UInt64 { performed + UInt64(milliseconds) * 1_000_000 }
 
-    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?, token: ObservedEffect?) {
+    init(request: ServiceRequest, task: String, payload: [UInt8], handles: SentHandles, prepared: (key: PrepKey, prepare: [UInt8], handles: SentHandles)?, token: ObservedEffect?, work: RequestWork?) {
         self.request = request
         self.task = task
         self.payload = payload
         self.handles = handles
         self.prepared = prepared
+        self.work = work
         timing = token.map { WorkerJobTiming($0, task: task) }
     }
 }
@@ -53,13 +56,15 @@ final class WorkPool {
     // A stopped worker can still be running. Keep its timing until its
     // coroutine ends or the host tears down, independently of the wire id.
     // Until then `await-work` waits for it too.
-    fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (timing: WorkerJobTiming?, outcome: ObserveOutcome, claim: Pending.Request)] = [:]
+    fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (timing: WorkerJobTiming?, work: RequestWork?, outcome: ObserveOutcome, claim: Pending.Request)] = [:]
     /// Non-nil during a spec hold. Each live worker can have one queued answer.
     var heldReplies: [(worker: WorkerThread, reply: WorkerReply)]?
     /// One timer, for the earliest deadline of any job.
     fileprivate var timer: Timer?
     fileprivate var timerDeadline: UInt64 = 0
     var pumpQueued = false
+    /// Wakes of the pool that found nothing to do.
+    var idleWakes: Int64 = 0
 
     init() { schedule.record = Observe.current?.workerPool() }
 
@@ -81,13 +86,13 @@ extension WorkService {
                              lastEnd: job.end(after: WorkPool.maxTimeoutMs))
         setTimer()
         // After the batch: a CANCEL later in it still wins over a free worker.
-        pumpSoon()
+        pumpSoon(for: job)
     }
 
-    func pumpSoon() {
+    private func pumpSoon(for job: WorkJob) {
         guard !work.pumpQueued else { return }
         work.pumpQueued = true
-        context.post { [weak self] in
+        context.post(for: job.work) { [weak self] in
             guard let self else { return }
             self.work.pumpQueued = false
             self.pumpWork()
@@ -125,7 +130,7 @@ extension WorkService {
         Observe.current?.writer.gauges.workers(1)
         let order = JobOrder(id: job.request.sequence, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
-                             maxOutput: Settings.current.maxOutputBytes, timing: job.timing)
+                             maxOutput: Settings.current.maxOutputBytes, timing: job.timing, work: job.work)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
             timing.waited = work.schedule.hasWaited(job.request.sequence)
@@ -144,10 +149,12 @@ extension WorkService {
     func workerReplied(_ worker: WorkerThread, _ reply: WorkerReply, releasingHeld: Bool = false) {
         // A worker notes its waits before it replies, but their message can come
         // later than this one.
-        for change in work.waits.take() { apply(change) }
+        let changes = work.waits.take()
+        for change in changes { apply(change) }
         switch reply {
         case .retired:
             if let stopped = work.stoppedJobs.removeValue(forKey: worker.seq) {
+                stopped.work?.count(.mainWake)
                 stopped.timing?.record(outcome: stopped.outcome)
                 stopped.claim.finish()
             }
@@ -157,11 +164,19 @@ extension WorkService {
             perform(work.schedule.forgot(worker.seq))
             pumpWork()
         case .waits:
+            // Another reply can have brought these changes already.
+            if let first = changes.first, let counts = work.jobs[first.job]?.work ?? work.stoppedJobs[first.worker]?.work {
+                counts.count(.mainWake)
+            } else {
+                work.idleWakes += 1
+            }
             pumpWork()
         case .answered(let sequence, let outcome):
             guard work.workers[worker.seq] === worker, let job = work.jobs[sequence] else {
+                work.stoppedJobs[worker.seq]?.work?.count(.mainWake)
                 return context.trace("worker \(worker.seq): reply after it was stopped: dropped")
             }
+            if !releasingHeld { job.work?.count(.mainWake) }
             if !releasingHeld, work.heldReplies != nil {
                 work.heldReplies?.append((worker, reply))
                 return
@@ -202,7 +217,7 @@ extension WorkService {
         let current = verdict == .deliver
         if current {
             work.requested.removeValue(forKey: job.id)
-            context.observe(job.id)?.step(.resultDelivered, outcome: outcome.observed)
+            context.observe(job.id)?.accept(outcome.observed, ended: job.timing?.endedAt)
         }
         switch outcome {
         case .done(let output, let handles, _) where current:
@@ -241,7 +256,7 @@ extension WorkService {
             left(job, from, commands, "cancelled", outcome: .cancelled)
         }
         setTimer()
-        pumpSoon()
+        pumpSoon(for: job)
         return true
     }
 
@@ -257,7 +272,7 @@ extension WorkService {
             let worker = work.workers[id]
             work.heldReplies?.removeAll { $0.worker === worker }
             job.timing?.stopRequested = job.timing?.token.now()
-            work.stoppedJobs[id] = (job.timing, outcome, context.requests.claimWork())
+            work.stoppedJobs[id] = (job.timing, job.work, outcome, context.requests.claimWork())
             Observe.current?.writer.gauges.workers(-1)
             job.finishingClaim?.finish()
             context.trace("worker \(id): stopped (\(why))")
@@ -291,6 +306,7 @@ extension WorkService {
     func endOverdue(at now: UInt64) {
         work.timer?.invalidate()
         work.timer = nil
+        if let first = work.schedule.due(at: now) { work.jobs[first]?.work?.count(.mainWake) } else { work.idleWakes += 1 }
         while let sequence = work.schedule.due(at: now), let job = work.jobs[sequence] {
             job.timing?.waited = work.schedule.hasWaited(sequence)
             if let (from, commands) = work.schedule.timedOut(sequence) {

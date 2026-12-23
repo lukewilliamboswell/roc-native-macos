@@ -11,6 +11,7 @@ enum EffectSpanTests {
 
     static let cases: [Case] = [
         Case("EffectSpanTests.transferCapture", process: saves, driveTransfers),
+        Case("EffectSpanTests.saveCutOffByReload", process: saves, driveCutOffSave),
         Case("EffectSpanTests.appCommandsFinishTheirCapture", process: saves, driveAppCommands),
         Case("EffectSpanTests.asyncSaveOnQuitWaitsThenQuitsTest", process: saves, driveQuitSaves),
     ]
@@ -55,6 +56,53 @@ enum EffectSpanTests {
                       && effectRows.text(1) == "requested completed", "App command \(kind) lost its completion record.")
         }
         try check(try !effectRows.step(), "The capture recorded an extra app command.")
+    }
+
+    /// The page goes while its save is copied. The copy goes on, and its work
+    /// is counted, whether or not a recording listens.
+    private static func driveCutOffSave() throws {
+        guard case .directory(let path) = Settings.current.saves else {
+            throw CheckFailure(message: "Missing test save directory.", file: #filePath, line: #line)
+        }
+        let source = URL(fileURLWithPath: path).appendingPathComponent("source")
+        try Data("file contents".utf8).write(to: source)
+        let work = RequestCounts()
+        @MainActor func cutOff() throws {
+            let before = work.read()
+            try ServiceTableTests.recording(.core) { host in
+                host.requests.specWork = work
+                let files = try require(host.fileService, "Missing file service.")
+                let entry = try require(FileEntry.open(source.path).file, "Missing file fixture.")
+                let box = try require(host.pageHandles.mint(entry, as: .file), "Could not mint the file.")
+                var body: [UInt8] = []
+                Wire.putU64(&body, 0)
+                Wire.putU64(&body, entry.size)
+                Wire.putStr(&body, "copy")
+                host.apply([0] + ServiceTableTests.command(107, handles: [RocBoxU64.value(of: box)], body: body), layout: false)
+                host.pageHandles.releaseUnsent(box)
+                files.queue.suspend()
+                do {
+                    defer { files.queue.resume() }
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    host.stop()
+                }
+                try MainLoop.wait { host.pending.requests == 0 }
+            }
+            let done = WorkCounters.delta(from: before, to: work.read())
+            try check(done.fileOpen == 1 && done.fileRead == 1 && done.fileReadBytes == 13 && done.mainWake == 2,
+                      "The cut off save counted \(done.fileOpen) opens, \(done.fileRead) reads, \(done.fileReadBytes) bytes and \(done.mainWake) wakes.")
+        }
+        try cutOff()
+        Observe.start(.init(lossless: true, destination: path))
+        let capture = try require(Observe.current, "The capture did not start.")
+        defer { capture.stop() }
+        try cutOff()
+        try check(capture.writer.stop() == .complete, "The capture failed to close.")
+        let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+        let rows = try db.prepare("SELECT group_concat(part || ' ' || op || ' ' || count) FROM (SELECT * FROM request_work ORDER BY part, op)")
+        let found = try rows.step() ? rows.text(0) ?? "" : ""
+        try check(found == "after-end file-open 1,after-end file-read 1,after-end file-read-bytes 13,after-end main-wake 1,request main-wake 1",
+                  "The capture has \(found).")
     }
 
     private static func driveQuitSaves() throws {
@@ -207,14 +255,15 @@ enum EffectSpanTests {
         while try commands.step() { saves.append(try require(commands.integer(0), "Missing save command identity.")) }
         try check(saves.count == 4 && saves.allSatisfy { $0 < 0 }, "The capture did not preserve the four save command identities.")
 
+        // Cancelled before their work got a thread, 3 and the third save never started.
         try checkEffect(db, 1, "requested cancelled", outcome: "cancelled")
         try checkEffect(db, 2, "requested timed-out delivered", outcome: "timeout")
-        try checkEffect(db, 3, "requested queued started cancelled", outcome: "cancelled", postedOutcome: .cancelled)
+        try checkEffect(db, 3, "requested queued cancelled", outcome: "cancelled", measured: false)
         try checkEffect(db, 4, "requested queued started cancelled", outcome: "cancelled", postedOutcome: .ok)
         try checkEffect(db, 5, "requested queued started completed delivered", outcome: "ok", accepted: true)
         try checkEffect(db, saves[0], "requested queued started completed", outcome: "ok", accepted: true)
         try checkEffect(db, saves[1], "requested queued started completed", outcome: "failed", accepted: true)
-        try checkEffect(db, saves[2], "requested queued started cancelled", outcome: "cancelled")
+        try checkEffect(db, saves[2], "requested queued cancelled", outcome: "cancelled", measured: false)
         try checkEffect(db, saves[3], "requested cancelled", outcome: "cancelled", measured: false)
         let gaps = try db.prepare("SELECT 1 FROM gaps")
         try check(try !gaps.step(), "The lossless transfer capture has gaps.")
