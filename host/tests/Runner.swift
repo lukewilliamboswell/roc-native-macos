@@ -61,12 +61,14 @@ enum Runner {
         defer { try? FileManager.default.removeItem(at: directory) }
         var passed = true
         var times: [(name: String, elapsed: UInt64)] = []
+        let started = HostClock.now()
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
             let filter = arguments.count == 2 ? arguments[1] : ""
             let shares = try Share.all(for: shared, filter: filter, in: directory).map { ($0, try $0.start()) }
             // Longer than one case may run, so that a stuck child ends itself and names its case.
             let ends = ChildRun.runEach(own.map(ChildRun.order), timeout: CaseLimit.seconds + 60)
+            print("TIME \(own.count) cases with a process each: \(HostClock.elapsed(from: started, to: HostClock.now()) / 1_000_000) ms")
             for (test, end) in zip(own, ends) {
                 do {
                     try test.judge(end)
@@ -80,6 +82,7 @@ enum Runner {
             for (share, process) in shares {
                 process.waitUntilExit()
                 let ended = try share.records()
+                print("TIME \(ended.count) cases in one process: \(ended.reduce(0) { $0 + $1.elapsed } / 1_000_000) ms")
                 times += ended
                 if process.terminationReason != .exit || process.terminationStatus != 0 { passed = false }
                 let expected = share.cases(of: shared)

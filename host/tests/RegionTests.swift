@@ -99,7 +99,7 @@ enum RegionTests {
                   "The native tree should contain the live help and ordered images. \(tree)")
 
         let moved = "a\tJanuary\t=\t12 20 30 15"
-        host.apply([0] + attr("regions", second + "\n" + moved) + attr("label", "Quarter") + attr("space", "fit 200 100"))
+        host.apply(commandBatch(attr("regions", second + "\n" + moved), attr("label", "Quarter"), attr("space", "fit 200 100")))
         let reordered = children(view)
         try check(reordered.count == 2 && reordered[0] === original[1] && reordered[1] === original[0],
                   "Reordering children must preserve identities.")

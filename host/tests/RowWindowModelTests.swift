@@ -955,7 +955,7 @@ enum RowWindowModelTests {
     private static func withTiles(_ run: (Host, TilesBox) throws -> Void) throws {
         try AlertTests.withHost(deferredWindow: false, nativeKeys: true) { host in
             let box = try mountTiles(host)
-            host.apply([0] + tile(100, selected: true) + tile(103) + tile(106) + tile(109))
+            host.apply(commandBatch(tile(100, selected: true), tile(103), tile(106), tile(109)))
             layOut(host, box, width: 56)
             try drainPosted(host)
             AlertTests.events.removeAll()

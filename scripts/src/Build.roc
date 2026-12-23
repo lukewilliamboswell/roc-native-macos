@@ -200,9 +200,15 @@ Build := [].{
 		# compile, only what a change reaches.
 		Build.host_test_options({ target, group, sanitizer })
 			.concat(["-incremental", "-enable-batch-mode"])
+			.concat(Build.type_check_limit)
 			.concat(HostModules.outputs("${Build.host_test_build(sanitizer).dir}/objects", group))
 			.concat(group.sources)
 	}
+
+	## The compiler refuses a function that it works on for longer than this
+	## many milliseconds of processor time.
+	type_check_limit : List(Str)
+	type_check_limit = ["-Xfrontend", "-warn-long-function-bodies=2000"]
 
 	## Check one source with every option that the module's own sources get.
 	host_test_import_args : { target : HostTarget, group : HostModules.Group, sanitizer : Sanitizer }, Str -> List(Str)
@@ -1048,13 +1054,14 @@ Build := [].{
 	libtool_args : Str, List(Str), Str -> List(Str)
 	libtool_args = |output, objects, runtime| ["-static", "-D", "-o", output].concat(objects.sort_with(Build.compare)).append(runtime)
 
+	## What the host's Swift modules read beside their Swift sources.
+	host_headers : List(Str)
+	host_headers = ["host/bridging.h", "host/module.modulemap", "host/roc_swift_abi.h"]
+
 	## Every archive input, including custom bridge declarations and the
 	## dependency hash inside the Zig package manifest.
 	host_inputs : List(Str), List(Str) -> List(Str)
-	host_inputs = |swift_sources, zig_sources| swift_sources.concat(zig_sources).concat([
-		"host/bridging.h",
-		"host/module.modulemap",
-		"host/roc_swift_abi.h",
+	host_inputs = |swift_sources, zig_sources| swift_sources.concat(zig_sources).concat(Build.host_headers).concat([
 		"scripts/build.roc",
 		"scripts/src/Build.roc",
 		"scripts/src/HostModules.roc",

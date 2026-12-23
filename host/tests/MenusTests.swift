@@ -251,9 +251,9 @@ enum MenusTests {
         menuItem.target = action
         menuItem.keyEquivalentModifierMask = .command
         let document: UInt32 = 1
-        host.apply([0] + AlertTests.elem("ui-shortcut", document, in: 0)
-                   + AlertTests.attr("keymap-down", "pa----P1:n", at: document)
-                   + listenForKey(at: document, handler: 11, document: true))
+        host.apply(commandBatch(AlertTests.elem("ui-shortcut", document, in: 0),
+                                AlertTests.attr("keymap-down", "pa----P1:n", at: document),
+                                listenForKey(at: document, handler: 11, document: true)))
         tools.addItem(menuItem)
 
         func commandN() throws -> NSEvent {
@@ -270,9 +270,9 @@ enum MenusTests {
                   "Command-N must run the menu action exactly once, ahead of the document shortcut.")
 
         let focused: UInt32 = 2
-        host.apply([0] + AlertTests.elem("ui-vstack", focused, in: 0)
-                   + AlertTests.attr("keymap-down", "ka----P1:n", at: focused)
-                   + listenForKey(at: focused, handler: 22, document: false))
+        host.apply(commandBatch(AlertTests.elem("ui-vstack", focused, in: 0),
+                                AlertTests.attr("keymap-down", "ka----P1:n", at: focused),
+                                listenForKey(at: focused, handler: 22, document: false)))
         let container = try require(host.node(focused).view, "Missing the focused element's native view.")
         let responder = NSTextView()
         container.addSubview(responder)

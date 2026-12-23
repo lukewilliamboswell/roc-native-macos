@@ -1512,10 +1512,9 @@ enum ListColumnsModelTests {
                     try report(.step(ReplayFailure(model: model, trace: file.path, step: index,
                                                    problem: "Swift stopped during \(step.action)", expected: expected.description,
                                                    observed: try run.observe(), stopped: true).description))
-                    let first = step.picks["from"]?.int ?? step.picks["index"]?.int ?? step.picks["schema"]?.int
-                        ?? step.picks["key"]?.int ?? step.picks["sortKey"]?.int ?? 0
-                    let second = step.picks["destination"]?.int ?? step.picks["points"]?.int
-                        ?? (step.picks["ascending"] == .bool(true) ? 1 : 0)
+                    func pick(_ names: String...) -> Int? { names.lazy.compactMap { step.picks[$0]?.int }.first }
+                    let first = pick("from", "index", "schema", "key", "sortKey") ?? 0
+                    let second = pick("destination", "points") ?? (step.picks["ascending"] == .bool(true) ? 1 : 0)
                     if try !run.performEditor(step.action, picks: step.picks) {
                         try run.perform(step.action, first, second)
                         try run.wait()

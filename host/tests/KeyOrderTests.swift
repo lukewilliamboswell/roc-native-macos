@@ -63,9 +63,9 @@ enum KeyOrderTests {
     }
 
     private static func mountShortcut(_ host: Host, map: String) {
-        host.apply([0] + AlertTests.elem("ui-shortcut", shortcut, in: 0)
-                   + AlertTests.attr("keymap-down", map, at: shortcut)
-                   + listen(at: shortcut, handler: shortcut, policies: 16))
+        host.apply(commandBatch(AlertTests.elem("ui-shortcut", shortcut, in: 0),
+                                AlertTests.attr("keymap-down", map, at: shortcut),
+                                listen(at: shortcut, handler: shortcut, policies: 16)))
     }
 
     private static func nativeResponderMatrix() throws {

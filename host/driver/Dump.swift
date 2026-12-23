@@ -113,8 +113,8 @@ extension WindowHost {
             let locked = n.attrs["editing"] == "locked" ? " :locked #t" : ""
             return ("editable-text \(Host.quote(text))\(editing)\(locked)", [])
         }
-        let children = n.children.flatMap { $0.name == "ui-window" ? $0.children : [$0] }
-            .filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
+        let laidOut = n.children.flatMap { (child: Node) -> [Node] in child.name == "ui-window" ? child.children : [child] }
+        let children = laidOut.filter { $0.layoutName != nil && $0.name != "ui-alert" && $0.name != "ui-sheet" }
         let named = children.map(DumpItem.node)
         if n.name == "ui-sheet" {
             let label = n.attrs["label"] ?? ""

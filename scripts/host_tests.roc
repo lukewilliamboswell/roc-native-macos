@@ -16,6 +16,7 @@ import src/HostSources
 import src/Jobs
 import src/Files
 import src/Spec
+import src/SwiftRecords
 import src/ZigBuild
 
 ## Compile headless test executables with the host's internal declarations
@@ -187,7 +188,7 @@ check_concurrency! = |target, dir| {
 
 ## One sanitizer's runner. Model replay and the capture checks use the same
 ## executables. The driver compiles only what a change reaches.
-test_build! : Build.HostTarget, List(Str), List(Str), Str, Build.Sanitizer, U64, { headers : List(Str), facts : List(Str) } => Try(Jobs.Job, Str)
+test_build! : Build.HostTarget, List(Str), List(Str), Str, Build.Sanitizer, U64, SwiftRecords.Inputs => Try(Jobs.Job, Str)
 test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, inputs| {
 	{ dir, clang_flags, .. } = Build.host_test_build(sanitizer)
 	registry = "${dir}/Cases.swift"
@@ -211,37 +212,15 @@ test_build! = |target, host_sources, test_sources, generated, sanitizer, jobs, i
 	clang_args = ["clang", "-target", target.swift, "-g", "-c", "host/tests/engine_stub.c", "-o", "${dir}/engine_stub.o"].concat(clang_flags)
 	objects = "${dir}/objects"
 	compiles = groups.map(|group| { group, args: Build.host_test_args({ target, group, sanitizer }) })
-	keep_records!(objects, compiles, inputs)?
+	SwiftRecords.keep!(objects, compiles, inputs)?
+	for group in groups {
+		write_changed!(HostModules.map_file(objects, group), HostModules.output_map(objects, "", group))?
+	}
 	# The number of jobs changes only the time, so it is not in the step's name.
 	modules = compiles.map(|{ args, .. }| { ..Jobs.step("swiftc", args), command: Jobs.step("swiftc", ["-j${jobs.to_str()}"].concat(args)).command })
 	stub = Jobs.step("xcrun", clang_args)
 	link = Jobs.step("swiftc", Build.host_test_link_args(target, groups, sanitizer))
 	Ok({ name: "${dir}/runner", steps: [stub].concat(modules).append(link) })
-}
-
-## The driver follows changes to Swift sources and to the modules they
-## import. Start a module's records again when anything else that it
-## compiles with changes: the compiler, the options, the list of files, a
-## header or the checkout's path.
-keep_records! : Str, List({ group : HostModules.Group, args : List(Str) }), { headers : List(Str), facts : List(Str) } => Try({}, Str)
-keep_records! = |objects, compiles, { headers, facts }| {
-	digests = Files.digests!(headers)?
-	read = facts.concat(headers.map(|path| "${digests.get(path) ?? "missing"}  ${path}"))
-	for { group, args } in compiles {
-		text = Str.join_with(read.concat(args), "\n")
-		key = "${objects}/${group.name}.txt"
-		dir = "${objects}/${group.name}"
-		for path in HostModules.directories(objects, [group]) {
-			Path.create_all!(Path.utf8(path)) ? |_| "Could not create ${path}."
-		}
-		if (Path.read_utf8!(Path.utf8(key)) ?? "") != text {
-			Path.delete_all!(Path.utf8(dir)) ? |_| "Could not clear ${dir}."
-			Path.create_all!(Path.utf8(dir)) ? |_| "Could not create ${dir}."
-			Path.write_utf8!(Path.utf8(HostModules.map_file(objects, group)), HostModules.output_map(objects, "", group)) ? |_| "Could not write the outputs of ${group.name}."
-			Path.write_utf8!(Path.utf8(key), text) ? |_| "Could not write ${key}."
-		}
-	}
-	Ok({})
 }
 
 ## The driver compares times, so leave a file that already holds this text.

@@ -453,8 +453,8 @@ enum TextOriginTests {
                 guard event.node == control, host.node(control).attrs["value"] != nil else { return [] }
                 return [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: control)
             }
-            host.apply([0] + batch + AlertTests.elem("ui-button", button, in: 0)
-                + AlertTests.text("Done", button + 1, in: button) + listen("click", button, at: button))
+            host.apply(commandBatch(batch, AlertTests.elem("ui-button", button, in: 0),
+                                    AlertTests.text("Done", button + 1, in: button), listen("click", button, at: button)))
             let owner = try require(host.window(of: host.node(control)), "The control has no window.")
             try check(owner.focus(host.node(control)), "The control did not take focus.")
             try settle(host)

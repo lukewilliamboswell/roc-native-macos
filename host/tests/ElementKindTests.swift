@@ -152,8 +152,8 @@ enum ElementKindTests {
                     + AlertTests.attr("height", "fixed:20", at: id)
             }
             // Children of a fixed size are placed by frame.
-            host.apply([0] + AlertTests.elem("ui-vstack", 1, in: 0) + AlertTests.elem("ui-vstack", 2, in: 1)
-                       + box(3, in: 2) + box(4, in: 2))
+            host.apply(commandBatch(AlertTests.elem("ui-vstack", 1, in: 0), AlertTests.elem("ui-vstack", 2, in: 1),
+                                    box(3, in: 2), box(4, in: 2)))
             let outer = try require(host.node(1).view as? NSStackView, "Missing outer stack.")
             let inner = try require(host.node(2).view as? NSStackView, "Missing inner stack.")
             try check(inner.arrangedSubviews.isEmpty && inner.subviews.count == 2, "The boxes were not placed by frame.")

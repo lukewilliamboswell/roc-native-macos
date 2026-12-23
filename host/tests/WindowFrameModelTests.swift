@@ -264,7 +264,9 @@ enum WindowFrameModelTests {
                 guard let rect = WindowFrame.savedRect(descriptor) else { continue }
                 frames[.text(name)] = .record(["position": .int(Int(rect.minX)), "size": .int(Int(rect.width))])
             }
-            return .record(["state": .record([
+            func word(_ state: WindowState?) -> ItfValue { .text(state?.rawValue ?? "") }
+            let attached: Set<ItfValue> = Set(attachedScreens.map { .int($0) })
+            let fields: [String: ItfValue] = [
                 "fit": .int(fit), "minSize": .int(minSize), "maxSize": .int(maxSize),
                 "room": .int(room), "contentSize": .int(contentSize), "opening": .int(opening),
                 "mode": .text(mode), "flexible": .bool(flexible), "mounted": .bool(mounted),
@@ -272,21 +274,22 @@ enum WindowFrameModelTests {
                 "minimized": .bool(presentation.minimized), "zoomed": .bool(presentation.zoomed),
                 "fullScreen": .bool(presentation.fullScreen),
                 "fullScreenTransitionInFlight": .bool(presentation.fullScreenTransitionInFlight),
-                "startupState": .text(startupState.rawValue), "startupReport": .text(startupReport?.rawValue ?? ""),
-                "startupExpected": .text(startupExpected?.rawValue ?? ""),
+                "startupState": .text(startupState.rawValue), "startupReport": word(startupReport),
+                "startupExpected": word(startupExpected),
                 "presentationStarted": .bool(presentation.startupApplied),
-                "lastReportedState": .text(presentation.lastReportedState?.rawValue ?? ""),
-                "lastDelivered": .text(lastDelivered?.rawValue ?? ""), "duplicateReports": .int(duplicateReports),
+                "lastReportedState": word(presentation.lastReportedState),
+                "lastDelivered": word(lastDelivered), "duplicateReports": .int(duplicateReports),
                 "pendingReports": .list(reports),
                 "applying": .bool(turnQueue.applying), "needsRefit": .bool(needsRefit),
                 "fitWrites": .int(fitWrites), "fitWritesAtPresentation": .int(fitWritesAtPresentation),
                 "frameName": .text(frameName), "otherFrameName": .text(otherFrameName),
                 "savedFrames": .map(frames),
-                "position": .int(position), "attachedScreens": .set(Set(attachedScreens.map(ItfValue.int))),
+                "position": .int(position), "attachedScreens": .set(attached),
                 "restoredFromSavedFrame": .bool(restoredFromSavedFrame), "restoredFit": .int(restoredFit),
                 "justRestored": .bool(justRestored), "usedStartup": .bool(usedStartup),
                 "driven": .bool(driven), "defaultsWrites": .int(defaultsWrites),
-            ])])
+            ]
+            return .record(["state": .record(fields)])
         }
 
         func checkInvariants() throws {

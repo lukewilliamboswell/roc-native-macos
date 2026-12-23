@@ -450,9 +450,9 @@ enum ListSelectionModelTests {
             case "appObeys": app = box.selectedRows
             case "userSelect", "userSelectPlaceholder": box.select(row: value)
             case "engineMany":
-                host.apply([0] + AlertTests.attr("selection", "many", at: 10) + Self.listen("window", 4, at: 10)
-                           + Self.listen("select-range", 6, at: 10)
-                           + AlertTests.attr("view-order", String(held.order), at: 10))
+                host.apply(commandBatch(AlertTests.attr("selection", "many", at: 10), Self.listen("window", 4, at: 10),
+                                        Self.listen("select-range", 6, at: 10),
+                                        AlertTests.attr("view-order", String(held.order), at: 10)))
             case "engineHandlesSelectAll":
                 host.apply([0] + Self.listen("select-all", 5, at: 10))
             case "userCommandClick": box.select(row: value, gesture: .command)

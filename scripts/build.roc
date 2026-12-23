@@ -7,6 +7,7 @@ app [main!] {
 
 import cli.Cmd
 import cli.Env
+import cli.Monotonic
 import cli.OsStr
 import cli.Path
 import cli.Stderr
@@ -25,6 +26,7 @@ import src/Programs
 import src/Files
 import src/Repo
 import src/LinkInputs
+import src/SwiftRecords
 import src/Tar
 
 ## The `build` task: the platform's native inputs, examples and fixture apps.
@@ -273,9 +275,11 @@ compile! : Build.HostTarget, List(Str), Str, Str, HostBuild => Try({}, Str)
 compile! = |target, sources, dir, library, mode| {
 	root = cwd!()?
 	groups = HostModules.groups(HostModules.host, sources)
+	warnings = allow_warnings!()
+	compiles = groups.map(|group| { group, args: Build.swiftc_args(target, group, warnings) })
 	match mode {
 		Clean | Separate => fresh!(dir)?
-		Development => keep_records!(target, sources, dir)?
+		Development => SwiftRecords.keep!(dir, compiles, { headers: Build.host_headers, facts: [capture!("swiftc", ["--version"])?, capture!("xcodebuild", ["-version"])?, "checkout ${root}"] })?
 	}
 	parent = Str.join_with(library.split_on("/").drop_last(1), "/")
 	for path in HostModules.directories(dir, groups).append(parent) {
@@ -289,10 +293,12 @@ compile! = |target, sources, dir, library, mode| {
 	# Each source has its own object, so the number of jobs changes only the
 	# time and stays out of the host's fingerprint.
 	jobs = "-j${Jobs.machine!().swift.to_str()}"
-	flags = if (mode == Development) [jobs, "-incremental"] else [jobs]
-	for group in groups {
+	# Without batches the driver starts a compiler for each source, and each
+	# one loads AppKit again.
+	flags = if (mode == Development) [jobs, "-incremental", "-enable-batch-mode"] else [jobs]
+	for { group, args } in compiles {
 		write!(HostModules.map_file(dir, group), HostModules.output_map(".", "../../", group))?
-		step!(Cmd.new("swiftc").args(flags.concat(Build.swiftc_args(target, group, allow_warnings!())).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (${group.name}, into ${dir})")?
+		step!(Cmd.new("swiftc").args(flags.concat(args).map(OsStr.from_str)).cwd(Path.utf8(dir)), "swiftc -target ${target.swift} (${group.name}, into ${dir})")?
 	}
 	var $made = []
 	for group in groups {
@@ -316,23 +322,6 @@ compile! = |target, sources, dir, library, mode| {
 		return Err("${library} has ${host.objects.to_str()} objects for ${objects.len().to_str()} Swift objects and libzl.a.")
 	}
 	Path.write_bytes!(archive, host.bytes).map_err(|error| "could not write ${library}: ${Str.inspect(error)}")
-}
-
-## The Swift driver follows changes to the sources. Start again when
-## anything else it compiles with changes: the compiler, the options, the
-## list of files, a header or the checkout's path.
-keep_records! : Build.HostTarget, List(Str), Str => Try({}, Str)
-keep_records! = |target, sources, dir| {
-	digests = Files.digests!(Build.host_inputs([], []))?
-	text = Build.host_fingerprint_text({ target, zig: "", allow_warnings: allow_warnings!(), swiftc: capture!("swiftc", ["--version"])?, xcode: capture!("xcodebuild", ["-version"])?, files: digests.to_list().map(|(path, sha256)| { path, sha256 }).sort_with(|a, b| Build.compare(a.path, b.path)) })
-	key = "checkout ${cwd!()?}\n${text}${Str.join_with(sources, "\n")}\n"
-	path = "${dir}/records.txt"
-	if (read!(path) ?? "") == key {
-		Ok({})
-	} else {
-		fresh!(dir)?
-		write!(path, key)
-	}
 }
 
 ## Build each target's host twice, in two directories, require the same
@@ -806,9 +795,13 @@ fresh! = |dir| {
 step! : Cmd.Command, Str => Try({}, Str)
 step! = |command, shown| {
 	note!("RUN ${shown}")
+	started = Monotonic.now!()
 	output = command.inherit_stdio().run!() ? |error| "${shown} did not run: ${Str.inspect(error)}"
 	match output.status {
-		Exited(0) => Ok({})
+		Exited(0) => {
+			note!("TIME ${shown}: ${Monotonic.elapsed!(started).to_millis().to_str()} ms")
+			Ok({})
+		}
 		_ => Err("${shown} failed: ${Str.inspect(output.status)}")
 	}
 }

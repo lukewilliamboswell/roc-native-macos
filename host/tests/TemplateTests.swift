@@ -60,8 +60,14 @@ enum TemplateTests {
             }
             var empty: [UInt8] = [2]
             Wire.putStr(&empty, "")
-            var template = [1] + name(list ? "ui-row" : "ui-box") + [0, 0, anchored ? 2 : 1]
-            template += [1] + name("ui-text") + [0, 0, 1] + empty
+            let slots: [UInt8] = [0, 0, anchored ? 2 : 1], label: [UInt8] = [0, 0, 1]
+            var template: [UInt8] = [1]
+            template += name(list ? "ui-row" : "ui-box")
+            template += slots
+            template.append(1)
+            template += name("ui-text")
+            template += label
+            template += empty
             if anchored { template += empty }
             // The label's text, two values of the row itself, and the anchor's id.
             template += [anchored ? 4 : 3, 1, 2, 1, 0, 1, 0]

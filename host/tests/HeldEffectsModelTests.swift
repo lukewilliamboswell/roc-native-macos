@@ -288,7 +288,9 @@ enum HeldEffectsModelTests {
         try check(held.tickInterval(ms: 10, deliver: run.record) == nil &&
                   held.fireTimer(ms: 10, deliver: run.record) == nil, "A live tick failed.")
         let body: [UInt8] = [5, 0, 0, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]
-        try check(run.replies.map(\.payload) == [[32, 0] + body, [32, 1] + body] &&
+        let interval: [UInt8] = [32, 0], timer: [UInt8] = [32, 1]
+        let frames: [[UInt8]] = [interval + body, timer + body]
+        try check(run.replies.map(\.payload) == frames &&
                   run.replies.map(\.id) == [1, 2] && run.replies.allSatisfy(\.timer), "Incorrect timer frame.")
         held.cancelAll()
         try check(held.issued.map(\.stateName) == ["cancelled", "answered"], "Teardown changed a completed effect.")

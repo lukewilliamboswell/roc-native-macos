@@ -17,9 +17,11 @@ package enum HostClock {
     package static func processorTime(_ whose: Int32) -> UInt64 {
         var usage = rusage()
         getrusage(whose, &usage)
-        return [usage.ru_utime, usage.ru_stime].reduce(0) {
-            $0 + UInt64($1.tv_sec) * 1_000_000_000 + UInt64($1.tv_usec) * 1000
-        }
+        return nanoseconds(usage.ru_utime) + nanoseconds(usage.ru_stime)
+    }
+
+    private static func nanoseconds(_ time: timeval) -> UInt64 {
+        UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_usec) * 1000
     }
 
     package static func seconds(_ nanoseconds: UInt64) -> Double {

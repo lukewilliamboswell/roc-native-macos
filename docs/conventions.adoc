@@ -172,7 +172,9 @@ caches, and `swiftc` compiles what a change reaches. The one exception is
 It decides only whether to build that library again.
 
 Every run ends with the time each stage took and, after `host-tests`, the
-slowest suites in each build. Look there when a change makes a run slower.
+slowest suites in each build. Look there when a change makes a run slower. The
+output of `build` and `host-tests` gives the time of each Swift module and of
+each process that runs host tests.
 
 A run leaves only what a later run or a person reads. A smoke run keeps the app
 programs, because its specs run them. Every run removes the program of a stop
@@ -757,6 +759,12 @@ in it is quick, and to really run each one, every time.
   one after a platform change compiles the platform. The failure names the test.
   Never raise a limit or except a test from it (`scripts/src/TestCost.roc`,
   `host/tests/CaseCost.swift`).
+* **Write what the compiler can type quickly.** Swift tries every overload of an
+  operator, so one long chain of `+` or `??` can take it seconds. The build of
+  the host's tests refuses a function of the host or its tests that takes more
+  than 2 seconds of processor time to type (`scripts/src/Build.roc`). Call a function in place of the
+  chain, such as `commandBatch` for the commands of a batch, or give its parts
+  names with a type.
 * **Build with `--opt=dev`,** unless the test is about another level. Every stage
   does (`Repo.profile`), except `matrix`, the `speed` step of `bundle`, and
   roc-star's campaigns, whose instrumented programs need LLVM.

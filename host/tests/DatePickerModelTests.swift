@@ -75,8 +75,8 @@ enum DatePickerModelTests {
 
         init(_ host: Host) throws {
             self.host = host
-            host.apply([0] + AlertTests.elem("ui-date-picker", 10, in: 0)
-                       + AlertTests.attr("label", "Due date", at: 10) + listen(10))
+            host.apply(commandBatch(AlertTests.elem("ui-date-picker", 10, in: 0),
+                                    AlertTests.attr("label", "Due date", at: 10), listen(10)))
             picker = try require(host.node(10).view as? CivilPicker, "Missing AppKit date picker.")
         }
 
