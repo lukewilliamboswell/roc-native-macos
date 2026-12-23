@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-133 plans: 30 small, 65 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+135 plans: 30 small, 66 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -57,8 +57,8 @@ says how to add one. A plan that adds a service or a view adds these:
 |---|---|---|---|---|
 | 1. Ground: toolchain, gate, tests, manual | 0 | 0 | 0 | 0 |
 | 2. Organise the host | 0 | 0 | 0 | 0 |
-| 3. Engine 0.10.0, grants, observatory | 8 | 4 | 2 | 2 |
-| 4. Apps and native UI | 21 | 6 | 8 | 7 |
+| 3. Engine 0.10.0, grants, observatory | 9 | 4 | 2 | 3 |
+| 4. Apps and native UI | 22 | 6 | 9 | 7 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
 | 6. Workers, network and media | 39 | 6 | 20 | 13 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
@@ -87,7 +87,8 @@ The engine upgrade is the one large change everything after it assumes. Grants a
 | 52 | [Adopt roc-automation's shared nightly workflow and show its badges](foundation/09-shared-nightly.md) | foundation | S | 1 |
 | 59 | [Take an author's first steps in the nightly suite with the release's tool](foundation/10-first-steps-in-suite.md) | foundation | S |  |
 | 61 | [Replay recorded command streams in the host's tests, and mutate them](tooling/06-replay-and-mutate-command-streams.md) | tooling | M |  |
-| 242 | [Give each new view a fixed, small cost](foundation/15-cost-of-a-new-view.md) | foundation | L | 1 |
+| 242 | [Give each new view a fixed, small cost](foundation/15-cost-of-a-new-view.md) | foundation | L | 2 |
+| 288 | [Make the template of a branch in a row once](foundation/22-make-a-branch-in-a-row-once.md) | foundation | L |  |
 | 271 | [Show new code when it is saved, and release the state of the old code](tooling/07-remount-when-the-code-changes.md) | tooling | M |  |
 | 287 | [Draw the vector pictures of an app on the picture queue](foundation/21-draw-vector-pictures-on-the-queue.md) | foundation | S |  |
 | 286 | [Name a damaged picture when an app is built](tooling/19-check-packaged-pictures.md) | tooling | S |  |
@@ -99,6 +100,7 @@ Split the list's row model first, then give each element kind one file, so every
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
 | 278 | [Keep the page and the selection of a paged list in one platform helper](collections/18-ask-a-worker-for-a-page.md) | collections | M |  |
+| 289 | [Draw the rows in sight first, and the rest in a later turn](collections/20-draw-the-rows-in-sight-first.md) | collections | M |  |
 | 276 | [Keep AppKit's selection when a list changes length](collections/17-selection-across-a-reload.md) | collections | M |  |
 | 285 | [Select everything without a list of its rows](collections/19-select-everything-without-a-list.md) | collections | L |  |
 | 243 | [Lay out only what one change moves](foundation/14-lay-out-only-what-changed.md) | foundation | L | 2 |
