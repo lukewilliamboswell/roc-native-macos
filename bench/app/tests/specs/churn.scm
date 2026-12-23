@@ -2,7 +2,7 @@
 (test "churn"
   (setup
     (local-storage "bench-scenario" "churn")
-    (sizes "bench-size" 12 48 192))
+    (sizes "bench-size" 24 72 192))
   (limits
     (event 2 :whole-turn 50 :fix "plans/foundation/14-lay-out-only-what-changed.md")
     (event 4 :whole-turn 50 :fix "plans/foundation/14-lay-out-only-what-changed.md")

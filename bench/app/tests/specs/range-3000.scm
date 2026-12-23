@@ -25,7 +25,7 @@
     (expect-metric-delta-at-most turns 2)
     (expect-metric-delta-at-most rows_created 0)
     (expect-metric-delta-at-most patches_emitted 20)
-    (expect-allocations-at-most :dev 134)
+    (expect-allocations-at-most :dev 124)
     (mark-metrics)
     (select (list-row 3000))
     (expect-visible (text "1 selected"))

@@ -90,6 +90,11 @@ that will remove it.
 * `breadth` stops at 512 texts, `churn` at 192 rows, and `form` at 128 for now,
   because a larger page takes many seconds. The change that lays out only what
   moved (`plans/foundation/14-lay-out-only-what-changed.md`) raises them.
+* `churn` starts at 24. With 12 rows its lists are still small, and hiding them
+  costs less for each row than from 24 rows on, so a cost that is linear read as
+  growth. From 48 rows the labels would: those from 100 on have one more digit
+  to lay out, and most of the rows added after 96 have it. The middle size is 72,
+  because a turn that mounts 96 rows freezes for now.
 * `timers` starts at 64. Two of the lists that `Toggle` fills start with room for
   2,560 bytes. One outgrows it between 16 and 20 rows and the other between 40
   and 64, so from fewer rows a doubling comes at one size and not at another.

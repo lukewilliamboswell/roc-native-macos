@@ -10,7 +10,7 @@
     (frame)
     (mark-metrics)
     (click (button "Echo Rings"))
-    (expect-allocations-at-most :dev 304)
+    (expect-allocations-at-most :dev 288)
     (expect-metric-delta create_element 0)
     (frame)
     (expect-surfaces :shown 1 :ticking 1)

@@ -756,13 +756,19 @@ of three rows allocates with `--opt=dev`, measured with an earlier bench:
 | nightly-2026-12-21-7b8f42a | 39,884 | 39,884 |
 
 The app and the engine are the same in both rows, and with the nightly nothing
-in a write follows the number of rows. So the growth comes from the compiler,
-and the engine has no copy of its own to remove. Whether this defect alone
-causes it, or it and others that the nightly also fixes, is not known: "A
-closure returned from a generic function copies the list it holds" has the
-same effect. The scenarios tried with `--specialize=yes` (list, outline,
-timers, windows and handles) no longer grow, or grow only in proportion where
-each row must be written.
+in a write follows the number of rows. So the growth comes from the compiler.
+Whether this defect alone causes it, or it and others that the nightly also
+fixes, is not known: "A closure returned from a generic function copies the list
+it holds" has the same effect. The scenarios tried with `--specialize=yes`
+(list, outline, timers, windows and handles) no longer grow, or grow only in
+proportion where each row must be written.
+
+A field of an open type is enough: the other fields may have closed types, and
+taking them out in a function of its own doesn't help. A box does. A record that
+holds the open value in a `Box` has no field of an open type, and its lists are
+written in place. The engine keeps the whole store that way beside the state of
+the turn. Before, each answer copied the table of the requests in flight, 64,360
+bytes with 1,000 requests and 257,512 with 4,000.
 
 A write through a cell of the store meets it too. These are the bytes of one
 turn with `--opt=dev` over a table of small rows, with one table in the store:
@@ -837,7 +843,7 @@ both sizes.
 So each layer of generic code around a codec costs again for each value, and
 `--specialize=yes` removes most of that. Until the fix, keep such layers thin.
 
-Nothing here works around it. With the next compiler, run
+The box in the engine is the only workaround. With the next compiler, run
 `blueprint run check -- bench`, which reports each limit that no step needs any
 more. Remove those, and name the closure section in the ones that remain if the
 defect here is gone.
@@ -846,7 +852,7 @@ defect here is gone.
 
 - Name: `generic-closure-write`
 - Seen with: 0.1.0, nightly-2026-12-21-7b8f42a
-- Marked in: nothing
+- Marked in: `scripts/check_all.roc`
 - Upstream: none found with these programs.
   [roc#14072](https://github.com/roc-lang/roc/issues/14072), open, describes
   the same kind of copy.
@@ -1121,11 +1127,19 @@ selection in roc-signals (`SelectionCore`) look keys up in loops for this
 reason, and its `fuzz/settle-scaling` fails when they are folds. Try folds there
 again with a new compiler.
 
-Nothing in this repository works around the first two cases, and no gate of
-roc-signals shows them. Two of its cases, `cell-turn-scaling row-item` and
-`row-cell`, were taken for it, but they pass with `nightly-2026-12-21-7b8f42a`,
-which still copies in the first program here. To see whether a new compiler has
-the fix, run the three programs above.
+Nothing works around the first two cases. The engine meets the first in the site
+of a request, a function that holds the list of the requests it waits for. An
+answer that overtakes others removes an item from the middle and copies the
+list, 32 bytes for each request, while an answer in order copies nothing. The
+check of `bench/waits` allows for that. Once a compiler writes that list in
+place, the check holds the bytes of an answer flat. In a program with the
+engine's shape the copy stays when the values of an open type are in a box or
+behind functions of their own. It goes when the function that makes the closure
+takes only the list, and the items hold functions in place of those values. That
+would change how the engine keeps every kind of request. No gate of roc-signals
+shows this defect: `cell-turn-scaling row-item` and `row-cell`, once taken for
+it, pass since the engine keeps its store in a box (`generic-record-write`). To
+see whether a new compiler has the fix, run the three programs above.
 
 ## An unspecialized loop over a range allocates for each number
 

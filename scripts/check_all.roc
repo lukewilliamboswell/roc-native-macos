@@ -1304,19 +1304,21 @@ capture_waits_work! = |root| {
 					# waited may have one more, on its way to a thread.
 					"(SELECT COUNT(*) FROM worker_jobs WHERE cancel_requested_ns IS NOT NULL AND stop_tries > (cancel_done_ns - cancel_requested_ns + 9000000) / 10000000 + (task<>'bench/waits/endless')),",
 					"(SELECT SUM(alloc_calls) FROM turns), (SELECT SUM(command_bytes) FROM turns),",
+					"(SELECT SUM(alloc_bytes) / COUNT(*) FROM turns WHERE kind='effect-answer'),",
 					"(SELECT group_concat(DISTINCT alloc_calls || ' allocations, ' || alloc_bytes || ' bytes, ' || waits || ' waits') FROM worker_jobs WHERE outcome='ok' AND task='bench/waits/nap');",
 				],
 				" ",
 			)
 			read = allocation_query!(path, sql)?
 			match read.trim().split_on("|") {
-				[threads, tries, signals, hurried, allocations, command_bytes, job] => {
+				[threads, tries, signals, hurried, allocations, command_bytes, answer_bytes, job] => {
 					run = {
 						jobs,
 						job,
 						signals: U64.from_str(signals) ?? 0,
 						allocations: U64.from_str(allocations) ?? 0,
 						command_bytes: U64.from_str(command_bytes) ?? 0,
+						answer_bytes: U64.from_str(answer_bytes) ?? 0,
 					}
 					if hurried != "0" {
 						$problems = $problems.append("${shown}: ${hurried} stops tried to interrupt their jobs more often than the time they took allows")
@@ -1330,7 +1332,7 @@ capture_waits_work! = |root| {
 					if !job.ends_with(" 4 waits") or job.contains(" waits,") {
 						$problems = $problems.append("${shown}: equal jobs did not do equal work: ${job}")
 					}
-					note!("${shown}: ${threads} threads, ${tries} tries to stop, ${signals} of them for jobs that compute, ${allocations} allocations and ${command_bytes} command bytes of the page; a job: ${job}")
+					note!("${shown}: ${threads} threads, ${tries} tries to stop, ${signals} of them for jobs that compute, ${allocations} allocations and ${command_bytes} command bytes of the page, ${answer_bytes} bytes for each answer; a job: ${job}")
 					$found = $found.append(run)
 				}
 				_ => return Ok(["${shown} did not record its jobs in ${path}: ${Str.inspect(read)}"])
@@ -1340,6 +1342,11 @@ capture_waits_work! = |root| {
 			[small, medium, large] => {
 				if small.job != medium.job or medium.job != large.job {
 					$problems = $problems.append("bench/waits ${name}: a job's work depends on how many there are: ${small.job}; ${medium.job}; ${large.job}")
+				}
+				# No answer may copy what the engine holds for every request.
+				# TODO(generic-closure-write)
+				if large.answer_bytes > small.answer_bytes + 80 * (large.jobs - small.jobs) {
+					$problems = $problems.append("bench/waits ${name}: an answer allocates more the more jobs wait: ${small.answer_bytes.to_str()}, ${medium.answer_bytes.to_str()}, ${large.answer_bytes.to_str()} bytes")
 				}
 				for { what, a, b, c } in [
 					{ what: "allocations", a: small.allocations, b: medium.allocations, c: large.allocations },

@@ -4,8 +4,7 @@
     (local-storage "bench-scenario" "menus")
     (sizes "bench-size" 16 64 256))
   (limits
-    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record")
-    (growth 5 :allocated-bytes 1.3 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
+    (growth 2 :allocated-bytes 1.1 :fix "UPSTREAM_COMPILER_BUGS.md#an-unspecialized-build-copies-a-list-written-through-a-generic-record"))
   (steps
     (expect-growth linear)
     (expect-visible (text "None chosen"))

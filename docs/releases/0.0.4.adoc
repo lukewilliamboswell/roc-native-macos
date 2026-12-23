@@ -68,6 +68,10 @@ match among the rows the list holds, and no longer blocks a long list.
 `count: Counted(name)` to write the number of rows to that attribute of its
 parent.
 
+`Engine.selectable_table` and `Engine.selectable_ordered_table` describe a
+table whose rows the user can select. The selection keeps a row through a sort,
+a search and an edit, and drops it when the row leaves the table.
+
 Pass a list's search text, or whatever else decides which rows it shows, as
 `filter`. The list goes to the top when it changes.
 

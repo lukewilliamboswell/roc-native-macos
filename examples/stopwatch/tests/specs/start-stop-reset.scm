@@ -15,8 +15,8 @@
     (expect-metric-delta set_text 1)
     ; Measured with both clocks mounted, native initial focus, and the packaged face.
     ; TODO(slow-lambda-sets)
-    (expect-allocations-at-most :dev 48)
-    (expect-allocated-bytes-at-most :dev 10530)
+    (expect-allocations-at-most :dev 44)
+    (expect-allocated-bytes-at-most :dev 9852)
     (click (button "Lap"))
     (advance-time 750)
     (tick-interval 47)

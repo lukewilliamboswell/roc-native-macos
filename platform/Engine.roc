@@ -243,6 +243,36 @@ Engine := [].{
 	## a copy kept from earlier, a reset) is a whole rewrite.
 	ordered_table = Upstream.ordered_table
 
+	## Two cells of a store: a table whose rows the user can select, and the
+	## selection. Describe them with `selectable_table`.
+	Selectable(st, tb, k) : Upstream.Selectable(st, tb, k)
+
+	## The selected rows of one table of the store. A selection is a set of
+	## rows, not of positions: a sort or a search changes nothing in it, and a
+	## row that a query hides stays selected. A row that leaves the table, or
+	## that can't be selected any more, leaves the selection. What counts is
+	## the end of an event's writes, so a decision that takes a row out and
+	## puts it back has only edited it.
+	RowSelection(st, k) : Upstream.RowSelection(st, k)
+
+	## A table whose rows the user can select, starting with `rows`, and the
+	## cell of its selection, which starts empty. `selectable` says which rows
+	## can be selected; a heading among the rows can't.
+	##
+	## ```
+	## store = Engine.store(Tag.App, { contacts: Engine.selectable_table({ rows: Table.empty({}), selectable: |_, row| !row.heading }) }.Engine.Cells)
+	## contacts = store.cells().contacts
+	## Engine.does([contacts.rows.update(|t| t.insert(7, ada)), contacts.selection.select([7])])
+	## ```
+	##
+	## A `set` of the table, `Table.replace_all` and a reset keep the selected
+	## keys that the new rows have too. An `update` that returns another table
+	## is a contract error: the engine could not see which rows it replaced.
+	selectable_table = Upstream.selectable_table
+
+	## `selectable_table` for rows in the order the user placed them.
+	selectable_ordered_table = Upstream.selectable_ordered_table
+
 	## A table-view plan: `keep` selects rows, and `sort` gives the ordered
 	## value (`s.order_relative_to`) they are placed by. Ties where two rows
 	## have equal sort values keep the order their keys entered the table, so

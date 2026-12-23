@@ -17,16 +17,16 @@
     (expect-metric-delta-at-most derived_calls_into_roc 2)
     ; The first click also enables minus.
     (expect-disabled (button "−") false)
-    (expect-allocations-at-most :dev 27)
-    (expect-allocated-bytes-at-most :dev 6712)
+    (expect-allocations-at-most :dev 26)
+    (expect-allocated-bytes-at-most :dev 6720)
     (mark-metrics)
     (click (button "+"))
     (expect-metric-delta turns 1)
     (expect-metric-delta set_text 1)
     ; The enabled signal is still checked while the same control stays enabled.
     ; Re-record with specialization when the speed profile can use it again.
-    (expect-allocations-at-most :dev 25)
-    (expect-allocated-bytes-at-most :dev 6424)
+    (expect-allocations-at-most :dev 23)
+    (expect-allocated-bytes-at-most :dev 6360)
     (click (button "−"))
     (expect-no-new-live-allocations)
     (mark-metrics)
