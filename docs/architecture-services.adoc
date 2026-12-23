@@ -768,6 +768,9 @@ breakpoint would stop lldb, which cannot be told to let one pass.
 reference count. Nothing else touches the instance until the job goes on.
 * What Roc keeps for a thread, or below the red zone, would be lost. The check
 of the compiled code (`tests/tool/roc_code.py`) refuses a compiler that does either.
+* A signal can come at any time in a hosted function, and again every 8 ms. `SA_RESTART` has
+macOS restart most calls. A hosted function must go on after a short count or `EINTR`
+from any other.
 * No job gives way on an Intel Mac, because no test of the switch has passed on one.
 Under Rosetta it ended with `SIGILL` after 186 switches, and the cause is not known. On a
 real Intel Mac, `build/zig/switch-dev` with `anyway` as its second argument runs the switch all the same.

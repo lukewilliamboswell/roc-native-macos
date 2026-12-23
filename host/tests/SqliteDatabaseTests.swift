@@ -166,6 +166,58 @@ enum SqliteDatabaseTests {
                 }
             }
         },
+        // The runtime interrupts the thread of a job to end its slice, also in the middle of
+        // a call to the system. Each call then goes on where it was.
+        Case("SqliteDatabaseTests.signalsLeaveWhatIsWritten") {
+            installWorkerHooks()
+            defer { workerRuntimeHooks = nil }
+            WorkerRuntime.start(limit: 2)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let rows = 100
+            let cells = (0..<rows).map { row in (0..<20_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ row &* 7 &+ $0 >> 8) } }
+            func cell(_ row: Int) -> [UInt8] { cells[row] }
+
+            let ends = Atomic(false), sent = Atomic(0), gone = DispatchSemaphore(value: 0)
+            let thread = UInt(bitPattern: pthread_self())
+            Thread.detachNewThread {
+                while !ends.load(ordering: .relaxed) {
+                    if pthread_kill(pthread_t(bitPattern: thread)!, SIGUSR1) == 0 { sent.add(1, ordering: .relaxed) }
+                    usleep(50)
+                }
+                gone.signal()
+            }
+            func stop() {
+                guard !ends.exchange(true, ordering: .relaxed) else { return }
+                gone.wait()
+            }
+            defer { stop() }
+
+            let path = folder.appendingPathComponent("signals.db").path
+            try with(path) { db in
+                try expect(db.run(execute("CREATE TABLE t(b)")), changed(0, last: 0))
+                try expect(db.run([2, 0]), [0, 1])
+                for row in 0..<rows { try expect(db.run(execute("INSERT INTO t VALUES(?)", [.blob(cell(row))])), changed(1, last: Int64(row + 1))) }
+                try expect(db.run([3]), [0])
+            }
+            // The builder of a job, with small pieces and large ones.
+            let (temp, stream) = try require(TempFile.create(), "No temporary file was made.")
+            let builder = Builder(temp: temp, stream: stream, name: "copy", mime: "")
+            for row in 0..<rows {
+                for piece in [cell(row)[..<100], cell(row)[100...]] { try check(piece.withUnsafeBytes(builder.write), "A write failed.") }
+            }
+            try check(builder.finish(), "The file was not finished.")
+            stop()
+
+            try check(sent.load(ordering: .relaxed) > 100, "Only \(sent.load(ordering: .relaxed)) signals came.")
+            var wanted = Data()
+            for row in 0..<rows { wanted.append(contentsOf: cell(row)) }
+            try check(try Data(contentsOf: URL(fileURLWithPath: temp.path)) == wanted, "The file has other bytes.")
+            try with(path) { db in
+                for row in 0..<rows { try expect(db.run(query("SELECT b FROM t WHERE rowid=?", [.int(Int64(row + 1))])), result(["b"], [[.blob(cell(row))]])) }
+            }
+        },
         Case("SqliteDatabaseTests.aSecondWriterIsToldAtOnce") {
             try temporary { path in
                 try with(path) { db in

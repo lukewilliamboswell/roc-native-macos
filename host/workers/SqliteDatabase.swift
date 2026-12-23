@@ -787,6 +787,7 @@ private final class SqliteRowFile {
         while done < count {
             let read = bytes.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress! + done, count - done, at + off_t(done)) }
             counts()?.count(.fileRead)
+            if read < 0 && __error().pointee == EINTR { continue }
             guard read > 0 else { return nil }
             counts()?.count(.fileReadBytes, by: read)
             done += read
