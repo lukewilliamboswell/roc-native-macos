@@ -20,16 +20,14 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-115 plans: 27 small, 57 medium, 31 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+114 plans: 27 small, 57 medium, 30 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
 The front comes before the milestones: `collections/16`, where a list gives up a
 gesture or selects the wrong rows.
 
-Then come the milestones in their order. `workers/14`, which preempts a job that
-computes for long, is written and in review. It lands when it is accepted, and
-nothing waits for it.
+Then come the milestones in their order.
 
 A capture counts work under a name that says what one unit is, and never where
 the code is. The names are one enumeration, `WorkOp`, and
@@ -59,7 +57,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 1 | 0 | 1 | 0 |
 | 4. Apps and native UI | 16 | 4 | 7 | 5 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
-| 6. Workers, network and media | 32 | 7 | 15 | 10 |
+| 6. Workers, network and media | 31 | 7 | 15 | 9 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
@@ -179,7 +177,6 @@ Then special hardware and services for few apps. Nothing in milestone 7 waits fo
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 204 | [Preempt a job that computes past its slice](workers/14-preempt-a-job-past-its-slice.md) | workers | L |  |
 | 209 | [Open serial ports from a worker job](media/13-serial-ports.md) | media | L | 1 |
 | 212 | [Exchange HID reports with a device from a worker job](media/14-hid-devices.md) | media | L |  |
 | 185 | [Read system load and the process list with a Telemetry module](media/12-telemetry.md) | media | L |  |
