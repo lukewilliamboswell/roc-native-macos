@@ -94,7 +94,8 @@ enum AssetPicturesTests {
             try check(pictures.isSettled, "A picture that nobody wants is still waited for.")
             decoder.gate.signal()
             decoder.gate.signal()
-            pictures.finishForTest()
+            // The queue has done all that it was given.
+            AssetPictures.queue.sync {}
             var done = false
             MainActorHop.post { done = true }
             try MainLoop.wait { done }

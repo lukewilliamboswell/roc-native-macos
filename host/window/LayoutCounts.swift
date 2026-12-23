@@ -17,19 +17,15 @@ enum LayoutCounts {
     /// The counts of a native window that has no `WindowHost` yet.
     private static var opening: (work: WorkCounters, sizes: SizeRequests)?
 
-    #if HOST_TEST
-    static weak var watched: NSView?
-    static var watchedRequests = 0
-    /// Calls from a view that belongs to no window.
-    static var unowned = 0
-
-    static func remove() {
-        if installed { exchange() }
-    }
-    #endif
+    /// Calls from a view that belongs to no window, so that nothing has them.
+    private(set) static var unowned = 0
 
     static func install() {
         if !installed { exchange() }
+    }
+
+    static func remove() {
+        if installed { exchange() }
     }
 
     static func charging(_ window: @autoclosure () -> WindowHost?, _ update: () throws -> Void) rethrows {
@@ -89,19 +85,14 @@ enum LayoutCounts {
     }
 
     private static func add(_ op: WorkOp, _ view: NSView) {
-        #if HOST_TEST
-        if op == .sizeRequest, view === watched { watchedRequests += 1 }
-        #endif
-        let window = window(of: view)
-        #if HOST_TEST
-        if window == nil, opening == nil { unowned += 1 }
-        #endif
-        if let window {
+        if let window = window(of: view) {
             window.work[op] += 1
             if op == .sizeRequest { window.sizeRequests.add(view, of: element(of: view, in: window)) }
-        } else {
+        } else if opening != nil {
             opening?.work[op] += 1
             if op == .sizeRequest { opening?.sizes.add(view, of: nil) }
+        } else {
+            unowned += 1
         }
     }
 

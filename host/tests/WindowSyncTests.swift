@@ -354,7 +354,7 @@ enum WindowSyncTests {
 
             let setup = host.primaryWindow.work
             host.timed(.mount) { [0] + element("ui-text", id: 1) + text("Label") }
-            LayoutCounts.unowned = 0
+            let unowned = LayoutCounts.unowned
             let changed = step { host.timed(event: event) { [0] + attribute("font-size", "23") } }
             let deferred = step { host.timed(layout: false, event: event) { [0] + attribute("font-size", "11") } }
             // AppKit asks for sizes while no turn or update runs.
@@ -362,7 +362,7 @@ enum WindowSyncTests {
             let later = step { host.timed(event: event) { [0] + element("ui-button", id: 2) } }
             try check(changed.sizeRequest > 0 && deferred.sizeRequest > 0 && idle.sizeRequest == 3,
                       "The steps asked for \(changed.sizeRequest), \(deferred.sizeRequest) and \(idle.sizeRequest) sizes.")
-            try check(LayoutCounts.unowned == 0, "\(LayoutCounts.unowned) calls from new views counted for no window.")
+            try check(LayoutCounts.unowned == unowned, "\(LayoutCounts.unowned - unowned) calls from new views counted for no window.")
             tick.finish()
             try check(recording.writer.stop() == .complete, "Recording failed.")
 

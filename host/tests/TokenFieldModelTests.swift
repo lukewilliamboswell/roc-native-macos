@@ -265,16 +265,17 @@ enum TokenFieldModelTests {
             let f = try Fixture(["a"], presentation: .labeled)
             defer { f.stop() }
             _ = try f.focus()
-            LayoutCounts.watched = f.field
-            defer { LayoutCounts.watched = nil }
+            @MainActor func requests() -> Int64 {
+                f.host.primaryWindow.sizeRequests.rows.filter { $0.view == "\(type(of: f.field))" }.reduce(0) { $0 + $1.count }
+            }
             // The guard drops repeats, never a change. The app writes its
             // own tokens while the editor stays open.
             for tokens in [["a", "b", "c"], ["a"], ["d"]] {
-                let before = LayoutCounts.watchedRequests
+                let before = requests()
                 f.host.apply([0] + Fixture.tokens(tokens))
                 try check(f.field.editor != nil, "The write should leave the editor open.")
                 try f.checkTokens(tokens, "The write should show.")
-                let asked = LayoutCounts.watchedRequests - before
+                let asked = requests() - before
                 try check(asked >= 1 && asked <= 4, "Writing \(tokens) made the field ask for \(asked) new sizes.")
             }
         },

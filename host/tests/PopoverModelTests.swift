@@ -405,7 +405,7 @@ enum PopoverModelTests {
         try check(entry.nativeWindow == nil, "AppKit showed before a valid anchor and content arrived.")
         host.apply([0] + controls)
         let native = try require(entry.nativeWindow, "The real popover did not attach.")
-        let appKit = try require(entry.nativePopover, "The popover did not use AppKit.")
+        let appKit = try require((entry.presenter as? NativePopover)?.popover, "The popover did not use AppKit.")
         try check(host.window(for: native) === host.primaryWindow && native !== window,
                   "The popover window did not route to its owner.")
         try check(host.node(13).view?.window === native, "Wrapped content did not appear inside the native popover.")

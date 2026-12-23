@@ -154,7 +154,7 @@ final class AssetPictures {
     private struct WeakView { weak var value: Picture? }
 
     static let shared = AssetPictures()
-    private nonisolated static let queue = DispatchQueue(label: "roc-native-macos.pictures", qos: .userInitiated)
+    nonisolated static let queue = DispatchQueue(label: "roc-native-macos.pictures", qos: .userInitiated)
 
     /// A picture that fills a 5K display takes 59 MB. So the last one stays
     /// when its view goes, and small ones stay by the hundred.
@@ -316,11 +316,6 @@ final class AssetPictures {
         guard !isSettled else { return }
         await withCheckedContinuation { settling.append($0) }
     }
-
-    #if HOST_TEST
-    /// Wait until the queue has done all that it was given.
-    func finishForTest() { Self.queue.sync {} }
-    #endif
 
     private func settle() {
         guard isSettled else { return }

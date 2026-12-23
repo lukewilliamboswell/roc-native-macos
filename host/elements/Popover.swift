@@ -79,7 +79,7 @@ final class PopoverHost {
     private var child: NSView?
     private var page: PageView?
     let node: Node
-    private let presenter: any PopoverPresenting
+    let presenter: any PopoverPresenting
     private let dispatch: (PopoverHost, UInt64) -> Bool
 
     init(_ node: Node, presenter: (any PopoverPresenting)? = nil, dispatch: @escaping (PopoverHost, UInt64) -> Bool) {
@@ -102,10 +102,6 @@ final class PopoverHost {
         guard showing, let shownAnchor, let shownWindow else { return false }
         return shownAnchor.window === shownWindow && !shownAnchor.bounds.isEmpty
     }
-
-    #if HOST_TEST
-    var nativePopover: NSPopover? { (presenter as? NativePopover)?.popover }
-    #endif
 
     func requestDismissal() -> Bool {
         guard alive, node.popoverPresented, holder != nil, !awaitingAnswer,
