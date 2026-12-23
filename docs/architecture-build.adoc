@@ -192,10 +192,12 @@ depends on where the checkout is. Relative paths from
 `blueprint run build -- --platform --native` is the build for work in
 progress. It keeps its objects under `build/host-dev-<target>` and the
 driver compiles only the files a change reaches, in the module and in
-those that import it. It keeps the release flags, so the import audit
-still holds. Its `libhost.fingerprint` starts with `development`, and
-`build -- --platform`, the full gate and the bundle do not accept it. Those
-compile from an empty directory.
+those that import it. It has the flags of a release and
+`-enable-testing`, so that a test can import a module's internal
+declarations. The import audit checks this host too. Its
+`libhost.fingerprint` starts with `development`, and `build -- --platform`,
+the full gate and the bundle do not accept it. Those compile from an empty
+directory.
 
 [#targets]
 == Targets

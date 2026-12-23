@@ -91,6 +91,11 @@ Build := [].{
 	development_dir : HostTarget -> Str
 	development_dir = |target| "build/host-dev-${target.roc}"
 
+	## What a development build adds for each module: a test can import its
+	## internal declarations.
+	development_flags : List(Str)
+	development_flags = ["-enable-testing"]
+
 	## What a development build records in place of a fingerprint. The gate,
 	## the bundle and a release accept only a host compiled from clean.
 	development_fingerprint : Str -> Str
@@ -276,7 +281,7 @@ Build := [].{
 	## The swiftc arguments for one of the host's modules for a target, run
 	## from the target's objects directory two levels below the checkout.
 	## A development build keeps the driver's records and compiles only what
-	## changed. It keeps every other flag, so the import audit still holds.
+	## changed, with `development_flags` added. The import audit holds for both.
 	## Framework autolinking and FORCE_LOAD symbols are off: the frameworks
 	## the host links are exactly those the catalog generates stubs for.
 	## Objective-C selector stubs are off too: from Swift 6.3, Swift's

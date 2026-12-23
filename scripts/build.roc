@@ -284,7 +284,8 @@ compile! = |target, sources, dir, library, mode| {
 	root = cwd!()?
 	groups = HostModules.groups(HostModules.host, sources)
 	warnings = allow_warnings!()
-	compiles = groups.map(|group| { group, args: Build.swiftc_args(target, group, warnings) })
+	added = if (mode == Development) Build.development_flags else []
+	compiles = groups.map(|group| { group, args: added.concat(Build.swiftc_args(target, group, warnings)) })
 	match mode {
 		Clean | Separate => fresh!(dir)?
 		Development => SwiftRecords.keep!(dir, compiles, { headers: HostSources.headers!()?, facts: [capture!("swiftc", ["--version"])?, capture!("xcodebuild", ["-version"])?, "checkout ${root}"] })?

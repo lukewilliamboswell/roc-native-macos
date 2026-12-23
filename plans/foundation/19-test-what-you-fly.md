@@ -98,8 +98,9 @@ This is a step of its own, apart from the table. The build of the tests sets `HO
 
 The development host and the host tests share the objects of the host's modules, built with `-O`, because that is what ships. The test modules stay at `-Onone`. The generic code that `-Onone` leaves in can need symbols that the catalog lacks, and calls in the frames beneath Roc that `Build.park_check` refuses.
 
-- The development host gains `-enable-testing`, which `@testable` needs, and line tables. A release has neither, so the full gate still compiles its own host.
-- `-enable-testing` keeps code that `-O` removes. If the audit then names more than a few symbols of the Swift runtime, stop and decide again. No symbol joins the catalog only to silence it.
+- The development host is built with `-enable-testing`, which `@testable` needs, and needs no symbol that the catalog lacks. A release is built without it, so the full gate still compiles its own host.
+- A development build accepts a host that was compiled from clean, which has no `-enable-testing`. The runner can't link that one, so step 10 ends this for the host tests.
+- The objects gain line tables when the runner links them. Its debug map leads a debugger to them. Roc's linker leaves that map out of an app.
 - The host is built without autolinking, so the link of the runner names its frameworks.
 - A debugger shows fewer variables of the host, and less exact lines in inlined frames. A failed check keeps its file and line, which come from the test modules.
 
@@ -107,19 +108,18 @@ The development host and the host tests share the objects of the host's modules,
 
 Each lands alone, with the suites that it touches:
 
-1. The development host with `-enable-testing` and line tables, and a clean audit.
-2. `Signposts`, `Observe`, `ObserveWriter`, `ObserveSampler`, `Audio`.
-3. `HandleTable`.
-4. `SurfaceMetal`, `Drawing`.
-5. `AudioAnalysis`.
-6. `FileService`, `Files`, `Http`.
-7. `Runtime`, `ZigRuntime`, `Host.apply`.
-8. `WorkerSchedule`.
-9. `FileJobs`, `FilesInFlight`, `WaitBoard`, `WorkerThread`, `SqliteDatabase`.
-10. `LayoutCounts`, `AssetPictures`, `Popover`, `Sheets`, `Alerts`, `WindowHost`. Sheets and alerts come with row 2 of the table above.
-11. Link the runner with the shared objects, remove `HOST_TEST`, and refuse the name under `host/`.
+1. `Signposts`, `Observe`, `ObserveWriter`, `ObserveSampler`, `Audio`.
+2. `HandleTable`.
+3. `SurfaceMetal`, `Drawing`.
+4. `AudioAnalysis`.
+5. `FileService`, `Files`, `Http`.
+6. `Runtime`, `ZigRuntime`, `Host.apply`.
+7. `WorkerSchedule`.
+8. `FileJobs`, `FilesInFlight`, `WaitBoard`, `WorkerThread`, `SqliteDatabase`.
+9. `LayoutCounts`, `AssetPictures`, `Popover`, `Sheets`, `Alerts`, `WindowHost`. Sheets and alerts come with row 2 of the table above.
+10. Link the runner with the shared objects, add their line tables, remove `HOST_TEST`, and refuse the name under `host/`.
 
-Steps 3, 5 and 8 show in a bench or a recording that the counts and the closure cost no allocation.
+Steps 2, 4 and 7 show in a bench or a recording that the counts and the closure cost no allocation.
 
 ### What stays
 
