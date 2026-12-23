@@ -493,7 +493,7 @@ package final class DrawingSurface: NSView {
     private var background: NSColor = .clear
     private(set) var displayPaced = false
     private var trail: TrailSpec?
-    private var resetWord: String?
+    private var resetWord = "0"
     package private(set) var label = ""
     private var surfaceAccessibility = SurfaceAccessibility()
     private var descriptionDetails: String?
@@ -603,9 +603,10 @@ package final class DrawingSurface: NSView {
                 layer?.contents = nil
             }
         case "reset":
-            // A new value (not the first) clears the trail.
-            if resetWord != nil, resetWord != value { clearHistory() }
-            resetWord = value
+            // A new value clears the trail.
+            let next = value ?? "0"
+            if resetWord != next { clearHistory() }
+            resetWord = next
         case "label":
             label = word
             markAccessibilityChanged()

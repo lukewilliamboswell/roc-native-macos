@@ -1197,6 +1197,21 @@ enum WindowFrameModelTests {
                 try check(surfaces[1].frames == 1, "The surface did not draw with its shader.")
             }
         },
+        // An app says nothing of a reset until its first one.
+        Case("WindowFrameModelTests.firstResetClearsTheTrail") {
+            try withHeldSetup({ nil }) { host, surfaces, _ in
+                let surface = surfaces[0]
+                surface.tick(at: 1)
+                host.apply([0] + attr("scene", "fill adaptive:0000ff:0000ff rect 0 0 10 10", 2))
+                surface.tick(at: 1.1)
+                let trail = surface.probe(25, 25)
+                try check(trail[3] > 20, "The figure left no trail: \(trail).")
+                host.apply([0] + attr("reset", "1", 2))
+                surface.tick(at: 1.2)
+                let after = surface.probe(25, 25)
+                try check(after[3] == 0, "The first reset kept the trail: \(after).")
+            }
+        },
         // The setup ends only when the test lets it, so nothing here can wait for it.
         Case("WindowFrameModelTests.theAppRunsWhileMetalIsSetUp") {
             guard let renderer = try SurfaceMetalTests.readyRenderer() else { return }
