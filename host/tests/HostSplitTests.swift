@@ -71,13 +71,17 @@ enum HostSplitTests {
     /// A synthesized native key needs a window number, which a deferred window lacks.
     static func makeHost(window: NSWindow? = nil, services: ServiceRegistry = ServiceRegistry(),
                          deferredWindow: Bool = true, nativeKeys: Bool = false) -> Host {
-        _ = NSApplication.shared
-        let frame = NSRect(x: 0, y: 0, width: 360, height: 200)
-        let window = window ?? (nativeKeys
-            ? HostWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: deferredWindow)
-            : NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: deferredWindow))
+        let window = window ?? makeWindow(deferred: deferredWindow, nativeKeys: nativeKeys)
         window.isReleasedWhenClosed = false
         return Host(window: window, services: services)
+    }
+
+    static func makeWindow(deferred: Bool = true, nativeKeys: Bool = false) -> NSWindow {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 200)
+        return nativeKeys
+            ? HostWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: deferred)
+            : NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: deferred)
     }
 
     private static func withMountCallback(in window: NSWindow? = nil, _ test: (Host) throws -> Void) throws {

@@ -79,7 +79,7 @@ package final class Host: NSObject {
     lazy var menuMirror = Menus.Mirror(standard: Menus.standard, blocked: { [weak self] node in
         guard let self else { return true }
         guard let owner = self.window(of: node) ?? self.activeWindow else { return true }
-        return owner.sheetOwner != nil || owner.window.attachedSheet != nil
+        return owner.sheetOwner != nil || owner.attachedSheet != nil
             || owner.drivenSheet != nil || owner.drivenAlert != nil || owner.alertFocusHeld
     }, toolbarMenuAvailable: { [weak self] node in
         self?.window(of: node)?.toolbar.isAvailable(node) == true

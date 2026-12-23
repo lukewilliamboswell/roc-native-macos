@@ -176,7 +176,7 @@ extension WindowHost: FocusWindow {
     }
 
     @discardableResult func setFocus(_ view: NSView?) -> Bool {
-        guard window.attachedSheet == nil else { return false }
+        guard attachedSheet == nil else { return false }
         if let field = view as? EditableLabel, !field.standalone, let target = focusNode(field) {
             var row = target
             while let parent = row.parent {
@@ -216,7 +216,7 @@ extension WindowHost: FocusWindow {
     }
 
     private func revealedFocusView(_ node: Node) -> NSView? {
-        guard window.attachedSheet == nil, node.attrs["enabled"] != "false" else { return nil }
+        guard attachedSheet == nil, node.attrs["enabled"] != "false" else { return nil }
         var ancestor = node
         while ancestor !== root, let parent = ancestor.parent {
             // An offscreen template row may not have views yet. Inspect

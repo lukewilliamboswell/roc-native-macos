@@ -179,11 +179,6 @@ final class AlertPresentations {
 extension WindowHost {
     func syncAlerts(using host: Host) {
         for entry in alerts.ordered { Self.validateAlert(entry.node) }
-        #if HOST_TEST
-        let native = Settings.current.alerts || didShowNativeAlert != nil
-        #else
-        let native = Settings.current.alerts
-        #endif
         alerts.synchronize { entry, buttons in
             // Driven alerts suspend requests to the owning window for the
             // same interval as native alerts, through the last dismissal.
@@ -191,7 +186,7 @@ extension WindowHost {
                 alertFocusHeld = true
                 beginFocusSheet()
             }
-            if native { showAlert(entry, buttons: buttons, host: host) }
+            if let sheetPresenter { showAlert(entry, buttons: buttons, host: host, with: sheetPresenter) }
         }
         // A sheet follows the page while it waits behind another and while it
         // is up.
@@ -208,7 +203,7 @@ extension WindowHost {
     }
 
     func restoreAlertFocus() {
-        if alertFocusHeld, alerts.ordered.isEmpty, window.attachedSheet == nil {
+        if alertFocusHeld, alerts.ordered.isEmpty, attachedSheet == nil {
             alertFocusHeld = false
             endFocusSheet()
         }
@@ -267,15 +262,18 @@ extension WindowHost {
         return alert
     }
 
-    private func showAlert(_ entry: AlertPresentations.Presentation, buttons: [Node], host: Host) {
+    private func showAlert(_ entry: AlertPresentations.Presentation, buttons: [Node], host: Host, with presenter: any SheetPresenting) {
         let alert = Self.nativeAlert(entry.node, buttons: buttons)
         entry.nativeAlert = alert
         entry.keyEquivalents = buttons.enumerated().map { index, node in
             if node.attrs["role"] == "cancel" { return "\u{1b}" }
             return index == 0 ? "\r" : ""
         }
-        entry.endSheet = { [weak self, alert] in self?.window.endSheet(alert.window) }
-        alert.beginSheetModal(for: window) { [weak host, weak self, weak node = entry.node, id = entry.id] response in
+        entry.endSheet = { [weak self, alert] in
+            guard let self else { return }
+            presenter.end(alert.window, on: window)
+        }
+        presenter.begin(alert, on: window) { [weak host, weak self, weak node = entry.node, id = entry.id] response in
             guard let host, let self, let node, !halted, !host.engine.dropped,
                   self.host === host else { return }
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
@@ -290,9 +288,6 @@ extension WindowHost {
             }
         }
         applyAlertKeys(entry, buttons: alert.buttons)
-        #if HOST_TEST
-        didShowNativeAlert?(alert)
-        #endif
     }
 
     private func applyAlertKeys(_ entry: AlertPresentations.Presentation, buttons: [NSButton]) {
@@ -302,7 +297,7 @@ extension WindowHost {
     }
 
     func restoreAlertKeys() {
-        guard let sheet = window.attachedSheet else { return }
+        guard let sheet = attachedSheet else { return }
         for entry in alerts.ordered {
             if let alert = entry.nativeAlert, alert.window === sheet {
                 applyAlertKeys(entry, buttons: alert.buttons)
@@ -314,7 +309,7 @@ extension WindowHost {
     /// AppKit can reassign keys as it promotes a queued sheet. Restore
     /// their assignments before routing the next key on that sheet.
     func alertKey(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown, let sheet = event.window, sheet === window.attachedSheet else { return false }
+        guard event.type == .keyDown, let sheet = event.window, sheet === attachedSheet else { return false }
         for entry in alerts.ordered {
             guard let alert = entry.nativeAlert, alert.window === sheet else { continue }
             let buttons = alert.buttons

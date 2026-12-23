@@ -1,6 +1,31 @@
 import AppKit
 import HostCore
 
+/// Opens the sheets and alerts of a window. One is attached and the others
+/// wait in the order in which they came, but a critical alert goes on top.
+@MainActor
+protocol SheetPresenting: AnyObject {
+    func attached(to owner: NSWindow) -> NSWindow?
+    func begin(_ sheet: NSWindow, on owner: NSWindow, ended: @escaping () -> Void)
+    func begin(_ alert: NSAlert, on owner: NSWindow, ended: @escaping (NSApplication.ModalResponse) -> Void)
+    func end(_ sheet: NSWindow, on owner: NSWindow)
+}
+
+@MainActor
+final class NativeSheets: SheetPresenting {
+    func attached(to owner: NSWindow) -> NSWindow? { owner.attachedSheet }
+
+    func begin(_ sheet: NSWindow, on owner: NSWindow, ended: @escaping () -> Void) {
+        owner.beginSheet(sheet) { _ in ended() }
+    }
+
+    func begin(_ alert: NSAlert, on owner: NSWindow, ended: @escaping (NSApplication.ModalResponse) -> Void) {
+        alert.beginSheetModal(for: owner, completionHandler: ended)
+    }
+
+    func end(_ sheet: NSWindow, on owner: NSWindow) { owner.endSheet(sheet) }
+}
+
 /// Ordinary alerts and form sheets share AppKit's native submission order.
 /// A driven run uses this sequence to identify the same input target.
 @MainActor
@@ -160,12 +185,6 @@ extension WindowHost {
                 entry.content.window.setAccessibilityLabel(label)
             }
         }
-        let showsNative = Settings.current.alerts && Settings.current.screen != .virtual
-        #if HOST_TEST
-        let useNativeSheet = showsNative || showsNativeSheetsForTests
-        #else
-        let useNativeSheet = showsNative
-        #endif
         sheets.synchronize { entry in
             beginFocusSheet()
             // A token editor can defer native close past page teardown.
@@ -175,18 +194,18 @@ extension WindowHost {
                 guard let self, let host, self.host === host else { return }
                 self.endFocusSheet()
             }
-            guard useNativeSheet else {
+            guard let sheetPresenter else {
                 entry.end = releaseFocus
                 return
             }
             let native = entry.content.window
             entry.end = { [weak self, weak native] in
                 guard let self, let native else { return }
-                window.endSheet(native)
+                sheetPresenter.end(native, on: window)
                 native.orderOut(nil)
                 releaseFocus()
             }
-            window.beginSheet(native) { [weak host, weak self, id = entry.id] _ in
+            sheetPresenter.begin(native, on: window) { [weak host, weak self, id = entry.id] in
                 guard let host, let self, sheets.completed(id) else { return }
                 releaseFocus()
                 host.post { [weak host] in host?.sync() }

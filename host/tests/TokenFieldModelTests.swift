@@ -34,7 +34,7 @@ enum TokenFieldModelTests {
             var batch: [UInt8] = [0]
             if presentation != .inline && presentation != .labeled && presentation != .document {
                 let owner = host.primaryWindow
-                owner.showsNativeSheetsForTests = presentation == .sheet
+                owner.sheetPresenter = presentation == .sheet ? NativeSheets() : nil
                 owner.window.setFrameOrigin(NSPoint(x: -2400, y: -1600))
                 owner.window.makeKeyAndOrderFront(nil)
             }

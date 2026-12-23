@@ -687,7 +687,7 @@ enum FileServiceTests {
         try ServiceTableTests.recording(.core) { host in
             let owner = host.primaryWindow
             let files = try require(host.fileService, "Missing file service.")
-            owner.showsNativeSheetsForTests = true
+            owner.sheetPresenter = NativeSheets()
             owner.window.makeKeyAndOrderFront(nil)
             defer { owner.window.orderOut(nil) }
 

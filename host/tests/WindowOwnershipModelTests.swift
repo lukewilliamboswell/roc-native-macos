@@ -578,7 +578,7 @@ enum WindowOwnershipModelTests {
         Case("WindowOwnershipModelTests.nativeSheetsQueueAndEndOnRetire", process: .own) {
             try AlertTests.withHost { host in
                 let owner = host.primaryWindow
-                owner.showsNativeSheetsForTests = true
+                owner.sheetPresenter = NativeSheets()
                 owner.window.makeKeyAndOrderFront(nil)
                 defer { owner.window.orderOut(nil) }
 
@@ -693,7 +693,7 @@ enum WindowOwnershipModelTests {
         Case("WindowOwnershipModelTests.focusRefFromAListRowStaysInTheAttachedSheet", process: .own) {
             try AlertTests.withHost { host in
                 let owner = host.primaryWindow
-                owner.showsNativeSheetsForTests = true
+                owner.sheetPresenter = NativeSheets()
                 owner.window.makeKeyAndOrderFront(nil)
                 defer { owner.window.orderOut(nil) }
                 var batch: [UInt8] = [0]

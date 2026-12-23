@@ -48,10 +48,9 @@ final class WindowHost {
     private(set) var popovers: [PopoverHost] = []
     var closedForPopovers = false
     var alertFocusHeld = false
-    #if HOST_TEST
-    var didShowNativeAlert: ((NSAlert) -> Void)?
-    var showsNativeSheetsForTests = false
-    #endif
+    /// Nil in a spec, which answers sheets and alerts that don't open.
+    var sheetPresenter: (any SheetPresenting)? = Settings.current.alerts ? NativeSheets() : nil
+    var attachedSheet: NSWindow? { sheetPresenter?.attached(to: window) ?? window.attachedSheet }
     var syncChanges = SyncChanges()
     var work = WorkCounters()
     /// The size requests in `work` that no update has taken yet.
@@ -89,7 +88,7 @@ final class WindowHost {
     }
     var hasWindowDeclaration: Bool { declaration != nil }
     var hasAttachedSheet: Bool {
-        window.attachedSheet != nil || drivenSheet != nil || drivenAlert != nil || focusSheetCount != 0
+        attachedSheet != nil || drivenSheet != nil || drivenAlert != nil || focusSheetCount != 0
     }
     private var workBaseline = WorkCounters()
     private var pendingWork = WorkCounters()

@@ -229,9 +229,8 @@ enum InputOrderTests {
             for closing in [false, true] {
                 try withDraft { host, _ in
                     let owner = host.primaryWindow
-                    var opened = 0
-                    owner.didShowNativeAlert = { _ in opened += 1 }
-                    defer { owner.didShowNativeAlert = nil }
+                    let sheets = QueuedSheets()
+                    owner.sheetPresenter = sheets
                     AlertTests.answer = { _ in [0] + AlertTests.alert("Save?", id: 200) }
                     if closing {
                         host.windowDidCommitClose(owner.window)
@@ -241,7 +240,7 @@ enum InputOrderTests {
                     }
                     try MainLoop.wait { !host.canTurn() }
                     try expect([commit], "Quitting dropped the text that was being edited.")
-                    try check(opened == 0, "An alert that nobody can answer opened.")
+                    try check(sheets.alerts.isEmpty, "An alert that nobody can answer opened.")
                 }
             }
         },

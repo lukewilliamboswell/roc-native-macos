@@ -32,7 +32,7 @@ extension Host {
     /// The local monitor must leave foreign windows and blocked owners alone.
     func key(_ event: NSEvent, menu: NSMenu? = NSApp?.mainMenu) -> NSEvent? {
         guard let origin = event.window, let owner = window(for: origin),
-              origin.attachedSheet == nil, owner.window.attachedSheet == nil,
+              origin.attachedSheet == nil, owner.attachedSheet == nil,
               let name = Host.keyName(event) else { return event }
 
         let popover = owner.popovers.first { $0.nativeWindow === origin }
@@ -184,7 +184,7 @@ extension WindowHost {
     func hearAfterResponder(_ event: NSEvent?) -> Bool {
         guard let event, let key = responderShortcut, key.event === event,
               let host, let origin = event.window, host.window(for: origin) === self,
-              origin.attachedSheet == nil, window.attachedSheet == nil else { return false }
+              origin.attachedSheet == nil, attachedSheet == nil else { return false }
         responderShortcut = nil
         if host.hearInDocument(down: true, key: key.name, code: key.code, flags: key.flags, inText: key.inText,
                                scope: .afterResponder, in: self) == true {
