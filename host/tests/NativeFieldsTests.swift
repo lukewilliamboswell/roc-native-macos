@@ -217,9 +217,11 @@ enum NativeFieldsTests {
                 host.setAttr(node, "value", "Old")
                 field.selectItem(at: 1)
                 try check(events == [event(combo, "Paris")], "Selection should send the item text even before AppKit changes stringValue.")
+                try MainLoop.wait { host.pending.posted == 0 }
                 try step(host, "choose-at", ["1", "combo-box#", "1", "North Sydney"])
                 try check(host.shown(node) == "North Sydney" && events.last == event(combo, "North Sydney"),
                           "A located choose should display and send the matching suggestion.")
+                try MainLoop.wait { host.pending.posted == 0 }
                 switch host.perform(.init(k: 1, verb: "choose-at", fields: ["1", "combo-box", "City", "Missing"])) {
                 case .failed(_, let located):
                     try check(located?.candidates == ["North Sydney", "Paris"], "The failure should list available suggestions.")

@@ -16,30 +16,33 @@ final class TextFieldFixture {
     private(set) var events: [(name: String, payload: String)] = []
     private var stub: EngineStubResults
     private var replies = [RocList]()
+    private var nextReplies = [RocList]()
     var window: NSWindow { host.primaryWindow.window }
     var editor: NSTextView? { editing.editor }
 
-    private static func listener(_ name: String, id: UInt32) -> [UInt8] {
+    static func listener(_ name: String, id: UInt32, policies: UInt32 = 0) -> [UInt8] {
         var bytes: [UInt8] = [11]
         Wire.putU32(&bytes, 1)
         Wire.putU32(&bytes, id)
         Wire.putStr(&bytes, name)
         bytes.append(0)
-        Wire.putU32(&bytes, 0)
+        Wire.putU32(&bytes, policies)
         return bytes
     }
 
-    init(kind: String, value: String, selection: String?) throws {
+    /// `edited` pairs the value with its listener as `Engine.attr_edited` does.
+    init(kind: String, value: String, selection: String?, edited: Bool = false) throws {
         precondition(Self.current == nil)
+        let policies: UInt32 = edited ? 64 : 0
         var batch: [UInt8] = [0] + AlertTests.elem(kind, 1, in: 0)
         batch += AlertTests.attr("value", value, at: 1)
         batch += AlertTests.attr("enabled", "true", at: 1)
         if let selection {
             batch += AlertTests.attr("selection", selection, at: 1)
-            batch += Self.listener("edit", id: 2)
+            batch += Self.listener("edit", id: 2, policies: policies)
             batch += Self.listener("select", id: 3)
         } else {
-            batch += Self.listener("input", id: 1)
+            batch += Self.listener("input", id: 1, policies: policies)
         }
         host = HostSplitTests.makeHost()
         stub = HostSplitTests.mountStub(batch: batch)
@@ -48,7 +51,7 @@ final class TextFieldFixture {
                 if let fixture = TextFieldFixture.current {
                     let name = handler == 1 ? "input" : (handler == 2 ? "edit" : "select")
                     fixture.events.append((name, String(decoding: payload.bytes, as: UTF8.self)))
-                    fixture.stub.event.cmds = .empty
+                    fixture.stub.event.cmds = fixture.nextReplies.isEmpty ? .empty : fixture.nextReplies.removeFirst()
                     roc_test_engine_set_results(fixture.stub)
                 }
             }
@@ -90,10 +93,40 @@ final class TextFieldFixture {
     }
 
     func respond(value: String? = nil, selection: String? = nil, selectionFirst: Bool = false) {
-        let bytes = attributes(value, selection, selectionFirst)
-        let reply = bytes.isEmpty ? RocList.empty : RocList.ownedBytes(bytes)
-        replies.append(reply)
-        stub.event.cmds = reply
+        stub.event.cmds = reply(attributes(value, selection, selectionFirst))
         roc_test_engine_set_results(stub)
     }
+
+    /// One reply for each of the next turns. Nil leaves the value alone.
+    func respondInTurn(_ values: [String?]) {
+        nextReplies = values.map { reply(attributes($0, nil, false)) }
+        stub.event.cmds = nextReplies.removeFirst()
+        roc_test_engine_set_results(stub)
+    }
+
+    private func reply(_ bytes: [UInt8]) -> RocList {
+        let reply = bytes.isEmpty ? RocList.empty : RocList.ownedBytes(bytes)
+        replies.append(reply)
+        return reply
+    }
+
+    /// What AppKit does when the person types in the focused control.
+    func type(_ text: String, at location: Int) throws {
+        let editor = try require(editor, "Typing needs an editor.")
+        editor.setSelectedRange(NSRange(location: location, length: 0))
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
+    func compose(_ text: String, at location: Int) throws {
+        let editor = try require(editor, "Composing needs an editor.")
+        editor.setSelectedRange(NSRange(location: location, length: 0))
+        editor.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0),
+                             replacementRange: editor.selectedRange())
+        try check(editor.hasMarkedText(), "The text system did not compose marked text.")
+    }
+
+    /// Until the main queue runs, each edit waits for its turn.
+    func holdTurns() { host.afterInput {} }
+
+    func settle() throws { try MainLoop.wait { self.host.pending.posted == 0 } }
 }

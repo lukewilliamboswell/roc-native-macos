@@ -41,6 +41,132 @@ enum TextEditingTests {
                           "\(kind) must preserve the caret on a same-length rewrite.")
             }
         },
+        Case("TextEditingTests.silenceAcceptsAnEditedAttribute") {
+            for kind in ["ui-text-field", "ui-secure-field", "ui-search-field", "ui-combo-box", "ui-text-area"] {
+                let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                try f.type("x", at: 1)
+                try f.type("y", at: 2)
+                try check(f.events.map(\.payload) == ["axbc", "axybc"] && editor.string == "axybc"
+                    && editor.selectedRange().location == 3, "\(kind) must keep each edit answered with nothing.")
+                try check(editor.undoManager?.canUndo == true, "\(kind) must keep Undo when an edit is accepted.")
+                f.respond(value: "axybc")
+                try f.type("z", at: 3)
+                try check(editor.string == "axybc" && editor.selectedRange().location == 3,
+                          "\(kind) must restore the text of a refused edit.")
+                f.respond(value: "axyb")
+                try f.type("z", at: 5)
+                try check(editor.string == "axyb" && f.window.firstResponder === editor, "\(kind) must show the limited text.")
+                f.respond()
+                try f.type("w", at: 1)
+                f.apply(value: "awxyb!")
+                try check(editor.string == "awxyb!" && editor.selectedRange().location == 3,
+                          "\(kind) must show the app's last value and keep the caret by the same text.")
+                try check(f.events.count == 5, "A host rewrite must not send input.")
+            }
+        },
+        Case("TextEditingTests.aWaitingEditKeepsItsText") {
+            for kind in ["ui-text-field", "ui-text-area"] {
+                for (replies, shown) in [(["abc", nil], "axybc"), ([nil, "axbc"], "axbc"), (["A", "AXY"], "AXY")] as [([String?], String)] {
+                    let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)
+                    defer { f.stop() }
+                    let editor = try f.focus()
+                    f.holdTurns()
+                    try f.type("x", at: 1)
+                    try f.type("y", at: 2)
+                    f.respondInTurn(replies)
+                    f.apply(value: "from a worker")
+                    try check(f.events.isEmpty && editor.string == "axybc", "\(kind) lost text that the app had not heard.")
+                    try f.settle()
+                    try check(f.events.map(\.payload) == ["axbc", "axybc"], "\(kind) must send each edit in its own turn.")
+                    try check(editor.string == shown && editor.undoManager?.canUndo == (shown == "axybc"),
+                              "\(kind) shows \(editor.string) and not \(shown).")
+                }
+            }
+        },
+        Case("TextEditingTests.anEditWithoutATurnShowsTheAppsText") {
+            let f = try TextFieldFixture(kind: "ui-text-field", value: "abc", selection: nil, edited: true)
+            defer { f.stop() }
+            let editor = try f.focus()
+            f.holdTurns()
+            try f.type("x", at: 1)
+            f.host.apply([0] + AlertTests.attr("value", "new", at: 1) + TextFieldFixture.listener("input", id: 3, policies: 64))
+            try check(editor.string == "axbc", "The edit still waits.")
+            try f.settle()
+            try check(editor.string == "new", "The handler of the edit was gone, so the field must show the app's text.")
+        },
+        Case("TextEditingTests.aBatchThatEndsACompositionSendsIt") {
+            for selection in [nil, "3,3"] as [String?] {
+                let f = try TextFieldFixture(kind: "ui-text-field", value: "abc", selection: selection, edited: true)
+                defer { f.stop() }
+                _ = try f.focus()
+                try f.compose("に", at: 3)
+                f.host.apply([0] + AlertTests.attr("value", "from a worker", at: 1) + AlertTests.attr("enabled", "false", at: 1))
+                try f.settle()
+                let field = try require(f.node.view as? NSTextField, "Expected a field.")
+                try check(f.events.map(\.payload) == [(selection == nil ? "" : "4,4\n") + "abcに"],
+                          "Disabling the field dropped the composed text: \(f.events).")
+                try check(field.stringValue == "abcに" && !field.isEnabled, "The field shows \(field.stringValue).")
+            }
+        },
+        Case("TextEditingTests.quittingInATurnSendsTheComposedText") {
+            for kind in ["ui-text-field", "ui-text-area"] {
+                let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                try f.compose("に", at: 3)
+                f.host.turnQueue.beginApply()
+                f.host.finishInput()
+                f.host.turnQueue.endApply()
+                f.host.post {}
+                try f.settle()
+                try check(f.events.map(\.payload) == ["abcに"] && editor.string == "abcに", "\(kind) dropped the composed text.")
+            }
+        },
+        Case("TextEditingTests.editedAttributeAndComposition") {
+            for kind in ["ui-text-field", "ui-text-area"] {
+                let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                try f.compose("に", at: 3)
+                f.apply(value: "later")
+                try f.settle()
+                try check(editor.hasMarkedText() && editor.string == "abcに" && f.events.isEmpty,
+                          "\(kind) must leave an unfinished composition alone.")
+                editor.unmarkText()
+                try f.settle()
+                try check(f.events.map(\.payload) == ["abcに"] && editor.string == "abcに",
+                          "\(kind) must keep a committed composition that the app accepts.")
+            }
+        },
+        Case("TextEditingTests.editedAttributeWithASelection") {
+            let f = try TextFieldFixture(kind: "ui-text-field", value: "abc", selection: "1,1", edited: true)
+            defer { f.stop() }
+            let editor = try f.focus()
+            f.respond(selection: "2,2")
+            editor.insertText("x", replacementRange: NSRange(location: 1, length: 0))
+            try check(f.events.last?.name == "edit" && f.events.last?.payload == "2,2\naxbc", "Expected one edit.")
+            try check(editor.string == "axbc" && editor.selectedRange() == NSRange(location: 2, length: 0),
+                      "An accepted edit needs only the new selection.")
+        },
+        Case("TextEditingTests.takingBackIsAnEdit") {
+            for kind in ["ui-text-field", "ui-text-area"] {
+                let f = try TextFieldFixture(kind: kind, value: "abc", selection: nil, edited: true)
+                defer { f.stop() }
+                let editor = try f.focus()
+                try f.type("x", at: 3)
+                let undo = try require(editor.undoManager, "\(kind) needs an undo manager.")
+                undo.undo()
+                try f.settle()
+                try check(editor.string == "abc" && f.events.map(\.payload) == ["abcx", "abc"],
+                          "\(kind): the app did not hear Undo: \(f.events).")
+                undo.redo()
+                try f.settle()
+                try check(editor.string == "abcx" && f.events.last?.payload == "abcx" && f.events.count == 3,
+                          "\(kind): the app did not hear Redo: \(f.events).")
+            }
+        },
         Case("TextEditingTests.rewritePreservesStyleAndClearsUndo") {
             let f = try TextFieldFixture(kind: "ui-text-area", value: "abc", selection: nil)
             defer { f.stop() }

@@ -260,6 +260,16 @@ extension Host {
         for field in open { field.end() }
     }
 
+    /// A batch is about to take the control from an input method.
+    func commitComposedText(in control: NSControl) {
+        guard let editor = control.currentEditor() as? NSTextView, editor.hasMarkedText(),
+              let owner = window(for: control.window), owner.composing === editor else { return }
+        let committing = committingDrafts
+        committingDrafts = true
+        defer { committingDrafts = committing }
+        owner.commitComposedText(using: self)
+    }
+
     /// End an open edit and run its turn before a gesture reads where the rows
     /// are, because the turn can add, remove and reorder them.
     func finishEdit() {

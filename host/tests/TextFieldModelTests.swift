@@ -111,6 +111,7 @@ enum TextFieldModelTests {
                                  replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
             try check(editor.hasMarkedText(), "AppKit did not keep the marked text.")
             notifyChange()
+            try fixture.settle()
         }
 
         func commit(_ text: String) throws {
@@ -119,6 +120,7 @@ enum TextFieldModelTests {
             try check(text.hasPrefix(old), "The model's commit must extend the text preceding the mark.")
             editor.insertText(String(text.dropFirst(old.count)), replacementRange: editor.markedRange())
             notifyChange()
+            try fixture.settle()
             beforeMark = nil
         }
 
@@ -130,6 +132,7 @@ enum TextFieldModelTests {
             if editor.hasMarkedText() { editor.unmarkText() }
             try check(!editor.hasMarkedText(), "Cancelling composition left marked text active.")
             notifyChange()
+            try fixture.settle()
             beforeMark = nil
         }
 

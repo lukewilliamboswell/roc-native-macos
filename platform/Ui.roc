@@ -1513,7 +1513,7 @@ Ui := [].{
 		wrap_labeled(
 			"ui-text-field",
 			[
-				Engine.attr_s("value", value),
+				edited_text(value, props.on_input),
 				Engine.attr("placeholder", props.placeholder),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
 				Engine.attr(
@@ -1524,7 +1524,6 @@ Ui := [].{
 					},
 				),
 				Engine.attr("size", control_size_word(props.size)),
-				Engine.on("input", props.on_input),
 			].concat(focus_attrs(props.focus_name)),
 			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: props.squeeze }) },
 		)
@@ -1612,7 +1611,14 @@ Ui := [].{
 		wrap_labeled(
 			"ui-text-field",
 			[
-				Engine.attr_s("value", state.map(|current| current.text)),
+				Engine.attr_edited({
+					name: "value",
+					value: state.map(|current| current.text),
+					event: "edit",
+					shown: UiWords.edited_text,
+					on_edit: props.on_edit.from_payload_by(Engine.const({}), |_, payload|
+						UiWords.parse_text_state(payload) ?? crash "Ui.caret_field received a malformed edit from the host."),
+				}),
 				Engine.attr_s("selection", state.map(|current| UiWords.text_range_word(current.selection))),
 				Engine.attr("placeholder", props.placeholder),
 				Engine.attr_s("enabled", props.enabled.map(bool_word)),
@@ -1624,8 +1630,6 @@ Ui := [].{
 					},
 				),
 				Engine.attr("size", control_size_word(props.size)),
-				Engine.on("edit", props.on_edit.from_payload_by(Engine.const({}), |_, payload|
-					UiWords.parse_text_state(payload) ?? crash "Ui.caret_field received a malformed edit from the host.")),
 				Engine.on("select", props.on_select.from_payload_by(Engine.const({}), |_, word|
 					UiWords.parse_text_range(word) ?? crash "Ui.caret_field received a malformed selection from the host.")),
 			].concat(focus_attrs(props.focus_name)),
@@ -1720,7 +1724,7 @@ Ui := [].{
 	text_area = |value, props|
 		wrap_labeled(
 			"ui-text-area",
-			[Engine.attr_s("value", value), Engine.attr("design", design_word(props.design)), Engine.on("input", props.on_input)].concat(focus_attrs(props.focus_name)),
+			[edited_text(value, props.on_input), Engine.attr("design", design_word(props.design))].concat(focus_attrs(props.focus_name)),
 			{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: props.height, squeeze: Standard }) },
 		)
 
@@ -3311,16 +3315,20 @@ button_attrs = |props|
 
 FieldLook(ctx) : { focus_name : Ui.FocusName(ctx), label : Signal(ctx, Str), label_placement : Ui.LabelPlacement, on_input : Handler(ctx), placeholder : Str, enabled : Signal(ctx, Bool), size : Ui.ControlSize, width : Ui.Length, squeeze : Ui.Squeeze }
 
+## The text of a field and the edits the user makes to it, as one pair, so
+## that text stored as it was typed is not sent back to the field.
+edited_text : Signal(ctx, Str), Handler(ctx) -> Engine.Attr(ctx)
+edited_text = |value, on_input| Engine.attr_edited({ name: "value", value, event: "input", shown: |sent| sent, on_edit: on_input })
+
 labelled_field : Engine.Tag, Signal(ctx, Str), FieldLook(ctx), List(Engine.Attr(ctx)) -> Elem(ctx)
 labelled_field = |name, value, props, extra|
 	wrap_labeled(
 		name,
 		[
-			Engine.attr_s("value", value),
+			edited_text(value, props.on_input),
 			Engine.attr("placeholder", props.placeholder),
 			Engine.attr_s("enabled", props.enabled.map(bool_word)),
 			Engine.attr("size", control_size_word(props.size)),
-			Engine.on("input", props.on_input),
 		].concat(extra).concat(focus_attrs(props.focus_name)),
 		{ label: props.label, placement: props.label_placement, frame: Framed({ width: props.width, height: Auto, squeeze: props.squeeze }) },
 	)

@@ -495,6 +495,14 @@ Undo and Redo in a text field, a text area and a token field now reach the app
 as edits. Before, the control showed the earlier text and the app kept the later
 one.
 
+Typing in a field or a text area no longer sends the whole text back from the
+app to the control. A changed or refused edit still corrects it.
+
+Text that a user was still composing with an input method is no longer lost when
+the app disables its field. An Undo in a token field just before a composition
+reaches the app. A field that gets the focus back right after a composition no
+longer reports a selection that nobody made.
+
 `Ui.status_text` and `Ui.announce` tell VoiceOver about a change without
 moving focus. Specs gain `expect-announcement` and `expect-announcements`.
 

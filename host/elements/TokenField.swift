@@ -17,6 +17,9 @@ final class TokenField: NSTokenField {
     private var inDelegate = false
     private var correctionPending = false
     private var lastTyping = ""
+    /// What Undo or Redo left, until the app has it. An input method can start
+    /// to compose over it first.
+    private var undone: (tokens: [String], draft: String)?
 
     var editor: NSTextView? { currentEditor() as? NSTextView }
 
@@ -173,10 +176,10 @@ final class TokenField: NSTokenField {
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
     }
 
-    private func ask(_ tokens: [String], node: Node, host: Host) -> Bool {
+    private func ask(_ tokens: [String], node: Node, host: Host, event: Host.EventKind = .action) -> Bool {
         inDelegate = true
         defer { inDelegate = false }
-        host.dispatch("change", at: node, text: tokens.joined(separator: "\n"))
+        host.dispatch("change", at: node, text: tokens.joined(separator: "\n"), event: event)
         return host.byView[ObjectIdentifier(self)] === node && host.canTurn()
     }
 
@@ -264,7 +267,8 @@ final class TokenField: NSTokenField {
         guard !writing, !inDelegate, !correctionPending, !host.turnQueue.applying, host.canTurn() else { return }
         host.heard(node)
         // AppKit reports the commit of a composition.
-        guard editor?.hasMarkedText() != true else { return }
+        guard editor?.hasMarkedText() != true else { return tellUndone(node: node, host: host) }
+        undone = nil
         let previous = host.editingTokenField
         host.editingTokenField = self
         defer { host.editingTokenField = previous }
@@ -289,6 +293,29 @@ final class TokenField: NSTokenField {
            !native.elementsEqual(accepted, by: Self.sameToken), correcting || !isTyping {
             correctAfterCallback(node: node, host: host, correcting: correcting)
         }
+    }
+
+    func selected(_ editor: NSTextView, node: Node, host: Host) {
+        guard !writing, !inDelegate, host.canTurn(), host.unheardText.contains(where: { $0 === node }) else { return }
+        if editor.hasMarkedText() {
+            host.heard(node)
+            tellUndone(node: node, host: host)
+        } else if let undo = editor.undoManager, undo.isUndoing || undo.isRedoing {
+            undone = (committed, activeDraft(in: editor)?.text ?? "")
+        }
+    }
+
+    /// Sending what the person did before must not end the composition.
+    private func tellUndone(node: Node, host: Host) {
+        guard let (tokens, draft) = undone else { return }
+        undone = nil
+        if !tokens.elementsEqual(shown, by: Self.sameToken) {
+            shown = tokens
+            guard ask(tokens, node: node, host: host, event: .passing) else { return }
+        }
+        guard !Self.sameToken(draft, lastTyping) else { return }
+        lastTyping = draft
+        host.dispatch("typing", at: node, text: draft, event: .passing)
     }
 
     func complete(_ text: String, node: Node, host: Host) -> [String] {

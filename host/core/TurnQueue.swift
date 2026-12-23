@@ -51,6 +51,22 @@ package final class InputStep: Equatable, Sendable {
     package static func == (one: InputStep, other: InputStep) -> Bool { one === other }
 }
 
+/// What the person did in a text control: an edit with the text that the
+/// control then showed, or a new selection.
+package struct TextInput: Equatable {
+    package let node: AnyObject
+    package let edited: String?
+
+    package init(at node: AnyObject, edited: String?) {
+        self.node = node
+        self.edited = edited
+    }
+
+    package static func == (one: TextInput, other: TextInput) -> Bool {
+        one.node === other.node && one.edited == other.edited
+    }
+}
+
 // An event with everything the engine needs to run it, resolved when it arrived.
 package struct QueuedEvent: Equatable {
     package let node: UInt32
@@ -62,6 +78,7 @@ package struct QueuedEvent: Equatable {
     package let sheetID: UInt64?
     package let windowEvent: WindowEvent?
     package let step: InputStep?
+    package let textInput: TextInput?
 
     package init(_ step: InputStep) {
         node = Wire.effectNode
@@ -71,11 +88,13 @@ package struct QueuedEvent: Equatable {
         popoverDismissalID = nil
         sheetID = nil
         windowEvent = nil
+        textInput = nil
         self.step = step
     }
 
     package init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil,
-         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil) {
+         sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
+         textInput: TextInput? = nil) {
         self.node = node
         self.handler = handler
         self.payload = payload
@@ -84,6 +103,7 @@ package struct QueuedEvent: Equatable {
         self.input = input
         self.sheetID = sheetID
         self.windowEvent = windowEvent
+        self.textInput = textInput
         step = nil
     }
 
@@ -116,6 +136,12 @@ package final class TurnQueue {
 
     /// Whether an event that arrives now runs after another.
     package var mustWait: Bool { applying || (!performing && !queued.isEmpty) }
+
+    /// Whether something that the person did in this text control still waits
+    /// for its turn.
+    package func holdsText(at node: AnyObject) -> Bool {
+        queued.contains { $0.textInput?.node === node }
+    }
 
     /// Take the event's place in the order. The host drains the queue later.
     package func enqueue(_ event: QueuedEvent) {

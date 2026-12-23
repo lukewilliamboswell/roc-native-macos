@@ -428,6 +428,8 @@ enum KeyOrderTests {
 
             let search = try require(host.node(4).view as? NSSearchField, "Expected a search field.")
             try check(owner.setFocus(search) && search.stringValue == "north", "Could not focus the populated search field.")
+            // The composition in the other field settles when AppKit has returned.
+            try MainLoop.wait { host.pending.posted == 0 }
             try press("Escape", with: host, expected: false, name: "populated sheet search")
             try check(search.stringValue.isEmpty && owner.focusResponder === search &&
                       AlertTests.events == [QueuedEvent(node: 4, handler: 24, payload: [])],

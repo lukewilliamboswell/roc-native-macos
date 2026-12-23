@@ -59,6 +59,10 @@ UiWords :: [].{
 		Ok(TextState.{ text: after, selection })
 	}
 
+	## The text that a caret field shows after an edit, without its selection.
+	edited_text : Str -> Str
+	edited_text = |payload| payload.split_first("\n").map_ok(|{ after, .. }| after) ?? payload
+
 	## What an integer stepper does when it would cross an endpoint.
 	StepperEnds : [Stops, Wraps]
 
@@ -949,6 +953,9 @@ expect UiWords.parse_text_state("2,3\n🙂,e\u(0301)\nline 2") == Ok(UiWords.Tex
 expect ["", "01", "1,", ",2", "1, 0", "1,2,3", "0,-1", "+1,2", "18446744073709551616,2"].all(
 	|bad| UiWords.parse_text_range(bad) == Err(InvalidTextRange(bad)) and UiWords.parse_text_state("${bad}\ntext") == Err(InvalidTextState("${bad}\ntext")),
 ) and UiWords.parse_text_state("1,2") == Err(InvalidTextState("1,2"))
+
+## The engine compares the app's text with the edit's own, further lines included.
+expect ["2,3\n🙂,e\u(0301)\nline 2", "0,0\n", "1,1\na\n"].all(|payload| Ok(UiWords.edited_text(payload)) == UiWords.parse_text_state(payload).map_ok(|state| state.text))
 
 ## Both end behaviours have distinct wire words.
 expect UiWords.stepper_ends_word(Stops) == "stops" and UiWords.stepper_ends_word(Wraps) == "wraps"

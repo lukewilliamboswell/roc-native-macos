@@ -131,7 +131,6 @@ package final class Host: NSObject {
     /// Text controls whose text changed and whose edit the app has not got yet.
     var unheardText: [Node] = []
     var hearsTextLater = false
-    var hearingText = false
     private var dirtySurfaceAccessibility: [ObjectIdentifier: DrawingSurface] = [:]
     /// The spec this run performs (Spec.swift); nil otherwise.
     var specSteps: SpecSteps?
@@ -266,6 +265,8 @@ package final class Host: NSObject {
                                                name: NSWindow.didEndSheetNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(textWasStored(_:)),
                                                name: NSTextStorage.didProcessEditingNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionMoved(_:)),
+                                               name: NSTextView.didChangeSelectionNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(popoverOwnerClosed(_:)),
                                                name: NSWindow.willCloseNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(childWindowOcclusionChanged(_:)),
@@ -395,13 +396,13 @@ package final class Host: NSObject {
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as turn: TurnKind = .event,
               sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
-              event kind: EventKind = .action, order: EventOrder = .immediate) {
+              textInput: TextInput? = nil, event kind: EventKind = .action, order: EventOrder = .immediate) {
         guard canTurn() else { return }
         if kind == .action { endDrafts() }
         let order: EventOrder = committingDrafts ? .nextTurn : order
         let input = node == Wire.effectNode ? nil : observeInput(queued: order == .nextTurn)
         let event = QueuedEvent(node: node, handler: handler, payload: payload, input: input, sheetID: sheetID,
-                                popoverDismissalID: popoverDismissalID, windowEvent: windowEvent)
+                                popoverDismissalID: popoverDismissalID, windowEvent: windowEvent, textInput: textInput)
         switch order {
         case .nextTurn:
             turnQueue.enqueue(event)
@@ -525,6 +526,7 @@ package final class Host: NSObject {
             ignored(event, .surfaceUnavailable)
             return false
         }
+        if let input = event.textInput { recordEdit(input, handler: event.handler) }
         timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }
@@ -554,6 +556,8 @@ package final class Host: NSObject {
 
     private func ignored(_ event: QueuedEvent, _ reason: IgnoredInput, at node: Node? = nil, in owner: WindowHost? = nil) {
         cancelInput(of: event)
+        // The control still shows what the app won't hear.
+        if let node = event.textInput?.node as? Node { updateText(node) }
         guard event.service == nil, event.node != Wire.effectNode, event.windowEvent?.name != "activate" else { return }
         let node = node ?? nodes[event.node]
         var type = event.windowEvent?.name
@@ -613,7 +617,8 @@ package final class Host: NSObject {
     /// or above it that listens for `type` handles it, routed through the
     /// nearest node at or above that element with an engine id.
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
-                  input: InputSource = .native, event kind: EventKind = .action, order: EventOrder = .immediate) {
+                  input: InputSource = .native, textInput: TextInput? = nil,
+                  event kind: EventKind = .action, order: EventOrder = .immediate) {
         guard let owner = window(of: target) else {
             var heard = false
             var cursor: Node? = target
@@ -633,7 +638,7 @@ package final class Host: NSObject {
                 }
                 switch input {
                 case .native:
-                    send(id, listener.handler, payload, sheetID: owner.sheetID, event: kind, order: order)
+                    send(id, listener.handler, payload, sheetID: owner.sheetID, textInput: textInput, event: kind, order: order)
                 case let .deferred(cause):
                     guard canTurn() else { return }
                     if kind == .action { endDrafts() }

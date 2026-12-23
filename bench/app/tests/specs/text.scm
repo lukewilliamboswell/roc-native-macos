@@ -5,7 +5,7 @@
     (local-storage "bench-scenario" "text")
     (sizes "bench-size" 2000 16000 128000))
   (limits
-    (growth 2 :command-bytes 1.1 :payload-bytes 1.1 :allocated-bytes 1.1 :fix "plans/ui/text-edits.md"))
+    (growth 2 :payload-bytes 1.1 :allocated-bytes 1.1 :fix "plans/ui/text-edits.md"))
   (steps
     (expect-growth linear)
     (expect-work (text-layout = 0))

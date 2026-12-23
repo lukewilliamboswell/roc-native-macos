@@ -87,7 +87,11 @@ extension Host {
         let enabled = controlEnabled(value)
         guard control.isEnabled != enabled else { return }
         if enabled { controlWindow(of: n).loopDirty = true }
-        else { controlWindow(of: n).focusWillChange(in: control) }
+        else {
+            // AppKit drops the text that an input method composes in it.
+            commitComposedText(in: control)
+            controlWindow(of: n).focusWillChange(in: control)
+        }
         control.isEnabled = enabled
     }
 

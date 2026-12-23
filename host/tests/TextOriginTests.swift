@@ -168,6 +168,26 @@ enum TextOriginTests {
                 }
             }
         },
+        Case("TextOriginTests.aCompositionFollowsUndoInATokenField") {
+            let batch = AlertTests.elem("ui-token-field", control, in: 0) + AlertTests.attr("tokens", "a\nb", at: control)
+                + listen("typing", control, at: control)
+            for text in ["", "日"] {
+                try mounted(batch) { host, editor in
+                    type("c", in: editor)
+                    try settle(host)
+                    editor.undoManager?.undo()
+                    editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+                    try check(editor.hasMarkedText(), "Telling the app about Undo ended the composition.")
+                    editor.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0),
+                                         replacementRange: editor.markedRange())
+                    if !text.isEmpty { editor.unmarkText() }
+                    try settle(host)
+                    try expect(["c", ""] + (text.isEmpty ? [] : [text]), "Undo before a composition")
+                }
+            }
+        },
+        // The first edit's turn lets AppKit take another click.
+        Case("TextOriginTests.aClickFollowsEveryEditBeforeIt") { try aClickFollowsEveryEditBeforeIt() },
         // A grid drops the views of a tile that has scrolled away, and keeps its nodes.
         Case("TextOriginTests.anEditInAReleasedTileIsCounted") { try anEditInAReleasedTileIsCounted() },
         // No control answers for this note, so nothing else would ever take it.
@@ -346,6 +366,37 @@ enum TextOriginTests {
                 let counted = (owner.work.inputIgnored - before.0, host.primaryWindow.work.inputIgnored - before.1)
                 try check(counted == (1, 0), "\(kind): the sheet counted \(counted.0) and the main window \(counted.1).")
             }
+        }
+    }
+
+    private static func aClickFollowsEveryEditBeforeIt() throws {
+        let other = control + 1, answer = control + 2
+        var batch: [UInt8] = []
+        for (kind, id) in [("ui-text-field", control), ("ui-text-area", other), ("ui-text-area", answer)] {
+            batch += AlertTests.elem(kind, id, in: 0)
+            batch += AlertTests.attr("value", "one two", at: id)
+            batch += listen("input", id, at: id)
+        }
+        try mounted(batch) { host, editor in
+            let area = try require((host.node(other).view as? NSScrollView)?.documentView as? NSTextView, "Missing text area.")
+            let done = try require(host.node(button).view as? NSButton, "Missing button.")
+            let written = try require((host.node(answer).view as? NSScrollView)?.documentView as? NSTextView, "Missing text area.")
+            AlertTests.answer = { event in
+                guard event.node != button else { return [] }
+                return [0] + AlertTests.attr("value", String(decoding: event.payload, as: UTF8.self), at: event.node)
+                    + (event.node == control ? AlertTests.attr("value", "written", at: answer) : [])
+            }
+            // The page takes the first edit's reply when this one is clicked.
+            let clicks = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification,
+                                                                object: written.textStorage, queue: nil) { _ in
+                MainActor.assumeIsolated { done.performClick(nil) }
+            }
+            defer { NotificationCenter.default.removeObserver(clicks) }
+            editor.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 3), with: "ONE")
+            area.textStorage?.replaceCharacters(in: NSRange(location: 4, length: 3), with: "TWO")
+            try settle(host)
+            try expect(["ONE two", "one TWO", "click"], "A click in the turn of the first edit")
+            try check(written.string == "written", "The app's own text is \(written.string).")
         }
     }
 

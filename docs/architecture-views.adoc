@@ -322,12 +322,31 @@ the edit. The note stays until the edit is sent, so a value that comes with the
 turn of another edit waits too. An edit whose control leaves the page counts as
 `input-ignored`. Text that an input method composes is not noted, because its
 commit is reported. If a composition starts right after Undo, the host first
-sends the text that Undo left. A token field works in the same way. While it corrects
+sends what Undo left. A token field works in the same way. While it corrects
 tokens that the app refused, a new edit waits for that correction. An editable label needs none of
 this, because it reads its whole text when the edit ends.
 
 Each batch marks the fields whose value or selection changed. A turn
-started by a field also marks it, so an empty reply can refuse an edit.
+started by a field also marks it.
+
+`Ui` pairs the text of every field with its edits through
+`Engine.attr_edited`, so the engine doesn't send text back to a field that
+already shows it. When an edit's turn runs, the engine takes the edited text
+as the value it last sent, and the host records the same text in the node.
+A reply without a value then accepts the edit and leaves Undo intact. If the
+app changes or refuses the edit, the reply holds the text that the app has.
+The listener's `edited` policy (64) tells the host that this is so. A listener
+without it comes from `Engine.attr_s` and `Engine.on` used apart. Its engine
+repeats accepted text, so there an empty reply refuses the edit.
+
+A user can type again before an edit's turn has run. Each edit waits in
+`TurnQueue` and gets its own turn. While one waits, the host only records
+the value that a reply, a worker or a timer sends, and doesn't write it to the
+field, because it is about a text that the field no longer shows. The reply
+to the last edit settles the field. If that edit gets no turn, for example
+because an earlier handler disabled the field, the host writes the recorded
+value instead, so field and app agree again.
+
 While `hasMarkedText()` is true the host leaves the editor alone and
 records a waiting update. On commit it dispatches the edit before applying
 the reply. A cancellation can finish with no text-change callback.
@@ -338,6 +357,8 @@ applies the latest waiting app value. On focus loss AppKit may still
 commit the mark and then copy its own text into the cell. The host waits
 for the text-change callback to report a commit and checks the field
 again after AppKit has finished, even if it already regained focus.
+AppKit drops the marked text of a field that is disabled, so the host commits
+it as an edit just before a batch disables the field.
 
 A host write guards against callbacks. A rewrite saves and restores
 `typingAttributes`, clears the editor's Undo actions and scrolls the
