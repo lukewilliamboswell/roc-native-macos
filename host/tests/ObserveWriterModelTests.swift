@@ -167,7 +167,8 @@ enum ObserveWriterModelTests {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".db").path
         let output = try ObserveOutput.reserve(path)
         defer { output.discardEmptyFile() }
-        let session = Observe(testWriter: writer, output: output)
+        let session = Observe(writer: writer, registry: ObserveThreadRegistry(), output: output,
+                              origin: HostClock.now(), detail: .standard, allocationSampler: nil)
         try check(writer.record(.threads, [1]), "Missing initial row.")
         try check(sink.entered.wait(timeout: .now() + 5) == .success, "The writer did not enter the test transaction.")
         let tick = ObserveTick(session, window: 1)

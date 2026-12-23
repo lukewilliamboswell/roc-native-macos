@@ -461,12 +461,10 @@ final class ObserveBuffer {
                             waitNanoseconds: waitNanoseconds, rocPeakBytes: rocPeakBytes, timedAudio: timedAudio)
     }
 
-    #if HOST_TEST
     var pendingBatch: ObserveBatch {
         ObserveBatch(storage: UnsafeRawBufferPointer(start: active, count: used),
                      gaps: gaps.compactMap { $0 }, samples: [], exits: [], firstSampleID: 0)
     }
-    #endif
 }
 
 private final class ObserveWriterSignal: @unchecked Sendable {
@@ -916,7 +914,6 @@ package final class ObserveWriter: @unchecked Sendable {
         final.waitNanoseconds += time.nanoseconds
     }
 
-    #if HOST_TEST
     var hasPendingSummary: Bool {
         pthread_mutex_lock(mutex)
         defer { pthread_mutex_unlock(mutex) }
@@ -928,5 +925,4 @@ package final class ObserveWriter: @unchecked Sendable {
         defer { pthread_mutex_unlock(mutex) }
         return waiting
     }
-    #endif
 }

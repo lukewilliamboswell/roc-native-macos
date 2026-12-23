@@ -20,33 +20,23 @@ package final class Signposts: Sendable {
     }
 
     nonisolated(unsafe) private static var current: Signposts?
-    private let poster = OSSignposter(subsystem: "roc-native-macos", category: "observatory")
+    private let poster: any SignpostPoster
+
+    init(poster: any SignpostPoster = SystemSignposts()) { self.poster = poster }
 
     package static var active: Bool { current != nil }
     @MainActor static func start() {
         precondition(current == nil)
-        current = Signposts()
+        install(Signposts())
     }
-
-    #if HOST_TEST
-    // Exercise real begin/end calls even with no instrument listening.
-    typealias Listener = @Sendable (Event, Bool) -> Void
-    private let listener: Listener?
-    init(listener: Listener? = nil) { self.listener = listener }
-    @MainActor static func installForTest(_ value: Signposts?) { current = value }
-    #endif
+    @MainActor static func install(_ signposts: Signposts) { current = signposts }
 
     package struct Interval {
-        fileprivate let sink: Signposts
+        fileprivate let poster: any SignpostPoster
         fileprivate let event: Event
         fileprivate let state: OSSignpostIntervalState
 
-        package func end() {
-            sink.poster.endInterval(event.name, state)
-            #if HOST_TEST
-            sink.listener?(event, false)
-            #endif
-        }
+        package func end() { poster.end(event, state) }
     }
 
     package static func measure<T>(_ event: @autoclosure () -> Event, _ work: () throws -> T) rethrows -> T {
@@ -57,26 +47,36 @@ package final class Signposts: Sendable {
 
     package static func begin(_ event: @autoclosure () -> Event) -> Interval? {
         guard let current else { return nil }
-        return current.open(event())
+        let event = event()
+        return Interval(poster: current.poster, event: event, state: current.poster.begin(event))
+    }
+}
+
+/// Where the intervals go. Only a class, so that keeping one needs no box.
+protocol SignpostPoster: AnyObject, Sendable {
+    func begin(_ event: Signposts.Event) -> OSSignpostIntervalState
+    func end(_ event: Signposts.Event, _ state: OSSignpostIntervalState)
+}
+
+final class SystemSignposts: SignpostPoster {
+    private let poster = OSSignposter(subsystem: "roc-native-macos", category: "observatory")
+
+    func begin(_ event: Signposts.Event) -> OSSignpostIntervalState {
+        let id = poster.makeSignpostID()
+        switch event {
+        case .turn(let turn, let kind, let node, let handler):
+            return poster.beginInterval("turn", id: id,
+                "id=\(turn, privacy: .public) kind=\(kind, privacy: .public) node=\(node, privacy: .public) handler=\(handler, privacy: .public)")
+        case .sync(let changed):
+            return poster.beginInterval("sync", id: id, "changed=\(changed, privacy: .public)")
+        case .job(let job):
+            return poster.beginInterval("job", id: id, "id=\(job, privacy: .public)")
+        case .frame:
+            return poster.beginInterval("frame", id: id)
+        }
     }
 
-    private func open(_ event: Event) -> Interval {
-        let intervalID = poster.makeSignpostID()
-        let state: OSSignpostIntervalState
-        switch event {
-        case .turn(let id, let kind, let node, let handler):
-            state = poster.beginInterval("turn", id: intervalID,
-                "id=\(id, privacy: .public) kind=\(kind, privacy: .public) node=\(node, privacy: .public) handler=\(handler, privacy: .public)")
-        case .sync(let changed):
-            state = poster.beginInterval("sync", id: intervalID, "changed=\(changed, privacy: .public)")
-        case .job(let id):
-            state = poster.beginInterval("job", id: intervalID, "id=\(id, privacy: .public)")
-        case .frame:
-            state = poster.beginInterval("frame", id: intervalID)
-        }
-        #if HOST_TEST
-        listener?(event, true)
-        #endif
-        return Interval(sink: self, event: event, state: state)
+    func end(_ event: Signposts.Event, _ state: OSSignpostIntervalState) {
+        poster.endInterval(event.name, state)
     }
 }

@@ -84,15 +84,15 @@ Do this one row at a time, in the order of the table. Each removes its branch an
 
 ## The host that the tests run
 
-This is a step of its own, apart from the table. The build of the tests sets `HOST_TEST`, the condition of 75 places in 27 files under `host/`. None of them needs a new switch in its place:
+This is a step of its own, apart from the table. The build of the tests sets `HOST_TEST`, a condition in many files under `host/`. None of those places needs a new switch in its place:
 
-| What the places do | Count | In their place |
-|---|---|---|
-| Read private state, or set up a case | 16 | No condition: `@testable import` reads internal state. A helper that needs no private state moves to `host/tests/` |
-| Call a hook that a test set | 19 | Edges that exist. `SavePanels` answers for the save panel, and gains the open panel. The body of a test's `FileJob` holds between two steps. `Signposts` is given its poster at `init`. In `AudioAnalysis`, a test calls the render callback later in place of holding its entry, and one closure given at `init` holds inside a run, off the audio thread |
-| Count what the code does | 20 | Plain integers under the locks that are held already, in every build. A count goes into the capture together with the bench or query that judges it, and one that nothing needs is removed. The allocation sampler records frees, so `TestHeapFrees` goes |
-| Take another path, or make something fail | 13 | `MetalSetup`, `FrameScreen` and `FrameImage` exist. A `URLProtocol` never answers. Sheets and alerts get a presenter, as popovers have in `PopoverPresenting`. The call that makes a coroutine is a value, so it can fail. The runner starts the worker threads itself |
-| Add a kind of handle that no app has | 7 | `.database`, which moves too. The table is given its limits, so the model keeps its small ones |
+| What the places do | In their place |
+|---|---|
+| Read private state, or set up a case | No condition. The storage stays `private`, and a small internal reader beside it gives a test the value. State that a test sets has an internal function that says what happened, which the code of the app calls too. Swift checks each access to storage that another file can reach while the app runs, and drops most of those checks for private storage. A helper that needs no private state moves to `host/tests/` |
+| Call a hook that a test set | Edges that exist. `SavePanels` answers for the save panel, and gains the open panel. The body of a test's `FileJob` holds between two steps. In `AudioAnalysis`, a test calls the render callback later in place of holding its entry, and one closure given at `init` holds inside a run, off the audio thread |
+| Count what the code does | Plain integers under the locks that are held already, in every build. A count goes into the capture together with the bench or query that judges it, and one that nothing needs is removed. The allocation sampler records frees, so `TestHeapFrees` goes |
+| Take another path, or make something fail | `MetalSetup`, `FrameScreen` and `FrameImage` exist. A `URLProtocol` never answers. Sheets and alerts get a presenter, as popovers have in `PopoverPresenting`. The call that makes a coroutine is a value, so it can fail. The runner starts the worker threads itself |
+| Add a kind of handle that no app has | `.database`, which moves too. The table is given its limits, so the model keeps its small ones |
 
 ### One build
 
@@ -106,9 +106,8 @@ The development host and the host tests share the objects of the host's modules,
 
 ### Order
 
-Each lands alone, with the suites that it touches:
+Each lands alone, with the suites that it touches. Step 1, the observatory and `Audio`, is done.
 
-1. `Signposts`, `Observe`, `ObserveWriter`, `ObserveSampler`, `Audio`.
 2. `HandleTable`.
 3. `SurfaceMetal`, `Drawing`.
 4. `AudioAnalysis`.

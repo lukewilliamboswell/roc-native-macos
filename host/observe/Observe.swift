@@ -8,7 +8,7 @@ package final class Observe: Sendable {
     package nonisolated(unsafe) private(set) static var current: Observe?
 
     package let writer: ObserveWriter
-    private let registry = ObserveThreadRegistry()
+    private let registry: ObserveThreadRegistry
     package let ui: Int64
     package let origin: UInt64
     let output: ObserveOutput
@@ -57,15 +57,6 @@ package final class Observe: Sendable {
         self.runLoop = runLoop
         return runLoop
     }
-
-    #if HOST_TEST
-    @MainActor func withTestRecording(_ test: () throws -> Void) rethrows {
-        let previous = Self.current
-        Self.current = self
-        defer { Self.current = previous }
-        try test()
-    }
-    #endif
 
     package var recordsInput: Bool { detail != .summary }
     package var recordsSurfaceFrames: Bool { detail != .summary }
@@ -156,7 +147,7 @@ package final class Observe: Sendable {
                 // The writer has closed SQLite and allowed time for diagnostics.
                 if options.lossless { exit(1) }
             }
-            current = session
+            install(session)
             fputs("roc-native-macos: observatory recording to \(session.output.path) (\(options.detail.rawValue))\n", __stderrp)
         } catch {
             let message = (error as? ObserveOutput.Failure)?.message ?? (error as? SqliteLibrary.Failure)?.message
@@ -166,38 +157,36 @@ package final class Observe: Sendable {
         }
     }
 
-    #if HOST_TEST
-    // Exercise shutdown with a deliberately stalled writer.
-    @MainActor init(testWriter: ObserveWriter, output: ObserveOutput) {
-        self.writer = testWriter
+    @MainActor static func install(_ session: Observe?) { current = session }
+
+    /// A session on this thread that writes with `writer`.
+    @MainActor init(writer: ObserveWriter, registry: ObserveThreadRegistry, output: ObserveOutput, origin: UInt64,
+                    detail: Settings.Observation.Detail, allocationSampler: ObserveAllocationSampler?) {
+        self.writer = writer
+        self.registry = registry
         self.output = output
+        self.origin = origin
+        self.detail = detail
+        self.allocationSampler = allocationSampler
         ui = Self.threadID()
-        origin = HostClock.now()
-        detail = .standard
-        allocationSampler = nil
         pageDetail = ObserveDetailProducer(thread: ui)
     }
-    #endif
 
-    @MainActor init(options: Settings.Observation, poison: Bool = false, forcedDisplay: Bool = false,
-         onFailure: @escaping @Sendable (String) -> Void,
-         onLimit: @escaping @Sendable () -> Void) throws {
+    @MainActor convenience init(options: Settings.Observation, poison: Bool = false, forcedDisplay: Bool = false,
+                                onFailure: @escaping @Sendable (String) -> Void,
+                                onLimit: @escaping @Sendable () -> Void) throws {
         let output = try ObserveOutput.reserve(options.destination)
         let ui = Self.threadID()
         let origin = HostClock.now()
-        self.output = output
-        self.ui = ui
-        self.pageDetail = ObserveDetailProducer(thread: ui)
-        self.origin = origin
-        self.detail = options.detail
-        self.allocationSampler = options.detail == .full ? ObserveAllocationSampler(rate: options.sampleRate) : nil
+        let registry = ObserveThreadRegistry()
+        let writer: ObserveWriter
         do {
             let report = ObserveReport(path: output.path,
                                        limitMessage: "roc-native-macos: The observatory capture exceeded its \(options.maxMiB) MiB limit.\n",
                                        write: ObserveReport.stderr)
-            self.writer = try ObserveWriter(lossless: options.lossless, quitReserve: ObserveWriter.quitTallySize,
-                                            detailCapacity: options.detail == .full ? options.detailBufferMiB << 20 : nil,
-                                            report: report, registry: registry, makeSink: {
+            writer = try ObserveWriter(lossless: options.lossless, quitReserve: ObserveWriter.quitTallySize,
+                                       detailCapacity: options.detail == .full ? options.detailBufferMiB << 20 : nil,
+                                       report: report, registry: registry, makeSink: {
                 try ObserveDatabase(output: output, options: options, ui: ui, origin: origin, poison: poison,
                                     forcedDisplay: forcedDisplay)
             }, reportFailure: onFailure, reportOutputLimit: onLimit)
@@ -205,6 +194,8 @@ package final class Observe: Sendable {
             output.discardEmptyFile()
             throw error
         }
+        self.init(writer: writer, registry: registry, output: output, origin: origin, detail: options.detail,
+                  allocationSampler: options.detail == .full ? ObserveAllocationSampler(rate: options.sampleRate) : nil)
         _ = registry.registerThread(ui, name: "ui", port: pthread_mach_thread_np(pthread_self())) { 0 }
         ObserveSampler.start(self, registry: registry, port: pthread_mach_thread_np(pthread_self()))
     }

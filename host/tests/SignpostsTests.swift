@@ -5,6 +5,7 @@ import Foundation
 @testable import HostObserve
 @testable import HostTestSupport
 @testable import HostWorkers
+import os
 @testable import RocHost
 import Synchronization
 
@@ -15,11 +16,18 @@ enum SignpostsTests {
         let begin: Bool
     }
 
-    private final class Log: Sendable {
+    /// Posts to the system too, so the real calls run with no instrument listening.
+    private final class Log: SignpostPoster {
+        private let system = SystemSignposts()
         private let storage = Mutex<[Mark]>([])
         var marks: [Mark] { storage.withLock { $0 } }
-        func record(_ event: Signposts.Event, _ begin: Bool) {
-            storage.withLock { $0.append(Mark(event: event, begin: begin)) }
+        func begin(_ event: Signposts.Event) -> OSSignpostIntervalState {
+            defer { storage.withLock { $0.append(Mark(event: event, begin: true)) } }
+            return system.begin(event)
+        }
+        func end(_ event: Signposts.Event, _ state: OSSignpostIntervalState) {
+            system.end(event, state)
+            storage.withLock { $0.append(Mark(event: event, begin: false)) }
         }
     }
 
@@ -37,7 +45,7 @@ enum SignpostsTests {
             try check(Signposts.measure(metadata()) { 7 } == 7 && requested == 0,
                       "A disabled signpost requested metadata or changed the result.")
             let log = Log()
-            Signposts.installForTest(Signposts(listener: log.record))
+            Signposts.install(Signposts(poster: log))
             let events: [Signposts.Event] = [
                 .turn(id: 3, kind: 2, node: 19, handler: 5), .sync(changed: 31), .frame, .job(id: 9),
             ]
@@ -58,7 +66,7 @@ enum SignpostsTests {
             Observe.start(.init(signposts: true, noFile: true))
             try check(Observe.current == nil && Signposts.active, "Fileless intervals created a recorder or disabled signposts.")
             let log = Log()
-            Signposts.installForTest(Signposts(listener: log.record))
+            Signposts.install(Signposts(poster: log))
             try ServiceTableTests.recording { host in
                 host.send(123, 42, [])
                 host.primaryWindow.syncChanges.write(host.root)
@@ -87,7 +95,7 @@ enum SignpostsTests {
             let session = try require(Observe.current, "Paired recording did not start.")
             try check(Signposts.active, "A capture disabled signposts.")
             let log = Log()
-            Signposts.installForTest(Signposts(listener: log.record))
+            Signposts.install(Signposts(poster: log))
             try ServiceTableTests.recording { host in
                 host.send(123, 42, [])
                 host.send(123, 42, [])
@@ -108,7 +116,7 @@ enum SignpostsTests {
         },
         Case("SignpostsTests.workerFault", process: .own) {
             let log = Log()
-            Signposts.installForTest(Signposts(listener: log.record))
+            Signposts.install(Signposts(poster: log))
             installWorkerHooks()
             try ServiceTableTests.recording(configure: { $0.workCall = roc_test_worker_internal_fault }) { host in
                 var body: [UInt8] = []

@@ -317,7 +317,7 @@ enum ObserveThreadsModelTests {
                 throw ItfProblem("Missing modeled sample queue")
             }
             try check(queue.isClosed == (state["stopped"] == .bool(true)) &&
-                      queue.queuedCount == pending.count &&
+                      queue.backlogBytes - queue.cpuBytes == pending.count * MemoryLayout<ObserveSample?>.stride &&
                       state["exits"] == .map(exits) &&
                       state["persistedExits"] == .set(persistedExits) &&
                       registry.hasPendingExits == (state["exitQueue"] != .set([])) &&

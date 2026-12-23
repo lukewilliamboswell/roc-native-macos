@@ -319,7 +319,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// engine, a player and an EQ of its own: its node times start at zero
     /// again, and nothing the old graph scheduled or rendered can reach the
     /// new one.
-    private func use(_ new: PlaybackGraph) {
+    func use(_ new: PlaybackGraph) {
         stopGraph()
         graph = new
         analysis.use(new.tap, channels: new.channels)
@@ -400,28 +400,6 @@ final class AudioService: ServiceHandler, TimingAudio {
         for command in commands { transport(command) }
     }
 
-    #if HOST_TEST
-    /// Supply a playing state without opening an output device. The real
-    /// subscription still uses its live scheduling and answer path.
-    func playForSubscriptionTest() { state = .playing }
-
-    /// What the system does when the output goes away.
-    func loseOutputForTest(notice: Bool) {
-        guard let engine = running?.engine else { return }
-        engine.stop()
-        guard notice else { return }
-        nonisolated(unsafe) let sender = engine
-        DispatchQueue.global().async {
-            NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: sender)
-        }
-    }
-
-    func prepareOfflineForTest(_ format: AVAudioFormat) throws {
-        precondition(manual)
-        use(try PlaybackGraph(format: format, manual: true, tap: analysis.makeTap(offline: true)))
-    }
-    #endif
-
     private enum Transport {
         case play, resume, pause, stop
         case seek(ms: UInt64)
@@ -489,7 +467,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             }
             if cursor >= f.length { finish(generation); return }
             startPlayer(from: cursor)
-            state = .playing
+            playbackBegan()
             anchor()
             publishStatus()
             rescheduleFeeds()
@@ -501,6 +479,8 @@ final class AudioService: ServiceHandler, TimingAudio {
         case .idle, .loading: break
         }
     }
+
+    func playbackBegan() { state = .playing }
 
     private func pause() {
         guard state == .playing else { return }

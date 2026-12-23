@@ -537,3 +537,13 @@ enum ObserveTests {
         },
     ]
 }
+
+extension Observe {
+    /// Makes this the app's recording while `test` runs.
+    @MainActor func withTestRecording(_ test: () throws -> Void) rethrows {
+        let previous = Self.current
+        Self.install(self)
+        defer { Self.install(previous) }
+        try test()
+    }
+}

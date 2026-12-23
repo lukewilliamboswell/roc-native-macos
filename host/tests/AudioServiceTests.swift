@@ -104,7 +104,7 @@ enum AudioServiceTests {
             AVTiming.shared.mark()
             let format = try require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2),
                                      "Missing test format.")
-            try audio.prepareOfflineForTest(format)
+            audio.use(try PlaybackGraph(format: format, manual: true, tap: audio.analysis.makeTap(offline: true)))
             audio.updateAnalysis()
             // A timing mark after close must not report a stopped graph as measured.
             host.apply([0] + Services.command(340, body: [13]), layout: false)
@@ -247,7 +247,7 @@ enum AudioServiceTests {
                     try MainLoop.wait { host.pending.requests == 0 }
                     audio.render(ms: 200)
                     try expect(audio, .playing, at: 200)
-                    audio.loseOutputForTest(notice: first == .notice)
+                    audio.loseOutput(notice: first == .notice)
                     switch first {
                     case .notice: try MainLoop.wait { audio.state != .playing }
                     case .status: audio.publishStatus()
@@ -271,7 +271,7 @@ enum AudioServiceTests {
             try load(then: []) { host, audio in
                 try MainLoop.wait { host.pending.requests == 0 }
                 send([[2]], to: host)
-                audio.loseOutputForTest(notice: true)
+                audio.loseOutput(notice: true)
                 send([seek(200)], to: host)
                 try check(audio.state == .loading && host.pending.requests == 1 && audio.loads.posted == 1, "A start is not counted once.")
                 try MainLoop.wait { audio.state != .loading }
@@ -369,7 +369,9 @@ enum AudioServiceTests {
         Case("AudioServiceTests.liveStatusTaskDeliversAndStopsWhileSleeping") {
             try Services.recording { host in
                 let audio = try require(host.serviceTable[342] as? AudioService, "Missing audio service.")
-                audio.playForSubscriptionTest()
+                // Playing without an output device. The subscription keeps
+                // its own schedule and answers.
+                audio.playbackBegan()
                 host.apply([0] + Services.effect(1, kind: 342, body: period), layout: false)
                 let old = try require(host.requests[1]?.task, "Playback did not start a periodic status task.")
                 // The first answer is immediate. A second answer requires
@@ -531,4 +533,17 @@ enum AudioServiceTests {
             Services.makeHost().apply([0] + Services.command(340, body: [14]), layout: false)
         },
     ]
+}
+
+private extension AudioService {
+    /// What the system does when the output goes away.
+    func loseOutput(notice: Bool) {
+        guard let engine = running?.engine else { return }
+        engine.stop()
+        guard notice else { return }
+        nonisolated(unsafe) let sender = engine
+        DispatchQueue.global().async {
+            NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: sender)
+        }
+    }
 }

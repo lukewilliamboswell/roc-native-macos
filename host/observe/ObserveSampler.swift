@@ -182,13 +182,7 @@ final class ObserveSampleQueue: @unchecked Sendable {
         return waiting * MemoryLayout<ObserveSample?>.stride + max(0, queuedCPUBytes.load(ordering: .relaxed))
     }
     var cpuBytes: Int { max(0, queuedCPUBytes.load(ordering: .relaxed)) }
-
-    #if HOST_TEST
     var pendingDrops: Int { (overflow.load(ordering: .acquiring) & Self.count) - reportedOverflow }
-    var queuedCount: Int {
-        (published.load(ordering: .acquiring) & Self.count) - consumed.load(ordering: .acquiring)
-    }
-    #endif
 
     func close() {
         _ = published.bitwiseOr(Self.closed, ordering: .acquiringAndReleasing)
