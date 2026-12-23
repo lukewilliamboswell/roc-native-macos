@@ -740,12 +740,12 @@ own error carries it:
   (`TooManyFiles`).
 
 [#tcp]
-== TCP
+== TCP and TLS
 
 `Tcp` talks to a server in a protocol other than HTTP, from a worker job. It needs
 `Grants.tcp` and `Grants.workers`. xref:connections.adoc#talk-over-tcp[Talk to a
-server over TCP] has the steps. The bytes are not encrypted, so send no secret to
-a server on another machine.
+server over TCP] has the steps. `connect!` encrypts nothing and doesn't
+check who answers, so use `connect_tls!` for a server on another machine.
 
 [cols="2,3",options="header"]
 |===
@@ -757,6 +757,11 @@ covers the lookup of the name and every address that is tried. `io_timeout` is t
 longest that a read waits, and that a write waits for the server to take more:
 `Ms(30_000)` or `Unlimited`. A long write that moves on does not time out, and nor
 does a long line that keeps coming.
+| `Tcp.connect_tls!({ host, port })`
+| The same with TLS 1.2 or later. The certificate has to be for `host`, in date, and
+from an authority that the Mac trusts. `roots: SystemAnd(pem)` adds the authorities of a
+company, for example: at most 64 certificates in 1 MiB of PEM text. `connect_timeout`
+covers the handshake too. The connection is read and written like any other.
 | `connection.read!(max)`
 | The next bytes, at most `max` and at most 1 MiB. It waits until there are some.
 | `connection.write!(bytes)`
@@ -798,8 +803,18 @@ is `Lost(Contract)`. A page and a preparation get `WrongContext`.
 person has not answered yet.
 | `TimedOut` | `connect_timeout` passed.
 | `TooManyConnections({ limit })` | The app has as many as it may, or the job has no room for another handle.
-| `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)` or
-`Dns(code)`. `NoFixture` is a spec without `(live-effects tcp)`.
+| `Tls(UnknownIssuer)` | Only from `connect_tls!`, as the others of `Tls`. No authority
+that the Mac or `roots` trusts vouches for the server. The host fetches nothing to find
+out, so it is also the answer when the server leaves out a certificate between its own and
+the authority's. Put that one in `roots`.
+| `Tls(Expired)` | The certificate is out of date, or not valid yet.
+| `Tls(NameMismatch)` | The certificate is for another host.
+| `Tls(InvalidRoots)` | `roots` has no certificate, too many, or something else, such as a
+private key.
+| `Tls(HandshakeFailed(code))` | Another failure, with macOS's number. Often the server
+speaks no TLS at this port.
+| `Unavailable(cause)` | Another failure, with macOS's number: `Posix(code)`,
+`Dns(code)` or `Tls(code)`. `NoFixture` is a spec without `(live-effects tcp)`.
 |===
 
 [cols="1,3",options="header"]
@@ -808,7 +823,8 @@ person has not answered yet.
 
 | `Closed` | The server ended and you have read every byte, or the connection was
 closed here. A server that ended can still read what you write. `Closed` doesn't say
-that an answer is whole: the protocol has to, by a length or by a mark at the end.
+that an answer is whole, also over TLS: the protocol has to, by a length or by a mark at
+the end.
 | `Unended(bytes)` | Only from `lines`: the server ended in the middle of a line, and
 these bytes came of it. It can be a last line whose end the server left out, or a line
 that was cut off.

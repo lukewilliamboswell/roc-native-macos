@@ -3,7 +3,7 @@
 ## starts with a status byte, which `Tcp.roc` decodes.
 TcpHost := [].{
 
-	## Connect. After 0 comes the token of the new connection.
+	## Connect, with TLS or without. After 0 comes the token of the new connection.
 	connect! : List(U8) => List(U8)
 
 	## The box of a connection that `connect!` answered.

@@ -4311,8 +4311,16 @@
       "evidence": "Core Foundation, /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (https://developer.apple.com/documentation/corefoundation).",
       "symbols": [
         {
+          "name": "_CFDataCreate",
+          "evidence": "CFDataCreate (https://developer.apple.com/documentation/corefoundation/cfdatacreate(_:_:_:)): the bytes of a certificate that the app adds (host/workers/TcpTrust.swift)"
+        },
+        {
           "name": "_CFErrorCopyDescription",
           "evidence": "Core Foundation's public error description API for font registration failures (https://developer.apple.com/documentation/corefoundation/cferrorcopydescription(_:))"
+        },
+        {
+          "name": "_CFErrorGetCode",
+          "evidence": "CFErrorGetCode (https://developer.apple.com/documentation/corefoundation/cferrorgetcode(_:)): why the check refused a server (host/workers/TcpTrust.swift)"
         },
         {
           "name": "_CFRunLoopAddObserver",
@@ -4839,6 +4847,10 @@
           "evidence": "nw_path_get_unsatisfied_reason (https://developer.apple.com/documentation/network/nw_path_get_unsatisfied_reason(_:)): whether the local network was denied (host/workers/TcpConnection.swift)"
         },
         {
+          "name": "_nw_protocol_stack_prepend_application_protocol",
+          "evidence": "nw_protocol_stack_prepend_application_protocol (https://developer.apple.com/documentation/network/nw_protocol_stack_prepend_application_protocol(_:_:)): puts TLS above TCP (host/workers/TcpConnection.swift)"
+        },
+        {
           "name": "_nw_protocol_stack_set_transport_protocol",
           "evidence": "nw_protocol_stack_set_transport_protocol (https://developer.apple.com/documentation/network/nw_protocol_stack_set_transport_protocol(_:_:)): makes TCP the transport (host/workers/TcpConnection.swift)"
         },
@@ -4849,6 +4861,66 @@
         {
           "name": "_nw_tcp_options_set_no_delay",
           "evidence": "nw_tcp_options_set_no_delay (https://developer.apple.com/documentation/network/nw_tcp_options_set_no_delay(_:_:)): sends a small write at once (host/workers/TcpConnection.swift)"
+        },
+        {
+          "name": "_nw_tls_copy_sec_protocol_options",
+          "evidence": "nw_tls_copy_sec_protocol_options (https://developer.apple.com/documentation/network/nw_tls_copy_sec_protocol_options(_:)): the part of its options that Security has (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_nw_tls_create_options",
+          "evidence": "nw_tls_create_options (https://developer.apple.com/documentation/network/nw_tls_create_options()): the TLS of a connection (host/workers/TcpTrust.swift)"
+        }
+      ]
+    },
+    {
+      "name": "Security",
+      "path": "System/Library/Frameworks/Security.framework/Security.tbd",
+      "install_name": "/System/Library/Frameworks/Security.framework/Versions/A/Security",
+      "evidence": "Security, which checks the certificates of TLS servers (https://developer.apple.com/documentation/security). `otool -L` on the linked host test runner names the framework.",
+      "symbols": [
+        {
+          "name": "_SecCertificateCreateWithData",
+          "evidence": "SecCertificateCreateWithData (https://developer.apple.com/documentation/security/seccertificatecreatewithdata(_:_:)): a certificate that the app adds (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_SecPolicyCreateSSL",
+          "evidence": "SecPolicyCreateSSL (https://developer.apple.com/documentation/security/secpolicycreatessl(_:_:)): the rules for a server of the name that the app asked for (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_SecTrustEvaluateWithError",
+          "evidence": "SecTrustEvaluateWithError (https://developer.apple.com/documentation/security/sectrustevaluatewitherror(_:_:)): the check itself (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_SecTrustSetAnchorCertificates",
+          "evidence": "SecTrustSetAnchorCertificates (https://developer.apple.com/documentation/security/sectrustsetanchorcertificates(_:_:)): trusts the certificates that the app adds (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_SecTrustSetAnchorCertificatesOnly",
+          "evidence": "SecTrustSetAnchorCertificatesOnly (https://developer.apple.com/documentation/security/sectrustsetanchorcertificatesonly(_:_:)): keeps the authorities of the Mac (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_SecTrustSetNetworkFetchAllowed",
+          "evidence": "SecTrustSetNetworkFetchAllowed (https://developer.apple.com/documentation/security/sectrustsetnetworkfetchallowed(_:_:)): fetches no certificate from a host that is in no grant (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_SecTrustSetPolicies",
+          "evidence": "SecTrustSetPolicies (https://developer.apple.com/documentation/security/sectrustsetpolicies(_:_:)): sets these rules (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_sec_protocol_options_set_min_tls_protocol_version",
+          "evidence": "sec_protocol_options_set_min_tls_protocol_version (https://developer.apple.com/documentation/security/sec_protocol_options_set_min_tls_protocol_version(_:_:)): TLS 1.2 or later (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_sec_protocol_options_set_tls_resumption_enabled",
+          "evidence": "sec_protocol_options_set_tls_resumption_enabled (https://developer.apple.com/documentation/security/sec_protocol_options_set_tls_resumption_enabled(_:_:)): every connection has a certificate to check (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_sec_protocol_options_set_verify_block",
+          "evidence": "sec_protocol_options_set_verify_block (https://developer.apple.com/documentation/security/sec_protocol_options_set_verify_block(_:_:_:)): the host checks the server in place of the default check (host/workers/TcpTrust.swift)"
+        },
+        {
+          "name": "_sec_trust_copy_ref",
+          "evidence": "sec_trust_copy_ref (https://developer.apple.com/documentation/security/sec_trust_copy_ref(_:)): the certificates that the server sent (host/workers/TcpTrust.swift)"
         }
       ]
     }

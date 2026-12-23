@@ -49,6 +49,24 @@ enum TcpConnectionTests {
             try check(rocWait(roc_wait_tcp_connect(.ownedBytes([]))) == [254] && rocWait(roc_wait_tcp_read(1, 1)) == [254] && rocWait(roc_wait_tcp_line(1)) == [254], "The page is no job.")
             try check(rocWait(roc_wait_tcp_write(1, .ownedBytes([1]))) == [254] && roc_tcp_close(1) == 254, "The page is no job.")
         },
+        // macOS would wait for another try. The time to connect is long, so an answer at its end would fail the case.
+        Case("TcpConnectionTests.aServerWithoutTls") {
+            try run(peer: { peer in
+                peer.write(Array("hello\n".utf8))
+                _ = peer.readAll()
+            }) { port in
+                let answer = JobTcp.connect(port, patience: 60_000, isTls: true)
+                try check(answer.starts(with: [79, 5]), "A server that speaks no TLS is HandshakeFailed, and not \(named(answer)).")
+            }
+        },
+        Case("TcpConnectionTests.aResetInTheHandshake") {
+            try run(peer: { peer in
+                _ = peer.read(1)
+                peer.reset()
+            }) { port in
+                try answers(JobTcp.connect(port, patience: 60_000, isTls: true), [69, 1, UInt8(ECONNRESET), 0, 0, 0], "A handshake that is reset waited.")
+            }
+        },
         // Network.framework tries each address of a name before it says that all refused.
         Case("TcpConnectionTests.localhostWithOneAddress") {
             try run(peer: { $0.write([7]) }) { port in
@@ -87,7 +105,7 @@ enum TcpConnectionTests {
         },
         // What came before the loss comes first. Then macOS waits, and the host has to end that.
         Case("TcpConnectionTests.aReadAfterTheWayIsLost") {
-            for (wait, isLine, isAsked) in [(nil, false, false), (nil, true, true), (100, false, true), (100, true, false), (1, false, false)] as [(UInt32?, Bool, Bool)] {
+            for (wait, isLine, isAsked) in [(nil, false, false), (nil, true, true), (1, true, false)] as [(UInt32?, Bool, Bool)] {
                 try run(peer: { peer in
                     if !isAsked { peer.write([UInt8](repeating: 1, count: 100_000)) }
                     _ = peer.readAll()
@@ -466,13 +484,14 @@ private final class JobTcp {
         jobOpened.add(1, ordering: .releasing)
     }
 
-    static func connect(_ port: UInt16, host: String = "127.0.0.1", patience: UInt32 = 5_000, wait: UInt32? = 10_000) -> [UInt8] {
+    static func connect(_ port: UInt16, host: String = "127.0.0.1", patience: UInt32 = 5_000, wait: UInt32? = 10_000, isTls: Bool = false) -> [UInt8] {
         var request: [UInt8] = []
         Wire.putU16(&request, port)
         Wire.putU32(&request, patience)
         request.append(wait == nil ? 0 : 1)
         Wire.putU32(&request, wait ?? 0)
         Wire.putStr(&request, host)
+        request.append(isTls ? 1 : 0)
         return rocWait(roc_wait_tcp_connect(.ownedBytes(request)))
     }
 

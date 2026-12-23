@@ -5,9 +5,10 @@ import pf.Grants
 import pf.Tcp
 import pf.Ui
 import pf.Worker
+import "../tests/fixtures/root.pem" as root : List(U8)
 
 # tag::grant[]
-grants = Grants.use([Grants.workers, Grants.tcp({ endpoints: [Exact("127.0.0.1", 47_017)] })])
+grants = Grants.use([Grants.workers, Grants.tcp({ endpoints: [Exact("127.0.0.1", 47_017), Exact("localhost", 47_033), Exact("127.0.0.1", 47_033)] })])
 
 # end::grant[]
 
@@ -25,11 +26,13 @@ main =
 			counted.registration(),
 			cut.registration(),
 			held.registration(),
+			encrypted.registration(),
+			distrusted.registration(),
 			prepared.registration([ask_prepared.registration()]),
 		])
 
 # tag::ask[]
-Problem : [Connect(Tcp.ConnectError), Talk(Tcp.IoError), Line(Tcp.LineError)]
+Problem : [Connect(Tcp.ConnectError), ConnectTls(Tcp.ConnectTlsError), Talk(Tcp.IoError), Line(Tcp.LineError)]
 
 ## Send a line and read the answer to it. An answer can come in parts, so read
 ## until its end.
@@ -164,6 +167,42 @@ cut = Worker.task({
 	},
 })
 
+# tag::tls[]
+## Talk to a server whose certificate comes from a company's own authority.
+encrypted : Worker.Task(List(Str), List(Str), Problem)
+encrypted = Worker.task({
+	name: "roc-native-macos.fixture/tcp/encrypted",
+	run!: |questions| {
+		connection = Tcp.connect_tls!({ host: "localhost", port: 47_033, roots: SystemAnd(root) }) ? |problem| ConnectTls(problem)
+		var $answers = []
+		for question in questions {
+			connection.write!("${question}\r\n".to_utf8()) ? |problem| Talk(problem)
+			for! line in connection.lines() {
+				$answers = $answers.append(line ? |problem| Line(problem))
+				break
+			}
+		}
+		Ok($answers)
+	},
+})
+
+# end::tls[]
+
+## Servers that TLS turns down: one that nobody vouches for, one with another name,
+## and one after a mistake in the app's own authorities.
+distrusted : Worker.Task({}, List(Str), Problem)
+distrusted = Worker.task({
+	name: "roc-native-macos.fixture/tcp/distrusted",
+	run!: |_| {
+		asked = [
+			Tcp.connect_tls!({ host: "localhost", port: 47_033 }),
+			Tcp.connect_tls!({ host: "127.0.0.1", port: 47_033, roots: SystemAnd(root) }),
+			Tcp.connect_tls!({ host: "localhost", port: 47_033, roots: SystemAnd("no certificate".to_utf8()) }),
+		]
+		Ok(asked.map(|answer| Str.inspect(answer.map_ok(|_| "Open"))))
+	},
+})
+
 ## The server sends nothing, so only a stop ends the read.
 held : Worker.Task({}, List(Str), Problem)
 held = Worker.task({
@@ -193,7 +232,7 @@ ask_prepared = prepared.task({ name: "roc-native-macos.fixture/tcp/prepared/ask"
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Asking, Refused, Greeting, Pieces, Lines, Counted(Str), Cut, Held, Preparing]
+Scene : [Nothing, Asking, Refused, Greeting, Pieces, Lines, Counted(Str), Cut, Held, Encrypted, Distrusted, Preparing]
 
 store = Engine.store(
 	Connections,
@@ -223,6 +262,8 @@ view = || Ui.vstack(
 		Ui.button("A long line", { on_press: ask_for(Counted("lines 1 1048576 1000")) }),
 		Ui.button("A line without its end", { on_press: ask_for(Counted("unended 2 4 100")) }),
 		Ui.button("Cut", { on_press: ask_for(Cut) }),
+		Ui.button("Over TLS", { on_press: ask_for(Encrypted) }),
+		Ui.button("Not trusted", { on_press: ask_for(Distrusted) }),
 		Ui.button("Hold", { on_press: ask_for(Held) }),
 		Ui.button("In a preparation", { on_press: ask_for(Preparing) }),
 		Ui.button("Cancel", { on_press: ask_for(Nothing) }),
@@ -244,6 +285,8 @@ plan = |scene| match scene {
 	Counted(asked) => [counted.ask(asked)]
 	Cut => [cut.ask({})]
 	Held => [held.ask({})]
+	Encrypted => [encrypted.ask(["one", "", "three"])]
+	Distrusted => [distrusted.ask({})]
 	Preparing => [ask_prepared.ask({ init: Value({}), input: {} })]
 }
 

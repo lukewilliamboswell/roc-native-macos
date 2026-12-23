@@ -52,16 +52,21 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
     private let writable = ZlEvent()
     /// The longest that a read or a write waits, in nanoseconds.
     let patience: UInt64?
+    /// Nil for a plain connection.
+    private let trust: TcpTrust?
 
-    init(host: String, port: UInt16, patience: UInt64?) {
+    init(host: String, port: UInt16, patience: UInt64?, trust: TcpTrust? = nil) {
         let parameters = nw_parameters_create()
         nw_parameters_set_prefer_no_proxy(parameters, true)
         let tcp = nw_tcp_create_options()
         // `write` gives whole values, so there is nothing to wait for.
         nw_tcp_options_set_no_delay(tcp, true)
-        nw_protocol_stack_set_transport_protocol(nw_parameters_copy_default_protocol_stack(parameters), tcp)
+        let stack = nw_parameters_copy_default_protocol_stack(parameters)
+        nw_protocol_stack_set_transport_protocol(stack, tcp)
+        if let trust { nw_protocol_stack_prepend_application_protocol(stack, trust.options()) }
         connection = nw_connection_create(nw_endpoint_create_host(host, String(Int(port))), parameters)
         self.patience = patience
+        self.trust = trust
     }
 
     /// The handler holds the connection until macOS says that it is over.
@@ -79,7 +84,10 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
             let isOver = state == nw_connection_state_failed, cause = error.map(Self.cause)
             shared.withLock { shared in
                 guard shared.opening == .open else {
-                    return shared.opening.stopped(cause.map(TcpRefusal.init), forGood: isOver)
+                    let distrust = trust?.distrust.map(TcpRefusal.untrusted)
+                    // A reset during a handshake doesn't change by waiting either.
+                    let isCut = trust != nil && cause == .posix(ECONNRESET)
+                    return shared.opening.stopped(distrust ?? cause.map(TcpRefusal.init), forGood: isOver || isCut)
                 }
                 shared.isLost = shared.isLost || !isOver
                 shared.state.fail(cause.map(TcpEnd.init) ?? .reset)
@@ -338,7 +346,11 @@ final class TcpConnection: ExclusiveResource, @unchecked Sendable {
 
     private static func cause(_ error: nw_error_t) -> TcpCause {
         let code = nw_error_get_error_code(error)
-        return nw_error_get_error_domain(error) == nw_error_domain_dns ? .dns(code) : .posix(code)
+        return switch nw_error_get_error_domain(error) {
+        case nw_error_domain_dns: .dns(code)
+        case nw_error_domain_tls: .tls(code)
+        default: .posix(code)
+        }
     }
 }
 

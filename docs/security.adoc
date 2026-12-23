@@ -31,3 +31,17 @@ file that a person picked opens read-only.
 The host cannot tell a value from SQL once both are in one text. So bind every
 value with `params`. An app's own database is not encrypted, and other programs of
 the same person can read it. Do not keep passwords in it.
+
+[#what-tls-checks]
+== What TLS checks
+
+`Tcp.connect_tls!` sends nothing of the app's until it knows who the server is. The
+certificate has to be for the host that the app named, in date, and from an authority
+that the Mac trusts or that the app adds with `roots`. No option turns this off. The
+check fetches nothing from the network, because the server's certificate would choose
+the host, and that host is in no grant. So it can't tell that an authority has revoked a
+certificate. Every connection is checked, also a second one to the same server.
+
+TLS keeps others from reading or changing what is sent. It does not show that an answer is
+whole. Somebody on the way can end the connection early, and macOS reports that like the
+server's own end. So never act on an answer whose end the protocol doesn't mark.

@@ -38,6 +38,7 @@ private enum TcpAnswer {
         case .noFixture: (0, 0)
         case .posix(let code): (1, code)
         case .dns(let code): (2, code)
+        case .tls(let code): (3, code)
         }
         var bytes = [status, source]
         Wire.putU32(&bytes, UInt32(bitPattern: code))
@@ -51,8 +52,22 @@ private enum TcpAnswer {
         case .unreachable: [66]
         case .timedOut: [67]
         case .localNetworkDenied: [71]
+        case .untrusted(let distrust): untrusted(distrust)
         case .unavailable(let cause): unavailable(69, cause)
         }
+    }
+
+    static func untrusted(_ distrust: TcpDistrust) -> [UInt8] {
+        let (kind, code): (UInt8, Int32) = switch distrust {
+        case .unknownIssuer: (1, 0)
+        case .expired: (2, 0)
+        case .nameMismatch: (3, 0)
+        case .invalidRoots: (4, 0)
+        case .handshakeFailed(let code): (5, code)
+        }
+        var bytes = [79, kind]
+        Wire.putU32(&bytes, UInt32(bitPattern: code))
+        return bytes
     }
 
     static func ended(_ end: TcpEnd) -> [UInt8] {
@@ -92,15 +107,21 @@ private final class TcpCall {
         deadline = patience.map { HostClock.now() + $0 }
     }
 
-    /// `port:u16 connect_ms:u32 has_io_timeout:u8 io_ms:u32 host:str`
+    /// `port:u16 connect_ms:u32 has_io_timeout:u8 io_ms:u32 host:str security:u8`, where
+    /// 1 is TLS with the Mac's authorities and 2 has more behind it, as `length:u32 pem`.
     static func connect(_ request: [UInt8], in table: HandleTable) -> TcpCall {
         var input = Reader(request)
-        let port = input.u16(), connectMs = input.u32(), hasPatience = input.u8() == 1, ioMs = input.u32(), host = input.str()
+        let port = input.u16(), connectMs = input.u32(), hasPatience = input.u8() == 1, ioMs = input.u32(), host = input.str(), security = input.u8()
         guard port != 0, !host.isEmpty else { return TcpCall(.answered(TcpAnswer.invalidEndpoint)) }
         guard TcpService.grants.withLock({ $0.admits(host: host, port: port) }) else { return TcpCall(.answered(TcpAnswer.notGranted)) }
+        var trust: TcpTrust?
+        if security != 0 {
+            trust = TcpTrust(host: host, pem: security == 2 ? input.raw(Int(input.u32())) : nil)
+            guard trust != nil else { return TcpCall(.answered(TcpAnswer.untrusted(.invalidRoots))) }
+        }
         guard !JobNetwork.isAbsent.load(ordering: .relaxed) else { return TcpCall(.answered(TcpAnswer.unavailable(69, .noFixture))) }
         // The slot comes first, so a refused connect looks up nothing.
-        let connection = TcpConnection(host: host, port: port, patience: hasPatience ? UInt64(ioMs) * 1_000_000 : nil)
+        let connection = TcpConnection(host: host, port: port, patience: hasPatience ? UInt64(ioMs) * 1_000_000 : nil, trust: trust)
         guard let box = table.mint(connection, as: .connection) else {
             let kind = HandleKind.connection, isAppFull = kind.open >= kind.perApp
             return TcpCall(.answered(TcpAnswer.number(68, isAppFull ? kind.perApp : table.liveCount(of: kind))))

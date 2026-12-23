@@ -3,12 +3,12 @@ title: Keep a TCP connection open between jobs
 area: network
 kind: feature
 size: S
-depends_on: ["Use TLS with `Tcp`", "Move a handle between the page and a job", "Validate logs of real host runs against the Quint models"]
+depends_on: ["Move a handle between the page and a job", "Validate logs of real host runs against the Quint models"]
 needs_roc_signals_release: no
 touches: [platform/Tcp.roc, host/effects/Tcp.swift, host/core/TcpState.swift, host/workers/Workers.swift, host/tests/, models/tcp_connection.qnt, tests/star/tcp/, cli/Spec.roc, scripts/src/Spec.roc, tests/apps/tcp, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc]
 ---
 
-A job can answer with the `Connection` it opened, the page can keep it in a cell, and a later job can take it and carry on the conversation. An app then pays for one TCP and TLS handshake across many requests, and can keep a session (a logged-in mail connection, a database protocol) alive between a person's actions. After "Use TLS with `Tcp`" a connection lives in one job, and the handles issue it builds on refuses a handle that moves in a job's answer with a contract fault.
+A job can answer with the `Connection` it opened, the page can keep it in a cell, and a later job can take it and carry on the conversation. An app then pays for one TCP and TLS handshake across many requests, and can keep a session (a logged-in mail connection, a database protocol) alive between a person's actions. A connection lives in one job, and the handles issue it builds on refuses a handle that moves in a job's answer with a contract fault.
 
 ## Proposed API
 
@@ -50,7 +50,7 @@ The move itself, the ledger of who holds a handle and what happens to a handle i
 - The peer may end the connection while the page holds it. The next job's read gives what is left and then answers `Closed`, and the app connects again.
 - A stop of the job that used to hold a connection does not cancel it. A stop of the job that holds it now force-cancels it (`nw_connection_force_cancel`), and the page's cell then holds a dead handle.
 - Calling `read!`, `write!`, `start_tls!`, `close!`, or draining `chunks`/`lines` on the page (or inside `prepare!`) answers `WrongContext` (`254`). When the page drops a connection, `close()` runs on the closing queue and calls `nw_connection_cancel`, which does not wait.
-- A connection that arrives in a job counts towards that job's limit and the app's (`NotSent(TooManyHandles)` if a request has more than a job can hold, and the page keeps them). Both limits are network/06's.
+- A connection that arrives in a job counts towards that job's limit and the app's (`NotSent(TooManyHandles)` if a request has more than a job can hold, and the page keeps them). Both limits exist.
 - The deadlines are per call, so a connection that waited an hour in a cell has its full `io_timeout` for the next read.
 
 A connection opened with `upgrade: StartTls` moves in either `PlainUpgradable` or `Protected` phase (`Upgrading` is impossible because `start_tls!` pins the slot). No symbol joins the catalog.

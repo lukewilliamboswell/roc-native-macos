@@ -84,12 +84,12 @@ People click and type while the database is away. Three rules keep what they did
 `roc run macos test search-select` in `examples/contacts` to see one database
 answer three searches.
 
-[specs="tests/apps/tcp/tests/specs/ask.scm, tests/apps/tcp/tests/specs/pieces.scm, tests/apps/tcp/tests/specs/lines.scm"]
+[specs="tests/apps/tcp/tests/specs/ask.scm, tests/apps/tcp/tests/specs/pieces.scm, tests/apps/tcp/tests/specs/lines.scm, tests/apps/tcp/tests/specs/tls.scm"]
 [#talk-over-tcp]
 == Talk to a server over TCP
 
-Use `Tcp` for a protocol that HTTP doesn't cover, such as that of a Redis server on
-this Mac. A worker job has the connection.
+Use `Tcp` for a protocol that HTTP doesn't cover, such as that of a mail server or of a
+Redis server on this Mac. A worker job has the connection.
 
 . Name the server in the grants, and import `pf.Tcp`.
 +
@@ -119,6 +119,14 @@ include::../tests/apps/tcp/src/main.roc[tag=pieces]
 [source,roc]
 ----
 include::../tests/apps/tcp/src/main.roc[tag=lines]
+----
+. For a server on another machine, use `connect_tls!`, with the port that the server has
+  for TLS. Everything after it stays the same. `roots` is only for a server whose
+  certificate comes from an authority that the Mac doesn't know, such as a company's own.
++
+[source,roc]
+----
+include::../tests/apps/tcp/src/main.roc[tag=tls]
 ----
 . Tell the person what to do about a failure. `Refused` is often a server that isn't
   running, and `NameNotFound` a mistyped name. After `LocalNetworkDenied`, point them

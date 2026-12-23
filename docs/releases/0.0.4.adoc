@@ -796,5 +796,6 @@ gives a file of any size 64 KiB at a time.
 A job can talk to a server over TCP: `Tcp.connect!` answers with a connection that
 the job reads, writes and closes, and `Grants.tcp` lists the servers. `lines` gives
 what the server sends a line at a time, and `Unended(bytes)` for a last line that the
-server did not end. A job that waits for a server holds no worker. The bytes are not encrypted yet. In a spec, set
+server did not end. A job that waits for a server holds no worker. `Tcp.connect_tls!` encrypts and checks the server, and `roots` adds
+authorities to those of the Mac. In a spec, set
 `(live-effects tcp)` to make connections.

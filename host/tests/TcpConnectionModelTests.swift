@@ -65,6 +65,7 @@ enum TcpConnectionModelTests {
                 (.posix(ECONNREFUSED), .refused), (.posix(ENETUNREACH), .unreachable), (.posix(EHOSTUNREACH), .unreachable),
                 (.posix(ENETDOWN), .unreachable), (.posix(ETIMEDOUT), .timedOut), (.dns(-65538), .nameNotFound), (.dns(-65554), .nameNotFound),
                 (.dns(-65563), .unavailable(.dns(-65563))), (.posix(EACCES), .unavailable(.posix(EACCES))),
+                (.tls(-9836), .untrusted(.handshakeFailed(-9836))),
             ]
             for (cause, refusal) in causes { try check(TcpRefusal(cause) == refusal, "\(cause) is \(TcpRefusal(cause)).") }
             let ends: [(TcpCause, TcpEnd)] = [

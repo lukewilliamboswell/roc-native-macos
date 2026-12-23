@@ -297,6 +297,10 @@ what the host uses the function for. `otool -L` on our own linked host test
 runner gives the framework's install name. The runner loads no
 Swift library for it.
 
+TLS is Network framework's too, and [Security](https://developer.apple.com/documentation/security)
+checks the server's certificates. Each function has a public page, which the catalog
+cites, and the install name comes from `otool -L` on the same runner.
+
 Received bytes are a dispatch object. `dispatch_data_apply` and
 `dispatch_data_get_size` are declared in libdispatch's public
 [data.h](https://github.com/apple-oss-distributions/libdispatch/blob/main/dispatch/data.h).

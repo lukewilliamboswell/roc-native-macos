@@ -3,12 +3,12 @@ title: Upgrade a plain connection to TLS with `start_tls!`
 area: network
 kind: feature
 size: M
-depends_on: ["Use TLS with `Tcp`", Replay TCP connections from fixtures in specs]
+depends_on: [Replay TCP connections from fixtures in specs]
 needs_roc_signals_release: no
 touches: [platform/Tcp.roc, platform/TcpHost.roc, platform/main.roc, host/zig/include/zl.h, host/zig/src/tcp.zig, host/bridging.h, host/effects/Tcp.swift, host/core/TcpState.swift, host/effects/TcpFramer.swift, host/roc_swift_abi.h, host/RocGlue.swift, host/interfaces.json, host/tests/, models/tcp_connection.qnt, tests/star/tcp/, cli/Fixture.roc, tests/apps/tcp, docs/connections.adoc, docs/services.adoc, docs/specs.adoc, docs/architecture-services.adoc, docs/security.adoc, docs/wire-numbers.adoc, docs/search-config.tsv]
 ---
 
-A job can start a connection in the clear, run a protocol's own negotiation and then switch it to TLS: SMTP submission on port 587, IMAP on 143, LDAP, PostgreSQL. After "Use TLS with `Tcp`" a connection is plain for its whole life (`connect!`) or TLS from its first byte (`connect_tls!`), so none of those protocols can be spoken securely.
+A job can start a connection in the clear, run a protocol's own negotiation and then switch it to TLS: SMTP submission on port 587, IMAP on 143, LDAP, PostgreSQL. A connection is plain for its whole life (`connect!`) or TLS from its first byte (`connect_tls!`), so none of those protocols can be spoken securely.
 
 ## Proposed API
 
@@ -57,7 +57,7 @@ One thing differs from `roc-native-windows`, where any plain connection can be u
 
 ## Host work
 
-A small program outside the tree has shown the sequence below on macOS 26.3 against a local server: the plain phase, the switch, and an echo protected by TLS 1.3. It has not run on macOS 15, our floor. So the first step here is that program as `host/tests/TcpStartTlsTests.swift`, on the gate's macOS 15 runner. If it fails there, nothing of network/06 changes. `start_tls!` would then answer with a tag on the systems that can't do it, or need TLS of our own above the plain connection, and that is decided before more is built. Secure Transport is not an answer, because it is legacy and stops at TLS 1.2.
+A small program outside the tree has shown the sequence below on macOS 26.3 against a local server: the plain phase, the switch, and an echo protected by TLS 1.3. It has not run on macOS 15, our floor. So the first step here is that program as `host/tests/TcpStartTlsTests.swift`, on the gate's macOS 15 runner. If it fails there, `start_tls!` would then answer with a tag on the systems that can't do it, or need TLS of our own above the plain connection, and that is decided before more is built. Secure Transport is not an answer, because it is legacy and stops at TLS 1.2.
 
 The route is a framer (`host/effects/TcpFramer.swift`), Network.framework's mechanism for adding a protocol above TCP:
 

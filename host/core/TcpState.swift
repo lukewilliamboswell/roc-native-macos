@@ -2,7 +2,7 @@ import Foundation
 
 /// What macOS reported for a failure of a connection.
 package enum TcpCause: Equatable, Sendable {
-    case posix(Int32), dns(Int32), noFixture
+    case posix(Int32), dns(Int32), tls(Int32), noFixture
 }
 
 /// Why a read or a write has no more to do.
@@ -22,6 +22,7 @@ package enum TcpEnd: Equatable, Sendable {
 /// Why a connection did not open.
 package enum TcpRefusal: Equatable, Sendable {
     case nameNotFound, refused, unreachable, localNetworkDenied, timedOut
+    case untrusted(TcpDistrust)
     case unavailable(TcpCause)
 
     package init(_ cause: TcpCause) {
@@ -31,6 +32,7 @@ package enum TcpRefusal: Equatable, Sendable {
         case .posix(ETIMEDOUT): self = .timedOut
         // No such name, and a name with no address (DNSServiceErrorType).
         case .dns(-65538), .dns(-65554): self = .nameNotFound
+        case .tls(let code): self = .untrusted(.handshakeFailed(code))
         default: self = .unavailable(cause)
         }
     }
@@ -44,11 +46,14 @@ package enum TcpOpening: Equatable, Sendable {
     case failed(TcpRefusal)
 
     /// macOS found no way to the peer. Unless it gave up, it waits for one, such as
-    /// for a person to allow the local network. A refusal and an unknown name don't
-    /// change by waiting.
+    /// for a person to allow the local network. A refusal, an unknown name and a failed
+    /// handshake don't change by waiting.
     package mutating func stopped(_ refusal: TcpRefusal?, forGood: Bool) {
         guard case .underWay(let before) = self else { return }
-        let isOver = forGood || refusal == .refused || refusal == .nameNotFound
+        let isOver = switch refusal {
+        case .refused, .nameNotFound, .untrusted: true
+        default: forGood
+        }
         self = isOver ? .failed(refusal ?? .timedOut) : .underWay(refusal ?? before)
     }
 

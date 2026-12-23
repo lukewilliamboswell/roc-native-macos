@@ -20,15 +20,15 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-117 plans: 27 small, 56 medium, 34 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+116 plans: 27 small, 56 medium, 33 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 The order is a gate. Finish what is at the front end to end, and delete its plan, before you open anything further down. Keep few branches open at a time, and remove a worktree as soon as its work has landed or is dropped.
 
 The front comes before the milestones, in this order:
 
 1. `collections/16`, where a list gives up a gesture or selects the wrong rows.
-2. `network/06`, TLS for `Tcp`, and `workers/08`, other programs with `Cmd`. They
-   prove the pattern of workers, handles and grants that later services follow.
+2. `workers/08`, other programs with `Cmd`. It proves the pattern of workers,
+   handles and grants that later services follow.
 
 Then come the milestones in their order. `workers/14`, which preempts a job that
 computes for long, is written and in review. It lands when it is accepted, and
@@ -63,7 +63,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. The front of the lists | 1 | 0 | 0 | 1 |
 | 4. Apps and native UI | 16 | 4 | 7 | 5 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
-| 6. Workers, network and media | 34 | 7 | 15 | 12 |
+| 6. Workers, network and media | 33 | 7 | 15 | 11 |
 | 7. Visualization and Harbourline | 31 | 7 | 12 | 12 |
 | 8. Before a release | 2 | 2 | 0 | 0 |
 
@@ -158,7 +158,6 @@ First what apps of every kind use:
 
 | # | Plan | Area | Size | Unblocks |
 |---|---|---|---|---|
-| 199 | [Use TLS with `Tcp`](network/06-tcp.md) | network | L | 4 |
 | 198 | [Run other programs from a worker task with `Cmd`](workers/08-run-programs-with-cmd.md) | workers | L | 3 |
 | 303 | [End a quit only when the person has answered for every edit](workers/20-answer-for-every-edit-at-a-quit.md) | workers | M |  |
 | 179 | [Answer an HTTP request with a file, and give its failures types](network/01-http-typed-failures.md) | network | L | 3 |

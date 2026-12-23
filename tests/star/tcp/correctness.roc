@@ -180,6 +180,24 @@ answer_properties = |{ number, code, bytes }| {
 		([253], Err(NotGranted)),
 		([254], Err(WrongContext)),
 	]
+	encrypted = [
+		([0].concat(eight), Ok(number)),
+		([79].concat(four(1)), Err(Tls(UnknownIssuer))),
+		([79].concat(four(2)), Err(Tls(Expired))),
+		([79].concat(four(3)), Err(Tls(NameMismatch))),
+		([79].concat(four(4)), Err(Tls(InvalidRoots))),
+		([79].concat(four(5)), Err(Tls(HandshakeFailed(signed)))),
+		([64], Err(NameNotFound)),
+		([65], Err(Refused)),
+		([66], Err(Unreachable)),
+		([67], Err(TimedOut)),
+		([68].concat(eight), Err(TooManyConnections({ limit: number }))),
+		([69].concat(four(3)), Err(Unavailable(Tls(signed)))),
+		([70], Err(InvalidEndpoint)),
+		([71], Err(LocalNetworkDenied)),
+		([253], Err(NotGranted)),
+		([254], Err(WrongContext)),
+	]
 	talks = [
 		([0].concat(bytes), Ok(bytes)),
 		([48], Err(Closed)),
@@ -202,7 +220,7 @@ answer_properties = |{ number, code, bytes }| {
 		([77].concat(four(1)), Err(Unavailable(Posix(signed)))),
 		([254], Err(WrongContext)),
 	]
-	openings.all(|(answer, tag)| Tcp.decode_opened(answer) == tag) and talks.all(|(answer, tag)| Tcp.decode_io(answer) == tag) and lines.all(|(answer, tag)| Tcp.decode_line(answer) == tag)
+	openings.all(|(answer, tag)| Tcp.decode_opened(answer) == tag) and encrypted.all(|(answer, tag)| Tcp.decode_opened_tls(answer) == tag) and talks.all(|(answer, tag)| Tcp.decode_io(answer) == tag) and lines.all(|(answer, tag)| Tcp.decode_line(answer) == tag)
 }
 
 expect host_properties({ groups: [0x2001, 0xdb8, 0, 0, 1, 0, 0, 1], label: 1, form: 1, other: "" })

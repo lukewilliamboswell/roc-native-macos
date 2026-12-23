@@ -198,6 +198,14 @@ stages build and start it when they run such a spec, and stop at once with the n
 the process if another has one of the ports. To run one by hand, start `build/tcp-server` in
 another terminal. It ends when its input does.
 
+Over TLS it talks to `tests/tool/tls_server.py`, at port 47033, which sends back what
+comes. The stages start both servers for each of these specs, so all of them need
+`python3`. The certificates are in `tests/apps/tcp/tests/fixtures`, and
+`tests/tool/tls_certificates.sh` makes them again. They are valid until June 2049, except
+the one that has to be expired. `server-key.pem` there is a private key on purpose. It is
+for these checks alone: its certificate is for `localhost`, and only the test root vouches
+for that, which no Mac trusts. The keys of the test root and its intermediate were not kept.
+
 A fixture used only to test build options belongs under `tests/matrix/`.
 Only the `matrix` stage builds and runs `tests/matrix/arith`.
 Use `blueprint run check -- matrix --update` to record its dumps.
