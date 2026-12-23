@@ -132,7 +132,7 @@ enum ElementKindTests {
         return node
     }
 
-    private static let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    static let checkout = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
     private static func fixedAndMeasuredChildrenShareAStack() throws {

@@ -72,7 +72,7 @@ enum AssetPicturesTests {
             let first = view(pictures, "icon.png", side: 32, in: window), second = view(pictures, "icon.png", side: 32, in: window)
             first.label("Icon")
             try check(try draw(first) == 0 && draw(second) == 0 && draw(first) == 0, "Something was drawn before the picture was there.")
-            try check(first.intrinsicContentSize.width > 0 && first.isAccessibilityElement() && first.accessibilityLabel() == "Icon",
+            try check(first.layoutAnswer(width: nil).width > 0 && first.isAccessibilityElement() && first.accessibilityLabel() == "Icon",
                       "The size or the label waited for the picture.")
             try check(!pictures.isSettled, "Nothing is decoded.")
             decoder.gate.signal()
@@ -198,7 +198,7 @@ enum AssetPicturesTests {
                     }
                     try check(try draw(picture) > 0, "The picture went with its file.")
                     // Nothing was made of it before, and the app goes on.
-                    try check(try draw(late) == 0 && late.intrinsicContentSize == picture.intrinsicContentSize, "A place moved, or shows another file.")
+                    try check(try draw(late) == 0 && late.layoutAnswer(width: nil) == picture.layoutAnswer(width: nil), "A place moved, or shows another file.")
                 }
             }
         },

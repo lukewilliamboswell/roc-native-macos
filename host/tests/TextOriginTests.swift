@@ -321,7 +321,7 @@ enum TextOriginTests {
             try AlertTests.withHost { host in
                 let tokens = kind == "ui-token-field"
                 var batch: [UInt8] = [0]
-                batch += AlertTests.elem("ui-tiles", 1, in: 0)
+                batch += AlertTests.elem("ui-tiles", 1, in: 0) + AlertTests.attr("tile-size", "80 24", at: 1)
                 batch += AlertTests.elem("ui-tile", 2, in: 1)
                 batch += AlertTests.elem(kind, control, in: 2)
                 batch += AlertTests.attr(tokens ? "tokens" : "value", tokens ? "a" : "one two", at: control)

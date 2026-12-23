@@ -5,6 +5,7 @@ import Foundation
 @testable import HostTestSupport
 import RocABI
 @testable import RocHost
+import class RocHost.Picture
 
 @MainActor
 enum RowWindowModelTests {
@@ -34,6 +35,11 @@ enum RowWindowModelTests {
         Case("RowWindowModelTests.tilesSelectionAndAccessibility") { try tilesSelectionAndAccessibility() },
         Case("RowWindowModelTests.tileEditDefersStructuralReload") { try tileEditDefersStructuralReload() },
         Case("RowWindowModelTests.scrollingTilesRecoversFocus") { try scrollingTilesRecoversFocus() },
+        // A process looks its assets up in one directory, which it reads at startup.
+        Case("RowWindowModelTests.pictureInATileComesBack",
+             process: OwnProcess(environment: ["ROC_ASSETS": ElementKindTests.checkout.appendingPathComponent("tests/apps/assets/assets").path])) {
+            try pictureInATileComesBack()
+        },
         Case("RowWindowModelTests.invalidTileSize", fatalMessage: "ui-tiles: invalid tile-size 0 20") {
             try AlertTests.withHost { host in _ = try mountTiles(host, size: "0 20") }
         },
@@ -868,6 +874,46 @@ enum RowWindowModelTests {
             let loop = window.keyViewLoop().filter { view in fields.contains { $0 === view } }
             try check(fields.count > 1 && loop.map(ObjectIdentifier.init) == fields.map(ObjectIdentifier.init),
                       "The scrolled tile controls are missing from the key loop or out of item order.")
+        }
+    }
+
+    /// Its picture is decoded or still on its way when the tile scrolls away.
+    private static func pictureInATileComesBack() throws {
+        for decoded in [false, true] {
+            try AlertTests.withHost(deferredWindow: false) { host in
+                let box = try mountTiles(host, size: "80 24"), name = decoded ? "decoded" : "on its way"
+                var batch: [UInt8] = [0]
+                for offset in 0..<50 { batch += tile(UInt32(100 + 4 * offset)) }
+                batch += AlertTests.elem("ui-asset-image", 103, in: 100)
+                for (name, value) in [("asset", "icon.png"), ("width", "fixed:16"), ("height", "fixed:16")] {
+                    batch += AlertTests.attr(name, value, at: 103)
+                }
+                host.apply(batch)
+                layOut(host, box, width: 185)
+                @MainActor func draw() throws -> Picture {
+                    let picture = try require(host.node(103).view as? Picture, "The picture \(name) has no view.")
+                    try check(picture.isDescendant(of: box.collection) && !picture.bounds.isEmpty, "The picture \(name) has no place.")
+                    let pixels = try require(picture.bitmapImageRepForCachingDisplay(in: picture.bounds), "No bitmap.")
+                    picture.cacheDisplay(in: picture.bounds, to: pixels)
+                    return picture
+                }
+                let first = try draw()
+                if decoded {
+                    try MainLoop.wait { AssetPictures.shared.isSettled }
+                    try check(first.shown != nil, "The picture did not come.")
+                }
+                box.scroll(toRow: 40)
+                box.collection.layoutSubtreeIfNeeded()
+                try drainPosted(host)
+                try check(!first.isDescendant(of: box.collection) && AssetPictures.shared.isSettled,
+                          "The picture \(name) did not scroll away, or is still waited for.")
+                box.scroll(toRow: 0)
+                box.collection.layoutSubtreeIfNeeded()
+                try drainPosted(host)
+                let back = try draw()
+                try MainLoop.wait { AssetPictures.shared.isSettled }
+                try check(back.shown != nil, "The picture \(name) did not come back with its tile.")
+            }
         }
     }
 
