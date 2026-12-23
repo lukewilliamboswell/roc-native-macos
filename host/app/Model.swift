@@ -32,12 +32,12 @@ final class Node {
     var announcementID: UInt32?
     var text = ""
     var attrs: [String: String] = [:]
+    /// What the person did to it that waits for its turn.
+    var edits: WaitingEdits?
     /// How the layout rules measure and place its view (LayoutBridge.swift).
     var item: LayoutItem?
     /// Whether the author has been told that its content is cut off.
     var toldOverflow = (across: false, down: false)
-    /// The places in the rows of this list that the author has been told of.
-    var toldRows: Set<String> = []
     /// The parent, held strongly (a weak reference costs every node a side
     /// table and slow reference counting, a third of a million-row mount);
     /// `Host.forget` and `detach` let go of it.

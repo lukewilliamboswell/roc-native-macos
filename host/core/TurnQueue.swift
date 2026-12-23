@@ -86,7 +86,7 @@ package struct TextInput: Equatable {
 package struct QueuedEvent: Equatable {
     package let node: UInt32
     package let handler: UInt32
-    package let payload: [UInt8]
+    package var payload: [UInt8]
     package let service: ServiceDelivery?
     package let popoverDismissalID: UInt64?
     package var input: Int64?
@@ -94,6 +94,8 @@ package struct QueuedEvent: Equatable {
     package let windowEvent: WindowEvent?
     package let step: InputStep?
     package let textInput: TextInput?
+    /// What the person did to a control. The payload comes from it at its turn.
+    package let edit: ControlEdit?
     /// The window whose input this is. Nil for what never waits for a gesture
     /// there, such as the answer of a service.
     package var window: ObjectIdentifier?
@@ -112,12 +114,13 @@ package struct QueuedEvent: Equatable {
         sheetID = nil
         windowEvent = nil
         textInput = nil
+        edit = nil
         self.step = step
     }
 
     package init(node: UInt32, handler: UInt32, payload: [UInt8], service: ServiceDelivery? = nil, input: Int64? = nil,
          sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
-         textInput: TextInput? = nil) {
+         textInput: TextInput? = nil, edit: ControlEdit? = nil) {
         self.node = node
         self.handler = handler
         self.payload = payload
@@ -127,6 +130,7 @@ package struct QueuedEvent: Equatable {
         self.sheetID = sheetID
         self.windowEvent = windowEvent
         self.textInput = textInput
+        self.edit = edit
         step = nil
     }
 
@@ -167,6 +171,8 @@ package final class TurnQueue {
     private var waitingAnswers: [UInt64: Int] = [:]
     /// How many events of each node wait.
     private var waitingEvents: [UInt32: Int] = [:]
+    /// How many wait for each text control.
+    private var waitingText: [ObjectIdentifier: Int] = [:]
     package private(set) var retired = false
     /// How many events the current step has put in front of those behind it.
     private var placed = 0
@@ -181,6 +187,9 @@ package final class TurnQueue {
     /// What came after the key that runs now, with the gestures in it.
     private var behind = CountedQueue()
     private var givingKey = false
+    /// Counts the steps and the keys, to tell what each of them did.
+    private var origin = 0
+    private var keyOrigin = 0
     private var gesturesBehind: [(step: InputStep, window: ObjectIdentifier?)] = []
     /// A gesture was released, so what is held can run.
     private var returnsHeld = false
@@ -242,6 +251,8 @@ package final class TurnQueue {
     package func beginKey() {
         precondition(!applying && !performing && !collecting && !givingKey, "cannot give a key to AppKit now")
         givingKey = true
+        origin += 1
+        keyOrigin = origin
         swap(&behind, &waiting)
         gesturesBehind = gestures.filter { !isAhead($0.window) }
         gestures.removeAll { !isAhead($0.window) }
@@ -288,14 +299,14 @@ package final class TurnQueue {
         precondition(!retired, "cannot enqueue a turn on a retired page")
         waiting.insert(event, at: placed)
         placed += 1
-        hasCome(event)
+        hasCome(event, placed: true)
         if event.step?.waits == true, let window = event.window { placedWindows.append(window) }
     }
 
     /// Whether something that the person did in this text control still waits
     /// for its turn.
     package func holdsText(at node: AnyObject) -> Bool {
-        queued.contains { $0.textInput?.node === node }
+        waitingText[ObjectIdentifier(node)] != nil
     }
 
     /// Take the event's place in the order. The host drains the queue later.
@@ -305,7 +316,24 @@ package final class TurnQueue {
         hasCome(event)
     }
 
-    private func hasCome(_ event: QueuedEvent) {
+    /// The person did this to a control now.
+    package func edit(_ control: any EditedControl, _ attr: String, payload: @escaping @MainActor (String) -> String = { $0 },
+                      _ change: @escaping @MainActor (String?) -> String?) -> ControlEdit {
+        ControlEdit(control, attr, origin: origin, payload: payload, change)
+    }
+
+    /// The control has its edits in the order of the queue. What a step or a key
+    /// does comes before what stands behind it.
+    private func insert(_ edit: ControlEdit, placed: Bool) {
+        let first = placed ? origin : keyOrigin
+        let edits = edit.control.edits ?? WaitingEdits()
+        edit.control.edits = edits
+        edits.insert(edit, behind: placed || givingKey ? { $0.origin >= first } : nil)
+    }
+
+    private func hasCome(_ event: QueuedEvent, placed: Bool = false) {
+        if let edit = event.edit { insert(edit, placed: placed) }
+        if let control = event.textInput?.node { waitingText[ObjectIdentifier(control), default: 0] += 1 }
         waitingEvents[event.node, default: 0] += 1
         if let id = event.service?.request.id { waitingAnswers[id, default: 0] += 1 }
         if let step = event.step, step.waits { gestures.append((step, event.window)) }
@@ -328,11 +356,13 @@ package final class TurnQueue {
         return removed
     }
 
-    private func hasLeft(_ event: QueuedEvent) {
+    private func hasLeft(_ event: QueuedEvent, hasTurn: Bool = false) {
         func one<ID: Hashable>(fewer counts: inout [ID: Int], _ id: ID) {
             let left = counts[id]! - 1
             counts[id] = left == 0 ? nil : left
         }
+        if let edit = event.edit { edit.control.edits?.remove(edit, hasTurn: hasTurn) }
+        if let control = event.textInput?.node { one(fewer: &waitingText, ObjectIdentifier(control)) }
         one(fewer: &waitingEvents, event.node)
         if let id = event.service?.request.id { one(fewer: &waitingAnswers, id) }
         if let step = event.step { release(step) }
@@ -378,6 +408,7 @@ package final class TurnQueue {
     package func beginStep() {
         precondition(!applying && !performing && !retired, "cannot begin a step on this queue")
         performing = true
+        origin += 1
         placed = 0
         placedWindows.removeAll()
     }
@@ -396,7 +427,7 @@ package final class TurnQueue {
     package func drain() -> QueuedEvent? {
         guard !applying, !performing, !retired, let next else { return nil }
         precondition(!collecting || next.isAnswer, "settle the collected answers before another event")
-        hasLeft(next)
+        hasLeft(next, hasTurn: true)
         return waiting.removeFirst()
     }
 
@@ -411,5 +442,6 @@ package final class TurnQueue {
         gesturesBehind.removeAll()
         waitingAnswers.removeAll()
         waitingEvents.removeAll()
+        waitingText.removeAll()
     }
 }

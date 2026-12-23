@@ -29,7 +29,7 @@ enum TokenFieldModelTests {
         private var stub: EngineStubResults
         private var kept: [RocList] = []
 
-        init(_ tokens: [String] = ["a", "b"], presentation: Presentation = .inline) throws {
+        init(_ tokens: [String] = ["a", "b"], presentation: Presentation = .inline, edited: Bool = false) throws {
             host = HostSplitTests.makeHost(deferredWindow: presentation == .inline || presentation == .labeled)
             var batch: [UInt8] = [0]
             if presentation != .inline && presentation != .labeled && presentation != .document {
@@ -76,7 +76,7 @@ enum TokenFieldModelTests {
             batch += AlertTests.elem("ui-token-field", 1, in: labeled ? 11 : 10)
             batch += Self.tokens(tokens)
             batch += AlertTests.attr("label", "Tags", at: 1)
-            batch += Self.listener(1, "change", 1)
+            batch += Self.listener(1, "change", 1, policies: edited ? 64 : 0)
             batch += Self.listener(1, "typing", 2)
             batch += Self.listener(10, "submit", 3)
             stub = HostSplitTests.mountStub(batch: batch)
@@ -99,13 +99,14 @@ enum TokenFieldModelTests {
             Self.active = self
         }
 
-        static func listener(_ node: UInt32, _ name: String, _ id: UInt32) -> [UInt8] {
+        /// The policy 64 pairs the tokens with their edits as `Engine.attr_edited` does.
+        static func listener(_ node: UInt32, _ name: String, _ id: UInt32, policies: UInt32 = 0) -> [UInt8] {
             var bytes: [UInt8] = [11]
             Wire.putU32(&bytes, node)
             Wire.putU32(&bytes, id)
             Wire.putStr(&bytes, name)
             bytes.append(0)
-            Wire.putU32(&bytes, 0)
+            Wire.putU32(&bytes, policies)
             return bytes
         }
 
@@ -144,6 +145,26 @@ enum TokenFieldModelTests {
             for result in kept { result.releaseBytes() }
             stub.keys.releaseBytes()
             stub.`init`.cmds.releaseBytes()
+        }
+
+        /// A gesture that waits for its row holds back the later input.
+        /// Posted work stands for the request that loads the row.
+        /// The person presses a key while the gesture waits.
+        func keep(_ key: @escaping @MainActor () throws -> Void) throws {
+            try check(host.keepKey(pressed: true, in: host.window(of: node) ?? host.primaryWindow) { [weak self] in
+                do { try key() } catch { self?.keyFailure = error }
+            }, "The key did not wait.")
+        }
+        var keyFailure: (any Error)?
+
+        func hold() throws -> InputStep {
+            defer { host.post {} }
+            return try require(host.keepPlace(of: field) {}, "The gesture did not wait.")
+        }
+
+        func release(_ step: InputStep) throws {
+            host.release(step)
+            try finishPosted(self)
         }
 
         func focus() throws -> NSTextView {
@@ -211,8 +232,7 @@ enum TokenFieldModelTests {
                 let before = f.host.primaryWindow.work
                 try f.type(text)
                 let work = WorkCounters.delta(from: before, to: f.host.primaryWindow.work)
-                // One edit changes the size at most a few times. Without the
-                // guard, each constraint pass asks again, hundreds of times.
+                // One edit changes the size at most a few times.
                 try check(work.sizeRequest >= 1 && work.sizeRequest <= 32 && work.constraintPass <= 32,
                           "Typing \(text) took \(work.sizeRequest) size requests and \(work.constraintPass) constraint passes.")
             }
@@ -268,8 +288,7 @@ enum TokenFieldModelTests {
             @MainActor func requests() -> Int64 {
                 f.host.primaryWindow.sizeRequests.rows.filter { $0.view == "\(type(of: f.field))" }.reduce(0) { $0 + $1.count }
             }
-            // The guard drops repeats, never a change. The app writes its
-            // own tokens while the editor stays open.
+            // The app writes its own tokens while the editor stays open.
             for tokens in [["a", "b", "c"], ["a"], ["d"]] {
                 let before = requests()
                 f.host.apply([0] + Fixture.tokens(tokens))
@@ -278,6 +297,197 @@ enum TokenFieldModelTests {
                 let asked = requests() - before
                 try check(asked >= 1 && asked <= 4, "Writing \(tokens) made the field ask for \(asked) new sizes.")
             }
+        },
+        Case("TokenFieldModelTests.heightFollowsTheTokens") {
+            let f = try Fixture(["a"], presentation: .labeled)
+            defer { f.stop() }
+            f.host.apply([0] + AlertTests.attr("width", "fixed:120", at: 1))
+            @MainActor func height() -> CGFloat {
+                f.host.syncWindows()
+                return f.field.frame.height
+            }
+            let line = height()
+            let many = (0..<12).map { "token\($0)" }
+            f.host.apply([0] + Fixture.tokens(many))
+            let closed = height()
+            try check(closed > 3 * line, "Twelve tokens left the closed field \(closed) points high, and one line has \(line).")
+            f.host.apply([0] + Fixture.tokens(["a"]))
+            try check(height() == line, "One token left the closed field \(height()) points high.")
+            _ = try f.focus()
+            try check(height() == line, "The open field is \(height()) points high, not \(line).")
+            for word in ["several ", "longer ", "words ", "that ", "wrap"] { try f.type(word) }
+            let typed = height()
+            try check(typed > line, "Typing onto a second line left the field \(typed) points high.")
+            try f.type(",")
+            // The app writes its own tokens while the editor stays open.
+            f.host.apply([0] + Fixture.tokens(many))
+            try check(f.field.editor != nil, "The write should leave the editor open.")
+            try check(height() == closed, "Twelve tokens make the open field \(height()) points high and the closed one \(closed).")
+            f.host.apply([0] + Fixture.tokens(["a"]))
+            try check(height() == line, "One token left the open field \(height()) points high, not \(line).")
+        },
+        Case("TokenFieldModelTests.moreTokensCostNoMorePasses") {
+            LayoutCounts.install()
+            var passes: [Int64] = []
+            for count in [1, 5, 10] {
+                let f = try Fixture((0..<count).map { "token\($0)" }, presentation: .labeled)
+                defer { f.stop() }
+                f.host.apply([0] + AlertTests.attr("width", "fixed:120", at: 1))
+                _ = try f.focus()
+                f.host.syncWindows()
+                let before = f.host.primaryWindow.work
+                for text in ["c", "l", ","] {
+                    try f.type(text)
+                    f.host.syncWindows()
+                }
+                let work = WorkCounters.delta(from: before, to: f.host.primaryWindow.work)
+                try check(work.sizeRequest <= 96, "A token after \(count) others took \(work.sizeRequest) size requests.")
+                passes.append(work.constraintPass)
+            }
+            try check(passes.allSatisfy { $0 <= passes[0] }, "The constraint passes grow with the tokens: \(passes).")
+        },
+        Case("TokenFieldModelTests.acceptedEditNeedsNoReply") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            f.reply = { _ in [] }
+            try f.type("c,")
+            try finishPosted(f)
+            try f.checkTokens(["a", "b", "c"], "No tokens back accept the edit.")
+            try check(f.node.attrs["tokens"] == "a\nb\nc", "The node should record the accepted tokens.")
+            // The reply to a refused edit holds the tokens that the app has.
+            f.reply = { _ in Fixture.tokens(["a", "b", "c"]) }
+            try f.type("d,")
+            try finishPosted(f)
+            try f.checkTokens(["a", "b", "c"], "A refused edit shows the app's tokens.")
+            try f.type("e,")
+            try finishPosted(f)
+            try f.checkTokens(["a", "b", "c"], "The second refusal shows them too.")
+            try check(f.requests == [["a", "b", "c"], ["a", "b", "c", "d"], ["a", "b", "c", "e"]], "Each edit is one request: \(f.requests).")
+        },
+        // The answers: nothing for an edit that stands, else the app's tokens.
+        Case("TokenFieldModelTests.waitingEditsKeepEveryToken") {
+            for edited in [true, false] {
+                let f = try Fixture(edited: edited)
+                defer { f.stop() }
+                let step = try f.hold()
+                if edited { f.reply = { _ in [] } }
+                try f.type("c,")
+                try f.checkTokens(["a", "b", "c"], "The field shows a token when it is entered.")
+                try f.read("d,e")
+                try f.type("f,", at: 0)
+                let editor = try f.focus()
+                editor.setSelectedRange(NSRange(location: 1, length: 1))
+                editor.deleteBackward(nil)
+                try f.checkTokens(["f", "b", "c", "d", "e"], "The field shows each edit that waits.")
+                try check(f.requests.isEmpty, "The app heard \(f.requests) before the gesture.")
+                try f.release(step)
+                let last = ["f", "b", "c", "d", "e"]
+                try check(f.requests == [["a", "b", "c"], ["a", "b", "c", "d", "e"], ["f", "a", "b", "c", "d", "e"], last],
+                          "The app heard \(f.requests).")
+                try f.checkTokens(last, "The turns of the edits changed the field.")
+            }
+        },
+        Case("TokenFieldModelTests.waitingEditIsRefusedOrRewritten") {
+            for (edited, answer, expected) in [(true, Fixture.tokens(["a", "b"]), ["a", "b"]), (false, [], ["a", "b"]),
+                                               (true, Fixture.tokens(["C", "a", "b"]), ["C", "a", "b"])] {
+                let f = try Fixture(edited: edited)
+                defer { f.stop() }
+                let step = try f.hold()
+                f.reply = { _ in answer }
+                try f.type("c,")
+                try f.type("draft")
+                try f.release(step)
+                try f.checkTokens(expected, "The field keeps what the app did not take.")
+                try check(f.field.editor?.string.hasSuffix("draft") == true && f.typing.last == "draft", "The correction lost the draft.")
+            }
+        },
+        // The app's answer has a token that the field has yet to show.
+        Case("TokenFieldModelTests.tokenAfterARewrittenOne") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            f.reply = { _ in Fixture.tokens(["a", "b", "C"]) }
+            try f.type("c,")
+            f.reply = { _ in [] }
+            try f.type("d,")
+            try f.type("e,", at: 0)
+            try finishPosted(f)
+            try check(f.requests == [["a", "b", "c"], ["a", "b", "C", "d"], ["e", "a", "b", "C", "d"]], "The app heard \(f.requests).")
+            try f.checkTokens(["e", "a", "b", "C", "d"], "An edit after a rewrite lost a token.")
+        },
+        Case("TokenFieldModelTests.waitingTypingHoldsNoAnswer") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            f.reply = { _ in [] }
+            try f.type("c,")
+            let step = try f.hold()
+            try f.type("d")
+            try f.type(",")
+            try f.release(step)
+            try check(f.requests == [["a", "b", "c"], ["a", "b", "c", "d"]], "The app heard \(f.requests).")
+            try f.checkTokens(["a", "b", "c", "d"], "A token after waiting text lost another.")
+        },
+        // The key has its turn before the paste, though the field shows the paste.
+        Case("TokenFieldModelTests.keptKeyBeforeAWaitingPaste") {
+            for edited in [true, false] {
+                let f = try Fixture(edited: edited)
+                defer { f.stop() }
+                let step = try f.hold()
+                if edited { f.reply = { _ in [] } }
+                try f.keep { try f.type("x,") }
+                try f.read("p")
+                try f.checkTokens(["a", "b", "p"], "The field shows the paste at once.")
+                try f.release(step)
+                if let failure = f.keyFailure { throw failure }
+                try check(f.requests == [["a", "b", "x"], ["a", "b", "x", "p"]], "The app heard \(f.requests).")
+                try f.checkTokens(["a", "b", "x", "p"], "The key or the paste was lost.")
+            }
+        },
+        Case("TokenFieldModelTests.appChangesTokensBesideADraft") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            try f.type("d")
+            f.host.apply([0] + Fixture.tokens(["n", "a", "b"]))
+            try f.checkTokens(["a", "b"], "A draft keeps the field as it is.")
+            f.reply = { _ in [] }
+            try f.type(",")
+            try finishPosted(f)
+            try check(f.requests == [["n", "a", "b", "d"]], "The app heard \(f.requests).")
+            try f.checkTokens(["n", "a", "b", "d"], "The field lost the app's own token.")
+        },
+        // The person deletes a token before the field shows the app's answer.
+        Case("TokenFieldModelTests.deletionBeforeAnAnswerShows") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            f.reply = { _ in Fixture.tokens(["C", "a", "b"]) }
+            try f.type("c,")
+            f.reply = { _ in [] }
+            let editor = try f.focus()
+            editor.setSelectedRange(NSRange(location: 0, length: 1))
+            editor.deleteBackward(nil)
+            try finishPosted(f)
+            try check(f.requests == [["a", "b", "c"], ["C", "b"]], "The app heard \(f.requests).")
+            try f.checkTokens(["C", "b"], "Another token was deleted.")
+        },
+        Case("TokenFieldModelTests.tokenGoneBeforeItsDeletion") {
+            let f = try Fixture(edited: true)
+            defer { f.stop() }
+            let step = try f.hold(), editor = try f.focus()
+            editor.setSelectedRange(NSRange(location: 1, length: 1))
+            editor.deleteBackward(nil)
+            try f.checkTokens(["a"], "The field shows the deletion at once.")
+            f.host.apply([0] + Fixture.tokens(["a", "n"]))
+            try f.checkTokens(["a", "n"], "The field shows the app's own change.")
+            try f.release(step)
+            try check(f.requests.isEmpty, "The app heard \(f.requests) about a token that it took out itself.")
+        },
+        Case("TokenFieldModelTests.waitingEditThatTheAppNeverHears") {
+            let f = try Fixture(presentation: .sheet, edited: true)
+            defer { f.stop() }
+            let step = try f.hold()
+            try f.type("c,")
+            f.host.apply([0] + AlertTests.remove(20))
+            try f.release(step)
+            try check(f.requests.isEmpty, "A field that left asked for \(f.requests).")
         },
         Case("TokenFieldModelTests.addRefusedAndDuplicateDropped") {
             try withField { f in
@@ -765,6 +975,13 @@ extension TokenFieldModelTests {
             self.fields = fields
         }
 
+        /// What the last key in the queue types.
+        func keyText() throws -> String {
+            guard case .list(let queue) = fields["queue"], case .record(let key) = queue.last,
+                  case .list(let added) = key["added"], case .text(let text) = added.first else { throw ItfProblem("No key waits.") }
+            return text
+        }
+
         func tokens(_ key: String) throws -> [String] {
             guard case .list(let tokens) = fields[key] else { throw ItfProblem("Missing token list \(key).") }
             return try tokens.map {
@@ -776,10 +993,13 @@ extension TokenFieldModelTests {
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
         let trace = try ItfTrace(data: Data(contentsOf: file))
-        let f = try Fixture()
+        let f = try Fixture(edited: true)
         defer { f.stop() }
 
+        var gesture: InputStep?
+        var waiting: [(request: [String], reply: [UInt8])] = []
         var committed: [String] = ["a", "b"]
+        var sent: Int? = 0
         var draft = false
         var marked = false
         var pending: ItfTrace.State?
@@ -794,12 +1014,56 @@ extension TokenFieldModelTests {
                                                  "requests": .list(f.requests.map { .list($0.map(ItfValue.text)) })]),
                               stopped: stopped)
             }
+            func add(_ request: [String], at place: Int?) throws {
+                guard let at = place, at >= 0, at <= request.count,
+                      request.count >= committed.count else { throw ItfProblem("Invalid native insertion in model trace.") }
+                let additions = Array(request.dropFirst(at).prefix(request.count - committed.count))
+                if draft {
+                    let editor = try f.focus()
+                    // Replace the draft in the same native edit. Updating the
+                    // storage here avoids a separate deletion notification.
+                    editor.replaceCharacters(in: NSRange(location: committed.count, length: 5), with: "")
+                }
+                if additions.count == 1 {
+                    try f.type(additions[0] + ",", at: at)
+                } else {
+                    let editor = try f.focus()
+                    editor.setSelectedRange(NSRange(location: at, length: 0))
+                    try f.read(additions.joined(separator: ","))
+                }
+            }
             try report(.step(failure("Swift stopped during \(step.action)", stopped: true).description))
             do {
                 switch step.action {
                 case "init", "removed", "reconcile": break
                 case "engineWrites", "applyTokens":
                     f.host.apply([0] + Fixture.tokens(try expected.tokens("engineTokens")))
+                case "hold": gesture = try f.hold()
+                case "addWaiting":
+                    let shown = try expected.tokens("committedTokens")
+                    try add(shown, at: step.picks["at"]?.int)
+                case "removeWaiting":
+                    let editor = try f.focus()
+                    editor.setSelectedRange(NSRange(location: try require(step.picks["at"]?.int, "Missing the place."), length: 1))
+                    editor.deleteBackward(nil)
+                case "keepKey":
+                    let at = try require(step.picks["at"]?.int, "Missing the place."), text = try expected.keyText()
+                    try f.keep { try f.type(text + ",", at: min(at, f.field.committed.count)) }
+                case "release", "turnAccepts", "turnRefuses", "turnRewrites":
+                    // An edit of a token that is gone has no turn.
+                    if step.action != "release", expected.fields["eventsSent"]?.int != sent {
+                        let asked = try expected.tokens("requested"), answer = try expected.tokens("engineTokens")
+                        waiting.append((asked, step.action == "turnAccepts" ? [] : Fixture.tokens(answer)))
+                    }
+                    sent = expected.fields["eventsSent"]?.int
+                    // The host runs the turns together. Collect the answers first.
+                    guard expected.fields["phase"] == .text("idle") else { continue }
+                    let before = f.requests.count
+                    f.reply = { _ in waiting[f.requests.count - before - 1].reply }
+                    try f.release(try require(gesture, "No gesture waits."))
+                    f.reply = nil
+                    try check(Array(f.requests.dropFirst(before)) == waiting.map(\.request), "The turns asked for \(f.requests.dropFirst(before)).")
+                    waiting = []
                 case "mark":
                     let editor = try f.focus()
                     editor.setMarkedText("~", selectedRange: NSRange(location: 1, length: 0),
@@ -822,25 +1086,15 @@ extension TokenFieldModelTests {
                         f.host.apply([0] + AlertTests.remove(1))
                     } else if let edit = pending {
                         let result = try expected.tokens("engineTokens")
-                        f.reply = { _ in step.action == "removeNode" ? AlertTests.remove(1) : Fixture.tokens(result) }
+                        f.reply = { _ in
+                            switch step.action {
+                            case "removeNode": AlertTests.remove(1)
+                            case "engineAccepts": []
+                            default: Fixture.tokens(result)
+                            }
+                        }
                         if edit.action == "shouldAdd" {
-                            guard let at = edit.picks["at"]?.int,
-                                  at >= 0, at <= request.count,
-                                  request.count >= committed.count else { throw ItfProblem("Invalid native insertion in model trace.") }
-                            let additions = Array(request.dropFirst(at).prefix(request.count - committed.count))
-                            if draft {
-                                let editor = try f.focus()
-                                // Replace the draft in the same native edit. Updating the
-                                // storage here avoids a separate deletion notification.
-                                editor.replaceCharacters(in: NSRange(location: committed.count, length: 5), with: "")
-                            }
-                            if additions.count == 1 {
-                                try f.type(additions[0] + ",", at: at)
-                            } else {
-                                let editor = try f.focus()
-                                editor.setSelectedRange(NSRange(location: at, length: 0))
-                                try f.read(additions.joined(separator: ","))
-                            }
+                            try add(request, at: edit.picks["at"]?.int)
                         } else {
                             f.field.request(request, node: f.node, host: f.host)
                         }
@@ -857,6 +1111,7 @@ extension TokenFieldModelTests {
                           "The field's mounted state differs from the model.")
                 try check(f.requests.count == expected.fields["eventsSent"]?.int, "Event count differs from the model.")
                 committed = try expected.tokens("committedTokens")
+                sent = expected.fields["eventsSent"]?.int
                 draft = expected.fields["hasUntokenizedText"] == .bool(true)
                 marked = expected.fields["hasMarkedText"] == .bool(true)
                 if alive {

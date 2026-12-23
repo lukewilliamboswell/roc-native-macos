@@ -936,19 +936,19 @@ enum ListSelectionModelTests {
         }
     }
 
-    /// Each token is its own edit, whether keys type it or a menu pastes it.
+    /// Each token is its own edit, whether keys type it or a menu pastes it. The
+    /// app takes them with an empty answer, as every token field of `Ui` does.
     private static func tokensFollowAWaitingClick() throws {
         for pasted in [false, true] {
             try witness([(String, Int, Int)](), deferredWindow: false) { run in
                 let owner = run.host.primaryWindow
                 run.host.apply([0] + AlertTests.elem("ui-token-field", field, in: 0) + AlertTests.attr("tokens", "", at: field)
-                               + Run.listen("change", 8, at: field, kind: 1))
+                               + Run.listen("change", 8, at: field, kind: 1, policies: Host.editedPolicy))
                 var heard: [String] = []
                 AlertTests.answer = { event in
                     guard event.handler == 8 else { return [] }
-                    let tokens = String(decoding: event.payload, as: UTF8.self)
-                    heard.append(tokens)
-                    return [0] + AlertTests.attr("tokens", tokens, at: field)
+                    heard.append(String(decoding: event.payload, as: UTF8.self))
+                    return []
                 }
                 try run.perform("userSelectPlaceholder", 2)
                 try check(owner.focus(run.host.node(field)), "Could not focus the field.")
@@ -962,6 +962,8 @@ enum ListSelectionModelTests {
                 }
                 try MainLoop.wait { run.host.pending.posted == 0 }
                 try check(heard.isEmpty, "The app heard \(heard) before the click.")
+                // Keys wait themselves. AppKit has what a menu pastes.
+                try check(input.committed == (pasted ? ["a", "b"] : []), "Before the click the field shows \(input.committed).")
                 try run.perform("engineInsertRow", 2)
                 try run.perform("finish", 0)
                 try MainLoop.wait { run.host.pending.posted == 0 }

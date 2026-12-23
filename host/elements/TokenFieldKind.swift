@@ -1,4 +1,5 @@
 import AppKit
+import HostCore
 
 /// The public pasteboard representation is a comma-separated text record.
 private enum TokenClipboard {
@@ -65,6 +66,8 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
         return field
     }
 
+    func layout(_ n: Node, _ item: LayoutItem) { item.wraps = true }
+
     func isPaintOnly(_ attr: String) -> Bool {
         switch attr {
         case "label", "selection": return true
@@ -76,8 +79,7 @@ final class TokenFieldKind: ElementHandler, ElementKind, NSTokenFieldDelegate {
         guard let host else { return false }
         guard let field = n.view as? TokenField else { return false }
         if name == "tokens" {
-            field.applyTokens(value, driven: host.specSteps != nil,
-                              waits: host.holdsEdit(n, named: field.unheard) || host.turnQueue.holdsText(at: n))
+            field.settle(node: n, host: host, edited: false)
             return true
         }
         return host.applyField(field, n, name, value)

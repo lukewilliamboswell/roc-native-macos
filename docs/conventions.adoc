@@ -662,6 +662,10 @@ reaches the app, in the order in which it was made, with a turn of its own.
 * **Keep what must wait.** Input can arrive during a turn, or before a row has
   loaded. Put it in a queue. A single variable for "the pending one" loses the
   first when the second comes, and so does a limit on how often to try again.
+* **Queue what the person did, not what came of it.** The value of a control can
+  change before an edit has its turn. So the queue has "add this token" or "take
+  this one out", and its turn makes that edit to the value of that moment. A run
+  in which input waits then ends as one in which nothing waits.
 * **Do not merge.** Three presses of the Down key are three turns, even if one
   larger step would select the same row, because the app sees each of them.
 * **Make the turn faster.** When input comes faster than the app answers, the

@@ -37,6 +37,10 @@ enum RowHeightsTests {
         return bytes
     }
 
+    private static func rowModel(_ host: Host) throws -> RowModel {
+        try require(host.node(10).view as? RowContainer, "Missing rows.").rowModel
+    }
+
     private static func table(_ host: Host) throws -> NSTableView {
         let view = host.node(10).view
         return try require((view as? ListBox)?.table ?? (view as? OutlineBox)?.table, "Missing the table.")
@@ -192,17 +196,18 @@ enum RowHeightsTests {
             host.apply(batch)
             let table = try table(host)
             settle(table)
-            try check(host.node(10).toldRows.isEmpty, "The author was told of rows that have room.")
+            let model = try rowModel(host)
+            try check(model.toldRows.isEmpty, "The author was told of rows that have room.")
             let box = try require(host.node(201).view, "Missing the content.")
             let low = table.rect(ofRow: 1).height, content = box.frame.height
             host.apply([0] + AlertTests.attr("height", "fixed:60", at: 301))
             settle(table)
             try check(table.rect(ofRow: 1).height == low + 40, "The row is \(table.rect(ofRow: 1).height) points high after \(low).")
             try check(box.frame.height == content + 40, "The content is \(box.frame.height) points high after \(content).")
-            try check(host.node(201).toldOverflow == (false, false) && host.node(10).toldRows.isEmpty, "The author was told that content is cut off: \(host.node(10).toldRows), \(String(describing: host.node(201).item?.overflow)).")
+            try check(host.node(201).toldOverflow == (false, false) && model.toldRows.isEmpty, "The author was told that content is cut off: \(model.toldRows), \(String(describing: host.node(201).item?.overflow)).")
             host.apply([0] + AlertTests.attr("height", "fixed:160", at: 301))
             settle(table)
-            try check(!host.node(10).toldRows.isEmpty, "The author was not told of content that is cut off.")
+            try check(!model.toldRows.isEmpty, "The author was not told of content that is cut off.")
         }
     }
 
@@ -349,7 +354,7 @@ enum RowHeightsTests {
             }
             let table = try table(host)
             settle(table)
-            host.node(10).toldRows = []
+            try rowModel(host).toldRows = []
             let first = try sentences()
             try check(first.count == 1 && first[0].hasPrefix("The content of ui-vstack/ui-list/ui-row/ui-text is cut off in ")
                       && first[0].contains(" rows of node 10: it needs ") && first[0].hasSuffix(" points of height and has 6."),

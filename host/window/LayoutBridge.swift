@@ -408,12 +408,12 @@ extension Host {
             // The rows of a list are alike, and more of them come with a scroll.
             var row = node, list = node.parent
             while let above = list, !(above.view is any RowContainer) { (row, list) = (above, above.parent) }
-            guard let list else {
+            guard let list, let model = (list.view as? any RowContainer)?.rowModel else {
                 found.append((path, node, overflow, []))
                 continue
             }
             if let at = known[place], found[at].node === list { found[at].rows.insert(ObjectIdentifier(row)) }
-            guard list.toldRows.insert(place).inserted else { continue }
+            guard model.toldRows.insert(place).inserted else { continue }
             known[place] = found.count
             found.append((path, list, overflow, [ObjectIdentifier(row)]))
         }

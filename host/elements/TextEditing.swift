@@ -350,6 +350,7 @@ extension Host {
     }
 
     func reconcileText() {
+        settleControls()
         guard !dirtyText.isEmpty else { return }
         let dirty = dirtyText
         dirtyText.removeAll()

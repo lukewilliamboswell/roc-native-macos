@@ -323,8 +323,8 @@ turn of another edit waits too, and so does one that comes while the edit
 itself waits in `TurnQueue`. An edit whose control leaves the page counts as
 `input-ignored`. Text that an input method composes is not noted, because its
 commit is reported. If a composition starts right after Undo, the host first
-sends what Undo left. A token field works in the same way. While it corrects
-tokens that the app refused, a new edit waits for that correction. An editable label needs none of
+sends what Undo left. A token field shows what
+<<waiting-edits,edits that wait>> make of the app's tokens. An editable label needs none of
 this, because it reads its whole text when the edit ends.
 
 Each batch marks the fields whose value or selection changed. A turn
@@ -340,7 +340,7 @@ The listener's `edited` policy (64) tells the host that this is so. A listener
 without it comes from `Engine.attr_s` and `Engine.on` used apart. Its engine
 repeats accepted text, so there an empty reply refuses the edit.
 
-A user can type again before an edit's turn has run. Each edit waits in
+A user can type again in a text field before an edit's turn has run. Each edit waits in
 `TurnQueue` and gets its own turn. While one waits, the host only records
 the value that a reply, a worker or a timer sends, and doesn't write it to the
 field, because it is about a text that the field no longer shows. The reply
@@ -395,6 +395,25 @@ Otherwise the host reconciles the whole list after the callback,
 provided the node still owns the field. Deletion and moves compare
 the committed tokens with the last list shown. The host waits for
 marked text to finish before applying a replacement.
+
+[#waiting-edits]
+=== Edits that wait
+
+When an edit makes a new value from the old one, `TurnQueue` keeps the edit and
+not the value (`ControlEdit`). An edit of a token field names the tokens that it
+takes out, the ones that it adds and their neighbours. At its turn the host makes it to the value that the
+node has then, and sends the app the result. If all that it takes out is gone
+and it adds nothing, the app hears nothing, and the edit counts as
+`input-ignored`. What the person added first or last stays first or last, also
+when the app has changed the tokens. Everything else goes behind the token that
+was in front of it, or else before the next one.
+
+Each node has its waiting edits in the order of the queue (`Node.edits`). The
+control shows the app's value with all of them made to it. A value from the app
+goes under them. The host makes an edit again only after the app has another value than the edits
+expected, and only when AppKit goes on or no more edits wait. So many edits of one control
+cost a few steps each, also when the app refuses them all. What a waiting key does comes
+before the edits that stand behind that key.
 
 [#long-labels]
 === Long labels
@@ -797,9 +816,9 @@ for each list cell.
 
 A view answers how large it is, at a given width or at none, and keeps both
 answers. A pass walks up for natural sizes, down for widths, and up again for
-heights at those widths, so it asks no view more than twice, and once more for each scroll bar
-that takes room around it. Only wrapping
-text, a flow, an image and what holds one of them depend on the width.
+heights at those widths, so it asks no view more than twice, and once more for
+each scroll bar that takes room around it. Only wrapping text, a token field, a
+flow, an image and what holds one of them depend on the width.
 
 * Along a stack, the size is the children, the spacing and the padding.
   Across it, the size is the largest child and the padding.

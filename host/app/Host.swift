@@ -132,6 +132,11 @@ package final class Host: NSObject {
     var dirty: [Node] = []
     var textControls: [ObjectIdentifier: TextEditing] = [:]
     var dirtyText = Set<ObjectIdentifier>()
+    /// The controls whose value the turn that runs can change, and those that
+    /// show it before AppKit goes on, because more edits of theirs wait.
+    var touchedControls: [Node] = []
+    var lateControls: [Node] = []
+    var isDraining = false
     /// Text controls whose text changed and whose edit the app has not got yet.
     var unheardText: [Node] = []
     var hearsTextLater = false
@@ -475,13 +480,13 @@ package final class Host: NSObject {
 
     func send(_ node: UInt32, _ handler: UInt32, _ payload: [UInt8], as turn: TurnKind = .event,
               sheetID: UInt64? = nil, popoverDismissalID: UInt64? = nil, windowEvent: WindowEvent? = nil,
-              textInput: TextInput? = nil, event kind: EventKind = .action, order: EventOrder = .immediate,
+              textInput: TextInput? = nil, edit: ControlEdit? = nil, event kind: EventKind = .action, order: EventOrder = .immediate,
               passesGestures: Bool = false) {
         guard canTurn() else { return }
         if kind == .action { endDrafts() }
         let order: EventOrder = committingDrafts ? .nextTurn : order
         var event = QueuedEvent(node: node, handler: handler, payload: payload, sheetID: sheetID,
-                                popoverDismissalID: popoverDismissalID, windowEvent: windowEvent, textInput: textInput)
+                                popoverDismissalID: popoverDismissalID, windowEvent: windowEvent, textInput: textInput, edit: edit)
         if node != Wire.effectNode {
             // The app decides about its windows without waiting for a row.
             event.isAction = kind == .action
@@ -644,6 +649,15 @@ package final class Host: NSObject {
         }
         if let input = event.textInput { recordEdit(input, handler: event.handler) }
         if event.isAction, event.windowEvent == nil { answersQuit(in: origin(of: event)) }
+        var event = event
+        if let edit = event.edit {
+            guard let value = edit.change(edit.control.value(of: edit.attr)) else {
+                ignored(event, .nothingLeft)
+                return false
+            }
+            event.payload = event.payload.isEmpty ? Array(edit.payload(value).utf8) : [value == "true" ? 1 : 0]
+            beginEdit(edit, value, handler: event.handler)
+        }
         timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }
@@ -656,6 +670,7 @@ package final class Host: NSObject {
         case surfaceUnavailable = "its window, sheet or popover closed or changed"
         case notLoaded = "its row did not load"
         case questionChanged = "the alert asks something else now"
+        case nothingLeft = "what it was for is gone"
         case cannotSelect = "the app does not let anyone select it any more"
     }
 
@@ -675,6 +690,7 @@ package final class Host: NSObject {
         cancelInput(of: event)
         // The control still shows what the app won't hear.
         if let node = event.textInput?.node as? Node { updateText(node) }
+        if let edit = event.edit, let node = edit.control as? Node { settling(node, hadTurn: true) }
         guard event.service == nil, event.node != Wire.effectNode, event.windowEvent?.name != "activate" else { return }
         let node = node ?? nodes[event.node]
         var type = event.windowEvent?.name
@@ -696,12 +712,16 @@ package final class Host: NSObject {
         guard !turnQueue.applying, !turnQueue.performing else { return }
         callback = nil
         var ticking = false, previous: ObserveTick?
+        let wasDraining = isDraining
+        isDraining = true
         func endTicking() {
             if ticking { endTick(previous) }
             ticking = false
         }
         defer {
             endTicking()
+            isDraining = wasDraining
+            showLateControls()
             endLostWaits()
             settleWindowLifecycle()
         }
@@ -725,6 +745,7 @@ package final class Host: NSObject {
             } else if next != nil, let event = turnQueue.drain() {
                 if let step = event.step, step.givesKey {
                     endTicking()
+                    showLateControls()
                     turnQueue.beginKey()
                     step.body()
                     // AppKit has returned, as before the next key that a person presses.
@@ -733,6 +754,7 @@ package final class Host: NSObject {
                     continue
                 }
                 if let step = event.step {
+                    showLateControls()
                     turnQueue.beginStep()
                     step.body()
                     turnQueue.endStep()
@@ -858,7 +880,7 @@ package final class Host: NSObject {
     /// or above it that listens for `type` handles it, routed through the
     /// nearest node at or above that element with an engine id.
     func dispatch(_ type: String, at target: Node, text: String = "", flag: Bool = false,
-                  input: InputSource = .native, textInput: TextInput? = nil,
+                  input: InputSource = .native, textInput: TextInput? = nil, edit: ControlEdit? = nil,
                   event kind: EventKind = .action, order: EventOrder = .immediate) {
         if !lostEdits.isEmpty, answersLostEdit(type, at: target, text: text) { return }
         guard let owner = window(of: target) else {
@@ -880,7 +902,7 @@ package final class Host: NSObject {
                 }
                 switch input {
                 case .native:
-                    send(id, listener.handler, payload, sheetID: owner.sheetID, textInput: textInput, event: kind, order: order,
+                    send(id, listener.handler, payload, sheetID: owner.sheetID, textInput: textInput, edit: edit, event: kind, order: order,
                          passesGestures: type == "window")
                 case let .deferred(cause):
                     guard canTurn() else { return }

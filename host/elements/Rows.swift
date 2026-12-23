@@ -124,6 +124,8 @@ final class RowModel {
     private let rebuildOnStructure: Bool
     private let isActive: (Node) -> Bool
     private(set) var rows: [Node] = []
+    /// The places in the rows where the author has been told of content that is cut off.
+    var toldRows: Set<String> = []
     private(set) var windowed = false
     private(set) var start = 0
     private(set) var total = 0

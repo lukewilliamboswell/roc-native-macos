@@ -8,61 +8,76 @@ final class TokenText: NSObject {
 }
 
 @MainActor
-final class TokenField: NSTokenField {
-    private var accepted: [String] = []
+final class TokenField: NSTokenField, LayoutMeasuring {
+    /// AppKit measures one line.
+    var asksWindow: Bool { true }
+    /// The tokens that the field showed last. Others are the person's.
     private var shown: [String] = []
+    /// An edit had its turn, and the field has yet to show what came of it.
+    private var owed = false
     private var readingEditor = false
-    private var layingOut = false
+    private var measuring = false
     private(set) var writing = false
     private var inDelegate = false
     private var correctionPending = false
     private var lastTyping = ""
-    /// Where the last tokens went in.
-    private var addedAt = 0
     /// What Undo or Redo left, until the app has it. An input method can start
     /// to compose over it first.
     private var undone: (tokens: [String], draft: String)?
 
     var editor: NSTextView? { currentEditor() as? NSTextView }
 
-    override func layout() {
-        let previous = layingOut
-        layingOut = true
-        defer { layingOut = previous }
-        super.layout()
-    }
-
-    /// What the field's size depends on while its editor is open.
-    private struct Measured: Equatable {
-        let text: NSObject?
-        let width: CGFloat
-        let font: NSFont?
-        let controlSize: NSControl.ControlSize
-        let bezeled: Bool
-    }
-
-    private var measured: Measured?
     /// Runs when AppKit asks for a new size, such as while the user types.
     var onResize: (() -> Void)?
 
+    /// AppKit validates an open editor whenever it measures the field or
+    /// looks for a baseline. That assigns the cell's `objectValue` again,
+    /// which asks for a new size although nothing changed.
+    private func quietly<Answer>(_ measure: () -> Answer) -> Answer {
+        let previous = measuring
+        measuring = true
+        defer { measuring = previous }
+        return measure()
+    }
+
+    override func layout() { quietly { super.layout() } }
+    override var firstBaselineOffsetFromTop: CGFloat { quietly { super.firstBaselineOffsetFromTop } }
+    override var lastBaselineOffsetFromBottom: CGFloat { quietly { super.lastBaselineOffsetFromBottom } }
+
     override func invalidateIntrinsicContentSize() {
-        // AppKit validates the active editor whenever it measures the field:
-        // for its size in a layout pass, and for its baseline in the
-        // constraint pass before one. Validation assigns the cell's
-        // objectValue even when nothing changed, and that assignment asks
-        // for a new size. In a row aligned on baselines the constraint pass
-        // then does not settle.
-        if layingOut { return }
-        if let editor {
-            let now = Measured(text: editor.textStorage?.copy() as? NSObject, width: frame.width,
-                               font: font, controlSize: controlSize, bezeled: isBezeled)
-            if now == measured { return }
-            measured = now
-        } else {
-            measured = nil
-        }
+        if measuring { return }
         super.invalidateIntrinsicContentSize()
         onResize?()
+    }
+
+    /// AppKit gives an editable field the height of one line. Tokens wrap, so
+    /// the field asks for all of their lines at the width it gets.
+    func layoutAnswer(width: Double?) -> LayoutAnswer {
+        quietly {
+            let own = intrinsicContentSize
+            var answer = LayoutAnswer(width: max(0, Double(own.width.rounded(.up))), height: Double(own.height.rounded(.up)))
+            answer.takesWidth = own.width == NSView.noIntrinsicMetric
+            if let width {
+                answer.width = width
+                answer.height = max(answer.height, Double(linesHeight(width: CGFloat(width)).rounded(.up)))
+            }
+            return answer
+        }
+    }
+
+    private func linesHeight(width: CGFloat) -> CGFloat {
+        guard let cell else { return 0 }
+        let bounds = NSRect(x: 0, y: 0, width: frame(forAlignmentRect: NSRect(x: 0, y: 0, width: width, height: 0)).width,
+                            height: LabelText.unbounded)
+        guard let editor, let text = editor.textStorage, let container = editor.textContainer else {
+            LayoutCounts.count(.textLayout, self, by: attributedStringValue.length)
+            return cell.cellSize(forBounds: bounds).height
+        }
+        // The cell leaves out unfinished text. Measure what the editor shows.
+        LayoutCounts.count(.textLayout, self, by: text.length)
+        let inside = cell.drawingRect(forBounds: bounds)
+        let line = NSSize(width: inside.width - 2 * container.lineFragmentPadding, height: inside.height)
+        return text.boundingRect(with: line, options: [.usesLineFragmentOrigin, .usesFontLeading]).height + bounds.height - inside.height
     }
 
     static func clean(_ text: String) -> String {
@@ -70,7 +85,7 @@ final class TokenField: NSTokenField {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func sameToken(_ a: String, _ b: String) -> Bool {
+    nonisolated static func sameToken(_ a: String, _ b: String) -> Bool {
         a.utf8.elementsEqual(b.utf8)
     }
 
@@ -140,33 +155,41 @@ final class TokenField: NSTokenField {
         return clean.isEmpty ? nil : TokenText(clean)
     }
 
-    /// `waits`: the turn of an edit that the app hasn't got shows the tokens.
-    func applyTokens(_ value: String?, driven: Bool, waits: Bool) {
-        accepted = Host.suggestions(value)
-        if !waits { reconcile(driven: driven) }
+    /// What the field should show: the app's tokens with the edits that wait.
+    private func tokens(node: Node, host: Host) -> [String] { Host.suggestions(host.shown(node, "tokens")) }
+
+    /// The app has other tokens, or an edit had its turn. A callback that is
+    /// still open shows them itself.
+    func settle(node: Node, host: Host, edited: Bool) {
+        guard host.byView[ObjectIdentifier(self)] === node else { return }
+        owed = owed || edited
+        guard !host.holdsEdit(node, named: unheard) else { return }
+        reconcile(tokens(node: node, host: host), driven: host.specSteps != nil, correcting: owed)
     }
 
-    private func reconcile(driven: Bool, correcting: Bool = false, discardDraft: Bool = false) {
+    private func reconcile(_ tokens: [String], driven: Bool, correcting: Bool = false, discardDraft: Bool = false) {
         guard !inDelegate, !writing, !correctionPending, editor?.hasMarkedText() != true else { return }
+        guard correcting || editor == nil || drafts.isEmpty else { return }
+        owed = false
+        show(tokens, driven: driven, discardDraft: discardDraft)
+    }
+
+    private func show(_ tokens: [String], driven: Bool, discardDraft: Bool) {
         let unfinished = editor == nil ? [] : drafts
-        guard correcting || unfinished.isEmpty else { return }
         let old = committed
-        guard discardDraft || !old.elementsEqual(accepted, by: Self.sameToken) else {
-            shown = accepted
+        guard discardDraft || !old.elementsEqual(tokens, by: Self.sameToken) else {
+            shown = tokens
             return
         }
 
         let wasEditing = editor != nil
         writing = true
         defer { writing = false }
-        objectValue = accepted.map(TokenText.init)
+        objectValue = tokens.map(TokenText.init)
         // The assignment can ask for a new size before the open editor shows
         // the new tokens, and the edits below send no change notification.
-        defer {
-            measured = nil
-            invalidateIntrinsicContentSize()
-        }
-        shown = accepted
+        defer { invalidateIntrinsicContentSize() }
+        shown = tokens
         guard wasEditing else { return }
         if !driven, editor == nil, isEnabled { _ = window?.makeFirstResponder(self) }
         guard let editor else { return }
@@ -174,17 +197,20 @@ final class TokenField: NSTokenField {
         // beside them. Insert plain text without starting another AppKit edit.
         if !discardDraft {
             for draft in unfinished.reversed() {
-                let index = draft.after == old.count ? accepted.count : min(draft.after, accepted.count)
+                let index = draft.after == old.count ? tokens.count : min(draft.after, tokens.count)
                 editor.replaceCharacters(in: NSRange(location: index, length: 0), with: draft.text)
             }
         }
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
     }
 
-    private func ask(_ tokens: [String], node: Node, host: Host, event: Host.EventKind = .action) -> Bool {
+    private func ask(_ change: TokenChange, node: Node, host: Host, event: Host.EventKind = .action) -> Bool {
         inDelegate = true
         defer { inDelegate = false }
-        host.dispatch("change", at: node, text: tokens.joined(separator: "\n"), textInput: TextInput(at: node, edited: nil), event: event)
+        let edit = host.turnQueue.edit(node, "tokens") { value in
+            change.apply(to: Host.suggestions(value))?.joined(separator: "\n")
+        }
+        host.dispatch("change", at: node, edit: edit, event: event)
         return host.byView[ObjectIdentifier(self)] === node && host.canTurn()
     }
 
@@ -215,30 +241,24 @@ final class TokenField: NSTokenField {
     func adding(_ objects: [TokenText], at index: Int, node: Node, host: Host) -> [TokenText] {
         guard !objects.isEmpty, !writing, !inDelegate,
               editor?.hasMarkedText() != true, host.canTurn() else { return [] }
-        // An earlier edit has yet to be answered, or its answer to be shown.
-        if correctionPending || host.turnQueue.applying || host.turnQueue.holdsText(at: node) {
-            addLater(objects, at: index, node: node, host: host)
-            return []
-        }
         let snapshot = contents
-        let replaced = replacedTokens(at: index, in: snapshot)
-        var old = snapshot.compactMap { ($0 as? TokenText)?.text }
-        if let replaced { old.removeSubrange(replaced) }
-        let start = min(max(0, index), old.count)
-        addedAt = start
-        var request = old
-        request.insert(contentsOf: objects.map(\.text), at: start)
+        let native = snapshot.compactMap { ($0 as? TokenText)?.text }
+        let start = min(max(0, index), native.count)
+        let replaced = replacedTokens(at: index, in: snapshot) ?? start..<start
+        let change = TokenChange(replacing: replaced, of: native, with: objects.map(\.text))
+        var old = native
+        old.removeSubrange(replaced)
         let previous = host.editingTokenField
         host.editingTokenField = self
         defer { host.editingTokenField = previous }
-        guard ask(request, node: node, host: host) else { return [] }
+        guard ask(change, node: node, host: host) else { return [] }
 
-        let count = accepted.count - old.count
-        if count >= 0, count <= objects.count, accepted.prefix(start).elementsEqual(old.prefix(start), by: Self.sameToken),
-           accepted.suffix(old.count - start).elementsEqual(old.suffix(old.count - start), by: Self.sameToken) {
+        let wanted = tokens(node: node, host: host), count = wanted.count - old.count
+        if count >= 0, count <= objects.count, wanted.prefix(start).elementsEqual(old.prefix(start), by: Self.sameToken),
+           wanted.suffix(old.count - start).elementsEqual(old.suffix(old.count - start), by: Self.sameToken) {
             // AppKit can insert an ordered subsequence without rewriting
             // its field editor. Keep the actual objects it handed us.
-            var addition = accepted.dropFirst(start).prefix(count).makeIterator()
+            var addition = wanted.dropFirst(start).prefix(count).makeIterator()
             var next = addition.next()
             var inserting: [TokenText] = []
             for object in objects {
@@ -248,29 +268,14 @@ final class TokenField: NSTokenField {
                     next = addition.next()
                 }
             }
-            if next == nil, replaced == nil || !inserting.isEmpty {
-                shown = accepted
+            if next == nil, replaced.isEmpty || !inserting.isEmpty {
+                shown = wanted
+                owed = false
                 return inserting
             }
         }
         correctAfterCallback(node: node, host: host)
         return []
-    }
-
-    /// AppKit has taken this out of the draft already, so keep it. The tokens
-    /// that come first move its place.
-    private func addLater(_ objects: [TokenText], at index: Int, node: Node, host: Host) {
-        let count = committed.count, moves = index >= addedAt
-        addedAt = index
-        host.afterInput(at: node) { [weak self, weak host, weak node] in
-            guard let host, let node else { return }
-            guard let self, host.byView[ObjectIdentifier(self)] === node else {
-                return host.ignore("change", .elementLeft, in: host.window(of: node))
-            }
-            var request = committed
-            request.insert(contentsOf: objects.map(\.text), at: min(max(0, moves ? index + request.count - count : index), request.count))
-            requestTokens(request, node: node, host: host, choosing: false)
-        }
     }
 
     private func correctAfterCallback(node: Node, host: Host, correcting: Bool = true) {
@@ -286,7 +291,7 @@ final class TokenField: NSTokenField {
             } else {
                 host.heard(node)
             }
-            self.reconcile(driven: host.specSteps != nil, correcting: correcting)
+            self.reconcile(self.tokens(node: node, host: host), driven: host.specSteps != nil, correcting: correcting || self.owed)
         }
     }
 
@@ -301,10 +306,7 @@ final class TokenField: NSTokenField {
         defer { host.editingTokenField = previous }
         let native = committed
         let edited = !native.elementsEqual(shown, by: Self.sameToken)
-        if edited {
-            shown = native
-            if !native.elementsEqual(accepted, by: Self.sameToken), !ask(native, node: node, host: host) { return }
-        }
+        if edited, !tell(native, node: node, host: host) { return }
 
         if ending {
             lastTyping = ""
@@ -315,11 +317,19 @@ final class TokenField: NSTokenField {
         // AppKit can still be processing attribute ranges in the old editor
         // when it sends either notification. Restore a refused edit as soon
         // as the callback returns, preserving any independent draft.
-        let correcting = ending || edited
-        if host.byView[ObjectIdentifier(self)] === node,
-           !native.elementsEqual(accepted, by: Self.sameToken), correcting || !isTyping {
+        let correcting = ending || edited || owed
+        if native.elementsEqual(tokens(node: node, host: host), by: Self.sameToken) {
+            owed = false
+        } else if host.byView[ObjectIdentifier(self)] === node, correcting || !isTyping {
             correctAfterCallback(node: node, host: host, correcting: correcting)
         }
+    }
+
+    /// The person changed the tokens in the field to `native`.
+    private func tell(_ native: [String], node: Node, host: Host, event: Host.EventKind = .action) -> Bool {
+        let change = TokenChange(from: shown, to: native)
+        shown = native
+        return ask(change, node: node, host: host, event: event)
     }
 
     func selected(_ editor: NSTextView, node: Node, host: Host) {
@@ -337,8 +347,7 @@ final class TokenField: NSTokenField {
         guard let (tokens, draft) = undone else { return }
         undone = nil
         if !tokens.elementsEqual(shown, by: Self.sameToken) {
-            shown = tokens
-            guard ask(tokens, node: node, host: host, event: .passing) else { return }
+            guard tell(tokens, node: node, host: host, event: .passing) else { return }
         }
         guard !Self.sameToken(draft, lastTyping) else { return }
         lastTyping = draft
@@ -363,10 +372,10 @@ final class TokenField: NSTokenField {
     /// The spec driver requests whole-list edits without a native drag or
     /// completion popup. It uses the same controlled event as the delegate.
     func choose(_ completion: String, node: Node, host: Host) {
-        var request = committed
+        var chosen = committed
         let draft = editor.flatMap { activeDraft(in: $0) }
-        request.insert(completion, at: min(draft?.after ?? request.count, request.count))
-        requestTokens(request, node: node, host: host, choosing: true)
+        chosen.insert(completion, at: min(draft?.after ?? chosen.count, chosen.count))
+        requestTokens(chosen, node: node, host: host, choosing: true)
     }
 
     func request(_ tokens: [String], node: Node, host: Host) {
@@ -374,10 +383,10 @@ final class TokenField: NSTokenField {
     }
 
     private func requestTokens(_ tokens: [String], node: Node, host: Host, choosing: Bool) {
-        guard !tokens.elementsEqual(accepted, by: Self.sameToken) || choosing else { return }
+        let native = committed
+        guard choosing || !tokens.elementsEqual(native, by: Self.sameToken) else { return }
         if choosing { lastTyping = "" }
-        if ask(tokens, node: node, host: host) {
-            reconcile(driven: true, correcting: true, discardDraft: choosing)
-        }
+        guard ask(TokenChange(from: native, to: tokens), node: node, host: host) else { return }
+        reconcile(self.tokens(node: node, host: host), driven: true, correcting: true, discardDraft: choosing)
     }
 }

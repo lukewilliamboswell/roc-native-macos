@@ -417,6 +417,8 @@ extension Host {
         NotificationCenter.default.removeObserver(self, name: NSTextStorage.didProcessEditingNotification, object: nil)
         textControls.removeAll()
         dirtyText.removeAll()
+        touchedControls.removeAll()
+        lateControls.removeAll()
         bench?.detach(self)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
