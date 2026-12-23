@@ -173,8 +173,9 @@ tests/specs/increment.scm:11:5: at window/vstack#1/vstack#1/hstack#3/button#2: e
 matches with what the app shows now, a node a line from where the tree
 starts. A tree that matches stays as you wrote it, with its `_`. Write
 `(expect-dump _)` for it to fill in, and review the change before you commit
-it. `--update` also lowers allocation bounds: those given with `:dev` in a dev
-build, and the others with `--profile speed`.
+it. `--update` also lowers <<allocations,allocation bounds that are
+loose>>: those given with `:dev` in a dev build, and the others with
+`--profile speed`.
 
 A progress control's tree includes its label followed by its state, as in
 `(progress "Render progress" 3/8)` and `(spinner "Request" busy)`.
@@ -992,15 +993,15 @@ profile judges the other expectations, including work counters and
   judging the specs.
 . *Set a bound.* Write `(expect-allocations-at-most N)` with what it
   measured, after the steps you care about, such as a click or a tick.
-. *Ratchet down.* When a change reduces allocations, run
-  `roc run macos test --profile speed --update`. It records the lower
-  allocation bounds alongside the current dumps. Review the diff
-  before committing it. A run that exceeds a bound fails and reports
-  what it measured.
-. *Tighten a loose bound.* A bound above the count hides an increase. `test`
-  lists each one with the number to write, and `--update` writes them all. In a spec with
-  xref:specs.adoc#growth[sizes] the highest count decides. A loose bound never
-  fails a run.
+. *Leave it alone.* A bound is there to catch a regression. A run that exceeds
+  it fails and reports what it measured. A count that falls a little needs no
+  new bound.
+. *Tighten a loose bound.* A bound of more than twice
+  the count is out of date and would hide a real increase. `test` lists each one
+  with the number to write, and `roc run macos test --profile speed --update`
+  writes them all, alongside the current dumps. Review the diff before you commit
+  it. In a spec with xref:specs.adoc#growth[sizes] the highest count decides. A
+  loose bound never fails a run.
 
 The Roc compiler and profile affect these counts. Measure again when
 changing the compiler and record the bounds with the profile that ships.

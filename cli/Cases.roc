@@ -211,7 +211,7 @@ Cases := [].{
 			}
 		}
 		if !$loose.is_empty() {
-			Stdout.line!("Loose bounds, which a count could rise under unnoticed: ${$loose.len().to_str()}\n${Str.join_with($loose, "\n")}\n  To lower them, run `${Command.tool_name} test --profile ${profile_name} --update` with the same spec names and directory.")?
+			Stdout.line!("Loose bounds, more than twice what was counted: ${$loose.len().to_str()}\n${Str.join_with($loose, "\n")}\n  To lower them, run `${Command.tool_name} test --profile ${profile_name} --update` with the same spec names and directory.")?
 		}
 		if !$steep.is_empty() {
 			Stdout.line!("Loose limits on growth, for you to lower in the spec: ${$steep.len().to_str()}\n${Str.join_with($steep, "\n")}")?

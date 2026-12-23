@@ -926,10 +926,14 @@ Spec := [].{
 			},
 		)
 
-	## The bounds that let a count grow unnoticed: those above the highest that
+	## The bounds that are out of date: those of more than twice the highest that
 	## these runs of a spec counted.
 	loose : List(List(Held)) -> List(Held)
-	loose = |runs| Spec.highest(runs).keep_if(|{ most, count, .. }| most > count)
+	loose = |runs| Spec.highest(runs).keep_if(|{ most, count, .. }| Spec.is_loose(most, count))
+
+	## A bound catches a regression, so it need not follow each count down.
+	is_loose : I64, I64 -> Bool
+	is_loose = |most, count| most - count > count
 
 	## Write numbers of a spec anew, each where its position says.
 	rewrite : Str, List({ pos : Pos, to : Str }) -> Str
@@ -1118,7 +1122,7 @@ Spec := [].{
 					match bound_of(op, bounds_mode) {
 						Ok({ name, cap: AtMost(most, pos), .. }) => {
 							(seen_value, _) = change(name, counters_of(lines), $mark)
-							if seen_value >= 0 and seen_value < most {
+							if seen_value >= 0 and Spec.is_loose(most, seen_value) {
 								start = offset_of(bytes, pos)
 								$edits = $edits.append({ start, end: number_end(bytes, start), text: seen_value.to_str() })
 							}
@@ -4581,20 +4585,22 @@ expect {
 		== Ok(["expected live_allocations to change by at most 0 (nothing left behind) since (mark-metrics), saw 5"])
 }
 
-## --update lowers a bound the run beat, and never raises one.
+## --update lowers a bound of more than twice the count, and never raises one.
 expect {
-	after = "@3 obs\n|heap allocations 130\n|heap deallocations 130\n@4 obs\n|heap allocated_bytes 99999\n@5 obs\n|heap allocations 130\n|heap deallocations 130\n"
-	Spec.parse(alloc).map_ok(|p| Spec.update(alloc, p, alloc_run(after), Judged)) == Ok(alloc.replace_each("at-most 40)", "at-most 30)"))
+	after = |allocations| "@3 obs\n|heap allocations ${allocations}\n|heap deallocations 130\n@4 obs\n|heap allocated_bytes 99999\n@5 obs\n|heap allocations 130\n|heap deallocations 130\n"
+	updated = |allocations| Spec.parse(alloc).map_ok(|p| Spec.update(alloc, p, alloc_run(after(allocations)), Judged))
+	updated("120") == Ok(alloc) and updated("119") == Ok(alloc.replace_each("at-most 40)", "at-most 19)"))
 }
 
-## A bound is loose above the highest count of a spec's runs. A smaller size that counts less, and a run that stopped
+## A bound is loose above twice the highest count of a spec's runs. A smaller size that counts less, and a run that stopped
 ## before the bound, make nothing loose.
 expect {
 	source = "(test \"loose\" (steps (expect-allocations-at-most :dev 111) (expect-allocated-bytes-at-most :dev 1100)))"
 	ran = |allocations, bytes| Spec.parse(source).map_ok(|p| Spec.judge(p, Spec.read_run("@1 obs\n|heap allocations ${allocations}\n@2 obs\n|heap allocated_bytes ${bytes}\n@done\n"), Reported(Dev)).held) ?? []
 	loose = |runs| Spec.loose(runs).map(|{ name, most, count, .. }| (name, most, count))
-	loose([ran("110", "1100")]) == [("allocations", 111, 110)]
-		and loose([ran("111", "1099")]) == [("allocated_bytes", 1100, 1099)]
+	loose([ran("110", "1100")]) == []
+		and loose([ran("56", "550")]) == []
+		and loose([ran("55", "549")]) == [("allocations", 111, 55), ("allocated_bytes", 1100, 549)]
 		and loose([ran("2", "3"), ran("50", "1100"), ran("9", "9")]) == [("allocations", 111, 50)]
 		and loose([ran("2", "3"), ran("112", "3")]) == [("allocated_bytes", 1100, 3)]
 		and loose([ran("2", "3"), []]) == []
@@ -4630,7 +4636,7 @@ expect {
 
 ## A dev build is held to the bounds marked `:dev`, and only reports the others.
 expect {
-	source = "(test \"both\" (steps (expect-allocations-at-most 3 :dev 9) (expect-allocations-at-most :dev 7) (expect-allocated-bytes-at-most 5)))"
+	source = "(test \"both\" (steps (expect-allocations-at-most 3 :dev 17) (expect-allocations-at-most :dev 7) (expect-allocated-bytes-at-most 5)))"
 	run = Spec.read_run("@1 obs\n|heap allocations 8\n@2 obs\n|heap allocations 8\n@3 obs\n|heap allocated_bytes 6\n@done\n")
 	judged = |mode| Spec.parse(source).map_ok(
 		|p| {
@@ -4641,7 +4647,7 @@ expect {
 	updated = Spec.parse(source).map_ok(|p| Spec.update(source, p, run, Reported(Dev)))
 	judged(Reported(Dev)) == Ok((["expected allocations to change by at most 7 since the window mounted, saw 8"], ["allocated_bytes changed by 6 since the window mounted (bound 5 not judged)"]))
 		and judged(Judged).map_ok(|(problems, reported)| (problems.len(), reported.len())) == Ok((2, 1))
-		and updated == Ok(source.replace_each(":dev 9", ":dev 8"))
+		and updated == Ok(source.replace_each(":dev 17", ":dev 8"))
 }
 expect ["", "\"a\"", ":dev", "3 :dev", "3 4", ":dev -1", "3 :speed 4"].all(|given| Spec.parse("(test \"x\" (steps (expect-allocations-at-most ${given})))").is_err())
 

@@ -319,7 +319,9 @@ update_from_run = Fuzz.target_with({
 		match Spec.parse(source) {
 			Ok(parsed) => {
 				updated = Spec.update(source, parsed, run, Judged)
-				expected_end = "${suffix}${(actual - 100).to_str()})))\n"
+				counted = actual - 100
+				bound = if (90 > counted * 2) counted.to_str() else "+90"
+				expected_end = "${suffix}${bound})))\n"
 				if updated.starts_with(prefix) and updated.ends_with(expected_end) and Spec.parse(updated).map_ok(|p| Spec.judge(p, run, Judged).problems) == Ok([]) {
 					Fuzz.keep
 				} else {
@@ -333,6 +335,8 @@ update_from_run = Fuzz.target_with({
 	examples: [
 		Fuzz.example({ name: "multibyte-and-escaped-label", revision: "1", make: || { text: "café 🎵 (\"\\)\n\t", allocations: 0 } }),
 		Fuzz.example({ name: "below-the-bound", revision: "1", make: || { text: "", allocations: 89 } }),
+		Fuzz.example({ name: "half-the-bound", revision: "1", make: || { text: "", allocations: 45 } }),
+		Fuzz.example({ name: "below-half-the-bound", revision: "1", make: || { text: "", allocations: 44 } }),
 	],
 })
 

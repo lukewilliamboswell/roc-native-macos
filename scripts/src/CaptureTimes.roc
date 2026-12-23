@@ -61,8 +61,8 @@ CaptureTimes := [].{
 	work : Judged -> List(Str)
 	work = |judged| CaptureTimes.rises(judged).keep_if(|rise| rise.verdict == "fails" and rise.change == "more work").map(|rise| rise.text)
 
-	## The bounds and the limits on growth that a count could rise under
-	## unnoticed, each with its spec's file, and the ceiling to write for a limit.
+	## The bounds and the limits on growth that are far above what was
+	## counted, each with its spec's file, and the ceiling to write for a limit.
 	loose : List(SpecCase.Kept), List(Judged) -> List({ file : Str, text : Str })
 	loose = |kept, judged|
 		SpecRun.by_file(kept).map(|{ file, runs }| Spec.loose(runs).map(|bound| { file, text: SpecFile.loose_bound(file, bound) })).join()
@@ -94,7 +94,7 @@ CaptureTimes := [].{
 	loose_text : List({ file : Str, text : Str }) -> Str
 	loose_text = |bounds| {
 		stages = [("examples", "examples/"), ("fixtures", "tests/apps/"), ("bench", "bench/")].keep_if(|(_, parent)| bounds.any(|{ file, .. }| file.starts_with(parent))).map(|(stage, _)| stage)
-		"Loose bounds, which a count could rise under unnoticed: ${bounds.len().to_str()}\n${Str.join_with(bounds.map(|{ text, .. }| "  ${text}"), "\n")}\n  To lower them, run `blueprint run check -- ${Str.join_with(stages, " ")} --update`."
+		"Loose bounds, far above what was counted: ${bounds.len().to_str()}\n${Str.join_with(bounds.map(|{ text, .. }| "  ${text}"), "\n")}\n  To lower them, run `blueprint run check -- ${Str.join_with(stages, " ")} --update`."
 	}
 
 	furthest : Judged -> F64
@@ -512,5 +512,5 @@ expect {
 	judged = { run, findings: [limit, { ..limit, verdict: "accepted" }], problems: [], unsure: Bool.False, earlier: NothingKept, broken: [], first: [] }
 	found = CaptureTimes.loose([{ file: "examples/a/b.scm", held: [at(1, 90, 90), at(2, 90, 10)] }, { file: "examples/a/b.scm", held: [at(1, 90, 10), at(2, 90, 20)] }], [judged])
 	found.map(|{ file, .. }| file) == ["examples/a/b.scm", "bench/app/tests/specs/list.scm"]
-		and CaptureTimes.loose_text(found) == "Loose bounds, which a count could rise under unnoticed: 2\n  examples/a/b.scm:2:3: the bound of allocations is 90, and the most counted was 20, so write 20\n  bench/app/tests/specs/list.scm: It is loose.\n  To lower them, run `blueprint run check -- examples bench --update`."
+		and CaptureTimes.loose_text(found) == "Loose bounds, far above what was counted: 2\n  examples/a/b.scm:2:3: the bound of allocations is 90, and the most counted was 20, so write 20\n  bench/app/tests/specs/list.scm: It is loose.\n  To lower them, run `blueprint run check -- examples bench --update`."
 }

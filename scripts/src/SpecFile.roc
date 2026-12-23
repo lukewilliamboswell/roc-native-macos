@@ -54,7 +54,7 @@ SpecFile := [].{
 			_ => Err(Fine)
 		}
 
-	## An allocation bound above what was counted, and what to write.
+	## An allocation bound far above what was counted, and what to write.
 	loose_bound : Str, Spec.Held -> Str
 	loose_bound = |spec, { pos, name, most, count }| SpecFile.located(spec, { pos, message: "the bound of ${name} is ${most.to_str()}, and the most counted was ${count.to_str()}, so write ${count.to_str()}" })
 
