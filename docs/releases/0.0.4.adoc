@@ -512,7 +512,7 @@ the decodes.
 
 `Stop` while a source loads no longer leaves playback at `Loading` for good, and
 `Pause` and `Resume` then act in the order in which they came. The window stays
-responsive while the first audio engine starts.
+responsive while an audio engine starts or stops.
 
 When macOS stops the sound output, for example because another device has
 another sample rate, playback is `Paused` where it was, and `Play` goes on with

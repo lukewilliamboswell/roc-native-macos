@@ -1,3 +1,4 @@
+@testable import HostAudio
 @testable import HostCore
 import Foundation
 @testable import HostTestSupport
@@ -28,6 +29,20 @@ enum SpecExitTests {
         }
     }
 
+    /// The audio queue still has a call to end when the spec does.
+    private static func ending(_ name: String, _ step: String, status: Int32) -> Case {
+        exits(name + "WaitsForACall", "roc-spec 1\n" + step, status: status, by: { host in
+            GraphStart.run {
+                Thread.sleep(forTimeInterval: 0.2)
+                print("stopped")
+            }
+            try host.run(spec: require(host.specSteps, "Missing steps."))
+            try MainLoop.wait { false }
+        }) { lines in
+            try check(lines.count > 1 && lines.last == "stopped", "The process ended before the call: \(lines).")
+        }
+    }
+
     static let cases: [Case] = [
         // What a signal in the second step would leave.
         Case("SpecExitTests.aStepIsWrittenBeforeTheNextEnds", process: .own) {
@@ -48,7 +63,7 @@ enum SpecExitTests {
         },
         // Its wait at the first request to quit came before this store began.
         exits("theLastStoreEndsBeforeTheProcess", "roc-spec 1\n1\texpect-exit\n", by: { host in
-            let files = FilesInFlight()
+            let files = InFlight()
             host.quitWait = QuitWait(for: files, ask: nil)
             let store = files.begin(.storedByJob)
             host.cleanSpecExit()
@@ -59,7 +74,7 @@ enum SpecExitTests {
             try check(Array(lines.prefix(3)) == ["stored", "@1 obs", "|clean-exit"], "The process ended before its last store: \(lines).")
         },
         exits("aStoreThatNeverEndsIsNamed", "roc-spec 1\n1\texpect-exit\n", status: 1, by: { host in
-            let files = FilesInFlight()
+            let files = InFlight()
             host.quitWait = QuitWait(for: files, ask: nil)
             _ = files.begin(.saved("a.csv"))
             host.cleanSpecExit(limit: .milliseconds(10))
@@ -68,6 +83,8 @@ enum SpecExitTests {
             try check(lines.last?.hasPrefix("@1 fail the app did not end in time: ") == true && lines.last?.contains("“a.csv” is still being saved.") == true,
                       "A quit that never ends did not say why: \(lines).")
         },
+        ending("aSpecThatPasses", "1\ttree\n", status: 0),
+        ending("aSpecThatFails", "1\trender\t10\n", status: 1),
         exits("reportsNoExitBeforeOtherSteps", "roc-spec 1\n1\texpect-exit\n2\ttree\n") { lines in
             try check(lines.isEmpty, "An exit with steps left passed: \(lines).")
         },

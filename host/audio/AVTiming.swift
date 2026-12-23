@@ -12,7 +12,7 @@
 //
 //   audible(click) = host(stamp holding the click's node frame)
 //                    + (click node frame - stamp's node frame) / node rate
-//                    + outputNode.presentationLatency
+//                    + the output's latency (`AudioService.outputLatency`)
 //   visible(flash) = presentedTime of the first presented frame at or after
 //                    the first frame whose level reaches 0.5
 //                    (Core Graphics: that frame's display-link targetTimestamp)

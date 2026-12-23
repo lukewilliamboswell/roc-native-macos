@@ -320,6 +320,24 @@ enum HostSplitTests {
             try check(statuses == [82] && events == [fromBatch, ack, nextSend] && host.turnQueue.retired,
                       "Rebuild did not flush and drop before requesting exit 82.")
         },
+        Case("HostSplitTests.aRebuildTakesNoTurnWhileACallEnds") {
+            let stub = mountStub()
+            defer { stub.keys.releaseBytes() }
+            roc_test_engine_set_results(stub)
+            let app = AppDelegate(spec: nil, reloadMode: .rebuild)
+            let host = makeHost(), calls = InFlight()
+            app.host = host
+            host.quitWait = QuitWait(for: calls, ask: nil)
+            host.start()
+            defer { host.stop() }
+            let call = calls.beginCall()
+            var statuses: [Int32] = []
+            for _ in 0..<2 { app.requestReload(flush: {}, terminate: { statuses.append($0) }) }
+            try check(statuses.isEmpty && !host.canTurn() && !host.turnQueue.retired, "The page went on, or did not wait for the call.")
+            calls.endCall(call)
+            try MainLoop.wait { !statuses.isEmpty }
+            try check(statuses == [82] && host.turnQueue.retired, "The rebuild was not asked for once.")
+        },
         Case("HostSplitTests.developmentBundleSpecRemountsInPlace") {
             let stub = mountStub()
             defer { stub.keys.releaseBytes() }

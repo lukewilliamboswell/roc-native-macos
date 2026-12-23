@@ -189,7 +189,7 @@ enum FileServiceTests {
                     let count = roc_test_engine_calls(&calls, calls.count)
                     return calls.prefix(count).count { $0 == ROC_TEST_HANDLES }
                 }
-                let inFlight = FilesInFlight()
+                let inFlight = InFlight()
                 try require(host.fileService, "Missing file service.").inFlight = inFlight
                 func onTheirWay() -> Int { inFlight.active(in: 0..<UInt64.max).count }
                 // The request that loads the row of the gesture.
@@ -364,7 +364,7 @@ enum FileServiceTests {
         // Another thread can still hold the work when the quit goes on.
         Case("FileServiceTests.theLastStoreIsCountedBeforeTheQuit") {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-            let inFlight = FilesInFlight(), stored = StoredFiles(at: (folder, true), counting: inFlight)
+            let inFlight = InFlight(), stored = StoredFiles(at: (folder, true), counting: inFlight)
             defer { stored.removeTemporary() }
             var held: RequestWork?
             try recordingFile { host, token, query in

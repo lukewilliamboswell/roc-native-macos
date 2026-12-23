@@ -13,13 +13,13 @@ struct QuitNotice: Equatable {
 
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
-    static func waiting(for items: [FilesInFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
+    static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
         var given = 0
         var written: [String?] = []
         for item in items {
             switch item {
             case .given: given += 1
-            case .asked: break
+            case .asked, .systemCall: break
             case .saved(let name): written.append(name)
             case .stored, .storedByJob: written.append(nil)
             }
@@ -71,12 +71,17 @@ protocol QuitAlert: AnyObject {
 /// without a word, and an app whose every save fails can still quit. A
 /// cancelled save panel keeps the app open, also one that opened meanwhile. A driven run waits in the same way
 /// and shows nothing. There a file that could not be saved keeps the app open.
+///
+/// Once the end is certain, it also waits for the calls to the system that are
+/// running, for two seconds at most and without a word.
 @MainActor
 final class QuitWait {
     typealias Ask = @MainActor (QuitNotice, _ answered: @escaping @MainActor (QuitNotice.Choice?) -> Void) -> any QuitAlert
 
     /// Looks, so about seconds.
     private static let patience = 2, unresponsive = 30
+    /// Seconds that the end of the process waits for calls to the system.
+    private nonisolated static let callLimit = 2.0
     private nonisolated static let clock = DispatchQueue(label: "roc-native-macos.quit-wait")
 
     private struct Wait {
@@ -102,8 +107,9 @@ final class QuitWait {
         case leaving
     }
 
-    private let files: FilesInFlight
+    private let files: InFlight
     private let later: @Sendable (@escaping @Sendable () -> Void) -> Void
+    private let callsLate: @Sendable (@escaping @Sendable () -> Void) -> Void
     private let ask: Ask?
     private var wait: Wait?
     private var alert: (any QuitAlert)?
@@ -114,10 +120,13 @@ final class QuitWait {
     private var settled: UInt64 = 0
     /// The app is certain to end, and nothing more is accepted.
     private var ending = false
+    private var callsGivenUp = false
 
-    init(for files: FilesInFlight = .current, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil, ask: Ask?) {
+    init(for files: InFlight = .current, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil,
+         callsLate: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil, ask: Ask?) {
         self.files = files
         self.later = later ?? { Self.clock.asyncAfter(deadline: .now() + 1.0, execute: $0) }
+        self.callsLate = callsLate ?? { Self.clock.asyncAfter(deadline: .now() + Self.callLimit, execute: $0) }
         self.ask = ask
         files.watch { [weak self] in self?.ended($0, $1, $2) }
     }
@@ -150,7 +159,22 @@ final class QuitWait {
     /// active.
     func finish(_ action: @escaping () -> Void) -> Bool {
         ending = true
-        return begin(canStay: false) { _ in action() }
+        guard begin(canStay: false, { _ in action() }) else { return false }
+        callsLate { [weak self] in MainActorHop.post { self?.giveUpCalls() } }
+        return true
+    }
+
+    /// The process ends when this returns, so no later pass of the main thread
+    /// could hear that a call has ended.
+    func waitForCalls() {
+        if !callsGivenUp { files.waitForCalls(Self.callLimit) }
+    }
+
+    private func giveUpCalls() {
+        guard !callsGivenUp, let items = wait?.items else { return }
+        callsGivenUp = true
+        wait?.left = active(in: items).count
+        settle()
     }
 
     /// Forget a quit that the app or the end of its page took back, also one
@@ -172,24 +196,28 @@ final class QuitWait {
         return QuitNotice.waiting(for: active(in: wait.items).map(\.item), responding: true, canStay: false)?.title
     }
 
-    /// Whether a quit waits for this item among `items`.
-    private func counts(_ item: FilesInFlight.Item, in items: Range<UInt64>) -> Bool {
-        if case .storedByJob = item { return items.lowerBound == 0 || ending }
-        return true
+    /// Whether a quit that waits for `items` waits for this one. A call counts
+    /// whenever it began, because only the end of the process cuts it off.
+    private func counts(_ id: UInt64, _ item: InFlight.Item, in items: Range<UInt64>) -> Bool {
+        switch item {
+        case .systemCall: ending && !callsGivenUp && id < items.upperBound
+        case .storedByJob: id >= items.lowerBound && (items.lowerBound == 0 || ending)
+        default: id >= items.lowerBound
+        }
     }
 
     /// This makes a list of every file, so it is for the start of a wait and
     /// for a look, and not for the end of each file.
-    private func active(in items: Range<UInt64>) -> [(item: FilesInFlight.Item, progress: UInt64)] {
-        files.active(in: items).filter { counts($0.item, in: items) }
+    private func active(in items: Range<UInt64>) -> [(id: UInt64, item: InFlight.Item, progress: UInt64)] {
+        files.active(in: 0..<items.upperBound).filter { counts($0.id, $0.item, in: items) }
     }
 
-    private func ended(_ id: UInt64, _ item: FilesInFlight.Item, _ end: FilesInFlight.End) {
-        guard let wait, id >= wait.items.lowerBound, counts(item, in: wait.items) else { return }
-        let isAwaited = wait.items.contains(id)
+    private func ended(_ id: UInt64, _ item: InFlight.Item, _ end: InFlight.End) {
+        guard let wait, counts(id, item, in: wait.items) else { return }
+        let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given): break
+        case (.done, _), (.failed, .given), (.failed, .systemCall): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break
@@ -236,7 +264,7 @@ final class QuitWait {
         lookLater()
     }
 
-    private func show(_ active: [(item: FilesInFlight.Item, progress: UInt64)], _ wait: Wait) {
+    private func show(_ active: [(id: UInt64, item: InFlight.Item, progress: UInt64)], _ wait: Wait) {
         guard wait.looks >= Self.patience, afterAlert == nil,
               let notice = QuitNotice.waiting(for: active.map(\.item), responding: wait.still < Self.unresponsive, canStay: wait.canStay) else { return }
         if let alert { alert.update(notice) } else { present(notice) }
@@ -259,6 +287,7 @@ final class QuitWait {
             self.wait?.failures.removeFirst(told)
         case (.waiting, .quitAnyway):
             self.wait?.items = wait.items.upperBound..<wait.items.upperBound
+            if ending { callsGivenUp = true }
             self.wait?.left = 0
         // Without a window left, it asks again.
         default: break

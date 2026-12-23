@@ -90,7 +90,7 @@ enum StoredFilesTests {
             }
         },
         Case("StoredFilesTests.quittingWaitsForACancelledStore") {
-            let inFlight = FilesInFlight()
+            let inFlight = InFlight()
             try withStore(counting: inFlight) { files, _ in
                 let gate = Gate()
                 files.disk = TestDisk(hold: gate)
@@ -119,7 +119,7 @@ enum StoredFilesTests {
             }
         },
         Case("StoredFilesTests.quittingEndsWhileJobsKeepStoring") {
-            let inFlight = FilesInFlight()
+            let inFlight = InFlight()
             try withStore(counting: inFlight) { files, directory in
                 let source = try written("new", beside: directory)
                 let going = Atomic(true), asked = Atomic(0), refused = Atomic(0), stopped = DispatchGroup()
@@ -336,7 +336,7 @@ enum StoredFilesTests {
 
     private static func parent(of path: String) -> String { String(path[..<path.lastIndex(of: "/")!]) }
 
-    private static func withStore(below path: String = "", counting inFlight: FilesInFlight = FilesInFlight(),
+    private static func withStore(below path: String = "", counting inFlight: InFlight = InFlight(),
                                   _ body: (StoredFiles, String) throws -> Void) throws {
         let top = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path, directory = top + path
         defer { _ = try? FileManager.default.removeItem(atPath: top) }

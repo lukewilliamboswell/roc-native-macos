@@ -120,7 +120,7 @@ enum InputOrderTests {
         },
         Case("InputOrderTests.quitStoresWhatTheOpenDraftSaves") {
             try withDraft(services: .core) { host, _ in
-                let service = try require(host.fileService, "Missing file service."), inFlight = FilesInFlight()
+                let service = try require(host.fileService, "Missing file service."), inFlight = InFlight()
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
                 let stored = StoredFiles(at: (folder, true), counting: inFlight)
                 defer { stored.removeTemporary() }

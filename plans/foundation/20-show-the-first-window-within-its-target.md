@@ -27,10 +27,7 @@ The first start after a build takes longer in every part, because macOS checks a
 1. **Record the start in parts.** The capture gives the phases of the start as spans on the main thread, and within the first turn a span for the first window and the first view of each kind. The query `launch` lists them, and `findings` can name them as the longest part of a slow mount. *Done.*
 2. **Judge what AppKit does besides turns.** `findings` lists a pass of the run loop in which layout and drawing take longer than the target of a tick. *Done.*
 3. **Decode an image away from the main thread.** A view asks for its picture when it first draws, at about the size that it is shown. The main thread doesn't wait for it: the place is empty until the picture is there. *Done.*
-4. **Start the audio engine away from the main thread.** What an app asks of the player until then waits in order. *Done.* The main thread still waits for the audio system in three places, and none of them is part of the start:
-   - `engine.stop()`, when a source is closed or one of another format replaces it.
-   - Adding and removing the notification that measures the signal, when the first subscription or surface starts to read it and when the last one ends.
-   - Asking the engine for its device before each status. The device's name, UID and latency are read once for each device, but on the main thread when the output changes during playback.
+4. **Start the audio engine away from the main thread.** What an app asks of the player until then waits in order. *Done.* The same queue stops it, adds the notification that measures the signal, and reads the name and latency of another output.
 5. **Move what can wait.** The standard menus aren't needed before the first click or key, and a service not before its first use.
 6. **State what is left.** The manual says why a first mount takes longer than a later one, beside its target.
 

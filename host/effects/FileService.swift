@@ -69,7 +69,7 @@ package final class FileService: ServiceHandler {
     var savePanels: any SavePanels = NativeSavePanels()
     var saveDisk: any Disk = SystemDisk()
     lazy var saving = Self.saving
-    var inFlight = FilesInFlight.current
+    var inFlight = InFlight.current
 
     private struct Save {
         let request: ServiceRequest

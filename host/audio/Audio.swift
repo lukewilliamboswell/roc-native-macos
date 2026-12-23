@@ -5,6 +5,7 @@
 
 import AVFAudio
 import AppKit
+import CoreAudio
 import HostCore
 import HostDrawing
 import HostObserve
@@ -60,6 +61,8 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// The graph that is being started for the current load.
     private(set) var starting: GraphStart?
     private var file: AVAudioFile?
+    /// Opens the file of the current load, until it is open.
+    private var opening: FileJob?
     private var loadingRequest: Pending.Request?
     /// The same load or start, for a spec's `render`, which waits for nothing
     /// else of the page.
@@ -249,7 +252,13 @@ final class AudioService: ServiceHandler, TimingAudio {
         guard let reads = context.fileService()?.reads else { fatal("audio needs the file service") }
         let gen = generation
         let claim = beginLoading()
-        reads.add { [weak self] _ in
+        let job = FileJob()
+        opening = job
+        reads.add(job) { [weak self] job in
+            // Whoever let go of the load has ended its claim.
+            guard job.next() else { return }
+            let call = InFlight.current.beginCall()
+            defer { InFlight.current.endCall(call) }
             let result: (AVAudioFile?, (tag: AudioFailure, why: String))
             if let path = path() {
                 guard let url = URL(string: "file://" + AudioService.percentEncoded(path)) else { fatal("audio: no file URL for \(path)") }
@@ -264,6 +273,7 @@ final class AudioService: ServiceHandler, TimingAudio {
             // Behind the status that the page has yet to hear.
             MainActorFIFO.shared.post {
                 guard let self, self.generation == gen, self.context.canTurn() else { return claim.finish() }
+                self.opening = nil
                 self.opened(result.0, result.1)
             }
         }
@@ -291,8 +301,9 @@ final class AudioService: ServiceHandler, TimingAudio {
     /// Start a graph for `f` away from the main thread: the first one loads
     /// the audio system, and each waits for the output device.
     private func startGraph(for f: AVAudioFile) {
+        guard !leaving else { return }
         let gen = generation
-        starting = GraphStart(format: f.processingFormat, manual: manual) { [weak self] in
+        starting = GraphStart(format: f.processingFormat, manual: manual, tap: analysis.makeTap(offline: manual)) { [weak self] in
             guard let self, self.generation == gen, self.context.canTurn(), let result = self.starting?.take() else { return }
             self.starting = nil
             switch result {
@@ -311,6 +322,7 @@ final class AudioService: ServiceHandler, TimingAudio {
     private func use(_ new: PlaybackGraph) {
         stopGraph()
         graph = new
+        analysis.use(new.tap, channels: new.channels)
         let id = ObjectIdentifier(new)
         outputWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: new.engine, queue: nil) { @Sendable [weak self] _ in
             // On a queue of the engine's, which must not tear it down.
@@ -406,7 +418,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     func prepareOfflineForTest(_ format: AVAudioFormat) throws {
         precondition(manual)
-        use(try PlaybackGraph(format: format, manual: true))
+        use(try PlaybackGraph(format: format, manual: true, tap: analysis.makeTap(offline: true)))
     }
     #endif
 
@@ -444,7 +456,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     /// The graph, if it still runs. The system stops an engine whose output
     /// device goes away.
-    private var running: PlaybackGraph? { graph.flatMap { $0.engine.isRunning ? $0 : nil } }
+    var running: PlaybackGraph? { graph.flatMap { $0.engine.isRunning ? $0 : nil } }
     var canRender: Bool { running != nil }
 
     /// Whether `f` can play through the graph as it is. A graph of another
@@ -605,6 +617,8 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     private func newGeneration() {
         finishLoading()
+        if let opening { _ = context.fileService()?.reads.cancel(opening) }
+        opening = nil
         starting?.cancel()
         starting = nil
         generation += 1
@@ -641,16 +655,10 @@ final class AudioService: ServiceHandler, TimingAudio {
     var sampleRate: Double { file?.processingFormat.sampleRate ?? 0 }
     var durationFrames: Int64 { file?.length ?? 0 }
 
-    /// How long after it is rendered a sample is heard, in seconds: the
-    /// output's presentation latency (0 under the manual clock).
-    ///
-    /// AVAudioEngine's `outputNode.presentationLatency` counts the device's
-    /// own latency alone (1.5 ms on an M2's speakers), so this is the larger
-    /// of it and Core Audio's device latency plus its first output stream's
-    /// latency (21.2 ms there): the time from an IO cycle's output time
-    /// stamp to the sound leaving the device. The safety offset and the IO
-    /// buffer come before the time stamp, so neither is added.
-    var outputLatency: Double { manual ? 0 : max(graph?.engine.outputNode.presentationLatency ?? 0, graph?.device?.latency ?? 0) }
+    /// How long after it is rendered a sample is heard, in seconds (0 under
+    /// the manual clock): the time from an IO cycle's output time stamp to the
+    /// sound leaving the device. The queue read it with the device's name.
+    var outputLatency: Double { manual ? 0 : graph?.device?.latency ?? 0 }
     /// Where the player last started: the node time and the source frame.
     private var started: (node: Int64, source: Int64)?
 
@@ -724,14 +732,12 @@ final class AudioService: ServiceHandler, TimingAudio {
     func takeTimedClicks() -> [TimedClick] { analysis.takeTimedClicks() }
 
     func updateAnalysis() {
-        guard consumed, let eq = running?.eq else {
+        guard consumed, running != nil else {
             tapped = false
             analysis.stop()
             return
         }
         if !tapped {
-            let channels = Int(eq.outputFormat(forBus: 0).channelCount)
-            guard analysis.attach(to: eq.audioUnit, channels: channels) else { fatal("audio: the EQ's audio unit refused the measuring tap's render notification") }
             tapped = true
             anchor()
             analysis.start()
@@ -744,14 +750,17 @@ final class AudioService: ServiceHandler, TimingAudio {
         }
     }
 
-    /// Unregister only after the engine has finished rendering. A callback
-    /// selected by a live graph might not yet have touched its raw context.
+    /// Let go of the graph. Its queue stops it, because that waits for the
+    /// output, and nothing that it still renders is measured or heard of.
     private func stopGraph(mayWaitForCapture: Bool = true) {
         tapped = false
         if let outputWatch { NotificationCenter.default.removeObserver(outputWatch) }
         outputWatch = nil
-        analysis.stopGraph { graph?.engine.stop() }
-        graph = nil
+        analysis.stop()
+        if let old = graph {
+            graph = nil
+            GraphStart.stop(old)
+        }
         if capturesClicks { AVTiming.shared.drainAudioClicks(to: Observe.current, mayWait: mayWaitForCapture) }
     }
 
@@ -861,9 +870,27 @@ final class AudioService: ServiceHandler, TimingAudio {
     private(set) var drawnShort = 0.0
 
     /// Take the name and latency of a device that the engine has moved to.
+    /// Core Audio is asked once for each, on the queue, because it can wait.
     private func followDevice() {
-        if graph?.findDevice() == true { refreshClickCapture() }
+        guard let graph, let id = graph.deviceID, id != graph.device?.id, id != asked else { return }
+        asked = id
+        let owner = ObjectIdentifier(graph)
+        GraphStart.run {
+            let device = OutputDevice(id)
+            MainActorFIFO.shared.post { [weak self] in
+                guard let self, self.context.canTurn() else { return }
+                self.asked = nil
+                guard let graph = self.graph, ObjectIdentifier(graph) == owner else { return }
+                if graph.deviceID == id {
+                    graph.device = device
+                    self.refreshClickCapture()
+                }
+                self.publishStatus()
+            }
+        }
     }
+    /// The device that the queue is asked about.
+    private var asked: AudioObjectID?
 
     // MARK: Subscriptions
 
@@ -1038,6 +1065,15 @@ final class AudioService: ServiceHandler, TimingAudio {
     }
 
     // MARK: Teardown (quit and reload)
+
+    /// The app is certain to end, and waits for what the queue has to do. So
+    /// the engine stops now, and none starts any more.
+    func stopStarting() {
+        leaving = true
+        letGo()
+        stopGraph(mayWaitForCapture: false)
+    }
+    private var leaving = false
 
     func teardown() {
         letGo()

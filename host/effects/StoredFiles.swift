@@ -14,7 +14,7 @@ import Synchronization
 /// one, whole. The page and the worker jobs ask in the same way.
 ///
 /// It belongs to the process. A reload keeps it, and quitting waits for it
-/// (`FilesInFlight`).
+/// (`InFlight`).
 package final class StoredFiles: Sendable {
     /// Why an operation failed. Kinds 61 to 63 answer these after tag 13,
     /// and the job calls return them.
@@ -63,7 +63,7 @@ package final class StoredFiles: Sendable {
     /// Renames, removes, opens and flushes in the app's own folder. No source
     /// that is slow or gone holds it up.
     private let placing = DispatchQueue(label: "roc-native-macos.stored-files", qos: .userInitiated)
-    private let inFlight: FilesInFlight
+    private let inFlight: InFlight
     private let state = Mutex(State())
 
     private struct Operation {
@@ -74,7 +74,7 @@ package final class StoredFiles: Sendable {
         let job: FileJob
         let observation: EffectObservation?
         let then: @Sendable (Answer, EffectJob.Result?) -> Void
-        /// Its number in `FilesInFlight`.
+        /// Its number in `InFlight`.
         let flight: UInt64
         /// A store's whole copy, not yet in place.
         var part: Part?
@@ -99,7 +99,7 @@ package final class StoredFiles: Sendable {
         var disk: any Disk = SystemDisk()
     }
 
-    init(at place: (path: String, temporary: Bool), counting inFlight: FilesInFlight = .current) {
+    init(at place: (path: String, temporary: Bool), counting inFlight: InFlight = .current) {
         self.inFlight = inFlight
         directory = place.path
         removedAtExit = place.temporary
@@ -169,7 +169,7 @@ package final class StoredFiles: Sendable {
     }
 
     /// The process is ending. Refuse every new operation. The accepted ones
-    /// go on, and `FilesInFlight` has them.
+    /// go on, and `InFlight` has them.
     func close() { state.withLock { $0.closed = true } }
 
     /// A part of the operation's work starts on this thread. The first is its

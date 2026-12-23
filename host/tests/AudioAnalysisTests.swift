@@ -57,15 +57,15 @@ enum AudioAnalysisTests {
             try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
             engine.connect(player, to: eq, format: format)
             engine.connect(eq, to: engine.mainMixerNode, format: format)
+            let tap = analysis.makeTap(offline: true)
+            tap.add(to: eq.audioUnit)
+            analysis.use(tap, channels: 2)
             try engine.start()
-            defer { analysis.stopGraph { engine.stop() } }
             let pass = RenderPass(engine, out)
-            try check(analysis.attach(to: eq.audioUnit, channels: 2), "The EQ refused a render notification.")
             analysis.start()
             try check(pass.render() && analysis.counters().tapped == 1, "Missing first registered callback.")
             analysis.stop()
             try check(pass.render() && analysis.counters().tapped == 1, "An idle tap copied a buffer.")
-            try check(analysis.attach(to: eq.audioUnit, channels: 2), "The analysis tap could not resume.")
             analysis.start()
             try check(pass.render() && analysis.counters().tapped == 2, "Resuming lost or duplicated the tap.")
 
@@ -90,11 +90,10 @@ enum AudioAnalysisTests {
             let deadline = Date().addingTimeInterval(3)
             while !analysis.renderingForTest && Date() < deadline { Thread.sleep(forTimeInterval: 0.001) }
             let overlapped = analysis.renderingForTest
-            var rendered = false
-            analysis.stopGraph {
-                rendered = finished.wait(timeout: .now() + 5) == .success
-                engine.stop()
-            }
+            analysis.stop()
+            let rendered = finished.wait(timeout: .now() + 5) == .success
+            engine.stop()
+            tap.remove(from: eq.audioUnit)
             try check(released.wait(timeout: .now() + 5) == .success, "Stop did not disable the tap.")
             try check(rendered, "The registered callback failed to return.")
             try check(overlapped && !analysis.renderingForTest && !analysis.isRunning, "Stop missed the active render notification.")
@@ -160,8 +159,9 @@ enum AudioAnalysisTests {
             defer { release.signal() }
             try check(locked.wait(timeout: .now() + 5) == .success, "The worker did not take the render lock.")
             let silence = [Float](repeating: 0, count: 64)
+            let context = analysis.contextForTest
             DispatchQueue.concurrentPerform(iterations: 128) { i in
-                analysis.renderForTest(silence, at: Int64(i * 64), offline: false)
+                AudioAnalysis.renderForTest(silence, at: Int64(i * 64), offline: false, context: context)
             }
             release.signal()
             try check(finished.wait(timeout: .now() + 5) == .success, "The worker did not release the render lock.")

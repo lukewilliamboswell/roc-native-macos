@@ -104,6 +104,9 @@ extension Host {
 
     private func endSpec(_ status: Int32) -> Never {
         stopForExit()
+        // Every end of a spec comes through here, and the page has just
+        // begun to stop the audio output.
+        quitWait.waitForCalls()
         specSteps?.scratch.remove()
         StoredFiles.current.removeTemporary()
         Observe.current?.stop()

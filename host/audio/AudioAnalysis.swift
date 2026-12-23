@@ -63,7 +63,8 @@ struct AudioAnchor: Sendable {
 }
 
 /// The main actor's side of the measurements. It starts and ends the runs of
-/// the worker and owns the tap registration. It never waits for a run, or for
+/// the worker and says which tap they hear. The queue that owns a graph adds
+/// and removes its tap. This side never waits for a run, or for
 /// the render callback, except under a spec's manual clock.
 /// The manual says who owns what (docs/architecture-media.adoc, "Audio").
 final class AudioAnalysis: @unchecked Sendable {
@@ -125,7 +126,7 @@ final class AudioAnalysis: @unchecked Sendable {
         /// Read only by a callback that may enter.
         private(set) var state: UnsafeMutablePointer<RenderState>?
 
-        /// Callbacks of every registration before this one stay out.
+        /// A number for another tap. `open` says which one's callbacks may enter.
         mutating func register() { registration = registration % (Self.alignment - 1) + 1 }
 
         static func take(_ state: UnsafeMutablePointer<RenderState>) -> UnsafeMutablePointer<RenderGate> {
@@ -190,7 +191,7 @@ final class AudioAnalysis: @unchecked Sendable {
         var stalled = false, inFlight = false
         /// Whether the main thread waits for the run's next chunk to be done.
         var awaited = false
-        var attached = false, tapChannels = 1
+        var tapChannels = 1
         var tapped: Int64 = 0, skipped: Int64 = 0, consumed: Int64 = 0, chunkFrames = 0
         var tappedTo: Int64 = .min
         var stampNext = 0, stampFill = 0
@@ -386,7 +387,7 @@ final class AudioAnalysis: @unchecked Sendable {
     private var render: UnsafeMutablePointer<RenderState> { shared.render }
     private var gate: UnsafeMutablePointer<RenderGate> { shared.gate }
     /// What the current registration's callbacks receive.
-    private var context: UnsafeMutableRawPointer { UnsafeMutableRawPointer(gate) + gate.pointee.registration }
+    @MainActor private var context: UnsafeMutableRawPointer { UnsafeMutableRawPointer(gate) + registration }
     private struct History: Sendable {
         /// The run whose windows are wanted, or zero.
         var run: UInt64 = 0
@@ -410,7 +411,8 @@ final class AudioAnalysis: @unchecked Sendable {
     private let liveRunsForTest = LiveRuns()
     #endif
     @MainActor private var runs: UInt64 = 0
-    @MainActor private var registration: (AudioUnit, AURenderCallback)?
+    /// The tap whose callbacks a run lets in.
+    @MainActor private var registration: Int
 
     private static func allocate(_ count: Int) -> UnsafeMutablePointer<Float> {
         let p = UnsafeMutablePointer<Float>.allocate(capacity: count)
@@ -418,10 +420,13 @@ final class AudioAnalysis: @unchecked Sendable {
         return p
     }
 
-    @MainActor init() { shared = Shared() }
+    @MainActor init() {
+        shared = Shared()
+        registration = shared.gate.pointee.registration
+    }
 
     deinit {
-        precondition(render.pointee.ring.withLock { !$0.attached && $0.run == nil })
+        precondition(render.pointee.ring.withLock { $0.run == nil })
     }
 
     // MARK: The main thread's side
@@ -450,7 +455,7 @@ final class AudioAnalysis: @unchecked Sendable {
         thread.name = "roc-native-macos.audio-analysis"
         thread.qualityOfService = .userInitiated
         thread.start()
-        gate.pointee.open.store(gate.pointee.registration, ordering: .sequentiallyConsistent)
+        gate.pointee.open.store(registration, ordering: .sequentiallyConsistent)
     }
 
     /// End the run without waiting for it. A window it still measures is
@@ -584,33 +589,53 @@ final class AudioAnalysis: @unchecked Sendable {
 
     // MARK: The render thread's side: copy and return, never wait
 
-    /// The measuring tap: a render notification on the EQ's audio unit
+    /// A measuring tap: a render notification on the EQ's audio unit
     /// (`AudioUnitAddRenderNotify`), so every render cycle's buffer arrives
     /// as soon as it is rendered, after the EQ and before the main mixer's
     /// volume. AVAudioEngine's `installTap` delivers 100 ms at a time
     /// whatever buffer size is asked for, so its newest data is up to a
-    /// chunk old. False if the unit refused it.
-    @MainActor func attach(to unit: AudioUnit, channels: Int) -> Bool {
-        if let (current, _) = registration { return current == unit }
-        render.pointee.ring.withLock { $0.tapChannels = channels }
-        let callback = offline ? Self.offlineNotify : Self.notify
-        gate.pointee.register()
-        guard AudioUnitAddRenderNotify(unit, callback, context) == 0 else { return false }
-        registration = (unit, callback)
-        render.pointee.ring.withLock { $0.attached = true }
-        return true
+    /// chunk old.
+    ///
+    /// Adding and removing it can wait for the audio system, so the queue that
+    /// owns the graph does both. A tap can outlive its analysis: the gate that
+    /// it points to is never freed, and is open to one tap at a time.
+    struct Tap: Sendable {
+        fileprivate let registration: Int
+        fileprivate let gate: UInt
+        private let offline: Bool
+
+        fileprivate init(_ registration: Int, _ gate: UInt, offline: Bool) {
+            (self.registration, self.gate, self.offline) = (registration, gate, offline)
+        }
+
+        private var callback: AURenderCallback { offline ? AudioAnalysis.offlineNotify : AudioAnalysis.notify }
+        private var context: UnsafeMutableRawPointer? { UnsafeMutableRawPointer(bitPattern: gate + UInt(registration)) }
+
+        func add(to unit: AudioUnit) {
+            guard AudioUnitAddRenderNotify(unit, callback, context) == 0 else {
+                fatal("audio: the EQ's audio unit refused the measuring tap's render notification")
+            }
+        }
+
+        func remove(from unit: AudioUnit) {
+            guard AudioUnitRemoveRenderNotify(unit, callback, context) == 0 else {
+                fatal("audio: could not remove the measuring tap from the EQ's audio unit")
+            }
+        }
     }
 
-    /// A callback that is on its way when this returns finds the gate closed.
-    @MainActor func stopGraph(_ stopEngine: () -> Void) {
+    /// A tap for a graph that is about to be made.
+    @MainActor func makeTap(offline: Bool) -> Tap {
+        gate.pointee.register()
+        return Tap(gate.pointee.registration, UInt(bitPattern: gate), offline: offline)
+    }
+
+    /// Runs measure what `tap` hears from now on. A callback of another tap
+    /// that is on its way finds the gate closed to it.
+    @MainActor func use(_ tap: Tap, channels: Int) {
         stop()
-        stopEngine()
-        guard let (unit, callback) = registration else { return }
-        guard AudioUnitRemoveRenderNotify(unit, callback, context) == 0 else {
-            fatal("audio: could not remove the measuring tap from the EQ's audio unit")
-        }
-        registration = nil
-        render.pointee.ring.withLock { $0.attached = false }
+        registration = tap.registration
+        render.pointee.ring.withLock { $0.tapChannels = channels }
     }
 
     private static let notify: AURenderCallback = { refcon, flags, stamp, bus, frames, data in
@@ -668,7 +693,7 @@ final class AudioAnalysis: @unchecked Sendable {
     #if HOST_TEST
     var renderingForTest: Bool { gate.pointee.callbacks.load(ordering: .acquiring) > 0 }
     var enabledForTest: Bool { gate.pointee.open.load(ordering: .acquiring) != 0 }
-    var contextForTest: UInt { UInt(bitPattern: context) }
+    @MainActor var contextForTest: UInt { UInt(bitPattern: context) }
     var gateForTest: UInt { UInt(bitPattern: gate) }
     static func isUnusedForTest(gate: UInt) -> Bool { RenderGate.isUnused(gate) }
 
@@ -677,7 +702,7 @@ final class AudioAnalysis: @unchecked Sendable {
     static func holdEntryForTest(_ body: @escaping @Sendable () -> Void) { beforeEntry.withLock { $0 = body } }
 
     /// Exercise the actual callbacks with a synthetic buffer and no device.
-    func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil) {
+    @MainActor func renderForTest(_ samples: [Float], at: Int64, offline: Bool, host: UInt64 = 42, frames: Int? = nil) {
         Self.renderForTest(samples, at: at, offline: offline, host: host, frames: frames, context: contextForTest)
     }
 

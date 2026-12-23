@@ -856,7 +856,7 @@ enum WindowOwnershipModelTests {
         Case("WindowOwnershipModelTests.quitWaitsForADrop") {
             try ServiceTableTests.recording(.core) { host in
                 ServiceTableTests.answersOnly = false
-                let service = try require(host.fileService, "Missing file service."), files = FilesInFlight()
+                let service = try require(host.fileService, "Missing file service."), files = InFlight()
                 service.inFlight = files
                 host.quitWait = QuitWait(for: files, ask: nil)
                 var replies: [Bool] = []
@@ -874,7 +874,7 @@ enum WindowOwnershipModelTests {
         },
         Case("WindowOwnershipModelTests.aStuckDropCanBeGivenUp") {
             try ServiceTableTests.recording(.core) { host in
-                let service = try require(host.fileService, "Missing file service."), files = FilesInFlight()
+                let service = try require(host.fileService, "Missing file service."), files = InFlight()
                 let timer = FileJobTests.Timer()
                 service.inFlight = files
                 host.quitWait = QuitWait(for: files, later: timer.later) { _, answered in QuitAtOnce(answered) }

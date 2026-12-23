@@ -339,7 +339,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let waits = old.quitWait.begin(canStay: true) { [weak self, weak old] quit in
             if quit, let self, let old, old.canTurn(), self.host === old { self.requestReload(flush: flush, terminate: terminate) }
         }
-        if !waits, !old.finishWork(leave) { leave() }
+        guard !waits else { return }
+        // Its services stop now, so the page takes no turn that would show it.
+        // A quit during the wait ends the app without a new build.
+        old.lifecycle.beginExit()
+        if !old.finishWork(leave) { leave() }
     }
 
     /// Only `roc run macos dev` can answer a request for a new build, so a

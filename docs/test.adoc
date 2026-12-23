@@ -448,9 +448,7 @@ flash as it reaches the screen.
 * *Heard*: the render time stamp of the buffer that holds the click's first
   sample (its host time, from the measuring tap's render notification), plus
   the click's place in that buffer at the source's rate, plus the output's
-  latency (`latency_ms`: the larger of AVAudioEngine's
-  `outputNode.presentationLatency` and Core Audio's device and stream
-  latency).
+  latency (`latency_ms`: Core Audio's device and stream latency).
 * *Seen*: the presented time (`CAMetalDrawable.addPresentedHandler`) of the
   first frame presented at or after the first frame whose `audio.level`
   reaches 0.5. Core Graphics has no presented time, so its frames count as

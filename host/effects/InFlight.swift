@@ -1,11 +1,13 @@
+import Dispatch
 import HostCore
 import Synchronization
 
 /// The files on their way: from a person to the page, and from the app to the
-/// disk. Quitting waits for them (`QuitWait`), so none is lost. It belongs to
-/// the process, because a file is still written after its page has gone.
-package final class FilesInFlight: Sendable {
-    package static let current = FilesInFlight()
+/// disk. Quitting waits for them (`QuitWait`), so none is lost. Calls to the
+/// system that the process must not end in are here too. It belongs to the
+/// process, because a file is still written after its page has gone.
+package final class InFlight: Sendable {
+    package static let current = InFlight()
 
     enum Item: Sendable {
         /// Files that a person dropped or picked, until the page has had
@@ -21,6 +23,9 @@ package final class FilesInFlight: Sendable {
         case stored
         /// The same for a job, which can go on doing so.
         case storedByJob
+        /// A call to the system that must not be cut off, such as one that
+        /// starts or stops the audio output. Nothing is lost with it.
+        case systemCall
     }
 
     enum End: Sendable {
@@ -37,8 +42,17 @@ package final class FilesInFlight: Sendable {
         var active: [UInt64: (item: Item, job: FileJob?, ended: Bool)] = [:]
         #if HOST_TEST
         var lists = 0
+        var callWaits = 0
         #endif
         var ended: (@MainActor @Sendable (UInt64, Item, End) -> Void)?
+        /// Told when no call to the system runs any more.
+        var callsEnded: DispatchSemaphore?
+
+        var hasCall: Bool {
+            active.values.contains {
+                if case .systemCall = $0.item { !$0.ended } else { false }
+            }
+        }
     }
 
     private let state = Mutex(State())
@@ -56,12 +70,34 @@ package final class FilesInFlight: Sendable {
         }
     }
 
+    package func beginCall() -> UInt64 { begin(.systemCall) }
+    package func endCall(_ id: UInt64) { end(id) }
+
+    /// Block this thread until no call to the system runs, or for `seconds`.
+    /// A call must not wait for the main thread, because this can be it.
+    func waitForCalls(_ seconds: Double) {
+        let ended = DispatchSemaphore(value: 0)
+        let waits = state.withLock { state in
+            guard state.hasCall else { return false }
+            state.callsEnded = ended
+            #if HOST_TEST
+            state.callWaits += 1
+            #endif
+            return true
+        }
+        if waits { _ = ended.wait(timeout: .now() + seconds) }
+    }
+
     /// Only the first end counts. A quit that begins before the main thread
     /// knows of a failure still waits for the item, and so hears of it.
     func end(_ id: UInt64, _ end: End = .done) {
         let first = state.withLock { state in
             guard state.active[id]?.ended == false else { return false }
             state.active[id]?.ended = true
+            if let waiter = state.callsEnded, !state.hasCall {
+                state.callsEnded = nil
+                waiter.signal()
+            }
             return true
         }
         guard first else { return }
@@ -77,17 +113,19 @@ package final class FilesInFlight: Sendable {
     }
 
     /// The items in `range` that have not ended, and how far each has come.
-    func active(in range: Range<UInt64>) -> [(item: Item, progress: UInt64)] {
+    func active(in range: Range<UInt64>) -> [(id: UInt64, item: Item, progress: UInt64)] {
         state.withLock { state in
             #if HOST_TEST
             state.lists += 1
             #endif
-            return state.active.filter { range.contains($0.key) }.sorted { $0.key < $1.key }.map { ($0.value.item, $0.value.job?.progress ?? 0) }
+            return state.active.filter { range.contains($0.key) }.sorted { $0.key < $1.key }.map { ($0.key, $0.value.item, $0.value.job?.progress ?? 0) }
         }
     }
 
     #if HOST_TEST
     var lists: Int { state.withLock { $0.lists } }
+    /// How often a thread was blocked until the calls ended.
+    var callWaits: Int { state.withLock { $0.callWaits } }
     #endif
 
     /// Hear of each item that ends from now on, on the main thread.
@@ -99,10 +137,10 @@ package final class FilesInFlight: Sendable {
 /// Files a person gave, until the page has had them. They also end when
 /// nothing is left that could deliver them.
 final class GivenFiles: Sendable {
-    private let files: FilesInFlight
+    private let files: InFlight
     private let id: UInt64
 
-    init(in files: FilesInFlight, _ job: FileJob) {
+    init(in files: InFlight, _ job: FileJob) {
         self.files = files
         id = files.begin(.given, job)
     }

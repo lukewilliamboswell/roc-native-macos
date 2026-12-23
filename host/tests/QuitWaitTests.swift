@@ -35,12 +35,12 @@ enum QuitWaitTests {
     }
 
     @MainActor private final class Quit {
-        let files = FilesInFlight(), timer = FileJobTests.Timer()
+        let files = InFlight(), timer = FileJobTests.Timer(), calls = FileJobTests.Timer()
         var alerts: [Alert] = []
         var ends: [Bool] = []
         /// Whether an alert waits for the test to close it.
         var closesLate = false
-        lazy var wait = QuitWait(for: files, later: timer.later) { [unowned self] notice, answered in
+        lazy var wait = QuitWait(for: files, later: timer.later, callsLate: calls.later) { [unowned self] notice, answered in
             alerts.append(Alert(notice, answered))
             alerts.last?.closesLate = closesLate
             return alerts.last!
@@ -66,6 +66,31 @@ enum QuitWaitTests {
     }
 
     static let cases: [Case] = [
+        Case("QuitWaitTests.aCallToTheSystemHoldsOnlyTheCertainEnd") {
+            // It ends by itself, it never ends, or a file is still written when the time is over.
+            for (ends, file) in [(true, false), (false, false), (false, true)] {
+                let quit = Quit()
+                let old = quit.files.beginCall(), wait = quit.wait
+                try check(!quit.begin(), "A quit that can be taken back waited for a call.")
+                let saved = file ? quit.files.begin(.saved("a.txt")) : nil
+                var left = 0
+                try check(wait.finish { left += 1 }, "The end did not wait for a call that began before.")
+                try quit.pass(3)
+                try check(left == 0 && (quit.shown != nil) == file, "The person was told of a call, or the app has ended.")
+                if ends { quit.files.end(old) } else { try quit.calls.fire() }
+                try quit.settle()
+                try check(left == (file ? 0 : 1), "The end did not follow the call, or a file was lost.")
+                if let saved {
+                    quit.files.end(old)
+                    try quit.settle()
+                    try check(left == 0, "A call that was given up counted for a file.")
+                    quit.files.end(saved)
+                }
+                quit.files.end(old)
+                try quit.settle()
+                try check(left == 1, "The app ended \(left) times.")
+            }
+        },
         Case("QuitWaitTests.aShortWriteIsNotMentioned") {
             let quit = Quit()
             try check(!quit.begin(), "A quit waited for nothing.")
@@ -232,7 +257,7 @@ enum QuitWaitTests {
         },
         // The page can begin another file in that turn, which the quit must see.
         Case("QuitWaitTests.theQuitHearsOfAFileAfterThePage") {
-            let files = FilesInFlight(), stored = files.begin(.stored)
+            let files = InFlight(), stored = files.begin(.stored)
             var heard: [String] = []
             files.watch { _, _, _ in heard.append("quit") }
             MainActorFIFO.shared.post { _ = MainActorFIFO.shared.atEndOfPass { heard.append("page") } }
@@ -277,6 +302,24 @@ enum QuitWaitTests {
             try quit.settle()
             try check(finished, "The last file did not end the wait.")
         },
+        Case("QuitWaitTests.theProcessWaitsForACallOnlyOnce") {
+            for givenUp in [false, true] {
+                let quit = Quit()
+                let call = quit.files.beginCall()
+                var finished = false
+                if givenUp {
+                    try check(quit.wait.finish { finished = true }, "The end did not wait for a call.")
+                    try quit.calls.fire()
+                    try quit.settle()
+                    try check(finished, "A call that never ends held the end.")
+                } else {
+                    let files = quit.files
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { files.endCall(call) }
+                }
+                quit.wait.waitForCalls()
+                try check(quit.files.callWaits == (givenUp ? 0 : 1), "The process waited \(quit.files.callWaits) times for the call.")
+            }
+        },
         Case("QuitWaitTests.withoutAWindowAFailureIsToldFirst") {
             let quit = Quit()
             let write = quit.files.begin(.saved("a.csv"))
@@ -293,7 +336,7 @@ enum QuitWaitTests {
         },
         Case("QuitWaitTests.thePageLivesUntilItsFilesAreWritten") {
             try AlertTests.withHost { host in
-                let files = FilesInFlight()
+                let files = InFlight()
                 host.quitWait = QuitWait(for: files, ask: nil)
                 var replies: [Bool] = [], exits = 0
                 host.replyToTermination = { replies.append($0) }

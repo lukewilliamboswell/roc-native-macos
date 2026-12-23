@@ -279,6 +279,93 @@ enum AudioServiceTests {
                 try expect(audio, .playing, at: 200)
             }
         },
+        // The queue is held, as by an output that is slow to stop.
+        Case("AudioServiceTests.aSlowStopHoldsUpNothing") {
+            for second in [nil, "tones-48000.wav"] {
+                try load(then: [[2]]) { host, audio in
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    audio.render(ms: 100)
+                    let old = try require(audio.running, "Nothing plays.")
+                    GraphStart.queue.suspend()
+                    var held = true
+                    defer { if held { GraphStart.queue.resume() } }
+                    send([[13]], to: host) // Close
+                    try check(audio.state == .idle && old.engine.isRunning, "Close waited for the output.")
+                    try open("clicks.wav", then: [[2], seek(500)], in: host)
+                    try MainLoop.wait { audio.starting != nil }
+                    if let second {
+                        try open(second, then: [[2], seek(200)], in: host)
+                        try MainLoop.wait { audio.starting != nil && audio.sampleRate == 48_000 }
+                    }
+                    try check(audio.state == .loading, "The source did not wait for the output.")
+                    held = false
+                    GraphStart.queue.resume()
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    try check(!old.engine.isRunning, "The new engine started before the old one had stopped.")
+                    try expect(audio, .playing, at: second == nil ? 500 : 200)
+                    audio.render(ms: 100)
+                    try expect(audio, .playing, at: second == nil ? 600 : 300)
+                }
+            }
+        },
+        Case("AudioServiceTests.anotherOutputIsReadAwayFromTheMainThread") {
+            defer { PlaybackGraph.deviceForTest.withLock { $0 = nil } }
+            for closes in [false, true] {
+                try load(then: [[2]]) { host, audio in
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    GraphStart.queue.suspend()
+                    // No device has this number, so its name is empty.
+                    PlaybackGraph.deviceForTest.withLock { $0 = .max }
+                    // Each status asks, and only the first goes to the queue.
+                    _ = audio.statusBytes()
+                    _ = audio.statusBytes()
+                    let before = audio.running?.device?.id
+                    if closes { send([[13]], to: host) }
+                    GraphStart.queue.resume()
+                    GraphStart.queue.sync {}
+                    try flush()
+                    try check(before == nil && audio.state == (closes ? .idle : .playing), "The main thread asked for the device.")
+                    try check(audio.running?.device?.id == (closes ? nil : .max), "The new output was not taken, or reached a closed source.")
+                    PlaybackGraph.deviceForTest.withLock { $0 = nil }
+                }
+            }
+        },
+        Case("AudioServiceTests.thePageGoesWithoutWaitingForTheOutput") {
+            try load(then: [[2]]) { host, audio in
+                try MainLoop.wait { host.pending.requests == 0 }
+                let old = try require(audio.running, "Nothing plays.")
+                GraphStart.queue.suspend()
+                host.stop()
+                let waited = !old.engine.isRunning
+                GraphStart.queue.resume()
+                try check(!waited, "The page waited for the output.")
+                GraphStart.queue.sync {}
+                try check(!old.engine.isRunning, "The engine goes on after its page.")
+            }
+        },
+        Case("AudioServiceTests.theAppEndsOnceTheOutputHasStopped") {
+            for playing in [true, false] { // or while the next engine starts
+                try load(then: [[2]]) { host, audio in
+                    try MainLoop.wait { host.pending.requests == 0 }
+                    let old = audio.running
+                    GraphStart.queue.suspend()
+                    var held = true, ended = false
+                    defer { if held { GraphStart.queue.resume() } }
+                    if !playing {
+                        send([[13]], to: host) // Close
+                        try open("clicks.wav", then: [[2]], in: host)
+                        try MainLoop.wait { audio.starting != nil }
+                    }
+                    try check(host.finishWork { ended = true }, "The app did not wait for the output.")
+                    try flush()
+                    try check(!ended && audio.running == nil && audio.starting == nil, "The app ended before the output had stopped, or starts it again.")
+                    held = false
+                    GraphStart.queue.resume()
+                    try MainLoop.wait { ended }
+                    try check(old?.engine.isRunning != true, "The app ended while the engine ran.")
+                }
+            }
+        },
         Case("AudioServiceTests.liveStatusTaskDeliversAndStopsWhileSleeping") {
             try Services.recording { host in
                 let audio = try require(host.serviceTable[342] as? AudioService, "Missing audio service.")

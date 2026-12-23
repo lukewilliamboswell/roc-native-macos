@@ -347,7 +347,7 @@ the disk, opens it, renames it over the chosen place and flushes the folder. So
 the chosen folder never shows part of a file, and a failure leaves the old one, unless only
 the flush of the folder failed. A
 whole file is cloned where the volume can.
-Quitting:: `FilesInFlight` counts the files on their way in this process: those
+Quitting:: `InFlight` counts the files on their way in this process: those
 that the user dropped or picked, open save panels, and files being stored or saved.
 `QuitWait` holds a quit until those that had begun have ended. Meanwhile the page
 takes turns, because its answers can still matter. After two seconds
@@ -359,6 +359,11 @@ only says what failed. A save panel shows
 without an alert over it, and cancelling it takes the quit back too, also when it
 opened after the quit began. A driven run
 waits in the same way without an alert, and a failed write takes its quit back.
+Once the end is certain, `QuitWait` also waits for calls to the system that must
+not be cut off, such as those that start and stop the audio output. It tells the
+user nothing of them, because nothing is lost with them, and after two seconds
+the app ends without them. Every end of a spec waits in the same way, also after a
+failed step.
 
 Each read, digest, URL request or save carries one handle in the service
 envelope. The body describes the byte range and any parameters such as a

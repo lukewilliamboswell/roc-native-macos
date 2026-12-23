@@ -507,8 +507,11 @@ Starting:: The first engine loads the audio system, and every start waits for
 the output device. So a `GraphStart` makes the graph and starts it on a serial
 queue. Apple's documentation asks for no particular thread, and doesn't say
 what happens when calls to one engine overlap. So a graph has one user at a
-time: the queue until it runs, and then the main thread, which takes it once.
-The graph isn't `Sendable`, so the compiler checks that nobody else uses it.
+time: the queue until it runs, then the main thread, which takes it once, and
+last the queue again, which stops it. Stopping waits for the output too. The
+main thread lets go of the graph first, so nothing that it still renders is
+measured or heard of. The queue is serial, so the next graph starts only when
+the old one has left the output.
 The page hears `Loaded` as soon as the file is open, and the session stays
 `Loading` until the graph runs. Transport commands wait in the order in which
 they came and then run one by one. Volume and EQ are settings, which the graph
@@ -527,7 +530,8 @@ render time, so the frame follows from the last one that was read and the time
 since. With the notice that is the place where the sound stopped. Without it,
 the place can be too late by up to one status interval. A `Play` or `Seek` that
 comes first starts a new graph as well. The name, UID and latency of a device
-are read once, when the graph comes to it.
+are read once, when the graph comes to it, and also on that queue, because Core
+Audio can take its time to answer. Until then a status names the old device.
 Loading:: `Load` copies the file's entry, and `LoadAsset` resolves its path
 with the asset lookup (`Assets.lookup`, the one `Ui.asset_image` uses, here
 reporting rather than stopping on a name outside `assets/` or a missing
@@ -597,8 +601,9 @@ clicks in the chunk it took, the main actor does that as it ends the run, so
 no click is lost and none arrives later. The run's buffers go when its thread
 exits, or when the last callback that might still signal it has left, and
 never on the render thread. The next start shares none of them, only the FFT setup and the
-Hann window, which nothing writes. The notification stays registered on the
-same EQ until the engine stops, and the host then removes it.
+Hann window, which nothing writes. The queue that starts and stops the graph
+registers the notification once for each graph, and removes it when the engine
+has stopped. So a consumer that comes or goes only opens or closes the gate.
 Apple doesn't document that either step waits for a callback that is just
 starting, so that callback can come after its analysis has gone. It enters
 through the `RenderGate`, which is never freed. The callback counts itself first and then compares its
@@ -632,13 +637,12 @@ Timing:: A frame shows the sound heard when it reaches the screen.
   frame `n` leaves the output at its host time plus the output latency, so
   the frame heard at time `t` is `n + (t - latency - visual offset - host
   time) * rate`, placed on the source timeline by the player's known start.
-  The output latency is the larger of AVAudioEngine's
-  `outputNode.presentationLatency` and Core Audio's device latency plus its
+  The output latency is Core Audio's device latency plus its
   first output stream's latency (`kAudioDevicePropertyLatency` and
-  `kAudioStreamPropertyLatency`, read with `AudioObjectGetPropertyData`):
-  on an M2 MacBook Air's speakers the first is 1.5 ms and the second
-  21.2 ms (a 1.5 ms device latency and a 19.7 ms stream latency), so
-  `presentationLatency` alone would show the picture 20 ms early. The
+  `kAudioStreamPropertyLatency`), which the queue reads once for each device
+  that the engine comes to. AVAudioEngine's `outputNode.presentationLatency`
+  is not used: on an M2 MacBook Air's speakers it leaves out the stream's
+  19.7 of 21.2 ms, which would show the picture 20 ms early. The
   safety offset and the IO buffer come before the time stamp, so neither
   is added. Under the manual clock, with no host times, it is the frame
   rendered to.
@@ -689,5 +693,9 @@ has stopped, which is fatal.
 reaches the end ends the source itself, through the same generation check.
 The node times follow from the frames rendered, so every spec
 reports the same on every run.
-Teardown:: quit and reload stop the player, the analysis worker and the
-engine, then remove the tap and forget the file.
+Teardown:: quit and reload stop the player and the analysis worker and forget
+the file. The queue then stops the engine and removes the tap, and the page
+goes without waiting for it. A quit stops them first, so that the process ends
+only when the queue is done, or after two seconds
+(xref:architecture-services.adoc#files[Quitting]). A development restart does the
+same, and the page takes no turn while it waits.
