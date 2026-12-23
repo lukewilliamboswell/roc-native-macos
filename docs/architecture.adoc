@@ -310,6 +310,46 @@ sees constructs inlined from another file and misses a construct inside a
 function that the instance files only call. `Build.beneath_roc` names the
 instance files.
 
+[#host-pictures]
+=== Pictures of assets
+
+A view needs the size of its picture for its first layout. So `AssetPictures`
+finds the file and reads its size from the header on the main thread, once for
+each file. It asks ImageIO, because AppKit reads the whole file for the same
+answer. A missing file, or one that is no image, ends the app there.
+
+The pixels come from a serial queue, which reads the file and decodes it at
+once, and keeps none of its bytes. A view asks for them when it draws, because
+its size on the screen is known then. The queue draws the file into a bitmap
+with half the sides of the original, a quarter and so on, the smallest that
+still covers the view. The bitmap has 8 bits a channel, in the file's own colour
+space where macOS can draw into it, and otherwise in sRGB. Until it is there, the
+view keeps its place, which has its final size, and draws nothing, or the
+picture that it drew before. The main thread never waits. A
+picture that is there already is drawn at once. A larger one is drawn until the
+right one is there, so a small view doesn't go on scaling a large picture. A
+vector file has no pixels, so the main thread reads and draws it.
+
+When a decode ends, only the views that still wait for it take the picture. So a
+late one can't replace a newer one. A decode that no view waits for any more is
+given up. A file that can't be decoded is a value in
+`PictureDecoder`, and `AssetPictures` makes it the end of the app, because the
+app ships the file. But a file that a picture was made of before never ends it:
+the view keeps the picture that it has of that asset, and standard error names
+the file. The place fills once any view gets a picture of the asset. The
+same holds for a file that has gone, as when the app is moved while it runs, and
+for one that has another size than the page was laid out for. Another picture of the
+same size in pixels is not noticed, and a view shows it once it asks for a new
+size. A PNG or JPEG file that is cut off or damaged among its pixels is drawn as
+far as it can be read, because the system doesn't report it.
+
+A view keeps the picture that it shows. `AssetPictures` keeps up to 64 MiB of the
+last used as well, because one that fills a 5K display takes 59 MB. Over that,
+it lets go of those that were not used for longest, and never of the one used
+last.
+
+A spec's next step waits until no picture is decoded, as it does for shaders.
+
 [#host-synchronous-callbacks]
 === Where Swift concurrency is not used
 

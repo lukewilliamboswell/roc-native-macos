@@ -718,6 +718,14 @@ final class WindowHost {
         drawing.add(drawn)
     }
 
+    /// It belongs to no update, but to the step of a spec that made the view
+    /// draw, because the next step waits for it.
+    func countDecode() {
+        work.pictureDecode += 1
+        workBaseline.pictureDecode += 1
+        drawing.pictureDecode += 1
+    }
+
     /// The views in the window, with its toolbar's items.
     var heldViews: Int64 { work.liveViews + Int64(toolbar.itemCount) }
 

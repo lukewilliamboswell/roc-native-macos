@@ -383,6 +383,7 @@ extension Host {
                            pass: @MainActor () async -> Void = nextPass) async -> Host? {
         while !Task.isCancelled, let host = currentHost(), host.specSteps === steps, host.canTurn() {
             await FrameClock.shared.settled()
+            await AssetPictures.shared.settled()
             await host.pending.settled(.posted)
             await pass()
             guard !Task.isCancelled else { return nil }
@@ -403,7 +404,7 @@ extension Host {
                 CATransaction.flush()
                 Observe.current?.endLaunch()
             }
-            if host.pending.posted == 0, FrameClock.shared.isSettled, host.canTurn() { return host }
+            if host.pending.posted == 0, FrameClock.shared.isSettled, AssetPictures.shared.isSettled, host.canTurn() { return host }
         }
         return nil
     }

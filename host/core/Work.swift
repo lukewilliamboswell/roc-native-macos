@@ -5,7 +5,7 @@ package enum WorkOp: Int, CaseIterable {
     case rocTurn, commandBytes, viewCreate, viewRemove, attrApply, refresh, arrange
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
-    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested
+    case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode
 
     package var name: String {
         switch self {
@@ -39,6 +39,7 @@ package enum WorkOp: Int, CaseIterable {
         case .windowClose: "window-close"
         case .queueVisit: "queue-visit"
         case .readersTested: "readers-tested"
+        case .pictureDecode: "picture-decode"
         }
     }
 }
@@ -89,6 +90,8 @@ package struct WorkCounters {
     package var queueVisit: Int64 = 0
     /// Readers that the engine went over to find those that a turn reached.
     package var readersTested: Int64 = 0
+    /// Times a picture of an asset was decoded for a view.
+    package var pictureDecode: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -159,6 +162,7 @@ package struct WorkCounters {
             case .windowClose: windowClose
             case .queueVisit: queueVisit
             case .readersTested: readersTested
+            case .pictureDecode: pictureDecode
             }
         }
         set {
@@ -193,6 +197,7 @@ package struct WorkCounters {
             case .windowClose: windowClose = newValue
             case .queueVisit: queueVisit = newValue
             case .readersTested: readersTested = newValue
+            case .pictureDecode: pictureDecode = newValue
             }
         }
     }
@@ -322,7 +327,7 @@ package enum WorkBudget {
     /// (docs/checking.adoc, "Watch a running app's budget").
     package static let layout: [WorkOp] = [.constraintPass, .sizeRequest]
     /// Work that no change in the app asks for. It has rows of its own.
-    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen]
+    package static let idle: [WorkOp] = layout + ofNoUpdate + [.fileOpen, .pictureDecode]
     /// Work whose moment the app doesn't choose, so neither an update nor a
     /// step of a spec counts it.
     package static let ofNoUpdate: [WorkOp] = [.analysisWake, .textDraw, .wakeWithoutTurn]

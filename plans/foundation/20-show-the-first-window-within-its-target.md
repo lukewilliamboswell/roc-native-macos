@@ -16,7 +16,7 @@ A bare AppKit program with a menu bar and one window of the same style shows wha
 
 - **AppKit's own.** Making the `NSApplication`, launching it and making the first window take most of the start in both. AppKit prepares its first window then, and a second one costs a small part of it. None of the settings that the host gives a window costs anything that shows.
 - **The starter's first picture.** Its drop zone has a dashed outline and no fill, and the host painted that fill all the same. Core Graphics then blends nothing into each pixel of the layer, which took longer than the first turn. The window was there and didn't react. *Fixed.*
-- **The starter's icon.** Its file is much larger than the picture that the page shows, and the main thread decodes it while it draws.
+- **The starter's icon.** Its file is much larger than the picture that the page shows, and the main thread decoded it while it drew. *Fixed.*
 - **The starter's audio.** After the first picture the host makes and starts its `AVAudioEngine` on the main thread. The window then waits for the audio system for longer than a frame lasts.
 - **The standard menus and the page's services** take a few milliseconds each before the first turn.
 
@@ -26,7 +26,7 @@ The first start after a build takes longer in every part, because macOS checks a
 
 1. **Record the start in parts.** The capture gives the phases of the start as spans on the main thread, and within the first turn a span for the first window and the first view of each kind. The query `launch` lists them, and `findings` can name them as the longest part of a slow mount. *Done.*
 2. **Judge what AppKit does besides turns.** `findings` lists a pass of the run loop in which layout and drawing take longer than the target of a tick. *Done.*
-3. **Decode an image away from the main thread.** Start when the page names the asset, at the size that it is shown. Drawing waits only for what is left of it.
+3. **Decode an image away from the main thread.** A view asks for its picture when it first draws, at about the size that it is shown. The main thread doesn't wait for it: the place is empty until the picture is there. *Done.*
 4. **Start the audio engine away from the main thread.** What an app asks of the player until then waits in order.
 5. **Move what can wait.** The standard menus aren't needed before the first click or key, and a service not before its first use.
 6. **State what is left.** The manual says why a first mount takes longer than a later one, beside its target.

@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, MainWake, WindowClose, QueueVisit, ReadersTested]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -1421,6 +1421,7 @@ work_counters_by_name = [
 	("window-close", WindowClose),
 	("queue-visit", QueueVisit),
 	("readers-tested", ReadersTested),
+	("picture-decode", PictureDecode),
 ]
 
 work_counter_name : Spec.WorkCounter -> Str

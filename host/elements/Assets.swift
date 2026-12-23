@@ -20,9 +20,9 @@ import HostCore
 ///    in the directory it was started from. A spec uses the directory
 ///    passed to `--spec`.
 ///
-/// An asset is read when a view first shows it, on the main thread, and an
-/// image is kept by name for the life of the process. A missing asset, or a
-/// file AppKit cannot read as an image, is a fatal error naming it.
+/// An asset is found when a view first shows it. A missing one, or a file that
+/// AppKit cannot read as an image, is a fatal error naming it. `AssetPictures`
+/// reads and keeps the pictures.
 @MainActor
 package enum Assets {
     /// The directories looked in, in order.
@@ -36,8 +36,6 @@ package enum Assets {
 
     /// The first of `searched` that is a directory, if any, resolved.
     static let directory: String? = searched.lazy.compactMap(resolved).first { kind($0) == 0o040000 }
-
-    private static var images: [String: NSImage] = [:]
 
     /// The file an asset name stands for. A name is a path inside `assets/`
     /// (`logo.png`, `icons/star.pdf`), never outside it.
@@ -71,15 +69,8 @@ package enum Assets {
         return .found(path)
     }
 
-    /// An image asset, read once.
-    static func image(_ name: String) -> NSImage {
-        if let image = images[name] { return image }
-        let file = path(name)
-        guard let image = NSImage(contentsOfFile: file), image.isValid, image.size.width > 0, image.size.height > 0 else {
-            fatal("asset \"\(name)\" is not an image AppKit can read (\(file))")
-        }
-        images[name] = image
-        return image
+    static func unreadable(_ name: String, _ path: String) -> Never {
+        fatal("asset \"\(name)\" is not an image AppKit can read (\(path))")
     }
 
     /// An absolute path with no symbolic links, `.` or `..`, or nil if
@@ -213,12 +204,20 @@ enum PackagedFonts {
 /// decorative and VoiceOver skips it.
 @MainActor
 final class Picture: NSView {
+    private let pictures: AssetPictures
     private(set) var name = ""
-    private(set) var image: NSImage?
+    private var source: AssetPictures.Source?
+    /// What is drawn until the picture that `name` asks for is decoded.
+    private(set) var shown: DecodedPicture?
+    private(set) var shownKey: AssetPictures.Key?
+    /// The asset that `shown` is of.
+    private var shownName = ""
+    private var wanted: AssetPictures.Key?
     private var aspect: NSLayoutConstraint?
     var scaling = "fit" { didSet { needsDisplay = true } }
 
-    init() {
+    init(from pictures: AssetPictures = .shared) {
+        self.pictures = pictures
         super.init(frame: .zero)
         setContentHuggingPriority(.init(750), for: .horizontal)
         setContentHuggingPriority(.init(750), for: .vertical)
@@ -232,12 +231,12 @@ final class Picture: NSView {
 
     /// Show the asset `name`.
     func show(_ name: String) {
-        if name == self.name, image != nil { return }
-        let image = Assets.image(name)
+        if name == self.name, source != nil { return }
+        let source = pictures.source(name)
         self.name = name
-        self.image = image
+        self.source = source
         aspect?.isActive = false
-        let ratio = image.size.width / image.size.height
+        let ratio = source.size.width / source.size.height
         aspect = widthAnchor.constraint(equalTo: heightAnchor, multiplier: ratio)
         aspect?.priority = .init(760)
         aspect?.isActive = true
@@ -252,12 +251,72 @@ final class Picture: NSView {
     }
 
     override var intrinsicContentSize: NSSize {
-        image?.size ?? NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+        source?.size ?? NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // A decode that was given up is asked for again by the next draw.
+        if window == nil { want(nil) } else { needsDisplay = true }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let image else { return }
-        let size = image.size
+        guard let source else { return }
+        switch source {
+        case .vector(let image):
+            want(nil)
+            (shown, shownKey) = (nil, nil)
+            draw(image, of: image.size)
+        case .pixels(let file):
+            let pixels = convertToBacking(place(file.size)).size
+            let key = AssetPictures.Key(name: name, halvings: file.halvings(toCover: abs(pixels.width), abs(pixels.height)))
+            if key == shownKey {
+                want(nil)
+            } else if let picture = pictures.find(key) {
+                want(nil)
+                (shown, shownKey, shownName) = (picture, key, name)
+            } else {
+                if shownKey?.name != name, let picture = pictures.larger(than: key) { (shown, shownKey, shownName) = (picture, nil, name) }
+                want(key, file)
+            }
+            if let shown { draw(shown.image, of: shown.size) }
+        }
+    }
+
+    /// The picture that this view waited for is decoded.
+    func take(_ key: AssetPictures.Key, _ picture: DecodedPicture) {
+        wanted = nil
+        (shown, shownKey, shownName) = (picture, key, key.name)
+        needsDisplay = true
+    }
+
+    /// The picture that this view waited for can't be made. What it draws of
+    /// that asset stays, and that of another one goes.
+    func fail(_ key: AssetPictures.Key) {
+        if shownName != key.name { (shown, shownKey) = (nil, nil) }
+        needsDisplay = true
+    }
+
+    private func want(_ key: AssetPictures.Key?, _ file: PictureFile? = nil) {
+        guard key != wanted else { return }
+        if let wanted { pictures.withdraw(wanted, self) }
+        wanted = key
+        guard let key, let file else { return }
+        if pictures.request(key, file, for: self) { LayoutCounts.countDecode(self) }
+    }
+
+    private func draw(_ image: NSImage, of size: NSSize) {
+        NSBezierPath(rect: bounds).addClip()
+        image.draw(in: place(size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    /// Where an image of `size` goes in the view.
+    private func place(_ size: NSSize) -> NSRect {
         let box = bounds
         var width = size.width
         var height = size.height
@@ -274,17 +333,16 @@ final class Picture: NSView {
         default:  // original
             break
         }
-        let rect = NSRect(x: box.origin.x + (box.width - width) / 2, y: box.origin.y + (box.height - height) / 2, width: width, height: height)
-        NSBezierPath(rect: box).addClip()
-        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        return NSRect(x: box.origin.x + (box.width - width) / 2, y: box.origin.y + (box.height - height) / 2, width: width, height: height)
     }
 
-    /// The image's size in pixels, from its first bitmap (a PDF has none,
-    /// and answers its size in points).
+    /// The file's size in pixels, or in points if it has none.
     var pixels: (Int, Int) {
-        guard let image else { return (0, 0) }
-        if let rep = image.representations.first, rep.pixelsWide > 0 { return (rep.pixelsWide, rep.pixelsHigh) }
-        return (Int(image.size.width), Int(image.size.height))
+        switch source {
+        case .pixels(let file): (file.wide, file.high)
+        case .vector(let image): (Int(image.size.width), Int(image.size.height))
+        case nil: (0, 0)
+        }
     }
 }
 

@@ -458,7 +458,7 @@ enum ElementKindTests {
         },
         Fixture("asset-image", Picture.self, layout: [("asset", "icon.png"), ("scaling", "stretch")],
                 paint: [("label", "App icon")]) { _, _, view in
-            view.name == "icon.png" && view.image != nil && view.scaling == "stretch" && view.accessibilityLabel() == "App icon"
+            view.name == "icon.png" && view.pixels.0 > 0 && view.scaling == "stretch" && view.accessibilityLabel() == "App icon"
         },
         Fixture("surface", DrawingSurface.self,
                 layout: [("shader-warp", ""), ("shader-composite", ""), ("shader-params", "")],

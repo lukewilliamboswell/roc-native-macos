@@ -498,6 +498,11 @@ is drawn: `macos.roc observe CAPTURE launch`.
 Specs and captures count the windows that closed as `window-close`, and the
 events and answers that the host took or looked at in its queue as `queue-visit`.
 
+The pictures that `Ui.asset_image` shows are decoded away from the main thread, at
+about the size that they are shown. A picture can appear a moment after its
+window, and its place and label are there from the start. `picture-decode` counts
+the decodes.
+
 New: `Ui.tooltip`, `Ui.link`, and the `Help` bezel.
 
 New: `Ui.disclosure`, `Ui.group_box`.

@@ -400,7 +400,7 @@ the table gives a different default. Sizes are in points.
 | `RadioGroupProps(ctx)` | Required `label : Signal(ctx, Str), choices : List(Choice), on_change : Handler(ctx)`. Defaults to `direction: Vertical, enabled: true, size: Regular`.
 | `TabsProps(ctx)` | `label : Signal(ctx, Str)` (required), `choices : List(Choice), on_change : Handler(ctx)` and `page : Str -> Elem(ctx)` (required), `spacing : U32 ?? 16, size, focus_name : FocusName(ctx) ?? Unnamed`
 | `ImageProps` | `description : Description ?? Decorative, color : Color ?? Label, style : TextStyle ?? Body` (the symbol is sized as that text), `scale : SymbolScale ?? Medium`, frame
-| `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio)
+| `AssetImageProps` | `description : Description` (required), `scaling : ImageScaling ?? Fit`, frame (its natural size is the image's; bind one side and the other keeps the aspect ratio). The picture is decoded in the background, and its place stays empty until then
 | `Progress` | `[Idle, Indeterminate, Determinate({ completed : U64, total : U64 })]`
 | `ProgressBarProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular, width : Length ?? FillAtLeast(160)`
 | `ProgressSpinnerProps(ctx)` | `label : Signal(ctx, Str)` (required), `size : ControlSize ?? Regular`

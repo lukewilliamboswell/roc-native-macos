@@ -75,6 +75,11 @@ enum LayoutCounts {
         if installed, amount > 0 { window(of: view)?.work[op] += Int64(amount) }
     }
 
+    /// A picture of `view` begins to be decoded, because AppKit draws it.
+    static func countDecode(_ view: NSView) {
+        if installed { window(of: view)?.countDecode() }
+    }
+
     static func countDrawing(_ view: NSView, by units: Int) {
         if installed { window(of: view)?.countDrawing(units) }
     }

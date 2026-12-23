@@ -4499,12 +4499,32 @@
           "evidence": "CGImageDestinationSetProperties, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/cgimagedestinationsetproperties(_:_:))"
         },
         {
+          "name": "_CGImageSourceCopyPropertiesAtIndex",
+          "evidence": "CGImageSourceCopyPropertiesAtIndex, reading the size of an asset's picture from its header (https://developer.apple.com/documentation/imageio/cgimagesourcecopypropertiesatindex(_:_:_:))"
+        },
+        {
           "name": "_CGImageSourceCreateImageAtIndex",
           "evidence": "CGImageSourceCreateImageAtIndex, decoding one spooled frame for the final GIF (https://developer.apple.com/documentation/imageio/cgimagesourcecreateimageatindex(_:_:_:))"
         },
         {
           "name": "_CGImageSourceCreateWithURL",
           "evidence": "CGImageSourceCreateWithURL, opening a spooled frame (https://developer.apple.com/documentation/imageio/cgimagesourcecreatewithurl(_:_:))"
+        },
+        {
+          "name": "_CGImageSourceGetCount",
+          "evidence": "CGImageSourceGetCount, for the largest picture of a file that holds several (https://developer.apple.com/documentation/imageio/cgimagesourcegetcount(_:))"
+        },
+        {
+          "name": "_CGImageSourceGetType",
+          "evidence": "CGImageSourceGetType, whether the type of a file holds a picture at several sizes (https://developer.apple.com/documentation/imageio/cgimagesourcegettype(_:))"
+        },
+        {
+          "name": "_kCGImagePropertyDPIHeight",
+          "evidence": "kCGImagePropertyDPIHeight, the resolution that gives the natural height of a picture (https://developer.apple.com/documentation/imageio/kcgimagepropertydpiheight)"
+        },
+        {
+          "name": "_kCGImagePropertyDPIWidth",
+          "evidence": "kCGImagePropertyDPIWidth, the resolution that gives the natural width of a picture (https://developer.apple.com/documentation/imageio/kcgimagepropertydpiwidth)"
         },
         {
           "name": "_kCGImagePropertyGIFDelayTime",
@@ -4517,6 +4537,18 @@
         {
           "name": "_kCGImagePropertyGIFLoopCount",
           "evidence": "kCGImagePropertyGIFLoopCount, Apple's Image I/O documentation (https://developer.apple.com/documentation/imageio/kcgimagepropertygifloopcount)"
+        },
+        {
+          "name": "_kCGImagePropertyOrientation",
+          "evidence": "kCGImagePropertyOrientation, whether a picture is stored on its side (https://developer.apple.com/documentation/imageio/kcgimagepropertyorientation)"
+        },
+        {
+          "name": "_kCGImagePropertyPixelHeight",
+          "evidence": "kCGImagePropertyPixelHeight, the height of a picture in pixels (https://developer.apple.com/documentation/imageio/kcgimagepropertypixelheight)"
+        },
+        {
+          "name": "_kCGImagePropertyPixelWidth",
+          "evidence": "kCGImagePropertyPixelWidth, the width of a picture in pixels (https://developer.apple.com/documentation/imageio/kcgimagepropertypixelwidth)"
         },
         {
           "name": "_kCGImageSourceShouldCache",

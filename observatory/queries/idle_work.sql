@@ -11,7 +11,8 @@
 -- shows, and never the length of a text. file-open counts the files opened
 -- for a choice or a drop. wake-without-turn counts the times a timer or a
 -- callback of the host ran and changed nothing. window-close has a row for
--- each window that closed, at the time of the close.
+-- each window that closed, at the time of the close. picture-decode counts the
+-- pictures of assets that began to be decoded.
 -- Only macOS captures record this table.
 
 -- The 20 largest counts, with the turn that ended each one.

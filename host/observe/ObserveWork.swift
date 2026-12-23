@@ -101,15 +101,17 @@ extension Observe {
     package enum HostSpan: String, Sendable {
         case metalSetup = "metal-setup"
         case shaderCompile = "shader-compile"
+        case pictureDecode = "picture-decode"
     }
 
     package func measure<T>(_ span: HostSpan, _ work: () throws -> T) rethrows -> T {
         let start = now()
-        defer {
-            let row = ObserveRecord([Observe.threadID(), start, nextID(), 0, now()], [span.rawValue])
-            writer.record(.spans, row.bytes)
-        }
+        defer { record(span, from: start) }
         return try work()
+    }
+
+    package func record(_ span: HostSpan, from start: Int64, bytes: Int64 = 0) {
+        writer.record(.spans, ObserveRecord([Observe.threadID(), start, nextID(), bytes, now()], [span.rawValue]).bytes)
     }
 }
 

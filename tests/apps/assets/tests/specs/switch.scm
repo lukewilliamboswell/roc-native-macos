@@ -24,6 +24,7 @@
                               (static-text :value "Images from assets/, beside src/"))))
     (expect-tree (image "The chosen image") (asset-image icon.png :pixels 1024x1024 :width _ :height _ :label "The chosen image"))
     (choose "Vector")
+    (expect-work (picture-decode = 0))
     (expect-absent (image "The chosen image"))
     (expect-accessibility (window "assets-fixture" :enabled #f :focused #t
                             (scroll-area :enabled #f
@@ -46,4 +47,6 @@
                          (asset-image mark.pdf :pixels 160x160 :width 14 :height 14)
                          (text "Images from assets/, beside src/" :color tertiary-label :text-style caption1))))))
     (choose "Bitmap")
+    ; The picture is still there from before.
+    (expect-work (picture-decode = 0))
     (expect-accessible (image "The chosen image") :role image :label "The chosen image")))
