@@ -142,6 +142,55 @@ enum HandleMoveTests {
                 boxes.forEach { job.releaseUnsent($0) }
             }
         },
+        Case("HandleMoveTests.anOpenGetsThePlaceOfWhatAnOpenGroupDropped") {
+            let kind = HandleKind.database
+            let wasGranted = SqliteService.isGranted.exchange(true, ordering: .relaxed)
+            defer { SqliteService.isGranted.store(wasGranted, ordering: .relaxed) }
+            // The answer comes before the job's question in its pass, or after it.
+            for answersFirst in [true, false] {
+                try page { page in
+                    try check(kind.open == 0 && kind.closing == 0, "Another test left a database open.")
+                    let service = try require(page.host.serviceTable[8] as? WorkService, "Missing work service.")
+                    let kept = try (0..<kind.perApp).map { _ in try require(page.table.mint(MoveProbe(), as: kind), "No place.") }
+                    let job = HandleTable()
+                    let file = try require(job.mint(FileEntry(testSize: 1, name: "a.txt"), as: .file), "Could not hold a file.")
+                    let sent = try require(job.send([RocBoxU64.value(of: file)]), "The file did not leave the job.")
+                    MovePage.lastRequest += 1
+                    page.host.requests.begin(MovePage.lastRequest, kind: 8, handler: nil, allowsUpdates: false)
+                    let request = try require(page.host.request(MovePage.lastRequest), "The request is not in flight.")
+                    // The handler lets a database go, and its group stays open
+                    // until the pass ends.
+                    let answer: @MainActor @Sendable () -> Void = {
+                        service.deliverWork(request, [], sent)
+                        rocDealloc(RocBoxU64.allocation(of: kept[0]), RocBoxU64.alignment)
+                    }
+
+                    // The job waits until the main thread can no longer hear it, so
+                    // that all of this shares one pass.
+                    mayOpen.store(false, ordering: .releasing)
+                    let before = looksForPlace.load(ordering: .acquiring), ready = readyToOpen.load(ordering: .acquiring)
+                    let asked = page.start([], .opensDatabase)
+                    try MainLoop.wait { readyToOpen.load(ordering: .acquiring) > ready }
+                    if answersFirst { MainActorFIFO.shared.post(answer) }
+                    mayOpen.store(true, ordering: .releasing)
+                    while looksForPlace.load(ordering: .acquiring) == before { usleep(100) }
+                    if !answersFirst { MainActorFIFO.shared.post(answer) }
+                    // The job looks again while the group is still open.
+                    MainActorFIFO.shared.post {
+                        let before = looksForPlace.load(ordering: .acquiring)
+                        while looksForPlace.load(ordering: .acquiring) < before + 2 { usleep(100) }
+                    }
+                    try MainLoop.wait { page.host.request(asked) == nil }
+                    try check(MovePage.received.count == 2 && kind.open == kind.perApp,
+                              "The job got no place: \(MovePage.answers), \(kind.open) databases are open.")
+
+                    for box in kept.dropFirst() { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
+                    for box in MovePage.received { page.drop(box) }
+                    job.releaseUnsent(file)
+                    Closes.wait()
+                }
+            }
+        },
         Case("HandleMoveTests.aReloadClosesWhatIsOnItsWay") {
             for answered in [false, true] {
                 try page { page in
@@ -335,7 +384,7 @@ private struct MovePage {
     }
 }
 
-private enum Mode: UInt8 { case opens = 1, returns, answersTwice, neverEnds, opensForItself }
+private enum Mode: UInt8 { case opens = 1, returns, answersTwice, neverEnds, opensForItself, opensDatabase }
 
 private final class MoveProbe: ExclusiveResource, Sendable {
     private let closes = Atomic<Int>(0), onMain = Atomic<Bool>(false)
@@ -355,7 +404,8 @@ private final class MoveProbe: ExclusiveResource, Sendable {
 
 // The stub stores a C function pointer and cannot capture these.
 private let probes = Mutex<[MoveProbe]>([])
-private let endlessEntered = Atomic<Int>(0)
+private let endlessEntered = Atomic<Int>(0), looksForPlace = Atomic<Int>(0), readyToOpen = Atomic<Int>(0)
+private let mayOpen = Atomic<Bool>(false)
 
 /// A preparation whose state has a handle that moves.
 private func openingPreparation(_ job: RocList, _ handles: RocList) -> PrepareForHost {
@@ -383,6 +433,7 @@ private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
         probes.withLock { $0.append(probe) }
         boxes = [WorkerContext.job("test").pointee.thread.table.mint(probe, as: .database)!]
     }
+    if mode == .opensDatabase, let box = openDatabase() { boxes = [box] }
     let tokens = boxes.map { RocBoxU64.value(of: $0) } + (mode == .answersTwice ? boxes.map { RocBoxU64.value(of: $0) } : [])
     // Roc drops the boxes before the host reads the answer.
     for box in Set(boxes) { rocDealloc(RocBoxU64.allocation(of: box), RocBoxU64.alignment) }
@@ -390,4 +441,29 @@ private func movingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
     Wire.putU32(&answer, UInt32(tokens.count))
     for token in tokens { Wire.putU64(&answer, token) }
     return .ownedBytes(answer)
+}
+
+/// Open a database in memory as `Sqlite.roc` does: try again with what the last
+/// answer said about the wait.
+private func openDatabase() -> UnsafeMutableRawPointer? {
+    readyToOpen.add(1, ordering: .acquiringAndReleasing)
+    while !mayOpen.load(ordering: .acquiring) { usleep(100) }
+    var told = [UInt8](repeating: 0, count: 16)
+    while true {
+        let answer = RocHosted.sqliteHostOpen(.ownedBytes(told + [0]))
+        let bytes = answer.bytes
+        answer.releaseBytes()
+        switch bytes.first {
+        case 0:
+            looksForPlace.add(2, ordering: .acquiringAndReleasing)
+            return RocHosted.sqliteHostBoxed(bytes.dropFirst().reversed().reduce(0) { $0 << 8 | UInt64($1) })
+        case SqliteAnswer.noPlaceYet:
+            told = Array(bytes.dropFirst())
+            looksForPlace.add(1, ordering: .acquiringAndReleasing)
+            usleep(1_000)
+        default:
+            looksForPlace.add(2, ordering: .acquiringAndReleasing)
+            return nil
+        }
+    }
 }

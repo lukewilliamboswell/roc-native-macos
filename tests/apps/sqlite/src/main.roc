@@ -31,6 +31,7 @@ main =
 			filled.registration(),
 			write_large.registration(),
 			keep.registration(),
+			keep_four.registration(),
 			ask_kept.registration(),
 			endless_kept.registration(),
 		])
@@ -390,6 +391,19 @@ keep = Worker.task({
 	},
 })
 
+## As many databases as one job can open, for the page to keep.
+keep_four : Worker.Task({}, List(Sqlite.Db), Problem)
+keep_four = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/keep-four",
+	run!: |_| {
+		var $open = []
+		for _ in (0.U64).until(4) {
+			$open = $open.append(Sqlite.open_memory!() ? |problem| Open(problem))
+		}
+		Ok($open)
+	},
+})
+
 # tag::keep[]
 ## The temporary table is on this connection alone, so its rows show that each
 ## job has the same one.
@@ -423,6 +437,10 @@ Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endle
 ## busy one is stopped.
 Beside : [Nobody, FirstLook, SecondLook, Transaction]
 
+## More databases that the page keeps, and how many jobs it asked to open
+## four more.
+Hoard : { dbs : List(Sqlite.Db), asked : U64 }
+
 ## The database that the page keeps, the copy that it sent last, and what it
 ## asks now.
 Keeping : { db : Place, sent : Place, ask : KeptAsk }
@@ -439,6 +457,7 @@ store = Engine.store(
 		told: Engine.cell([]),
 		beside: Engine.cell(Nobody),
 		keeping: Engine.cell({ db: Nowhere, sent: Nowhere, ask: Rest }),
+		hoard: Engine.cell({ dbs: [], asked: 0 }),
 	}.Engine.Cells,
 )
 
@@ -449,6 +468,7 @@ cells : {
 	told : Engine.Cell(_, List(Str)),
 	beside : Engine.Cell(_, Beside),
 	keeping : Engine.Cell(_, Keeping),
+	hoard : Engine.Cell(_, Hoard),
 }
 cells = store.cells()
 
@@ -488,9 +508,12 @@ view = ||
 			Ui.button("Ask it without end", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.db, |db| Endlessly(db)))]) }),
 			Ui.button("Ask the copy that was sent", { on_press: Engine.handle(|_| [cells.keeping.update(|kept| send(kept, kept.sent, |db| AskIt(db)))]) }),
 			Ui.button("Let it go", { on_press: Engine.handle(|_| [cells.keeping.set({ db: Nowhere, sent: Nowhere, ask: Rest })]) }),
+			Ui.button("Keep four more", { on_press: Engine.handle(|_| [cells.hoard.update(|hoard| { ..hoard, asked: hoard.asked + 1 })]) }),
+			Ui.button("Let them all go", { on_press: Engine.handle(|_| [cells.hoard.set({ dbs: [], asked: 0 })]) }),
 			Ui.text(cells.told.signal().map(|lines| Str.join_with(lines, "\n")), { overflow: Wrap }),
 			Engine.watch_latest(cells.scene.signal().map2(cells.asked.signal(), |scene, asked| { scene, asked }), |{ scene, .. }| plan(scene), Engine.react(answered)),
 			Engine.watch_latest(cells.keeping.signal().map(|kept| kept.ask), keeping, Engine.react(given_back)),
+			Engine.watch_latest(cells.hoard.signal().map(|hoard| hoard.asked), |asked| if (asked == 0) [] else [keep_four.ask({})], Engine.react(hoarded)),
 			Engine.watch_latest(cells.beside.signal().map(holder), |holds| holding(holds), Engine.react(answered)),
 			Engine.watch_latest(cells.beside.signal(), |beside| if (beside == Nobody or beside == Transaction) [] else [look.ask({}).map_ok(|_| beside)], Engine.react(looked)),
 		],
@@ -515,6 +538,12 @@ given_back : _, Try(Kept, Worker.Error(Problem)) -> List(Engine.Write(_))
 given_back = |_, result| match result {
 	Ok({ db, lines }) => [cells.keeping.update(|kept| { ..kept, db: Here(db), ask: Rest }), cells.told.set(lines)]
 	Err(problem) => [cells.keeping.update(|kept| { ..kept, ask: Rest }), cells.told.set([Str.inspect(problem)])]
+}
+
+hoarded : _, Try(List(Sqlite.Db), Worker.Error(Problem)) -> List(Engine.Write(_))
+hoarded = |_, result| match result {
+	Ok(dbs) => [cells.hoard.update(|hoard| { ..hoard, dbs: hoard.dbs.concat(dbs) }), cells.told.set(["Four more"])]
+	Err(problem) => [cells.told.set([Str.inspect(problem)])]
 }
 
 ask_for = |scene| Engine.handle(|_| asking(scene))
