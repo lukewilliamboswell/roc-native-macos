@@ -108,15 +108,17 @@ a pull request.
   and nothing says that a spec is running. The harness acts only at those
   edges, and the host runs the same code behind them. Don't add an API for
   tests to the platform, or a branch for specs to the host: move the edge
-  instead. See [Test what you fly](docs/conventions.adoc#test-what-you-fly).
+  instead. Remove an existing spec or test branch only when you change that
+  part for a feature or for a bug that specs missed because of it, never in a
+  sweep for its own sake. See [Test what you fly](docs/conventions.adoc#test-what-you-fly).
 - **There is one system for instrumentation and recordings: the observatory.**
   The host records into the SQLite capture, and the queries in
   `observatory/queries/` and the bounds in specs judge it. The check gate uses
   the same captures, queries and specs that app authors use to verify their
-  own apps end to end. When a check needs more, record it in the capture or
-  improve a query. Do not add a second recorder, baseline table, history file
-  or list of exceptions. The same holds elsewhere: improve the system that
-  exists before you add another. See
+  own apps end to end. When a real bug or slow app needs a fact the capture
+  lacks, record it there or improve a query. Do not add a second recorder,
+  baseline table, history file or list of exceptions. The same holds elsewhere:
+  improve the system that exists before you add another. See
   [One system for recordings](docs/conventions.adoc#one-system-for-recordings).
 - **Run an expensive test only when its result decides something.** Use it to
   find a fault or to build a feature, once, and then leave a cheap test in the
@@ -147,7 +149,8 @@ a pull request.
   [Show that it is efficient](docs/conventions.adoc#show-that-it-is-efficient).
 - **Evidence before tooling.** Build a check, a capture table, a rule or a
   refactor of the harness only for a bug that got past the tests, an app that was
-  slow, or something that slows down the work at hand. Name it.
+  slow, or something that slows down the work at hand. Name it, and do not build
+  one for a failure nobody has hit.
 - **Match the checks to the risk.** Specs are for what a person sees, benches
   for work that grows with data, Quint models for state that is shared or
   re-entered, and unit tests for edge cases. Do not add one where its failure

@@ -152,7 +152,7 @@ A plot of each constructor over empty or invalid data is a screen no app shows; 
 ## Decisions
 
 - **Expose `Plots`, `ComparisonPlots`, and `Scorecards`; keep `Plot*` internal**: Match `roc-native-windows`'s `platform/main.roc` package exports so app authors have three entry-point modules instead of thirteen.
-- **Port into `platform/` now and verify zero unused binary cost separately**: Land the 3,366 lines in `platform/` and enforce zero dead-code cost in "Check that unused visualization modules add nothing to an app" rather than splitting into a separate package prematurely.
+- **Port into `platform/` now **: Land the 3,366 lines in `platform/` rather than in a separate package, and compare the size of the starter's executable before and after in the pull request.
 
 ## Performance
 

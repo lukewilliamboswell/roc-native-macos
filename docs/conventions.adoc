@@ -883,13 +883,13 @@ named count grows faster than its ceiling, and when it no longer grows, so the
 change that fixes the cause also removes the limit. A change never adds a
 limit for growth that it brings itself.
 
-A check ends with its loose bounds: allocation bounds above what it counted, and
-limits on growth more than 0.2 above it. Its last line gives their number. They
-don't fail the check, and a change may land with them. A bound is there to catch
-a regression, not to follow the exact count of a dev build. Never make a change
-only to tighten bounds that pass. Lower one when it is more than twice the count,
-or when a real regression got past it. The command under the list lowers them all,
-and never raises one.
+A check ends with its loose bounds: allocation bounds more than twice what it
+counted, and limits on growth more than 0.2 above it. Its last line gives their
+number. They don't fail the check, and a change may land with them. A bound is
+there to catch a regression, not to follow the exact count of a dev build. Never
+make a change only to tighten bounds that pass; lower loose bounds alongside a
+related change, or when a real regression got past one. The command under the
+list lowers them all, and never raises one.
 
 Add a scenario to `bench/app` rather than a new app, so that all of them
 share one build. Give a scenario an app of its own only when it would change the

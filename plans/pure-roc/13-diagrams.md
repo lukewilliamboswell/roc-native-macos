@@ -145,7 +145,7 @@ This issue writes the chart code of the diagram screens into the shell that "Add
 ## Decisions
 
 - **Alias `roc-graph-layout` `0.4.0` as `graph:` in `platform/main.roc` and `platform/test.roc`**: Only the seven internal diagram modules import it, and `graph:` avoids visual confusion with the platform's exposed `Layout` module.
-- **Accept the one-time `roc-graph-layout` fetch and measure build impact in `tests/cost/`**: Report any first-build and type-check cost in "Check that unused visualization modules add nothing to an app" (`21-visualization-cost.md`).
+- **Accept the one-time `roc-graph-layout` fetch**: Name any first-build and type-check cost in the pull request, and compare the size of the starter's executable before and after.
 
 ## Performance
 

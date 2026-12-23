@@ -13,6 +13,10 @@ a dev build it is well over the 10 ms a turn may take. It has two parts with cau
 of their own. The turn of the first digests is still over the target with 4,096
 files, and letting go of what the drop left behind is a part of it.
 
+## Measure first
+
+Before any design, record the drop of 32 and of 4,096 files in Checksum once in a build with `--opt=speed`. The times below come from a dev build. If the turn of 32 files is within its target there, drop the part about the layout, and drop the plan if that of 4,096 files is no freeze.
+
 ## What is known
 
 - **The first layout of the list** is over the target by itself, and takes about as
@@ -41,8 +45,7 @@ files, and letting go of what the drop left behind is a part of it.
   rows in sight are worked out. It is longer in the first answer. It may be a walk
   over all rows, such as those of `TableCore.fold_entries`, but nothing shows that yet.
 
-Row 299 makes a walk of `Table.fold` cheaper for each row. This plan removes walks
-that aren't needed, and changes nothing in `fold`.
+This plan removes walks that aren't needed, and changes nothing in `fold`.
 
 ## Work
 

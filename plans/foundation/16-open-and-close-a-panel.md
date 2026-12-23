@@ -10,6 +10,10 @@ touches: [host/app/, host/elements/, host/window/, host/tests/, bench/app/, exam
 
 Opening Music's preset editor freezes the window, and closing it misses its time target. Once this lands, a panel of 200 views opens and closes within the [time target](../../docs/captures.adoc#time-targets) of a turn, and a bench keeps it there.
 
+## Measure first
+
+Before any design, record the starter spec `problem` and `churn` once in a build with `--opt=speed`. The numbers below come from before the host laid out its views without constraints, which took away much of the cost of layout and of closing. If both turns are within their target, take the limits that name this plan out of the specs and drop it. If one is a little over, the plan is small: fix the largest cost and stop.
+
 ## What it costs today
 
 Choosing "Editor" in the starter creates 210 views in one turn. The captures of the specs `broken`, `problem`, `small-screen` and `delete-preset` all show the same shape:

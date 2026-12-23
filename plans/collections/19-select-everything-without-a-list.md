@@ -14,6 +14,10 @@ The engine makes one list of the keys the list shows, looks each one up in the t
 
 A selection of everything can be kept as what the user said: from the first to the last row, in this version of the order. A Command-click after it adds one exception. The same form serves a long range.
 
+## Measure first
+
+Before any design, record `select-all` with 200,000 rows once in a build with `--opt=speed`. The work already grows in proportion to the rows. If the turn is no freeze there, drop this plan and take its limit out of the spec.
+
 ## Questions to settle first
 
 1. What a sort, a search or an edited row does to it. A selection is a set of rows, so it must not follow the positions into a new order. One way is to turn it into serials in the turn that changes the order, which passes over the rows anyway. Another, for a list without a search, is "every serial below the next one, without these", which a sort doesn't touch and which leaves out rows that arrive later.

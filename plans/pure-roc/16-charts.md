@@ -201,7 +201,7 @@ Charts over fixed data, for the specs, go to `tests/apps/viz`.
 ## Decisions
 
 - **Draw the hover readout on a `Screen` layer instead of a native popover**: Keeping the readout inside `Canvas` ensures exports (`Viz.svg` / `Ui.export_surface`) preserve the readout, tracks the pointer without a child window, and avoids coupling `Charts` to popover controls.
-- **Keep `Charts` as one module matching `roc-native-windows`**: Preserve one entry-point module for authors and verify in "Check that unused visualization modules add nothing to an app" (`21-visualization-cost.md`) whether type-check time warrants splitting it later.
+- **Keep `Charts` as one module matching `roc-native-windows`**: Preserve one entry-point module for authors and split it later only if type-checking it slows an author down.
 
 ## Performance
 

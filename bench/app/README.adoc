@@ -104,9 +104,8 @@ that will remove it.
 * `list`, `table` and `tiles` stop at 64,000 rows. A plain list needs a table of
   every row on the main thread, so its mount grows with the rows and is a
   freeze somewhat below 200,000. Tens of thousands of rows are what a plain list
-  is for. More belong in a worker, with a page that asks for the rows in sight.
-  `far.scm` and `accessibility.scm` keep the larger mounts, 200,000 and a
-  million rows, in view, with a limit that names that plan.
+  is for. More belong in a worker, with a page that asks for the rows in sight,
+  as `paged` and `far-paged` do with a million rows.
 * The `range` specs and `select-all` select rows of a table of up to 200,000,
   because one gesture can select far more rows than the page shows. A
   range or Select All makes one list of the rows it covers, and any other
@@ -128,8 +127,7 @@ that will remove it.
   2,560 bytes. One outgrows it between 16 and 20 rows and the other between 40
   and 64, so from fewer rows a doubling comes at one size and not at another.
 * `windows` stops at 48 windows. More is rare in an app, and AppKit then spends
-  most of the turn ordering them, once for each window
-  (`plans/foundation/18-order-windows-as-a-group.md`). It uses 3, 12 and 48,
+  most of the turn ordering them, once for each window. It uses 3, 12 and 48,
   because two lists double their capacity while the windows close, and between
   16 and 64 both steps fall in one interval and read as growth, although each
   doubling from 32 to 512 windows adds the same 944 bytes for each added window.

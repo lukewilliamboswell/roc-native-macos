@@ -40,4 +40,6 @@ The method is in [Show that it is efficient](../../docs/conventions.adoc#show-th
 
 - [ ] `tests/apps/paged` has no queue, fold or runs of its own, and its specs pass unchanged.
 - [ ] "Keep the rows in a worker" in the manual needs only the two tasks and the list.
+- [ ] `paged` in `bench/app` also filters and sorts its records in a worker, at its three sizes, and both steps are `constant` on the page.
+- [ ] `docs/ui.adoc` says at `Ui.list` and `Ui.table_list` when to choose a paged list instead.
 - [ ] Its captures show that it is efficient, as "Performance" asks.
