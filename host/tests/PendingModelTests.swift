@@ -25,11 +25,19 @@ enum PendingModelTests {
         try check(done(), "A pending-work waiter did not settle.")
     }
 
+    private static let nothing = SharedWork(isIdle: { true }, whenIdle: { $0() })
+
+    private final class HeldClose: ExclusiveResource {
+        let mayEnd = DispatchSemaphore(value: 0)
+        func close() { mayEnd.wait() }
+    }
+
     /// Observe real suspended tasks. Pending claims waiters on the main actor
     /// before their tasks run. If several were claimed together, the trace
     /// can observe their returns in any order.
     @MainActor private final class Run {
-        let pending = Pending()
+        // The model knows only the work of its page.
+        let pending = Pending(closes: nothing, queue: nothing)
         var masks: [Mask] = []
         var tasks: [Task<Void, Never>] = []
         var waiting: Set<Int> = []
@@ -140,6 +148,28 @@ enum PendingModelTests {
     }
 
     static let cases: [Case] = [
+        // The process has a message and a close of others, as when another case left
+        // them. The queue is not idle while one of its jobs runs.
+        Case("PendingModelTests.workOfOthersReachesNoRun") {
+            let close = HeldClose()
+            defer { close.mayEnd.signal() }
+            HandleClosing.close(close)
+            var result: Result<Void, any Error>?
+            MainActorFIFO.shared.post {
+                result = Result {
+                    let run = Run()
+                    defer { run.close() }
+                    let request = Pending.Request(run.pending)
+                    try run.wait(.both)
+                    request.finish()
+                    try run.finish()
+                    try check(!MainActorFIFO.shared.isIdle && !HandleClosing.isIdle, "Nothing of the others was held.")
+                    try check(run.completed == [0], "A run waited for what other work left in the process.")
+                }
+            }
+            try pump { result != nil }
+            try result!.get()
+        },
         Case("PendingModelTests.cancelledRequestEndsTest") {
             let run = Run()
             defer { run.close() }

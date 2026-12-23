@@ -12,15 +12,31 @@ package struct WorkSet: Sendable {
     }
 }
 
+/// Work of the whole process, which no page owns. `whenIdle` calls once, when
+/// there is none, and at once if that is now.
+@MainActor
+package struct SharedWork {
+    let isIdle: () -> Bool
+    let whenIdle: (@escaping @MainActor @Sendable () -> Void) -> Void
+
+    /// Handles that close.
+    package static let closes = SharedWork(isIdle: { HandleClosing.isIdle }, whenIdle: { HandleClosing.whenIdle($0) })
+    /// Jobs in the main thread's queue, such as a message of a worker.
+    package static let queue = SharedWork(isIdle: { MainActorFIFO.shared.isIdle }, whenIdle: { MainActorFIFO.shared.whenIdle($0) })
+}
+
 /// Work owned by one page. A suspended waiter is claimed once, on the main
 /// actor, by completion, cancellation or retirement. A wait for requests also
-/// waits until nothing closes (`HandleClosing`) and no job of the main thread's
-/// queue is left (`MainActorFIFO`), such as a message of a worker. No page owns
-/// those.
+/// waits until nothing closes and no job of the main thread's queue is left.
 @MainActor
 package final class Pending {
+    private let closes: SharedWork, queue: SharedWork
 
-    package init() {}
+    package init(closes: SharedWork = .closes, queue: SharedWork = .queue) {
+        self.closes = closes
+        self.queue = queue
+    }
+
     private struct Waiter {
         let kinds: WorkSet
         let continuation: CheckedContinuation<Void, Never>
@@ -35,9 +51,11 @@ package final class Pending {
 
     /// What is under way that no page owns, as one look finds it.
     private struct Others {
-        let closes = !HandleClosing.isIdle, queued = !MainActorFIFO.shared.isIdle
+        let closes: Bool, queued: Bool
         var areIdle: Bool { !closes && !queued }
     }
+
+    private var others: Others { Others(closes: !closes.isIdle(), queued: !queue.isIdle()) }
 
     var waiterCount: Int { waiters.count }
 
@@ -63,21 +81,21 @@ package final class Pending {
     /// any moment. So one look decides both: when a waiter stays because of a
     /// close, this asks to hear of its end, also if it has ended by then.
     private func resumeSettled() {
-        let others = Others()
+        let others = others
         for (id, waiter) in waiters where isSettled(waiter.kinds, others) {
             cancelWaiter(id)
         }
         guard !waiters.isEmpty else { return }
         if others.closes, !isWatchingClosing {
             isWatchingClosing = true
-            HandleClosing.whenIdle { [weak self] in
+            closes.whenIdle { [weak self] in
                 self?.isWatchingClosing = false
                 self?.resumeSettled()
             }
         }
         if others.queued, !isWatchingQueue {
             isWatchingQueue = true
-            MainActorFIFO.shared.whenIdle { [weak self] in
+            queue.whenIdle { [weak self] in
                 self?.isWatchingQueue = false
                 self?.resumeSettled()
             }
@@ -86,7 +104,7 @@ package final class Pending {
 
     /// Whether no callback, close or message is under way. A worker's job that
     /// waits is none of these, so it does not count.
-    package var isQuiet: Bool { posted == 0 && Others().areIdle }
+    package var isQuiet: Bool { posted == 0 && others.areIdle }
 
     /// What `settled(.all)` still waits for, for the message when it takes too long.
     package var left: String {
@@ -95,13 +113,13 @@ package final class Pending {
         if requests > 0 { parts.append("worker jobs, file operations or audio loads: \(requests)") }
         if posted > 0 { parts.append("callbacks: \(posted)") }
         if !closing.isEmpty { parts.append("handles that close: \(closing.joined(separator: ", "))") }
-        if posted == 0, !MainActorFIFO.shared.isIdle { parts.append("messages to the main thread") }
+        if posted == 0, !queue.isIdle() { parts.append("messages to the main thread") }
         return parts.isEmpty ? "nothing any more" : parts.joined(separator: "; ")
     }
 
     /// Whether `settled` has nothing to wait for. Ask this and not the counts,
     /// which miss what closes and what is on its way.
-    package func isSettled(_ kinds: WorkSet) -> Bool { isSettled(kinds, Others()) }
+    package func isSettled(_ kinds: WorkSet) -> Bool { isSettled(kinds, others) }
 
     private func isSettled(_ kinds: WorkSet, _ others: Others) -> Bool {
         (!kinds.contains(.posted) || posted == 0) && (!kinds.contains(.requests) || requests == 0 && others.areIdle)
