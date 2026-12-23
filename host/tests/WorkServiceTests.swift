@@ -26,7 +26,7 @@ enum WorkServiceTests {
                 Wire.putU32(&body, 0)  // file count
                 Wire.putU32(&body, 0)  // timeout
                 Wire.putU32(&body, 0)  // memory limit
-                body += [1, 0]        // cancel, no preparation
+                body += [1, 1, 0]     // quit, cancel, no preparation
                 var reader = Reader(body)
                 service.start(id: id, kind: 8, progressMS: 0, handles: [], &reader)
             }
@@ -93,7 +93,7 @@ enum WorkServiceTests {
                 Wire.putU32(&body, 0)  // file count
                 Wire.putU32(&body, 0)  // timeout
                 Wire.putU32(&body, 0)  // memory limit
-                body += [1, 0]  // cancel, no preparation
+                body += [1, 1, 0]  // quit, cancel, no preparation
                 host.apply([0] + ServiceTableTests.effect(1, kind: 8, body: body), layout: false)
                 service.stopStarting()
                 try MainLoop.wait { !service.work.pumpQueued }
@@ -137,7 +137,7 @@ enum WorkServiceTests {
                 Wire.putU32(&body, 0)  // file count
                 Wire.putU32(&body, timeout)
                 Wire.putU32(&body, 0)  // memory limit
-                body += [finish ? 2 : 1, 0]  // cancel, no preparation
+                body += [1, finish ? 2 : 1, 0]  // quit, cancel, no preparation
                 return ServiceTableTests.effect(id, kind: 8, body: body)
             }
             @MainActor func readAnswers() throws {

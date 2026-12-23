@@ -71,9 +71,9 @@ cells : {
 }
 cells = store.cells()
 
-## The same three operations in a worker.
+## The same three operations in a worker. A quit lets the job finish.
 job : Worker.Task(Order, Str, Worker.Never)
-job = Worker.task({ name: "roc-native-macos.tests/stored-files", run!: run! })
+job = Worker.task({ name: "roc-native-macos.tests/stored-files", run!: run!, on_quit: Finish })
 
 run! : Order => Try(Str, Worker.Never)
 run! = |order| Ok(

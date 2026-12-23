@@ -121,6 +121,26 @@ enum QuitWaitTests {
             try quit.settle()
             try check(quit.shown == nil && quit.ends == [true], "The alert outlived the save.")
         },
+        Case("QuitWaitTests.aQuitGoesOnWaitingForTheNextSave") {
+            let quit = Quit()
+            let first = quit.files.begin(.saving), file = quit.files.begin(.saved("a.csv"))
+            _ = quit.begin()
+            try quit.pass(2)
+            try check(quit.shown?.title == "“a.csv” and other changes are still being saved.", "The changes were not mentioned: \(String(describing: quit.shown))")
+            quit.files.end(file)
+            // The page begins the next save in its turn for the last one.
+            let next = quit.files.begin(.saving)
+            quit.files.end(first)
+            try quit.settle()
+            try quit.pass(1)
+            try check(quit.shown?.title == "Your changes are still being saved." && quit.alerts.count == 1 && quit.ends.isEmpty,
+                      "The quit did not go on waiting: \(String(describing: quit.shown))")
+            // Every save so far is given up.
+            quit.alerts.last?.press(.quitAnyway)
+            try quit.settle()
+            try check(quit.ends == [true] && !quit.wait.hasSaves, "The person could not quit.")
+            quit.files.end(next)
+        },
         Case("QuitWaitTests.thePersonDecides") {
             let quit = Quit()
             let stuck = quit.files.begin(.stored)

@@ -13,6 +13,7 @@ enum StreamTests {
         Case("StreamTests.everyUpdateInOrder", everyUpdateInOrder),
         Case("StreamTests.busyPageMakesTheJobWait", sanitizerSkip: .signalHandlerLongJump, busyPageMakesTheJobWait),
         Case("StreamTests.timeoutGivesWhatWasSent", sanitizerSkip: .signalHandlerLongJump, timeoutGivesWhatWasSent),
+        Case("StreamTests.aSavingJobEndsWithoutAPage", aSavingJobEndsWithoutAPage),
         Case("StreamTests.aHoldKeepsATakeThatIsDue", aHoldKeepsATakeThatIsDue),
         Case("StreamTests.onlyTheHeldClockRestsAStream", onlyTheHeldClockRestsAStream),
         Case("StreamTests.recordedStateIsAfterItsStep", recordedStateIsAfterItsStep),
@@ -25,17 +26,17 @@ enum StreamTests {
     ]
 
     /// A stream's request, or that of a job with one answer.
-    private static func request(_ id: UInt64, updates: UInt32, timeout: UInt32 = 0, streams: Bool = true) -> [UInt8] {
+    private static func request(_ id: UInt64, updates: UInt32, timeout: UInt32 = 0, streams: Bool = true, saves: Bool = false) -> [UInt8] {
         var body: [UInt8] = streams ? [0] : []  // keep every update
         Wire.putStr(&body, "send")
         Wire.putU32(&body, 4)  // input byte count
         Wire.putU32(&body, updates)
         for word in [0, timeout, 0] { Wire.putU32(&body, word) }  // files, timeout, memory limit
-        body += [1, 0]  // cancel, preparation
+        body += [saves ? 2 : 1, 1, 0]  // quit, cancel, preparation
         return ServiceTableTests.effect(id, kind: streams ? 184 : 8, body: body)
     }
 
-    private static func withStream(_ updates: UInt32, timeout: UInt32 = 0, streams: UInt64 = 1,
+    private static func withStream(_ updates: UInt32, timeout: UInt32 = 0, streams: UInt64 = 1, saves: Bool = false,
                                    job: @escaping @convention(c) (RocList, RocList) -> RocList = roc_test_sending_job,
                                    _ body: (Host, WorkService) throws -> Void) throws {
         installWorkerHooks()
@@ -44,7 +45,7 @@ enum StreamTests {
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = Int(streams)
             host.requests.specWork = RequestCounts()
-            host.apply([0] + (0..<streams).flatMap { request($0 + 1, updates: updates, timeout: timeout) }, layout: false)
+            host.apply([0] + (0..<streams).flatMap { request($0 + 1, updates: updates, timeout: timeout, saves: saves) }, layout: false)
             try body(host, service)
         }
     }
@@ -121,6 +122,17 @@ enum StreamTests {
             let given = try frames(end: 7)
             try check(given == [Array(0..<UInt32(StreamQueue.mostUpdates)), []],
                       "The page did not get what the job sent and then the end: \(given.map(\.count))")
+        }
+    }
+
+    /// The app is certain to end, and nobody reads the updates. The job that waits
+    /// for room saves, so it goes on to its end.
+    private static func aSavingJobEndsWithoutAPage() throws {
+        try withStream(1_000, saves: true) { _, service in
+            _ = try untilFull(service)
+            service.stopStarting()
+            try wait("The job did not end: \(service.updatedJobSummary())") { service.work.jobs.isEmpty }
+            try check(ServiceTableTests.received.count == 1, "An update reached the page after its end.")
         }
     }
 

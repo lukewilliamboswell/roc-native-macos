@@ -279,6 +279,7 @@ WorkerRuntime := [].{
 		handles : List(Held),
 		timeout_ms : U32,
 		memory_mib : U32,
+		on_quit : [Stop, Finish],
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
 		prepared : [Unprepared, Prepared({ name : Str, input_len : U64, input_handles : U64 }), FromKept({ name : Str, kept : EngineHost.HostHandle })],
@@ -367,10 +368,9 @@ WorkerRuntime := [].{
 	most_update_bytes : U64
 	most_update_bytes = 65_536
 
-	## Frame a streaming request. Each answer reaches the site until the last one,
-	## and disposing the site stops the job.
+	## Frame a streaming request. Each answer reaches the site until the last one.
 	stream_request : RequestProps -> Engine.Request
-	stream_request = |props| framed({ ..props, on_dispose: Stop }, { kind: WorkerRuntime.stream_kind, before: [0], delivery: Subscription })
+	stream_request = |props| framed(props, { kind: WorkerRuntime.stream_kind, before: [0], delivery: Subscription })
 
 	## What a stream's site gets at once: the bytes of each update that came since
 	## the last answer, oldest first, or how the job ended.
@@ -436,7 +436,7 @@ framed = |props, { kind, before, delivery }| {
 	is_sent = local_refusal == None
 	payload = before.concat(if (is_sent) request_payload(props) else ServiceWire.put_str([], props.task))
 	policy : EngineHost.ServicePolicy
-	policy = { dispose: if (props.on_dispose == Keep) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == OneShot) OneShot else Subscription, exclusive: 0 }
+	policy = { dispose: if (props.on_dispose == Keep or props.on_quit == Finish) Keep else Cancel, supersede: Cancel, keep_current: Allow, delivery: if (delivery == OneShot) OneShot else Subscription, exclusive: 0 }
 	EngineHost.service_request({ kind, payload, handles: if (is_sent) kept.concat(props.handles.map(|h| h.handle)) else [], policy, local_refusal })
 }
 
@@ -533,14 +533,14 @@ not_prepared = |_, _| crash "internal: a task that is not a preparation was prep
 
 request_payload : WorkerRuntime.RequestProps -> List(U8)
 request_payload = |props| {
-	{ task, input, handles, timeout_ms, memory_mib, on_cancel, prepared, .. } = props
+	{ task, input, handles, timeout_ms, memory_mib, on_quit, on_cancel, prepared, .. } = props
 	encoded = put_records(put_u32(put_str([], task), input.len().to_u32_wrap()).concat(input), handles)
-	cancel : U8
-	cancel = match on_cancel {
+	policy : [Stop, Finish] -> U8
+	policy = |choice| match choice {
 		Stop => 1
 		Finish => 2
 	}
-	next = put_u32(put_u32(encoded, timeout_ms.min(600000)), memory_mib).append(cancel)
+	next = put_u32(put_u32(encoded, timeout_ms.min(600000)), memory_mib).append(policy(on_quit)).append(policy(on_cancel))
 	match prepared {
 		Unprepared => next.append(0)
 		Prepared({ name, input_len, input_handles }) => {
@@ -622,7 +622,7 @@ expect {
 	file = EngineHost.handle_from_box(Box.box(0x1010001.U64))
 	probe = EngineHost.handle_from_box(Box.box(0x2020001.U64))
 	range = ServiceWire.put_u64(ServiceWire.put_u64([], 4), 3)
-	payload = request_payload({ task: "a", input: [], handles: [{ handle: file, record: range }, { handle: probe, record: [] }], timeout_ms: 0, memory_mib: 513, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	payload = request_payload({ task: "a", input: [], handles: [{ handle: file, record: range }, { handle: probe, record: [] }], timeout_ms: 0, memory_mib: 513, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	carried = payload.drop_first(9).take_first(4 + 16)
 	snapshot = ServiceWire.put_str(ServiceWire.put_str(ServiceWire.put_u64(ServiceWire.put_u32([], 2), 10), "a.bin"), "")
 	reply = outcome_of(Answered({ tag: 10, payload: snapshot.concat([7]), handles: [file, probe] }))
@@ -630,7 +630,7 @@ expect {
 		Reply({ output, handles }) => (output, handles.len())
 		_ => ([], 0)
 	}
-	carried == ServiceWire.put_u32([], 2).concat(range) and payload.drop_first(29) == [0, 0, 0, 0, 1, 2, 0, 0, 1, 0] and kinds == ([7], 2)
+	carried == ServiceWire.put_u32([], 2).concat(range) and payload.drop_first(29) == [0, 0, 0, 0, 1, 2, 0, 0, 1, 1, 0] and kinds == ([7], 2)
 }
 
 ## The worker catalogue lists its names in order, and a duplicate name or a

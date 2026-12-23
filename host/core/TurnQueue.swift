@@ -99,6 +99,8 @@ package struct QueuedEvent: Equatable {
     package var window: ObjectIdentifier?
     /// The list asks for rows here, so the requests of this turn load them.
     package var asksRows = false
+    /// One thing that a person did, such as a press of an alert's button.
+    package var isAction = false
 
     package init(_ step: InputStep, in window: ObjectIdentifier? = nil) {
         self.window = window

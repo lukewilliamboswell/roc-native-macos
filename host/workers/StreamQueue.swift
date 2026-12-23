@@ -77,7 +77,7 @@ final class StreamQueue: Sendable {
     /// it again.
     func offer(_ update: UnsafeRawBufferPointer, at time: JobTime? = nil) -> Offer {
         state.withLock { state in
-            // The page has gone, and the job is about to be stopped.
+            // The page has gone. The job is about to be stopped, or saves.
             if state.isClosed { return .queued(isFirst: false) }
             guard state.fits(update.count) else {
                 state.wanted = update.count
@@ -132,6 +132,12 @@ final class StreamQueue: Sendable {
             state.isClosed = true
             note(&state, "close", [])
         }
+    }
+
+    /// The page has gone and its job goes on to its end, also if it waits.
+    func stopReading() {
+        close()
+        room.set()
     }
 
     #if HOST_TEST

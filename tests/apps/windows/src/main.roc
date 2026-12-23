@@ -3,8 +3,9 @@ app [grants, main] { pf: platform "../../../../platform/main.roc" }
 import pf.Engine exposing [Elem, Signal]
 import pf.Grants
 import pf.Ui
+import pf.Worker
 
-grants = Grants.none
+grants = Grants.use([Grants.workers])
 
 main : Engine.Program(_)
 main = Engine.program_store(
@@ -16,6 +17,7 @@ main = Engine.program_store(
 		Ok("multi-hover") => document_windows(Bool.False, Bool.True)
 		Ok("same-title") => document_windows(Bool.True, Bool.False)
 		Ok("shortcuts") => shortcut_windows()
+		Ok("saves") => saving_windows()
 		Ok("switch-mode") => switch_mode()
 		Ok("remember") => remembered(Normal)
 		Ok("remember-full") => remembered(FullScreen)
@@ -24,7 +26,7 @@ main = Engine.program_store(
 		Ok(word) => state_window(Ui.decode_window_state(word) ?? crash "Unknown window-start setting", Bool.False)
 		Err(_) => view()
 	},
-)
+).with_workers([save.registration(), save_each.registration()])
 
 store = Engine.store(
 	Windows,
@@ -422,6 +424,68 @@ document_window = |first, same_title, tracks_hover| {
 				Ui.text(cells.shortcut_title.signal().map(|name| "Shortcut: ${name}"), {}),
 				Ui.shortcut([Ui.command_key("k")], { on_key: Engine.handle(|_| [cells.shortcut_title.set(title)]) }),
 				if (tracks_hover) Ui.text(cells.status.signal(), {}) else Ui.empty(),
+			],
+		),
+	)
+}
+
+## A quit lets this job finish, and so does closing the window that asked for it.
+save : Worker.Task(U64, U64, Worker.Never)
+save = Worker.task({ name: "roc-native-macos.tests/windows/save", run!: |count| Ok(count), on_quit: Finish })
+
+## The same for a job that tells of each step. It sends more than a page leaves
+## unread, so it waits for the page to read.
+save_each : Worker.StreamTask(U64, U64, Worker.Never)
+save_each = Worker.stream({
+	name: "roc-native-macos.tests/windows/save-each",
+	run!: |wanted| Ok(Stream.custom(1.U64, Ok(wanted), |n| if (n > wanted) Err(NoMore) else Ok((Ok(n), n + 1)))),
+	on_quit: Finish,
+})
+
+## Each window saves its own count, and both show what was saved last.
+saving_windows : () -> Elem(Engine.StoreRoot(_))
+saving_windows = ||
+	Ui.windows([
+		Engine.when(cells.first_open.signal(), || saving_window(Bool.True), Ui.empty),
+		Engine.when(cells.second_open.signal(), || saving_window(Bool.False), Ui.empty),
+	])
+
+saving_window : Bool -> Elem(Engine.StoreRoot(_))
+saving_window = |first| {
+	count = if (first) cells.first_count else cells.second_count
+	open = if (first) cells.first_open else cells.second_open
+	Ui.window(
+		{
+			title: Engine.const(Title(if (first) "First" else "Second")),
+			close: Handle(Engine.handle(|_| [open.set(Bool.False)])),
+		},
+		Ui.vstack(
+			{},
+			[
+				Ui.button("Save", { on_press: Engine.handle(|_| [count.update(|n| n + 1)]) }),
+				Ui.button("Save Each", { on_press: Engine.handle(|_| [count.update(|n| n + 1000)]) }),
+				Ui.text(cells.saved.signal().map(|saved| "Saved: ${saved}"), {}),
+				Engine.watch_changes(
+					count.signal(),
+					|n| if (n < 1000) [save.ask(n)] else [],
+					Engine.react(
+						|_, result| match result {
+							Ok(n) => [cells.saved.set(n.to_str())]
+							Err(_) => [cells.saved.set("Lost")]
+						},
+					),
+				),
+				Engine.watch_changes(
+					count.signal(),
+					|n| if (n < 1000) [] else [save_each.ask(n)],
+					Engine.react(
+						|_, result| match result {
+							Ok(Updates(steps)) => [cells.saved.set(steps.last().map_ok(U64.to_str) ?? "")]
+							Ok(Ended) => [cells.saved.update(|saved| "${saved}, all")]
+							Err(_) => [cells.saved.set("Lost")]
+						},
+					),
+				),
 			],
 		),
 	)

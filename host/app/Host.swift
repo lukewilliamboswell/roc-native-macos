@@ -482,6 +482,7 @@ package final class Host: NSObject {
                                 popoverDismissalID: popoverDismissalID, windowEvent: windowEvent, textInput: textInput)
         if node != Wire.effectNode {
             // The app decides about its windows without waiting for a row.
+            event.isAction = kind == .action
             event.asksRows = passesGestures
             if windowEvent == nil, !passesGestures { event.window = (origin(of: event) ?? activeWindow).map(ObjectIdentifier.init) }
             event.input = observeInput(in: event.window, queued: order == .nextTurn)
@@ -617,6 +618,7 @@ package final class Host: NSObject {
             return false
         }
         if let input = event.textInput { recordEdit(input, handler: event.handler) }
+        if event.isAction, event.windowEvent == nil { answersQuit(in: origin(of: event)) }
         timed(kind, layout: layout, event: event) {
             engine.event(node: event.node, handler: event.handler, payload: event.payload)
         }

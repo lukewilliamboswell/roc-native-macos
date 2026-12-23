@@ -14,7 +14,7 @@ struct QuitNotice: Equatable {
     /// What to say while `items` are on their way, or nil when the panel on
     /// screen says it.
     static func waiting(for items: [InFlight.Item], responding: Bool, canStay: Bool) -> QuitNotice? {
-        var given = 0
+        var given = 0, saves = false
         var written: [String?] = []
         for item in items {
             switch item {
@@ -22,18 +22,23 @@ struct QuitNotice: Equatable {
             case .asked, .systemCall: break
             case .saved(let name): written.append(name)
             case .stored, .storedByJob: written.append(nil)
+            case .saving: saves = true
             }
         }
-        guard given > 0 || !written.isEmpty else { return nil }
+        guard given > 0 || saves || !written.isEmpty else { return nil }
         let title: String, done: String, lost: String
-        if written.isEmpty {
+        if saves {
+            let what = written.isEmpty ? "Your changes" : "\(files(written)) and other changes"
+            (title, done, lost) = ("\(what) are still being saved.", "they are saved", "they are not saved")
+        } else if written.isEmpty {
             (title, done, lost) = ("The files that you added are still being opened.", "they are open", "they are not added")
         } else if written.count == 1 {
             (title, done, lost) = ("\(files(written)) is still being saved.", "it is saved", "the file is not saved")
         } else {
             (title, done, lost) = ("\(files(written)) are still being saved.", "they are saved", "the files are not saved")
         }
-        let state = responding ? "\(app) quits when \(done)." : "The disk has not responded for half a minute."
+        let late = saves && written.isEmpty ? "This has taken more than half a minute." : "The disk has not responded for half a minute."
+        let state = responding ? "\(app) quits when \(done)." : late
         return .init(title: title, detail: "\(state) If you quit now, \(lost).", buttons: canStay ? [.quitAnyway, .cancel] : [.quitAnyway])
     }
 
@@ -65,12 +70,12 @@ protocol QuitAlert: AnyObject {
     func end()
 }
 
-/// Holds a quit while files are on their way to the page or the disk. If that
-/// takes noticeably long, the person is told and can quit anyway or stay. They
-/// are asked the same about a file that could not be saved, so nothing is lost
-/// without a word, and an app whose every save fails can still quit. A
-/// cancelled save panel keeps the app open, also one that opened meanwhile. A driven run waits in the same way
-/// and shows nothing. There a file that could not be saved keeps the app open.
+/// Holds a quit while files are on their way to the page or the disk, or a job
+/// saves. If that takes noticeably long, the person is told and can quit anyway
+/// or stay. They are asked the same about a file that could not be saved, so
+/// nothing is lost without a word, and an app whose every save fails can still
+/// quit. A cancelled save panel keeps the app open, also one that opened
+/// meanwhile. A driven run waits in the same way and shows nothing. There a file that could not be saved keeps the app open.
 ///
 /// Once the end is certain, it also waits for the calls to the system that are
 /// running, for two seconds at most and without a word.
@@ -121,6 +126,13 @@ final class QuitWait {
     /// The app is certain to end, and nothing more is accepted.
     private var ending = false
     private var callsGivenUp = false
+    /// The person gave up the jobs that saved before this one began. They are
+    /// told of changes, and not of each job.
+    private var savesGivenUp: UInt64 = 0
+    /// The first item that can be a save of the page's answer to the quit, and
+    /// whether one has ended.
+    private var asked: UInt64?
+    private var hasSaved = false
 
     init(for files: InFlight = .current, later: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil,
          callsLate: (@Sendable (@escaping @Sendable () -> Void) -> Void)? = nil, ask: Ask?) {
@@ -183,11 +195,40 @@ final class QuitWait {
     @discardableResult
     func cancel(evenIfGone: Bool = false) -> Bool {
         guard wait?.canStay != false || evenIfGone else { return false }
-        settled = 0
+        forget()
         guard wait != nil else { return true }
         wait = nil
         closeAlert {}
         return true
+    }
+
+    private func forget() {
+        settled = 0
+        savesGivenUp = 0
+        asked = nil
+        hasSaved = false
+    }
+
+    var isWaiting: Bool { wait != nil }
+
+    /// The page is asked about the quit now, or hears what the person answered. A
+    /// save that it begins from here on can end before anything looks for it.
+    func pageIsAsked() {
+        asked = files.next
+        hasSaved = false
+    }
+
+    /// Whether a save that began since then runs or has ended.
+    var pageAnsweredWithSave: Bool {
+        guard let asked else { return false }
+        return hasSaved || isSaving(from: max(settled, asked))
+    }
+
+    /// Whether a job saves that the person has not given up.
+    var hasSaves: Bool { isSaving(from: settled) }
+
+    private func isSaving(from first: UInt64) -> Bool {
+        active(in: first..<files.next).contains { if case .saving = $0.item { true } else { false } }
     }
 
     /// What this quit waits for, as the person is told it.
@@ -201,6 +242,7 @@ final class QuitWait {
     private func counts(_ id: UInt64, _ item: InFlight.Item, in items: Range<UInt64>) -> Bool {
         switch item {
         case .systemCall: ending && !callsGivenUp && id < items.upperBound
+        case .saving: id >= max(items.lowerBound, savesGivenUp)
         case .storedByJob: id >= items.lowerBound && (items.lowerBound == 0 || ending)
         default: id >= items.lowerBound
         }
@@ -213,11 +255,12 @@ final class QuitWait {
     }
 
     private func ended(_ id: UInt64, _ item: InFlight.Item, _ end: InFlight.End) {
+        if case .saving = item, let asked, id >= asked { hasSaved = true }
         guard let wait, counts(id, item, in: wait.items) else { return }
         let isAwaited = id < wait.items.upperBound
         if isAwaited { self.wait?.left -= 1 }
         switch (end, item) {
-        case (.done, _), (.failed, .given), (.failed, .systemCall): break
+        case (.done, _), (.failed, .given), (.failed, .systemCall), (.failed, .saving): break
         case (.cancelled, _): if wait.canStay, wait.phase == .waiting { return conclude(false) }
         // A job heard of it. The end waits for the last of its files.
         case (.failed, .storedByJob) where !isAwaited: break
@@ -241,9 +284,19 @@ final class QuitWait {
                 self.wait?.phase = .reporting(wait.failures.count)
                 present(.failed(wait.failures, canStay: wait.canStay))
             }
-        } else if wait.left == 0 {
+        } else if wait.left == 0, !waitForNextSave() {
             conclude(true)
         }
+    }
+
+    /// The page had its turn for the last save, and began another one in it. So
+    /// this is still the same wait, and an alert stays.
+    private func waitForNextSave() -> Bool {
+        guard var wait, files.next > wait.items.upperBound, hasSaves else { return false }
+        wait.items = wait.items.lowerBound..<files.next
+        wait.left = active(in: wait.items).count
+        self.wait = wait
+        return true
     }
 
     private func lookLater() {
@@ -288,6 +341,7 @@ final class QuitWait {
         case (.waiting, .quitAnyway):
             self.wait?.items = wait.items.upperBound..<wait.items.upperBound
             if ending { callsGivenUp = true }
+            savesGivenUp = files.next
             self.wait?.left = 0
         // Without a window left, it asks again.
         default: break
@@ -310,7 +364,7 @@ final class QuitWait {
                 if self.wait != nil { lookLater() }
                 return
             }
-            settled = quit ? wait.items.upperBound : 0
+            if quit { settled = wait.items.upperBound } else { forget() }
             self.wait = nil
             wait.finish(quit)
         }

@@ -87,7 +87,8 @@ Worker := [].{
 	## - `on_dispose`: what disposing the site that asked for a job does to
 	##   it: `Stop` it (the default), or `Keep` it running and deliver its
 	##   answer to the nearest surviving ancestor, for a job whose work must
-	##   not be lost when a panel closes.
+	##   not be lost when a panel closes. A job with `on_quit: Finish` is always
+	##   kept, so a window can close while it saves.
 	## - `on_cancel`: what a running job whose request is cancelled (its site
 	##   disposed, or a `watch_latest` or `resource` site moving on) does: `Stop`, the
 	##   default, stops the job promptly at an arbitrary point; `Finish` lets the
@@ -97,6 +98,11 @@ Worker := [].{
 	##   was asked for.
 	## - `memory_limit`: `Mib(n)` ends a job that needs more than `n` MiB with
 	##   `Lost(OutOfMemory)`. `Unlimited` is the default. See [MemoryLimit].
+	## - `on_quit`: what a quit does with a job that waits or runs: `Stop`, the
+	##   default, ends the app without it; `Finish` lets it finish first, for a
+	##   job that saves. The page takes its answer and can ask for the next one.
+	##   After two seconds the user is told that changes are being saved, and can
+	##   quit without them. The last window closes in the same way.
 	TaskProps(input, output, error) := {
 		name : Str,
 		run! : input => Try(output, error),
@@ -104,6 +110,7 @@ Worker := [].{
 		on_dispose : [Stop, Keep] ?? Stop,
 		on_cancel : [Stop, Finish] ?? Stop,
 		memory_limit : MemoryLimit ?? Unlimited,
+		on_quit : [Stop, Finish] ?? Stop,
 	}
 
 	## A worker task from `input` to `output` that may fail with `error`.
@@ -114,6 +121,7 @@ Worker := [].{
 		name : Str,
 		timeout_ms : U32,
 		memory_mib : U32,
+		on_quit : [Stop, Finish],
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
 		send : (input -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])),
@@ -148,8 +156,8 @@ Worker := [].{
 		## result is `NanKeys`.
 		request : Task(input, output, error), input -> Engine.Request
 		request = |t, input| match (t.send)(input) {
-			Ok({ bytes, handles }) => WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: None })
-			Err(why) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: refusal_of(why) })
+			Ok({ bytes, handles }) => WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_quit: t.on_quit, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: None })
+			Err(why) => WorkerRuntime.request({ task: t.name, input: [], handles: [], timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_quit: t.on_quit, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared: Unprepared, refusal: refusal_of(why) })
 		}
 
 		## Read a raw result through the task's declared protocol: the
@@ -167,11 +175,12 @@ Worker := [].{
 	task : TaskProps(input, output, error) -> Task(input, output, error)
 		where [input.Wire.Sendable, output.Wire.Sendable, error.Wire.Sendable]
 	task = |props| {
-		{ name, run!, timeout, on_dispose, on_cancel, memory_limit } = props
+		{ name, run!, timeout, on_dispose, on_cancel, memory_limit, on_quit } = props
 		{
 			name,
 			timeout_ms: timeout_ms_of(timeout),
 			memory_mib: memory_mib_of(name, memory_limit),
+			on_quit,
 			on_dispose,
 			on_cancel,
 			send: |input| sent(name, input),
@@ -196,6 +205,7 @@ Worker := [].{
 		run! : input => Try(Stream(Try(update, error)), error),
 		timeout : [Unlimited, Ms(Engine.Milliseconds)] ?? Unlimited,
 		memory_limit : MemoryLimit ?? Unlimited,
+		on_quit : [Stop, Finish] ?? Stop,
 	}
 
 	## What one turn of the page is given: the updates that came since the last
@@ -213,6 +223,7 @@ Worker := [].{
 		name : Str,
 		timeout_ms : U32,
 		memory_mib : U32,
+		on_quit : [Stop, Finish],
 		send : (input -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])),
 		receive_update : (List(U8) -> update),
 		receive : (List(U8), List(WorkerRuntime.Handle) -> StreamAnswer(error)),
@@ -229,7 +240,7 @@ Worker := [].{
 
 		## Ask for a stream on `input`. Each frame reaches the site's reaction in
 		## order. The stream ends after `Ended` or an `Err`, and disposing the site
-		## stops its job.
+		## stops its job, unless the task says `on_quit: Finish`.
 		ask : StreamTask(input, update, error), input -> Engine.Ask(Frame(update), StreamError(error))
 		ask = |t, input| EngineHost.make_ask(t.request(input), |raw| t.result(raw))
 
@@ -237,7 +248,7 @@ Worker := [].{
 		## in-flight bound until the stream ends.
 		request : StreamTask(input, update, error), input -> Engine.Request
 		request = |t, input| {
-			props = |bytes, handles, refusal| { task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal }
+			props = |bytes, handles, refusal| { task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_quit: t.on_quit, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal }
 			match (t.send)(input) {
 				Ok({ bytes, handles }) => WorkerRuntime.stream_request(props(bytes, handles, None))
 				Err(why) => WorkerRuntime.stream_request(props([], [], refusal_of(why)))
@@ -272,11 +283,12 @@ Worker := [].{
 	stream : StreamProps(input, update, error) -> StreamTask(input, update, error)
 		where [input.Wire.Sendable, update.Wire.Sendable, error.Wire.Sendable]
 	stream = |props| {
-		{ name, run!, timeout, memory_limit } = props
+		{ name, run!, timeout, memory_limit, on_quit } = props
 		{
 			name,
 			timeout_ms: timeout_ms_of(timeout),
 			memory_mib: memory_mib_of(name, memory_limit),
+			on_quit,
 			send: |input| sent(name, input),
 			receive_update: |bytes| received_update(name, bytes),
 			receive: |bytes, handles| received_end(name, bytes, handles),
@@ -402,6 +414,7 @@ Worker := [].{
 		on_dispose : [Stop, Keep] ?? Stop,
 		on_cancel : [Stop, Finish] ?? Stop,
 		memory_limit : MemoryLimit ?? Unlimited,
+		on_quit : [Stop, Finish] ?? Stop,
 	}
 
 	## An input that the host keeps for a preparation, from the preparation's
@@ -439,6 +452,7 @@ Worker := [].{
 		prep : Str,
 		timeout_ms : U32,
 		memory_mib : U32,
+		on_quit : [Stop, Finish],
 		on_dispose : [Stop, Keep],
 		on_cancel : [Stop, Finish],
 		send_init : (init -> Try({ bytes : List(U8), handles : List(WorkerRuntime.Held) }, [TooDeep, NanKeys])),
@@ -467,7 +481,7 @@ Worker := [].{
 		## `NanKeys`. A `Value` past 64 KiB is `NotSent(TooLarge(_))`.
 		request : PreparedTask(init, state, input, output, error), Question(init, input) -> Engine.Request
 		request = |t, { init, input }| {
-			framed = |bytes, handles, prepared, refusal| WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared, refusal })
+			framed = |bytes, handles, prepared, refusal| WorkerRuntime.request({ task: t.name, input: bytes, handles, timeout_ms: t.timeout_ms, memory_mib: t.memory_mib, on_quit: t.on_quit, on_dispose: t.on_dispose, on_cancel: t.on_cancel, prepared, refusal })
 			refused = |refusal| framed([], [], Unprepared, refusal)
 			match (t.send_input)(input) {
 				Err(why) => refused(refusal_of(why))
@@ -537,12 +551,13 @@ WorkerPreparation(init, state, error) :: {
 	task : Worker.Preparation(init, state, error), Worker.PreparedTaskProps(state, input, output, error) -> Worker.PreparedTask(init, state, input, output, error)
 		where [input.Wire.Sendable, output.Wire.Sendable, error.Wire.Sendable]
 	task = |p, props| {
-		{ name, run!, timeout, on_dispose, on_cancel, memory_limit } = props
+		{ name, run!, timeout, on_dispose, on_cancel, memory_limit, on_quit } = props
 		{
 			name,
 			prep: p.name,
 			timeout_ms: timeout_ms_of(timeout),
 			memory_mib: memory_mib_of(name, memory_limit),
+			on_quit,
 			on_dispose,
 			on_cancel,
 			send_init: p.send,
@@ -790,7 +805,7 @@ expect {
 	add = names.task({ name: "test/names/add", run!: |length, n| Ok(length + n) })
 	kept : Worker.Kept(Str)
 	kept = { handle: EngineHost.handle_from_box(Box.box(0x1580001.U64)) }
-	base = { task: "test/names/add", input: WireCodec.encode(7.U64), handles: [], timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: FromKept({ name: "test/names", kept: kept.handle }), refusal: None }
+	base = { task: "test/names/add", input: WireCodec.encode(7.U64), handles: [], timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: FromKept({ name: "test/names", kept: kept.handle }), refusal: None }
 	long = Str.repeat("a", WorkerRuntime.kept_limits.bytes)
 	refused = { ..base, input: [], prepared: Unprepared, refusal: TooLarge }
 	(add.request({ init: Kept(kept), input: 7 }) == WorkerRuntime.request(base))

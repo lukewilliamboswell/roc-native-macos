@@ -371,7 +371,8 @@ the chosen folder never shows part of a file, and a failure leaves the old one, 
 the flush of the folder failed. A
 whole file is cloned where the volume can.
 Quitting:: `InFlight` counts the files on their way in this process: those
-that the user dropped or picked, open save panels, and files being stored or saved.
+that the user dropped or picked, open save panels, files being stored or saved,
+and jobs whose task says `on_quit: Finish`.
 `QuitWait` holds a quit until those that had begun have ended. Meanwhile the page
 takes turns, because its answers can still matter. After two seconds
 `NativeQuitAlert` tells the user, and after thirty without a step it adds
@@ -382,6 +383,15 @@ only says what failed. A save panel shows
 without an alert over it, and cancelling it takes the quit back too, also when it
 opened after the quit began. A driven run
 waits in the same way without an alert, and a failed write takes its quit back.
+A job that saves is counted from its request until the turn of its last answer is
+over, so a job that died lets the page decide too. A cancelled one that finishes
+counts until it has ended. When that turn began another such job, the same wait
+goes on, and so does its alert. "Quit Anyway" gives up all of them, because the
+alert names changes and not jobs. Once the end is certain, the page has no
+further turn, so a job counts until it has ended, and one without a worker never
+starts. A save that the close handler begins is waited for in the same way,
+and the handler is not asked twice in one quit: on a full disk it could go on
+for ever. The model `quit_saves` checks this order.
 Once the end is certain, `QuitWait` also waits for calls to the system that must
 not be cut off, such as those that start and stop the audio output. It tells the
 user nothing of them, because nothing is lost with them, and after two seconds
@@ -1078,8 +1088,8 @@ No other hosted call may run between the read of a token and the call that uses
 it, not even in a later argument of that call, because it would close the
 resource. So one call can name one handle of a kind that moves.
 
-The app does not wait for its jobs or the closing queue when it quits, only for what
-the jobs asked `Files` to store or remove, and the
+The app does not wait for the closing queue when it quits, and of its jobs only for
+those with `on_quit: Finish` and for what jobs asked `Files` to store or remove. The
 system then closes files and connections. A resource that outlives the process, such as a temporary file or
 a child process, keeps its own list that `Host.stop` clears, as `TempFile` does.
 

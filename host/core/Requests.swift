@@ -36,6 +36,7 @@ package final class Requests {
         package let work: RequestWork?
         var recordEnd: ((String) -> Void)? = nil
         var updateRead: (() -> Void)? = nil
+        var ended: (() -> Void)? = nil
         var task: Task<Void, Never>? = nil
         var holdsPending = false
         /// Its last answer has run, and its turn has yet to end.
@@ -148,6 +149,13 @@ package final class Requests {
         flights[request.id]?.updateRead = body
     }
 
+    /// Call `body` once when `request` is over: after the turn of its last answer,
+    /// or when it was cancelled or the page has ended.
+    package func whenOver(_ request: ServiceRequest, _ body: @escaping () -> Void) {
+        guard contains(request) else { return }
+        flights[request.id]?.ended = body
+    }
+
     /// Nil when nothing wants the counts. A command has no flight, so its
     /// service keeps the object and ends it.
     package func countedWork(for observation: (any RequestObservation)?) -> RequestWork? {
@@ -238,6 +246,7 @@ package final class Requests {
         flight.observation?.requestFinished()
         reportEnd(flight, outcome: .delivered)
         flight.recordEnd?("turn")
+        flight.ended?()
     }
 
     package func cancel(_ id: UInt64, cancelHeld: (UInt64) -> Bool, drop: (ServiceRequest) -> Void) {
@@ -249,6 +258,7 @@ package final class Requests {
         drop(flight.request)
         flight.task?.cancel()
         if !cancelHeld(id) { _ = flight.handler?.cancel(id) }
+        flight.ended?()
     }
 
     package func teardown() {
@@ -265,6 +275,7 @@ package final class Requests {
             reportEnd(flight, outcome: .tornDown)
             flight.task?.cancel()
             if flight.holdsPending { pending.end(.requests) }
+            flight.ended?()
         }
     }
 

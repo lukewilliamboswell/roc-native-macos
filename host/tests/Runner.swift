@@ -18,6 +18,10 @@ enum Runner {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
         installFatalHandler()
+        #if !HOST_TEST_SANITIZED
+        // A case that crashes says where, as an app does. A sanitizer has its own report.
+        zl_report_signals()
+        #endif
         // Whole lines, because several processes write to one place.
         setvbuf(__stdoutp, nil, _IOLBF, 0)
         Settings.start(observing: !isChild(arguments) || !uncounted.contains(arguments.last!), allowsAlerts: false)
@@ -87,7 +91,7 @@ enum Runner {
                 if process.terminationReason != .exit || process.terminationStatus != 0 { passed = false }
                 let expected = share.cases(of: shared)
                 if ended.count < expected.count {
-                    fputs("FAIL \(expected[ended.count].name): its process ended with status \(process.terminationStatus), and \(expected.count - ended.count - 1) cases after it did not run.\n", __stderrp)
+                    fputs("FAIL \(expected[ended.count].name): its process ended with \(process.terminationReason == .exit ? "status" : "signal") \(process.terminationStatus), and \(expected.count - ended.count - 1) cases after it did not run.\n", __stderrp)
                     passed = false
                 }
             }

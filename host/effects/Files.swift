@@ -306,7 +306,7 @@ extension Host {
 
     /// Mint a handle for each opened file that fits, and send the file
     /// record and the handles as one turn.
-    private func deliver(_ files: OpenedFiles, _ given: GivenFiles, type: String, at target: Node, in owner: WindowHost) {
+    private func deliver(_ files: OpenedFiles, _ given: InFlightClaim, type: String, at target: Node, in owner: WindowHost) {
         var waits = false
         defer { if !waits { given.end() } }
         guard filesTargetIsMounted(target, in: owner) else {

@@ -203,7 +203,10 @@ extension Host {
         case .now:
             _ = lifecycle.finish(allow: true)
             return .terminateNow
-        case .cancel: return .terminateCancel
+        case .cancel:
+            // What the person said of this quit is not said of the next one.
+            quitWait.cancel()
+            return .terminateCancel
         case .ask(let id):
             // AppKit must receive terminateLater before the close handler can reply,
             // and the handler must hear the request before the next click or key.
@@ -236,7 +239,16 @@ extension Host {
             finishTermination(allow: false)
             return
         }
+        quitWait.pageIsAsked()
         sendWindowEvent("close-request", to: target)
+    }
+
+    /// The page is about to hear what a person did in the window that a quit asked,
+    /// such as a press in its alert. The answer to the quit is what the page does
+    /// now. A save that began before this was for something else.
+    func answersQuit(in owner: WindowHost?) {
+        guard lifecycle.asking, let owner, let asked = terminationOwner, owner.sheetOwner ?? owner === asked else { return }
+        quitWait.pageIsAsked()
     }
 
     /// Native terminate can enter a nested run loop. Enter it outside the turn
@@ -284,6 +296,31 @@ extension Host {
         } else {
             commitTermination(allow: true, closeWindow: closeWindow)
         }
+    }
+
+    /// The page answered with a job that saves, and asks nothing more. The quit waits
+    /// for it, unless it has ended by now, and goes on if nothing is unsaved then. It does not ask the
+    /// handler again, which could save for ever on a disk that is full.
+    private func waitForSaves() -> Bool {
+        guard quitWait.pageAnsweredWithSave else { return false }
+        waitForRunningSaves()
+        return true
+    }
+
+    private func waitForRunningSaves() {
+        guard quitWait.hasSaves else { return goOnAfterSaves(true) }
+        let waits = quitWait.begin(canStay: true) { [weak self] quit in
+            guard let self, self.canTurn() else { return }
+            // One can have begun while the alert closed.
+            if quit, self.quitWait.hasSaves { self.waitForRunningSaves() } else { self.goOnAfterSaves(quit) }
+        }
+        if waits { lifecycle.beginWriting(held: false) } else { goOnAfterSaves(true) }
+    }
+
+    private func goOnAfterSaves(_ quit: Bool) {
+        guard quit, !lifecycle.guardOn else { return finishTermination(allow: false) }
+        lifecycleCommands.append(.quitNow)
+        settleWindowLifecycle()
     }
 
     private func commitTermination(allow: Bool, closeWindow: Bool = false) {
@@ -367,7 +404,8 @@ extension Host {
         for command in commands {
             switch command {
             case .cancel:
-                if lifecycle.terminationPending { finishTermination(allow: false) }
+                // `quit_now` can wait for a save or a file without a hold.
+                if lifecycle.terminationPending || quitWait.isWaiting { finishTermination(allow: false) }
             case .quit: requestNativeQuit()
             case .quitNow:
                 // The person can have typed until the app decided.
@@ -385,7 +423,7 @@ extension Host {
         let presenting = terminationOwner.flatMap { ownership.window(for: $0.identity) }
         if lifecycle.shouldCancel(hasSheet: presenting?.hasAttachedSheet == true,
                                   saving: fileService?.hasSaveWork == true) {
-            finishTermination(allow: false)
+            if !waitForSaves() { finishTermination(allow: false) }
         }
     }
 }

@@ -75,7 +75,7 @@ enum WorkerWaitTests {
         }
         Wire.putU32(&body, timeout)
         Wire.putU32(&body, 0)  // memory limit
-        body += [1, preparing ? 1 : 0]  // cancel, preparation
+        body += [1, 1, preparing ? 1 : 0]  // quit, cancel, preparation
         if preparing {
             Wire.putStr(&body, "prepare")
             Wire.putU32(&body, 4)  // its share of the input

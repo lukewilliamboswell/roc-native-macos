@@ -265,7 +265,7 @@ extension WorkService {
             let (verdict, commands) = work.schedule.answered(id, by: worker.seq, held: holds != .nothing, lost: lost, failed: holds == .failure)
             guard verdict != .stale else { fatal("worker \(worker.seq) answered a job that it does not hold") }
             work.jobs.removeValue(forKey: id)
-            defer { job.finishingClaim?.finish() }
+            defer { finished(job) }
             Observe.current?.writer.gauges.workers(-1)
             perform(commands)
             if verdict == .deliver, work.heldAnswers != nil {
@@ -273,6 +273,7 @@ extension WorkService {
             } else {
                 answer(job, outcome, verdict)
             }
+            if work.closed { letQuit(job) }
             setTimer()
             pumpWork()
         }
@@ -425,11 +426,19 @@ extension WorkService {
         return true
     }
 
+    /// A cancelled job that was to finish has ended, however it did.
+    private func finished(_ job: WorkJob) {
+        guard let claim = job.finishingClaim else { return }
+        claim.finish()
+        letQuit(job)
+    }
+
     /// A job left the schedule without an answer.
     private func left(_ job: WorkJob, _ from: WorkerSchedule.Departure, _ commands: [WorkerSchedule.Command],
                       _ why: String, outcome: ObserveOutcome) {
         work.jobs.removeValue(forKey: job.request.id)
         job.stream?.close()
+        if work.closed { letQuit(job) }
         switch from {
         case .waiting:
             job.timing?.record(outcome: outcome)
@@ -438,7 +447,7 @@ extension WorkService {
             job.timing?.stopRequested = job.timing?.token.now()
             work.stoppedJobs[id] = (job.timing, job.work, outcome, context.requests.claimWork())
             Observe.current?.writer.gauges.workers(-1)
-            job.finishingClaim?.finish()
+            finished(job)
             context.trace("worker \(id): stopped (\(why))")
         }
         // The worker unwinds the job at its next allocation or hosted call, or
@@ -555,7 +564,10 @@ extension WorkService {
         perform(work.schedule.release(tokens))
     }
 
-    func stopStarting() { work.closed = true }
+    func stopStarting() {
+        work.closed = true
+        letQuitWithoutPage()
+    }
 
     /// Teardown: every worker is stopped and every waiting job dropped;
     /// nothing a worker answers afterwards is delivered. The temporary files
@@ -577,7 +589,7 @@ extension WorkService {
             job.stream?.close()
             Observe.current?.writer.gauges.workers(-1)
             job.timing?.record(outcome: .cancelled, cutoff: cutoff)
-            job.finishingClaim?.finish()
+            finished(job)
         }
         for job in work.jobs.values { job.timing?.record(outcome: .cancelled, cutoff: cutoff) }
         work.jobs.removeAll()

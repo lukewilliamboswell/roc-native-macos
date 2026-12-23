@@ -217,7 +217,7 @@ Use `Engine.command` to send an `App` command in an effect plan.
 
 | `App.quit : () -> Engine.Command` | Requests Quit as Command-Q does. An active leave guard can send a close request to the window's handler and hold termination.
 | `App.quit_now : () -> Engine.Command` | Finishes a held quit or quits immediately, even with an active leave guard.
-| `App.cancel_quit : () -> Engine.Command` | Cancels held termination, for example when the user chooses Cancel or a save fails. With no held quit, it has no effect.
+| `App.cancel_quit : () -> Engine.Command` | Cancels held termination, for example when the user chooses Cancel or a save fails, and an `App.quit_now` that still waits for a save or a file. With neither, it has no effect.
 |===
 
 The commands run after the current engine batch. A close handler can
@@ -225,15 +225,23 @@ present an alert or begin a save while Quit waits. If the handler leaves
 the app running and all sheets and saves settle, the host cancels the
 held termination.
 
-Quit waits for the files that the app stores or saves, and for those that the user
-has just dropped or picked, with or without a leave guard. The app keeps running
-until they are written or have arrived, so it still gets its answers. After two
+Quit waits for the files that the app stores or saves, for those that the user
+has just dropped or picked, and for worker jobs with `on_quit: Finish`, with or
+without a leave guard. No other job holds it. The app keeps running
+until they are written, have arrived or have ended, so it still gets its answers. After two
 seconds an alert says what the app is waiting for, and offers to quit anyway or
 to stay. If a file could not be written, an alert says why, and asks whether to
 stay or to quit anyway. Cancelling a save panel meanwhile keeps the app open. If the last window has closed, the alert only says so before
 the app ends. In a spec there is no alert, and a file that could not be written
 keeps the app open. See xref:ui.adoc#the-window[The window] for close
 handlers and the edited dot.
+
+So a leave guard is only for changes that no job is saving, such as a form that
+is not saved yet, or an edit that a full disk refused. Quit looks at the guard
+when the last job has ended. If the close handler starts a job with
+`on_quit: Finish` and shows no alert, or a button of the alert starts one, Quit
+waits for it. Then the app quits if the guard is off, and stays open if it is on.
+Send `App.cancel_quit` when the user chooses Cancel or presses Escape, because the same turn can start an autosave.
 
 [#audio]
 == Audio
@@ -404,7 +412,7 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   `on_cancel: Stop`, the default, stops a cancelled job's worker;
   `on_cancel: Finish` lets the job complete and drops its answer, keeping
   the worker and any prepared state. `on_dispose: Keep` keeps a job running
-  when its site goes.
+  when its site goes, and so does `on_quit: Finish`.
 * `memory_limit: Mib(n)` ends a job that needs more than `n` MiB with
   `Lost(OutOfMemory)`. The default is `Unlimited`, and `n` is from 1 to
   1,048,576. `roc check` reports another `n` in a task at the top level. The limit
@@ -415,6 +423,13 @@ Engine.watch_latest(cells.text.signal(), |text| [count.ask(text)], Engine.react(
   count, and neither does the memory of SQLite. To choose a limit, record the
   app and read `task_peak_mib` in the
   xref:observatory.adoc[`workers` report].
+* `on_quit: Finish` is for a job that saves. <<app-termination,Quit>> and closing
+  the last window wait for it, whether it waits for a worker or runs, and then
+  for the page's turn with its answer. If that turn asks for the next such job,
+  they wait for that too. A job that crashes, times out or is cancelled holds
+  them no longer. With `Stop`, the default, the app ends without the job. Don't
+  use `Finish` for a stream or a search that saves nothing. It would keep the
+  user waiting.
 * `Worker.preparation` and its `task`s share an expensive first step: a
   worker that prepared an input may keep the state and answer later
   questions over the same input from it.
@@ -591,7 +606,7 @@ Engine.watch_latest(
 ----
 
 * Register the task with `registration`, beside the others of
-  `with_workers`. It takes `timeout` and `memory_limit` as a task does, and has no
+  `with_workers`. It takes `timeout`, `memory_limit` and `on_quit` as a task does, and has no
   timeout unless you set one.
 * The reaction gets `Ok(Updates(list))` with every update that came since the last
   time, oldest first and never empty. Then it gets `Ok(Ended)` or one `Err`.

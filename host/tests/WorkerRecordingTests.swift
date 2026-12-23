@@ -275,7 +275,7 @@ enum WorkerRecordingTests {
         }
         Wire.putU32(&body, timeout)
         Wire.putU32(&body, memory)
-        body += [finish ? 2 : 1, 0]
+        body += [1, finish ? 2 : 1, 0]
         return ServiceTableTests.effect(id, kind: 8, handles: file.map { [$0] } ?? [], body: body)
     }
 

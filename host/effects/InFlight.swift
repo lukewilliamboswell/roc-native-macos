@@ -3,13 +3,14 @@ import HostCore
 import Synchronization
 
 /// The files on their way: from a person to the page, and from the app to the
-/// disk. Quitting waits for them (`QuitWait`), so none is lost. Calls to the
-/// system that the process must not end in are here too. It belongs to the
-/// process, because a file is still written after its page has gone.
+/// disk. The jobs that save are here too, and quitting waits for them all
+/// (`QuitWait`), so nothing is lost. So are calls to the system that the process must not end
+/// in. It belongs to the process, because a file is still written after its page
+/// has gone.
 package final class InFlight: Sendable {
     package static let current = InFlight()
 
-    enum Item: Sendable {
+    package enum Item: Sendable {
         /// Files that a person dropped or picked, until the page has had
         /// its turn for them.
         case given
@@ -23,6 +24,9 @@ package final class InFlight: Sendable {
         case stored
         /// The same for a job, which can go on doing so.
         case storedByJob
+        /// A job whose task says that a quit lets it finish (`on_quit`), from
+        /// its request until the page has had its turn for the answer.
+        case saving
         /// A call to the system that must not be cut off, such as one that
         /// starts or stops the audio output. Nothing is lost with it.
         case systemCall
@@ -134,18 +138,18 @@ package final class InFlight: Sendable {
     }
 }
 
-/// Files a person gave, until the page has had them. They also end when
-/// nothing is left that could deliver them.
-final class GivenFiles: Sendable {
+/// An item that also ends when nothing is left that could end it: files a
+/// person gave, or a job that saves.
+package final class InFlightClaim: Sendable {
     private let files: InFlight
     private let id: UInt64
 
-    init(in files: InFlight, _ job: FileJob) {
+    package init(_ item: InFlight.Item, in files: InFlight, _ job: FileJob? = nil) {
         self.files = files
-        id = files.begin(.given, job)
+        id = files.begin(item, job)
     }
 
-    func end() { files.end(id) }
+    package func end() { files.end(id) }
 
     deinit { end() }
 }

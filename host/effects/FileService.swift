@@ -99,7 +99,7 @@ package final class FileService: ServiceHandler {
     /// The digests that a spec holds, or nil when it holds none.
     var held: [FileDigests]?
     /// Selections being opened, each with the window it goes to.
-    private var selections: [(job: FileJob, owner: ObjectIdentifier, given: GivenFiles, end: () -> Void)] = []
+    private var selections: [(job: FileJob, owner: ObjectIdentifier, given: InFlightClaim, end: () -> Void)] = []
     /// Every save that has not been answered, and the order in which those
     /// without a panel were asked.
     private var saves: [UInt64: Save] = [:]
@@ -313,8 +313,8 @@ package final class FileService: ServiceHandler {
 
     /// `end` runs once: when the files arrive, or at once when the window or
     /// the page goes.
-    func beginSelection(for owner: WindowHost, end: @escaping () -> Void) -> (FileJob, GivenFiles) {
-        let job = FileJob(), given = GivenFiles(in: inFlight, job)
+    func beginSelection(for owner: WindowHost, end: @escaping () -> Void) -> (FileJob, InFlightClaim) {
+        let job = FileJob(), given = InFlightClaim(.given, in: inFlight, job)
         selections.append((job, ObjectIdentifier(owner), given, end))
         return (job, given)
     }

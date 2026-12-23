@@ -224,7 +224,7 @@ private final class KeepingPage {
         Wire.putU32(&body, 0)  // files
         Wire.putU32(&body, 0)  // timeout
         Wire.putU32(&body, limitMib)
-        body.append(1)  // cancel
+        body += [1, 1]  // quit, cancel
         return body
     }
 

@@ -92,7 +92,7 @@ enum WorkerMemoryTests {
                 Wire.putU32(&body, 0)  // file count
                 Wire.putU32(&body, 0)  // timeout
                 Wire.putU32(&body, limit)
-                body += [1, 0]
+                body += [1, 1, 0]
                 host.apply([0] + ServiceTableTests.effect(id, kind: 8, body: body), layout: false)
                 try MainLoop.wait { host.request(id) == nil }
                 let lost = Wire.serviceAnswer(tag: 11, [WorkFault.outOfMemory.rawValue], handleCount: 0, last: true)

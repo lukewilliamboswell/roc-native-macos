@@ -9,6 +9,9 @@ final class WorkService: ServiceHandler {
     let kinds: [UInt16] = [8, 184, 185]
     let work = WorkPool()
     let context: ServiceContext
+    var inFlight = InFlight.current
+    /// The jobs that a quit lets finish, by their request's id.
+    private var saving: [UInt64: (job: WorkJob, claim: InFlightClaim)] = [:]
 
     init(_ context: ServiceContext) { self.context = context }
 
@@ -42,9 +45,9 @@ final class WorkService: ServiceHandler {
 
     /// A stream has a byte for its keep rule before this.
     /// Work takes `task:str input:u32+bytes n:u32 record*n
-    /// timeout_ms:u32 memory_mib:u32 cancel:u8 prepared:u8 rest`. The rest is nothing for 0, a job without
-    /// a preparation, and `prep:str input_len:u32 input_files:u32` for 1. For 2 it is
-    /// `prep:str`, and the request's first handle is the input that the host keeps.
+    /// timeout_ms:u32 memory_mib:u32 on_quit:u8 cancel:u8 prepared:u8 rest`. The rest is nothing
+    /// for 0, a job without a preparation, and `prep:str input_len:u32 input_files:u32` for 1.
+    /// For 2 it is `prep:str`, and the request's first handle is the input that the host keeps.
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
@@ -55,8 +58,9 @@ final class WorkService: ServiceHandler {
         let kept = all.first.flatMap { HandleKind.of($0) == .kept ? $0 : nil }
         let handles = kept == nil ? all : Array(all.dropFirst()), count = handles.count
         let ranges = fileRanges(of: handles, &r)
-        let timeout = min(r.u32(), WorkPool.maxTimeoutMs), memory = Int(r.u32()), cancel = r.u8(), flag = r.u8()
+        let timeout = min(r.u32(), WorkPool.maxTimeoutMs), memory = Int(r.u32()), quit = r.u8(), cancel = r.u8(), flag = r.u8()
         guard memory <= 1 << 20 else { fatal("contract: a memory limit of \(memory) MiB is above 1048576") }
+        guard quit == 1 || quit == 2 else { fatal("contract: work request quit policy \(quit) is not 1 or 2") }
         guard cancel == 1 || cancel == 2 else { fatal("contract: work request cancel policy \(cancel) is not 1 or 2") }
         var taskPrefix: [UInt8] = []
         Wire.putStr(&taskPrefix, task)
@@ -90,6 +94,7 @@ final class WorkService: ServiceHandler {
         effect?.step(.startWork, at: job.timing?.queued)
         context.trace("work \(id) \(task): queued (\(job.handles.count) handles\(job.prepared.map { ", preparation \($0.key.name)" } ?? ""))")
         if let stream { follow(job, stream) }
+        if quit == 2 { holdQuit(for: job) }
         submit(job, finish: cancel == 2, timeoutMs: timeout)
     }
 
@@ -139,6 +144,26 @@ final class WorkService: ServiceHandler {
             }
             context.trace("kept \(bytes.count) bytes and \(files.count) files for preparations")
             context.answer(request, tag: 193, [], handles: [box], last: true)
+        }
+    }
+
+    /// Until the page has had its turn for the end of the job. That turn can
+    /// begin the next one, and so the quit goes on waiting.
+    private func holdQuit(for job: WorkJob) {
+        saving[job.id] = (job, InFlightClaim(.saving, in: inFlight))
+        context.requests.whenOver(job.request) { [weak self] in
+            // A cancelled job that finishes can still save.
+            if job.finishingClaim == nil { self?.letQuit(job) }
+        }
+    }
+
+    func letQuit(_ job: WorkJob) { saving.removeValue(forKey: job.id)?.claim.end() }
+
+    /// The app is certain to end, so the page has no further turn and no job
+    /// begins. Only the jobs that run still save.
+    func letQuitWithoutPage() {
+        for (job, _) in saving.values {
+            if work.schedule.isRunning(job.id) { job.stream?.stopReading() } else { letQuit(job) }
         }
     }
 

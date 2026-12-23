@@ -30,6 +30,10 @@ needs more is `Lost(OutOfMemory)`, and the app and its other jobs go on. The
 `workers` report shows each task's largest peak beside its limit, and
 `(expect-workers :peak-mib-at-most N)` bounds it in a spec.
 
+`on_quit: Finish` on a worker task lets a job that saves finish before the app ends.
+Quit and closing the last window wait for it and for the page's turn with its answer.
+See xref:../services.adoc#app-termination[App termination].
+
 `Worker.stream` makes a task that sends updates to the page while it runs. The page
 gets all that are ready in one turn, at most one turn a frame, and a job that is too
 fast waits. See xref:../services.adoc#streaming-tasks[Streaming tasks]. Specs bound

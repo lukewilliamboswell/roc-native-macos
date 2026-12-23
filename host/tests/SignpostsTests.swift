@@ -122,7 +122,7 @@ enum SignpostsTests {
                 var body: [UInt8] = []
                 Wire.putStr(&body, "test/fault")
                 for _ in 0..<4 { Wire.putU32(&body, 0) }
-                body += [1, 0]
+                body += [1, 1, 0]
                 host.apply([0] + ServiceTableTests.effect(9, kind: 8, body: body), layout: false)
                 try MainLoop.wait { host.request(9) == nil }
                 let jobs = log.marks.filter { if case .job = $0.event { true } else { false } }

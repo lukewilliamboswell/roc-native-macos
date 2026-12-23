@@ -190,6 +190,8 @@ package struct WorkerSchedule {
         return wait == .parked || wait == .crowded
     }
     package func isFinishing(_ id: JobID) -> Bool { jobs[id]?.finishing == true }
+    /// Whether the job has a place on a worker.
+    package func isRunning(_ id: JobID) -> Bool { jobs[id].map { $0.worker != nil } ?? false }
 
     // MARK: Transitions
 

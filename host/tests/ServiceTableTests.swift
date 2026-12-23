@@ -452,7 +452,7 @@ enum ServiceTableTests {
                 Wire.putU32(&body, 0)
                 Wire.putU32(&body, 0)
                 Wire.putU32(&body, 0)
-                body += [1, 0]
+                body += [1, 1, 0]
                 host.apply([0] + effect(9, kind: 8, body: body), layout: false)
                 try MainLoop.wait { host.request(9) == nil }
                 let expected: [UInt8] = [32, 1, 11, 0, 0, 0, 0, 0, 1, 0, 0, 0, 8]

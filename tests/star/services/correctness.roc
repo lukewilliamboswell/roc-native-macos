@@ -329,7 +329,7 @@ worker_outcomes = |bytes| {
 
 worker_answer : U8, List(U8) -> Str
 worker_answer = |tag, body| {
-	request = WorkerRuntime.request({ task: "suite/worker", input: [], handles: [], timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	request = WorkerRuntime.request({ task: "suite/worker", input: [], handles: [], timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
 	(before, _, _) = (driver.init)([])
 	answer = ServiceWire.put_u32([32, 1, tag, 0, 0, 0, 0, 0], body.len().to_u32_wrap()).concat(body)
@@ -446,7 +446,7 @@ worker_handles = |drawn| {
 	moving_alone = FileWire.encode_with_handles("suite/handles", [Moving.({ handle: token(2, 0) })]) ?? crash "A small worker message could not be encoded"
 	files_only : Try(List(FileInternal.File), Wire.Error)
 	files_only = FileWire.decode_with_held(moving_alone.bytes, HandleWire.on_page(moving_alone.handles.map(|held| held.handle)))
-	request = WorkerRuntime.request({ task: "suite/worker", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	request = WorkerRuntime.request({ task: "suite/worker", input: sent.bytes, handles: sent.handles, timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	back == Ok(value)
 		and sent.handles.map(|held| HandleWire.kind(held.handle)) == kinds.map(|kind| kind + 1)
 		and sent.handles.map(|held| held.record.len()) == kinds.map(|kind| if (kind == 0) 16 else 0)
@@ -482,14 +482,15 @@ kept_input = |case| {
 		and carries(sent(read_note.request({ init: Value(case), input: 0.U64 })), framed(encoded.concat(WireCodec.encode(0.U64))))
 }
 
-## A request carries the limit after its timeout, as the host reads it.
+## A request carries the limit after its timeout, and then what a quit and a
+## cancel do with the job, as the host reads it.
 worker_memory_limit : U32 -> Bool
 worker_memory_limit = |mib| {
 	carries = |wanted| {
-		request = WorkerRuntime.request({ task: "suite/memory", input: [], handles: [], timeout_ms: 123_456, memory_mib: wanted, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+		request = WorkerRuntime.request({ task: "suite/memory", input: [], handles: [], timeout_ms: 123_456, memory_mib: wanted, on_quit: Finish, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 		driver = EngineHost.driver(EngineHost.program_raw({}, |_| outcome_text(request)))
 		(_, commands, _) = (driver.init)([])
-		tail = ServiceWire.put_u32(ServiceWire.put_u32([], 123_456), wanted).concat([1, 0])
+		tail = ServiceWire.put_u32(ServiceWire.put_u32([], 123_456), wanted).concat([2, 1, 0])
 		starts : List(U64)
 		starts = (0.U64).until(commands.len()).collect()
 		starts.any(|at| commands.sublist({ start: at, len: tail.len() }) == tail)
@@ -573,6 +574,6 @@ expect worker_catalogue({ ..catalogue_example, size: 1099511627841 })
 
 ## A message takes 64 handles.
 expect {
-	ask = |count| WorkerRuntime.request({ task: "a", input: [], handles: List.repeat({ handle: EngineHost.handle_from_box(Box.box(0x1010001.U64)), record: [] }, count), timeout_ms: 0, memory_mib: 0, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
+	ask = |count| WorkerRuntime.request({ task: "a", input: [], handles: List.repeat({ handle: EngineHost.handle_from_box(Box.box(0x1010001.U64)), record: [] }, count), timeout_ms: 0, memory_mib: 0, on_quit: Stop, on_dispose: Stop, on_cancel: Stop, prepared: Unprepared, refusal: None })
 	is_refused(ask(65)) and !is_refused(ask(64))
 }

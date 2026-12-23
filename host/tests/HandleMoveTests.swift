@@ -306,7 +306,7 @@ private struct MovePage {
         for token in tokens where HandleKind.of(token) == .file { Wire.putU64(&body, 0); Wire.putU64(&body, 7) }
         Wire.putU32(&body, timeout)
         Wire.putU32(&body, 0)
-        body.append(finish ? 2 : 1)
+        body += [1, finish ? 2 : 1]
         body.append(prepares || forState > 0 ? 1 : 0)
         if prepares || forState > 0 {
             Wire.putStr(&body, "state")
