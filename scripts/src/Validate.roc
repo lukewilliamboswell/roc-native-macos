@@ -324,15 +324,15 @@ Validate := [].{
 	## tables of two sizes, which must each be checked at their own size.
 	check! : () => Try({}, Str)
 	check! = || {
-		row = { seq: 1, turn_id: 0, thread_id: 0, kind: Snapshot, model: "service_requests", instance: "request-7", action: "", args: [1, 1, 7, 2, 8, 0, 0, 0, 0] }
+		row = { seq: 1, turn_id: 0, thread_id: 0, kind: Snapshot, model: "service_requests", instance: "request-7", action: "", args: [1, 1, 7, 8, 0, 0, 0, 0] }
 		step = |seq, action, args| { ..row, seq, kind: Step, action, args }
 		window = |second, delivered, closing| {
 			path: "synthetic",
 			window: {
 				start: row,
-				steps: [step(2, "effect", [7, 2]), second, step(4, "deliverWork", [7, delivered, 10, 1, 2, 7, 2])],
-				end: At({ ..row, seq: 5, args: [1, 1, 7, 2, 8, 0, closing, 1, 0] }),
-				bindings: [("IDS", 1), ("POSTED_BOUND", 1)],
+				steps: [step(2, "effect", [7]), second, step(4, "deliverWork", [7, 10, 1, 2, delivered])],
+				end: At({ ..row, seq: 5, args: [1, 1, 7, 8, 0, closing, 1, 0] }),
+				bindings: [("SITES", 1), ("POSTED_BOUND", 1)],
 			},
 		}
 		table = |seq, opening, closing| {
@@ -341,10 +341,10 @@ Validate := [].{
 		}
 		small = table(1, [1, 0, 0, 0], [1, 0, 0, 0])
 		large = |closing| table(11, [2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0], closing)
-		posted = step(3, "deliverWorkPosted", [7, 2])
-		good = window(posted, 2, 2)
+		posted = step(3, "deliverWorkPosted", [7])
+		good = window(posted, 7, 2)
 		evaluator = Evaluator.install!()?
-		for (sources, expected) in [([good, good], ""), ([good, window(posted, 3, 2)], "deliverWork failed at seq 4,"), ([good, window(posted, 2, 1)], "snapshot failed at seq 5,"), ([good, window(step(3, "deliverWork", []), 2, 2)], "deliverWork failed at seq 3,"), ([small, large([2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], ""), ([small, large([2, 2, 2, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], "snapshot failed at seq 13,")] {
+		for (sources, expected) in [([good, good], ""), ([good, window(posted, 8, 2)], "deliverWork failed at seq 4,"), ([good, window(posted, 7, 1)], "snapshot failed at seq 5,"), ([good, window(step(3, "deliverWork", []), 7, 2)], "deliverWork failed at seq 3,"), ([small, large([2, 2, 1, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], ""), ([small, large([2, 2, 2, 0, 0, 0, 1, 0, 0, 0, 2, 2, 1, 0]), small], "snapshot failed at seq 13,")] {
 			dir = Validate.invocation_dir!()?
 			match Validate.test_windows!(evaluator, Validate.batches(sources, 2000), dir) {
 				Ok({}) if expected.is_empty() => {}

@@ -242,6 +242,7 @@ ListWords :: [].{
 			ToggleAlone(place) => "toggle-alone ${place.to_str()}"
 			ToggleFocus => "toggle"
 			Extend(place) => "extend ${place.to_str()}"
+			Drag({ from, to }) => "drag ${from.to_str()} ${to.to_str()}"
 			Everything => "everything"
 			Nothing => "nothing"
 			Step({ by, extend }) => "${if (extend) "extend-step" else "step"} ${by.to_str()}"
@@ -264,6 +265,7 @@ ListWords :: [].{
 					["toggle"] => ToggleFocus
 					["toggle-alone", place] => ToggleAlone(count(place)?)
 					["extend", place] => Extend(count(place)?)
+					["drag", from, to] => Drag({ from: count(from)?, to: count(to)? })
 					["everything"] => Everything
 					["nothing"] => Nothing
 					["step", by] => Step({ by: steps(by)?, extend: Bool.False })

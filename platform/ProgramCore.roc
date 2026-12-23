@@ -100,19 +100,15 @@ ProgramCore := [].{
 	driver : Program(st) -> EngineHost.Driver(st)
 	driver = engine_driver
 
-	## Deliver an event or a service answer in a turn of its own. The host and
-	## the driver both deliver through this and the next two functions, which
-	## add what this program declares to an answer of its environment service.
-	deliver_event : Program(st), EngineHost.App(st), List(U8), List(U8), U32, U32, List(U8) -> (EngineHost.App(st), List(U8), List(U8))
-	deliver_event = |Program.({ snapshot_declarations, .. }), state, cmds, work, node, handler, record| EngineHost.deliver_event(state, cmds, work, node, handler, prepared(snapshot_declarations, node, record))
+	## Give an answer to its request in a turn of its own, after the platform has
+	## added to an answer of its environment service what this program declared.
+	deliver_answer : Program(st), EngineHost.App(st), List(U8), List(U8), { id : U64, record : List(U8), handles : List(Box(U64)) } -> (EngineHost.App(st), List(U8), List(U8))
+	deliver_answer = |Program.({ snapshot_declarations, .. }), state, cmds, work, { id, record, handles }| EngineHost.deliver_answer(state, cmds, work, id, Environment.prepare_result(snapshot_declarations, record), handles)
 
-	## Deliver an event or a service answer that brings resources.
-	deliver_handles : Program(st), EngineHost.App(st), List(U8), List(U8), U32, U32, List(U8), List(Box(U64)) -> (EngineHost.App(st), List(U8), List(U8))
-	deliver_handles = |Program.({ snapshot_declarations, .. }), state, cmds, work, node, handler, record, handles| EngineHost.deliver_handles(state, cmds, work, node, handler, prepared(snapshot_declarations, node, record), handles)
-
-	## Run the handler of a service answer in a turn that answers share.
-	collect_answer : Program(st), EngineHost.App(st), U32, List(U8), List(Box(U64)) -> EngineHost.App(st)
-	collect_answer = |Program.({ snapshot_declarations, .. }), state, request, record, handles| EngineHost.collect_answer(state, request, prepared(snapshot_declarations, 0xffffffff, record), handles)
+	## Run the handler of an answer in a turn that answers share, after the same
+	## addition. The host gives every answer to the program through this.
+	collect_answer : Program(st), EngineHost.App(st), { id : U64, record : List(U8), handles : List(Box(U64)) } -> EngineHost.App(st)
+	collect_answer = |Program.({ snapshot_declarations, .. }), state, { id, record, handles }| EngineHost.collect_answer(state, id, Environment.prepare_result(snapshot_declarations, record), handles)
 
 	## The worker catalogue a worker thread uses without mounting a window.
 	workers : Program(st) -> List(WorkerRuntime.Registration)
@@ -137,14 +133,10 @@ engine_driver = |program| {
 			}
 			do_init(boot)
 		},
-		event: |state, cmds, work, node, handler, record| ProgramCore.deliver_event(program, state, cmds, work, node, handler, record),
-		handles: |state, cmds, work, node, handler, record, handles| ProgramCore.deliver_handles(program, state, cmds, work, node, handler, record, handles),
-		collect: |state, request, record, handles| ProgramCore.collect_answer(program, state, request, record, handles),
+		answer: |state, cmds, work, id, record, handles| ProgramCore.deliver_answer(program, state, cmds, work, { id, record, handles }),
+		collect: |state, id, record, handles| ProgramCore.collect_answer(program, state, { id, record, handles }),
 	}
 }
-
-prepared : List(U8), U32, List(U8) -> List(U8)
-prepared = |snapshot_declarations, node, record| if (node == 0xffffffff) Environment.prepare_result(snapshot_declarations, record) else record
 
 wrap : Boot.ProgramProps, Shared.Program(st) -> ProgramCore.Program(st)
 wrap = |props, raw| {
@@ -257,9 +249,9 @@ expect {
 	driver = ProgramCore.driver(program)
 	(initial, issued, _) = (driver.init)([])
 	tick = |ms| ServiceWire.put_i64([32, 0, 5, 0, 0, 0, 0, 0, 8, 0, 0, 0], ms)
-	(first, update_one, _) = (driver.event)(initial, [], [], U32.highest, 1, tick(100))
-	(last, update_two, _) = (driver.event)(first, [], [], U32.highest, 1, tick(147))
-	issued.take_last(23) == [32, 1, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 47, 0, 0, 0]
+	(first, update_one, _) = (driver.answer)(initial, [], [], 1, tick(100), [])
+	(last, update_two, _) = (driver.answer)(first, [], [], 1, tick(147), [])
+	issued.take_last(27) == [32, 1, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 47, 0, 0, 0]
 		and update_one.take_last(8) == "tick 100".to_utf8()
 		and update_two.take_last(8) == "tick 147".to_utf8()
 		and (driver.live)(last) == [1]
@@ -295,15 +287,15 @@ expect {
 	driver = ProgramCore.driver(program)
 	(initial, _, _) = (driver.init)([])
 	media = |flag| [32.U8, 0, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, flag]
-	(first, dark, _) = (driver.event)(initial, [], [], U32.highest, 1, media(1))
-	(last, light, _) = (driver.event)(first, [], [], U32.highest, 1, media(0))
+	(first, dark, _) = (driver.answer)(initial, [], [], 1, media(1), [])
+	(last, light, _) = (driver.answer)(first, [], [], 1, media(0), [])
 	dark.take_last(4) == "dark".to_utf8()
 		and light.take_last(5) == "light".to_utf8()
 		and (driver.live)(last) == [1]
 }
 
-## An environment answer reads the same whether it has a turn of its own, comes
-## with resources or shares a turn. Each path has to add the declarations first.
+## An environment answer reads the same whether it has a turn of its own or
+## shares one. Each path has to add the declarations first.
 expect {
 	program = ProgramCore.program_boot(
 		{ media: ["(color)"], storage_keys: ["theme"], session_keys: ["draft"] },
@@ -337,8 +329,7 @@ expect {
 		(state, _, _) = (driver.init)([])
 		state
 	}
-	(_, alone, _) = ProgramCore.deliver_event(program, mounted(), [], [], U32.highest, 1, answer)
-	(_, with_handles, _) = ProgramCore.deliver_handles(program, mounted(), [], [], U32.highest, 1, answer, [])
-	(_, shared, _) = EngineHost.settle_answers(ProgramCore.collect_answer(program, mounted(), 1, answer, []), [], [])
-	[alone, with_handles, shared].map(|batch| batch.take_last(10)) == List.repeat("theme=dark".to_utf8(), 3)
+	(_, alone, _) = (driver.answer)(mounted(), [], [], 1, answer, [])
+	(_, shared, _) = EngineHost.settle_answers((driver.collect)(mounted(), 1, answer, []), [], [])
+	[alone, shared].map(|batch| batch.take_last(10)) == List.repeat("theme=dark".to_utf8(), 2)
 }

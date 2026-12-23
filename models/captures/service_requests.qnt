@@ -2,11 +2,11 @@
 // scripts/src/Validate.roc puts the recording in place of each `recorded_`
 // value of the parsed form. The first row restores a snapshot.
 module service_requests_capture {
-  import service_requests_rules(IDS = recorded_IDS, POSTED_BOUND = recorded_POSTED_BOUND) as rules from "../service_requests"
+  import service_requests_rules(SITES = recorded_SITES, POSTED_BOUND = recorded_POSTED_BOUND) as rules from "../service_requests"
 
   type Row = { name: str, args: List[int] }
 
-  pure val recorded_IDS: int = 1
+  pure val recorded_SITES: int = 1
   pure val recorded_POSTED_BOUND: int = 1
   pure val recorded_rows: List[Row] = List()
 

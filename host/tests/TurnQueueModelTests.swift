@@ -26,8 +26,12 @@ enum TurnQueueModelTests {
     private static let first = QueuedEvent(node: 1, handler: 1, payload: [10])
     private static let second = QueuedEvent(node: 1, handler: 2, payload: [20])
     private static let third = QueuedEvent(node: 2, handler: 0, payload: [])
-    private static let answerA = QueuedEvent(node: UInt32.max, handler: 7, payload: [32])
-    private static let answerB = QueuedEvent(node: UInt32.max, handler: 8, payload: [32])
+    private static let answerA = answer(7)
+    private static let answerB = answer(8)
+    private static func answer(_ id: UInt64, payload: [UInt8] = [32]) -> QueuedEvent {
+        QueuedEvent(node: Wire.effectNode, handler: 0, payload: payload,
+                    service: ServiceDelivery(request: ServiceRequest(id: id), last: true, handles: [], timer: false))
+    }
     private static let ack = QueuedEvent(node: UInt32.max, handler: 0, payload: [254])
 
     static func replay(_ file: URL, report: (ReplayEvent) throws -> Void) throws -> Int {
@@ -81,22 +85,23 @@ enum TurnQueueModelTests {
 
         func event(_ decoded: QueuedEvent) -> QueuedEvent {
             var event = decoded
-            guard decoded.node == UInt32.max, 2...4 ~= decoded.handler else {
+            let number = Int(decoded.recipient)
+            guard decoded.node == UInt32.max, 2...4 ~= number else {
                 if decoded.node <= 2 { event.window = Self.window(Int(decoded.node)) }
                 return event
             }
-            let step = InputStep(waits: decoded.handler < 4, givesKey: decoded.handler == 4) {}
-            names[ObjectIdentifier(step)] = Int(decoded.handler)
+            let step = InputStep(waits: number < 4, givesKey: number == 4) {}
+            names[ObjectIdentifier(step)] = number
             made.append(step)
-            return QueuedEvent(step, in: Self.window(decoded.handler == 3 ? 2 : 1))
+            return QueuedEvent(step, in: Self.window(number == 3 ? 2 : 1))
         }
 
         func gesture(_ decoded: QueuedEvent) throws -> InputStep {
-            try require(made.last { $0.waits && names[ObjectIdentifier($0)] == Int(decoded.handler) }, "No such gesture waits.")
+            try require(made.last { $0.waits && names[ObjectIdentifier($0)] == Int(decoded.recipient) }, "No such gesture waits.")
         }
 
         func encode(_ event: QueuedEvent) -> ItfValue {
-            let handler = event.step.flatMap { names[ObjectIdentifier($0)] } ?? Int(event.handler)
+            let handler = event.step.flatMap { names[ObjectIdentifier($0)] } ?? Int(event.recipient)
             return .tuple([.int(Int(event.node)), .int(handler), .list(event.payload.map { .int(Int($0)) })])
         }
     }
@@ -110,7 +115,7 @@ enum TurnQueueModelTests {
         }
         let bytes = payload.compactMap { $0.int.flatMap(UInt8.init(exactly:)) }
         guard bytes.count == payload.count else { throw ItfProblem("Invalid byte in send") }
-        return QueuedEvent(node: n, handler: h, payload: bytes)
+        return n == Wire.effectNode && h != 0 ? answer(UInt64(h), payload: bytes) : QueuedEvent(node: n, handler: h, payload: bytes)
     }
 
     private static func tag(_ name: String) -> ItfValue { .variant(name, .tuple([])) }

@@ -8,7 +8,7 @@
     (mark-metrics)
     (drop "tests/fixtures/directory.vcf")
     (await-work)
-    (expect-allocated-bytes-at-most :dev 65500000)
+    (expect-allocated-bytes-at-most :dev 63446710)
     (expect-workers :answered 1 :lost 0)
     (expect-work (roc-turn <= 12) (view-create <= 140) (row-materialize <= 45))
     (expect-visible (text "Imported 10000 contacts."))

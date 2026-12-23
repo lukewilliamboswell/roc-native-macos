@@ -98,13 +98,13 @@ package final class FileService: ServiceHandler {
             if jobs.cancel(job) { claim.finish() }
         }
     }
-    private var activeReads: [UInt32: Read?] = [:]
+    private var activeReads: [UInt64: Read?] = [:]
     /// Selections being opened, each with the window it goes to.
     private var selections: [(job: FileJob, owner: ObjectIdentifier, given: GivenFiles, end: () -> Void)] = []
     /// Every save that has not been answered, and the order in which those
     /// without a panel were asked.
-    private var saves: [UInt32: Save] = [:]
-    private var waitingSaves: [UInt32] = []
+    private var saves: [UInt64: Save] = [:]
+    private var waitingSaves: [UInt64] = []
     private var activeStores = 0
     /// Work a held Quit waits for: the page may be storing its file before
     /// it lets the app go.
@@ -133,7 +133,7 @@ package final class FileService: ServiceHandler {
 
     package var jobsInFlight: Int { activeReads.count }
 
-    package func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         if kind == 65 { return startSave(id: id, progressMS: progressMS, handles: handles, &r) }
         if kind >= 61, kind <= 63 { return startStored(id: id, kind: kind, progressMS: progressMS, handles: handles, &r) }
         guard handles.count == 1, progressMS == 0 else { fatal("a file request expects one handle and no progress") }
@@ -166,7 +166,7 @@ package final class FileService: ServiceHandler {
 
     /// The app's stored files (`StoredFiles`). Cancelling drops the answer.
     /// The operation still finishes, and `await-work` still waits for it.
-    private func startStored(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    private func startStored(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.count == (kind == 61 ? 1 : 0), progressMS == 0 else { fatal("a stored-file request has the wrong handles") }
         guard let request = context.requests[id]?.request else { return }
         let range: (start: UInt64, length: UInt64) = kind == 61 ? (start: r.u64(), length: r.u64()) : (start: 0, length: 0)
@@ -268,7 +268,7 @@ package final class FileService: ServiceHandler {
         }
     }
 
-    package func cancel(_ id: UInt32) -> Bool {
+    package func cancel(_ id: UInt64) -> Bool {
         let saved = cancelSave(id)
         guard let read = activeReads.removeValue(forKey: id) else { return saved }
         read?.cancel()
@@ -342,7 +342,7 @@ package final class FileService: ServiceHandler {
 
     // MARK: Saves
 
-    private func startSave(id: UInt32, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    private func startSave(id: UInt64, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.count == 1, progressMS == 0 else { fatal("a file save expects one handle and no progress") }
         guard let request = context.requests[id]?.request else { return }
         let entry = context.resolve(handles[0])
@@ -485,7 +485,7 @@ package final class FileService: ServiceHandler {
     }
 
     /// The page stopped waiting. A panel that nobody waits for closes.
-    private func cancelSave(_ id: UInt32) -> Bool {
+    private func cancelSave(_ id: UInt64) -> Bool {
         guard let save = saves.removeValue(forKey: id) else { return false }
         waitingSaves.removeAll { $0 == id }
         inFlight.end(save.asked)

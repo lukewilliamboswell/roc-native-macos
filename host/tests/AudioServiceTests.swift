@@ -123,8 +123,7 @@ enum AudioServiceTests {
             try Services.recording { host in
                 let audio = try require(host.serviceTable[342] as? AudioService, "Missing audio service.")
                 audio.playForSubscriptionTest()
-                let subscribe = Services.effect(1, kind: 342, body: period)
-                host.apply([0] + subscribe, layout: false)
+                host.apply([0] + Services.effect(1, kind: 342, body: period), layout: false)
                 let old = try require(host.requests[1]?.task, "Playback did not start a periodic status task.")
                 // The first answer is immediate. A second answer requires
                 // the live task to wake, publish and sleep again.
@@ -137,12 +136,12 @@ enum AudioServiceTests {
                 try MainLoop.wait { elapsed }
                 try check(Services.received.count == beforeCancel, "A cancelled status task sent a late answer.")
 
-                host.apply([0] + subscribe, layout: false)
-                let replacement = try require(host.requests[1]?.task, "The reused ID had no periodic task.")
+                host.apply([0] + Services.effect(2, kind: 342, body: period), layout: false)
+                let replacement = try require(host.requests[2]?.task, "The next subscription had no periodic task.")
                 try MainLoop.wait { Services.received.count >= beforeCancel + 2 }
                 let beforeRetire = Services.received.count
                 host.retire()
-                try check(replacement.isCancelled && host.request(1) == nil, "Retirement did not stop the sleeping status task.")
+                try check(replacement.isCancelled && host.request(2) == nil, "Retirement did not stop the sleeping status task.")
                 elapsed = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { elapsed = true }
                 try MainLoop.wait { elapsed }
@@ -197,11 +196,11 @@ enum AudioServiceTests {
                           "Of 66 new events, 64 can wait. The page heard \(frames.count) events, the last \(tracks.last ?? 0).")
             }
         },
-        Case("AudioServiceTests.cancelAndReuse") {
+        Case("AudioServiceTests.cancelAndReplace") {
             try Services.recording { host in
                 var batch = [UInt8(0)] + Services.effect(8, kind: 342, body: period)
                 batch += Services.cancel(8)
-                batch += Services.effect(8, kind: 341)
+                batch += Services.effect(9, kind: 341)
                 batch += missingAsset(track: 9)
                 batch += missingAsset(track: 4)
                 host.apply(batch, layout: false)
@@ -209,14 +208,14 @@ enum AudioServiceTests {
                 let frames = Services.received
                 try check(frames.count == 2, "A cancelled status leaked or an event was lost.")
                 for (frame, track) in zip(frames, [UInt8(9), UInt8(4)]) {
-                    try check(frame.id == 8 && frame.bytes.count > 26 &&
+                    try check(frame.id == 9 && frame.bytes.count > 26 &&
                               frame.bytes.prefix(8).elementsEqual([32, 0, 85, 1, 0, 0, 0, 0]) &&
                               frame.bytes[12..<22].elementsEqual([1, track, 0, 0, 0, 0, 0, 0, 0, 0]),
                               "The unsupported asset events arrived out of order or with the wrong tag.")
                 }
-                host.apply([0] + missingAsset(track: 2) + Services.cancel(8), layout: false)
+                host.apply([0] + missingAsset(track: 2) + Services.cancel(9), layout: false)
                 try flush()
-                try check(Services.received == frames && host.request(8) == nil, "Cancellation delivered a queued event.")
+                try check(Services.received == frames && host.request(9) == nil, "Cancellation delivered a queued event.")
             }
         },
         // The file is read before the turn that loads it returns to the

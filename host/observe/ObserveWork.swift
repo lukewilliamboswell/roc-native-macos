@@ -25,7 +25,7 @@ package enum ObserveOutcome: Int64, Sendable {
     }
 }
 
-/// A single use of a wire id, even when a page reloads or recycles ids.
+/// One request of the capture. A page that reloads counts its request ids again.
 /// Commands have no reply number and use negative capture-local ids.
 package struct ObservedEffect: Sendable {
     package let session: Observe
@@ -35,7 +35,7 @@ package struct ObservedEffect: Sendable {
     let instance: String
     package let requestCapture: ServiceRequestCapture?
 
-    init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
+    init(_ session: Observe, id: UInt64?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         self.session = session
         let key = session.nextID()
         self.key = key

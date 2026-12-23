@@ -375,7 +375,7 @@ when you expose a module or rename an entry.
 | Replay only
 
 | `service_requests` for `Requests` in `host/core/Requests.swift` and `TurnQueue`
-| Cancellation, teardown and id reuse drop late frames. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
+| Cancellation and teardown drop late frames. A request id is never given twice. Only subscriptions and progress-enabled requests receive updates. Frames keep their production order and end with at most one final frame. Dropped frames release their handles.
 | Requests and denials validated from captures. Model actions replayed
 
 | `worker_pool` for `WorkerSchedule` in `host/core/WorkerSchedule.swift`

@@ -80,10 +80,9 @@ final class AudioService: ServiceHandler, TimingAudio {
     private(set) var preamp: Float = 0
     private(set) var bypass = false
 
-    // Subscriptions keep their own pending data. Cancellation drops it,
-    // even if the engine immediately reuses the same request id.
+    // Subscriptions keep their own pending data. Cancellation drops it.
     private final class Feed {
-        let id: UInt32
+        let id: UInt64
         let request: ServiceRequest
         let kind: UInt16
         let interval: UInt32
@@ -91,7 +90,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         var lastSent: UInt64?
         var cancelled = false
 
-        init(_ id: UInt32, _ request: ServiceRequest, _ kind: UInt16, _ interval: UInt32) {
+        init(_ id: UInt64, _ request: ServiceRequest, _ kind: UInt16, _ interval: UInt32) {
             self.id = id
             self.request = request
             self.kind = kind
@@ -745,7 +744,7 @@ final class AudioService: ServiceHandler, TimingAudio {
 
     // MARK: Subscriptions
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard (341...343).contains(kind), handles.isEmpty, progressMS == 0 else {
             fatal("audio: invalid subscription for service \(Int(kind))")
         }
@@ -759,7 +758,7 @@ final class AudioService: ServiceHandler, TimingAudio {
         rescheduleFeeds()
     }
 
-    func cancel(_ id: UInt32) -> Bool {
+    func cancel(_ id: UInt64) -> Bool {
         guard let index = feeds.firstIndex(where: { $0.id == id }) else { return false }
         let feed = feeds.remove(at: index)
         feed.cancelled = true

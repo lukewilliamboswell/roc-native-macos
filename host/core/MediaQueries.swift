@@ -61,16 +61,16 @@ package struct MediaQueries {
     }
 
     package struct Update: Equatable {
-        package let id: UInt32
+        package let id: UInt64
         package let matches: Bool
     }
 
     package private(set) var settings: [String: Bool] = [:]
     private(set) var booted: [String: Bool] = [:]
-    package private(set) var subs: [UInt32: Subscription] = [:]
+    package private(set) var subs: [UInt64: Subscription] = [:]
     package private(set) var inFlight = false
 
-    package init(settings: [String: Bool] = [:], booted: [String: Bool] = [:], subs: [UInt32: Subscription] = [:],
+    package init(settings: [String: Bool] = [:], booted: [String: Bool] = [:], subs: [UInt64: Subscription] = [:],
                  inFlight: Bool = false) {
         self.settings = settings
         self.booted = booted
@@ -84,7 +84,7 @@ package struct MediaQueries {
     }
 
     @discardableResult
-    package mutating func subscribe(_ id: UInt32, query: String) -> Bool {
+    package mutating func subscribe(_ id: UInt64, query: String) -> Bool {
         guard let mounted = booted[query], let current = settings[query] else { return false }
         subs[id] = Subscription(query: query, lastSent: mounted)
         if mounted != current { inFlight = true }
@@ -92,7 +92,7 @@ package struct MediaQueries {
     }
 
     @discardableResult
-    package mutating func cancelEffect(_ id: UInt32) -> Bool { subs.removeValue(forKey: id) != nil }
+    package mutating func cancelEffect(_ id: UInt64) -> Bool { subs.removeValue(forKey: id) != nil }
 
     @discardableResult
     package mutating func settingChanged(_ query: String, matches: Bool) -> Bool {

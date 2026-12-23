@@ -1,9 +1,9 @@
 import HostCore
 import Synchronization
 
-/// The lifecycle of one use of an effect id. The main actor moves it, except
+/// The lifecycle of one request or command. The main actor moves it, except
 /// that file work says itself when it starts (`EffectObservation.begin`). A late
-/// result describes a queue crossing without reopening a cancelled use.
+/// result describes a queue crossing without reopening a cancelled one.
 package struct EffectRecords {
     enum Phase: String {
         case fresh, asked, queued, running, answered, timedOut, cancelled, delivered
@@ -119,7 +119,7 @@ package final class EffectObservation: Sendable {
     /// When the work of an accepted result ended.
     @MainActor private var workEnded: Int64?
 
-    @MainActor package init(_ session: Observe, id: UInt32?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
+    @MainActor package init(_ session: Observe, id: UInt64?, kind: UInt16, request: ServiceRequest? = nil, allowsUpdates: Bool = false) {
         token = ObservedEffect(session, id: id, kind: kind, request: request, allowsUpdates: allowsUpdates)
         session.step("effect_records", token.instance, "", [1, token.id, Int64(kind)])
         step(.effect)

@@ -116,12 +116,11 @@ flowchart TD
 `ServicePolicy` names every known kind and its authority. Policy is
 independent of factories so the host can refuse a request even if no
 implementation was linked. A refusal takes its normal ledger number.
-HTTP denials use terminal tag 253. The next main-actor task checks the
-original request identity, so cancellation in the same batch wins even
-if the engine immediately reuses its id.
+HTTP denials use terminal tag 253. The next main-actor task checks that the
+request is still open, so cancellation in the same batch wins.
 
 A standard capture records a short `service_requests` trace for each
-denial. Its snapshot stores a single slot, the wire id, the sequence and
+denial. Its snapshot stores a single slot, the request id and
 the preceding ledger length (−1 outside a spec). The model checks the
 number assigned by `deny`, then either `cancelEffect` or the posted
 delivery and its turn. Captures contain no URL or HTTP headers.
@@ -212,7 +211,7 @@ file through a picker or a drop target.
 `TimerService` sleeps on an injected clock, a `ContinuousClock` by default.
 An interval that wakes late schedules its next deadline one period after it
 resumes. `StorageService` posts a read's result for the next main-actor turn
-and checks the request's sequence before answering. Local and session storage
+and checks that the request is still open before answering. Local and session storage
 retain their own values across reloads. `WindowService` applies the title
 command through a weak window lookup.
 
@@ -608,8 +607,7 @@ last job that waits for it.
 Stale answers:: The main thread decides whether an answer exists. A reply
 counts only from a worker still in the pool, for the job it was given.
 `CANCEL`, a timeout and teardown end the job first, or leave it finishing. The
-engine uses its request ids again, so the pool knows a job by its request's
-sequence, which it never sees twice.
+pool knows a job by its request's id, which the engine never gives twice.
 Cancellation:: `CANCEL` of a waiting job drops it. A running job with
 `on_cancel: Stop` has its worker stopped: the worker leaves the pool at once
 (a new worker takes its place when a job needs one), its stop flag is set,

@@ -224,11 +224,11 @@ enum EffectSpanTests {
             Wire.putU64(&range, entry.size)
             var read = [UInt8(1)] + range
             Wire.putU64(&read, entry.size)
-            @MainActor func reading(_ id: UInt32) -> [UInt8] {
+            @MainActor func reading(_ id: UInt64) -> [UInt8] {
                 ServiceTableTests.effect(id, kind: 11, handles: [token], body: read)
             }
             let files = try require(host.fileService, "Missing file service.")
-            var submitted: [UInt32] = []
+            var submitted: [UInt64] = []
             files.didSubmitRead = { submitted.append($0.id) }
             files.queue.suspend()
             do {
@@ -248,7 +248,7 @@ enum EffectSpanTests {
             ]
             try check(ServiceTableTests.received == wanted, "A discarded transfer reached Roc or a valid reply was lost.")
 
-            @MainActor func saving(_ id: UInt32, _ name: String) -> [UInt8] {
+            @MainActor func saving(_ id: UInt64, _ name: String) -> [UInt8] {
                 var body = range
                 Wire.putStr(&body, name)
                 return ServiceTableTests.effect(id, kind: 65, handles: [token], body: body)

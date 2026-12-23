@@ -184,7 +184,7 @@ enum AnswerGroupTests {
         Case("AnswerGroupTests.storageReadsShareATurn") {
             try ServiceTableTests.recording { host in
                 var batch: [UInt8] = [0]
-                for id in 1...UInt32(20) {
+                for id in 1...UInt64(20) {
                     var key: [UInt8] = []
                     Wire.putStr(&key, "AnswerGroupTests.missing")
                     batch += ServiceTableTests.effect(id, kind: id % 2 == 0 ? 2 : 17, body: key)
@@ -233,7 +233,7 @@ enum AnswerGroupTests {
     }
 
     /// Requests that are in flight, each with what answers it.
-    private static func begin(_ ids: ClosedRange<UInt32>, in host: Host) throws -> [@MainActor @Sendable () -> Void] {
+    private static func begin(_ ids: ClosedRange<UInt64>, in host: Host) throws -> [@MainActor @Sendable () -> Void] {
         try ids.map { id in
             host.requests.begin(id, kind: 3, handler: nil, allowsUpdates: false)
             let request = try require(host.request(id), "The request is not in flight.")

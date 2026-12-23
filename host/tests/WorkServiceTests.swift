@@ -18,7 +18,7 @@ enum WorkServiceTests {
             let context = ServiceContext(requests: requests, pageHandles: HandleTable(), postAnswer: { callbacks.append($0) },
                                          deliver: { _, _, _, _, _, _ in answers += 1 })
             let service = WorkService(context)
-            @MainActor func enqueue(_ id: UInt32) {
+            @MainActor func enqueue(_ id: UInt64) {
                 requests.begin(id, kind: 8, handler: service, allowsUpdates: false)
                 var body: [UInt8] = []
                 Wire.putStr(&body, "test")
@@ -35,10 +35,10 @@ enum WorkServiceTests {
             let old = try require(requests[1]?.request, "Missing queued work request.")
             try check(service.jobsInFlight == 1 && pending.requests == 1, "The queued job did not claim pending work.")
             requests.cancel(1, cancelHeld: { _ in false }, drop: { _ in })
-            enqueue(1)
+            enqueue(2)
             service.deliverWork(old, [5], .none)
             try check(answers == 0 && service.jobsInFlight == 1 && pending.requests == 1,
-                      "A stale worker reply affected the replacement.")
+                      "A stale worker reply affected another request.")
             requests.teardown()
             service.teardown()
             callbacks.forEach { $0() }
@@ -118,10 +118,16 @@ enum WorkServiceTests {
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = threads
             var random = Steps(state: 1)
-            var open: [UInt32: Open] = [:]
+            var open: [UInt64: Open] = [:]
             var serial: UInt32 = 0, read = 0, answered = 0, timedOut = 0
-            @MainActor func start(_ id: UInt32, endless: Bool, timeout: UInt32 = 0, finish: Bool = false) -> [UInt8] {
+            /// The last request of each of the 32 places.
+            var places: [Int: UInt64] = [:]
+            var lastID: UInt64 = 0
+            @MainActor func start(at place: Int, endless: Bool, timeout: UInt32 = 0, finish: Bool = false) -> [UInt8] {
                 serial += 1
+                lastID += 1
+                let id = lastID
+                places[place] = id
                 open[id] = Open(serial: serial, endless: endless)
                 var body: [UInt8] = []
                 Wire.putStr(&body, "test")
@@ -153,28 +159,28 @@ enum WorkServiceTests {
             /// Put every thread inside a job that only a stop ends.
             @MainActor func fill() throws {
                 let before = threadsEntered.load(ordering: .acquiring)
-                host.apply([0] + (1...UInt32(threads)).flatMap { start($0, endless: true) }, layout: false)
+                host.apply([0] + (1...threads).flatMap { start(at: $0, endless: true) }, layout: false)
                 try MainLoop.wait { threadsEntered.load(ordering: .acquiring) == before + threads }
                 noteWorkers()
             }
 
             try fill()
-            host.apply([0] + (1...UInt32(threads)).flatMap { ServiceTableTests.cancel($0) }, layout: false)
+            host.apply([0] + (1...threads).flatMap { ServiceTableTests.cancel(places[$0]!) }, layout: false)
             open.removeAll()
 
             for _ in 0..<60 {
                 var batch: [UInt8] = [0]
-                for id in 1...UInt32(32) {
-                    if open[id] != nil {
+                for place in 1...32 {
+                    if let id = places[place], open[id] != nil {
                         // The answer of some is on its way from a worker now.
                         guard random.next(4) == 0 else { continue }
                         batch += ServiceTableTests.cancel(id)
                         open[id] = nil
                     }
                     if random.next(8) == 0 {
-                        batch += start(id, endless: true, timeout: 1 + random.next(8))
+                        batch += start(at: place, endless: true, timeout: 1 + random.next(8))
                     } else {
-                        batch += start(id, endless: false, finish: random.next(2) == 0)
+                        batch += start(at: place, endless: false, finish: random.next(2) == 0)
                     }
                 }
                 host.apply(batch, layout: false)

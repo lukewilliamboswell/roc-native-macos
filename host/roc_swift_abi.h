@@ -90,7 +90,7 @@ void roc_crashed(const uint8_t *_Nullable bytes, size_t len);
 
 // Provided symbols.
 AskForHost roc_engine_ask(RocBox, RocList, RocList);
-RocBox roc_engine_collect(RocBox, uint32_t, RocList, RocList);
+RocBox roc_engine_collect(RocBox, uint64_t, RocList, RocList);
 void roc_engine_drop(RocBox, RocList, RocList);
 EventForHost roc_engine_event(RocBox, RocList, RocList, uint32_t, uint32_t, RocList);
 void roc_engine_forget(RocBox);
@@ -146,7 +146,7 @@ static __attribute__((noinline)) bool roc_guarded_roc_engine_ask(jmp_buf *_Nonnu
     return true;
 }
 
-static __attribute__((noinline)) bool roc_guarded_roc_engine_collect(jmp_buf *_Nonnull jump, RocBox *_Nonnull out, RocBox arg0, uint32_t arg1, RocList arg2, RocList arg3) {
+static __attribute__((noinline)) bool roc_guarded_roc_engine_collect(jmp_buf *_Nonnull jump, RocBox *_Nonnull out, RocBox arg0, uint64_t arg1, RocList arg2, RocList arg3) {
     if (_setjmp(*jump) != 0) return false;
     *out = roc_engine_collect(arg0, arg1, arg2, arg3);
     return true;

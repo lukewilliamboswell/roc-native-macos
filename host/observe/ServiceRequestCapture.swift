@@ -1,7 +1,7 @@
 import HostCore
 import Synchronization
 
-/// One wire-ID use, shared with its producer. The lock keeps the periodic
+/// One request, shared with its producer. The lock keeps the periodic
 /// snapshots in the same order as the producer and main-actor events.
 package final class ServiceRequestCapture: Sendable {
     package enum Action: String, Sendable {
@@ -26,7 +26,7 @@ package final class ServiceRequestCapture: Sendable {
     init(_ session: Observe, key: Int64, request: ServiceRequest, kind: UInt16, allowsUpdates: Bool) {
         self.session = session
         instance = "request-\(key)"
-        identity = [Int64(request.id), Int64(request.sequence)]
+        identity = [Int64(request.id)]
         prefix = [1, 1] + identity + [Int64(kind), allowsUpdates ? 1 : 0]
         snapshot(State())
         record(.effect)
@@ -70,6 +70,6 @@ package final class ServiceRequestCapture: Sendable {
         default: action = .answer
         }
         record(action, args: [Int64(tag), delivery.last ? 1 : 0, Int64(delivery.handles.count),
-                              Int64(delivery.request.id), Int64(delivery.request.sequence)])
+                              Int64(delivery.request.id)])
     }
 }

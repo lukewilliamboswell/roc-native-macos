@@ -8,7 +8,7 @@ import HostObserve
 package protocol ServiceHandler: RequestOwner {
     /// The request kinds this handler serves.
     var kinds: [UInt16] { get }
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader)
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader)
     func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?)
     /// Whether the kind is a subscription that can answer more than once.
     func allowsUpdates(_ kind: UInt16) -> Bool
@@ -41,7 +41,7 @@ package protocol ServiceHandler: RequestOwner {
 }
 
 extension ServiceHandler {
-    package func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    package func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         fatal("effect kind \(Int(kind)) is not supported by this host")
     }
     package func command(kind: UInt16, handles: [UInt64], _ r: inout Reader, observation: EffectObservation?) {
@@ -49,7 +49,7 @@ extension ServiceHandler {
     }
     package func allowsUpdates(_ kind: UInt16) -> Bool { false }
 
-    package func cancel(_ id: UInt32) -> Bool { false }
+    package func cancel(_ id: UInt64) -> Bool { false }
     package func stopStarting() {}
     package func teardown() {}
     package func releaseStates(_ tokens: [UInt64]) {}
@@ -83,8 +83,8 @@ package struct ServiceContext {
     /// End the turn that answers share, which gives back the handles that they
     /// let go.
     package var closeAnswers: () -> Void = {}
-    package var hold: (UInt32, HeldEffect.Kind) -> Bool = { _, _ in false }
-    package var denyHTTP: (UInt32, HttpRequest, [UInt8]) -> Void = { _, _, _ in }
+    package var hold: (UInt64, HeldEffect.Kind) -> Bool = { _, _ in false }
+    package var denyHTTP: (UInt64, HttpRequest, [UInt8]) -> Void = { _, _, _ in }
     package var canTurn: () -> Bool = { true }
     package var applying: () -> Bool = { false }
     package var say: (String) -> Void = { _ in }
@@ -102,7 +102,7 @@ package struct ServiceContext {
         answer(request, tag: UInt16(tag), Array(payload.dropFirst()), last: last)
     }
 
-    package func observe(_ id: UInt32) -> EffectObservation? {
+    package func observe(_ id: UInt64) -> EffectObservation? {
         requests[id]?.observation as? EffectObservation
     }
 
@@ -221,7 +221,7 @@ extension Host {
         return (handles, Reader(r.raw(Int(r.u32()))))
     }
 
-    func effect(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func effect(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard !requests.closed else { return }
         let decision = ServicePolicy.check(kind: kind, grants: grants)
         switch decision {
@@ -258,11 +258,11 @@ extension Host {
     }
 
     /// Keep the issued number in a spec, but never offer this request to a
-    /// stub. Capture its sequence so a later use of the id cannot be answered.
-    func denyHTTP(id: UInt32, request: HttpRequest, payload: [UInt8]) {
+    /// stub.
+    func denyHTTP(id: UInt64, request: HttpRequest, payload: [UInt8]) {
         guard let ticket = self.request(id), let tag = payload.first else { fatal("missing HTTP denial") }
-        // Each captured denial has one short trace, including the original
-        // wire id, its use, and the ordinal in the spec. It contains no URL.
+        // Each captured denial has one short trace, with its request id and
+        // the ordinal in the spec. It contains no URL.
         let before = held?.issued.count ?? -1
         held?.deny(id: id, request: request)
         let denial: String?
@@ -270,11 +270,11 @@ extension Host {
             let instance = "denial-\(session.nextID())"
             denial = instance
             requests.recordEnd(ticket) { action in
-                Observe.transition("service_requests", instance, action, [Int64(id), Int64(ticket.sequence)])
+                Observe.transition("service_requests", instance, action, [Int64(id)])
             }
-            Observe.snapshot("service_requests", instance, [1, 1, Int64(id), Int64(ticket.sequence), Int64(before)])
+            Observe.snapshot("service_requests", instance, [1, 1, Int64(id), Int64(before)])
             Observe.transition("service_requests", instance, "deny",
-                               [Int64(id), 1, Int64(ticket.sequence), Int64(held?.issued.last?.number ?? 0)])
+                               [Int64(id), 1, Int64(held?.issued.last?.number ?? 0)])
         } else {
             denial = nil
         }
@@ -284,7 +284,7 @@ extension Host {
             guard let self, self.requests.contains(ticket) else { return }
             if let instance = denial {
                 Observe.transition("service_requests", instance, "denialDelivered",
-                                   [Int64(id), Int64(ticket.sequence), Int64(tag)])
+                                   [Int64(id), Int64(tag)])
             }
             self.answer(ticket, tag: UInt16(tag), Array(payload.dropFirst()), last: true)
         }
@@ -315,9 +315,9 @@ extension Host {
         }
     }
 
-    func request(_ id: UInt32) -> ServiceRequest? { requests[id]?.request }
+    func request(_ id: UInt64) -> ServiceRequest? { requests[id]?.request }
 
-    func cancelEffect(id: UInt32) {
+    func cancelEffect(id: UInt64) {
         requests.cancel(id, cancelHeld: cancelHeld) { dropServiceDeliveries(for: $0) }
     }
 
@@ -330,12 +330,12 @@ extension Host {
     }
 
     /// Tagged byte payloads used by the existing transfer and file encoders.
-    package func answer(_ id: UInt32, _ payload: [UInt8], last: Bool, timer: Bool = false) {
+    package func answer(_ id: UInt64, _ payload: [UInt8], last: Bool, timer: Bool = false) {
         guard let tag = payload.first else { fatal("a service answer has no tag") }
         answer(id, tag: UInt16(tag), Array(payload.dropFirst()), last: last, timer: timer)
     }
 
-    func answer(_ id: UInt32, tag: UInt16, _ body: [UInt8], last: Bool, timer: Bool = false) {
+    func answer(_ id: UInt64, tag: UInt16, _ body: [UInt8], last: Bool, timer: Bool = false) {
         guard let request = request(id) else { return }
         answer(request, tag: tag, body, last: last, timer: timer)
     }
@@ -354,7 +354,7 @@ extension Host {
             return
         }
         requests.answered(delivery.request, payload: payload, last: delivery.last)
-        let event = QueuedEvent(node: EngineInstance.effectNode, handler: delivery.request.id, payload: payload, service: delivery)
+        let event = QueuedEvent(node: EngineInstance.effectNode, handler: 0, payload: payload, service: delivery)
         turnQueue.enqueue(event)
         drainAnswers()
     }

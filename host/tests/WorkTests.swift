@@ -46,9 +46,9 @@ enum WorkTests {
                 ("cancelled", { requests.cancel($0.id, cancelHeld: { _ in false }, drop: { _ in }) }),
                 ("torn down", { _ in requests.teardown() }),
             ]
-            for (name, end) in ends {
-                requests.begin(5, kind: 11, handler: nil, allowsUpdates: false)
-                let flight = try require(requests[5], "The request did not start.")
+            for (id, (name, end)) in zip(UInt64(1)..., ends) {
+                requests.begin(id, kind: 11, handler: nil, allowsUpdates: false)
+                let flight = try require(requests[id], "The request did not start.")
                 for when in ["in flight", name] {
                     if when == name { end(flight.request) }
                     flight.work?.count(.fileRead)

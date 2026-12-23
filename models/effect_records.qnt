@@ -1,4 +1,4 @@
-// Each slot is one use of a wire id. Producer actions describe a crossing
+// Each slot is one request. Producer actions describe a crossing
 // without moving the main actor's lifecycle or adding an author-facing row.
 // The one exception is `post`: the producer itself says that its work starts,
 // once it has its place. The main actor may have cancelled the request first.
@@ -208,7 +208,7 @@ module effect_records_rules {
 
   action restore(data) = all {
     IDS == 1 and data.length() == 3 and data[0] == IDS,
-    data[1] <= 4294967295 and data[2] >= 0 and data[2] <= 65535,
+    data[1] <= 9007199254740991 and data[2] >= 0 and data[2] <= 65535,
     origin' = data,
     records::init,
   }

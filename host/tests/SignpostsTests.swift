@@ -118,9 +118,8 @@ enum SignpostsTests {
                 host.apply([0] + ServiceTableTests.effect(9, kind: 8, body: body), layout: false)
                 try MainLoop.wait { host.request(9) == nil }
                 let jobs = log.marks.filter { if case .job = $0.event { true } else { false } }
-                // Without a capture, a job is named by its request's own number, not by the
-                // engine's effect ID (9), which a later request can use again.
-                try check(jobs == [Mark(event: .job(id: 1), begin: true), Mark(event: .job(id: 1), begin: false)],
+                // Without a capture, a job is named by its request's id.
+                try check(jobs == [Mark(event: .job(id: 9), begin: true), Mark(event: .job(id: 9), begin: false)],
                           "The guarded worker fault skipped the end of the job.")
             }
         },

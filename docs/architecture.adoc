@@ -13,7 +13,7 @@ public control props and signatures, see xref:ui.adoc#builders[the Ui reference]
 ....
 flowchart TB
     App["app (Roc)"] -- "Ui / Engine" --> Engine["engine: roc-signals package, pure Roc"]
-    Engine -- "command stream (roc-signals wire protocol 26)" --> Host["Swift host: host/app/Host.swift"]
+    Engine -- "command stream (roc-signals wire protocol 27)" --> Host["Swift host: host/app/Host.swift"]
     Host --> Tree["One node tree and one turn queue"]
     Tree --> Main["WindowHost for the list"]
     Tree --> Card["WindowHost for a card"]
@@ -671,10 +671,9 @@ callback. Handlers receive an answer function, the page's handle table and
 a request starter. The services that show sheets or change the title use
 a weak window lookup.
 
-`Requests` assigns each use of a wire ID its own sequence number, records
-its start and holds its task and pending-work claim where applicable. A
-callback carries that request's ticket. Only the main actor can accept an
-answer and record `resultDelivered`.
+`Requests` records the start of each request and holds its task and
+pending-work claim where applicable. A callback carries the request, which is
+its id. Only the main actor can accept an answer and record `resultDelivered`.
 
 A recording and a spec count the work of each request. The counts are atomic
 integers that belong to the request, because its work can be on another
@@ -711,8 +710,8 @@ stateDiagram-v2
 
 A shared probe reports the service kind, terminal outcome and elapsed time
 from the flight's original start. The `service_requests` capture keeps the
-wire ID and its use through each delivered frame, cancellation and
-teardown. Producer rows carry that same identity from the delegate, file
+request id through each delivered frame, cancellation and
+teardown. Producer rows carry that same id from the delegate, file
 queue or worker thread. This trace checks whether the frame could reach
 Roc. The `effect_records` trace checks which author-facing rows it produces.
 
@@ -734,15 +733,15 @@ The independent `effect_records` trace includes crossings and dropped
 replies that would add no row to the author's effect history. See
 xref:checking.adoc#validate-a-model-from-real-runs[Validate a model from real runs].
 
-Protocol 26 uses two service opcodes. Integers are little-endian. An
+Protocol 27 uses two service opcodes. Integers are little-endian. An
 envelope consists of a `u32` handle count, that many `u64` tokens, a
 `u32` byte count and exactly that many payload bytes.
 
-* `SERVICE_FX` (32) carries a `u32` request id, a `u16` service kind, a
+* `SERVICE_FX` (32) carries a `u64` request id, a `u16` service kind, a
   `u32` progress period in milliseconds and the envelope.
 * `SERVICE_CMD` (33) carries a `u16` kind and the envelope. It runs while
   applying the batch and has no answer.
-* `CANCEL` (14) closes the current use of the given `u32` request id.
+* `CANCEL` (14) closes the request with the given `u64` id.
   The host rejects obsolete opcodes 13, 15, 16, 17, 19, 20 and 27.
 
 The host checks each kind against
@@ -764,15 +763,18 @@ platform allocations.
 window title, stored files and saves | Free
 |===
 
-An answer on the effect node uses the request id as its handler. Its
+An answer goes to the engine with the 64-bit id of its request, through an entry of
+its own and not as an event of a node. Its
 12-byte header is `32:u8 terminal:u8 tag:u16 nhandles:u32 length:u32`.
 The body follows the header. Handles travel separately, in the order the
 decoder consumes them. `terminal` is 0 for an update and 1 for the last
 frame. Only subscriptions and requests with progress enabled can send
-updates. A terminal frame closes the request before Roc can reuse its id.
+updates. A terminal frame closes the request.
 
-`Requests` pairs each id with a sequence number. A delayed answer
-must still belong to that use of the id when it reaches the main actor
+The engine counts the requests of a page from 1 and never gives an id twice, so
+an id names one request and a delayed answer cannot reach another. `Requests`
+stops the app when an id is not larger than the last. An answer's
+request must still be open when the answer reaches the main actor,
 when its turn begins, and when that turn ends. Cancellation and teardown remove queued
 answers and release any handles Roc has yet to receive. The same check
 applies to storage reads posted for the next main-actor task.

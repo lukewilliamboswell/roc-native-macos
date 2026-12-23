@@ -42,6 +42,10 @@ Answers of workers, files, timers, storage and other services that are ready at 
 time share one update of the window. Capture schema 12 adds `answers` to
 `turns`: how many shared the turn.
 
+A page numbers its requests with 64 bits and never gives a number twice, so a late
+answer cannot reach another request. In a capture an `effect_id` names one request
+until the page reloads and counts from 1 again.
+
 Releases replaces the `http-fetch` example. It lists a GitHub project’s
 releases, notes and downloadable files. The original screen moves to
 `tests/apps/http` and the boot environment fixture to `tests/apps/effects`.
@@ -253,7 +257,7 @@ The about, gallery, player and visualizer examples are now test fixtures
 and have left the examples archive. The starter is the app that plays
 audio and draws on a surface.
 
-Engine 0.10.0 uses wire protocol 26. To migrate an app, pass `Engine.Rows`
+The engine uses wire protocol 27. To migrate an app, pass `Engine.Rows`
 to `Engine.each` and replace `Engine.sort_by` with a `{ keep, sort }` plan.
 Interval periods use `Engine.Milliseconds`. For storage writes use
 `Engine.storage_set` and `Engine.storage_remove`. Audio uses native services,

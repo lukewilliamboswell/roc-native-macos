@@ -84,7 +84,7 @@ CaptureModels := [].{
 	}
 
 	effect_identity : I64, I64 -> Bool
-	effect_identity = |id, kind| id <= 4294967295 and kind >= 0 and kind <= 65535
+	effect_identity = |id, kind| id <= 9007199254740991 and kind >= 0 and kind <= 65535
 
 	effect_snapshot : List(I64) -> Bool
 	effect_snapshot = |args| match args {
@@ -117,23 +117,27 @@ CaptureModels := [].{
 	service_requests : Trace.Schema
 	service_requests = {
 		model: "service_requests",
-		constants: ["IDS", "POSTED_BOUND"],
+		constants: ["SITES", "POSTED_BOUND"],
 		valid_snapshot: CaptureModels.request_snapshot,
 		check_action: CaptureModels.request_action,
 	}
 
+	## The engine counts requests from 1, and a JavaScript number holds the last.
+	request_id : I64 -> Bool
+	request_id = |id| id > 0 and id <= 9007199254740991
+
 	denial_snapshot : List(I64) -> Bool
 	denial_snapshot = |args| match args {
-		[1, 1, id, sequence, before] => id >= 0 and id <= 4294967295 and sequence > 0 and before >= -1
+		[1, 1, id, before] => CaptureModels.request_id(id) and before >= -1
 		_ => Bool.False
 	}
 
 	denial_action : Str, List(I64) -> [Valid, Malformed, Unknown]
 	denial_action = |action, args| {
 		arity = match action {
-			"deny" => 4
-			"denialDelivered" => 3
-			"turn" | "cancelEffect" => 2
+			"deny" => 3
+			"denialDelivered" => 2
+			"turn" | "cancelEffect" => 1
 			_ => return Unknown
 		}
 		if (args.len() == arity) Valid else Malformed
@@ -141,8 +145,8 @@ CaptureModels := [].{
 
 	request_snapshot : List(I64) -> Bool
 	request_snapshot = |args| match args {
-		[1, 1, id, sequence, kind, updates, phase, posted, progress] =>
-			id >= 0 and id <= 4294967295 and sequence > 0 and kind >= 0 and kind <= 65535 and
+		[1, 1, id, kind, updates, phase, posted, progress] =>
+			CaptureModels.request_id(id) and kind >= 0 and kind <= 65535 and
 				[0, 1].contains(updates) and phase >= 0 and phase <= 5 and [0, 1].contains(posted) and [0, 1].contains(progress)
 		_ => CaptureModels.denial_snapshot(args)
 	}
@@ -151,13 +155,13 @@ CaptureModels := [].{
 	request_action = |action, args| match action {
 		"effect" | "teardownEffects" | "progressHttpPosted" | "finishHttpPosted" | "deliverWorkPosted" | "fileAnswerPosted" | "storageAnswerPosted" =>
 			match args {
-				[id, sequence] if id >= 0 and id <= 4294967295 and sequence > 0 => Valid
+				[id] if CaptureModels.request_id(id) => Valid
 				_ => Malformed
 			}
 		"progressHttp" | "finishHttp" | "expireHttp" | "deliverWork" | "fileAnswer" | "storageAnswer" | "fire" | "answer" =>
 			match args {
-				[id, sequence, tag, last, handles, delivered_id, delivered_sequence]
-				if id >= 0 and id <= 4294967295 and sequence > 0 and tag >= 0 and tag <= 65535 and [0, 1].contains(last) and handles >= 0 and delivered_id >= 0 and delivered_id <= 4294967295 and delivered_sequence > 0 => Valid
+				[id, tag, last, handles, delivered_id]
+				if CaptureModels.request_id(id) and tag >= 0 and tag <= 65535 and [0, 1].contains(last) and handles >= 0 and CaptureModels.request_id(delivered_id) => Valid
 				_ => Malformed
 			}
 		_ => CaptureModels.denial_action(action, args)
@@ -212,27 +216,27 @@ expect CaptureModels.handle_action("route", [0, 1, 1]) == Valid
 expect CaptureModels.handle_action("drainReleased", [0, 1]) == Malformed
 expect CaptureModels.handle_action("invented", []) == Unknown
 
-expect CaptureModels.denial_snapshot([1, 1, 4294967295, 1, -1])
-expect !CaptureModels.denial_snapshot([1, 1, 4294967296, 1, 0])
-expect !CaptureModels.denial_snapshot([1, 1, 0, 0, 0])
-expect !CaptureModels.denial_snapshot([1, 1, 0, 1, -2])
-expect !CaptureModels.denial_snapshot([2, 1, 0, 1, -1])
-expect !CaptureModels.denial_snapshot([1, 2, 0, 1, -1])
-expect CaptureModels.denial_action("deny", [0, 1, 1, 1]) == Valid
-expect CaptureModels.denial_action("denialDelivered", [0, 1, 253]) == Valid
-expect CaptureModels.denial_action("turn", [0, 1]) == Valid
-expect CaptureModels.denial_action("cancelEffect", [0]) == Malformed
+expect CaptureModels.denial_snapshot([1, 1, 9007199254740991, -1])
+expect !CaptureModels.denial_snapshot([1, 1, 9007199254740992, 0])
+expect !CaptureModels.denial_snapshot([1, 1, 0, 0])
+expect !CaptureModels.denial_snapshot([1, 1, 1, -2])
+expect !CaptureModels.denial_snapshot([2, 1, 1, -1])
+expect !CaptureModels.denial_snapshot([1, 2, 1, -1])
+expect CaptureModels.denial_action("deny", [1, 1, 1]) == Valid
+expect CaptureModels.denial_action("denialDelivered", [1, 253]) == Valid
+expect CaptureModels.denial_action("turn", [1]) == Valid
+expect CaptureModels.denial_action("cancelEffect", []) == Malformed
 expect CaptureModels.denial_action("send", []) == Unknown
 
-expect CaptureModels.request_snapshot([1, 1, 7, 2, 8, 0, 1, 0, 0])
-expect !CaptureModels.request_snapshot([1, 1, 7, 2, 8, 2, 1, 0, 0])
-expect CaptureModels.request_action("fileAnswerPosted", [7, 2]) == Valid
-expect CaptureModels.request_action("deliverWork", [7, 2, 10, 1, 2, 7, 1]) == Valid
-expect CaptureModels.request_action("deliverWork", [7, 2, 10, 2, 2, 7, 1]) == Malformed
+expect CaptureModels.request_snapshot([1, 1, 7, 8, 0, 1, 0, 0])
+expect !CaptureModels.request_snapshot([1, 1, 7, 8, 2, 1, 0, 0])
+expect CaptureModels.request_action("fileAnswerPosted", [7]) == Valid
+expect CaptureModels.request_action("deliverWork", [7, 10, 1, 2, 7]) == Valid
+expect CaptureModels.request_action("deliverWork", [7, 10, 2, 2, 7]) == Malformed
 
 expect CaptureModels.effect_snapshot([1, -12, 107])
-expect CaptureModels.effect_snapshot([1, 4294967295, 65535])
-expect !CaptureModels.effect_snapshot([1, 4294967296, 65535])
+expect CaptureModels.effect_snapshot([1, 9007199254740991, 65535])
+expect !CaptureModels.effect_snapshot([1, 9007199254740992, 65535])
 expect !CaptureModels.effect_snapshot([1, 1, 65536])
 expect !CaptureModels.effect_snapshot([2, 1, 8])
 expect CaptureModels.effect_action("resultPosted", [1, 8, 5]) == Valid

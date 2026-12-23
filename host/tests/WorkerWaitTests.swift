@@ -49,7 +49,7 @@ enum WorkerWaitTests {
     }
 
     /// A job that waits until `roc_test_wake(index)`. Its request is `index + 1`.
-    private static func start(_ index: Int, id: UInt32? = nil, timeout: UInt32 = 0, preparing: Bool = false) -> [UInt8] {
+    private static func start(_ index: Int, id: UInt64? = nil, timeout: UInt32 = 0, preparing: Bool = false) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, "wait")
         Wire.putU32(&body, 4)  // input byte count
@@ -63,7 +63,7 @@ enum WorkerWaitTests {
             Wire.putU32(&body, 4)  // its share of the input
             Wire.putU32(&body, 0)  // and of the files
         }
-        return ServiceTableTests.effect(id ?? UInt32(index) + 1, kind: 8, body: body)
+        return ServiceTableTests.effect(id ?? UInt64(index) + 1, kind: 8, body: body)
     }
 
     private static func wait(_ why: @autoclosure () -> String, until done: () -> Bool) throws {
@@ -253,7 +253,7 @@ enum WorkerWaitTests {
         try withService(job: roc_test_endless_job) { host, service in
             let count = 16
             for index in 0..<count {
-                let id = UInt32(index) + 1, timesOut = index % 2 == 1
+                let id = UInt64(index) + 1, timesOut = index % 2 == 1
                 host.apply([0] + start(index, timeout: timesOut ? 5 : 0), layout: false)
                 service.pumpWork()
                 try check(service.work.schedule.running == 1, "No thread was left for job \(id): \(service.updatedJobSummary())")
@@ -276,7 +276,7 @@ enum WorkerWaitTests {
             try wait("Not every job could wait: \(service.updatedJobSummary())") { asleep(service) == count }
             let seen = service.work.workers.values.map { Seen(worker: $0) }
             // Some are cancelled, and the host goes with the rest.
-            host.apply([0] + (0..<count / 2).flatMap { ServiceTableTests.cancel(UInt32($0) + 1) }, layout: false)
+            host.apply([0] + (0..<count / 2).flatMap { ServiceTableTests.cancel(UInt64($0) + 1) }, layout: false)
             try wait("A cancelled job kept its thread: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 }
             try check(service.work.schedule.counts.stopped == count / 2 && service.work.schedule.asleep == count / 2,
                       "A cancel stopped another job: \(service.updatedJobSummary())")
@@ -303,7 +303,7 @@ enum WorkerWaitTests {
         try withService(preparation: roc_test_ending_preparation) { host, service in
             let fault = Wire.serviceAnswer(tag: 11, [WorkFault.appCrash.rawValue], handleCount: 0, last: true)
             for id in 1...2 {
-                host.apply([0] + start(Int(ROC_TEST_CRASHES), id: UInt32(id), preparing: true), layout: false)
+                host.apply([0] + start(Int(ROC_TEST_CRASHES), id: UInt64(id), preparing: true), layout: false)
                 try wait("Job \(id) had no answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == id }
                 try check(ServiceTableTests.received[id - 1].bytes == fault && service.work.schedule.counts.lost == id, "Job \(id) was not lost.")
             }
@@ -334,7 +334,7 @@ enum WorkerWaitTests {
     private static func prepareAgain(_ host: Host, _ service: WorkService) throws {
         let answers = ServiceTableTests.received.count, before = preparations()
         for more in 1...2 {
-            host.apply([0] + start(Int(ROC_TEST_PREPARES), id: UInt32(90 + more), preparing: true), layout: false)
+            host.apply([0] + start(Int(ROC_TEST_PREPARES), id: UInt64(90 + more), preparing: true), layout: false)
             try wait("The next job did not run: \(service.updatedJobSummary())") { ServiceTableTests.received.count == answers + more }
         }
         try check(service.work.schedule.counts.answered == 2 && preparations() == before + 1, "The next job was lost: \(service.updatedJobSummary())")

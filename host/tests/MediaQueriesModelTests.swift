@@ -9,10 +9,10 @@ enum MediaQueriesModelTests {
 
     @MainActor private struct Replay {
         var media = MediaQueries()
-        var first: Set<UInt32> = []
+        var first: Set<UInt64> = []
         var sent: [MediaQueries.Update] = []
-        var previous: [UInt32: Bool] = [:]
-        var firstSent: Set<UInt32> = []
+        var previous: [UInt64: Bool] = [:]
+        var firstSent: Set<UInt64> = []
         var sample: [UInt8] = []
         var refused = false
 
@@ -30,11 +30,11 @@ enum MediaQueriesModelTests {
             case "boot":
                 media.boot(Dictionary(uniqueKeysWithValues: queries.map { ($0, false) }))
             case "subscribe":
-                let id = UInt32(try pick("id"))
+                let id = UInt64(try pick("id"))
                 refused = !media.subscribe(id, query: String(try pick("query")))
                 if !refused { first.insert(id) }
             case "cancelEffect":
-                let id = UInt32(try pick("id"))
+                let id = UInt64(try pick("id"))
                 media.cancelEffect(id)
                 first.remove(id)
             case "settingChanged":
@@ -70,7 +70,7 @@ enum MediaQueriesModelTests {
             func queryMap(_ map: [String: Bool]) -> ItfValue {
                 .map(Dictionary(uniqueKeysWithValues: map.map { (.int(Int($0.key)!), .bool($0.value)) }))
             }
-            func idSet(_ ids: Set<UInt32>) -> ItfValue {
+            func idSet(_ ids: Set<UInt64>) -> ItfValue {
                 .set(Set(ids.map { .int(Int($0)) }))
             }
             return .record(["state": .record([
@@ -173,12 +173,12 @@ enum MediaQueriesModelTests {
             let names = (0..<32).map(String.init)
             let boot = names.map { _ in next().isMultiple(of: 2) }
             var values = boot
-            var subscriptions: [UInt32: (query: Int, last: Bool)] = [:]
+            var subscriptions: [UInt64: (query: Int, last: Bool)] = [:]
             var media = MediaQueries()
             media.boot(Dictionary(uniqueKeysWithValues: zip(names, boot)))
             for turn in 0..<4096 {
                 let index = Int(next() % 32)
-                let id = next() % 64
+                let id = UInt64(next() % 64)
                 switch next() % 5 {
                 case 0:
                     if subscriptions[id] == nil {

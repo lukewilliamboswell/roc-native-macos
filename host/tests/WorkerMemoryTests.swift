@@ -84,7 +84,7 @@ enum WorkerMemoryTests {
         installWorkerHooks()
         defer { workerRuntimeHooks = nil }
         try ServiceTableTests.recording(configure: { $0.workCall = work }) { host in
-            for (id, limit, fault) in [(UInt32(1), UInt32(8), true), (2, 16, false), (3, 0, false)] {
+            for (id, limit, fault) in [(UInt64(1), UInt32(8), true), (2, 16, false), (3, 0, false)] {
                 var body: [UInt8] = []
                 Wire.putStr(&body, "memory")
                 Wire.putU32(&body, 1)

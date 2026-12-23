@@ -4,7 +4,7 @@ import os
 /// carries a label, file name, task name, payload or other app-supplied text.
 package final class Signposts: Sendable {
     package enum Event: Equatable, Sendable {
-        case turn(id: Int64, kind: UInt8, node: UInt32, handler: UInt32)
+        case turn(id: Int64, kind: UInt8, node: UInt32, handler: Int64)
         case sync(changed: Int)
         case job(id: Int64)
         case frame

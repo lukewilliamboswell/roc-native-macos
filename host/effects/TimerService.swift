@@ -13,7 +13,7 @@ final class TimerService: ServiceHandler {
         self.clock = clock
     }
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.isEmpty, progressMS == 0 else { fatal("a timer expects no handles or progress") }
         let ms = r.u32()
         let repeats = kind == 4

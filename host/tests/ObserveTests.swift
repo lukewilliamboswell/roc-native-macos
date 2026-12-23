@@ -253,7 +253,7 @@ enum ObserveTests {
                 let session = try record(.init(detail: .summary, lossless: true, destination: directory + "/work.db"))
                 defer { session.writer.stop() }
                 let requests = Requests(pending: Pending(), recordsWork: true)
-                @MainActor func ask(_ id: UInt32, _ reads: Int, _ end: @MainActor (ServiceRequest) -> Void) throws {
+                @MainActor func ask(_ id: UInt64, _ reads: Int, _ end: @MainActor (ServiceRequest) -> Void) throws {
                     requests.begin(id, kind: 11, handler: nil, allowsUpdates: false) {
                         EffectObservation(session, id: id, kind: 11, request: $0)
                     }
@@ -267,25 +267,25 @@ enum ObserveTests {
                     requests.answered($0, payload: payload, last: true)
                     requests.finish($0)
                 }
-                try ask(5, 2) { _ in requests.cancel(5, cancelHeld: { _ in false }, drop: { _ in }) }
-                try ask(5, 0) {
+                try ask(6, 2) { _ in requests.cancel(6, cancelHeld: { _ in false }, drop: { _ in }) }
+                try ask(7, 0) {
                     requests.answered($0, payload: payload, last: true)
                     requests.finish($0)
                 }
                 // What outlives the request has a row of its own, once nobody
                 // works for it any more. So has the state a job prepared.
-                requests.begin(7, kind: 8, handler: nil, allowsUpdates: false) {
-                    EffectObservation(session, id: 7, kind: 8, request: $0)
+                requests.begin(8, kind: 8, handler: nil, allowsUpdates: false) {
+                    EffectObservation(session, id: 8, kind: 8, request: $0)
                 }
-                var late = requests[7]?.work
+                var late = requests[8]?.work
                 late?.setPreparing(true)
                 late?.count(.fileRead, by: 4)
                 late?.count(.mainWake)
                 late?.setPreparing(false)
-                requests.cancel(7, cancelHeld: { _ in false }, drop: { _ in })
+                requests.cancel(8, cancelHeld: { _ in false }, drop: { _ in })
                 late?.count(.fileRead, by: 8)
                 late = nil
-                try ask(6, 1) { _ in requests.teardown() }
+                try ask(9, 1) { _ in requests.teardown() }
                 try check(session.writer.stop() == .complete, "Recording failed.")
                 let db = try SqliteLibrary(path: session.output.path, flags: SqliteLibrary.reader)
                 let rows = try db.prepare("""
@@ -294,10 +294,10 @@ enum ObserveTests {
                     ORDER BY e.id, w.part, w.op
                     """)
                 for expected in ["5 completed request file-read 3", "5 completed request file-read-bytes 30",
-                                 "5 cancelled request file-read 2", "5 cancelled request file-read-bytes 20",
-                                 "7 cancelled after-end file-read 8", "7 cancelled prepare file-read 4",
-                                 "7 cancelled request main-wake 1",
-                                 "6 cancelled request file-read 1", "6 cancelled request file-read-bytes 10"] {
+                                 "6 cancelled request file-read 2", "6 cancelled request file-read-bytes 20",
+                                 "8 cancelled after-end file-read 8", "8 cancelled prepare file-read 4",
+                                 "8 cancelled request main-wake 1",
+                                 "9 cancelled request file-read 1", "9 cancelled request file-read-bytes 10"] {
                     try check(try rows.step() && rows.text(0) == expected, "Expected \(expected).")
                 }
                 try check(try !rows.step(), "A request that did nothing has counts, or kept those of an earlier use of its id.")
@@ -439,7 +439,8 @@ enum ObserveTests {
                 let event = QueuedEvent(node: node, handler: 0, payload: [tag])
                 try check(ObserveTick.kind(event, handles: false) == kind, "Wrong turn kind for \(tag).")
             }
-            let answer = QueuedEvent(node: node, handler: 3, payload: [254])
+            let answer = QueuedEvent(node: node, handler: 0, payload: [254],
+                                     service: ServiceDelivery(request: ServiceRequest(id: 3), last: true, handles: [], timer: false))
             try check(ObserveTick.kind(answer, handles: false) == "effect-answer", "Misclassified service answer.")
             try check(ObserveTick.kind(answer, handles: true) == "handles", "Missed worker handles.")
         },

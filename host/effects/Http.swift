@@ -44,7 +44,7 @@ let maxHttpRedirects = 20
 final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// What the queue keeps for one task: plain data, owned by the queue.
     final class Transfer {
-        let id: UInt32
+        let id: UInt64
         let noStore: Bool
         let progress: Bool
         let timing: EffectJob?
@@ -54,7 +54,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
         var failure: [UInt8]?
         var redirectResponse: HTTPURLResponse?
         var total: UInt64?
-        init(id: UInt32, noStore: Bool, progress: Bool, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
+        init(id: UInt64, noStore: Bool, progress: Bool, observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) {
             self.work = work
             timing = token.map(EffectJob.init)
             self.id = id
@@ -71,9 +71,9 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Called on the main thread with a result crossing, a terminal payload,
     /// or a progress report. The delegate has already recorded the span.
-    @MainActor var measured: (UInt32, URLSessionTask, EffectJob.Result) -> Void = { _, _, _ in }
-    @MainActor var finished: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
-    @MainActor var progressed: (UInt32, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
+    @MainActor var measured: (UInt64, URLSessionTask, EffectJob.Result) -> Void = { _, _, _ in }
+    @MainActor var finished: (UInt64, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
+    @MainActor var progressed: (UInt64, URLSessionTask, [UInt8]) -> Void = { _, _, _ in }
 
     #if HOST_TEST
     @MainActor var startsSuspended = false
@@ -89,7 +89,7 @@ final class HttpTransport: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     /// Main thread: make the task and hand it to the queue, which records it
     /// and resumes it.
-    @MainActor func start(id: UInt32, _ request: URLRequest, noStore: Bool, progress: Bool,
+    @MainActor func start(id: UInt64, _ request: URLRequest, noStore: Bool, progress: Bool,
                           observing token: ObservedEffect? = nil, counting work: RequestWork? = nil) -> URLSessionTask {
         live = true
         let task = session.dataTask(with: request)

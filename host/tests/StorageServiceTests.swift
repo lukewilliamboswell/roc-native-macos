@@ -21,15 +21,17 @@ enum StorageServiceTests {
             defer { SessionStorage.values.removeValue(forKey: key) }
             var body: [UInt8] = []
             Wire.putStr(&body, key)
+            var id: UInt64 = 0
             @MainActor func start(_ value: String) {
+                id += 1
                 SessionStorage.values[key] = value
-                requests.begin(1, kind: 17, handler: storage, allowsUpdates: false)
+                requests.begin(id, kind: 17, handler: storage, allowsUpdates: false)
                 var reader = Reader(body)
-                storage.start(id: 1, kind: 17, progressMS: 0, handles: [], &reader)
+                storage.start(id: id, kind: 17, progressMS: 0, handles: [], &reader)
             }
 
             start("old")
-            requests.cancel(1, cancelHeld: { _ in false }, drop: { _ in })
+            requests.cancel(id, cancelHeld: { _ in false }, drop: { _ in })
             start("current")
             let queued = callbacks
             callbacks.removeAll()
@@ -37,7 +39,7 @@ enum StorageServiceTests {
             start("retired")
             requests.teardown()
             callbacks.forEach { $0() }
-            try check(delivered == [Array("current".utf8)] && requests[1] == nil && pending.requests == 0,
+            try check(delivered == [Array("current".utf8)] && requests[id] == nil && pending.requests == 0,
                       "A cancelled or retired storage read reached its answer.")
         },
     ]

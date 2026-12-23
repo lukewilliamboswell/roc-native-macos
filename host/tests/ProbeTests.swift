@@ -14,9 +14,9 @@ enum ProbeTests {
         case applied(commands: Int, nodes: Int)
         case layout(Bool)
         case ended
-        case started(UInt32, UInt16)
-        case answered(UInt32, Bool, Int)
-        case finished(UInt32, UInt16, RequestEnd, UInt64)
+        case started(UInt64, UInt16)
+        case answered(UInt64, Bool, Int)
+        case finished(UInt64, UInt16, RequestEnd, UInt64)
     }
 
     private final class Recorder: Probe {
@@ -35,11 +35,11 @@ enum ProbeTests {
         }
         func layoutEnded(measured: Bool, at: UInt64) { record(.layout(measured), at) }
         func turnEnded(at: UInt64) { record(.ended, at) }
-        func requestStarted(id: UInt32, kind: UInt16, at: UInt64) { record(.started(id, kind), at) }
-        func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64) {
+        func requestStarted(id: UInt64, kind: UInt16, at: UInt64) { record(.started(id, kind), at) }
+        func requestAnswered(id: UInt64, last: Bool, bytes: Int, at: UInt64) {
             record(.answered(id, last, bytes), at)
         }
-        func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {
+        func requestEnded(id: UInt64, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {
             record(.finished(id, kind, outcome, elapsed), at)
         }
     }
@@ -76,7 +76,7 @@ enum ProbeTests {
                 "First display disagrees with the recorded interval at a half-tenth.")
         },
         Case("ProbeTests.reportsTheBatchAndLayoutInOrder") {
-            // Protocol 26: mount one text node, then change its text.
+            // Protocol 27: mount one text node, then change its text.
             var batch: [UInt8] = [0, 8]
             for id: UInt32 in [1, 0, 0] { Wire.putU32(&batch, id) }
             batch.append(0)

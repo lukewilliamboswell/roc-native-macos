@@ -102,7 +102,7 @@ final class MediaService: ServiceHandler {
 
     func allowsUpdates(_ kind: UInt16) -> Bool { kind == 16 }
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.isEmpty, progressMS == 0 else { fatal("an environment request expects no handles or progress") }
         guard let request = context.requests[id]?.request else { return }
         if kind == 16 {
@@ -128,7 +128,7 @@ final class MediaService: ServiceHandler {
         }
     }
 
-    func cancel(_ id: UInt32) -> Bool { media.cancelEffect(id) }
+    func cancel(_ id: UInt64) -> Bool { media.cancelEffect(id) }
 
     func teardown() {
         appearanceObserver?.invalidate()

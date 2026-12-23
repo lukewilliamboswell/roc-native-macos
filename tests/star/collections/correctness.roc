@@ -348,14 +348,14 @@ valid_ranges = |sample| {
 valid_gestures : U64, U64, U64 -> Bool
 valid_gestures = |number, order, place| {
 	by = place.to_i64_wrap()
-	[Only(place), Toggle(place), ToggleAlone(place), ToggleFocus, Extend(place), Everything, Nothing, Step({ by, extend: Bool.False }), Step({ by: 0 - by, extend: Bool.True }), Activate(Focus), Activate(At(place))].all(
+	[Only(place), Toggle(place), ToggleAlone(place), ToggleFocus, Extend(place), Drag({ from: place, to: number }), Drag({ from: number, to: place }), Everything, Nothing, Step({ by, extend: Bool.False }), Step({ by: 0 - by, extend: Bool.True }), Activate(Focus), Activate(At(place))].all(
 		|gesture| ListWords.parse_gesture(ListWords.gesture_word({ number, order, gesture })) == Ok({ number, order, gesture }),
 	)
 }
 
 expect valid_gestures(1, 0, 0) and valid_gestures(U64.highest, 7, 99_999)
 
-expect ["", "1", "1 2", "1 2 only", "1 2 only x", "1 2 only 03", "1 2 only 3 4", "1 2 everything 3", "1 2 step", "1 2 step +1", "-1 2 only 3", "1  2 only 3", "1 2 Only 3"].all(
+expect ["", "1", "1 2", "1 2 only", "1 2 only x", "1 2 only 03", "1 2 only 3 4", "1 2 drag 3", "1 2 drag 3 04", "1 2 everything 3", "1 2 step", "1 2 step +1", "-1 2 only 3", "1  2 only 3", "1 2 Only 3"].all(
 	|bad| ListWords.parse_gesture(bad) == Err(BadGesture(bad)),
 )
 

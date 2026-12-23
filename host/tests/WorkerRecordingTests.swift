@@ -26,7 +26,7 @@ enum WorkerRecordingTests {
         let recording = try Observe(options: .init(lossless: true, destination: directory.path), onFailure: { print($0) }, onLimit: {})
         defer { recording.writer.stop() }
         let ui = recording.ui
-        func timing(_ name: String, _ id: UInt32) -> WorkerJobTiming {
+        func timing(_ name: String, _ id: UInt64) -> WorkerJobTiming {
             let timing = WorkerJobTiming(ObservedEffect(recording, id: id, kind: 8), task: name)
             timing.started = timing.queued
             return timing
@@ -101,26 +101,26 @@ enum WorkerRecordingTests {
             host.apply([0] + ServiceTableTests.cancel(4), layout: false)
             try check(service.work.schedule.counts.stopped == 0 && service.work.heldAnswers?.count == 0
                       && host.pending.requests == 0, "Cancelling a held answer kept it, or stopped a worker that was done.")
-            host.apply([0] + effect(4), layout: false)
+            host.apply([0] + effect(5, input: 1), layout: false)
             try waitForHeld(1)
             try releaseHold()
-            try check(ServiceTableTests.received.map(\.id) == [1, 3, 4] && host.pending.requests == 0,
+            try check(ServiceTableTests.received.map(\.id) == [1, 3, 5] && host.pending.requests == 0,
                       "Superseding a held answer delivered a stale frame or lost the replacement.")
 
             try startHold()
-            host.apply([0] + effect(5, timeout: 60_000), layout: false)
+            host.apply([0] + effect(6, input: 1, timeout: 60_000), layout: false)
             try waitForHeld(1)
             try check(service.work.schedule.nextDeadline == nil && service.work.schedule.running == 0,
                       "A held answer kept its job's deadline or its worker's slot.")
             try releaseHold()
-            try check(ServiceTableTests.received.map(\.id) == [1, 3, 4, 5], "A job that ended in time had no answer.")
+            try check(ServiceTableTests.received.map(\.id) == [1, 3, 5, 6], "A job that ended in time had no answer.")
             try startHold()
 
-            host.apply([0] + effect(1), layout: false)
+            host.apply([0] + effect(7, input: 1), layout: false)
             try waitForHeld(1)
             host.stop()
             try check(service.work.heldAnswers == nil && host.pending.requests == 0
-                      && ServiceTableTests.received.map(\.id) == [1, 3, 4, 5],
+                      && ServiceTableTests.received.map(\.id) == [1, 3, 5, 6],
                       "Teardown retained or delivered a held answer.")
         }
     }
@@ -162,12 +162,12 @@ enum WorkerRecordingTests {
             workerRecordingRelease.signal()
             try MainLoop.wait { service.work.schedule.counts.dropped == 1 }
             try check(host.pending.requests == 0, "The finishing worker leaked its pending-work claim.")
-            host.apply([0] + effect(6, timeout: 60_000), layout: false)
-            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 6 }
+            host.apply([0] + effect(5, timeout: 60_000), layout: false)
+            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 5 }
             weak let timedWorker = service.work.workers.values.first
-            try expire(6, service)
-            try MainLoop.wait { ServiceTableTests.received.map(\.id) == [1, 4, 6] }
-            releasedAt[6] = capture.now()
+            try expire(5, service)
+            try MainLoop.wait { ServiceTableTests.received.map(\.id) == [1, 4, 5] }
+            releasedAt[5] = capture.now()
             workerRecordingRelease.signal()
             try MainLoop.wait { timedWorker == nil }
 
@@ -177,10 +177,10 @@ enum WorkerRecordingTests {
             let boxes = try (0..<pageHandleCapacity).map { _ in
                 try require(host.pageHandles.mint(file, as: .file), "Could not fill the page's file table.")
             }
-            host.apply([0] + effect(9, file: RocBoxU64.value(of: boxes[0])), layout: false)
+            host.apply([0] + effect(6, file: RocBoxU64.value(of: boxes[0])), layout: false)
             try MainLoop.wait { ServiceTableTests.received.count == 4 }
             let fault = Wire.serviceAnswer(tag: 11, [WorkFault.resourceLimit.rawValue], handleCount: 0, last: true)
-            try check(ServiceTableTests.received.last == .init(id: 9, bytes: fault),
+            try check(ServiceTableTests.received.last == .init(id: 6, bytes: fault),
                       "A worker file rejected by the page must answer with ResourceLimit.")
             try check(host.pageHandles.liveCount(of: .file) == pageHandleCapacity,
                       "The worker reply changed the full file table.")
@@ -188,15 +188,15 @@ enum WorkerRecordingTests {
 
             // Retire the host with a stopped job and a finishing job still
             // inside their guards. Both must be recorded before either exits.
-            host.apply([0] + effect(8), layout: false)
-            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 8 }
-            weak let stoppedWorker = service.work.workers.values.first
-            host.apply([0] + ServiceTableTests.cancel(8), layout: false)
-            host.apply([0] + effect(7, finish: true), layout: false)
+            host.apply([0] + effect(7), layout: false)
             try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 7 }
+            weak let stoppedWorker = service.work.workers.values.first
+            host.apply([0] + ServiceTableTests.cancel(7), layout: false)
+            host.apply([0] + effect(8, finish: true), layout: false)
+            try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == 8 }
             weak let finishingWorker = service.work.workers.values.first
             weak let finishingJob = service.work.jobs.values.first
-            host.apply([0] + ServiceTableTests.cancel(7) + effect(5), layout: false)
+            host.apply([0] + ServiceTableTests.cancel(8) + effect(9), layout: false)
             host.stop()
             shutdownEnd = capture.now()
             try check(service.work.workers.isEmpty && finishingJob == nil && host.pending.requests == 0,
@@ -204,23 +204,23 @@ enum WorkerRecordingTests {
             workerRecordingRelease.signal()
             workerRecordingReleaseStopped.signal()
             try MainLoop.wait { finishingWorker == nil && stoppedWorker == nil }
-            try check(ServiceTableTests.received.map(\.id) == [1, 4, 6, 9], "A stopped worker delivered an answer.")
+            try check(ServiceTableTests.received.map(\.id) == [1, 4, 5, 6], "A stopped worker delivered an answer.")
         }
         try check(capture.writer.stop() == .complete, "The worker capture failed to close.")
         let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
         try checkJobs(db, releasedAt: releasedAt, shutdownEnd: shutdownEnd)
         try checkActions(db)
         // 3 left while it waited, and the pool had been asked to look for it.
-        // Cancelling 2 asks the pool to look again, and later 2 answers. 6 was
+        // Cancelling 2 asks the pool to look again, and later 2 answers. 5 was
         // stopped, which the main thread hears later.
         let wakes = try db.prepare("""
             SELECT group_concat(line, ', ') FROM (
               SELECT w.id || ' ' || r.part || ' ' || r.count AS line
               FROM request_work r JOIN (SELECT DISTINCT request, effect_id AS id FROM effects) w ON w.request = r.request
-              WHERE r.op = 'main-wake' AND w.id IN (2, 3, 6) ORDER BY w.id, r.part)
+              WHERE r.op = 'main-wake' AND w.id IN (2, 3, 5) ORDER BY w.id, r.part)
             """)
         let found = try wakes.step() ? wakes.text(0) ?? "" : ""
-        try check(found == "2 after-end 2, 2 request 1, 3 after-end 1, 6 after-end 1, 6 request 2", "The jobs woke the main thread otherwise: \(found).")
+        try check(found == "2 after-end 2, 2 request 1, 3 after-end 1, 5 after-end 1, 5 request 2", "The jobs woke the main thread otherwise: \(found).")
         let summary = try ObserveSummary(db: db).render()
         try check(summary.contains("9 jobs, 1 ok,"), "The summary counted the rejected file reply as a success.")
     }
@@ -237,7 +237,7 @@ enum WorkerRecordingTests {
         try ServiceTableTests.recording(configure: { $0.workCall = waitingForDatabaseStub }) { host in
             let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
             service.work.schedule.limit = 1
-            for id in 1...3 as ClosedRange<UInt32> {
+            for id in 1...3 as ClosedRange<UInt64> {
                 host.apply([0] + effect(id, timeout: id == 2 ? 60_000 : 0, memory: id == 3 ? 1 : 0), layout: false)
                 try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == id }
                 if id == 1 { host.apply([0] + ServiceTableTests.cancel(id), layout: false) }
@@ -255,7 +255,7 @@ enum WorkerRecordingTests {
     }
 
     /// End a job with a 60 s timeout, as the pool's timer would.
-    private static func expire(_ id: UInt32, _ service: WorkService) throws {
+    private static func expire(_ id: UInt64, _ service: WorkService) throws {
         let job = try require(service.work.requested[id], "Job \(id) was not in flight.")
         try check(service.work.schedule.nextDeadline == job.end(after: 60_000), "The pool's timer had another job's deadline.")
         service.endOverdue(at: job.end(after: 60_000))
@@ -263,11 +263,11 @@ enum WorkerRecordingTests {
 
     private static let task = String(repeating: "a", count: 127) + "é"
 
-    private static func effect(_ id: UInt32, timeout: UInt32 = 0, finish: Bool = false, file: UInt64? = nil, memory: UInt32 = 0) -> [UInt8] {
+    private static func effect(_ id: UInt64, input: UInt8? = nil, timeout: UInt32 = 0, finish: Bool = false, file: UInt64? = nil, memory: UInt32 = 0) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, task)
         Wire.putU32(&body, 1)
-        body.append(UInt8(id))
+        body.append(input ?? UInt8(id))
         Wire.putU32(&body, file == nil ? 0 : 1)
         if file != nil {
             Wire.putU64(&body, 0)
@@ -292,9 +292,9 @@ enum WorkerRecordingTests {
             """)
         let expected = [
             ("ok", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"),
-            ("cancelled", "cpu", "ui"), ("timeout", "cpu", "ui"), ("cancelled", "none", "ui"),
-            ("timeout", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"),
-            ("failed", "none", "roc-worker-"),
+            ("cancelled", "cpu", "ui"), ("timeout", "cpu", "ui"), ("timeout", "none", "roc-worker-"),
+            ("failed", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"), ("cancelled", "none", "roc-worker-"),
+            ("cancelled", "none", "ui"),
         ]
         for (index, (outcome, wait, thread)) in expected.enumerated() {
             let id = Int64(index + 1)
@@ -310,7 +310,7 @@ enum WorkerRecordingTests {
                       "Worker job \(id) disagrees with its guarded call times.")
             try check(thread == "ui" ? (run == 0 && started == ended) : run > 0,
                       "Worker job \(id) has the wrong execution time for its dispatch state.")
-            if [2, 6, 7, 8].contains(id) {
+            if [2, 5, 7, 8].contains(id) {
                 let terminal = try require(jobs.integer(11), "The effect had no terminal event.")
                 let workEnd = try require(jobs.integer(10), "The job had no guarded call.")
                 try check(terminal < workEnd && workEnd <= ended,
@@ -332,7 +332,7 @@ enum WorkerRecordingTests {
             ("roc-worker-", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
         ])
         try checkActions(db, id: 2, actions: crossing + [("ui", "cancelEffect"), ("roc-worker-", "resultPosted")])
-        try checkActions(db, id: 9, actions: crossing + [
+        try checkActions(db, id: 6, actions: crossing + [
             ("roc-worker-", "resultPosted"), ("ui", "resultDelivered"), ("ui", "workerReplied"), ("ui", "send"),
         ])
     }
@@ -389,9 +389,9 @@ private func workerRecordingStub(_ bytes: RocList, _ handles: RocList) -> RocLis
         rocDealloc(elements - Int(ROC_BOX_U64_LIST_HEADER_BYTES), RocBoxU64.alignment)
         return .ownedBytes(reply)
     }
-    if id == 2 || id >= 6 {
+    if [2, 5, 7, 8].contains(id) {
         workerRecordingEntered.store(id, ordering: .releasing)
-        let release = id == 8 ? workerRecordingReleaseStopped : workerRecordingRelease
+        let release = id == 7 ? workerRecordingReleaseStopped : workerRecordingRelease
         guard release.wait(timeout: .now() + 8) == .success else {
             fatal("The worker recording test did not release the blocked job.")
         }

@@ -22,13 +22,13 @@ package final class HeldEffect {
     }
     package enum State { case pending, answered, cancelled, denied, live }
     package let number: Int
-    package let id: UInt32
+    package let id: UInt64
     package let kind: Kind
     /// The virtual time it was issued at, for timers and HTTP timeouts.
     let issuedAt: Int64
     package fileprivate(set) var state = State.pending
 
-    init(number: Int, id: UInt32, kind: Kind, issuedAt: Int64) {
+    init(number: Int, id: UInt64, kind: Kind, issuedAt: Int64) {
         self.number = number
         self.id = id
         self.kind = kind
@@ -81,7 +81,7 @@ package final class HeldEffects {
     /// An already framed service reply. Deliveries run synchronously:
     /// one can cancel a later member of a timer snapshot.
     package struct Delivery {
-        package let id: UInt32
+        package let id: UInt64
         let number: Int
         package let payload: [UInt8]
         package let last: Bool
@@ -110,7 +110,7 @@ package final class HeldEffects {
         return nil
     }
 
-    package func hold(id: UInt32, _ kind: HeldEffect.Kind) -> HeldEffect? {
+    package func hold(id: UInt64, _ kind: HeldEffect.Kind) -> HeldEffect? {
         // Every HTTP request takes an ordinal, whether it is denied,
         // held or sent live. Grant changes must leave later numbers alone.
         // A timer or interval sent live never needs a grant or an ordinal.
@@ -126,13 +126,13 @@ package final class HeldEffects {
 
     /// Denial takes a number even though the request cannot run. There
     /// is no staged reply to consume and a subsequent cancel leaves it denied.
-    package func deny(id: UInt32, request: HttpRequest) {
+    package func deny(id: UInt64, request: HttpRequest) {
         let effect = HeldEffect(number: issued.count + 1, id: id, kind: .http(request), issuedAt: clock.now)
         effect.state = .denied
         issued.append(effect)
     }
 
-    package func cancelHeld(id: UInt32) -> Bool {
+    package func cancelHeld(id: UInt64) -> Bool {
         guard let effect = issued.first(where: { $0.id == id && $0.state == .pending }) else { return false }
         effect.state = .cancelled
         return true

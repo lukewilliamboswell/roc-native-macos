@@ -11,14 +11,14 @@ import HostObserve
 
 extension Host {
     /// Whether spec mode held the effect instead of letting its handler run it.
-    func hold(id: UInt32, _ what: HeldEffect.Kind) -> Bool {
+    func hold(id: UInt64, _ what: HeldEffect.Kind) -> Bool {
         guard let held, serviceTable[what.service]?.holds(what.service) == true,
               let effect = held.hold(id: id, what) else { return false }
         trace("HELD \(id) as effect #\(effect.number)")
         return true
     }
 
-    func cancelHeld(id: UInt32) -> Bool { held?.cancelHeld(id: id) ?? false }
+    func cancelHeld(id: UInt64) -> Bool { held?.cancelHeld(id: id) ?? false }
 
     func deliverHeld(_ reply: HeldEffects.Delivery) {
         guard let request = request(reply.id) else { return }

@@ -9,7 +9,7 @@ platform ""
 		main : Engine.Program(Store)
 	}
 	exposes [App, Audio, Engine, Files, Grants, Layout, Sqlite, System, SystemFacts, Ui, Wire, Worker]
-	packages { engine: "../../wt-signals-5d398b0d/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
+	packages { engine: "../../wt-signals-bd8bf5a8/engine/main.roc", time: "https://github.com/lukewilliamboswell/roc-time/releases/download/0.6.1/roc-time-BXJSgpnY5WHHL3ww6LnqE4M8K3uYU8p9G5bvvn2pdQAb.tar.zst" }
 	provides {
 		"roc_engine_ask": ask_for_host!,
 		"roc_engine_collect": collect_for_host,
@@ -122,23 +122,23 @@ init_for_host = |boot| {
 ## turn, reusing the previous call's command and work buffers.
 event_for_host : Handle, List(U8), List(U8), U32, U32, List(U8) -> Step
 event_for_host = |boxed, buf, wbuf, node, handler, payload| {
-	(next, cmds, work) = ProgramCore.deliver_event(main, Box.unbox(boxed), buf, wbuf, node, handler, payload)
+	(next, cmds, work) = EngineHost.deliver_event(Box.unbox(boxed), buf, wbuf, node, handler, payload)
 	{ cmds, state: Box.box(next), work }
 }
 
-## Route a handle-bearing event or service result in one turn. The staged
-## handles move into the engine with the call.
+## Route an event that brings handles through one turn. The staged handles
+## move into the engine with the call.
 handles_for_host : Handle, List(U8), List(U8), U32, U32, List(U8), List(Box(U64)) -> Step
 handles_for_host = |boxed, buf, wbuf, node, handler, record, blobs| {
-	(next, cmds, work) = ProgramCore.deliver_handles(main, Box.unbox(boxed), buf, wbuf, node, handler, record, blobs)
+	(next, cmds, work) = EngineHost.deliver_handles(Box.unbox(boxed), buf, wbuf, node, handler, record, blobs)
 	{ cmds, state: Box.box(next), work }
 }
 
-## Run the handler of a service answer in a turn that it shares with the
+## Run the handler of the answer to request `id` in a turn that it shares with the
 ## answers before it and after it. The staged handles move into the engine with
 ## the call. The host calls `settle_for_host` before any other entry.
-collect_for_host : Handle, U32, List(U8), List(Box(U64)) -> Handle
-collect_for_host = |boxed, request, record, blobs| Box.box(ProgramCore.collect_answer(main, Box.unbox(boxed), request, record, blobs))
+collect_for_host : Handle, U64, List(U8), List(Box(U64)) -> Handle
+collect_for_host = |boxed, id, record, handles| Box.box(ProgramCore.collect_answer(main, Box.unbox(boxed), { id, record, handles }))
 
 ## End the shared turn: refresh what its answers wrote, once, and hand over
 ## their commands as one batch.

@@ -35,7 +35,7 @@ enum HttpGrantTests {
         return body
     }
 
-    private static func effect(_ id: UInt32, _ url: String) -> [UInt8] {
+    private static func effect(_ id: UInt64, _ url: String) -> [UInt8] {
         ServiceTableTests.effect(id, kind: 1, body: requestBody(url))
     }
 
@@ -65,7 +65,7 @@ enum HttpGrantTests {
         proposed.setValue("Bearer initial-origin", forHTTPHeaderField: "Authorization")
         let request = proposed
         let decisions = Mutex<[URLRequest?]>([])
-        var finished: [(UInt32, URLSessionTask, [UInt8])] = []
+        var finished: [(UInt64, URLSessionTask, [UInt8])] = []
         transport.finished = { finished.append(($0, $1, $2)) }
         transport.queue.waitUntilAllOperationsAreFinished()
         transport.queue.addOperation {
@@ -92,7 +92,7 @@ enum HttpGrantTests {
                 host.drive(SpecSteps("roc-spec 1"))
                 let denied = ["https://ungranted.test/resource", "https://user@example.test/", "https://%65xample.test/"]
                 for (index, url) in denied.enumerated() {
-                    host.apply([0] + effect(UInt32(index + 1), url), layout: false)
+                    host.apply([0] + effect(UInt64(index + 1), url), layout: false)
                 }
                 host.apply([0] + effect(4, "HTTPS://EXAMPLE.TEST.:443/allowed"), layout: false)
 
@@ -105,25 +105,25 @@ enum HttpGrantTests {
                 try MainLoop.wait { ServiceTableTests.received.count == 3 }
                 let expected = denied.enumerated().map { index, url in
                     let reason = "\(url) is not an origin this app grants in Grants.http"
-                    return ServiceTableTests.Frame(id: UInt32(index + 1),
+                    return ServiceTableTests.Frame(id: UInt64(index + 1),
                         bytes: Wire.serviceAnswer(tag: 253, Array(reason.utf8), handleCount: 0, last: true))
                 }
                 try check(ServiceTableTests.received == expected && host.request(4) != nil,
                           "Denied HTTP requests did not deliver the expected final reasons.")
             }
         },
-        Case("HttpGrantTests.cancelledDenialCannotAnswerReusedID") {
+        Case("HttpGrantTests.cancelledDenialAnswersNothing") {
             try ServiceTableTests.recording(services(), grants: table()) { host in
                 host.drive(SpecSteps("roc-spec 1"))
-                let id: UInt32 = 10
-                host.apply([0] + effect(id, "https://ungranted.test/")
-                           + ServiceTableTests.cancel(id) + effect(id, "https://example.test/"), layout: false)
-                let current = try require(host.request(id), "No replacement request was registered.")
+                let id: UInt64 = 11
+                host.apply([0] + effect(10, "https://ungranted.test/")
+                           + ServiceTableTests.cancel(10) + effect(id, "https://example.test/"), layout: false)
+                let current = try require(host.request(id), "The later request was not registered.")
                 var drained = false
                 host.post { drained = true }
                 try MainLoop.wait { drained }
                 try check(ServiceTableTests.received.isEmpty && host.request(id) == current,
-                          "A cancelled denial reached the replacement request.")
+                          "A cancelled denial reached the page.")
                 try check(host.held?.issued.map(\.stateName) == ["denied", "pending"],
                           "The cancelled denial changed the held request numbering.")
             }

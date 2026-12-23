@@ -95,7 +95,7 @@ enum TimerServiceTests {
         Case("TimerServiceTests.countsTheTimersThatRun") {
             let requests = Requests(pending: Pending())
             defer { requests.teardown() }
-            for id in 1...UInt32(4) {
+            for id in 1...UInt64(4) {
                 requests.begin(id, kind: id == 4 ? 4 : 3, handler: nil, allowsUpdates: false)
                 requests.start(offMain: requests[id]!.request) {}
             }
@@ -109,7 +109,7 @@ enum TimerServiceTests {
         },
         Case("TimerServiceTests.inputGetsInBeforeManyTimers") {
             let requests = Requests(pending: Pending())
-            var order: [UInt32] = []
+            var order: [UInt64] = []
             let context = ServiceContext(requests: requests, pageHandles: HandleTable(), post: { MainActorFIFO.shared.post($0) },
                                          deliver: { request, _, _, _, _, _ in
                 // Longer turns only mean fewer timers in a pass.
@@ -117,7 +117,7 @@ enum TimerServiceTests {
                 order.append(request.id)
             })
             let timers = TimerService(context, clock: DueClock())
-            let ids = (1...40).map(UInt32.init)
+            let ids = (1...40).map(UInt64.init)
             let input = MainActorOrderTests.InputPort(ran: { order.count })
             defer {
                 input.close()

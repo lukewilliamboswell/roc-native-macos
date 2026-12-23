@@ -24,7 +24,7 @@ final class WorkService: ServiceHandler {
         work.idleWakes = 0
     }
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard progressMS == 0 else { fatal("a worker request expects no progress") }
         startWork(id: id, handles: handles, &r)
     }
@@ -36,7 +36,7 @@ final class WorkService: ServiceHandler {
     /// A file's record is its range, `start:u64 len:u64`, and any other kind has
     /// none. The handles go into the job's message here. A request that cannot
     /// have them all is refused, and moves nothing.
-    func startWork(id: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func startWork(id: UInt64, handles: [UInt64], _ r: inout Reader) {
         guard let request = context.requests[id]?.request else { return }
         let task = r.str()
         let input = r.raw(Int(r.u32()))

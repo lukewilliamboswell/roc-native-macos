@@ -404,8 +404,8 @@ flash detection rule.
 
 `turns.id` identifies one engine call. `tick_id` joins to `ticks.id`
 and `thread_id` to `threads.id`. `node` and `handler` identify the
-recipient. Both are zero on mount. The effect node uses the handler
-as the request number. `answers` counts the answers of services that shared
+recipient. Both are zero on mount. A turn of answers has the effect node, and
+the id of its first request as the handler. `answers` counts the answers of services that shared
 the turn, and is zero for any other. `effect_id` is the request of the first
 of them, and zero for a turn without one. The rows of `effects` with this
 `turn_id` name them all.
@@ -796,8 +796,8 @@ The turn's `handler` is the `effect_id` of the first of its answers. Other than 
 `completed` has the time their work ended, so the wait for the main thread is
 between `completed` and `delivered`. For an HTTP request that is when its
 transfer ended, on the transfer's own thread. A refused request has the time
-of its answer. The host can reuse an `effect_id`.
-`request` is a number of the capture's own for one use of it, and
+of its answer. A page never uses an `effect_id` twice, but a page that reloads
+starts at 1 again. `request` is a number of the capture's own for each request, and
 `worker_jobs.id` is the same number.
 
 A one-way command uses a negative ID local to this capture. It has no

@@ -36,7 +36,7 @@ final class HttpService: ServiceHandler {
     let kinds: [UInt16] = [1]
     private let context: ServiceContext
     private let grants: GrantTable
-    private(set) var flights: [UInt32: HttpFlight] = [:]
+    private(set) var flights: [UInt64: HttpFlight] = [:]
     private(set) lazy var transport: HttpTransport = {
         let transport = HttpTransport(grants: grants)
         transport.measured = { [weak self] id, task, result in
@@ -55,7 +55,7 @@ final class HttpService: ServiceHandler {
 
     func holds(_ kind: UInt16) -> Bool { kinds.contains(kind) }
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard handles.isEmpty else { fatal("an HTTP request expects no handles") }
         guard let ticket = context.requests[id]?.request else { return }
         let request = HttpRequest(&r, progressMS: progressMS)
@@ -89,14 +89,14 @@ final class HttpService: ServiceHandler {
 
     /// CANCEL: untrack first, then stop the transfer. Its completion still
     /// arrives on the main thread, finds no flight and is dropped.
-    func cancel(_ id: UInt32) -> Bool {
+    func cancel(_ id: UInt64) -> Bool {
         guard let flight = flights.removeValue(forKey: id) else { return false }
         flight.stop()
         flight.task.cancel()
         return true
     }
 
-    func expireHttp(id: UInt32) {
+    func expireHttp(id: UInt64) {
         guard let flight = flights.removeValue(forKey: id) else { return }
         flight.stop()
         flight.task.cancel()
@@ -106,7 +106,7 @@ final class HttpService: ServiceHandler {
     }
 
     /// A terminal payload enters Roc only while this very task is tracked.
-    func finishHttp(id: UInt32, task: URLSessionTask, _ payload: [UInt8]) {
+    func finishHttp(id: UInt64, task: URLSessionTask, _ payload: [UInt8]) {
         guard let flight = flights[id], flight.task === task else {
             context.trace("HTTP \(id) completion dropped: no longer tracked")
             return
@@ -119,7 +119,7 @@ final class HttpService: ServiceHandler {
 
     /// A progress report: kept as the one waiting sample, delivered when the
     /// sampling timer fires; a newer report replaces it in place.
-    func progressHttp(id: UInt32, task: URLSessionTask, _ payload: [UInt8]) {
+    func progressHttp(id: UInt64, task: URLSessionTask, _ payload: [UInt8]) {
         guard let flight = flights[id], flight.task === task, flight.progressMs > 0 else { return }
         flight.latest = payload
         guard flight.sample == nil else { return }

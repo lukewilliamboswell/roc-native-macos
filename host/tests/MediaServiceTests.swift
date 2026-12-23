@@ -28,7 +28,7 @@ enum MediaServiceTests {
         stub.keys = .ownedBytes(keys)
     }
 
-    private static func subscribe(_ id: UInt32, _ query: String) -> [UInt8] {
+    private static func subscribe(_ id: UInt64, _ query: String) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, query)
         return ServiceTableTests.effect(id, kind: 16, body: body)
@@ -71,10 +71,10 @@ enum MediaServiceTests {
                 let work = try require(host.requests.specWork, "A spec counts no work.")
                 try set(motion, "false", on: host)
                 host.cancelEffect(id: 7)
-                host.apply([0] + subscribe(7, light) + ServiceTableTests.effect(9, kind: 22), layout: false)
+                host.apply([0] + subscribe(9, light) + ServiceTableTests.effect(10, kind: 22), layout: false)
                 try MainLoop.wait { host.pending.posted == 0 }
                 let frames = ServiceTableTests.received
-                try check(frames.map(\.id) == [8, 9], "A stale update answered a cancelled or re-used id.")
+                try check(frames.map(\.id) == [8, 10], "A stale update answered a cancelled request.")
                 try check(frames[0].bytes == Wire.serviceAnswer(tag: 22, [0], handleCount: 0, last: false),
                           "A media update used the wrong tag, terminal flag or value.")
                 var answer = Reader(frames[1].bytes)
@@ -92,19 +92,19 @@ enum MediaServiceTests {
                 }
                 try check(tags == [1, 2, 3, 4, 6, 7, 8, 9, 10, 11] && answer.done,
                           "An environment snapshot included mount-only sections or trailing bytes.")
-                try check(host.request(8) != nil && host.request(9) == nil,
+                try check(host.request(9) != nil && host.request(10) == nil,
                           "The update closed a subscription or the snapshot left its request open.")
                 try set(motion, "false", on: host)
                 try MainLoop.wait { host.pending.posted == 0 }
                 try check(ServiceTableTests.received == frames, "Setting the same value emitted another update.")
                 try check(work.read().mainWake == 2, "The update and the snapshot are not one wake each: \(work.read().mainWake).")
                 // This one hears first that the value changed since the start.
-                host.apply([0] + subscribe(10, motion), layout: false)
+                host.apply([0] + subscribe(11, motion), layout: false)
                 try MainLoop.wait { host.pending.posted == 0 }
                 let before = work.read().mainWake
                 try set(motion, "true", on: host)
                 try MainLoop.wait { host.pending.posted == 0 }
-                try check(ServiceTableTests.received.dropFirst(2).map(\.id) == [10, 8, 10] && work.read().mainWake == before + 1,
+                try check(ServiceTableTests.received.dropFirst(2).map(\.id) == [11, 8, 11] && work.read().mainWake == before + 1,
                           "An update that two subscriptions share is not one wake.")
             }
         },

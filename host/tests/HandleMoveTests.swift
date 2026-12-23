@@ -116,7 +116,7 @@ enum HandleMoveTests {
                 // have more than the page can hold, with a few to spare.
                 let answers = pageHandleCapacity / workerHandleCapacity + 6
                 page.host.root.listeners["drop"] = (handler: 7, kind: 2, policies: 0)
-                let requests = try (1...UInt32(answers)).map { id in
+                let requests = try (1...UInt64(answers)).map { id in
                     page.host.requests.begin(id, kind: 8, handler: nil, allowsUpdates: false)
                     return try require(page.host.request(id), "The request is not in flight.")
                 }
@@ -147,8 +147,8 @@ enum HandleMoveTests {
                     let service = try require(page.host.serviceTable[8] as? WorkService, "Missing work service.")
                     service.work.heldAnswers = HeldAnswers()
                     let before = endlessEntered.load(ordering: .acquiring)
-                    if !answered { page.start(2, [], .neverEnds) }
-                    page.start(1, [RocBoxU64.value(of: try page.lastBox())], .returns)
+                    if !answered { page.start([], .neverEnds) }
+                    page.start([RocBoxU64.value(of: try page.lastBox())], .returns)
                     try MainLoop.wait {
                         answered ? service.work.heldAnswers?.count == 1 : endlessEntered.load(ordering: .acquiring) > before
                     }
@@ -165,15 +165,15 @@ enum HandleMoveTests {
         },
         Case("HandleMoveTests.aPreparationKeepsNoHandleThatMoves") {
             try page { page in
-                page.start(9, [], .returns, forState: 0, prepares: true)
-                try MainLoop.wait { page.host.request(9) == nil && page.opened == 0 }
+                let id = page.start([], .returns, forState: 0, prepares: true)
+                try MainLoop.wait { page.host.request(id) == nil && page.opened == 0 }
                 try page.expectFault(.contract)
                 try check(probes.withLock { $0.map(\.calls) } == [1], "The refused state did not close what it held.")
             }
         },
         Case("HandleMoveTests.aDroppedMessageClosesOnce") {
             try page { page in
-                /// Send a new resource with request 1, end that request, and
+                /// Send a new resource with a request, end that request, and
                 /// expect one close away from the main thread.
                 @MainActor func ends(_ what: String, _ end: @MainActor (UInt64, MoveProbe) throws -> Void) throws {
                     try page.ask([], .opens)
@@ -185,46 +185,45 @@ enum HandleMoveTests {
                     HandleClosing.drain()
                     try check(probe.calls == 1 && !probe.closedOnMain, "\(what): closed \(probe.calls) times, on the main thread: \(probe.closedOnMain).")
                 }
-                @MainActor func runs(_ id: UInt32) throws {
+                @MainActor func runs() throws -> UInt64 {
                     let before = endlessEntered.load(ordering: .acquiring)
-                    page.start(id, [], .neverEnds)
+                    let id = page.start([], .neverEnds)
                     try MainLoop.wait { endlessEntered.load(ordering: .acquiring) > before }
+                    return id
                 }
 
                 try ends("Cancelled in the queue") { token, _ in
-                    try runs(2)
-                    page.start(1, [token], .returns)
-                    page.cancel(1)
-                    page.cancel(2)
+                    let running = try runs()
+                    page.cancel(page.start([token], .returns))
+                    page.cancel(running)
                 }
                 try ends("Timed out in the queue") { token, _ in
-                    try runs(2)
-                    page.start(1, [token], .returns, timeout: 1)
-                    try MainLoop.wait { page.host.request(1) == nil }
-                    page.cancel(2)
+                    let running = try runs()
+                    let queued = page.start([token], .returns, timeout: 1)
+                    try MainLoop.wait { page.host.request(queued) == nil }
+                    page.cancel(running)
                 }
                 try ends("Stopped while it ran") { token, _ in
                     let before = endlessEntered.load(ordering: .acquiring)
-                    page.start(1, [token], .neverEnds)
+                    let running = page.start([token], .neverEnds)
                     try MainLoop.wait { endlessEntered.load(ordering: .acquiring) > before }
-                    page.cancel(1)
+                    page.cancel(running)
                 }
                 try ends("Answered after its cancel") { token, probe in
-                    page.start(1, [token], .returns, finish: true)
+                    let running = page.start([token], .returns, finish: true)
                     try require(page.host.serviceTable[8] as? WorkService, "Missing work service.").pumpWork()
-                    page.cancel(1)
+                    page.cancel(running)
                 }
                 try ends("Refused a worker") { token, _ in
-                    try runs(2)
-                    page.cancel(2)
+                    page.cancel(try runs())
                     WorkerThread.refusesStacks = true
                     defer { WorkerThread.refusesStacks = false }
-                    page.start(1, [token], .returns)
-                    try MainLoop.wait { page.host.request(1) == nil }
+                    let refused = page.start([token], .returns)
+                    try MainLoop.wait { page.host.request(refused) == nil }
                 }
                 try ends("Torn down in the queue") { token, _ in
-                    try runs(2)
-                    page.start(1, [token], .returns)
+                    _ = try runs()
+                    page.start([token], .returns)
                     page.host.teardownEffects()
                 }
             }
@@ -236,6 +235,7 @@ enum HandleMoveTests {
         defer { workerRuntimeHooks = nil }
         MovePage.received = []
         MovePage.answers = []
+        MovePage.lastRequest = 0
         probes.withLock { $0 = [] }
         var result: T?
         try ServiceTableTests.recording(configure: {
@@ -268,6 +268,7 @@ enum HandleMoveTests {
 private struct MovePage {
     static var received: [UnsafeMutableRawPointer] = []
     static var answers: [[UInt8]] = []
+    static var lastRequest: UInt64 = 0
     let host: Host
     let openedBefore: Int
 
@@ -284,7 +285,11 @@ private struct MovePage {
         host.releaseHandles()
     }
 
-    func start(_ id: UInt32, _ tokens: [UInt64], _ mode: Mode, forState: Int = 0, timeout: UInt32 = 0, finish: Bool = false, prepares: Bool = false) {
+    /// Start a request, and say which one it is.
+    @discardableResult
+    func start(_ tokens: [UInt64], _ mode: Mode, forState: Int = 0, timeout: UInt32 = 0, finish: Bool = false, prepares: Bool = false) -> UInt64 {
+        Self.lastRequest += 1
+        let id = Self.lastRequest
         var body: [UInt8] = []
         Wire.putStr(&body, "test")
         Wire.putU32(&body, 1)
@@ -301,15 +306,16 @@ private struct MovePage {
             Wire.putU32(&body, UInt32(forState))
         }
         host.apply([0] + ServiceTableTests.effect(id, kind: 8, handles: tokens, body: body), layout: false)
+        return id
     }
 
-    func cancel(_ id: UInt32) { host.apply([0] + ServiceTableTests.cancel(id), layout: false) }
+    func cancel(_ id: UInt64) { host.apply([0] + ServiceTableTests.cancel(id), layout: false) }
 
     /// Run one request to its answer.
     func ask(_ tokens: [UInt64], _ mode: Mode, forState: Int = 0, whileItRuns check: () throws -> Void = {}) throws {
-        start(9, tokens, mode, forState: forState)
+        let id = start(tokens, mode, forState: forState)
         try check()
-        try MainLoop.wait { host.request(9) == nil }
+        try MainLoop.wait { host.request(id) == nil }
     }
 
     func expectFault(_ fault: WorkFault) throws {

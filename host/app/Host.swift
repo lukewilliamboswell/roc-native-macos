@@ -273,7 +273,7 @@ package final class Host: NSObject {
         defer { endTick(previous) }
         activatePage(self)
         let v = engine.version
-        if v != 26 { fatal("engine speaks protocol \(v), this host speaks 26") }
+        if v != 27 { fatal("engine speaks protocol \(v), this host speaks 27") }
         // A spec mounts with its own virtual clock and environment.
         timed(.mount) {
             engine.mount(now: specSteps?.clock.now, specEnvironment: specSteps?.environment, grants: grants) { queries in
@@ -776,7 +776,7 @@ package final class Host: NSObject {
             dropServiceDeliveries(for: delivery.request)
         }
         callEngine(in: answers!.turn) {
-            engine.collect(request: event.handler, record: event.payload, handles: delivery.handles)
+            engine.collect(request: delivery.request.id, record: event.payload, handles: delivery.handles)
         }
         if answers!.members.count >= answerLimit { closeAnswers() }
     }
@@ -932,7 +932,7 @@ package final class Host: NSObject {
         let event = running.event
         return Signposts.measure(.turn(id: running.turn?.id ?? 0,
                                        kind: ObserveTick.turnKind(event, handles: running.handles).rawValue,
-                                       node: event?.node ?? 0, handler: event?.handler ?? 0)) {
+                                       node: event?.node ?? 0, handler: event?.recipient ?? 0)) {
             callEngine(call)
         }
     }
@@ -1247,7 +1247,7 @@ package final class Host: NSObject {
                 }
                 recordNodeWrite(n)
             case 14: // CANCEL id
-                let id = r.u32()
+                let id = r.u64()
                 trace("CANCEL id \(id)")
                 cancelEffect(id: id)
             case 18: // REF op node ...
@@ -1306,7 +1306,7 @@ package final class Host: NSObject {
                 let action = r.u8(), generation = r.u64()
                 if action == 1 { opportunities.append(generation) }
             case 32: // SERVICE_FX id kind progress_ms handles body
-                let id = r.u32(), kind = r.u16(), progressMS = r.u32()
+                let id = r.u64(), kind = r.u16(), progressMS = r.u32()
                 trace("SERVICE_FX id \(id) kind \(Int(kind))")
                 var envelope = serviceEnvelope(&r)
                 effect(id: id, kind: kind, progressMS: progressMS, handles: envelope.handles, &envelope.body)

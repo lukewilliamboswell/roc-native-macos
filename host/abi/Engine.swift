@@ -90,7 +90,7 @@ final class EngineInstance {
     /// Run the handler of a service answer in the turn that it shares with
     /// those around it. The record and its handles move into Roc. `settle` ends
     /// the turn, and no other entry may come before it.
-    func collect(request: UInt32, record: [UInt8], handles: [UnsafeMutableRawPointer]) {
+    func collect(request: UInt64, record: [UInt8], handles: [UnsafeMutableRawPointer]) {
         guard let current = state else {
             if dropped { return }
             fatal("an answer before mount")

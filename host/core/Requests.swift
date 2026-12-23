@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 package protocol RequestOwner: AnyObject {
-    func cancel(_ id: UInt32) -> Bool
+    func cancel(_ id: UInt64) -> Bool
 }
 
 @MainActor
@@ -16,8 +16,8 @@ package protocol RequestObservation: AnyObject, Sendable {
     func requestFinished()
 }
 
-/// Page-owned flights. Every asynchronous answer carries the ticket for
-/// the specific use of its wire ID.
+/// The page's requests in flight, by the id that the engine gave each. Every
+/// later request has a larger one.
 @MainActor
 package final class Requests {
     package struct Flight {
@@ -40,10 +40,10 @@ package final class Requests {
     private let pending: Pending
     private let probes: Probes
     private let effectCountChanged: (Int) -> Void
-    private var flights: [UInt32: Flight] = [:]
+    private var flights: [UInt64: Flight] = [:]
     /// How many flights of each kind have a task.
     private var tasks: [UInt16: Int] = [:]
-    private var sequence: UInt64 = 0
+    private var lastID: UInt64 = 0
     /// Whether a recording wants the work of each request.
     private let recordsWork: Bool
     /// Where a spec wants the work of all requests.
@@ -58,25 +58,25 @@ package final class Requests {
         self.effectCountChanged = effectCountChanged
     }
 
-    package subscript(id: UInt32) -> Flight? { flights[id] }
+    package subscript(id: UInt64) -> Flight? { flights[id] }
 
     /// The number of the last request that began.
-    package var latest: UInt64 { sequence }
+    package var latest: UInt64 { lastID }
 
     /// The requests that began after this number, are still open and end by
     /// themselves, besides those of one kind.
     package func open(since number: UInt64, besides kind: UInt16? = nil) -> [ServiceRequest] {
-        flights.values.filter { $0.request.sequence > number && !$0.watches && $0.kind != kind }.map(\.request)
+        flights.values.filter { $0.request.id > number && !$0.watches && $0.kind != kind }.map(\.request)
     }
 
-    package func contains(_ request: ServiceRequest) -> Bool { flights[request.id]?.request == request }
+    package func contains(_ request: ServiceRequest) -> Bool { flights[request.id] != nil }
 
-    package func begin(_ id: UInt32, kind: UInt16, handler: (any RequestOwner)?, allowsUpdates: Bool,
+    package func begin(_ id: UInt64, kind: UInt16, handler: (any RequestOwner)?, allowsUpdates: Bool,
                watches: Bool = false, observe: (ServiceRequest) -> (any RequestObservation)? = { _ in nil }) {
         precondition(!closed)
-        guard flights[id] == nil else { fatal("effect id \(id) is already in flight") }
-        sequence += 1
-        let request = ServiceRequest(id: id, sequence: sequence)
+        guard id > lastID else { fatal("the engine used the request id \(id) again") }
+        lastID = id
+        let request = ServiceRequest(id: id)
         let startedAt = HostClock.now(), observation = observe(request)
         flights[id] = Flight(request: request, kind: kind, handler: handler, startedAt: startedAt,
                              allowsUpdates: allowsUpdates, watches: watches, observation: observation, work: countedWork(for: observation))
@@ -104,14 +104,14 @@ package final class Requests {
     package var outstanding: (posted: Int, claims: Int) { (pending.posted, pending.requests) }
 
     package func holdPending(_ request: ServiceRequest) {
-        guard let flight = flights[request.id], flight.request == request, !flight.holdsPending else { return }
+        guard let flight = flights[request.id], !flight.holdsPending else { return }
         pending.begin(.requests)
         flights[request.id]?.holdsPending = true
     }
 
     package func start(_ request: ServiceRequest, awaitingWork: Bool = false,
                _ operation: @escaping @MainActor @Sendable () async -> Void) {
-        guard let flight = flights[request.id], flight.request == request else { return }
+        guard let flight = flights[request.id] else { return }
         precondition(flight.task == nil)
         if awaitingWork { holdPending(request) }
         tasks[flight.kind, default: 0] += 1
@@ -125,14 +125,14 @@ package final class Requests {
     /// Run `operation` without the main thread, which it wakes itself when it has
     /// an answer.
     package func start(offMain request: ServiceRequest, _ operation: @escaping @Sendable () async -> Void) {
-        guard let flight = flights[request.id], flight.request == request else { return }
+        guard let flight = flights[request.id] else { return }
         precondition(flight.task == nil)
         tasks[flight.kind, default: 0] += 1
         flights[request.id]?.task = Task.detached { await operation() }
     }
 
     package func stopTask(_ request: ServiceRequest) {
-        guard let flight = flights[request.id], flight.request == request else { return }
+        guard let flight = flights[request.id] else { return }
         taskLeft(flight)
         flights[request.id]?.task = nil
         flight.task?.cancel()
@@ -147,7 +147,7 @@ package final class Requests {
     }
 
     package func permits(_ delivery: ServiceDelivery) -> Bool {
-        guard let flight = flights[delivery.request.id], flight.request == delivery.request, !flight.collectedLast else { return false }
+        guard let flight = flights[delivery.request.id], !flight.collectedLast else { return false }
         guard delivery.last || flight.allowsUpdates else { fatal("effect \(delivery.request.id) does not allow an update") }
         return true
     }
@@ -159,7 +159,7 @@ package final class Requests {
     }
 
     package func answered(_ request: ServiceRequest, payload: [UInt8], last: Bool) {
-        guard let flight = flights[request.id], flight.request == request else { return }
+        guard let flight = flights[request.id] else { return }
         if last { flight.work?.end() }
         flight.observation?.answer(payload, last: last)
         probes.report { $0.requestAnswered(id: request.id, last: last, bytes: payload.count, at: $1) }
@@ -176,7 +176,7 @@ package final class Requests {
         flight.recordEnd?("turn")
     }
 
-    package func cancel(_ id: UInt32, cancelHeld: (UInt32) -> Bool, drop: (ServiceRequest) -> Void) {
+    package func cancel(_ id: UInt64, cancelHeld: (UInt64) -> Bool, drop: (ServiceRequest) -> Void) {
         guard let flight = take(id) else { return }
         flight.recordEnd?("cancelEffect")
         flight.work?.end()
@@ -211,7 +211,7 @@ package final class Requests {
         }
     }
 
-    private func take(_ id: UInt32) -> Flight? {
+    private func take(_ id: UInt64) -> Flight? {
         guard let flight = flights.removeValue(forKey: id) else { return nil }
         effectCountChanged(-1)
         taskLeft(flight)

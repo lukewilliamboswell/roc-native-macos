@@ -35,12 +35,14 @@ typedef struct {
     RocList work;
     RocList (*_Nullable workCall)(RocList job, RocList handles);
     // A collected answer calls eventCommands, and then handlesCall if it has
-    // handles and eventCall if not. The node is the effect node. The settle
+    // handles and eventCall if not. The node is the effect node, and the handler is
+    // the request id, which must fit. `answerCall` takes any id instead. The settle
     // that follows returns the commands of all of them.
     // Optionally produce a response from this event before eventCall consumes the payload.
     void (*_Nullable eventCommands)(uint32_t node, uint32_t handler, RocList payload, RocList *_Nonnull out);
     void (*_Nullable eventCall)(uint32_t node, uint32_t handler, RocList payload);
     void (*_Nullable handlesCall)(uint32_t node, uint32_t handler, RocList record, RocList handles);
+    void (*_Nullable answerCall)(uint64_t request, RocList record, RocList handles);
     void (*_Nullable dropCall)(RocBox state, RocList commands, RocList work);
 } EngineStubResults;
 

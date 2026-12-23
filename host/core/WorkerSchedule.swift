@@ -11,8 +11,8 @@
 /// function is parked: its worker holds no thread and leaves its place to
 /// another, so far more workers than the limit can be alive.
 package struct WorkerSchedule {
-    /// A job's id is never used again, and a later job has a larger one. The
-    /// engine reuses its request ids, so this is the request's sequence.
+    /// The id of the job's request. It is never used again, and a later job has
+    /// a larger one.
     package typealias JobID = UInt64
     package typealias WorkerID = Int
 

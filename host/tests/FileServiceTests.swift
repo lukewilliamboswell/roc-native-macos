@@ -278,18 +278,18 @@ enum FileServiceTests {
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing file handle.")
                 defer { host.pageHandles.releaseUnsent(box) }
                 let token = RocBoxU64.value(of: box)
-                @MainActor func read(start: UInt64) -> [UInt8] {
+                @MainActor func read(_ id: UInt64, start: UInt64) -> [UInt8] {
                     var body: [UInt8] = [1]
                     Wire.putU64(&body, start)
                     Wire.putU64(&body, 2)
                     Wire.putU64(&body, 2)
-                    return ServiceTableTests.effect(3, kind: 11, handles: [token], body: body)
+                    return ServiceTableTests.effect(id, kind: 11, handles: [token], body: body)
                 }
 
                 // Other reads have every place, so neither of these starts yet.
                 let gate = DispatchSemaphore(value: 0)
                 for _ in 0..<4 { files.reads.add { _ in gate.wait() } }
-                host.apply([0] + read(start: 0) + ServiceTableTests.cancel(3) + read(start: 2), layout: false)
+                host.apply([0] + read(3, start: 0) + ServiceTableTests.cancel(3) + read(4, start: 2), layout: false)
                 let waiting = files.reads.load.waiting
                 for _ in 0..<4 { gate.signal() }
                 // A read holds two claims, its request's and its job's.
@@ -297,7 +297,7 @@ enum FileServiceTests {
                 try check(waiting == 1, "The cancelled read kept its place in the queue.")
                 try MainLoop.wait { host.pending.requests == 0 }
                 let reply = Wire.serviceAnswer(tag: 16, [3, 4], handleCount: 0, last: true)
-                try check(ServiceTableTests.received == [.init(id: 3, bytes: reply)] && host.request(3) == nil,
+                try check(ServiceTableTests.received == [.init(id: 4, bytes: reply)] && host.request(4) == nil,
                           "The cancelled read answered or kept its flight.")
             }
         },
@@ -392,7 +392,7 @@ enum FileServiceTests {
                 host.requests.specWork = total
                 for reads in 1...2 {
                     let before = total.read()
-                    host.apply([0] + (0..<UInt32(reads)).flatMap { read(3 + $0, token) }, layout: false)
+                    host.apply([0] + (0..<UInt64(reads)).flatMap { read(3 * UInt64(reads) + $0, token) }, layout: false)
                     try MainLoop.wait { host.pending.requests == 0 }
                     let work = WorkCounters.delta(from: before, to: total.read()), count = Int64(reads)
                     try check(work.fileOpen == 0 && work.fileRead == count && work.fileReadBytes == 4 * count && work.mainWake == count,
@@ -428,7 +428,7 @@ enum FileServiceTests {
                 for value: UInt64 in [0, 1, 1] { Wire.putU64(&body, value) }
                 let count = 40, token = RocBoxU64.value(of: box)
                 host.apply([0] + (0..<count).flatMap {
-                    ServiceTableTests.effect(UInt32($0 + 1), kind: 11, handles: [token], body: body)
+                    ServiceTableTests.effect(UInt64($0 + 1), kind: 11, handles: [token], body: body)
                 }, layout: false)
                 try MainLoop.wait { submitted == count }
                 for _ in 0..<places { gate.signal() }
@@ -443,7 +443,7 @@ enum FileServiceTests {
         },
     ]
 
-    private static func read(_ id: UInt32, _ token: UInt64) -> [UInt8] {
+    private static func read(_ id: UInt64, _ token: UInt64) -> [UInt8] {
         var body: [UInt8] = [1]
         for number in [0, 4, 4] as [UInt64] { Wire.putU64(&body, number) }
         return ServiceTableTests.effect(id, kind: 11, handles: [token], body: body)
@@ -606,7 +606,7 @@ enum FileServiceTests {
                 let entry = try require(FileEntry.open("host/tests/corpus/todos-declarations.bin").file, "Missing test file.")
                 let box = try require(host.pageHandles.mint(entry, as: .file), "Missing save handle.")
                 defer { host.pageHandles.releaseUnsent(box) }
-                @MainActor func save(_ id: UInt32, on disk: any Disk) throws {
+                @MainActor func save(_ id: UInt64, on disk: any Disk) throws {
                     var body: [UInt8] = []
                     Wire.putU64(&body, 0)
                     Wire.putU64(&body, entry.size)

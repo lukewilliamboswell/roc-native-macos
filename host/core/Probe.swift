@@ -25,9 +25,9 @@ package protocol Probe: AnyObject {
     func layoutEnded(measured: Bool, at: UInt64)
     func windowsSynced(duration: UInt64)
     func turnEnded(at: UInt64)
-    func requestStarted(id: UInt32, kind: UInt16, at: UInt64)
-    func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64)
-    func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64)
+    func requestStarted(id: UInt64, kind: UInt16, at: UInt64)
+    func requestAnswered(id: UInt64, last: Bool, bytes: Int, at: UInt64)
+    func requestEnded(id: UInt64, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64)
     func pointerMoved(eventTime: Double, at: UInt64)
     func scrolled(duration: UInt64, at: UInt64)
     func windowShown(layout: UInt64, display: UInt64, at: UInt64)
@@ -44,9 +44,9 @@ extension Probe {
     package func layoutEnded(measured: Bool, at: UInt64) {}
     package func windowsSynced(duration: UInt64) {}
     package func turnEnded(at: UInt64) {}
-    package func requestStarted(id: UInt32, kind: UInt16, at: UInt64) {}
-    package func requestAnswered(id: UInt32, last: Bool, bytes: Int, at: UInt64) {}
-    package func requestEnded(id: UInt32, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {}
+    package func requestStarted(id: UInt64, kind: UInt16, at: UInt64) {}
+    package func requestAnswered(id: UInt64, last: Bool, bytes: Int, at: UInt64) {}
+    package func requestEnded(id: UInt64, kind: UInt16, outcome: RequestEnd, elapsed: UInt64, at: UInt64) {}
     package func pointerMoved(eventTime: Double, at: UInt64) {}
     package func scrolled(duration: UInt64, at: UInt64) {}
     package func windowShown(layout: UInt64, display: UInt64, at: UInt64) {}

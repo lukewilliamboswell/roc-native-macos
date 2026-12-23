@@ -13,7 +13,7 @@
     ; A gesture works out once which rows it reaches, not in every row.
     (mark-metrics)
     (select (list-row "Record 6") :shift)
-    (expect-allocations-at-most :dev 523)
+    (expect-allocations-at-most :dev 513)
     (await-work)
     (expect-visible (text "The records changed. Select the range again."))
     (expect-visible (text "1 selected"))
@@ -32,7 +32,7 @@
     (mark-metrics)
     (hold-worker-replies)
     (select (list-row "Record 507") :shift)
-    (expect-allocations-at-most :dev 527)
+    (expect-allocations-at-most :dev 517)
     (await-work)
     (expect-visible (text "4 selected"))
     (expect-selected (list-row "Record 505") true)

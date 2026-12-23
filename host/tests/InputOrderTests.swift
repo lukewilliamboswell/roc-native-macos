@@ -448,7 +448,7 @@ enum InputOrderTests {
                 }
                 let count = 60
                 let answered = { AlertTests.events.count { $0.node == Wire.effectNode } }
-                for id in UInt32(1)...UInt32(count) {
+                for id in UInt64(1)...UInt64(count) {
                     host.requests.begin(id, kind: 3, handler: nil, allowsUpdates: false)
                     let request = try require(host.request(id), "The request is not in flight.")
                     MainActorFIFO.shared.post { host.answer(request, tag: 0, [], last: true) }

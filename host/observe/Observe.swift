@@ -520,7 +520,7 @@ package final class ObserveTick {
         commands += Int64(bytes)
         let row = ObserveRecord([
             session.ui, began, id, window, start, turn.id, Int64(event?.node ?? 0),
-            Int64(event?.handler ?? 0), end, elapsed, applied, Int64(payloadBytes ?? event?.payload.count ?? 0),
+            event?.recipient ?? 0, end, elapsed, applied, Int64(payloadBytes ?? event?.payload.count ?? 0),
             Int64(bytes), layout ? 0 : 1, tally.allocatedBytes, tally.allocs, Int64(answers),
             cpu - turn.cpu, (engineCPU ?? cpu) - turn.cpu,
             turnEffects.started, turnEffects.ns, readers,

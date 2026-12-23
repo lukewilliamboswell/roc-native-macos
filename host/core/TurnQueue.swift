@@ -1,12 +1,10 @@
-/// The identity of one use of an id. A service captures this before posting
-/// a reply, so a late callback cannot answer a later use of the same id.
+/// A request that the app made. A page never uses an id again, so a service
+/// that posts a reply captures this, and a late one answers nothing else.
 package struct ServiceRequest: Hashable, Sendable {
-    package let id: UInt32
-    package let sequence: UInt64
+    package let id: UInt64
 
-    /// No two requests have the same number. The derived one links a runtime
-    /// symbol that the catalog doesn't have.
-    package func hash(into hasher: inout Hasher) { hasher.combine(sequence) }
+    /// The derived one links a runtime symbol that the catalog doesn't have.
+    package func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 package struct ServiceDelivery: Equatable {
@@ -130,8 +128,11 @@ package struct QueuedEvent: Equatable {
         step = nil
     }
 
-    /// An answer of a service. It arrives on the effect node with its request.
-    package var isAnswer: Bool { node == Wire.effectNode && handler != 0 }
+    /// An answer of a service. It goes to its request and has no handler.
+    package var isAnswer: Bool { service != nil }
+
+    /// What a recording names as the handler: for an answer, its request.
+    package var recipient: Int64 { service.map { Int64($0.request.id) } ?? Int64(handler) }
 
     @MainActor static let startupAcknowledgement = QueuedEvent(node: Wire.effectNode, handler: 0, payload: [254])
 }
@@ -161,7 +162,7 @@ package final class TurnQueue {
     package private(set) var collecting = false
     private var waiting = CountedQueue()
     /// How many answers of each request wait.
-    private var waitingAnswers: [UInt32: Int] = [:]
+    private var waitingAnswers: [UInt64: Int] = [:]
     /// How many events of each node wait.
     private var waitingEvents: [UInt32: Int] = [:]
     package private(set) var retired = false
@@ -326,7 +327,7 @@ package final class TurnQueue {
     }
 
     private func hasLeft(_ event: QueuedEvent) {
-        func one(fewer counts: inout [UInt32: Int], _ id: UInt32) {
+        func one<ID: Hashable>(fewer counts: inout [ID: Int], _ id: ID) {
             let left = counts[id]! - 1
             counts[id] = left == 0 ? nil : left
         }

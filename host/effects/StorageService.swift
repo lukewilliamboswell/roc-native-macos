@@ -9,7 +9,7 @@ final class StorageService: ServiceHandler {
 
     init(_ context: ServiceContext) { self.context = context }
 
-    func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+    func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
         guard kind == 2 || kind == 17 else { fatal("effect kind \(Int(kind)) is not supported by this host") }
         guard handles.isEmpty, progressMS == 0 else { fatal("a storage read expects no handles or progress") }
         guard let request = context.requests[id]?.request else { return }

@@ -485,7 +485,7 @@ hears that a source is loading or playing before it hears the result.
 Each event subscriber keeps up to 64 events in order. A full queue
 refuses the next event and reports it on stderr. Status and analysis keep
 only the newest unsent value. Cancellation discards that subscription's
-pending data even if the engine immediately reuses its id.
+pending data.
 The API is in xref:services.adoc#audio[the effects and services reference].
 
 [mermaid]

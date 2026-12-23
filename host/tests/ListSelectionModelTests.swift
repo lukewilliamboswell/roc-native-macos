@@ -238,7 +238,7 @@ enum ListSelectionModelTests {
 
         init(_ host: Host, sectionHeaders: String = "auto", handlesDeselect: Bool = true) throws {
             self.host = host
-            host.requests.begin(900, kind: 0, handler: nil, allowsUpdates: false)
+            host.requests.begin(1, kind: 0, handler: nil, allowsUpdates: false)
             job = host.requests.open(since: 0)[0]
             host.loads[10] = [job]
             self.sectionHeaders = sectionHeaders
@@ -699,7 +699,7 @@ enum ListSelectionModelTests {
             }
             try whileRowLoads([button], ignored: 1, "The job failed.", in: mode) { run in
                 // Other work goes on, such as the clock of a player.
-                run.host.requests.begin(901, kind: 0, handler: nil, allowsUpdates: true, watches: true)
+                run.host.requests.begin(2, kind: 0, handler: nil, allowsUpdates: true, watches: true)
                 run.host.requests.finish(run.job)
                 run.host.post {}
             }
@@ -734,7 +734,7 @@ enum ListSelectionModelTests {
                     host.requests.finish(run.job)
                     host.loads[10] = nil
                     try run.perform("engineMany", 0)
-                    @MainActor func load(_ id: UInt32, after ms: UInt32) -> [UInt8] {
+                    @MainActor func load(_ id: UInt64, after ms: UInt32) -> [UInt8] {
                         var body: [UInt8] = []
                         Wire.putU32(&body, ms)
                         return ServiceTableTests.effect(id, kind: 3, body: body)
@@ -743,17 +743,17 @@ enum ListSelectionModelTests {
                         switch event.handler {
                         case 4: return [0] + (replaced ? load(31, after: 60_000) + load(40, after: 1) : load(31, after: 1))
                         case 31, 40:
-                            host.requests.begin(32, kind: 0, handler: nil, allowsUpdates: false)
+                            host.requests.begin(50, kind: 0, handler: nil, allowsUpdates: false)
                             return event.handler == 40 ? [0] + ServiceTableTests.cancel(31) : []
                         default: return []
                         }
                     }
                     try run.perform("userSelectPlaceholder", 2)
                     let what = replaced ? "replaces" : "follows"
-                    try MainLoop.wait { host.requests[32] != nil && host.pending.posted == 0 }
+                    try MainLoop.wait { host.requests[50] != nil && host.pending.posted == 0 }
                     try check(run.box.rowModel.pendingRow == 2, "The click did not wait for the load that \(what) the first.")
                     guard comes else {
-                        host.answer(try require(host.requests[32]?.request, "No request."), tag: 0, [], last: true)
+                        host.answer(try require(host.requests[50]?.request, "No request."), tag: 0, [], last: true)
                         try MainLoop.wait { run.box.rowModel.pendingRow == nil }
                         try check(run.host.primaryWindow.work.inputIgnored == 1, "The load that \(what) the first had no row, and the click went without a trace.")
                         return
@@ -772,32 +772,32 @@ enum ListSelectionModelTests {
         for ticks in [false, true] {
             try witness([(String, Int, Int)](), deferredWindow: false) { run in
                 let host = run.host
-                @MainActor func begin(_ id: UInt32, _ kind: UInt16 = 0) {
+                @MainActor func begin(_ id: UInt64, _ kind: UInt16 = 0) {
                     host.requests.begin(id, kind: kind, handler: nil, allowsUpdates: false)
                 }
-                @MainActor func open(_ id: UInt32) throws -> ServiceRequest {
+                @MainActor func open(_ id: UInt64) throws -> ServiceRequest {
                     try require(host.requests[id]?.request, "Request \(id) is not open.")
                 }
                 @MainActor func settle() throws { try MainLoop.wait { host.pending.posted == 0 } }
                 host.loads[10] = nil
                 try run.perform("engineMany", 0)
-                begin(40)
+                begin(10)
                 AlertTests.answer = { event in
                     switch event.handler {
                     // The page and, with `ticks`, a clock beside it.
                     case 4:
-                        begin(31)
-                        if ticks { begin(60, TimerService.once) }
-                    case 40, 41: begin(event.handler + 1)
-                    case 60, 61: begin(event.handler + 1, TimerService.once)
+                        begin(20)
+                        if ticks { begin(30, TimerService.once) }
+                    case 10: begin(40)
+                    case 30: begin(50, TimerService.once)
                     default: break
                     }
                     return []
                 }
                 try run.perform("userSelectPlaceholder", 2)
                 try settle()
-                try check(host.requests[31] != nil && run.box.rowModel.pendingRow == 2, "The click did not wait for its page.")
-                let (other, page) = (try open(40), try open(31))
+                try check(host.requests[20] != nil && run.box.rowModel.pendingRow == 2, "The click did not wait for its page.")
+                let (other, page) = (try open(10), try open(20))
                 host.answeringTogether {
                     host.answer(other, tag: 0, [], last: true)
                     host.answer(page, tag: 0, [], last: true)
@@ -805,7 +805,7 @@ enum ListSelectionModelTests {
                 try settle()
                 if ticks {
                     try check(run.box.rowModel.pendingRow == 2, "The timer that began with the page can still lead to a load.")
-                    host.answer(try open(60), tag: 5, [], last: true, timer: true)
+                    host.answer(try open(30), tag: 5, [], last: true, timer: true)
                     try settle()
                 }
                 try check(run.box.rowModel.pendingRow == nil && host.primaryWindow.work.inputIgnored == 1,
@@ -815,7 +815,7 @@ enum ListSelectionModelTests {
                 try settle()
                 try check(run.box.rowModel.pendingRow == nil && host.primaryWindow.work.inputIgnored == 2,
                           "A click for which nothing loads waits.")
-                try check(host.requests[41] != nil && host.requests[900] != nil && (host.requests[61] != nil) == ticks,
+                try check(host.requests[40] != nil && host.requests[1] != nil && (host.requests[50] != nil) == ticks,
                           "The other requests ended, so the case shows nothing.")
             }
         }

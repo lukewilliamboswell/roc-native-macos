@@ -28,7 +28,7 @@ enum HeldEffectsModelTests {
         var initialCount = 0
 
         func hold(_ kind: HeldEffect.Kind) {
-            _ = held.hold(id: UInt32(held.issued.count + 1), kind)
+            _ = held.hold(id: UInt64(held.issued.count + 1), kind)
         }
 
         func record(_ effect: HeldEffects.Delivery) {
@@ -57,7 +57,7 @@ enum HeldEffectsModelTests {
             replies = []
         }
 
-        func advance(_ ms: Int64, issue: Bool = false, cancel: UInt32 = 0) throws {
+        func advance(_ ms: Int64, issue: Bool = false, cancel: UInt64 = 0) throws {
             begin(advancing: true)
             let problem = held.advanceTime(by: ms) { effect in
                 record(effect)

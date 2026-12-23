@@ -13,7 +13,7 @@ enum ServiceTableTests {
     private final class Probe: ServiceHandler {
         let kinds: [UInt16]
         init(_ kind: UInt16) { kinds = [kind] }
-        func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
+        func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
     }
 
     private final class SpecProbe: ServiceHandler {
@@ -23,7 +23,7 @@ enum ServiceTableTests {
 
         init(_ result: Host.Performed = .next) { self.result = result }
 
-        func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
+        func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
 
         func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
             guard line.verb == "test-service" else { return nil }
@@ -34,17 +34,17 @@ enum ServiceTableTests {
 
     private final class LifecycleProbe: ServiceHandler {
         let kinds: [UInt16]
-        let onCancel: (UInt32) -> Bool
+        let onCancel: (UInt64) -> Bool
         let onTeardown: () -> Void
 
-        init(_ kind: UInt16, cancel: @escaping (UInt32) -> Bool, teardown: @escaping () -> Void) {
+        init(_ kind: UInt16, cancel: @escaping (UInt64) -> Bool, teardown: @escaping () -> Void) {
             kinds = [kind]
             onCancel = cancel
             onTeardown = teardown
         }
 
-        func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
-        func cancel(_ id: UInt32) -> Bool { onCancel(id) }
+        func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {}
+        func cancel(_ id: UInt64) -> Bool { onCancel(id) }
         func teardown() { onTeardown() }
     }
 
@@ -58,7 +58,7 @@ enum ServiceTableTests {
             self.resource = resource
         }
 
-        func start(id: UInt32, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
+        func start(id: UInt64, kind: UInt16, progressMS: UInt32, handles: [UInt64], _ r: inout Reader) {
             guard r.u8() == 1 else { return }
             let box = context.pageHandles.mint(resource.held, as: .file)!
             context.answer(context.requests[id]!.request, tag: 600, [25], handles: [box], last: true)
@@ -80,7 +80,7 @@ enum ServiceTableTests {
     }
 
     struct Frame: Equatable {
-        let id: UInt32
+        let id: UInt64
         let bytes: [UInt8]
         var handles: [UInt64] = []
     }
@@ -99,7 +99,7 @@ enum ServiceTableTests {
         var stub = HostSplitTests.mountStub()
         stub.eventCall = { node, handler, list in
             MainActor.assumeIsolated {
-                if node == Wire.effectNode { ServiceTableTests.received.append(Frame(id: handler, bytes: list.bytes)) }
+                if node == Wire.effectNode { ServiceTableTests.received.append(Frame(id: UInt64(handler), bytes: list.bytes)) }
                 // The stub already copied this turn's result before the callback.
                 if let later = ServiceTableTests.laterEventResults {
                     roc_test_engine_set_results(later)
@@ -112,7 +112,7 @@ enum ServiceTableTests {
             MainActor.assumeIsolated {
                 let boxes = handles.elements?.assumingMemoryBound(to: UnsafeMutableRawPointer.self)
                 let tokens = (0..<handles.length).map { RocBoxU64.value(of: boxes![$0]) }
-                if node == Wire.effectNode || !ServiceTableTests.answersOnly { ServiceTableTests.received.append(Frame(id: handler, bytes: record.bytes, handles: tokens)) }
+                if node == Wire.effectNode || !ServiceTableTests.answersOnly { ServiceTableTests.received.append(Frame(id: UInt64(handler), bytes: record.bytes, handles: tokens)) }
                 guard let boxes, let elements = handles.elements else { return }
                 for index in 0..<handles.length {
                     rocDealloc(RocBoxU64.allocation(of: boxes[index]), RocBoxU64.alignment)
@@ -158,10 +158,10 @@ enum ServiceTableTests {
         return Host(window: window, services: services)
     }
 
-    static func effect(_ id: UInt32, kind: UInt16, progressMS: UInt32 = 0,
+    static func effect(_ id: UInt64, kind: UInt16, progressMS: UInt32 = 0,
                        handles: [UInt64] = [], body: [UInt8] = []) -> [UInt8] {
         var bytes: [UInt8] = [32]
-        Wire.putU32(&bytes, id)
+        Wire.putU64(&bytes, id)
         Wire.putU16(&bytes, kind)
         Wire.putU32(&bytes, progressMS)
         return bytes + operands(handles, body)
@@ -181,9 +181,9 @@ enum ServiceTableTests {
         return bytes + body
     }
 
-    static func cancel(_ id: UInt32) -> [UInt8] {
+    static func cancel(_ id: UInt64) -> [UInt8] {
         var bytes: [UInt8] = [14]
-        Wire.putU32(&bytes, id)
+        Wire.putU64(&bytes, id)
         return bytes
     }
 
@@ -251,7 +251,7 @@ enum ServiceTableTests {
             let held = try require(host.held?.issued.first, "Timer was not held by the spec.")
             try check(held.id == 31 && held.ms == 25 && held.state == .pending, "The held request did not match the timer.")
             try check(host.liveTimerCount == 0, "A held timer created a live task.")
-            host.apply([0, 14, 31, 0, 0, 0], layout: false)
+            host.apply([0] + cancel(31), layout: false)
             try check(held.state == .cancelled, "CANCEL did not mark the held request.")
             try check(host.request(31) == nil, "CANCEL left the held request in flight.")
         },
@@ -286,23 +286,39 @@ enum ServiceTableTests {
     ]
 
     private static let requestCases: [Case] = [
-        Case("ServiceTableTests.storageCancelReuse") {
+        // The largest id that the engine gives, and one whose low half is small.
+        Case("ServiceTableTests.idsOfMoreThan32Bits") {
+            let ids: [UInt64] = [1 << 32 | 1, 1 << 53 - 1]
+            try recording(configure: {
+                $0.answerCall = { id, record, _ in
+                    MainActor.assumeIsolated { ServiceTableTests.received.append(Frame(id: id, bytes: [])) }
+                    record.releaseBytes()
+                }
+            }) { host in
+                host.apply([0] + effect(ids[0], kind: 17, body: str("a")) + effect(ids[0] + 1, kind: 17, body: str("b"))
+                               + effect(ids[1], kind: 17, body: str("c")) + cancel(ids[0] + 1), layout: false)
+                try check(host.request(1) == nil && host.request(ids[0] + 1) == nil, "An id lost its high half.")
+                try MainLoop.wait { host.request(ids[1]) == nil }
+                try check(received.map(\.id) == ids, "The answers went to \(received.map(\.id)).")
+            }
+        },
+        Case("ServiceTableTests.storageCancelReplace") {
             try recording { host in
                 var batch: [UInt8] = [0]
                 batch += command(104, body: str("old") + str("stale"))
                 batch += command(104, body: str("new") + str("current"))
                 batch += effect(21, kind: 17, body: str("old"))
                 batch += cancel(21)
-                batch += effect(21, kind: 17, body: str("new"))
+                batch += effect(22, kind: 17, body: str("new"))
                 host.apply(batch, layout: false)
                 defer {
                     SessionStorage.values.removeValue(forKey: "old")
                     SessionStorage.values.removeValue(forKey: "new")
                 }
                 try check(received.isEmpty, "A storage read answered within its batch.")
-                try MainLoop.wait { host.request(21) == nil }
+                try MainLoop.wait { host.request(22) == nil }
                 let expected: [UInt8] = [32, 1, 3, 0, 0, 0, 0, 0, 7, 0, 0, 0] + Array("current".utf8)
-                try check(received == [Frame(id: 21, bytes: expected)], "A cancelled read answered the reused id.")
+                try check(received == [Frame(id: 22, bytes: expected)], "A cancelled read answered the next request.")
             }
         },
         Case("ServiceTableTests.cancelReleasesQueuedHandlesAndDeliversNewRequest") {
@@ -313,17 +329,17 @@ enum ServiceTableTests {
                 var batch: [UInt8] = [0]
                 batch += effect(7, kind: 11, body: [1])
                 batch += cancel(7)
-                batch += effect(7, kind: 11, body: [0])
+                batch += effect(8, kind: 11, body: [0])
                 host.apply(batch, layout: false)
                 try check(resource.releasedCount == 1 && host.pageHandles.liveCount == 0 && received.isEmpty,
                           "The cancelled frame kept a handle or reached the engine.")
-                let current = try require(host.request(7), "The new request did not start.")
+                let current = try require(host.request(8), "The new request did not start.")
                 let box = try require(host.pageHandles.mint(resource.held, as: .file), "The released slot did not become available.")
                 let token = RocBoxU64.value(of: box)
                 host.answer(current, tag: 600, [99], handles: [box], last: true)
                 host.answer(current, tag: 600, [100], last: true)
                 let expected: [UInt8] = [32, 1, 88, 2, 1, 0, 0, 0, 1, 0, 0, 0, 99]
-                try check(received == [Frame(id: 7, bytes: expected, handles: [token])],
+                try check(received == [Frame(id: 8, bytes: expected, handles: [token])],
                           "The current frame did not reach the handles entry exactly once.")
                 try check(resource.releasedCount == 2 && host.pageHandles.liveCount == 0,
                           "The ABI did not transfer ownership of the new handle.")
@@ -369,18 +385,18 @@ enum ServiceTableTests {
                           "The progress frames and terminal timeout did not arrive in protocol order.")
             }
         },
-        Case("ServiceTableTests.httpTaskCallbacksAfterIDReuse") {
+        Case("ServiceTableTests.httpTaskCallbacksAfterACancel") {
             try recording(HttpGrantTests.services(), grants: HttpGrantTests.table()) { host in
-                let id: UInt32 = 17
+                var id: UInt64 = 16
                 let handler = try require(host.serviceTable[1] as? HttpService, "The host has no HTTP handler.")
                 // Decode and issue real transport tasks without resuming them.
                 handler.transport.startsSuspended = true
                 let work = RequestCounts()
                 host.requests.specWork = work
                 let body = HttpGrantTests.requestBody("https://example.test/")
-                let batch = [UInt8(0)] + effect(id, kind: 1, progressMS: 16, body: body)
                 @MainActor func issue() throws -> (HttpFlight, URLSessionTask, ServiceRequest) {
-                    host.apply(batch, layout: false)
+                    id += 1
+                    host.apply([0] + effect(id, kind: 1, progressMS: 16, body: body), layout: false)
                     let flight = try require(handler.flights[id], "The HTTP flight did not start.")
                     try check(flight.task.state == .suspended, "The test task was resumed.")
                     let request = try require(host.request(id), "The HTTP request was not registered.")
@@ -394,15 +410,15 @@ enum ServiceTableTests {
 
                 let staleProgress = httpProgress(direction: 2, done: 100, total: nil)
                 let staleFinish = HttpFailure("stale completion").payload
-                handler.progressHttp(id: id, task: staleTask, staleProgress)
-                handler.finishHttp(id: id, task: staleTask, staleFinish)
+                handler.progressHttp(id: old.id, task: staleTask, staleProgress)
+                handler.finishHttp(id: old.id, task: staleTask, staleFinish)
                 try check(flight.latest == nil && flight.sample == nil, "Stale progress started a sampler for the new request.")
                 try check(host.request(id) == current && received.isEmpty, "A stale completion closed the new request.")
 
                 let progress = httpProgress(direction: 2, done: 3, total: 5)
                 handler.progressHttp(id: id, task: task, progress)
                 let timer = try require(flight.sample, "Current progress did not start a sampler.")
-                handler.progressHttp(id: id, task: staleTask, staleProgress)
+                handler.progressHttp(id: old.id, task: staleTask, staleProgress)
                 timer.fire()
                 let update = Wire.serviceAnswer(tag: 26, Array(progress.dropFirst()), handleCount: 0, last: false)
                 try check(received == [Frame(id: id, bytes: update)] && host.request(id) == current,

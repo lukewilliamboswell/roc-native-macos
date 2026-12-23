@@ -13,8 +13,8 @@
 --   delivery    completed -> delivered  waiting for the UI thread's turn
 --   total       requested -> delivered
 --
--- Kinds are the platform's service numbers. The app may use an effect_id
--- again, and request tells the uses apart. A command has a negative
+-- Kinds are the platform's service numbers. A page that reloads counts its
+-- effect_ids from 1 again, and request tells them apart. A command has a negative
 -- capture-local effect_id and no delivery.
 --
 -- Timers and other effects that never visit a worker have no queue wait

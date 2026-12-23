@@ -8,7 +8,7 @@ import RocHost
 @MainActor
 final class WorkJob {
     let request: ServiceRequest
-    var id: UInt32 { request.id }
+    var id: UInt64 { request.id }
     let task: String
     let payload: [UInt8]
     let handles: SentHandles
@@ -47,12 +47,12 @@ struct HeldAnswers {
     var inOrder: [(job: WorkJob, outcome: JobOutcome)] { order.compactMap { answers[$0] } }
 
     mutating func append(_ job: WorkJob, _ outcome: JobOutcome) {
-        order.append(job.request.sequence)
-        answers[job.request.sequence] = (job, outcome)
+        order.append(job.request.id)
+        answers[job.request.id] = (job, outcome)
     }
 
     mutating func remove(_ job: WorkJob) -> JobOutcome? {
-        answers.removeValue(forKey: job.request.sequence)?.outcome
+        answers.removeValue(forKey: job.request.id)?.outcome
     }
 }
 
@@ -70,7 +70,7 @@ final class WorkPool {
     var schedule = WorkerSchedule(limit: Settings.current.workers)
 
     /// The jobs the page still waits for, by their request's id.
-    var requested: [UInt32: WorkJob] = [:]
+    var requested: [UInt64: WorkJob] = [:]
     /// Every job in the schedule, with those that only finish.
     var jobs: [WorkerSchedule.JobID: WorkJob] = [:] {
         didSet { if jobs.isEmpty { noJobs(true) } }
@@ -85,7 +85,7 @@ final class WorkPool {
     /// The clock of the jobs stands still until a spec moves it.
     var isClockHeld = false
     // A stopped worker can still be running. Keep its timing until its
-    // coroutine ends or the host tears down, independently of the wire id.
+    // coroutine ends or the host tears down, after its request has closed.
     // Until then `await-work` waits for it too.
     fileprivate var stoppedJobs: [WorkerSchedule.WorkerID: (timing: WorkerJobTiming?, work: RequestWork?, outcome: ObserveOutcome, claim: Pending.Request)] = [:]
     /// The answers that a spec holds, or nil when it holds none. Their jobs have
@@ -148,7 +148,7 @@ extension WorkService {
     // MARK: Placement
 
     func submit(_ job: WorkJob, finish: Bool, timeoutMs: UInt32) {
-        let id = job.request.sequence
+        let id = job.request.id
         work.requested[job.id] = job
         work.jobs[id] = job
         work.schedule.submit(id, key: job.prepared?.key, finish: finish,
@@ -212,13 +212,13 @@ extension WorkService {
 
     private func post(_ job: WorkJob, to worker: WorkerThread, _ mode: WorkerSchedule.Mode) {
         Observe.current?.writer.gauges.workers(1)
-        let order = JobOrder(id: job.request.sequence, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
+        let order = JobOrder(id: job.request.id, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
                              maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, timing: job.timing,
                              work: job.work)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
-            timing.waited = work.schedule.hasWaited(job.request.sequence)
+            timing.waited = work.schedule.hasWaited(job.request.id)
             timing.started = timing.token.now()
             context.observe(job.id)?.step(.post, at: timing.started)
         }
@@ -263,8 +263,8 @@ extension WorkService {
                 work.idleWakes += 1
             }
             pumpWork()
-        case .answered(let sequence, let outcome):
-            guard work.workers[worker.seq] === worker, let job = work.jobs[sequence] else {
+        case .answered(let id, let outcome):
+            guard work.workers[worker.seq] === worker, let job = work.jobs[id] else {
                 work.stoppedJobs[worker.seq]?.work?.count(.mainWake)
                 return context.trace("worker \(worker.seq): reply after it was stopped: dropped")
             }
@@ -274,9 +274,9 @@ extension WorkService {
             case .done(_, _, let holds): (held, lost) = (holds, false)
             case .lost(_, _, let holds): held = holds
             }
-            let (verdict, commands) = work.schedule.answered(sequence, by: worker.seq, held: held, lost: lost)
+            let (verdict, commands) = work.schedule.answered(id, by: worker.seq, held: held, lost: lost)
             guard verdict != .stale else { fatal("worker \(worker.seq) answered a job that it does not hold") }
-            work.jobs.removeValue(forKey: sequence)
+            work.jobs.removeValue(forKey: id)
             defer { job.finishingClaim?.finish() }
             Observe.current?.writer.gauges.workers(-1)
             perform(commands)
@@ -346,7 +346,7 @@ extension WorkService {
     /// (its worker discarded and replaced), or with `on_cancel: Finish` runs
     /// on until its end bound and its answer is dropped. Returns whether `id`
     /// was a job.
-    func cancel(_ id: UInt32) -> Bool {
+    func cancel(_ id: UInt64) -> Bool {
         guard let job = work.requested[id] else { return false }
         if let outcome = work.heldAnswers?.remove(job) {
             if case .lost = outcome {} else { work.heldThenCancelled += 1 }
@@ -355,11 +355,10 @@ extension WorkService {
             context.trace("work \(id) \(job.task): cancelled while a spec held its answer; dropped")
             return true
         }
-        let sequence = job.request.sequence
-        job.timing?.waited = work.schedule.hasWaited(sequence)
-        guard let (from, commands) = work.schedule.cancel(sequence) else { return false }
+        job.timing?.waited = work.schedule.hasWaited(id)
+        guard let (from, commands) = work.schedule.cancel(id) else { return false }
         work.requested.removeValue(forKey: id)
-        if work.schedule.isFinishing(sequence) {
+        if work.schedule.isFinishing(id) {
             job.finishingClaim = context.requests.claimWork()
             context.trace("work \(id) \(job.task): cancelled; finishing")
         } else {
@@ -373,7 +372,7 @@ extension WorkService {
     /// A job left the schedule without an answer.
     private func left(_ job: WorkJob, _ from: WorkerSchedule.Departure, _ commands: [WorkerSchedule.Command],
                       _ why: String, outcome: ObserveOutcome) {
-        work.jobs.removeValue(forKey: job.request.sequence)
+        work.jobs.removeValue(forKey: job.request.id)
         switch from {
         case .waiting:
             job.timing?.record(outcome: outcome)
@@ -466,13 +465,13 @@ extension WorkService {
         work.timer = nil
         if let first = work.schedule.due(at: now) { work.jobs[first]?.work?.count(.mainWake) } else { work.idleWakes += 1 }
         context.fromTimer {
-            while let sequence = work.schedule.due(at: now), let job = work.jobs[sequence] {
-                job.timing?.waited = work.schedule.hasWaited(sequence)
-                if let (from, commands) = work.schedule.timedOut(sequence) {
+            while let id = work.schedule.due(at: now), let job = work.jobs[id] {
+                job.timing?.waited = work.schedule.hasWaited(id)
+                if let (from, commands) = work.schedule.timedOut(id) {
                     work.requested.removeValue(forKey: job.id)
                     left(job, from, commands, "timed out", outcome: .timeout)
                     context.answer(job.request, tag: 7, [], last: true)
-                } else if let (from, commands) = work.schedule.overran(sequence) {
+                } else if let (from, commands) = work.schedule.overran(id) {
                     left(job, from, commands, "finishing job overran", outcome: .cancelled)
                 }
             }
@@ -505,8 +504,8 @@ extension WorkService {
         }
         work.stoppedJobs.removeAll()
         let commands = work.schedule.teardown()
-        for case .stop(_, job: let sequence?) in commands {
-            guard let job = work.jobs.removeValue(forKey: sequence) else { continue }
+        for case .stop(_, job: let id?) in commands {
+            guard let job = work.jobs.removeValue(forKey: id) else { continue }
             Observe.current?.writer.gauges.workers(-1)
             job.timing?.record(outcome: .cancelled, cutoff: cutoff)
             job.finishingClaim?.finish()

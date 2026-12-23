@@ -108,16 +108,22 @@ static void join(RocList commands) {
     batched += added;
 }
 
-RocBox roc_engine_collect(RocBox state, uint32_t request, RocList record_bytes, RocList handles) {
+RocBox roc_engine_collect(RocBox state, uint64_t request, RocList record_bytes, RocList handles) {
     const uint32_t node = 0xffffffff;
     EngineStubResults current = record(ROC_TEST_COLLECT);
-    if (current.eventCommands) current.eventCommands(node, request, record_bytes, &current.event.cmds);
+    if (current.answerCall) {
+        current.answerCall(request, record_bytes, handles);
+        return state;
+    }
+    if (request > UINT32_MAX) __builtin_trap();
+    const uint32_t handler = (uint32_t)request;
+    if (current.eventCommands) current.eventCommands(node, handler, record_bytes, &current.event.cmds);
     join(current.event.cmds);
     readers_tested += readers_each;
     if (handles.length) {
-        if (current.handlesCall) current.handlesCall(node, request, record_bytes, handles);
+        if (current.handlesCall) current.handlesCall(node, handler, record_bytes, handles);
     } else if (current.eventCall) {
-        current.eventCall(node, request, record_bytes);
+        current.eventCall(node, handler, record_bytes);
     }
     return state;
 }
