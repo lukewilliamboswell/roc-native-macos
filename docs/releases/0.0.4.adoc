@@ -688,3 +688,10 @@ where the old result was an accident of AppKit:
   `dev` names the element. It could cover the next view before.
 * A popover taller than the screen scrolls.
 * Stacks of fixed-size children work from right to left.
+
+A worker task can read the wall clock, mark elapsed time and draw random bytes
+with `System`. A spec gives it its own clock and seeded random bytes. They are
+the same in every run for a job that input or one answer asks for, but can
+differ for one asked for after overlapping jobs or updates of a stream, which
+`(hold-worker-replies)` settles for what it holds. `(live-effects entropy)`
+draws real random bytes there. Mandelbrot shows the time its jobs took.

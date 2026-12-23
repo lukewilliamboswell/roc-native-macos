@@ -19,11 +19,14 @@ final class StreamQueue: Sendable {
         /// `count:u32 (length:u32 bytes)*count`
         let payload: [UInt8]
         let count: Int
+        /// The job's time under a given clock when it sent the newest of them.
+        let time: JobTime?
     }
 
     private struct State {
         var framed: [UInt8] = []
         var queued = Load()
+        var time: JobTime?
         /// The frames that the page took, oldest first, until its turn with each
         /// has ended. A run loop inside a turn can let a second one in.
         var reading: [Load] = []
@@ -72,7 +75,7 @@ final class StreamQueue: Sendable {
 
     /// Add an update, or leave it with the job, which waits for `room` and offers
     /// it again.
-    func offer(_ update: UnsafeRawBufferPointer) -> Offer {
+    func offer(_ update: UnsafeRawBufferPointer, at time: JobTime? = nil) -> Offer {
         state.withLock { state in
             // The page has gone, and the job is about to be stopped.
             if state.isClosed { return .queued(isFirst: false) }
@@ -86,6 +89,7 @@ final class StreamQueue: Sendable {
             Wire.putU32(&state.framed, UInt32(update.count))
             state.framed.append(contentsOf: update)
             state.queued.count += 1
+            state.time = time
             state.queued.bytes += update.count
             return .queued(isFirst: state.queued.count == 1)
         }
@@ -102,7 +106,7 @@ final class StreamQueue: Sendable {
             state.reading.append(frame)
             state.queued = Load()
             note(&state, "take", [frame.count, frame.bytes])
-            return Frame(payload: payload, count: frame.count)
+            return Frame(payload: payload, count: frame.count, time: state.time)
         }
     }
 

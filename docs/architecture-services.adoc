@@ -972,6 +972,36 @@ temporary file in `TMPDIR`. `append` counts against the job's output bound
 opened is closed when it returns (status 3 afterwards). Called outside a job
 (on the page's instance) any of them is a contract error that stops the app.
 
+=== A job's clocks and random bytes
+
+The `roc_job_*` functions (`JobInputHost.roc`, reached through `System.roc`)
+are in `host/workers/HostedSystem.swift`. None waits. Each answers a status
+byte and then its value, in one allocation.
+
+A job reads through `JobSystem`, which takes what `JobTimes` was given when the
+app started, and the system's clocks and generator when it was given nothing.
+The harness gives a clock and a seed (xref:specs.adoc#job-time[a job's
+clocks]); an app never does, and nothing below asks which of the two runs. A
+given clock is its value at the start and how far the clock of the waits has
+moved since, which the harness holds, so a wake-up and the time it wakes to
+move together. A job's `JobTime` belongs to its context, so no other running
+job can change what it reads. The main thread sets it at submission, no earlier
+than the end of every job whose answer the page has. A read takes the later of
+the job's time and the given clock, and the end of a sleep adds the sleep's
+length (`zl_host_wait_ended`), so a job whose reads have put it ahead never
+sees a sleep shorter than it asked.
+
+A job's random bytes follow from its request's key. `Requests` derives a key
+from the answers that have their turn (`answering`) and the request's place
+among what was asked for, and otherwise from the count in `JobTimes`, which a
+reload keeps. Where one request's answers have a turn, the places count on
+through all its turns, so how a stream's updates fall into them doesn't go in.
+Where several share a turn, all of them go in. The order in which other answers
+arrive doesn't, but where the app asks only once several have answered, the last
+one's turn is the cause.
+
+A mark is `zl_clock` less its value when the workers were registered.
+
 [#job-resources]
 === What a job opens belongs to the host
 

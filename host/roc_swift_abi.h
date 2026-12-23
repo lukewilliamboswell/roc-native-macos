@@ -106,6 +106,9 @@ RocList roc_engine_work(RocList, RocList);
 
 // Hosted symbols: the host defines them (RocGlueHosted.swift exports each one
 // and forwards it through the worker hooks); compiled Roc calls them.
+RocList roc_job_clock_monotonic(void); // JobInputHost.clock_monotonic! : {} => List(U8)
+RocList roc_job_clock_now(void); // JobInputHost.clock_now! : {} => List(U8)
+RocList roc_job_random_bytes(uint64_t arg0); // JobInputHost.random_bytes! : U64 => List(U8)
 void *_Nonnull roc_sqlite_boxed(uint64_t arg0); // SqliteHost.boxed! : U64 => Box(U64)
 RocList roc_sqlite_open(RocList arg0); // SqliteHost.open! : List(U8) => List(U8)
 RocList roc_sqlite_run(uint64_t arg0, RocList arg1); // SqliteHost.run! : U64, List(U8) => List(U8)

@@ -188,7 +188,7 @@ enum StreamTests {
             return Array(last.last!.args.dropFirst(2))
         }
         func offer(_ count: Int, to queue: StreamQueue) {
-            for _ in 0..<count { _ = [UInt8](repeating: 0, count: 1).withUnsafeBytes(queue.offer) }
+            for _ in 0..<count { _ = [UInt8](repeating: 0, count: 1).withUnsafeBytes({ queue.offer($0) }) }
         }
         let most = StreamQueue.mostUpdates
         let taken = try state(after: "take") { offer(most + 1, to: $0); _ = $0.take() }
@@ -274,8 +274,12 @@ enum StreamTests {
             let before = ServiceTableTests.received.count
             service.work.heldAnswers = HeldAnswers()
             service.work.schedule.limit = 4
-            host.apply([0] + request(2, updates: 0, streams: false) + request(3, updates: .max)
-                       + request(4, updates: 3) + request(5, updates: 0, streams: false), layout: false)
+            var asked: [UInt8] = [0]
+            asked += request(2, updates: 0, streams: false)
+            asked += request(3, updates: .max)
+            asked += request(4, updates: 3)
+            asked += request(5, updates: 0, streams: false)
+            host.apply(asked, layout: false)
             try wait("Not every job ended or waits: \(service.updatedJobSummary())") {
                 service.work.heldAnswers?.count == 3 && service.work.jobs[3]?.stream?.isFull == true
             }
@@ -283,8 +287,8 @@ enum StreamTests {
             service.releaseHeldAnswers { host.answeringTogether(limit: .max, $0) }
             let given = Array(zip(ServiceTableTests.received.map(\.id), try frames()).dropFirst(before))
             try check(given.map(\.0) == [2, 3, 4, 4, 5], "The answers came as \(given.map(\.0)).")
-            try check(given.map(\.1) == [[], Array(0..<UInt32(StreamQueue.mostUpdates)), [0, 1, 2], [], []],
-                      "An update was lost, repeated or late: \(given.map(\.1.count))")
+            let updates: [[UInt32]] = [[], Array(0..<UInt32(StreamQueue.mostUpdates)), [0, 1, 2], [], []]
+            try check(given.map(\.1) == updates, "An update was lost, repeated or late: \(given.map(\.1.count))")
             host.apply([0] + ServiceTableTests.cancel(3), layout: false)
             try wait("A job did not stop: \(service.updatedJobSummary())") { service.work.schedule.leaving == 0 && host.pending.requests == 0 }
         }

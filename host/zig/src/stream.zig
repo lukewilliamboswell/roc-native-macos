@@ -10,6 +10,6 @@ pub fn emit(update: c.RocList) callconv(.c) u8 {
         if (room == null) return answer;
         _ = wait.eventWait(room, c.ZL_NO_DEADLINE);
         // This does not return to a job that was stopped.
-        c.zl_host_wait_ended(0);
+        c.zl_host_wait_ended(0, 0);
     }
 }

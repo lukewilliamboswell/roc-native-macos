@@ -36,9 +36,10 @@ public func workerWaitBegins(_ token: UInt64) -> UInt8 {
 
 /// A job that was stopped while it waited unwinds from here.
 @_cdecl("zl_host_wait_ended")
-public func workerWaitEnded(_ token: UInt64) {
+public func workerWaitEnded(_ token: UInt64, _ milliseconds: UInt64) {
     guard let context = WorkerContext.current else { return }
     context.checkStop()
+    context.pointee.system.time?.waited(milliseconds)
     guard token != 0, let kind = HandleKind.of(token) else { return }
     context.pointee.thread.table.unpin(token, as: kind)
 }
@@ -57,7 +58,8 @@ public func streamOffered(_ update: RocList, _ room: UnsafeMutablePointer<Opaque
         return wrongContext
     }
     _ = WorkerContext.job("Worker.stream")
-    let (answer, event) = context.pointee.thread.offer(UnsafeRawBufferPointer(start: update.elements, count: update.length))
+    let (answer, event) = context.pointee.thread.offer(
+        UnsafeRawBufferPointer(start: update.elements, count: update.length), at: context.pointee.system.time)
     room?.pointee = event
     if event == nil { update.releaseBytes() }
     return answer
@@ -69,7 +71,7 @@ private func checkWaitSignatures() {
     zl_host_parked(nil, 0)
     zl_host_resumed(nil, 0)
     _ = zl_host_wait_begins(0)
-    zl_host_wait_ended(0)
+    zl_host_wait_ended(0, 0)
     _ = zl_host_stored_event()
     _ = zl_host_stream_offer(RocList(), nil)
 }

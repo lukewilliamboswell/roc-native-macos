@@ -31,6 +31,9 @@ platform ""
 		"roc_grant_register_http": Hosted.register_http!,
 		"roc_grant_register_sqlite": Hosted.register_sqlite!,
 		"roc_grant_register_workers": Hosted.register_workers!,
+		"roc_job_clock_monotonic": JobInputHost.clock_monotonic!,
+		"roc_job_clock_now": JobInputHost.clock_now!,
+		"roc_job_random_bytes": JobInputHost.random_bytes!,
 		"roc_sqlite_boxed": SqliteHost.boxed!,
 		"roc_sqlite_open": SqliteHost.open!,
 		"roc_sqlite_run": SqliteHost.run!,
@@ -67,6 +70,7 @@ import Files
 import GrantHost
 import Grants
 import Hosted
+import JobInputHost
 import Layout
 import ProgramCore
 import Sqlite

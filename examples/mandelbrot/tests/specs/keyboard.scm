@@ -19,4 +19,4 @@
     (press "-" :heard true)
     (expect-visible (text "Centre -0.65, 0   ·   1×"))
     (await-work)
-    (expect-visible (text "Drawn by 40 jobs"))))
+    (expect-visible (text "Drawn by 40 jobs in 0 ms of work"))))

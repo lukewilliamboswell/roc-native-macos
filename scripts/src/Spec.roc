@@ -405,7 +405,7 @@ Spec := [].{
 	## The priority of a spoken announcement.
 	Politeness : [Polite, Assertive]
 
-	LiveEffects : [None, All, HttpOnly, TimeOnly]
+	LiveEffects : [None, All, HttpOnly, TimeOnly, EntropyOnly]
 
 	## What the cost of an action may depend on: nothing, or the size the
 	## spec runs at. `observatory/queries/growth.sql` judges it. A count in the
@@ -673,6 +673,7 @@ Spec := [].{
 			All => ["0\tlive"]
 			HttpOnly => ["0\tlive\thttp"]
 			TimeOnly => ["0\tlive\ttime"]
+			EntropyOnly => ["0\tlive\tentropy"]
 		}
 		record = match recording {
 			NoRecording => []
@@ -1916,7 +1917,8 @@ setup_form = |setup, form|
 		List([Sym("live-effects", _)], _) => Ok({ ..setup, live: All })
 		List([Sym("live-effects", _), Sym("http", _)], _) => Ok({ ..setup, live: HttpOnly })
 		List([Sym("live-effects", _), Sym("time", _)], _) => Ok({ ..setup, live: TimeOnly })
-		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
+		List([Sym("live-effects", _), Sym("entropy", _)], _) => Ok({ ..setup, live: EntropyOnly })
+		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http), (live-effects time) or (live-effects entropy)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
 		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects and audio-clock" })
@@ -4458,6 +4460,7 @@ expect {
 		("(live-effects)", "0\tlive\n"),
 		("(live-effects http)", "0\tlive\thttp\n"),
 		("(live-effects time)", "0\tlive\ttime\n"),
+		("(live-effects entropy)", "0\tlive\tentropy\n"),
 		("(session-storage \"key\" \"old\") (session-storage \"key\" \"new\")", "0\tsession-storage\tkey\told\n0\tsession-storage\tkey\tnew\n"),
 	]
 	forms.all(|(form, wire)| Spec.parse(source(form)).map_ok(Spec.lower) == Ok("${prefix}${wire}${suffix}"))
@@ -4467,7 +4470,7 @@ expect {
 	["(live-effects foo)", "(live-effects http time)", "(live-effects \"http\")"].all(
 		|form|
 			Spec.parse("(test \"x\" (setup ${form}) (steps (wait 1)))").map_err(|p| p.message)
-				== Err("use (live-effects), (live-effects http) or (live-effects time)"),
+				== Err("use (live-effects), (live-effects http), (live-effects time) or (live-effects entropy)"),
 	)
 }
 

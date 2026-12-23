@@ -60,6 +60,7 @@ struct JobOrder: Sendable {
     var timing: WorkerJobTiming? = nil
     /// Where the job counts what it does, or nil when nobody asks.
     var work: RequestWork? = nil
+    var system: JobSystem.Ledger? = nil
 }
 
 /// How a job ended, as the worker hands it back: plain Swift data.
@@ -221,10 +222,12 @@ final class WorkerThread: @unchecked Sendable {
                 context.pointee.observedJob = order.timing?.token.key ?? observation?.nextID() ?? 0
                 timing = order.timing
                 streaming = order.stream.map { (order, $0) }
+                context.pointee.system = JobSystem(order.system)
                 let start = observation?.now()
                 let outcome = run(order)
                 timing = nil
                 streaming = nil
+                order.system?.time = context.pointee.system.time
                 memory.note(peak: context.jobPeak)
                 order.timing?.setMemory(limit: order.memoryLimit == unlimitedBytes ? 0 : order.memoryLimit,
                                         peak: context.jobPeak, kept: context.pointee.liveBytes)
@@ -253,10 +256,10 @@ final class WorkerThread: @unchecked Sendable {
 
     /// The byte for Roc, or the event to wait for before the job offers the
     /// update again.
-    func offer(_ update: UnsafeRawBufferPointer) -> (answer: UInt8, room: OpaquePointer?) {
+    func offer(_ update: UnsafeRawBufferPointer, at time: JobTime?) -> (answer: UInt8, room: OpaquePointer?) {
         guard let (order, queue) = streaming else { return (144, nil) }
         guard update.count <= StreamQueue.mostBytes else { return (145, nil) }
-        switch queue.offer(update) {
+        switch queue.offer(update, at: time) {
         case .full:
             order.work?.count(.updateWait)
             return (0, queue.room.raw)

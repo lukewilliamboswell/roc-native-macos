@@ -9,7 +9,7 @@ import pf.Ui
 ## (setup (local-storage "bench-scenario" "list") (sizes "bench-size" 1000 8000 64000))
 ## ```
 Bench := [].{
-	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Answers, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Files, StoreFile, StoreMany, Database(Grows), Wasteful]
+	Scenario : [Rows, TableRows, Paged, Outline, Tiles, Breadth, Depth, Readers, Resize, LongText, MixedText, WrappedText, Tags, Combo, Handles, FormFields, Grid, Views, Windows, Sheet, Popover, Images, Surface, Churn, Jobs, Clocks, Answers, Streams([OneLong, ManyShort]), Memory([Limited, Free]), Timers, Inserts, Menus, Files, StoreFile, StoreMany, Database(Grows), Wasteful]
 
 	## What a database scenario has more of.
 	Grows : [InTable, InAnswer, InResult, InRow, InCell, InSession, InJob, InStream, InWrite, InTurns]
@@ -42,6 +42,7 @@ Bench := [].{
 		("tags", Tags),
 		("combo", Combo),
 		("handles", Handles),
+		("clocks", Clocks),
 		("form", FormFields),
 		("grid", Grid),
 		("views", Views),
@@ -94,7 +95,7 @@ Bench := [].{
 	items = |{ scenario, size }| {
 		count = match scenario {
 			WrappedText | Views => 1
-			Readers | LongText | MixedText | Tags | Jobs | Answers | Streams(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | Inserts | Paged | Database(_) => 0
+			Readers | LongText | MixedText | Tags | Jobs | Clocks | Answers | Streams(_) | Memory(_) | Handles | Files | StoreFile | StoreMany | Inserts | Paged | Database(_) => 0
 			_ => size
 		}
 		Engine.Table.from_list((0.U64).until(count).fold(List.with_capacity(count), |rows, key| rows.append({ key, row: 0 }))) ?? Engine.Table.empty({})

@@ -22,6 +22,7 @@ final class WorkJob {
     let timing: WorkerJobTiming?
     /// Where the job counts what it does, or nil when nobody asks.
     let work: RequestWork?
+    let system = JobSystem.Ledger()
     /// A cancelled job that finishes. The revoked request has no reply, and
     /// its worker still owes its native completion to await-work.
     var finishingClaim: Pending.Request?
@@ -129,6 +130,8 @@ extension WorkService {
 
     func submit(_ job: WorkJob, finish: Bool, timeoutMs: UInt32) {
         let id = job.request.id
+        job.system.key = context.requests.key(of: job.request)
+        job.system.time = JobTimes.submitted()
         work.requested[job.id] = job
         work.jobs[id] = job
         work.schedule.submit(id, key: job.prepared?.key, finish: finish,
@@ -194,7 +197,7 @@ extension WorkService {
         let order = JobOrder(id: job.request.id, task: job.task, mode: mode, payload: job.payload, handles: job.handles,
                              prepare: job.prepared?.prepare ?? [], prepareHandles: job.prepared?.handles ?? .none,
                              maxOutput: Settings.current.maxOutputBytes, memoryLimit: job.memoryLimit, stream: job.stream, timing: job.timing,
-                             work: job.work)
+                             work: job.work, system: job.system)
         context.trace("work \(job.id) \(job.task): \(mode.name) on worker \(worker.seq)")
         if let timing = job.timing {
             timing.waited = work.schedule.hasWaited(job.request.id)
@@ -330,6 +333,8 @@ extension WorkService {
         guard let frame = job.stream?.take() else { return }
         if wakes { job.work?.count(.mainWake) }
         job.work?.count(.updateGiven, by: frame.count)
+        // The page knows of the frame's marks from here on.
+        JobTimes.answered(frame.time)
         context.answer(job.request, tag: 192, frame.payload, last: false)
         work.pace.took()
     }
@@ -371,6 +376,7 @@ extension WorkService {
             takeUpdates(of: job)
             work.requested.removeValue(forKey: job.id)
             context.observe(job.id)?.accept(outcome.observed, ended: job.timing?.endedAt)
+            JobTimes.answered(job.system.time)
         }
         switch outcome {
         case .done(let output, let handles, _) where current:

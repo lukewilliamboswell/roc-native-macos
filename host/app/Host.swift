@@ -779,6 +779,7 @@ package final class Host: NSObject {
         }
         turnQueue.collect()
         answers?.members.append(event)
+        answers?.causes.append(delivery.request)
         answers?.payloadBytes += event.payload.count
         if delivery.last {
             requests.collectedLast(delivery.request)
@@ -799,7 +800,7 @@ package final class Host: NSObject {
         settling = group.members
         turnQueue.settle()
         let batch = callEngine(in: group.turn) { halted ? [] : engine.settle() }
-        endTurn(group.turn, batch: batch, answers: group)
+        requests.answering(group.causes) { endTurn(group.turn, batch: batch, answers: group) }
         if !group.nested { endTick(group.previous) }
     }
 
@@ -915,6 +916,8 @@ package final class Host: NSObject {
         let loads: Bool
         var endsWithPass = false
         var members = CountedQueue()
+        /// The requests of the members, which what the turn asks for comes from.
+        var causes: [ServiceRequest] = []
         var payloadBytes = 0
     }
 

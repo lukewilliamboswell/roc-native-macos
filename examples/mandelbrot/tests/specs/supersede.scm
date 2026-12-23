@@ -11,6 +11,6 @@
     (await-work)
     (expect-workers :limit 1 :running 0 :queued 0 :stopped 1 :lost 0)
     (expect-text (dropdown) "Elephant Valley")
-    (expect-announcement 2 "Drawn by 40 jobs")
+    (expect-announcement 2 "Drawn by 40 jobs in 0 ms of work")
     (expect-announcements 2)
-    (expect-visible (text "Drawn by 40 jobs"))))
+    (expect-visible (text "Drawn by 40 jobs in 0 ms of work"))))

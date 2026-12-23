@@ -3,7 +3,7 @@ title: Answer clocks, regional settings and a machine identifier with `System`
 area: workers
 kind: feature
 size: M
-depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Give a job its clocks and random bytes, pinned in specs", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites", "Check host state machines with Quint models in the gate"]
+depends_on: ["Take roc-signals engine 0.10.0 and own the platform's services", "Name packages in the platform and document how an app uses one", "Check pure Roc with roc-star correctness and performance suites", "Check host state machines with Quint models in the gate"]
 needs_roc_signals_release: no
 touches: [platform/System.roc, platform/main.roc, host/effects/SystemService.swift (new), host/effects/Effects.swift, host/driver/Spec.swift, host/driver/Simulated.swift, host/app/Boot.swift, host/interfaces.json, models/machine_identity.qnt (new), host/tests/MachineIdentityModelTests.swift (new), tests/star/system/, cli/Spec.roc, scripts/src/Spec.roc, examples/releases/, tests/apps/system/, docs/services.adoc, docs/specs.adoc, docs/architecture.adoc, docs/wire-numbers.adoc]
 ---
@@ -101,8 +101,8 @@ macOS while keeping identical operand/answer byte layouts). The first five
 answer on `@MainActor` via `Host.answer(..., last: true)` in the turn that
 asked, and `machine_id` answers from a queue:
 
-- `monotonic` (`350`): `clock_gettime(CLOCK_MONOTONIC)` less the host's
-  boot start value (`host/app/Boot.swift`) shared with a job's `mark_time!`.
+- `monotonic` (`350`): `zl_clock` less its value when the workers were
+  registered (`JobSystem.markOrigin`), as a job's `mark_time!` counts.
 - `regional_settings` (`351`): `Locale.current.identifier(.bcp47)` and
   `TimeZone.current.identifier`.
 - `locale_info` (`352`): `Locale.current` for separators and currency;

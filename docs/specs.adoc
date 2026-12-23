@@ -688,6 +688,29 @@ only sleeping jobs are left. A job that computes without end never lets the
 clock move, so give a spec of its timeout `(live-effects time)`, which runs all of this on
 the real clock.
 
+The wall clock and the marks that a job reads through `System` are the virtual
+clock too. Each read moves the job's own time on by a microsecond, so a loop
+that reads until time has passed still ends. A job's random bytes follow from
+what asked for it, which is the answers that share a turn, or else input or the
+start, from its place among what that asked for, and from how many bytes it has
+drawn. They are not secret.
+
+So every run reads the same for the jobs that input or the start asks for, and
+for those that one answer or one stream asks for, however the jobs overlap. Two
+things can differ. A job that is asked for after an answer or an update never
+starts before the time of what the page already has, so where overlapping jobs
+answer, or a stream sends several updates without a sleep between them, its time
+depends on which arrived last or on how the updates fell into turns. A job that
+the page asks for only once several have answered is asked for by whichever
+answers last, so its random bytes differ too, such as the id in a report on two
+scans. A spec that needs such a job to read the same holds the answers with
+`(hold-worker-replies)`, which gives what it holds in one turn. That covers what
+a stream sent before the release, so a spec holds again for what it sends
+afterwards.
+
+`(live-effects)` and `(live-effects time)` give jobs the system's clocks, and
+`(live-effects)` and `(live-effects entropy)` the system's random bytes.
+
 [#work-metrics]
 == Work metrics
 
@@ -950,9 +973,10 @@ changing the compiler and record the bounds with the profile that ships.
 | `(env "KEY" "VALUE")` | sets a boot value for an app variable named in `env_vars`, including an empty string
 | `(database "name" "FILE")` | copies a file, such as a damaged one, to the app's own database of that name, as `Sqlite.open_app_db!` opens it. A link is followed, so the app never writes to the fixture. A reload keeps the database that is there
 | `(database-pages "name" N)` | lets that database grow to `N` pages. A page has 4,096 bytes, unless the file from `(database …)` has another size, and a file never shrinks to `N`. A write that needs more fails as on a full disk, with SQLite's code 13. The step of the same name changes `N`, also for a database that is open
-| `(live-effects)` | runs HTTP requests, timers, intervals and the time of worker jobs for real
+| `(live-effects)` | runs HTTP requests, timers, intervals and the time of worker jobs for real, and gives jobs the system's random bytes
 | `(live-effects http)` | runs HTTP requests for real and keeps timers and intervals virtual
 | `(live-effects time)` | runs timers, intervals and <<job-time,the time of worker jobs>> on the real clock and keeps HTTP requests held
+| `(live-effects entropy)` | gives jobs the system's random bytes (<<job-time,a job's clocks>>)
 | `(audio-clock manual)` | renders the playback session offline on a manual clock, which only `(render MS)` moves (xref:specs.adoc#surfaces-and-audio[Drawing surfaces and audio])
 |===
 

@@ -6,6 +6,21 @@ import RocABI
 /// meets in its `RocHosted` type; the exports below are the symbols
 /// compiled Roc calls, and each forwards to it.
 package protocol RocHostedFunctions {
+    /// `JobInputHost.clock_monotonic! : {} => List(U8)` (`roc_job_clock_monotonic`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func jobInputHostClockMonotonic() -> RocList
+
+    /// `JobInputHost.clock_now! : {} => List(U8)` (`roc_job_clock_now`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func jobInputHostClockNow() -> RocList
+
+    /// `JobInputHost.random_bytes! : U64 => List(U8)` (`roc_job_random_bytes`). A list argument is the
+    /// host's to release (`releaseBytes`); a list or box it returns
+    /// moves to Roc.
+    static func jobInputHostRandomBytes(_ arg0: UInt64) -> RocList
+
     /// `SqliteHost.boxed! : U64 => Box(U64)` (`roc_sqlite_boxed`). A list argument is the
     /// host's to release (`releaseBytes`); a list or box it returns
     /// moves to Roc.
@@ -81,6 +96,24 @@ package protocol RocHostedFunctions {
     /// moves to Roc.
     static func hostedStored(_ arg0: RocList) -> UInt8
 
+}
+
+@_cdecl("roc_job_clock_monotonic")
+public func roc_job_clock_monotonic_export() -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_job_clock_monotonic` needs Grants.workers in the app's grants") }
+    return hosted.jobInputHostClockMonotonic()
+}
+
+@_cdecl("roc_job_clock_now")
+public func roc_job_clock_now_export() -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_job_clock_now` needs Grants.workers in the app's grants") }
+    return hosted.jobInputHostClockNow()
+}
+
+@_cdecl("roc_job_random_bytes")
+public func roc_job_random_bytes_export(_ arg0: UInt64) -> RocList {
+    guard let hosted = workerRuntimeHooks?.hosted else { fatal("`roc_job_random_bytes` needs Grants.workers in the app's grants") }
+    return hosted.jobInputHostRandomBytes(arg0)
 }
 
 @_cdecl("roc_sqlite_boxed")

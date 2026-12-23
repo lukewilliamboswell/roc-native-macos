@@ -22,6 +22,8 @@ nonisolated func rocGrantRegisterWorkers() -> UInt8 {
 @MainActor
 func installWorkerHooks() {
     precondition(Thread.isMainThread && workerRuntimeHooks == nil)
+    JobSystem.markOrigin = zl_clock()
+    JobTimes.waits = { zl_clock() }
     workerRuntimeHooks = WorkerRuntimeHooks(
         hosted: RocHosted.self,
         allocate: { size, alignment in WorkerContext.current?.allocate(size, alignment) },
@@ -82,6 +84,8 @@ struct WorkerContext {
     /// The peak then has the size that it asked for.
     var passedLimit = false
     var allocations = AllocTally()
+    /// The running job's clocks and random bytes.
+    var system = JobSystem()
     /// Set (non-zero) by the main thread when the job is stopped. Read on
     /// every allocation and hosted call. A stale read only delays the stop.
     var stop: UnsafeMutablePointer<Atomic<UInt8>>
@@ -180,6 +184,15 @@ extension UnsafeMutablePointer where Pointee == WorkerContext {
     /// sees the stop. A job that passes its limit here ends there too.
     func list(_ bytes: [UInt8]) -> RocList {
         .ownedBytes(bytes) { size, alignment in allocate(size, alignment, mayStop: false) }
+    }
+
+    /// A list of `count` bytes, more than none, that `fill` writes in place.
+    func list(count: Int, fill: (UnsafeMutableRawBufferPointer) -> Void) -> RocList {
+        let header = MemoryLayout<Int>.size
+        let base = allocate(header + count, header, mayStop: false)
+        base.storeBytes(of: 1, as: Int.self)
+        fill(UnsafeMutableRawBufferPointer(start: base + header, count: count))
+        return RocList(elements: base + header, length: count, capacity_or_alloc_ptr: count << 1)
     }
 
     /// Count a job's memory. It uses what its instance holds now, or else has

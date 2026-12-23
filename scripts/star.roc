@@ -261,7 +261,7 @@ prepare! = || {
 	entries = Path.list!(Path.utf8("platform")) ? |_| "Could not list platform/."
 	for name in entries.keep_oks(|path| Path.filename(path).map_ok(Path.display)) {
 		if name.ends_with(".roc") and name != "main.roc" {
-			source = if (["Hosted.roc", "SqliteHost.roc", "StreamHost.roc", "WaitHost.roc"].contains(name)) "tests/star/host/${name}" else "platform/${name}"
+			source = if (["Hosted.roc", "JobInputHost.roc", "SqliteHost.roc", "StreamHost.roc", "WaitHost.roc"].contains(name)) "tests/star/host/${name}" else "platform/${name}"
 			Path.copy!(Path.utf8(source), Path.utf8("${dir}/${name}")) ? |_| "Could not stage ${source}."
 		}
 	}

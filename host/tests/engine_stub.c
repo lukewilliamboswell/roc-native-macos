@@ -203,7 +203,11 @@ static zl_event *events[ROC_TEST_WAITS];
 static _Atomic(uint8_t) preparation_status = 1;
 uint8_t roc_test_preparation_status(void) { return atomic_load(&preparation_status); }
 
+static atomic_uint woken;
+uint32_t roc_test_woken(void) { return atomic_load(&woken); }
+
 void roc_test_waits_begin(void) {
+    atomic_store(&woken, 0);
     for (unsigned i = 0; i < ROC_TEST_WAITS; ++i) events[i] = zl_event_new();
 }
 void roc_test_wake(uint32_t index) { zl_event_set(events[index]); }
@@ -216,7 +220,7 @@ static uint8_t wait_for(uint32_t index) {
     uint8_t refusal = zl_host_wait_begins(0);
     if (refusal != 0) return refusal;
     (void)zl_event_wait(events[index], ZL_NO_DEADLINE);
-    zl_host_wait_ended(0);
+    zl_host_wait_ended(0, 0);
     return 0;
 }
 
@@ -294,6 +298,55 @@ RocList roc_test_looking_job(RocList job, RocList handles) {
         roc_wait_look_again(20, tries);
         atomic_fetch_add(&looks, 1);
     }
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+// Copy the value of a hosted function's answer, after its status byte, and
+// release the list.
+static void take_answer(RocList answer, unsigned char *out, size_t length) {
+    memcpy(out, (unsigned char *)answer.elements + 1, length);
+    roc_dealloc((unsigned char *)answer.elements - sizeof(intptr_t), sizeof(intptr_t));
+}
+
+// Whether an answer of the host's is one allocation of its `bytes`, and no
+// other, however many there were before. It releases the list.
+static int one_allocation(RocList (*draw)(uint64_t), uint64_t count, size_t bytes) {
+    uint64_t blocks = roc_test_job_blocks(), held = roc_test_job_bytes();
+    RocList answer = draw(count);
+    int one = roc_test_job_blocks() == blocks + 1 && roc_test_job_bytes() == held + sizeof(intptr_t) + bytes;
+    roc_dealloc((unsigned char *)answer.elements - sizeof(intptr_t), sizeof(intptr_t));
+    return one;
+}
+
+static RocList read_clock(uint64_t unused) { return roc_job_clock_monotonic(); }
+
+RocList roc_test_clock_job(RocList job, RocList handles) {
+    // No files, two readings of 8 bytes, 4 random bytes and whether what a
+    // call allocates depends on nothing but what it answers.
+    unsigned char answer[25] = {0};
+    answer[24] = one_allocation(read_clock, 0, 9) && one_allocation(roc_job_random_bytes, 1, 2)
+        && one_allocation(roc_job_random_bytes, 64, 65) && one_allocation(roc_job_random_bytes, 4096, 4097);
+    uint32_t index = take_index(job);
+    take_answer(roc_job_clock_now(), answer + 4, 8);
+    (void)wait_for(index);
+    atomic_fetch_add(&woken, 1);
+    roc_wait_sleep(index + 1);
+    take_answer(roc_job_clock_now(), answer + 12, 8);
+    take_answer(roc_job_random_bytes(2), answer + 20, 2);
+    take_answer(roc_job_random_bytes(2), answer + 22, 2);
+    return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
+}
+
+RocList roc_test_live_job(RocList job, RocList handles) {
+    // No files, the wall clock, two marks and two draws of 16 bytes.
+    unsigned char answer[60] = {0};
+    take_index(job);
+    take_answer(roc_job_clock_now(), answer + 4, 8);
+    take_answer(roc_job_clock_monotonic(), answer + 12, 8);
+    roc_wait_sleep(5);
+    take_answer(roc_job_clock_monotonic(), answer + 20, 8);
+    take_answer(roc_job_random_bytes(16), answer + 28, 16);
+    take_answer(roc_job_random_bytes(16), answer + 44, 16);
     return roc_test_copy_bytes((RocList){ .elements = answer, .length = sizeof(answer) });
 }
 

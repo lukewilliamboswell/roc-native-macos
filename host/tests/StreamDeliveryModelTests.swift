@@ -39,7 +39,7 @@ enum StreamDeliveryModelTests {
             case "init": break
             case "offer":
                 let update = [UInt8](repeating: UInt8(sent), count: Self.size)
-                switch update.withUnsafeBytes(queue.offer) {
+                switch update.withUnsafeBytes({ queue.offer($0) }) {
                 case .full: job = "waiting"
                 case .queued(let isFirst):
                     if !queue.isClosed { queued.append(sent) }

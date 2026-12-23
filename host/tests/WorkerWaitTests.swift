@@ -7,11 +7,20 @@ import Foundation
 @testable import RocHost
 import Synchronization
 
+@_cdecl("roc_test_job_blocks")
+public func testJobBlocks() -> UInt64 { UInt64(WorkerContext.current?.pointee.liveCount ?? 0) }
+
+@_cdecl("roc_test_job_bytes")
+public func testJobBytes() -> UInt64 { UInt64(WorkerContext.current?.pointee.liveBytes ?? 0) }
+
 /// Real jobs that wait in a hosted function, on the real worker runtime.
 @MainActor
 enum WorkerWaitTests {
     static let cases: [Case] = [
         Case("WorkerWaitTests.manyWaitOnFewThreads", manyWaitOnFewThreads),
+        Case("WorkerWaitTests.givenTimeIsEachJobsOwn", givenTimeIsEachJobsOwn),
+        Case("WorkerWaitTests.causeDecidesKeysNotArrival", causeDecidesKeysNotArrival),
+        Case("WorkerWaitTests.nothingGivenReadsTheSystem", nothingGivenReadsTheSystem),
         Case("WorkerWaitTests.shortWaitsShareMessages", shortWaitsShareMessages),
         Case("WorkerWaitTests.answerBringsItsWaits", answerBringsItsWaits),
         Case("WorkerWaitTests.aJobAfterAnUnheardWaitStarts", aJobAfterAnUnheardWaitStarts),
@@ -98,10 +107,12 @@ enum WorkerWaitTests {
     private static func manyWaitOnFewThreads() throws {
         try withService { host, service in
             roc_test_waits_begin()
+            // Earlier cases and a sanitizer keep threads of their own.
+            let before = ObserveSampler.systemThreads()
             host.apply([0] + (0..<crowd).flatMap { start($0) }, layout: false)
             try wait("Not every job could wait at once: \(service.updatedJobSummary())") { asleep(service) == crowd }
             let threads = ObserveSampler.systemThreads()
-            try check(threads > 0 && threads < 40, "\(crowd) waiting jobs held \(threads) threads.")
+            try check(before > 0 && threads - before < 40, "\(crowd) waiting jobs took the process from \(before) to \(threads) threads.")
             let crowded = wakeups()
             // A set can come before a job parks again, so wake them in any order.
             for index in (0..<crowd).reversed() { roc_test_wake(UInt32(index)) }
@@ -118,6 +129,149 @@ enum WorkerWaitTests {
             try check(idle <= 10, "An idle pool woke threads \(idle) times in 200 ms.")
             try check(crowded <= idle + 10, "\(crowd) waiting jobs woke threads \(crowded) times, and an idle pool \(idle) times.")
             roc_test_waits_end()
+        }
+    }
+
+    /// Under a held clock and a given seed, what two jobs that overlap read does
+    /// not depend on which of them goes on first, and only `advance-time` ends
+    /// their sleeps.
+    private static func givenTimeIsEachJobsOwn() throws {
+        var first: [[UInt8]] = []
+        for run in 0..<4 {
+            try withService(job: roc_test_clock_job) { host, service in
+                service.holdClock()
+                defer { zl_hold(0) }
+                JobTimes.give(clock: 1_000)
+                JobTimes.give(seed: 7)
+                defer { JobTimes.giveNothing() }
+                roc_test_waits_begin()
+                defer { roc_test_waits_end() }
+                host.apply([0] + start(0) + start(1), layout: false)
+                try wait("Both jobs did not wait: \(service.updatedJobSummary())") { asleep(service) == 2 }
+                roc_test_wake(UInt32(run % 2))
+                roc_test_wake(UInt32(1 - run % 2))
+                // One jump ends both sleeps, of 1 and 2 ms.
+                // Nothing counts an event that the test sets, so the jobs say that
+                // they got it.
+                try wait("Both jobs did not sleep: \(service.updatedJobSummary())") { roc_test_woken() == 2 && service.isAtRest() }
+                try check(service.moveClock(by: 2), "The clock did not move.")
+                try wait("The jobs did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 2 }
+                host.apply([0] + start(2), layout: false)
+                try wait("The later job did not wait: \(service.updatedJobSummary())") { asleep(service) == 1 }
+                roc_test_wake(2)
+                try wait("The later job did not sleep: \(service.updatedJobSummary())") { roc_test_woken() == 3 && service.isAtRest() }
+                try check(service.moveClock(by: 3), "The clock did not move.")
+                try wait("The later job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 3 }
+                let answers = ServiceTableTests.received.sorted { $0.id < $1.id }.map(\.bytes)
+                if run == 0 { first = answers }
+                try check(answers.allSatisfy { $0.last == 1 }, "A call allocated more than its answer: \(answers)")
+                try check(answers == first, "Run \(run) read \(answers), and the first run \(first).")
+            }
+        }
+        // Both first jobs read 1000 and wake at the clock's 1002. The third reads
+        // that and then 1005.
+        for (index, times) in [(1_000, 1_002), (1_000, 1_002), (1_002, 1_005)].enumerated() {
+            var reading: [UInt8] = []
+            Wire.putI64(&reading, Int64(times.0))
+            Wire.putI64(&reading, Int64(times.1))
+            try check(first[index].contains(reading), "Job \(index) did not read \(times): \(first[index])")
+        }
+        var split = SeededBytes(seed: 7, job: 1), whole = SeededBytes(seed: 7, job: 1)
+        var parts = [UInt8](repeating: 0, count: 20), one = parts
+        parts.withUnsafeMutableBytes { bytes in
+            split.fill(.init(rebasing: bytes[..<3]))
+            split.fill(.init(rebasing: bytes[3...]))
+        }
+        one.withUnsafeMutableBytes { whole.fill($0) }
+        try check(parts == one && Set(one).count > 8, "Two draws gave \(parts), and one gave \(one).")
+    }
+
+    /// Jobs A and B overlap, A's answer asks for C and B's for D. Which of A and
+    /// B answers first changes neither C's key nor D's.
+    private static func causeDecidesKeysNotArrival() throws {
+        defer { JobTimes.giveNothing() }
+        func keys(_ order: [UInt64]) -> [UInt64] {
+            JobTimes.give(seed: 7)
+            let requests = Requests(pending: Pending())
+            defer { requests.teardown() }
+            func begin(_ id: UInt64) { requests.begin(id, kind: 8, handler: nil, allowsUpdates: false) }
+            begin(1)
+            begin(2)
+            // Ids count up in the order of asking, so each parent's child
+            // gets another one in each order.
+            var last: UInt64 = 2, children: [UInt64: UInt64] = [:]
+            for parent in order {
+                requests.answering([requests[parent]!.request]) {
+                    last += 1
+                    begin(last)
+                    children[parent] = last
+                }
+            }
+            // A stream answers again, with a later update.
+            requests.answering([requests[1]!.request]) { begin(last + 1) }
+            return [1, 2, children[1]!, children[2]!, last + 1].map { requests.key(of: requests[$0]!.request) }
+        }
+        let first = keys([1, 2]), other = keys([2, 1])
+        try check(first == other && Set(first).count == 5, "The keys were \(first) in one order and \(other) in the other.")
+
+        /// What a stream asks for over `turns`, each with its number of asks. The
+        /// last turn can have its end too, as the stream twice.
+        func streamed(_ turns: [Int], endShares: Bool = false) -> [UInt64] {
+            JobTimes.give(seed: 7)
+            let requests = Requests(pending: Pending())
+            defer { requests.teardown() }
+            func begin(_ id: UInt64) { requests.begin(id, kind: 8, handler: nil, allowsUpdates: false) }
+            begin(1)
+            let stream = requests[1]!.request
+            var last: UInt64 = 1
+            for (index, asks) in turns.enumerated() {
+                let shared = endShares && index == turns.count - 1
+                requests.answering(shared ? [stream, stream] : [stream]) {
+                    for _ in 0..<asks {
+                        last += 1
+                        begin(last)
+                    }
+                }
+            }
+            return (2...last).map { requests.key(of: requests[$0]!.request) }
+        }
+        let apart = streamed([1, 1, 1])
+        try check(Set(apart).count == 3 && streamed([2, 1]) == apart && streamed([3]) == apart && streamed([1, 2], endShares: true) == apart,
+                  "How a stream's updates fell into turns changed the keys: \(apart), \(streamed([2, 1])) and \(streamed([3])).")
+
+        // A turn that a run loop lets in during another one counts on.
+        let requests = Requests(pending: Pending())
+        defer { requests.teardown() }
+        func begin(_ id: UInt64) { requests.begin(id, kind: 8, handler: nil, allowsUpdates: false) }
+        begin(1)
+        begin(2)
+        let one = requests[1]!.request, two = requests[2]!.request
+        requests.answering([one]) {
+            begin(3)
+            requests.answering([one]) { begin(4) }
+            begin(5)
+        }
+        requests.answering([one, two]) {
+            begin(6)
+            requests.answering([one, two]) { begin(7) }
+        }
+        let nested = (3...7).map { requests.key(of: requests[$0]!.request) }
+        try check(Set(nested).count == 5, "Turns inside turns gave two jobs one key: \(nested).")
+    }
+
+    private static func nothingGivenReadsTheSystem() throws {
+        try withService(job: roc_test_live_job) { host, service in
+            host.apply([0] + start(0), layout: false)
+            try wait("The job did not answer: \(service.updatedJobSummary())") { ServiceTableTests.received.count == 1 }
+            let answer = ServiceTableTests.received[0].bytes
+            // The job's answer ends with the wall clock, two marks and two
+            // draws of 16 bytes.
+            let bytes = Array(answer.suffix(56))
+            func number(_ at: Int) -> Int64 { bytes[at..<at + 8].reversed().reduce(0) { $0 << 8 | Int64($1) } }
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            try check(abs(now - number(0)) < 60_000, "The wall clock read \(number(0)) at \(now).")
+            try check(number(16) - number(8) >= 5, "A sleep of 5 ms took \(number(16) - number(8)) ms of marks.")
+            try check(bytes[24..<40] != bytes[40..<56], "Two draws gave the same bytes.")
         }
     }
 

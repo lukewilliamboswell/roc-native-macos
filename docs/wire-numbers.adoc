@@ -28,7 +28,7 @@ listed prefixes are reserved. Unlisted prefixes are free.
 | `roc_grant_register_*` | Startup registration for `http, workers, audio` and `sqlite`.
 | `roc_task_*` | Task file effects `append, append_file, finish, mime, mint`, `open, read` and `size`. `store, stored, remove_stored` and `answer_stored` serve the stored files.
 | `roc_wait_*` | Effects that wait, defined in Zig: `sleep` and `stored`. A status byte of 254 is `WrongContext`, and 48 is `Closed`, for a handle whose resource went away.
-| `roc_job_*` | Job inputs.
+| `roc_job_*` | Job inputs, and a job's clocks and random bytes: `clock_monotonic, clock_now` and `random_bytes`, with a status byte of 0 before the value, 108 `TooLarge` or 254 `WrongContext`.
 | `roc_stream_*` | Updates of a streaming task, defined in Zig: `emit`. A status byte of 0 is success, 144 a job that is no stream, 145 an update that is too large, and 254 `WrongContext`.
 | `roc_sqlite_*` | SQLite effects `boxed, open` and `run`. A status byte is 0 for a result, 48 `Closed`, 217 `InvalidFile`, 218 `TooManyDatabases`, 219 `Sql`, 220 `NotPrepared`, 221 `Refused`, 222 busy with the host's clock in milliseconds, 223 `FileChanged`, 224 no place yet, with 16 bytes for the next try, 253 `NotGranted` and 254 `WrongContext`.
 | `roc_cmd_*, roc_pty_*, roc_tcp_*` | Programs, interactive consoles and TCP.

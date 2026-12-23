@@ -35,6 +35,10 @@ WALL_TIMESTAMPS = {
     "host/tests/RunLoopPassesModelTests.swift": {
         "let event = NSApp.nextEvent(matching: .leftMouseDragged, until: Date().addingTimeInterval(1),",
     },
+    # A job's wall clock is compared with the Mac's.
+    "host/tests/WorkerWaitTests.swift": {
+        "let now = Int64(Date().timeIntervalSince1970 * 1000)",
+    },
     "host/observe/ObserveOutput.swift": {
         "let utc = Int64(Date().timeIntervalSince1970 * 1000)",
     },

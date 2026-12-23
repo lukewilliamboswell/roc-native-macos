@@ -472,7 +472,7 @@ enum HandleTableTests {
 
                 let (waited, waits) = drop()
                 held += [zl_host_wait_begins(waits) == 0 && waited.calls == 0]
-                zl_host_wait_ended(waits)
+                zl_host_wait_ended(waits, 0)
                 held += [waited.calls == 1, table.liveCount == 0]
 
                 // A handle that left in a message is known but finds nothing.

@@ -27,7 +27,7 @@ main = Engine.program_store(
 		}
 	},
 	|boot| view(Bench.from_boot(boot)),
-).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration()])
+).with_workers([cache.registration([churn.registration()]), echo.registration(), feed.registration(), allocate.registration(), allocate_free.registration(), build_file.registration(), store_files.registration(), make_files.registration(), read_clocks.registration(), return_files.registration(), fill.registration(), ask_database.registration(), answer_rows.registration(), ask_kept.registration()])
 
 grants = Grants.use([Grants.workers, Grants.sqlite])
 
@@ -171,6 +171,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	WrappedText => wrapped_text(size)
 	Combo => combo()
 	Handles => handles(size)
+	Clocks => clocks(size)
 	Database(grows) => database(grows, size)
 	Tags => Ui.vstack(
 		{ spacing: 4 },
@@ -736,6 +737,45 @@ allocate_free = Worker.task({ name: "bench/app/allocate-free", run!: |count| Ok(
 
 blocks : U64 -> U64
 blocks = |count| (0.U64).until(count).fold(List.with_capacity(count), |all, n| all.append([n])).keep_if(|block| block.len() == 1).len()
+
+## A job reads the clock `size` times and draws `size` random bytes.
+clocks : U64 -> Elem(Engine.StoreRoot(_))
+clocks = |size| Ui.vstack(
+	{ spacing: 4 },
+	[
+		command("Read", [cells.page.round.update(|round| round + 1)]),
+		Engine.watch_latest(
+			cells.page.round.signal(),
+			|round| if (round == 0) [] else [read_clocks.ask(size)],
+			Engine.react(
+				|_, answer| [
+					cells.page.text.set(
+						match answer {
+							Ok(every) => if (every) "Read every time" else "A read failed"
+							Err(problem) => Str.inspect(problem)
+						},
+					),
+				],
+			),
+		),
+		Ui.text(cells.page.text.signal(), {}),
+	],
+)
+
+read_clocks : Worker.Task(U64, Bool, Worker.Never)
+read_clocks = Worker.task({
+	name: "bench/app/read-clocks",
+	run!: |count| {
+		var $read = 0.U64
+		for _ in (0.U64).until(count) {
+			if System.mark_time!().is_ok() {
+				$read = $read + 1
+			}
+		}
+		drawn = System.draw_random_bytes!(count).map_ok(List.len)
+		Ok($read == count and drawn == Ok(count))
+	},
+})
 
 ## The first press has a job build half as many files as `size`, and answer with
 ## each twice. The page then holds them. Each later one sends them all to a job,

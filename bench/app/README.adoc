@@ -57,6 +57,7 @@ roc ../../cli/main.roc observe .macos/specs/list@1000/observatory.db \
 | `streams` | streams open at once, up to the engine's limit of requests
 | `memory, memory-free` | blocks that one job has live, under a memory limit and without one
 | `handles` | files that jobs make, the page holds and other jobs return
+| `clocks` | clock reads of one job, and the random bytes it draws
 | `database-table` | rows of a SQLite table, of which a job asks for three pages
 | `database-answer` | rows of five columns that a job answers and the page gets
 | `database-rows, database-columns, database-bytes` | rows, columns and bytes in a cell of one result

@@ -451,6 +451,30 @@ back_off! : U64 => Try({}, [WrongContext])
 back_off! = |attempt| System.sleep!(250 * attempt)
 ----
 
+Time and random bytes:: `System.read_wall_clock!()` gives the milliseconds
+since 1970, and `System.mark_time!()` a `System.Mark`, the time on the clock
+that `sleep!` waits by, which stands still while the Mac is asleep.
+`later.elapsed_ms_since(earlier)` answers the milliseconds between two marks, or
+`Err(OutOfOrder)`. Marks also have `is_eq`, `to_hash`, `is_lt`, `is_lte`,
+`is_gt`, `is_gte` and `to_inspect`. A job can answer one and the page can hand
+it to a later job, but marks compare only within one run of the app.
+`System.draw_random_bytes!(count)` gives fresh random bytes, at most 65,536,
+and `Err(TooLarge)` beyond; `0` gives `[]`. The page and a preparation get
+`Err(WrongContext)` from all three. A job that calls one is no longer a
+function of its input alone.
++
+[source,roc]
+----
+## Time one piece of a job's work.
+timed! : (() => a) => Try({ value : a, took_ms : U64 }, [WrongContext, OutOfOrder])
+timed! = |work!| {
+	start = System.mark_time!()?
+	value = work!()
+	took_ms = System.mark_time!()?.elapsed_ms_since(start)?
+	Ok({ value, took_ms })
+}
+----
+
 The pool:: The pool starts as many jobs at once as there are cores but one,
 from one to eight. Jobs beyond that wait their turn. A job in `System.sleep!`
 does not count, so another starts meanwhile. When a sleep ends, its job goes on at

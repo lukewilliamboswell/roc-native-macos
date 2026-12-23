@@ -58,7 +58,10 @@ uint8_t zl_host_wait_begins(uint64_t handle) {
     check(handle == 0, "a sleep names no handle");
     return zl_current() == NULL ? 254 : 0;
 }
-void zl_host_wait_ended(uint64_t handle) { check(handle == 0, "a sleep names no handle"); }
+void zl_host_wait_ended(uint64_t handle, uint64_t ms) {
+    (void)ms;
+    check(handle == 0, "a sleep names no handle");
+}
 zl_event *zl_host_stored_event(void) { return NULL; }
 
 // The third offer of an update finds room, and the waits find a set event.

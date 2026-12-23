@@ -14,7 +14,7 @@ module held_effects {
   }
 
   action init = {
-    nondet mode = Set("None", "All", "HttpOnly", "TimeOnly").oneOf()
+    nondet mode = Set("None", "All", "HttpOnly", "TimeOnly", "EntropyOnly").oneOf()
     start(mode)
   }
 

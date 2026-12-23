@@ -15,4 +15,4 @@
     (await-work)
     (expect-text (segmented) "100")
     (expect-visible (text "Centre -0.65, 0   ·   4×"))
-    (expect-visible (text "Drawn by 40 jobs"))))
+    (expect-visible (text "Drawn by 40 jobs in 0 ms of work"))))

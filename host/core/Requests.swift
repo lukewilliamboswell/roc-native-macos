@@ -20,6 +20,10 @@ package protocol RequestObservation: AnyObject, Sendable {
 /// later request has a larger one.
 @MainActor
 package final class Requests {
+    /// A number of asks. A run loop inside a turn can let another turn of the
+    /// same answers in, so both count in one place.
+    final class Asks { var count: UInt64 = 0 }
+
     package struct Flight {
         package let request: ServiceRequest
         let kind: UInt16
@@ -36,6 +40,11 @@ package final class Requests {
         var holdsPending = false
         /// Its last answer has run, and its turn has yet to end.
         var collectedLast = false
+        /// What the request is, by its cause: the answers whose turn asked for
+        /// it and its place among what that turn asked for.
+        let key: UInt64
+        /// How much the turns of its answers have asked for.
+        let asks = Asks()
     }
 
     private let pending: Pending
@@ -45,6 +54,8 @@ package final class Requests {
     /// How many flights of each kind have a task.
     private var tasks: [UInt16: Int] = [:]
     private var lastID: UInt64 = 0
+    /// The answers that have their turn now, as one cause.
+    private var cause: (key: UInt64, asks: Asks)?
     /// Whether a recording wants the work of each request.
     private let recordsWork: Bool
     /// Where a spec wants the work of all requests.
@@ -79,10 +90,51 @@ package final class Requests {
         lastID = id
         let request = ServiceRequest(id: id)
         let startedAt = HostClock.now(), observation = observe(request)
+        let key: UInt64
+        if let cause {
+            cause.asks.count += 1
+            key = SeededBytes.key(cause.key, cause.asks.count)
+        } else {
+            key = JobTimes.rootKey()
+        }
         flights[id] = Flight(request: request, kind: kind, handler: handler, startedAt: startedAt,
-                             allowsUpdates: allowsUpdates, watches: watches, observation: observation, work: countedWork(for: observation))
+                             allowsUpdates: allowsUpdates, watches: watches, observation: observation, work: countedWork(for: observation), key: key)
         effectCountChanged(1)
         probes.report { $0.requestStarted(id: id, kind: kind, at: startedAt) }
+    }
+
+    /// Run the turn of the answers to `answered`: what it asks for has them
+    /// for its cause. The host gives answers that are ready together one turn,
+    /// and which those are depends on the Mac only outside a spec.
+    package func answering(_ answered: [ServiceRequest], _ turn: () -> Void) {
+        // A stream's update and its end can share a turn.
+        var seen: Set<UInt64> = []
+        let members = answered.filter { contains($0) && seen.insert($0.id).inserted }
+        guard let first = members.first else { return turn() }
+        let outer = cause
+        if members.count == 1 {
+            // What one request's answers ask for is numbered on through its
+            // turns, so how a stream's updates fall into turns doesn't go in.
+            let flight = flights[first.id]!
+            cause = (SeededBytes.key(SeededBytes.key(0, flight.key), 0), flight.asks)
+        } else {
+            var key: UInt64 = 0
+            for member in members {
+                let flight = flights[member.id]!
+                key = SeededBytes.key(SeededBytes.key(key, flight.key), flight.asks.count)
+                // Another turn of these members must not share this key.
+                flight.asks.count += 1
+            }
+            cause = (key, Asks())
+        }
+        turn()
+        cause = outer
+    }
+
+    /// The key of a request in flight.
+    package func key(of request: ServiceRequest) -> UInt64 {
+        precondition(contains(request), "no such request is in flight")
+        return flights[request.id]!.key
     }
 
     package func recordEnd(_ request: ServiceRequest, _ record: @escaping (String) -> Void) {

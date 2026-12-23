@@ -69,16 +69,20 @@ enum HeldEffectsModelTests {
             try check(problem == nil, "Expected the virtual clock to advance.")
         }
 
-        var state: ItfValue {
-            let live: String
-            switch held.live {
-            case .none: live = "None"
-            case .all: live = "All"
-            case .httpOnly: live = "HttpOnly"
-            case .timeOnly: live = "TimeOnly"
+        /// The model's name for a mode, for reading a trace and for comparing with it.
+        private static func name(of live: LiveEffects) -> String {
+            switch live {
+            case .none: "None"
+            case .all: "All"
+            case .entropyOnly: "EntropyOnly"
+            case .httpOnly: "HttpOnly"
+            case .timeOnly: "TimeOnly"
             }
+        }
+
+        var state: ItfValue {
             return .record(["state": .record([
-                "clock": .number(String(held.clock.now)), "live": .text(live),
+                "clock": .number(String(held.clock.now)), "live": .text(Self.name(of: held.live)),
                 "staged": .text(held.staged?.url ?? "-"), "stages": .list(stages.map(ItfValue.text)),
                 "uses": .list(uses),
                 "delivered": .list(delivered.map(ItfValue.int)), "advancing": .bool(advancing),
@@ -105,13 +109,11 @@ enum HeldEffectsModelTests {
             begin()
             switch step.action {
             case "init", "start":
-                switch picks.removeValue(forKey: "mode") {
-                case .text("None"): held.live = .none
-                case .text("All"): held.live = .all
-                case .text("HttpOnly"): held.live = .httpOnly
-                case .text("TimeOnly"): held.live = .timeOnly
-                default: throw ItfProblem("Invalid live mode")
+                let mode = picks.removeValue(forKey: "mode")
+                guard let live = LiveEffects.allCases.first(where: { mode == .text(Self.name(of: $0)) }) else {
+                    throw ItfProblem("Invalid live mode")
                 }
+                held.live = live
             case "hold":
                 let ms: UInt32 = try int("delay")
                 switch picks.removeValue(forKey: "kind") {

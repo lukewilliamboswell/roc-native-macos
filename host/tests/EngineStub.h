@@ -90,7 +90,18 @@ uint32_t roc_test_looks(void);
 uint32_t roc_test_napped(void);
 void roc_test_waits_begin(void);
 void roc_test_wake(uint32_t index);
+// How many clock jobs a wake has let go on.
+uint32_t roc_test_woken(void);
 void roc_test_waits_end(void);
+// A job that reads its clock, waits as `roc_test_waiting_job` does, sleeps
+// one millisecond more than its index, reads again and draws four bytes in two
+// draws. It answers both readings and the bytes.
+RocList roc_test_clock_job(RocList job, RocList handles);
+// It reads the clocks around a sleep of 5 ms and draws 16 bytes twice.
+RocList roc_test_live_job(RocList job, RocList handles);
+// What the running job's heap holds, which WorkerWaitTests defines.
+uint64_t roc_test_job_blocks(void);
+uint64_t roc_test_job_bytes(void);
 // Writes to the address 8, which no program has.
 void roc_test_bad_store(void);
 

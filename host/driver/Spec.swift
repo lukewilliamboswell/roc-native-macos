@@ -161,9 +161,17 @@ extension Host {
         fileService?.savePanels = ScriptedSavePanels()
         setUp(steps, reloading: reloading)
         if let live = held?.live, live != .all, live != .timeOnly { serviceTable[8]?.holdClock() }
+        if !reloading { giveJobs(steps, live: held?.live ?? .none) }
         if !reloading, steps.workSource != nil || steps.lines.contains(where: { $0.verb == "work" }) {
             steps.capturedWorkStart = Observe.current?.beginSpecStep()
         }
+    }
+
+    /// The clocks and random bytes that jobs read: the spec's, but where its
+    /// effects are live.
+    private func giveJobs(_ steps: SpecSteps, live: LiveEffects) {
+        if live != .all && live != .timeOnly { JobTimes.give(clock: steps.clock.now) }
+        if live != .all && live != .entropyOnly { JobTimes.give(seed: 0x726f_632d_7370_6563) }
     }
 
     /// Setup lines (`k` 0), before mount's first step.
@@ -249,7 +257,8 @@ extension Host {
                 case []: held?.live = .all
                 case ["http"]: held?.live = .httpOnly
                 case ["time"]: held?.live = .timeOnly
-                default: fatal("spec input: live expects http, time or no arguments")
+                case ["entropy"]: held?.live = .entropyOnly
+                default: fatal("spec input: live expects http, time, entropy or no arguments")
                 }
             default:
                 guard let result = serviceSpecStep(line) else { fatal("spec input: unknown setup \(line.verb)") }

@@ -117,7 +117,7 @@ void zl_host_resumed(void *context, uint8_t kind);
 // with. The second does not return if the job was stopped: it unwinds the
 // job's call.
 uint8_t zl_host_wait_begins(uint64_t handle);
-void zl_host_wait_ended(uint64_t handle);
+void zl_host_wait_ended(uint64_t handle, uint64_t ms);
 // The event of the stored-file operation that the running job asked for last.
 // Its host sets it when the answer is there.
 zl_event *zl_host_stored_event(void);
@@ -129,7 +129,7 @@ uint8_t roc_wait_stored(void);
 
 // Defined by the host. It takes the update of a job's stream and answers the
 // byte for Roc. When there is no room yet, it leaves the update and stores the
-// event to wait for in room. The caller then calls zl_host_wait_ended(0) and
+// event to wait for in room. The caller then calls zl_host_wait_ended(0, 0) and
 // offers the update again.
 uint8_t zl_host_stream_offer(RocList update, zl_event **room);
 

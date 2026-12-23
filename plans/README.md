@@ -10,7 +10,7 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-137 plans: 33 small, 67 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+136 plans: 33 small, 66 medium, 37 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
@@ -18,7 +18,7 @@ interface work and services are written once, on the finished pattern:
 1. The way to SQLite, because Contacts works on its whole book on the UI
    thread until it is done: `network/05`, which moves Contacts.
 2. The rest of the pool, and streams and fairness: `workers/06`,
-   `04`, `14`, and asking a prepared state by handle, `workers/16`.
+   `14`, and asking a prepared state by handle, `workers/16`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
    (`Cmd`).
 
@@ -60,7 +60,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 9 | 4 | 2 | 3 |
 | 4. Apps and native UI | 21 | 7 | 8 | 6 |
 | 5. Files, desktop and security | 34 | 8 | 22 | 4 |
-| 6. Workers, network and media | 41 | 7 | 22 | 12 |
+| 6. Workers, network and media | 40 | 7 | 21 | 12 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -185,7 +185,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
 | 210 | [Keep the book of Contacts in SQLite](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Keep the latest update of a stream, and show streams in the examples](workers/06-latest-updates-and-stream-examples.md) | workers | M |  |
-| 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |
 | 196 | [Run an HTTP request as one task over a stream of transport events](host-refactor/16-http-request-as-a-task.md) | host-refactor | M |  |
 | 281 | [Take a drop of thousands of files cheaply](files/17-take-a-large-drop-cheaply.md) | files | M |  |
 | 293 | [Release one held answer in a spec and keep the others](tooling/20-release-one-held-answer.md) | tooling | S |  |

@@ -9,6 +9,7 @@ import logic.Runs
 import logic.View
 import pf.Engine exposing [Elem, Signal, Table]
 import pf.Grants
+import pf.System
 import pf.Ui
 import pf.Worker
 import pf.Wire
@@ -24,7 +25,7 @@ BandInput : { slice : Bands.Band, serial : U64, pass : Pass }
 
 ## The page builds native marks from these bytes. Keeping the palette on
 ## the page lets workers return only coordinates and colour indices.
-BandAnswer : { patches : Wire.Bytes, index : U32, serial : U64, pass : Pass }
+BandAnswer : { patches : Wire.Bytes, index : U32, serial : U64, pass : Pass, took_ms : U64 }
 
 ## The preview samples every other row and column before the full pass.
 Pass : [Coarse, Full]
@@ -35,9 +36,26 @@ Pass : [Coarse, Full]
 band : Worker.Task(BandInput, BandAnswer, Worker.Never)
 band = Worker.task({
 	name: "roc-native-macos.example/mandelbrot/band",
-	run!: |{ slice, serial, pass }| Ok({ patches: Wire.Bytes.from_list(Runs.pack(Runs.patches(Bands.render(slice)))), index: slice.index, serial, pass }),
+	run!: |{ slice, serial, pass }| {
+		drawn = timed!(|| Wire.Bytes.from_list(Runs.pack(Runs.patches(Bands.render(slice)))))
+		Ok({ patches: drawn.value, index: slice.index, serial, pass, took_ms: drawn.took_ms })
+	},
 	on_cancel: Stop,
 })
+
+## Run one piece of a job's work and say how long it took. The job takes the
+## marks itself, so the time that it waited for a worker, and that its answer
+## took to reach the page, are not in it.
+timed! : (() => a) => { value : a, took_ms : U64 }
+timed! = |work!| {
+	start = System.mark_time!()
+	value = work!()
+	took_ms = match (start, System.mark_time!()) {
+		(Ok(before), Ok(after)) => after.elapsed_ms_since(before) ?? 0
+		_ => crash "a band is drawn by a worker task, which may read the clock"
+	}
+	{ value, took_ms }
+}
 
 # end::band-task[]
 
@@ -90,6 +108,7 @@ store = Engine.store(
 		job: Engine.cell(Idle),
 		bands: Engine.table(blank),
 		done: Engine.cell(0.U32),
+		spent: Engine.cell(0.U64),
 		band_failed: Engine.cell(Bool.False),
 		presented: Engine.cell(Normal),
 	}.Engine.Cells,
@@ -107,6 +126,7 @@ cells : {
 	job : Engine.Cell(_, Job),
 	bands : Engine.Cell(_, Table(U32, Drawing)),
 	done : Engine.Cell(_, U32),
+	spent : Engine.Cell(_, U64),
 	band_failed : Engine.Cell(_, Bool),
 	presented : Engine.Cell(_, Ui.WindowState),
 }
@@ -187,6 +207,7 @@ drawn = |{ current, done }, issued, result|
 			[
 				cells.bands.update(|bands| bands.update(answer.index, |_| { version: Painted(answer.serial, answer.pass), marks: marks(answer) })),
 				cells.done.set(if (done + 1 == band_count and active.pass == Coarse) 0 else done + 1),
+				cells.spent.update(|ms| ms + answer.took_ms),
 			].concat(if (done + 1 == band_count) next_pass(active) else [])
 		}
 		(Render(active), Render(asked), Err(_)) if same_pass(active, asked.serial, asked.pass) =>
@@ -218,6 +239,7 @@ redraw = |view, place, serial| [
 	cells.job.set(Render({ view, serial: serial + 1, pass: Coarse })),
 	cells.bands.update(clear_bands),
 	cells.done.set(0),
+	cells.spent.set(0),
 	cells.band_failed.set(Bool.False),
 ]
 
@@ -300,7 +322,7 @@ page : () -> Elem(Engine.StoreRoot(_))
 page = || {
 	view = cells.view.signal()
 	at = { view, serial: cells.serial.signal() }.Signal
-	progress = { job: cells.job.signal(), failed: cells.band_failed.signal() }.Signal
+	progress = { job: cells.job.signal(), failed: cells.band_failed.signal(), spent: cells.spent.signal() }.Signal
 	working = cells.job.signal().map(|job| job != Idle)
 	Ui.vstack(
 		{ align: Fill, spacing: 10, padding: Each({ bottom: 12 }), width: AtLeast(640), height: Fill },
@@ -431,18 +453,21 @@ coordinates = |view| {
 	"Centre ${view.cx.to_str()}, ${view.cy.to_str()}   ·   ${rounded}×"
 }
 
-## Count both passes in the final message and distinguish a failed job.
-status : { job : Job, failed : Bool } -> Str
-status = |{ job, failed }|
+## Count both passes in the final message and distinguish a failed job. The
+## time that the jobs took is what a person tuning the detail watches.
+status : { job : Job, failed : Bool, spent : U64 } -> Str
+status = |{ job, failed, spent }|
 	if failed {
 		"A band could not be drawn."
 	} else {
 		match job {
 			Render({ pass: Coarse, .. }) => "Drawing preview…"
 			Render({ pass: Full, .. }) => "Sharpening…"
-			Idle => "Drawn by ${(2 * band_count).to_str()} jobs"
+			Idle => "Drawn by ${(2 * band_count).to_str()} jobs in ${spent.to_str()} ms of work"
 		}
 	}
+
+expect status({ job: Idle, failed: Bool.False, spent: 84 }) == "Drawn by 40 jobs in 84 ms of work"
 
 ## The worker task only needs the workers grant.
 expect Grants.check(grants) == Ok({})
@@ -452,8 +477,8 @@ expect {
 	active = { view: View.home, serial: 4, pass: Full }
 	at = { current: Render(active), done: 0 }
 	patches = Wire.Bytes.from_list([])
-	old_view = drawn(at, Render({ ..active, serial: 3 }), Ok({ patches, index: 0, pass: Full, serial: 3 }))
-	old_pass = drawn(at, Render({ ..active, pass: Coarse }), Ok({ patches, index: 0, pass: Coarse, serial: 4 }))
-	current_band = drawn(at, Render(active), Ok({ patches, index: 0, pass: Full, serial: 4 }))
+	old_view = drawn(at, Render({ ..active, serial: 3 }), Ok({ patches, index: 0, pass: Full, serial: 3, took_ms: 0 }))
+	old_pass = drawn(at, Render({ ..active, pass: Coarse }), Ok({ patches, index: 0, pass: Coarse, serial: 4, took_ms: 0 }))
+	current_band = drawn(at, Render(active), Ok({ patches, index: 0, pass: Full, serial: 4, took_ms: 0 }))
 	old_view.is_empty() and old_pass.is_empty() and !current_band.is_empty()
 }

@@ -4,7 +4,7 @@
   (steps
     (expect-announcements 0)
     (await-work)
-    (expect-announcement 1 "Drawn by 40 jobs")
+    (expect-announcement 1 "Drawn by 40 jobs in 0 ms of work")
     (expect-announcements 1)
     (expect-workers :limit 2 :running 0 :queued 0 :answered 40 :lost 0)
     (expect-accessibility (window "Mandelbrot" :enabled #f :focused #t
@@ -25,7 +25,7 @@
                               (static-text :value "Places")
                               (pop-up-button "Saved location" :value "Home")
                               (static-text :value "Centre -0.65, 0   ·   1×")
-                              (static-text :value "Drawn by 40 jobs"))))
+                              (static-text :value "Drawn by 40 jobs in 0 ms of work"))))
     (expect-accessible (surface "Mandelbrot set, layer 1 of 5") :role image :label "Mandelbrot set, layer 1 of 5")
     (expect-probe (surface "Mandelbrot set, layer 1 of 5") 5 5 :r 13 :g 27 :b 40)
     ; x=830 is outside the original 640-point viewport. The top
@@ -35,7 +35,7 @@
     (expect-probe (surface "Mandelbrot set, layer 1 of 5") 830 5 :r 4 :g 7 :b 13 :a 100)
     (expect-probe (surface "Mandelbrot set, layer 1 of 5") 830 63 :r 14 :g 35 :b 46 :a 100)
     (expect-probe (surface "Mandelbrot set, layer 2 of 5") 830 64 :r 14 :g 35 :b 46 :a 100)
-    (expect-visible (text "Drawn by 40 jobs"))
+    (expect-visible (text "Drawn by 40 jobs in 0 ms of work"))
     (expect-text (dropdown) "Home")
     (expect-text (segmented) "250")
     (expect-absent (progress))))
