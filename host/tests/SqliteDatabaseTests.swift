@@ -1,5 +1,6 @@
 import Foundation
 @testable import HostCore
+@testable import HostObserve
 @testable import RocHost
 @testable import HostTestSupport
 @testable import HostWorkers
@@ -62,9 +63,9 @@ enum SqliteDatabaseTests {
     }
 
     /// Run `body` on an open connection, and close it.
-    static func with(_ path: String = ":memory:", readOnly: Bool = false, still: FileEntry? = nil, maxRows: Int = 100_000, stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32 = { _ in 0 },
+    static func with(_ path: String = ":memory:", readOnly: Bool = false, still: FileEntry? = nil, maxRows: Int = 100_000, counting work: RequestWork? = nil, stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32 = { _ in 0 },
                              _ body: (Connection) throws -> Void) throws {
-        let database = try SqliteDatabase(path: path, readOnly: readOnly, still: still, maxRows: maxRows, stop: stop)
+        let database = try SqliteDatabase(path: path, readOnly: readOnly, still: still, maxRows: maxRows, counts: { work }, stop: stop)
         defer { database.close() }
         try body(Connection(database: database))
     }
@@ -78,7 +79,6 @@ enum SqliteDatabaseTests {
             SqliteDatabaseTests.put(&request, cells)
             return request.withUnsafeBytes(database.open)
         }
-        func takeWork() -> SqliteDatabase.Work { database.takeWork() }
     }
 
     private static func expect(_ answer: [UInt8], _ wanted: [UInt8], line: Int = #line) throws {
@@ -117,15 +117,17 @@ enum SqliteDatabaseTests {
             }
         },
         Case("SqliteDatabaseTests.resultsStopAtTheirBounds") {
-            try with(maxRows: 1000) { db in
+            let total = RequestCounts()
+            try with(maxRows: 1000, counting: RequestWork(total: total)) { db in
                 let count = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) SELECT i FROM n"
                 try expect(db.run(query(count, [.int(3)], max: 3)), result(["i"], [[.int(1)], [.int(2)], [.int(3)]]))
                 try expect(db.run(query(count, [.int(3)], max: 2)), result(["i"], [[.int(1)], [.int(2)]], truncated: true))
                 try expect(db.run(query(count, [.int(3)], max: 0)), result(["i"], [], truncated: true))
-                _ = db.takeWork()
+                let before = total.read()
                 try check(db.run(query(count, [.int(2000)], max: .max))[1] == 1, "The host's bound did not hold.")
-                let work = db.takeWork()
-                try check(work.rows == 1000 && work.prepares == 1 && work.steps > work.rows, "\(work)")
+                let after = total.read()
+                try check(after.databaseRow - before.databaseRow == 1000 && after.databasePrepare - before.databasePrepare == 1
+                          && after.databaseStep - before.databaseStep > 1000, "\(before) \(after)")
                 // Five rows of 4 MiB are more than 16 MiB.
                 let large = db.run(query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5) SELECT zeroblob(4194304) FROM n"))
                 try check(large[1] == 1 && large[6] == 3 && large.count <= SqliteDatabase.maxBytes, "A result outgrew its bound.")
@@ -401,6 +403,30 @@ enum SqliteDatabaseTests {
                 try check(db.database.number("SELECT count(*) FROM t") == 1 && db.database.transaction == .none, "The write was not kept.")
             }
         },
+        Case("SqliteDatabaseTests.aRecordingHasEachWaitAndClose") {
+            let directory = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let recording = try Observe(options: .init(detail: .full, lossless: true, destination: directory.path + "/waits.db"), onFailure: { print($0) }, onLimit: {})
+            defer { recording.writer.stop() }
+            let wait = DatabaseWait()
+            func answer(_ status: UInt8, to request: [UInt8]) { request.withUnsafeBytes { wait.saw([status], to: $0, on: 1) } }
+            wait.begin(ObservedEffect(recording, id: 42, kind: 8))
+            answer(0, to: [1])
+            for status in [222, 222, 0, 0] as [UInt8] { answer(status, to: [2, 0]) }
+            // A job that stops while it waits, and one that nobody records.
+            answer(222, to: [3])
+            wait.begin(nil)
+            answer(222, to: [3])
+            recording.measure(.databaseClose) {}
+            try check(recording.writer.stop() == .complete, "The recording did not complete.")
+            let db = try SqliteLibrary(path: recording.output.path, flags: SqliteLibrary.reader)
+            for (sql, expected) in [("SELECT COUNT(*) FROM spans WHERE span='database-busy' AND arg=42", "2"),
+                                    ("SELECT COUNT(*) FROM spans WHERE span='database-close' AND arg=0", "1")] {
+                let rows = try db.prepare(sql)
+                try check(try rows.step() && rows.text(0) == expected, "Not \(expected): \(sql)")
+            }
+        },
         Case("SqliteDatabaseTests.aCloseEndsItsStreams") {
             let database = try SqliteDatabase(path: ":memory:", readOnly: false) { _ in 0 }
             let db = Connection(database: database)
@@ -446,15 +472,30 @@ enum SqliteDatabaseTests {
             }
         },
         Case("SqliteDatabaseTests.oneStatementTakesManyRows") {
-            try with { db in
+            let total = RequestCounts()
+            try with(counting: RequestWork(total: total)) { db in
                 try fill(db, 0)
-                _ = db.takeWork()
+                let before = total.read().databasePrepare
                 var request: [UInt8] = [6]
                 Wire.putStr(&request, "INSERT INTO t VALUES (?1, ?2)")
                 for id in 1...3 as ClosedRange<Int64> { put(&request, [.int(id), .text("n\(id)")]) }
                 try expect(db.run(request), changed(3, last: 3))
-                try check(db.takeWork().prepares == 1, "The statement was compiled for each row.")
+                try check(total.read().databasePrepare == before + 1, "The statement was compiled for each row.")
                 try expect(db.run(query("SELECT name FROM t WHERE id = 2")), result(["name"], [[.text("n2")]]))
+            }
+        },
+        Case("SqliteDatabaseTests.aFixtureStaysAsItIs") {
+            try temporary { path in
+                let link = path + "-shm", copy = path + "-wal"
+                try Data("fixture".utf8).write(to: URL(fileURLWithPath: path))
+                try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: path)
+                try AppDatabases.copy(link, to: copy)
+                try Data("app".utf8).write(to: URL(fileURLWithPath: copy))
+                try check(try String(contentsOfFile: path, encoding: .utf8) == "fixture", "The app wrote to the fixture.")
+                do {
+                    try AppDatabases.copy(link, to: copy)
+                    try check(false, "A fixture took the place of a database that was there.")
+                } catch is CocoaError {}
             }
         },
         Case("SqliteDatabaseTests.aDamagedFileDoesNotOpen") {

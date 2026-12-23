@@ -330,7 +330,7 @@ final class WorkerThread: @unchecked Sendable {
         // Each C guard catches its own longjmp and returns to this scope.
         let interval = Signposts.begin(.job(id: order.timing?.token.key ?? Int64(order.id)))
         defer { interval?.end() }
-        files.begin(maxOutput: order.maxOutput, counting: order.work)
+        files.begin(maxOutput: order.maxOutput, counting: order.work, observing: order.timing?.token)
         defer {
             files.finish()
             order.work?.setPreparing(false)
@@ -481,6 +481,8 @@ final class WorkerThread: @unchecked Sendable {
         observation?.recordArenaReleased(job: context.pointee.observedJob, bytes: bytes, blocks: blocks)
         held = nil
         table.discard()
+        // The job can have been waiting for a busy database.
+        files.finish()
         table = HandleTable(record: Observe.current?.handleTable("worker-\(seq)"))
         files = JobFiles(table, waits)
         context.pointee.tableStart = table.slots

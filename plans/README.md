@@ -10,14 +10,13 @@ Where a plan names a chapter of the manual and [the manual's map](../docs/conven
 
 ## The order
 
-134 plans: 30 small, 65 medium, 39 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
+133 plans: 30 small, 65 medium, 38 large. A plan appears after everything it depends on. Within a milestone, plans are listed in the order their dependencies allow, and the ones that unblock the most come first.
 
 Workers and streaming come first, ahead of the milestones below, so that
 interface work and services are written once, on the finished pattern:
 
 1. The way to SQLite, because Contacts works on its whole book on the UI
-   thread until it is done: `network/04`, and `network/05`, which moves
-   Contacts.
+   thread until it is done: `network/05`, which moves Contacts.
 2. The rest of the pool, and streams and fairness: `workers/06`,
    `04`, `14`, and asking a prepared state by handle, `workers/16`.
 3. The other services that prove them: `network/06` (TCP) and `workers/08`
@@ -39,7 +38,6 @@ says how to add one. A plan that adds a service or a view adds these:
 | `op` | Where it is counted | Added by |
 |---|---|---|
 | `entry-scan`, `entry-stat` | `request_work` | "Add folder handles: choose a folder, list it and open its children" |
-| `database-step`, `database-prepare`, `database-row` | `request_work` | "Query SQLite databases from a worker job with `Sqlite`" |
 | `request-bytes` | `request_work`: the bytes of the request as the page sent it | "Ask a prepared state by handle, without encoding its input again" |
 | the work of a program a job runs | `request_work` | "Run other programs from a worker task with `Cmd`" |
 | `menu-item-build`, `status-item-write` | `sync_work` | the menu and status item plans |
@@ -62,7 +60,7 @@ says how to add one. A plan that adds a service or a view adds these:
 | 3. Engine 0.10.0, grants, observatory | 8 | 4 | 2 | 2 |
 | 4. Apps and native UI | 21 | 6 | 8 | 7 |
 | 5. Files, desktop and security | 33 | 7 | 22 | 4 |
-| 6. Workers, network and media | 40 | 6 | 20 | 14 |
+| 6. Workers, network and media | 39 | 6 | 20 | 13 |
 | 7. Visualization and Harbourline | 32 | 7 | 13 | 12 |
 
 ### 1. Ground: toolchain, gate, tests, manual
@@ -183,7 +181,6 @@ The waiting draft comes first; clocks, handles, streams, Cmd, TCP and the media 
 | 189 | [Let a surface's shaders read textures of the app's own](media/09-shader-textures.md) | media | M |  |
 | 237 | [Ask a prepared state by handle, without encoding its input again](workers/16-ask-a-prepared-state-by-handle.md) | workers | M | 2 |
 | 191 | [Give HTTP a `NotGranted` tag, header rules and redirects a spec can drive](network/03-http-grant-checks.md) | network | M |  |
-| 200 | [Query SQLite databases from a worker job with `Sqlite`](network/04-sqlite.md) | network | L | 1 |
 | 210 | [Keep a SQLite database open between jobs](network/05-sqlite-between-jobs.md) | network | M | 1 |
 | 193 | [Stream updates from a worker task to the page](workers/06-stream-updates-from-a-worker-task.md) | workers | L | 6 |
 | 195 | [Give a job its clocks and random bytes, pinned in specs](workers/04-job-clocks-and-random-bytes.md) | workers | M | 1 |

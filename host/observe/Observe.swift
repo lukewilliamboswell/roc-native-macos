@@ -274,7 +274,7 @@ package final class Observe: Sendable {
 
     package func now() -> Int64 { Int64(HostClock.now() - origin) }
 
-    static func threadID() -> Int64 {
+    package static func threadID() -> Int64 {
         var id: UInt64 = 0
         pthread_threadid_np(nil, &id)
         return Int64(bitPattern: id)

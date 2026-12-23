@@ -3460,6 +3460,8 @@ sql_workers =
 	\\ORDER BY r.user_ms + r.kernel_ms DESC;
 	\\
 	\\-- 2. Spans off the UI thread, by thread and span type. One job can make several calls.
+	\\--    `database-busy` is how long jobs waited for a database, and `database-close`
+	\\--    how long each close took. The threads of the system's pool have no names.
 	\\--    p95 is nearest rank.
 	\\WITH
 	\\wanted (family) AS (SELECT 'spans'),
@@ -3478,14 +3480,14 @@ sql_workers =
 	\\),
 	\\ranked AS (
 	\\    SELECT
-	\\        t.name AS thread,
+	\\        COALESCE(t.name, 'system pool') AS thread,
 	\\        s.span,
 	\\        s.end_ns - s.start_ns AS v,
 	\\        ROW_NUMBER() OVER (PARTITION BY t.name, s.span ORDER BY s.end_ns - s.start_ns) AS rn,
 	\\        COUNT(*) OVER (PARTITION BY t.name, s.span) AS n
 	\\    FROM spans AS s
-	\\    JOIN threads AS t ON t.id = s.thread_id
-	\\    WHERE t.name <> 'ui' AND s.depth = 0
+	\\    LEFT JOIN threads AS t ON t.id = s.thread_id
+	\\    WHERE t.name IS NOT 'ui' AND s.depth = 0
 	\\),
 	\\report AS (
 	\\    SELECT

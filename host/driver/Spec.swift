@@ -219,7 +219,9 @@ extension Host {
                     fatal("spec input: screen-size needs a positive width and height")
                 }
                 if !reloading { SpecScreen.room = size }
-            case "local-storage" where reloading, "session-storage" where reloading:
+            // A reload keeps what the app has stored, and the disk that it is on.
+            case "local-storage" where reloading, "session-storage" where reloading,
+                 "database" where reloading, "database-pages" where reloading:
                 break
             case "env":
                 guard line.fields.count == 2 else { fatal("spec input: env expects a name and value") }

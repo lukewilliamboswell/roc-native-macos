@@ -9,5 +9,6 @@
     (await-work)
     (click (button "Ask"))
     (await-work)
+    (expect-work (database-row = 300) (database-step <= 3000))
     (expect-growth constant)
     (expect-handles :database 0)))

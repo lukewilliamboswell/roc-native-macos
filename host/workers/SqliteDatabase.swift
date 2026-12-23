@@ -4,6 +4,7 @@
 // call only for `SqliteRows`.
 import Foundation
 import HostCore
+import HostObserve
 import RocABI
 import RocHost
 import SQLite3
@@ -25,9 +26,6 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         case rowTooLarge(limit: Int)
     }
 
-    /// The work of the statements since it was last taken.
-    struct Work: Equatable { var steps = 0, prepares = 0, rows = 0 }
-
     static let maxBytes = 16 << 20
     /// What one call reads of a stream of rows.
     static let pieceRows = 256, pieceBytes = 256 << 10
@@ -40,7 +38,9 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// The databases that keep no write-ahead log, which the console says once.
     private static let withoutLog = Mutex(Set<String>())
     private let readOnly: Bool
-    private(set) var work = Work()
+    /// Where the statements count what they do. The job that has the connection
+    /// can change, and nobody has it while it closes on the closing queue.
+    private let counts: () -> RequestWork?
     /// The authorizer denied something. SQLite has no code of its own for it.
     private var isDenied = false
     /// VACUUM runs a transaction of its own, after it attached its file.
@@ -66,10 +66,12 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
 
     /// `stop` is called while a statement runs and ends it with a value other
     /// than 0. It has no context, because the job that uses the connection
-    /// can change. SQLite reads a `still` file without locks and makes no file
-    /// beside it, so each answer from it is given only while the file is the one
-    /// that was opened.
-    init(path: String, readOnly: Bool, still: FileEntry? = nil, maxRows: Int = 100_000, stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
+    /// can change. The database can grow to `pages`. SQLite reads a `still` file
+    /// without locks and makes no file beside it, so each answer from it is given
+    /// only while the file is the one that was opened.
+    init(path: String, readOnly: Bool, still: FileEntry? = nil, maxRows: Int = 100_000, pages: Int? = nil,
+         counts: @escaping () -> RequestWork? = { WorkerContext.current?.pointee.thread.files.work },
+         stop: @escaping @convention(c) (UnsafeMutableRawPointer?) -> Int32) throws(Failure) {
         guard sqlite3_threadsafe() != 0 else { fatal("this Mac's SQLite was built without thread safety, so no job can use it") }
         let mode = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
         var opened: OpaquePointer?
@@ -81,6 +83,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         db = opened
         self.readOnly = readOnly
         self.maxRows = maxRows
+        self.counts = counts
         self.still = still
         _ = sqlite3_limit(db, SQLITE_LIMIT_LENGTH, Int32(Self.maxBytes))
         _ = sqlite3_limit(db, SQLITE_LIMIT_SQL_LENGTH, 1 << 20)
@@ -97,6 +100,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
                 // The system's build syncs no commit in this mode unless asked,
                 // and its syncs stop at the drive's own cache unless asked.
                 try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA fullfsync=ON")
+                if let pages { try execute("PRAGMA max_page_count=\(pages)") }
                 let mode = try journalMode()
                 if mode != "wal", Self.withoutLog.withLock({ $0.insert(path).inserted }) {
                     fputs("roc-native-macos: \(path) keeps no write-ahead log (its journal mode is \(mode)), so its readers and its writer wait for each other\n", __stderrp)
@@ -143,7 +147,11 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// long.
     func close() {
         for rows in streams { end(rows) }
-        sqlite3_close_v2(db)
+        guard let session = Observe.current else {
+            sqlite3_close_v2(db)
+            return
+        }
+        _ = session.measure(.databaseClose) { sqlite3_close_v2(db) }
     }
 
     #if HOST_TEST
@@ -160,11 +168,6 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         return sqlite3_column_int64(statement, 0)
     }
     #endif
-
-    func takeWork() -> Work {
-        defer { work = Work() }
-        return work
-    }
 
     // MARK: Requests
 
@@ -240,7 +243,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
                 break
             }
         }
-        work.rows += count
+        counts()?.count(.databaseRow, by: count)
         answer[1] = hasRow || late != nil ? 1 : 0
         for i in 0..<4 { answer[6 + i] = UInt8(truncatingIfNeeded: count >> (8 * i)) }
         return answer
@@ -401,7 +404,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     /// Read the rest of the rows into a file, a piece at a time.
     private func keep(_ rows: SqliteRows) {
         guard rows.statement != nil else { return }
-        guard let file = SqliteRowFile() else { return lose(rows) }
+        guard let file = SqliteRowFile(counts) else { return lose(rows) }
         while let statement = rows.statement {
             do throws(Failure) {
                 let piece = try self.rows(of: statement, &rows.hasRow, maxRows: Self.pieceRows, maxBytes: Self.pieceBytes, late: &rows.failure)
@@ -464,7 +467,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
                 throw .refused(.notOneStatement)
             }
         }
-        work.prepares += 1
+        counts()?.count(.databasePrepare)
         return statement
     }
 
@@ -496,7 +499,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
     }
 
     private func finish(_ statement: OpaquePointer) {
-        work.steps += Int(sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_VM_STEP, 0))
+        counts()?.count(.databaseStep, by: Int(sqlite3_stmt_status(statement, SQLITE_STMTSTATUS_VM_STEP, 0)))
         sqlite3_finalize(statement)
     }
 
@@ -569,7 +572,7 @@ final class SqliteDatabase: ExclusiveResource, @unchecked Sendable {
         switch failure {
         case .sql(let code, _) where asksAgain && code & 0xff == SQLITE_BUSY:
             // The job waits and asks again. This clock says for how long.
-            answer = [222]
+            answer = [SqliteAnswer.busy]
             Wire.putU64(&answer, zl_clock() / 1_000_000)
         case .sql(let code, let message):
             answer = [219]
@@ -679,9 +682,12 @@ private final class SqliteRowFile {
     private var stream: UnsafeMutableRawPointer?
     private var descriptor: Int32 = -1
     private var size: off_t = 0, at: off_t = 0
+    private let counts: () -> RequestWork?
 
-    init?() {
+    init?(_ counts: @escaping () -> RequestWork?) {
         guard let (temp, stream) = TempFile.create() else { return nil }
+        self.counts = counts
+        counts()?.count(.fileOpen)
         self.temp = temp
         self.stream = stream
     }
@@ -719,7 +725,9 @@ private final class SqliteRowFile {
         var bytes = [UInt8](repeating: 0, count: count), done = 0
         while done < count {
             let read = bytes.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress! + done, count - done, at + off_t(done)) }
+            counts()?.count(.fileRead)
             guard read > 0 else { return nil }
+            counts()?.count(.fileReadBytes, by: read)
             done += read
         }
         at += off_t(count)

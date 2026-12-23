@@ -14,6 +14,7 @@ enum WorkerRecordingTests {
         Case("WorkerRecordingTests.heldReplies", driveHeldReplies),
         Case("WorkerRecordingTests.serviceCapture", process: .own, driveService),
         Case("WorkerRecordingTests.processorTimeFollowsTheJob", followProcessorTime),
+        Case("WorkerRecordingTests.aStoppedWaitForADatabaseIsRecorded", process: .own, driveStoppedWaits),
     ]
 
     /// A job that computes on two threads, one that waits as long, and one that
@@ -224,6 +225,35 @@ enum WorkerRecordingTests {
         try check(summary.contains("9 jobs, 1 ok,"), "The summary counted the rejected file reply as a success.")
     }
 
+    /// A cancel, a timeout and the memory limit each stop a job in its wait.
+    private static func driveStoppedWaits() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        Observe.start(.init(lossless: true, destination: directory.path))
+        let capture = try require(Observe.current, "The capture did not start.")
+        defer { capture.stop() }
+        installWorkerHooks()
+        try ServiceTableTests.recording(configure: { $0.workCall = waitingForDatabaseStub }) { host in
+            let service = try require(host.serviceTable[8] as? WorkService, "Missing work service.")
+            service.work.schedule.limit = 1
+            for id in 1...3 as ClosedRange<UInt32> {
+                host.apply([0] + effect(id, timeout: id == 2 ? 60_000 : 0, memory: id == 3 ? 1 : 0), layout: false)
+                try MainLoop.wait { workerRecordingEntered.load(ordering: .acquiring) == id }
+                if id == 1 { host.apply([0] + ServiceTableTests.cancel(id), layout: false) }
+                if id == 2 { try expire(id, service) }
+                try MainLoop.wait { host.pending.requests == 0 && service.work.schedule.leaving == 0 }
+            }
+            let fault = Wire.serviceAnswer(tag: 11, [WorkFault.outOfMemory.rawValue], handleCount: 0, last: true)
+            try check(ServiceTableTests.received.last == .init(id: 3, bytes: fault), "The memory limit did not stop the job.")
+        }
+        try check(capture.writer.stop() == .complete, "The capture failed to close.")
+        let db = try SqliteLibrary(path: capture.output.path, flags: SqliteLibrary.reader)
+        let waits = try db.prepare("SELECT group_concat(arg) FROM (SELECT arg FROM spans WHERE span = 'database-busy' ORDER BY arg)")
+        let found = try waits.step() ? waits.text(0) ?? "" : ""
+        try check(found == "1,2,3", "The recording has the waits of the jobs \(found).")
+    }
+
     /// End a job with a 60 s timeout, as the pool's timer would.
     private static func expire(_ id: UInt32, _ service: WorkService) throws {
         let job = try require(service.work.requested[id], "Job \(id) was not in flight.")
@@ -233,7 +263,7 @@ enum WorkerRecordingTests {
 
     private static let task = String(repeating: "a", count: 127) + "é"
 
-    private static func effect(_ id: UInt32, timeout: UInt32 = 0, finish: Bool = false, file: UInt64? = nil) -> [UInt8] {
+    private static func effect(_ id: UInt32, timeout: UInt32 = 0, finish: Bool = false, file: UInt64? = nil, memory: UInt32 = 0) -> [UInt8] {
         var body: [UInt8] = []
         Wire.putStr(&body, task)
         Wire.putU32(&body, 1)
@@ -244,7 +274,7 @@ enum WorkerRecordingTests {
             Wire.putU64(&body, 0)
         }
         Wire.putU32(&body, timeout)
-        Wire.putU32(&body, 0)
+        Wire.putU32(&body, memory)
         body += [finish ? 2 : 1, 0]
         return ServiceTableTests.effect(id, kind: 8, handles: file.map { [$0] } ?? [], body: body)
     }
@@ -330,6 +360,20 @@ enum WorkerRecordingTests {
 private let workerRecordingEntered = Atomic<UInt8>(0)
 private let workerRecordingRelease = DispatchSemaphore(value: 0)
 private let workerRecordingReleaseStopped = DispatchSemaphore(value: 0)
+
+private func seeBusyDatabase(_ bytes: RocList) -> UInt8 {
+    let id = bytes.bytes.last ?? 0
+    bytes.releaseBytes()
+    [2, id].withUnsafeBytes { WorkerContext.job("test").pointee.thread.files.busy.saw([SqliteAnswer.busy], to: $0, on: 1) }
+    workerRecordingEntered.store(id, ordering: .releasing)
+    return id
+}
+
+// The stop unwinds this, so it holds nothing of Swift's.
+private func waitingForDatabaseStub(_ bytes: RocList, _ handles: RocList) -> RocList {
+    if seeBusyDatabase(bytes) == 3 { rocDealloc(rocAlloc(2 << 20, 16), 16) }
+    runUntilStopped()
+}
 
 private func workerRecordingStub(_ bytes: RocList, _ handles: RocList) -> RocList {
     let id = bytes.bytes.last ?? 0

@@ -1,5 +1,6 @@
 import Foundation
 import HostCore
+import HostObserve
 import RocABI
 import RocHost
 import Synchronization
@@ -74,7 +75,9 @@ final class JobFiles {
     private let table: HandleTable
     private var opened: [UInt64] = []
     private var outputLeft: UInt64 = 0
-    private var work: RequestWork?
+    private(set) var work: RequestWork?
+    /// How long the job waits for a database that is busy.
+    let busy = DatabaseWait()
     private let waits: WaitBoard
 
     init(_ table: HandleTable, _ waits: WaitBoard = WaitBoard()) {
@@ -83,13 +86,17 @@ final class JobFiles {
     }
 
     /// A job starts, and its builders may write this many bytes.
-    func begin(maxOutput: UInt64, counting work: RequestWork? = nil) {
+    func begin(maxOutput: UInt64, counting work: RequestWork? = nil, observing token: ObservedEffect? = nil) {
         outputLeft = maxOutput
         self.work = work
+        busy.begin(token)
     }
 
     /// The job has ended. Its request may be waiting to hear so.
-    func finish() { work = nil }
+    func finish() {
+        work = nil
+        busy.begin(nil)
+    }
 
     /// Close every builder the call that just returned opened: a builder
     /// never outlives its call, so one a prepared state kept is refused

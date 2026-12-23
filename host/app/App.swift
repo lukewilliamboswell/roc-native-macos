@@ -358,6 +358,7 @@ extension Host {
         Observe.current?.endAllocationWorkload()
         Observe.current?.endNodes()
         stop()
+        TemporaryPath.removeFolders()
     }
 
     /// Teardown: cancel every effect in flight,

@@ -6,6 +6,7 @@ package enum WorkOp: Int, CaseIterable {
     case layoutPass, constraintPass, sizeRequest, fittingSize, viewMeasure, textLayout, windowResize, listReload, listRowReload, rowMaterialize, menuItemInsert, displayForced
     case analysisWake, textDraw, inputIgnored
     case fileOpen, fileRead, fileReadBytes, mainWake, wakeWithoutTurn, windowClose, queueVisit, readersTested, pictureDecode
+    case databaseStep, databasePrepare, databaseRow
 
     package var name: String {
         switch self {
@@ -40,6 +41,9 @@ package enum WorkOp: Int, CaseIterable {
         case .queueVisit: "queue-visit"
         case .readersTested: "readers-tested"
         case .pictureDecode: "picture-decode"
+        case .databaseStep: "database-step"
+        case .databasePrepare: "database-prepare"
+        case .databaseRow: "database-row"
         }
     }
 }
@@ -92,6 +96,12 @@ package struct WorkCounters {
     package var readersTested: Int64 = 0
     /// Times a picture of an asset was decoded for a view.
     package var pictureDecode: Int64 = 0
+    /// Steps of SQLite's machine in the app's statements.
+    package var databaseStep: Int64 = 0
+    /// Statements of the app that SQLite compiled.
+    package var databasePrepare: Int64 = 0
+    /// Rows read from a database.
+    package var databaseRow: Int64 = 0
 
     package init(rocTurn: Int64 = 0, commandBytes: Int64 = 0, viewCreate: Int64 = 0, viewRemove: Int64 = 0,
                  attrApply: Int64 = 0, refresh: Int64 = 0, arrange: Int64 = 0, layoutPass: Int64 = 0,
@@ -100,7 +110,8 @@ package struct WorkCounters {
                  listReload: Int64 = 0, listRowReload: Int64 = 0, rowMaterialize: Int64 = 0,
                  menuItemInsert: Int64 = 0, displayForced: Int64 = 0, analysisWake: Int64 = 0, textDraw: Int64 = 0,
                  fileOpen: Int64 = 0, fileRead: Int64 = 0, fileReadBytes: Int64 = 0, mainWake: Int64 = 0,
-                 wakeWithoutTurn: Int64 = 0) {
+                 wakeWithoutTurn: Int64 = 0, databaseStep: Int64 = 0, databasePrepare: Int64 = 0,
+                 databaseRow: Int64 = 0) {
         self.rocTurn = rocTurn
         self.commandBytes = commandBytes
         self.viewCreate = viewCreate
@@ -127,6 +138,9 @@ package struct WorkCounters {
         self.fileReadBytes = fileReadBytes
         self.mainWake = mainWake
         self.wakeWithoutTurn = wakeWithoutTurn
+        self.databaseStep = databaseStep
+        self.databasePrepare = databasePrepare
+        self.databaseRow = databaseRow
     }
 
     package subscript(op: WorkOp) -> Int64 {
@@ -163,6 +177,9 @@ package struct WorkCounters {
             case .queueVisit: queueVisit
             case .readersTested: readersTested
             case .pictureDecode: pictureDecode
+            case .databaseStep: databaseStep
+            case .databasePrepare: databasePrepare
+            case .databaseRow: databaseRow
             }
         }
         set {
@@ -198,6 +215,9 @@ package struct WorkCounters {
             case .queueVisit: queueVisit = newValue
             case .readersTested: readersTested = newValue
             case .pictureDecode: pictureDecode = newValue
+            case .databaseStep: databaseStep = newValue
+            case .databasePrepare: databasePrepare = newValue
+            case .databaseRow: databaseRow = newValue
             }
         }
     }
@@ -225,6 +245,9 @@ package final class RequestCounts: Sendable {
     private let fileRead = Atomic<Int64>(0)
     private let fileReadBytes = Atomic<Int64>(0)
     private let mainWake = Atomic<Int64>(0)
+    private let databaseStep = Atomic<Int64>(0)
+    private let databasePrepare = Atomic<Int64>(0)
+    private let databaseRow = Atomic<Int64>(0)
 
     package init() {}
 
@@ -235,19 +258,26 @@ package final class RequestCounts: Sendable {
         case .fileRead: fileRead.add(amount, ordering: .relaxed)
         case .fileReadBytes: fileReadBytes.add(amount, ordering: .relaxed)
         case .mainWake: mainWake.add(amount, ordering: .relaxed)
+        case .databaseStep: databaseStep.add(amount, ordering: .relaxed)
+        case .databasePrepare: databasePrepare.add(amount, ordering: .relaxed)
+        case .databaseRow: databaseRow.add(amount, ordering: .relaxed)
         default: fatal("a request does not count \(op.name)")
         }
     }
 
     package func read() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.load(ordering: .relaxed), fileRead: fileRead.load(ordering: .relaxed),
-                     fileReadBytes: fileReadBytes.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed))
+                     fileReadBytes: fileReadBytes.load(ordering: .relaxed), mainWake: mainWake.load(ordering: .relaxed),
+                     databaseStep: databaseStep.load(ordering: .relaxed), databasePrepare: databasePrepare.load(ordering: .relaxed),
+                     databaseRow: databaseRow.load(ordering: .relaxed))
     }
 
     /// The counts since the last call.
     fileprivate func take() -> WorkCounters {
         WorkCounters(fileOpen: fileOpen.exchange(0, ordering: .relaxed), fileRead: fileRead.exchange(0, ordering: .relaxed),
-                     fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed))
+                     fileReadBytes: fileReadBytes.exchange(0, ordering: .relaxed), mainWake: mainWake.exchange(0, ordering: .relaxed),
+                     databaseStep: databaseStep.exchange(0, ordering: .relaxed), databasePrepare: databasePrepare.exchange(0, ordering: .relaxed),
+                     databaseRow: databaseRow.exchange(0, ordering: .relaxed))
     }
 }
 

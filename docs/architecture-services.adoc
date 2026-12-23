@@ -741,6 +741,13 @@ do not go through the codec of worker messages.
 * *A commit reaches the disk.* The system's build does not sync a commit in
   write-ahead mode by default. The host sets `synchronous=FULL`, and
   `fullfsync=ON` so that a sync passes the drive's own cache, at a checkpoint too.
+* *A spec changes the disk and not the host.* `(database …)` puts a file where the
+  database goes before the app starts, and `(database-pages …)` says how much room
+  there is for one (`AppDatabases.rooms`), which SQLite holds itself
+  (`max_page_count`). So a damaged file and a full disk give SQLite's own failures.
+* *Each job counts what its statements do* (xref:captures.adoc#capture-sync-work[`database-step`,
+  `database-prepare` and `database-row`]). The query `workers` has the time that jobs waited for a
+  busy database (`database-busy`) and the time of each close (`database-close`).
 * *An authorizer decides what a statement may do* as SQLite compiles it:
   xref:security.adoc#sql-from-outside[What SQL can do]. The statements that FTS5
   and the R-tree run for themselves pass it as well.

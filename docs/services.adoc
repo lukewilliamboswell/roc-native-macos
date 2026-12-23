@@ -528,6 +528,8 @@ last_insert_rowid }`.
 | `db.rows({ sql, params })`
 | Every row of a statement that only reads, as a `Stream(Try(Row, QueryError))`.
 See <<sqlite-stream,Read or write many rows>>.
+| `db.pieces({ sql, params })`
+| The same rows as `Rows`, at most 256 at a time.
 | `db.execute_each!({ sql, rows })`
 | Runs one statement once for each item of the `Iter` in `rows`, whose cells are
 bound to `?1`, `?2` and on. All of the rows are kept or none.
@@ -612,6 +614,8 @@ statement starts when the first item is read, and starts again if the stream is
 read again. It ends after the last item, when the stream is dropped, when the
 database closes and at the end of the job. The rest of a stream is then `Closed`.
 
+* `db.pieces` gives the same rows in the pieces in which the host reads them. Use it
+  to send a long result on, because `Rows` cross to the page in one step.
 * The rows are those at the time of the first item. A write by the same job does
   not change them. Before its first write, the host puts all the rows that are still
   to come in a temporary file, however many there are. When you need no more of a
@@ -655,8 +659,8 @@ happens beside it depends on its journal mode, which the file itself says:
   data. So each `execute!` that writes takes some milliseconds, and many of them in
   one `transaction!` take little more than one.
 * The files are in `~/Library/Application Support/<bundle identifier>/databases`.
-  In a spec they are in a temporary folder, which starts empty and goes at the
-  end. `ROC_STORAGE_SUITE` names another folder.
+  In a spec they are in a temporary folder, which starts empty. The end of the
+  run removes it and does not wait for each database to close. `ROC_STORAGE_SUITE` names another folder.
 
 A stop, a cancel and a timeout end a statement that runs, also one that gives no
 row. What it changed is undone.

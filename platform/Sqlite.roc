@@ -221,8 +221,17 @@ Sqlite := [].{
 		## stream is dropped and at the end of the job.
 		rows : Db, RowsProps -> Stream(Try(Row, QueryError))
 		rows = |db, { sql, params }| {
-			request = [8] |> ServiceWire.put_str(sql) |> put_cells(params)
-			Stream.custom(Unopened, Err(Unknown), |state| next_row!(db, request, state))
+			request = rows_request(sql, params)
+			Stream.custom({ rows: [], at: 0.U64, after: Start }, Err(Unknown), |state| next_row!(db, request, state))
+		}
+
+		## The same rows as `rows`, as many at a time as the host reads: at most
+		## 256, and never none. Use it to send a long result to the page or to
+		## write it out, because `Rows` cross in one step.
+		pieces : Db, RowsProps -> Stream(Try(Rows, QueryError))
+		pieces = |db, { sql, params }| {
+			request = rows_request(sql, params)
+			Stream.custom(Start, Err(Unknown), |after| next_piece!(db, request, after))
 		}
 
 		## Keep all that `body!` writes if it answers `Ok`, and none of it if it
@@ -426,63 +435,70 @@ add = |before, now| match before {
 	Err(NoneYet) => now
 }
 
-## A stream of rows: the piece that came last, the place in it, and where the
-## next one is.
-Reading : [Unopened, Piece({ rows : List(Sqlite.Row), at : U64, after : After }), Ended]
+rows_request : Str, List(Sqlite.Cell) -> List(U8)
+rows_request = |sql, params| [8] |> ServiceWire.put_str(sql) |> put_cells(params)
 
-After : [All, Next({ handle : EngineHost.HostHandle, number : U64 }), Fails(Sqlite.QueryError)]
+## Where the next piece of a stream is. `Fails` is what comes after the last row.
+After : [Start, Next({ handle : EngineHost.HostHandle, number : U64 }), Fails(Sqlite.QueryError), Ended]
+
+## The piece that came last, and the place in it.
+Reading : { rows : List(Sqlite.Row), at : U64, after : After }
 
 next_row! : Sqlite.Db, List(U8), Reading => Try((Try(Sqlite.Row, Sqlite.QueryError), Reading), [NoMore])
-next_row! = |db, request, state| {
-	var $state = state
-	while True {
-		piece = match $state {
-			Unopened => first_piece!(db, request)
-			Ended => return Err(NoMore)
-			Piece({ rows, at, after }) => match rows.get(at) {
-				Ok(row) => return Ok((Ok(row), Piece({ rows, at: at + 1, after })))
-				Err(_) => match after {
-					All => return Err(NoMore)
-					Next(next) => next_piece!(next)
-					Fails(problem) => Err(problem)
-				}
-			}
+next_row! = |db, request, { rows, at, after }| match rows.get(at) {
+	Ok(row) => Ok((Ok(row), { rows, at: at + 1, after }))
+	Err(_) => {
+		(piece, rest) = next_piece!(db, request, after)?
+		match piece.map_ok(|some| some.to_list()) {
+			Ok([first, ..] as some) => Ok((Ok(first), { rows: some, at: 1, after: rest }))
+			Ok([]) => crash "contract: a piece of SQLite rows is empty"
+			Err(problem) => Ok((Err(problem), { rows: [], at: 0, after: rest }))
 		}
-		$state = match piece {
-			Ok(reading) => reading
-			Err(problem) => return Ok((Err(problem), Ended))
+	}
+}
+
+## Pieces without rows are passed over.
+next_piece! : Sqlite.Db, List(U8), After => Try((Try(Sqlite.Rows, Sqlite.QueryError), After), [NoMore])
+next_piece! = |db, request, start| {
+	var $after = start
+	while True {
+		read = match $after {
+			Start => first_piece!(db, request)
+			Next({ handle, number: at }) => answer(SqliteHost.run!(handle.token(), ServiceWire.put_u64([], at))).map_ok(|bytes| (bytes, Next({ handle, number: at + 1 })))
+			Fails(problem) => Err(problem)
+			Ended => return Err(NoMore)
+		}
+		match read.map_ok(|(bytes, next)| piece(bytes, next)) {
+			Ok(Ok((rows, after))) => {
+				if rows.len() > 0 {
+					return Ok((Ok(rows), after))
+				}
+				$after = after
+			}
+			Ok(Err(problem)) | Err(problem) => return Ok((Err(problem), Ended))
 		}
 	}
 }
 
 ## The answer has the token for the rest, or 0 when this is all.
-first_piece! : Sqlite.Db, List(U8) => Try(Reading, Sqlite.QueryError)
+first_piece! : Sqlite.Db, List(U8) => Try((List(U8), After), Sqlite.QueryError)
 first_piece! = |db, request| {
 	bytes = run!(db, request)?
-	after = match number(bytes, 0) {
-		0 => All
+	next = match number(bytes, 0) {
+		0 => Ended
 		token => Next({ handle: EngineHost.handle_from_box(SqliteHost.boxed!(token)), number: 1 })
 	}
-	piece(bytes.drop_first(8), after)
+	Ok((bytes.drop_first(8), next))
 }
 
-next_piece! : { handle : EngineHost.HostHandle, number : U64 } => Try(Reading, Sqlite.QueryError)
-next_piece! = |{ handle, number: at }| {
-	bytes = answer(SqliteHost.run!(handle.token(), ServiceWire.put_u64([], at)))?
-	piece(bytes, Next({ handle, number: at + 1 }))
-}
-
-piece : List(U8), After -> Try(Reading, Sqlite.QueryError)
+piece : List(U8), After -> Try((Sqlite.Rows, After), Sqlite.QueryError)
 piece = |bytes, next| {
 	{ result, ending } = read_rows(bytes, Sqlite.decode_some)?
 	after = match ending {
 		BadText => Fails(Refused(BadUtf8))
-		Whole => match result.completeness {
-			Complete => All
-			Truncated => next
-		}
+		Whole => if (result.completeness == Complete) Ended else next
 	}
-	Ok(Piece({ rows: result.rows.to_list(), at: 0, after }))
+	Ok((result.rows, after))
 }
 
 read_rows : List(U8), (List(U8) -> Try(a, [Malformed, BadUtf8])) -> Try(a, Sqlite.QueryError)

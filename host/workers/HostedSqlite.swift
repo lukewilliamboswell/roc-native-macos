@@ -1,7 +1,9 @@
 import Foundation
 import HostCore
+import HostObserve
 import RocABI
 import RocHost
+import class RocHost.Host
 import Synchronization
 
 @_cdecl("roc_grant_register_sqlite")
@@ -10,7 +12,7 @@ nonisolated func rocGrantRegisterSqlite() -> UInt8 {
 }
 
 /// The page asks for no database, so this has no request. It says that the app
-/// has the grant, and removes the databases of a run that keeps none.
+/// has the grant.
 @MainActor
 final class SqliteService: ServiceHandler {
     let kinds: [UInt16] = []
@@ -20,28 +22,58 @@ final class SqliteService: ServiceHandler {
 
     init() { Self.isGranted.store(true, ordering: .relaxed) }
 
-    func teardown() {
-        if Settings.current.storage == .ephemeral { try? FileManager.default.removeItem(atPath: AppDatabases.directory(for: .ephemeral)) }
+    /// `database` puts a file where one of the app's own databases goes, before
+    /// the app starts. `database-pages` says how much room the disk has for one,
+    /// from its next open.
+    func specStep(_ line: SpecSteps.Line, host: Host) -> Host.Performed? {
+        let f = line.fields
+        switch line.verb {
+        case "database" where line.k == 0:
+            guard f.count == 2, AppDatabases.isName(f[0]) else { return .failed("database needs a name and a file", nil) }
+            guard Settings.current.storage == .ephemeral else { return .failed("database needs the spec's own storage, which ROC_STORAGE_SUITE replaces", nil) }
+            do { try AppDatabases.copy(f[1], to: AppDatabases.path(f[0])) } catch { return .failed("could not copy \(SpecSteps.quote(f[1])) to the database \(f[0]): \(error.localizedDescription)", nil) }
+            return .next
+        case "database-pages":
+            guard f.count == 2, AppDatabases.isName(f[0]), let pages = Int(f[1]), pages > 0 else { return .failed("database-pages needs a name and a positive number", nil) }
+            AppDatabases.rooms.withLock { $0[f[0]] = pages }
+            return .next
+        default: return nil
+        }
     }
 }
 
 /// Where the app's own databases are.
 enum AppDatabases {
+    /// How many pages the disk has room for, by database. One that is not here
+    /// can grow until the disk itself is full.
+    static let rooms = Mutex<[String: Int]>([:])
+
+    private static let ephemeral = TemporaryPath.folderOfRun("databases")
+
+    /// A copy of a link is a link, and the app would write to the file behind it.
+    static func copy(_ source: String, to place: String) throws {
+        try FileManager.default.createDirectory(atPath: (place as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: (source as NSString).resolvingSymlinksInPath, toPath: place)
+    }
+
     static func directory(for storage: Settings.Storage) -> String {
-        storage.folder.map { $0 + "/databases" } ?? TemporaryPath.of("databases")
+        storage.folder.map { $0 + "/databases" } ?? ephemeral
     }
 
     /// The path of a database. `Sqlite.DbName` checked the name, so another one
     /// is a mistake of the platform's.
     static func path(_ name: String) -> String {
-        let letters = name.utf8.allSatisfy { byte in
+        guard isName(name) else { fatal("a SQLite request names a database that no DbName allows") }
+        return directory(for: Settings.current.storage) + "/" + name + ".db"
+    }
+
+    static func isName(_ name: String) -> Bool {
+        (1...64).contains(name.utf8.count) && name.utf8.allSatisfy { byte in
             switch byte {
             case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"): true
             default: false
             }
         }
-        guard letters, (1...64).contains(name.utf8.count) else { fatal("a SQLite request names a database that no DbName allows") }
-        return directory(for: Settings.current.storage) + "/" + name + ".db"
     }
 }
 
@@ -56,8 +88,9 @@ extension RocHosted {
             return WorkerContext.answer([SqliteAnswer.wrongContext])
         }
         _ = WorkerContext.job("Sqlite.open")
-        let thread = context.pointee.thread
-        let answer = JobDatabases(table: thread.table, askPage: thread.wantsPlace).open(UnsafeRawBufferPointer(start: request.elements, count: request.length))
+        let thread = context.pointee.thread, bytes = UnsafeRawBufferPointer(start: request.elements, count: request.length)
+        let answer = JobDatabases(table: thread.table, askPage: thread.wantsPlace, work: thread.files.work).open(bytes)
+        thread.files.busy.saw(answer, to: bytes, on: nil)
         request.releaseBytes()
         return context.list(answer)
     }
@@ -77,15 +110,52 @@ extension RocHosted {
         let answer = HandleKind.of(token) == .rows ? context.readRows(token, bytes) : context.runDatabase(token, bytes)
         guard let answer else {
             request.releaseBytes()
-            context.fault(.contract, "contract: a stream of Sqlite rows went back to an earlier place; read db.rows again from its start")
+            context.fault(.contract, "contract: a stream of Sqlite rows went back to an earlier place; read db.rows or db.pieces again from the start")
         }
+        context.pointee.thread.files.busy.saw(answer, to: bytes, on: token)
         request.releaseBytes()
         return context.list(answer)
     }
 }
 
+/// The time that a job waits for a database that another connection keeps busy.
+/// `Sqlite.roc` asks for the same thing again until it is done or 10 seconds are over.
+final class DatabaseWait {
+    private struct Asked {
+        let token: UInt64?, start: [UInt8], count: Int
+        let since: Int64
+        var last: Int64
+    }
+    private var asked: Asked?
+    private var effect: ObservedEffect?
+
+    /// Another job starts, or none. The one before can have stopped while it waited.
+    func begin(_ effect: ObservedEffect?) {
+        if let asked { record(asked, until: asked.last) }
+        self.effect = effect
+    }
+
+    func saw(_ answer: [UInt8], to request: UnsafeRawBufferPointer, on token: UInt64?) {
+        guard let effect else { return }
+        let isBusy = answer.first == SqliteAnswer.busy
+        guard isBusy || asked != nil else { return }
+        let now = effect.now(), start = request.prefix(1024)
+        if let asked {
+            let isSame = asked.token == token && asked.count == request.count && asked.start.elementsEqual(start)
+            if isBusy, isSame { return self.asked!.last = now }
+            record(asked, until: isSame ? now : asked.last)
+        }
+        if isBusy { asked = Asked(token: token, start: Array(start), count: request.count, since: now, last: now) }
+    }
+
+    private func record(_ asked: Asked, until end: Int64) {
+        effect?.span(.databaseBusy, thread: Observe.threadID(), start: asked.since, end: end)
+        self.asked = nil
+    }
+}
+
 enum SqliteAnswer {
-    static let closed: UInt8 = 48, noPlaceYet: UInt8 = 224, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
+    static let busy: UInt8 = 222, closed: UInt8 = 48, noPlaceYet: UInt8 = 224, invalidFile: UInt8 = 217, tooMany: UInt8 = 218, notGranted: UInt8 = 253, wrongContext: UInt8 = 254
 }
 
 extension UnsafeMutablePointer where Pointee == WorkerContext {
@@ -143,13 +213,15 @@ extension FileEntry {
     /// looks for a change after each statement.
     /// This reads the header through the entry's own descriptor: closing another
     /// one would end the locks that this process has on the file.
-    func isStillDatabase(at path: String) -> Bool {
+    func isStillDatabase(at path: String, counting work: RequestWork? = nil) -> Bool {
         func isMissing(_ end: String) -> Bool {
             var info = stat()
             return stat(path + end, &info) != 0 && __error().pointee == ENOENT
         }
         var header = [UInt8](repeating: 0, count: 20), log = stat()
         let count = header.withUnsafeMutableBytes { self.read(into: $0, at: 0) }
+        work?.count(.fileRead)
+        work?.count(.fileReadBytes, by: max(count, 0))
         guard count == 20, header.withUnsafeBytes(SqliteDatabase.isWriteAhead) else { return false }
         return isMissing("-wal") || stat(path + "-wal", &log) == 0 && log.st_size == 0 && isMissing("-shm")
     }
@@ -215,6 +287,7 @@ enum DatabasePlaces {
 struct JobDatabases {
     let table: HandleTable
     let askPage: (DatabasePlaces.Request) -> Void
+    var work: RequestWork?
 
     /// The request starts with what the last answer said about the wait for a
     /// place: how far it is, and when it began.
@@ -231,24 +304,24 @@ struct JobDatabases {
             switch input.u8() {
             case 0: database = try connect(":memory:", readOnly: false)
             case 1:
-                let path = AppDatabases.path(String(decoding: input.text(), as: UTF8.self))
+                let name = String(decoding: input.text(), as: UTF8.self), path = AppDatabases.path(name)
                 do { try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true) } catch {
                     // SQLite then says why it cannot open the file.
                 }
-                database = try connect(path, readOnly: false)
+                database = try connect(path, readOnly: false, pages: AppDatabases.rooms.withLock { $0[name] })
             case 2:
                 guard let file = table.batchFile(input.u64()), input.u64() == 0, input.u64() == file.size,
                       !file.isTemporary, let path = file.currentPath() else {
                     return [SqliteAnswer.invalidFile]
                 }
-                let isStill = file.isStillDatabase(at: path)
+                let isStill = file.isStillDatabase(at: path, counting: work)
                 database = try connect(path, readOnly: true, still: isStill ? file : nil)
                 guard file.isFile(at: path) else {
                     database.close()
                     return [SqliteAnswer.invalidFile]
                 }
                 // A program can have opened it since, and made its log.
-                guard !isStill || file.isUnchanged && file.isStillDatabase(at: path) else {
+                guard !isStill || file.isUnchanged && file.isStillDatabase(at: path, counting: work) else {
                     database.close()
                     return SqliteDatabase.answer(.fileChanged)
                 }
@@ -265,8 +338,8 @@ struct JobDatabases {
         return answer
     }
 
-    private func connect(_ path: String, readOnly: Bool, still: FileEntry? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
-        try SqliteDatabase(path: path, readOnly: readOnly, still: still) { _ in
+    private func connect(_ path: String, readOnly: Bool, still: FileEntry? = nil, pages: Int? = nil) throws(SqliteDatabase.Failure) -> SqliteDatabase {
+        try SqliteDatabase(path: path, readOnly: readOnly, still: still, pages: pages) { _ in
             WorkerContext.current?.pointee.stop.pointee.load(ordering: .relaxed) ?? 0 == 0 ? 0 : 1
         }
     }

@@ -31,7 +31,7 @@ Spec := [].{
 
 	## The counters of native work: what the windows did, and what was done for
 	## requests.
-	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode]
+	WorkCounter : [RocTurn, CommandBytes, ViewCreate, ViewRemove, AttrApply, Refresh, Arrange, LayoutPass, ConstraintPass, SizeRequest, FittingSize, ViewMeasure, TextLayout, WindowResize, ListReload, ListRowReload, RowMaterialize, MenuItemInsert, DisplayForced, AnalysisWake, InputIgnored, FileOpen, FileRead, FileReadBytes, MainWake, WindowClose, QueueVisit, ReadersTested, PictureDecode, DatabaseStep, DatabasePrepare, DatabaseRow]
 	WorkBound : [AtMost, Exact, AtLeast]
 	WorkRule : { counter : WorkCounter, bound : WorkBound, limit : U64 }
 
@@ -347,6 +347,7 @@ Spec := [].{
 		FireTimer(I64),
 		AdvanceTime(I64),
 		HoldWorkerReplies,
+		DatabasePages(Str, I64),
 		AwaitWork,
 		SetMedia(Str, Bool),
 		ExpectMediaSubscriptions(Str, I64),
@@ -419,8 +420,9 @@ Spec := [].{
 	Sizes : [Once, Each({ key : Str, small : I64, medium : I64, large : I64 })]
 
 	## The setup gives the worker count, virtual time in Unix milliseconds,
-	## local and session storage pairs, environment pairs, live effects, and offline audio mode.
-	Setup : { pool : U64, hold_replies : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
+	## local and session storage pairs, environment pairs, databases by name and the
+	## pages they can grow to, live effects, and offline audio mode.
+	Setup : { pool : U64, hold_replies : Bool, time : I64, storage : List((Str, Str)), stored : List((Str, Str)), session : List((Str, Str)), env : List((Str, Str)), databases : List((Str, Str)), database_pages : List((Str, I64)), media : List((Str, Bool)), live : LiveEffects, audio_manual : Bool, screen : [DefaultScreen, Screen(I64, I64)], sizes : Sizes }
 
 	## A parsed spec, and whether it is a demo, `(demo …)`, rather than a
 	## test, `(test …)`.
@@ -470,7 +472,7 @@ Spec := [].{
 		kind = if (demo) "demo" else "test"
 		match rest {
 			[Text(name, _), .. as sections] => {
-				var $setup = { pool: 0, hold_replies: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
+				var $setup = { pool: 0, hold_replies: Bool.False, time: 0, storage: [], stored: [], session: [], env: [], databases: [], database_pages: [], media: [], live: None, audio_manual: Bool.False, screen: DefaultScreen, sizes: Once }
 				var $steps = []
 				var $limits = []
 				var $jobs = []
@@ -686,6 +688,8 @@ Spec := [].{
 			.concat(setup.storage.map(|(key, value)| "0\tlocal-storage\t${escape(key)}\t${escape(value)}"))
 			.concat(setup.stored.map(|(key, path)| "0\tstored-file\t${escape(key)}\t${escape(path)}"))
 			.concat(setup.session.map(|(key, value)| "0\tsession-storage\t${escape(key)}\t${escape(value)}"))
+			.concat(setup.databases.map(|(database, path)| "0\tdatabase\t${database}\t${escape(path)}"))
+			.concat(setup.database_pages.map(|(database, pages)| "0\tdatabase-pages\t${database}\t${pages.to_str()}"))
 			.concat(setup.media.map(|(query, matches)| "0\tinitial-media\t${escape(query)}\t${if (matches) "true" else "false"}"))
 			.concat(setup.env.map(|(key, value)| "0\tenv\t${escape(key)}\t${escape(value)}"))
 			.concat(live)
@@ -1193,7 +1197,7 @@ Spec := [].{
 
 	## The step names, for an unknown step's message.
 	step_names : List(Str)
-	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
+	step_names = ["click", "toolbar-menu", "at-once", "dismiss", "fill", "edit", "add-token", "remove-token", "move-token", "type", "select-text", "compose", "commit", "clear", "submit", "toggle", "select", "select-all", "activate", "expand", "collapse", "deselect", "move-column", "press-column", "hover", "choose", "focus", "press", "menu", "files", "drop", "scratch-file", "rename-scratch", "rewrite-scratch", "fail-store", "move", "leave", "sweep", "scroll", "scroll-to", "drag-divider", "phase", "stats", "window", "screenshot", "wait", "reload", "close-window", "activate-window", "quit", "expect-exit", "expect-dump", "expect-menu-bar", "expect-tree", "expect-accessible", "expect-accessibility", "expect-visible", "expect-absent", "expect-text", "expect-tokens", "expect-completions", "expect-text-range", "expect-checked", "expect-selected", "expect-expanded", "expect-sort", "expect-split", "expect-disabled", "expect-focused", "expect-tab-order", "expect-workers", "expect-stored-file", "save-file-at", "cancel-save-file", "fail-save-file", "expect-saved-text", "expect-no-stored-file", "expect-handles", "expect-announcement", "expect-announcements", "stub-http", "fail-http", "http-progress", "run-effect", "tick-interval", "fire-timer", "advance-time", "hold-worker-replies", "await-work", "database-pages", "expect-pending-effects", "expect-interval", "expect-request", "expect-cancelled", "expect-denied", "mark-metrics", "expect-work", "expect-growth", "expect-metric-delta", "expect-metric-delta-at-most", "expect-allocations-at-most", "expect-allocated-bytes-at-most", "expect-no-new-live-allocations", "frame", "frame-clock", "step-source", "repaint", "window-size", "move-window", "set-window-state", "screen-size", "renderer", "require-metal", "bench-surfaces", "expect-probe", "expect-surfaces", "render", "increment", "decrement", "set-date", "set-time", "expect-date", "expect-time", "slide", "pick", "stall-analysis", "expect-audio-status", "expect-tone", "expect-eq", "expect-snapshot", "expect-history", "expect-sources", "require-av-timing", "mark-av-timing", "expect-av-offset", "expect-frame-pacing"]
 
 	## The fields each report expectation may name: a drawing surface's
 	## colour at a point, in percent; the surfaces shown and on the frame
@@ -1380,7 +1384,7 @@ acts : Spec.Op -> Bool
 acts = |op|
 	match op {
 		Press(_) | Focus(_) => Bool.True
-		HoldWorkerReplies | AwaitWork | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
+		HoldWorkerReplies | AwaitWork | DatabasePages(_, _) | MarkMetrics | MarkAvTiming | Phase(_) | Stats | Window | RequireMetal | RequireAvTiming => Bool.False
 		_ => !observes(op)
 	}
 
@@ -1422,6 +1426,9 @@ work_counters_by_name = [
 	("queue-visit", QueueVisit),
 	("readers-tested", ReadersTested),
 	("picture-decode", PictureDecode),
+	("database-step", DatabaseStep),
+	("database-prepare", DatabasePrepare),
+	("database-row", DatabaseRow),
 ]
 
 work_counter_name : Spec.WorkCounter -> Str
@@ -1835,15 +1842,44 @@ setup_form = |setup, form|
 			Ok({ ..setup, env: setup.env.append((key, value)) })
 		}
 		List([Sym("env", pos), ..], _) => Err({ pos, message: "(env \"KEY\" \"VALUE\") sets one environment variable" })
+		List([Sym("database", _), Text(name, pos), Text(path, _)], _) if !path.is_empty() => {
+			if setup.databases.any(|(known, _)| known == name) {
+				return Err({ pos, message: "a database may have only one file in setup" })
+			}
+			Ok({ ..setup, databases: setup.databases.append((database_name(name, pos)?, path)) })
+		}
+		List([Sym("database", pos), ..], _) => Err({ pos, message: "(database \"name\" \"file\") copies a file to the app's database of that name" })
+		List([Sym("database-pages", _), Text(name, pos), Int(pages, _)], _) if pages >= 1 => {
+			if setup.database_pages.any(|(known, _)| known == name) {
+				return Err({ pos, message: "a database may have only one number of pages in setup" })
+			}
+			Ok({ ..setup, database_pages: setup.database_pages.append((database_name(name, pos)?, pages)) })
+		}
+		List([Sym("database-pages", pos), ..], _) => Err({ pos, message: "${database_pages_usage} says how far the app's database of that name can grow" })
 		List([Sym("live-effects", _)], _) => Ok({ ..setup, live: All })
 		List([Sym("live-effects", _), Sym("http", _)], _) => Ok({ ..setup, live: HttpOnly })
 		List([Sym("live-effects", _), Sym("time", _)], _) => Ok({ ..setup, live: TimeOnly })
 		List([Sym("live-effects", p), ..], _) => Err({ pos: p, message: "use (live-effects), (live-effects http) or (live-effects time)" })
 		List([Sym("audio-clock", _), Sym("manual", _)], _) => Ok({ ..setup, audio_manual: Bool.True })
 		List([Sym("audio-clock", p), ..], _) => Err({ pos: p, message: "(audio-clock manual) renders the playback session offline, only when a (render MS) step says so" })
-		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, live-effects and audio-clock" })
+		List([head, ..], _) => Err({ pos: pos_of(head), message: "unknown setup form ${show(head)}; the setup forms are worker-pool, hold-worker-replies, initial-time, screen-size, initial-media, local-storage, session-storage, sizes, stored-file, env, database, database-pages, live-effects and audio-clock" })
 		other => Err({ pos: pos_of(other), message: "a setup form is a list, such as (worker-pool 1)" })
 	}
+
+database_pages_usage : Str
+database_pages_usage = "(database-pages \"name\" N) with at least 1 page"
+
+## The rule of `Sqlite.DbName`.
+database_name : Str, Spec.Pos -> Try(Str, Spec.Problem)
+database_name = |name, pos| {
+	bytes = name.to_utf8()
+	allowed = |b| (b >= 'a' and b <= 'z') or (b >= '0' and b <= '9') or b == '-' or b == '_'
+	if bytes.is_empty() or bytes.len() > 64 or !bytes.all(allowed) {
+		Err({ pos, message: "the name of a database is 1 to 64 lowercase letters, digits, - and _" })
+	} else {
+		Ok(name)
+	}
+}
 
 media_query : Str, Spec.Pos -> Try(Str, Spec.Problem)
 media_query = |query, pos| {
@@ -2131,6 +2167,8 @@ step_form = |form, number, source_bytes| {
 		("advance-time", [Int(ms, _)]) if ms >= 0 => AdvanceTime(ms)
 		("advance-time", _) => return usage("(advance-time MS), MS is a non-negative 64-bit integer")
 		("hold-worker-replies", []) => HoldWorkerReplies
+		("database-pages", [Text(name, at), Int(pages, _)]) if pages >= 1 => DatabasePages(database_name(name, at)?, pages)
+		("database-pages", _) => return usage(database_pages_usage)
 		("hold-worker-replies", _) => return usage("(hold-worker-replies)")
 		("await-work", []) => AwaitWork
 		("await-work", _) => return usage("(await-work)")
@@ -3200,6 +3238,7 @@ lowered = |op|
 		FireTimer(ms) => ["fire-timer", ms.to_str()]
 		AdvanceTime(ms) => ["advance-time", ms.to_str()]
 		HoldWorkerReplies => ["hold-worker-replies"]
+		DatabasePages(name, pages) => ["database-pages", name, pages.to_str()]
 		AwaitWork => ["await-work"]
 		SetMedia(query, matches) => ["set-media", query, if (matches) "true" else "false"]
 		ExpectMediaSubscriptions(query, _) => ["media-subscriptions", query]
@@ -4339,6 +4378,18 @@ expect {
 		and counts_match([{ field: "file", count: 2 }], ["file 3"], "the app's open handles to be") == Err("expected the app's open handles to be :file 2, saw :file 3")
 		and counts_match([{ field: "peak-mib-at-most", count: 8 }], ["peak-mib 8"], "the pool's") == Ok({})
 		and counts_match([{ field: "peak-mib-at-most", count: 8 }], ["peak-mib 9"], "the pool's") == Err("expected the pool's :peak-mib-at-most 8, saw :peak-mib 9")
+}
+
+## A spec can give the app a database and say how far it can grow.
+expect {
+	source = |setup, step| "(test \"x\" (setup ${setup}) (steps ${step}))"
+	message = |setup, step| Spec.parse(source(setup, step)).map_ok(|_| "").map_err(|problem| problem.message)
+	Spec.parse(source("(database \"book\" \"a b.db\") (database-pages \"book\" 8)", "(database-pages \"book\" 100)")).map_ok(Spec.lower)
+		== Ok("roc-spec 1\n0\ttime\t0\n0\tdatabase\tbook\ta b.db\n0\tdatabase-pages\tbook\t8\n1\tdatabase-pages\tbook\t100\n")
+		and message("(database \"../book\" \"a.db\")", "(wait 1)") == Err("the name of a database is 1 to 64 lowercase letters, digits, - and _")
+		and message("(database \"book\" \"a.db\") (database \"book\" \"b.db\")", "(wait 1)") == Err("a database may have only one file in setup")
+		and message("(database \"book\")", "(wait 1)").is_err()
+		and message("(worker-pool 1)", "(database-pages \"book\" 0)") == Err("database-pages is written (database-pages \"name\" N) with at least 1 page")
 }
 
 ## Live selections and ordered session seeds become setup records.

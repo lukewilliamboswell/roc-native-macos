@@ -73,6 +73,7 @@ package struct ObservedEffect: Sendable {
     package enum Span: String, Sendable {
         case job = "effect-job"
         case roc = "roc-work"
+        case databaseBusy = "database-busy"
     }
 
     package func span(_ kind: Span, thread: Int64, start: Int64, end: Int64) {
@@ -96,12 +97,12 @@ package struct ObservedEffect: Sendable {
 }
 
 extension Observe {
-    /// Work of the host's own away from the main thread, which no request
-    /// asked for.
+    /// Work away from the main thread that belongs to no request.
     package enum HostSpan: String, Sendable {
         case metalSetup = "metal-setup"
         case shaderCompile = "shader-compile"
         case pictureDecode = "picture-decode"
+        case databaseClose = "database-close"
     }
 
     package func measure<T>(_ span: HostSpan, _ work: () throws -> T) rethrows -> T {

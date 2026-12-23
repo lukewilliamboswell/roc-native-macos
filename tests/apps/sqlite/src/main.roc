@@ -29,6 +29,7 @@ main =
 			read_while_written.registration(),
 			transactions.registration(),
 			filled.registration(),
+			write_large.registration(),
 		])
 
 Problem : [Open(Sqlite.OpenError), Query(Sqlite.QueryError)]
@@ -263,6 +264,12 @@ read_while_written = Worker.task({
 			}
 		}
 
+		var $pieces = []
+		for! piece in db.pieces({ sql: "SELECT i FROM n" }) {
+			found = piece ? |problem| Query(problem)
+			$pieces = $pieces.append(found.len())
+		}
+
 		var $open = []
 		var $most = "no limit"
 		while $most == "no limit" {
@@ -282,7 +289,7 @@ read_while_written = Worker.task({
 		_ = db.close!()
 		last = $open.last() ? |_| Query(Closed)
 		end = last.fold!(Str.inspect("no item"), |_, item| Str.inspect(item.map_ok(|_| {})))
-		Ok(["${$kept.to_str()} rows beside a write", "${$pairs.to_str()} rows of inner streams", "${$open.len().to_str()} open: ${$most}", "After the close: ${end}"])
+		Ok(["${$kept.to_str()} rows beside a write", "${$pairs.to_str()} rows of inner streams", "${$open.len().to_str()} open: ${$most}", "Pieces of ${Str.inspect($pieces)}", "After the close: ${end}"])
 	},
 })
 
@@ -305,6 +312,29 @@ transactions = Worker.task({
 		half = db.execute_each!({ sql: "INSERT INTO n VALUES (?1)", rows: [3, 4, 1].iter().map(|i| [Int(i)]) })
 		found = db.query!({ sql: "SELECT i FROM n" }) ? |problem| Query(problem)
 		Ok([Str.inspect(kept.map_ok(|_| {})), Str.inspect(left.map_ok(|_| {})), Str.inspect(nested), Str.inspect(half.map_ok(|_| {})), Str.inspect(found.rows)])
+	},
+})
+
+## Write more than a small disk holds, in one transaction, and go on after it failed.
+write_large : Worker.Task({}, List(Str), Problem)
+write_large = Worker.task({
+	name: "roc-native-macos.fixture/sqlite/write-large",
+	run!: |_| {
+		db = Sqlite.open_app_db!({ name: "visits" }) ? |problem| Open(problem)
+		create_schema!(db) ? |problem| Query(problem)
+		write! = |open, note| open.execute!({ sql: "INSERT INTO visits (note) VALUES (?1)", params: [Text(note)] }).map_ok(|_| {})
+		kept = db.transaction!(
+			|open| {
+				first = write!(open, Str.repeat("A long note. ", 10_000))
+				next = write!(open, "A visit")
+				match first {
+					Ok(_) => Ok({})
+					Err(_) => Err("${Str.inspect(first)} and then ${Str.inspect(next)}")
+				}
+			},
+		)
+		found = db.query!({ sql: "SELECT count(*) FROM visits" }) ? |problem| Query(problem)
+		Ok([Str.inspect(kept), Str.inspect(found.rows)])
 	},
 })
 
@@ -340,7 +370,7 @@ ask_prepared = prepared.task({ name: "roc-native-macos.fixture/sqlite/prepared/a
 
 # ------------------------------------------------------------------ the page
 
-Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64)]
+Scene : [Nothing, Visiting, Reading(Engine.File), Cells, Refusals, Limits, Endless, Preparing, Copying, Streaming, Transacting, Filling(U64), Writing]
 
 ## A job that writes beside one that keeps the database busy. The first look
 ## finds the busy one, the second answers while the other waits, and then the
@@ -394,6 +424,7 @@ view = ||
 			Ui.button("Transactions", { on_press: ask_for(Transacting) }),
 			Ui.button("Fill 1 MiB", { on_press: ask_for(Filling(1)) }),
 			Ui.button("Fill 16 MiB", { on_press: ask_for(Filling(16)) }),
+			Ui.button("Write a large note", { on_press: ask_for(Writing) }),
 			Ui.button("Hold a transaction", { on_press: Engine.handle(|_| [cells.beside.set(Transaction)]) }),
 			Ui.button("Write beside a writer", { on_press: Engine.handle(|_| [cells.beside.set(FirstLook)]) }),
 			Ui.text(cells.told.signal().map(|lines| Str.join_with(lines, "\n")), { overflow: Wrap }),
@@ -420,6 +451,7 @@ plan = |scene| match scene {
 	Streaming => [read_while_written.ask({})]
 	Transacting => [transactions.ask({})]
 	Filling(mib) => [filled.ask(mib)]
+	Writing => [write_large.ask({})]
 	Preparing => [ask_prepared.ask({ init: {}, input: {} })]
 }
 
