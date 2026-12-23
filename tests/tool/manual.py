@@ -21,10 +21,12 @@ class Evidence(unittest.TestCase):
 
     def test_each_section_ends_with_its_tests(self):
         shown = show_evidence("title", self.chapter)
-        link = "link:https://github.com/lukewilliamboswell/roc-native-macos/blob/main/examples/a/{0}.scm[`examples/a/{0}.scm`]"
+        link = "link:{{source}}/examples/a/{0}.scm[`examples/a/{0}.scm`]"
         self.assertIn(f"----\n\nTested by {link.format('x')} and {link.format('y')}.\n\n[#two]\n== Two", shown)
         self.assertIn("----\n[stage=build]\n----", shown)
         self.assertNotIn("[specs=", shown)
+        self.assertTrue(shown.startswith(
+            "= Title\n:source: https://github.com/lukewilliamboswell/roc-native-macos/blob/main\n\n"))
         self.assertTrue(shown.endswith(
             "End.\n\nTested by the `models` stage of xref:conventions.adoc#the-check-gate[the check gate].\n\n"))
 

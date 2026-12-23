@@ -277,7 +277,7 @@ def show_evidence(name, text):
     tests = {}
     for _, section, kind, names in found:
         for test in names:
-            shown = (f"link:{REPOSITORY}/blob/main/{test}[`{test}`]" if kind == "specs" else
+            shown = (f"link:{{source}}/{test}[`{test}`]" if kind == "specs" else
                      f"the `{test}` stage of xref:conventions.adoc#the-check-gate[the check gate]")
             tests.setdefault(section, {})[shown] = None
     evidence = {line for line, _, _, _ in found}
@@ -303,6 +303,10 @@ def show_evidence(name, text):
         attributes.clear()
     lines += attributes
     end_section()
+    if tests:
+        # roc-docs takes at most 1 MiB of expanded source, and evidence names
+        # many files, so a chapter has their address once.
+        lines.insert(lines.index("\n"), f":source: {REPOSITORY}/blob/main\n")
     return "".join(lines)
 
 
