@@ -171,7 +171,7 @@ final class TextEditing {
                 && TextCorrection(editor: active, heard: heard).show(value)
             if !corrected {
                 active.string = value
-                ForgottenSteps.drop(of: active)
+                ForgottenSteps.drop(of: active, in: history)
             }
             active.typingAttributes = saved
             if let search = field as? NSSearchField {
@@ -197,8 +197,11 @@ final class TextEditing {
 
     /// The control leaves, and Undo can't show what a step of it would change.
     func retire() {
-        if let editor { ForgottenSteps.drop(of: editor) }
+        if let editor { ForgottenSteps.drop(of: editor, in: history) }
     }
+
+    /// The history that has the steps of this control.
+    fileprivate weak var history: UndoManager?
 
     /// The app's value waits for the person's edit.
     func wait() { waiting = true }
@@ -390,16 +393,19 @@ extension Host {
     /// Every change of an editor's text comes through its storage, whoever made
     /// it. A storage off the main thread belongs to no editor.
     @objc nonisolated func textWasStored(_ note: Notification) {
-        guard Thread.isMainThread, let storage = note.object as? NSTextStorage,
-              storage.editedMask.contains(.editedCharacters) else { return }
+        guard Thread.isMainThread, let storage = note.object as? NSTextStorage else { return }
         nonisolated(unsafe) let edited = storage
         MainActor.assumeIsolated {
             let content = edited.textStorageObserver as? NSTextContentStorage
             let container = content?.textLayoutManagers.first?.textContainer ?? edited.layoutManagers.first?.textContainers.first
             guard let editor = container?.textView, let node = editedNode(of: editor) else { return }
+            // A new alignment or direction of the text is a step too.
+            let history = editor.undoManager
+            if let history { textEditing(node)?.history = history }
+            guard edited.editedMask.contains(.editedCharacters) else { return }
             if let control = textEditing(node) {
                 // No report follows an Undo, even while an input method is leaving.
-                let undone = editor.undoManager.map { $0.isUndoing || $0.isRedoing } ?? false
+                let undone = history.map { $0.isUndoing || $0.isRedoing } ?? false
                 guard !control.applyingHostWrite, undone || !control.composing else { return }
                 if undone { control.undid(edited.string) }
                 expectEdit(of: node)

@@ -79,10 +79,10 @@ enum TextEditingTests {
     }
 
     /// Two controls of one window that send their edits, each with its id.
-    private static func fields(_ controls: [(kind: String, id: UInt32)]) -> [UInt8] {
+    private static func fields(_ controls: [(kind: String, id: UInt32)], in parent: UInt32 = 0) -> [UInt8] {
         var batch: [UInt8] = [0]
         for (kind, id) in controls {
-            batch += AlertTests.elem(kind, id, in: 0) + AlertTests.attr("value", "", at: id) + [11]
+            batch += AlertTests.elem(kind, id, in: parent) + AlertTests.attr("value", "", at: id) + [11]
             Wire.putU32(&batch, id)
             Wire.putU32(&batch, id)
             Wire.putStr(&batch, "input")
@@ -92,16 +92,19 @@ enum TextEditingTests {
         return batch
     }
 
-    /// A step of a control that is gone would be an Undo that does nothing.
+    /// A step of a control that is gone would be an Undo that does nothing, or one
+    /// that reaches a text which has been freed.
     private static func aRemovedControlTakesItsStepsAlong() throws {
-        let stays: UInt32 = 10, leaves: UInt32 = 11
-        for kind in ["ui-text-field", "ui-text-area"] {
+        let stays: UInt32 = 10, leaves: UInt32 = 11, around: UInt32 = 12
+        for (kind, inside) in [("ui-text-field", false), ("ui-text-area", false), ("ui-text-field", true), ("ui-text-area", true)] {
             // The control can leave in the event of the last edit or after it.
             // That event can have edited the control that stays too.
             for (order, open) in [([stays, leaves], []), ([leaves, stays], []), ([stays, leaves], [leaves]),
                                   ([stays, leaves], [stays, leaves]), ([leaves, stays], [leaves, stays])] {
                 try AlertTests.withHost { host in
-                    host.apply(fields([("ui-text-area", stays), (kind, leaves)]))
+                    if inside { host.apply([0] + AlertTests.elem("ui-vstack", around, in: 0)) }
+                    host.apply(fields([("ui-text-area", stays)]))
+                    host.apply(fields([(kind, leaves)], in: inside ? around : 0))
                     for id in order {
                         try check(host.primaryWindow.focus(host.node(id)), "The control did not take the focus.")
                         let editor = try require(host.textEditing(host.node(id))?.editor, "The control has no editor.")
@@ -110,17 +113,141 @@ enum TextEditingTests {
                         try MainLoop.wait { host.pending.posted == 0 && editor.undoManager?.groupingLevel == 0 }
                     }
                     let area = try require(host.textEditing(host.node(stays))?.editor, "The area has no editor.")
-                    host.apply([0] + AlertTests.remove(leaves))
+                    host.apply([0] + AlertTests.remove(inside ? around : leaves))
                     let undo = try require(area.undoManager, "The area has no undo manager.")
                     try MainLoop.wait { host.pending.posted == 0 && undo.groupingLevel == 0 }
-                    try check(undo.canUndo && area.string == "typed", "\(kind): the area that stays lost its history.")
+                    try check(undo.canUndo && area.string == "typed", "\(kind)\(inside ? " in a stack" : ""): the area that stays lost its history.")
                     undo.undo()
                     try MainLoop.wait { host.pending.posted == 0 }
                     try check(area.string == "" && !undo.canUndo,
-                              "\(kind): after one Undo the area shows \(area.string), and more steps are \(undo.canUndo ? "left" : "gone").")
+                              "\(kind)\(inside ? " in a stack" : ""): after one Undo the area shows \(area.string), and more steps are \(undo.canUndo ? "left" : "gone").")
                 }
             }
         }
+    }
+
+    /// A text goes with the view around it, a whole screen or section, with its
+    /// row of a list or the list, or with its sheet, popover or window. The host
+    /// takes each of these apart in another way, and the last three have a history
+    /// of their own. A row that is scrolled away has left the window before. The
+    /// person's only step can be an edit or, when the text `turns`, a new writing direction.
+    private static func aTextTakesItsStepsAlong(_ kind: String, turns: Bool = false, by only: [String]? = nil) throws {
+        let stays: UInt32 = 10, text: UInt32 = 11, outer: UInt32 = 20, inner: UInt32 = 21
+        let stack = AlertTests.elem("ui-vstack", inner, in: outer)
+        var list = AlertTests.elem("ui-list", outer, in: 0)
+        for (name, value) in [("window-start", "0"), ("view-rows", "60"), ("view-order", "1"), ("height", "fixed:120")] {
+            list += AlertTests.attr(name, value, at: outer)
+        }
+        for row in [inner] + (100..<159).map({ UInt32($0) }) {
+            list += AlertTests.elem("ui-row", row, in: outer) + AlertTests.attr("kind", "item", at: row)
+        }
+        var popover = AlertTests.elem("ui-popover", outer, in: 0) + AlertTests.attr("presentation", "presented", at: outer)
+        popover += AlertTests.elem("ui-popover-anchor", 22, in: outer) + AlertTests.elem("ui-button", 23, in: 22)
+        // An app has either one window or a group of them from its start.
+        let home: UInt32 = 32
+        var windows = AlertTests.elem("ui-windows", 30, in: 0)
+        for window in [31, outer] {
+            windows += AlertTests.elem("ui-window", window, in: 30) + InputOrderTests.listen("close-request", at: window)
+        }
+        windows += AlertTests.elem("ui-vstack", home, in: 31)
+        let ways: [(name: String, batch: [UInt8], leaves: UInt32)] = [
+            ("section", AlertTests.elem("ui-vstack", outer, in: 0) + stack, outer),
+            ("row", list, inner), ("row out of sight", list, inner), ("list", list, outer),
+            ("sheet", AlertTests.elem("ui-sheet", outer, in: 0) + stack, outer),
+            ("popover", popover + stack, outer),
+            ("window", windows + stack, outer),
+        ]
+        for (name, batch, leaves) in ways where only?.contains(name) != false {
+            try AlertTests.withHost(deferredWindow: false) { host in
+                // A popover opens only from a window that is on the screen.
+                if name != "window" {
+                    host.primaryWindow.window.setFrame(NSRect(x: -2400, y: -1600, width: 360, height: 600), display: false)
+                    host.primaryWindow.window.orderFront(nil)
+                }
+                host.apply([0] + batch)
+                host.apply(fields([("ui-text-area", stays)], in: name == "window" ? home : 0))
+                host.apply(fields([(kind, text)], in: inner))
+                // An empty text has nothing to turn, and no step comes of it.
+                if turns { host.apply([0] + AlertTests.attr("value", "given", at: text)) }
+                let what = "\(kind) in a \(name)\(turns ? ", with a new direction" : "")"
+                @MainActor func type(in id: UInt32) throws -> UndoManager {
+                    let node = host.node(id), owner = try require(host.window(of: node), "\(what): no window.")
+                    node.view?.window?.layoutIfNeeded()
+                    // `focus` keeps to the document's window. A click reaches a popover too.
+                    let view = try require(owner.focusView(node), "\(what): no view.")
+                    try check(view.window?.makeFirstResponder(view) == true, "\(what): the text did not take the focus.")
+                    let editor = try require(host.textEditing(node)?.editor, "\(what): no editor.")
+                    if turns && id == text {
+                        editor.makeBaseWritingDirectionRightToLeft(nil)
+                    } else {
+                        editor.insertText("typed", replacementRange: editor.selectedRange())
+                    }
+                    let undo = try require(editor.undoManager, "\(what): no undo manager.")
+                    try MainLoop.wait { host.pending.posted == 0 && undo.groupingLevel == 0 }
+                    try check(undo.canUndo, "\(what): typing left no step.")
+                    return undo
+                }
+                // The text is freed with the pool, as it is after an event in the app.
+                let (shown, left) = try autoreleasepool {
+                    let histories = try (type(in: stays), type(in: text))
+                    if name == "row out of sight" { try scrollAway(host, list: outer, text: text, focus: stays) }
+                    host.apply([0] + AlertTests.remove(leaves))
+                    try MainLoop.wait { host.pending.posted == 0 }
+                    return histories
+                }
+                shown.undo()
+                try MainLoop.wait { host.pending.posted == 0 }
+                let area = try require(host.textEditing(host.node(stays))?.editor, "The area has no editor.")
+                try check(area.string == "" && !shown.canUndo,
+                          "\(what): after one Undo the area shows \(area.string), and more steps are \(shown.canUndo ? "left" : "gone").")
+                // The history of a field also answers for that of its window.
+                try check(!left.canUndo, "\(what): its own history still has its step.")
+            }
+        }
+    }
+
+    private static func scrollAway(_ host: Host, list: UInt32, text: UInt32, focus: UInt32) throws {
+        let shown = try require(host.node(text).view, "Missing text."), box = try require(host.node(list).view as? ListBox, "Missing list.")
+        try check(host.primaryWindow.focus(host.node(focus)), "The other area did not take the focus.")
+        box.table.scrollRowToVisible(box.table.numberOfRows - 1)
+        try MainLoop.wait { host.pending.posted == 0 && shown.window == nil }
+    }
+
+    /// The app can write a text whose row is scrolled away. The steps from before
+    /// don't fit the new text, and Undo would reach past its end. A page that is
+    /// reloaded keeps its window, and the texts of the old page are gone.
+    private static func aTextOutOfTheWindowDropsItsSteps() throws {
+        let stays: UInt32 = 10, text: UInt32 = 11, list: UInt32 = 20, first: UInt32 = 100
+        var history: UndoManager?
+        try AlertTests.withHost(deferredWindow: false) { host in
+            var batch = AlertTests.elem("ui-list", list, in: 0)
+            for (name, value) in [("window-start", "0"), ("view-rows", "60"), ("view-order", "1"), ("height", "fixed:120")] {
+                batch += AlertTests.attr(name, value, at: list)
+            }
+            for row in first..<first + 60 { batch += AlertTests.elem("ui-row", row, in: list) + AlertTests.attr("kind", "item", at: row) }
+            host.apply(fields([("ui-text-area", stays)]))
+            host.apply([0] + batch)
+            host.apply(fields([("ui-text-area", text)], in: first))
+            @MainActor func type(in id: UInt32) throws -> NSTextView {
+                host.primaryWindow.window.layoutIfNeeded()
+                try check(host.primaryWindow.focus(host.node(id)), "The text did not take the focus.")
+                let editor = try require(host.textEditing(host.node(id))?.editor, "No editor.")
+                editor.insertText("typed", replacementRange: editor.selectedRange())
+                try MainLoop.wait { host.pending.posted == 0 && editor.undoManager?.groupingLevel == 0 }
+                return editor
+            }
+            let kept = try type(in: stays), away = try type(in: text), undo = try require(kept.undoManager, "No history.")
+            try scrollAway(host, list: list, text: text, focus: stays)
+            host.apply([0] + AlertTests.attr("value", "", at: text))
+            try check(away.string == "" && undo.canUndo, "The write gave \(away.string), and the other area \(undo.canUndo ? "kept" : "lost") its step.")
+            undo.undo()
+            try MainLoop.wait { host.pending.posted == 0 }
+            try check(away.string == "" && kept.string == "" && !undo.canUndo, "Undo left \(away.string) and \(kept.string).")
+            _ = try type(in: stays)
+            try check(undo.canUndo, "Typing left no step.")
+            history = undo
+        }
+        try check(history?.canUndo == false, "The steps of a page that has gone are still in the window's history.")
     }
 
     /// The text areas of a window share one history. A late correction finds
@@ -360,6 +487,12 @@ enum TextEditingTests {
         Case("TextEditingTests.aCorrectionLeavesTheOtherControlsHistory") { try aCorrectionLeavesTheOtherControlsHistory() },
         Case("TextEditingTests.aLateCorrectionLeavesTheOtherControlAlone") { try aLateCorrectionLeavesTheOtherControlAlone() },
         Case("TextEditingTests.aRemovedControlTakesItsStepsAlong") { try aRemovedControlTakesItsStepsAlong() },
+        Case("TextEditingTests.aFieldTakesItsStepsAlongEveryWayOut") { try aTextTakesItsStepsAlong("ui-text-field") },
+        Case("TextEditingTests.anAreaTakesItsStepsAlongEveryWayOut") { try aTextTakesItsStepsAlong("ui-text-area") },
+        Case("TextEditingTests.theStepsOfANewDirectionGoAlong") {
+            try aTextTakesItsStepsAlong("ui-text-area", turns: true, by: ["section", "sheet"])
+        },
+        Case("TextEditingTests.aTextOutOfTheWindowDropsItsSteps") { try aTextOutOfTheWindowDropsItsSteps() },
         Case("TextEditingTests.rewritePreservesStyleAndClearsUndo") {
             let f = try TextFieldFixture(kind: "ui-text-area", value: "abc", selection: nil)
             defer { f.stop() }

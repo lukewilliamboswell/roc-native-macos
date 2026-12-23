@@ -101,8 +101,10 @@ final class ForgottenSteps {
         (self.editor, self.storage, self.undo) = (editor, storage, undo)
     }
 
-    static func drop(of editor: NSTextView) {
-        guard let undo = editor.undoManager, let storage = editor.textStorage else { return }
+    /// An editor asks its window for its history, and has none while the view around
+    /// it is out of the window. `history` is the one that it had last.
+    static func drop(of editor: NSTextView, in history: UndoManager?) {
+        guard let undo = editor.undoManager ?? history, let storage = editor.textStorage else { return }
         let steps = ForgottenSteps(editor, storage, undo)
         editor.breakUndoCoalescing()
         guard undo.groupingLevel > 0 else { return steps.drop() }
