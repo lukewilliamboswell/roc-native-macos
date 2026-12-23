@@ -20,6 +20,13 @@ extension Host {
     }
 
     func release(_ step: InputStep) {
+        // What a drag selects is known when AppKit returns, so the keys before the
+        // press wait for that. The other windows go on.
+        var press = press
+        while let now = press {
+            if now.delays(step, in: turnQueue) { return }
+            press = now.outer
+        }
         turnQueue.release(step)
         post {}
     }
@@ -43,7 +50,7 @@ extension Host {
     /// asks for its rows in posted work, and what is ready can begin a request,
     /// so look when all of that is done.
     func endLostWaits() {
-        guard pending.posted == 0, canTurn(), !turnQueue.applying, !turnQueue.performing, !turnQueue.collecting else { return }
+        guard pending.posted == 0, press == nil, canTurn(), !turnQueue.applying, !turnQueue.performing, !turnQueue.collecting else { return }
         let gestures = turnQueue.waiting()
         guard !gestures.isEmpty, !turnQueue.hasReady else { return }
         for step in gestures where step.list.flatMap({ loads[$0] })?.contains(where: requests.contains) != true { release(step) }
@@ -106,7 +113,12 @@ extension Host {
     /// Nil when it has no window any more.
     private func front(for key: PendingKey) -> NSWindow? {
         func takes(_ window: NSWindow) -> Bool {
-            guard let owner = owner(of: window), owner !== key.home else { return true }
+            guard window !== key.typed.window, let owner = owner(of: window) else { return true }
+            // An alert is a window of AppKit's over the one of the app.
+            if self.window(for: window) == nil, let last = owner.lastPanelInput, last.panel == ObjectIdentifier(window) {
+                return last.number <= key.number
+            }
+            guard owner !== key.home else { return true }
             return owner.lastInput <= key.number
         }
         var front = [key.place, key.typed].first { !isLost($0) && $0.window.map(takes) == true }?.window
@@ -127,10 +139,11 @@ extension Host {
 
     /// The person did something in this window: a key, a press, a command, a drop, or
     /// what VoiceOver does for them. What the app or a waiting key does is not theirs.
-    func personActs(in owner: WindowHost?) {
+    func personActs(in owner: WindowHost?, at panel: NSWindow? = nil) {
         guard let owner, betweenTurns, !turnQueue.performing, !turnQueue.givingKey, !committingDrafts else { return }
         lastInput += 1
         owner.lastInput = lastInput
+        if let panel, window(for: panel) == nil { owner.lastPanelInput = (ObjectIdentifier(panel), lastInput) }
     }
 
     /// An alert and a file panel are windows of AppKit's own, over one of the app.
@@ -182,7 +195,8 @@ extension Host {
         turnQueue.place(QueuedEvent(InputStep(givesKey: true) { [weak self, weak owner] in
             owner?.pendingKeys.removeAll { $0 === key }
             guard let self else { return }
-            press?.land()
+            // Closing the window ends the wait also during a press in it.
+            for press in owner?.presses ?? [] { press.land() }
             if let owner, owner.host === self {
                 for press in owner.presses { press.holdEdit() }
                 for focus in owner.focusBeforePresses { focus.show() }
@@ -318,7 +332,18 @@ extension Host {
     func endPress(_ press: Press) {
         press.land()
         self.press = press.outer
+        for step in press.delayed { release(step) }
         post {}
+    }
+
+    /// The app wrote a text while presses wait. Their places in it stay between
+    /// the same characters, as they do when the person edits it.
+    func follow(_ change: TextChange, at node: Node) {
+        guard let owner = window(of: node), let view = (node.view as? NSScrollView)?.documentView ?? node.view else { return }
+        for press in owner.presses where press.place?.view === view { press.follow(change) }
+        for index in owner.focusBeforePresses.indices where owner.focusBeforePresses[index].view === view {
+            owner.focusBeforePresses[index].follow(change)
+        }
     }
 
     private func gestureWindow(of view: NSView) -> WindowHost? { window(for: view.window) ?? activeWindow }
@@ -387,6 +412,8 @@ final class Press {
     /// Where it put the focus. Nil when the person pressed something else, such as
     /// a button. What comes later then goes where the input in front leaves it.
     private(set) var place: KeptFocus?
+    /// The gestures in this window whose rows came during the press.
+    fileprivate private(set) var delayed: [InputStep] = []
 
     fileprivate init(_ event: NSEvent, in window: NSWindow, of owner: WindowHost, during outer: Press?) {
         (self.event, self.window, self.owner, self.outer) = (event, window, owner, outer)
@@ -431,6 +458,12 @@ final class Press {
     /// The text that has the focus where it landed, if it is the one with this storage.
     fileprivate func text(in storage: ObjectIdentifier) -> NSTextView? {
         landed ? place?.text(with: storage) : nil
+    }
+
+    fileprivate func delays(_ step: InputStep, in queue: TurnQueue) -> Bool {
+        guard let owner, queue.waiting(in: ObjectIdentifier(owner)).contains(step) else { return false }
+        delayed.append(step)
+        return true
     }
 
     fileprivate func follow(_ change: TextChange) { place?.follow(change) }
@@ -535,6 +568,21 @@ struct TextChange {
     init(_ range: NSRange, changeInLength delta: Int) {
         (start, oldEnd, newEnd) = (range.location, range.upperBound - delta, range.upperBound)
     }
+
+    /// What differs between two texts. Both halves of a surrogate pair stay together.
+    init(from old: String, to new: String) {
+        let old = old as NSString, new = new as NSString, shorter = min(old.length, new.length)
+        var start = 0, end = 0
+        while start < shorter, old.character(at: start) == new.character(at: start) { start += 1 }
+        while end < shorter - start,
+              old.character(at: old.length - 1 - end) == new.character(at: new.length - 1 - end) { end += 1 }
+        if start > 0, old.character(at: start - 1) & 0xFC00 == 0xD800 { start -= 1 }
+        if end > 0, old.character(at: old.length - end) & 0xFC00 == 0xDC00 { end -= 1 }
+        (self.start, oldEnd, newEnd) = (start, old.length - end, new.length - end)
+    }
+
+    var replaced: NSRange { NSRange(location: start, length: oldEnd - start) }
+    var written: NSRange { NSRange(location: start, length: newEnd - start) }
 
     /// A place before the change stays, one after it moves along, and one inside
     /// goes to its end.

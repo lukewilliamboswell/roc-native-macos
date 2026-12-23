@@ -75,6 +75,8 @@ struct ScalarSelection: Equatable {
 final class TextEditing {
     let node: Node
     private let queue: TurnQueue
+    /// Told the shown text and the app's, when the control takes the app's.
+    private let wrote: (String, String) -> Void
     private(set) var toldText = ""
     private(set) var toldRange = NSRange(location: 0, length: 0)
     private(set) var waiting = false
@@ -90,9 +92,10 @@ final class TextEditing {
     private var selectingItem = false
     private var checkingMark = false
 
-    init(_ node: Node, queue: TurnQueue) {
+    init(_ node: Node, queue: TurnQueue, wrote: @escaping (String, String) -> Void) {
         self.node = node
         self.queue = queue
+        self.wrote = wrote
     }
 
     var editor: NSTextView? {
@@ -158,13 +161,17 @@ final class TextEditing {
         let heard = unsettled
         unsettled = []
         guard let active else {
-            if let field, !matches(field.stringValue) { field.stringValue = value }
+            if let field, !matches(field.stringValue) {
+                wrote(field.stringValue, value)
+                field.stringValue = value
+            }
             return
         }
         let selection = active.selectedRange()
         let oldText = active.string
         let replacing = !matches(oldText)
         if replacing {
+            wrote(oldText, value)
             let saved = active.typingAttributes
             // Any other text is the app's own, and Undo can't take that back.
             let corrected = heard.last?.utf8.elementsEqual(oldText.utf8) == true
@@ -329,7 +336,10 @@ extension Host {
     static let editedPolicy: UInt32 = 64
 
     func mountTextControl(_ node: Node) {
-        textControls[ObjectIdentifier(node)] = TextEditing(node, queue: turnQueue)
+        textControls[ObjectIdentifier(node)] = TextEditing(node, queue: turnQueue) { [weak self, weak node] old, new in
+            guard let self, let node, window(of: node)?.presses.isEmpty == false else { return }
+            follow(TextChange(from: old, to: new), at: node)
+        }
     }
 
     func forgetTextControl(_ node: Node) {

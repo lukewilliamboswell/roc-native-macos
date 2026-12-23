@@ -42,6 +42,8 @@ final class WindowHost {
     var focusBeforePresses: [KeptFocus] = []
     /// The number of the last thing that the person did here, counted in all windows.
     var lastInput: UInt64 = 0
+    /// The same for the last alert or file panel over it where the person did something.
+    var lastPanelInput: (panel: ObjectIdentifier, number: UInt64)?
     var focusSheetCount = 0
     let alerts = AlertPresentations()
     let sheets = SheetPresentations()

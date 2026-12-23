@@ -12,6 +12,8 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     /// Whether the last edit was in a row of a list.
     private(set) var editedInRow = false
     private(set) var moving = false
+    /// The draft while the label moves, when AppKit has no editor for it.
+    private var held: DraftSnapshot?
     /// The person has gone on, and the edit ends when what is before that has run.
     var endsInOrder = false
 
@@ -188,11 +190,12 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     func beforeMoving() -> DraftSnapshot? {
         guard let editor else { return nil }
         moving = true
-        return DraftSnapshot(editor)
+        held = DraftSnapshot(editor)
+        return held
     }
 
     func afterMoving(_ draft: DraftSnapshot) {
-        moving = false
+        (moving, held) = (false, nil)
         guard editing else { return }
         if let editor, window?.firstResponder === editor { return }
         stringValue = draft.text
@@ -207,7 +210,7 @@ final class EditableLabel: Label, NSTextFieldDelegate {
     /// The draft stays with the label, but the focus did not come back.
     func endUnlessShown() {
         guard moving else { return }
-        moving = false
+        (moving, held) = (false, nil)
         if editor == nil { end() }
     }
 
@@ -220,8 +223,8 @@ final class EditableLabel: Label, NSTextFieldDelegate {
 
     /// The page removes the label, so no handler can take the text.
     func leave() {
-        if let baseline, let editor, !editor.string.utf8.elementsEqual(baseline.utf8) {
-            host?.lostEdit(DraftSnapshot(editor), inRow: editedInRow, from: window)
+        if let baseline, let draft = editor.map({ DraftSnapshot($0) }) ?? held, !draft.text.utf8.elementsEqual(baseline.utf8) {
+            host?.lostEdit(draft, inRow: editedInRow, from: window)
         }
         end(cancelled: true)
     }

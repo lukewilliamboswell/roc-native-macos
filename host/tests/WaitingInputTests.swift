@@ -13,6 +13,8 @@ enum WaitingInputTests {
 
     private static let parts: [Case] = [
         Case("WaitingInputTests.keyOfAWindowThatClosed", process: .own) { try keyOfAWindowThatClosed() },
+        Case("WaitingInputTests.keyBeforeAnAlertThatThePersonUses", process: .own) { try withWorld { try $0.useAnAlert() } },
+        Case("WaitingInputTests.keyThatRemovesAnOpenLabel", process: .own) { try withWorld { try $0.removeAnOpenLabel() } },
         Case("WaitingInputTests.partsThatTakeTheFocusInAList", process: .own) { try compareFocus(in: .list) },
         Case("WaitingInputTests.partsThatTakeTheFocusInAnOutline", process: .own) { try compareFocus(in: .outline) },
         Case("WaitingInputTests.partsThatTakeTheFocusInTiles", process: .own) { try compareFocus(in: .tiles) },
@@ -35,6 +37,8 @@ enum WaitingInputTests {
         ("keysForTheWindowInFront", front),
         ("keysBeforeInputInTheOtherWindow", crossing),
         ("keysBeforeALabelOpens", labels),
+        ("rowsThatComeDuringADrag", drags),
+        ("textThatTheAppWrites", writes),
         ("otherWindowsHaveTheKeyboard", windows),
         ("anotherWindowWaitsForNothing", others),
     ]
@@ -63,6 +67,10 @@ enum WaitingInputTests {
         case selectAll
         /// Text that no key types, such as dictation, shows at once.
         case dictate(Text)
+        /// A drag from there over one letter, while a list gets its rows.
+        case drag(Text, List)
+        /// The app refuses a digit in a text, and puts a dash before another text.
+        case digit
         case letter, tab, down, backspace, enter
         /// The key of a command that the app has in the menu bar.
         case command
@@ -87,6 +95,8 @@ enum WaitingInputTests {
             switch self {
             case .click(let list, let row): "click(.\(list), \(row))"
             case .place(let text, let letter): letter == "B" ? "place(.\(text))" : "place(.\(text), \"\(letter)\")"
+            case .drag(let text, let list): "drag(.\(text), .\(list))"
+            case .digit: "digit"
             case .edit(let title): "edit(\"\(title)\")"
             case .menu(let text): "menu(.\(text))"
             case .load(let list): "load(.\(list))"
@@ -145,6 +155,18 @@ enum WaitingInputTests {
         // It changes the text in front of it, and so does a letter.
         [.place(.area, "A"), .letter, .click(.first, 2), .place(.area, "C"), .edit("Undo"), .place(.area), .letter],
         [.click(.first, 2), .place(.field, "A"), .letter, .place(.field, "C"), .letter],
+    ]
+    private static let drags: [[Step]] = [
+        // The rows of the first wait come during the drag, and those of the second after it.
+        [.click(.first, 2), .letter, .click(.other, 2), .drag(.area, .first), .letter],
+        [.click(.first, 2), .place(.field, "C"), .letter, .drag(.field, .first), .letter],
+    ]
+    private static let writes: [[Step]] = [
+        // The app takes back what was typed before the place.
+        [.place(.field, "A"), .click(.first, 2), .place(.field, "A"), .digit, .place(.field, "C"), .letter],
+        // It writes a text that has no focus.
+        [.click(.first, 2), .place(.field, "A"), .digit, .place(.area, "C"), .letter],
+        [.click(.first, 2), .place(.area, "A"), .digit, .place(.field, "C"), .letter],
     ]
     private static let sheets: [[Step]] = [
         // A key before the click opens a sheet over the window.
@@ -302,7 +324,7 @@ enum WaitingInputTests {
     }
 
     private static func randomStep(_ below: (Int) -> Int) -> Step {
-        switch below(33) {
+        switch below(36) {
         case 0, 1: .click(List.allCases[below(4)], below(2))
         case 2, 3: .click(List.allCases[below(4)], 2 + below(2))
         case 4, 5, 28: .place(Text.allCases[below(7)])
@@ -325,6 +347,8 @@ enum WaitingInputTests {
         case 24: .ok
         case 25, 26, 27: .atOnce
         case 22: .rightClick
+        case 33: .drag(Text.allCases[below(4)], List.allCases[below(4)])
+        case 34, 35: .digit
         case 20: .arrive(List.allCases[below(4)])
         default: .load(List.allCases[below(4)])
         }
@@ -515,7 +539,7 @@ enum WaitingInputTests {
         private var requests: UInt64 = 900
         /// The app asks for the other window at the step that `turn` found.
         private var raisesLater = false, raises = false
-        private var closes = false
+        private var closes = false, removesLabel = false
         private var monitor: Any?
 
         private static let first: UInt32 = 10, second: UInt32 = 20, sheet: UInt32 = 30, pop: UInt32 = 40
@@ -682,6 +706,32 @@ enum WaitingInputTests {
             try check(!whileTheyWork || backspaces == 0, "The key acted on the row that the person clicked later.")
         }
 
+        private func take(all steps: [Step]) throws {
+            for step in steps {
+                try check(try take(step, letter: "x"), "Nobody can do \(step).")
+                try settle()
+            }
+        }
+
+        /// The first row opens an alert. The second Return is older than what the
+        /// person does there, and must not answer it.
+        func useAnAlert() throws {
+            try begin(late: true)
+            try take(all: [.click(.other, 2), .enter, .click(.first, 2), .enter, .load(.other)])
+            try check(host.nodes[Self.alerts[0]] != nil, "No alert opened.")
+            try take(all: [.tab, .load(.first)])
+            try check(host.nodes[Self.alerts[0]] != nil, "An older Return answered the alert.")
+        }
+
+        /// The person dictates in a label that an older key takes away.
+        func removeAnOpenLabel() throws {
+            try begin(late: true)
+            removesLabel = true
+            try take(all: [.click(.first, 2), .backspace, .place(.label), .dictate(.label), .load(.first)])
+            try check(host.nodes[id(Text.label)] == nil, "The label is still there.")
+            try check(host.lostEdits.first?.draft.text == "AxBC", "The dictated text is lost.")
+        }
+
         /// Close what the steps opened.
         func clear() throws {
             for id in [Self.sheet] + Self.alerts where host.nodes[id] != nil { host.apply([0] + AlertTests.remove(id)) }
@@ -776,10 +826,16 @@ enum WaitingInputTests {
             let name = [1: "select", 2: "activate", 3: "deselect", 4: "click", 8: "input", 9: "backspace", 10: "tokens", 11: "typing", 12: "commit"][event.handler] ?? "handler \(event.handler)"
             heard[window, default: []].append("\(name) \(node) \(payload)")
             switch event.handler {
-            case 8, 12: return [0] + AlertTests.attr("value", payload, at: node)
+            case 12: return [0] + AlertTests.attr("value", payload, at: node)
             case 10: return [0] + AlertTests.attr("tokens", payload, at: node)
+            case 8:
+                guard payload.contains("1") else { return [0] + AlertTests.attr("value", payload, at: node) }
+                let other = id(node == id(.field) ? Text.area : .field)
+                let value = host.nodes[other]?.attrs["value"] ?? ""
+                return [0] + AlertTests.attr("value", payload.filter { $0 != "1" }, at: node) + AlertTests.attr("value", "-" + value, at: other)
             case 2: return node / 100 == 1 ? openSheet() : openAlert(in: window)
             case 5: return [0] + AlertTests.remove(Self.sheet)
+            case 9 where removesLabel: return [0] + AlertTests.remove(id(Text.label))
             case 162, 164, 172, 174: return [0] + AlertTests.remove(Self.alerts[window])
             case 1, 3:
                 guard let list = List(rawValue: Int(node / 100) - 1) else { return [] }
@@ -869,6 +925,16 @@ enum WaitingInputTests {
             case .place(let text, let letter):
                 guard let place = try place(of: letter, in: text) else { return false }
                 try click(in: view(text)) { _ in try self.edit(text).selectedRange = NSRange(location: place, length: 0) }
+            case .drag(let text, let list):
+                guard let place = try place(of: "B", in: text) else { return false }
+                try click(in: view(text)) { [unowned self] _ in
+                    let editor = try edit(text)
+                    editor.selectedRange = NSRange(location: place, length: 0)
+                    // AppKit's loop lets the page go on, and holds on to its text.
+                    load([list])
+                    try settle()
+                    editor.selectedRange = NSRange(location: place, length: 1)
+                }
             case .rowButton(let list):
                 if try table(list).window?.attachedSheet != nil { return false }
                 let button = try require(host.node(id(list) + 11).view as? NSButton, "Missing the button of a row.")
@@ -896,6 +962,7 @@ enum WaitingInputTests {
             // AppKit gives a button no focus here, so the press leaves it where it is.
             case .button: try click(in: try require(host.node(Self.pop + 2).view, "Missing button.")) { _ in }
             case .letter: try key(letter)
+            case .digit: try key("1")
             case .tab: try key("\t", 48)
             case .down: try key(String(UnicodeScalar(NSDownArrowFunctionKey)!), 125)
             case .backspace: try key("\u{7f}", 51)

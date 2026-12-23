@@ -47,19 +47,10 @@ struct TextCorrection {
     /// Replace only what differs, as an edit of the editor's.
     private func replace(with value: String) -> Bool {
         guard let storage = editor.textStorage else { return false }
-        let old = editor.string as NSString, new = value as NSString, shorter = min(old.length, new.length)
-        var start = 0, end = 0
-        while start < shorter, old.character(at: start) == new.character(at: start) { start += 1 }
-        while end < shorter - start,
-              old.character(at: old.length - 1 - end) == new.character(at: new.length - 1 - end) { end += 1 }
-        // Both halves of a surrogate pair stay together.
-        if start > 0, old.character(at: start - 1) & 0xFC00 == 0xD800 { start -= 1 }
-        if end > 0, old.character(at: old.length - end) & 0xFC00 == 0xDC00 { end -= 1 }
-        let range = NSRange(location: start, length: old.length - start - end)
-        let written = NSRange(location: start, length: new.length - start - end)
-        guard editor.shouldChangeText(in: range, replacementString: new.substring(with: written)) else { return false }
-        storage.replaceCharacters(in: range, with: new.substring(with: written))
-        storage.setAttributes(editor.typingAttributes, range: written)
+        let change = TextChange(from: editor.string, to: value), text = (value as NSString).substring(with: change.written)
+        guard editor.shouldChangeText(in: change.replaced, replacementString: text) else { return false }
+        storage.replaceCharacters(in: change.replaced, with: text)
+        storage.setAttributes(editor.typingAttributes, range: change.written)
         editor.didChangeText()
         return Self.same(editor.string, value)
     }

@@ -346,7 +346,7 @@ package final class Host: NSObject {
     /// A key or a mouse press before AppKit handles it.
     func receive(_ event: NSEvent) -> NSEvent? {
         let isKey = event.type == .keyDown || event.type == .keyUp
-        if event.type != .keyUp { personActs(in: event.window.flatMap(owner(of:))) }
+        if event.type != .keyUp { personActs(in: event.window.flatMap(owner(of:)), at: event.window) }
         let pending = isKey && event.window === NSApp.keyWindow ? event.window.map(newKey) : nil
         settleEarlierInput()
         guard isKey else { return event }

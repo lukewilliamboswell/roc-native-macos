@@ -90,6 +90,13 @@ A step that extends moves one edge of a block of selected rows and drops no othe
 
 **A drag becomes one gesture, which isn't built yet.** The host sends a drag over several rows as `Only` and then `Extend`, so `on_change` runs twice. If the app refuses the row where the drag began, `Only` does nothing and `Extend` starts at the anchor of an earlier range. `Drag({ from, to })` selects the rows between the two that can be selected. The anchor is the first of them seen from `from`, and the focus is the last towards `to`. If there is none, the selection stays. It lands before `paged_list` and `table_tiles`, which use the same gestures.
 
+**A drag selects the rows that are highlighted when the person lets go.** The list doesn't do that yet when rows come or go during the drag, in two cases:
+
+- **The drag ends on one row, at the index where it began.** In a list that selects one row, press row 1. A turn puts a row in front of it, so it is row 2 now. Drag down and back to index 1 and let go. The new row is highlighted, but the list takes the drag for a click and sends the pressed row.
+- **The pressed row is deleted during a drag over two rows,** and the next one takes its place.
+
+A click without a drag still means the row that was pressed, wherever it is by then, and does nothing if that row is gone. The list therefore has to know whether the pointer reached another row, which the highlighted index doesn't say. `WaitingInputTests` gets both sequences as steps, and what the app selects must be the rows that were highlighted at the release.
+
 **A step that extends costs the rows between the old focus and the new one.** Doing the Shift-click over again would cost the whole range each time a held key repeats. The engine does the range over again only if something else changed the selection since.
 
 **Every key press and click counts, in order, with its own turn.** None is merged with another, replaced or given up. A turn is synchronous on the main thread, and macOS keeps the next event until it has ended, so a gesture has nothing to wait for. A held key is answered by fast steps, not by fewer. The engine has every row's key, so a gesture works on a row that the list hasn't loaded. What `paged_list` and the grid do today goes away with the change: a waiting click is refused if the rows change first, and all input of the window stands behind it, and Shift with an arrow gives up, with an `input-ignored`, when the block it extends is longer than the rows that three requests bring (`longestWait` in `host/elements/Lists.swift`).
