@@ -1,6 +1,6 @@
 name: Documentation
 
-# The manual (docs/index.adoc) as a website, static Markdown and two PDFs,
+# The manual (docs/index.adoc) as a website, static Markdown and three PDFs,
 # built by `blueprint run docs` with roc-automation's released roc-docs renderer,
 # which Blueprint.lock pins by digest. Roc builds the searchable API
 # reference into the same site. Pull requests build both for preview.

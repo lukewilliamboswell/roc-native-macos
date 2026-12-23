@@ -230,7 +230,7 @@ so write them as `:dev N`, and compares allocations with the earlier recording.
 | `blueprint run release` | the release steps after the bundle: `tool, archive, record, test, notes` and `bump` (see xref:releasing.adoc#releasing[Releasing])
 | `blueprint run release-suite` | replay the examples ZIP in `build/release` with the shared release-package runner
 | `blueprint run workflow` | the workflows' steps that ask GitHub or hand values to later steps (`scripts/workflow.roc`): `validate, select, download, files, summary`
-| `blueprint run docs` | this manual as a website, Markdown, `roc-native-macos.pdf` and `roc-native-macos-contributors.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
+| `blueprint run docs` | this manual as a website, Markdown, `roc-native-macos.pdf`, `roc-native-macos-reference.pdf` and `roc-native-macos-contributors.pdf`, in `.docs-out/`, with source links to this repository from roc-docs 0.14.0
 | `blueprint run docs-api` | the searchable Roc API reference, in `.docs-out/site/api/`
 | `blueprint run tooling-version` | the scripts' compiler version
 |===
@@ -241,10 +241,12 @@ The manual renderer takes a subset of AsciiDoc and refuses what it cannot
 render, such as a table too wide for the PDF page.
 
 The site has a page for each chapter, and its first page lists them under the
-topics of the printed contents. Print is two books: `roc-native-macos.pdf`
-for app authors and `roc-native-macos-contributors.pdf` for contributors and
-maintainers. The `:audience:` in a chapter's header decides its book. A link
-to a chapter of the other book goes to the published site. The renderer
+topics of the printed contents. Print is three books. App authors have a
+guide, `roc-native-macos.pdf`, and a reference,
+`roc-native-macos-reference.pdf`. Contributors and maintainers have
+`roc-native-macos-contributors.pdf`. A chapter's `:audience:` says whether it
+is for app authors, and for them `:form: reference` puts it in the reference.
+A link to a chapter of another book goes to the published site. The renderer
 accepts at most 16,384 text runs in a PDF, and each change of style starts a
 new run. It also accepts at most 1,048,576 bytes of source for a page, with
 its listings. The `manual` stage prints how much of these each book and the
@@ -252,7 +254,7 @@ longest chapter use, and warns above 90%. Print links to screenshots with a
 description of what each shows.
 
 `scripts/docs.py` stages a temporary copy of the manual for the site and for
-each book, and builds the three at the same time. The printed contents group
+each book, and builds the four at the same time. The printed contents group
 chapters by topic. Look in the PDF outline for the sections within each
 chapter. This keeps the contents short as the book grows.
 

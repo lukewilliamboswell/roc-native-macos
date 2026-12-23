@@ -1,4 +1,4 @@
-"""Check how `blueprint run docs` prepares the site and the two books."""
+"""Check how `blueprint run docs` prepares the site and the printed books."""
 
 from contextlib import redirect_stdout
 import io
@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from docs import (AUTHORS, CONTRIBUTORS, LISTING_ROW, PAGE_BYTES, PDF_RUNS, TextRuns, build, output_directory,
+from docs import (AUTHORS, CONTRIBUTORS, LISTING_ROW, PAGE_BYTES, PDF_RUNS, REFERENCE, TextRuns, book_of, build, output_directory,
                   page_bytes, page_report, print_chapters, read_evidence, runs_report, show_evidence, start_page,
                   web_chapter)
 
@@ -108,6 +108,26 @@ class ManualEditions(unittest.TestCase):
         self.assertNotIn("include::tool.adoc", index)
         self.assertIn(f"Also {site}#usage[Usage] and `xref:tool.adoc[Tool]`", sources["get-started"])
 
+    def test_audience_and_form_decide_the_book(self):
+        for audience, form, book in (("author", "how-to", AUTHORS), ("author", "tutorial", AUTHORS),
+                                     ("author", "reference", REFERENCE), ("contributor", "reference", CONTRIBUTORS),
+                                     ("maintainer", "how-to", CONTRIBUTORS)):
+            with self.subTest(audience=audience, form=form):
+                self.assertEqual(book_of(f"= Title\n:form: {form}\n:audience: {audience}\n\nText."), book)
+
+    def test_a_book_names_the_topic_of_each_chapter_it_holds(self):
+        names = ("get-started", "test", "examples", "tool", "security")
+        outline = "".join(f"include::{name}.adoc[leveloffset=+1]\n\n" for name in names)
+        for held, expected in (
+            # Security stays with the chapters before it, without the reference.
+            (("test", "security"), r"== Build an app\s+=== Testing and distribution\s+include::test\S+\s+include::security"),
+            # The examples are the first chapter of the reference.
+            (("examples", "tool"), r"== Reference\s+=== App development\s+include::examples\S+\s+include::tool"),
+        ):
+            with self.subTest(held=held):
+                index, _ = print_chapters("= Book\n\n" + outline, {name: "= Title\n\nText." for name in held})
+                self.assertRegex(index, expected)
+
     def test_the_first_page_lists_the_chapters_and_outlines_them(self):
         page = start_page(self.index + "\nEnd.", self.chapters)
         listed, outline = page.split("ifdef::backend-pdf[]\n")
@@ -179,13 +199,13 @@ class ManualEditions(unittest.TestCase):
                 for name, source in self.chapters.items():
                     reader = "author" if name == "get-started" else "contributor"
                     Path(f"docs/{name}.adoc").write_text(
-                        source.replace("\n\n", f"\n:audience: {reader}\n\n", 1))
+                        source.replace("\n\n", f"\n:form: how-to\n:audience: {reader}\n\n", 1))
                 output = Path(".docs-out")
                 (output / "site").mkdir(parents=True)
                 (output / "site/index.html").write_text("old site")
                 (output / AUTHORS).write_text("old book")
                 with patch("docs.subprocess.call", side_effect=renderer):
-                    for failure in ("web", AUTHORS, CONTRIBUTORS, "advertise", None):
+                    for failure in ("web", AUTHORS, REFERENCE, CONTRIBUTORS, "advertise", None):
                         target = "docs" if failure == "advertise" else "job.txt"
                         with self.subTest(failure=failure), patch.dict(os.environ, GITHUB_OUTPUT=target), \
                                 redirect_stdout(io.StringIO()):
@@ -199,11 +219,12 @@ class ManualEditions(unittest.TestCase):
                                 self.assertEqual((output / AUTHORS).read_text(), "old book")
                                 self.assertEqual(set(os.listdir()), {"docs", ".docs-out"})
                 self.assertEqual((output / "site/index.html").read_text(), "new")
-                for book, chapter in ((AUTHORS, "get-started"), (CONTRIBUTORS, "tool")):
+                for book, held in ((AUTHORS, ["get-started"]), (REFERENCE, []), (CONTRIBUTORS, ["tool"])):
                     for folder in (output, output / "site"):
-                        self.assertEqual((folder / book).read_text(), f"{book}: ['{chapter}']")
+                        self.assertEqual((folder / book).read_text(), f"{book}: {held}")
                 self.assertEqual(Path("job.txt").read_text().splitlines(),
                                  [f"site-directory={output.absolute()}/site", f"pdf-path={output.absolute()}/{AUTHORS}",
+                                  f"reference-pdf-path={output.absolute()}/{REFERENCE}",
                                   f"contributors-pdf-path={output.absolute()}/{CONTRIBUTORS}"])
                 self.assertEqual(Path("docs/index.adoc").read_text(), self.index)
             finally:

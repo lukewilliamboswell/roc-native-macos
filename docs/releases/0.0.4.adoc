@@ -595,8 +595,10 @@ A window can open minimized, zoomed or in full screen and report its state.
 `Ui.window` now accepts `frame: Remember(name)` to reopen a window where
 the user left it. Specs can move a window with `(move-window X Y)`.
 
-The manual's PDF is now two: `roc-native-macos.pdf` for app authors, and
-`roc-native-macos-contributors.pdf` for people who change the platform.
+The manual's PDF is now three: a guide for app authors in
+`roc-native-macos.pdf`, their reference chapters in
+`roc-native-macos-reference.pdf`, and `roc-native-macos-contributors.pdf` for
+people who change the platform.
 
 The page can hold 4,096 files, up from 64. A held file still reads after it is
 moved, renamed or replaced, and one changed in place answers `Unreadable`.

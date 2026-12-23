@@ -1841,8 +1841,8 @@ The number is where the count crossed the limit, not the document's total. Each
 stretch of text in one style counts as one, so a sentence with one code name is
 three. Each list marker and each printed line of a listing counts too.
 
-The workaround prints the manual as two books, one for app authors and one for
-contributors, so that each stays under the limit. The `manual` stage counts the
+The workaround prints the manual as three books, a guide and a reference for
+app authors and one for contributors, so that each stays under the limit. The `manual` stage counts the
 runs of each book in `scripts/docs.py` and warns above 90%.
 
 roc-pdf 0.4.0 has the limit as a constant, `facade_occurrences` in
@@ -1875,7 +1875,7 @@ budgets: {
 Only the first two were seen to be needed. This was an unoptimised build on
 Apple silicon, and only its exit code was checked, not the look of the pages.
 When a roc-docs release builds the whole manual as one PDF, remove the count and
-its warning. The two books can stay, because each has its own readers.
+its warning. The books can stay, because each has its own readers or use.
 
 ## roc-docs refuses a page with more than 1 MiB of source
 

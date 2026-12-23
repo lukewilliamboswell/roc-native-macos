@@ -1,4 +1,4 @@
-"""Build the manual's site and its two printed books with roc-docs."""
+"""Build the manual's site and its three printed books with roc-docs."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +24,7 @@ LISTING_ROW = 87
 
 
 AUTHORS = "roc-native-macos.pdf"
+REFERENCE = "roc-native-macos-reference.pdf"
 CONTRIBUTORS = "roc-native-macos-contributors.pdf"
 
 
@@ -126,6 +127,11 @@ TOPICS = {
     "contributing": ("Work on the platform", "Development workflow"),
     "wire-numbers": ("", "Architecture and releases"),
 }
+# A chapter whose book does not hold the topic that the site lists it under.
+PRINTED_TOPICS = {
+    "examples": ("Reference", "App development"),
+    "security": ("Build an app", "Testing and distribution"),
+}
 INCLUDE = re.compile(r"(?m)^include::([\w-]+)\.adoc\[leveloffset=\+1\]$")
 TITLE = re.compile(r"^(?:\[#([\w-]+)\]\n)?= (.+)$", re.MULTILINE)
 INLINE = re.compile(
@@ -154,9 +160,15 @@ def markup(text):
         yield not fence and not line.startswith(("//", "\t", "    ")), line
 
 
-def audience(source):
-    header = source.partition("\n\n")[0]
-    return re.search(r"(?m)^:audience: (\w+)$", header)[1]
+def header(source, name):
+    return re.search(rf"(?m)^:{name}: ([\w-]+)$", source.partition("\n\n")[0])[1]
+
+
+def book_of(source):
+    """App authors have a guide and a reference, by the form of a chapter."""
+    if header(source, "audience") != "author":
+        return CONTRIBUTORS
+    return REFERENCE if header(source, "form") == "reference" else AUTHORS
 
 
 def book_links(text, name, titles):
@@ -170,7 +182,7 @@ def book_links(text, name, titles):
             return f"<<book-{name}--{local}{ending}"
         chapter = chapter or name
         if chapter not in titles:
-            # The chapter is in the other book, so the link goes to the site.
+            # The chapter is in another book, so the link goes to the site.
             return f"link:{SITE}{chapter}.html" + (f"#{anchor}" if anchor else "") + "["
         anchor = anchor or titles[chapter]
         return f"xref:#book-{chapter}" + (f"--{anchor}" if anchor else "") + "["
@@ -184,6 +196,16 @@ def book_links(text, name, titles):
         return INLINE.sub(replace, line)
 
     return "".join(rewrite(line) if editable else line for editable, line in markup(text))
+
+
+def printed_places(index):
+    """The part and topic of each chapter in print."""
+    places, part, topic = {}, "", ""
+    for name in INCLUDE.findall(index):
+        new_part, new_topic = PRINTED_TOPICS.get(name) or TOPICS.get(name, ("", ""))
+        part, topic = new_part or part, new_topic or topic
+        places[name] = (part, topic)
+    return places
 
 
 def print_chapters(index, chapters):
@@ -203,11 +225,18 @@ def print_chapters(index, chapters):
             contents = f"[#book-{name}]\n{contents}"
         book[name] = contents
 
+    places = printed_places(index)
+    above = ["", ""]
+
     def chapter(match):
         name = match[1]
         if name not in chapters:
             return ""
-        return topic_headings(name) + f"include::{name}.adoc[leveloffset=+3]"
+        part, topic = places[name]
+        headings = f"== {part}\n\n" if part != above[0] else ""
+        headings += f"=== {topic}\n\n" if [part, topic] != above else ""
+        above[:] = part, topic
+        return headings + f"include::{name}.adoc[leveloffset=+3]"
 
     return INCLUDE.sub(chapter, book_links(index, "index", titles)), book
 
@@ -236,8 +265,8 @@ def start_page(index, chapters):
     return index[:first] + listed + index[last:]
 
 
-def contributors_index(index):
-    return index.replace("= roc-native-macos\n", "= Work on roc-native-macos\n", 1)
+def titled_index(index, title):
+    return index.replace("= roc-native-macos\n", f"= {title}\n", 1)
 
 
 EVIDENCE = re.compile(r'\[specs="([^"\[\]]+)"\]|\[stage=([a-z][a-z-]*)\]')
@@ -418,12 +447,13 @@ def publish(web, output):
             raise ValueError(f"{output} already exists and does not contain a manual.")
         output.rename(backup)
     site = output.absolute() / "site"
-    books = [output.absolute() / name for name in (AUTHORS, CONTRIBUTORS)]
+    books = [output.absolute() / name for name in (AUTHORS, REFERENCE, CONTRIBUTORS)]
     try:
         web.rename(output)
         if target := os.environ.get("GITHUB_OUTPUT"):
             with open(target, "a", encoding="utf-8") as job:
-                job.write(f"site-directory={site}\npdf-path={books[0]}\ncontributors-pdf-path={books[1]}\n")
+                job.write(f"site-directory={site}\npdf-path={books[0]}\nreference-pdf-path={books[1]}\n"
+                          f"contributors-pdf-path={books[2]}\n")
     except BaseException:
         if not web.exists():
             output.rename(web)
@@ -432,7 +462,8 @@ def publish(web, output):
         raise
     if previous:
         shutil.rmtree(backup)
-    print(f"Site: {site}/index.html\nFor app authors: {books[0]}\nFor contributors: {books[1]}")
+    print(f"Site: {site}/index.html\nGuide for app authors: {books[0]}\n"
+          f"Reference for app authors: {books[1]}\nFor contributors: {books[2]}")
 
 
 REPOSITORY = "https://github.com/lukewilliamboswell/roc-native-macos"
@@ -454,6 +485,7 @@ def build(args):
     output = output_directory(options.output_directory)
     with tempfile.TemporaryDirectory(prefix="docs-", dir=".") as web_docs, \
             tempfile.TemporaryDirectory(prefix="docs-", dir=".") as author_docs, \
+            tempfile.TemporaryDirectory(prefix="docs-", dir=".") as reference_docs, \
             tempfile.TemporaryDirectory(prefix="docs-", dir=".") as contributor_docs, \
             tempfile.TemporaryDirectory(prefix="editions-", dir=".") as editions:
         def read(name):
@@ -473,7 +505,7 @@ def build(args):
             shutil.copytree("docs", root, dirs_exist_ok=True, symlinks=True)
             (root / "index.adoc").write_text(contents, encoding="utf-8")
             # The renderer reads every chapter that is there, so leave out those
-            # of the other book.
+            # of the other books.
             for name in chapters:
                 chapter = root / f"{name}.adoc"
                 if name in sources:
@@ -485,10 +517,14 @@ def build(args):
                                     "--output-directory", destination],
                                    env=environment, stdout=subprocess.DEVNULL)
 
-        # Each chapter's header names its readers, and that decides its book.
-        books = {AUTHORS: (author_docs, index, {}), CONTRIBUTORS: (contributor_docs, contributors_index(index), {})}
+        # Each chapter's header names its readers and form, and those decide its book.
+        books = {
+            AUTHORS: (author_docs, index, {}),
+            REFERENCE: (reference_docs, titled_index(index, "roc-native-macos reference"), {}),
+            CONTRIBUTORS: (contributor_docs, titled_index(index, "Work on roc-native-macos"), {}),
+        }
         for name, text in chapters.items():
-            books[AUTHORS if audience(text) == "author" else CONTRIBUTORS][2][name] = text
+            books[book_of(text)][2][name] = text
         # Each edition can hold a fault that the others do not, so all are
         # built, at the same time.
         web = Path(Path(editions).name) / "web"

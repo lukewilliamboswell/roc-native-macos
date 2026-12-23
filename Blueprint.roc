@@ -86,7 +86,7 @@ config = [
 			Expect(["env", "uname", "xcrun", "swiftc", "zig", "libtool", "nm", "xcodebuild", "curl", "python3", "sqlite3", "lockf", "shasum", "git", "zip", "unzip"]),
 		],
 	),
-	# The manual (docs/index.adoc) as a website, static Markdown and two PDFs,
+	# The manual (docs/index.adoc) as a website, static Markdown and three PDFs,
 	# rendered by roc-automation's released roc-docs, locked by digest. It
 	# needs no compiler; docs.yml publishes .docs-out/site to GitHub Pages.
 	Environment(
@@ -163,8 +163,8 @@ config = [
 	# (scripts/workflow.roc): `-- validate`, `-- select`, `-- download TAG DIR`,
 	# `-- files VERSION DIR` and `-- summary VERSION DIR NOTES`.
 	Task("workflow", [Use("github"), Run(["scripts/workflow.roc", "--"])]),
-	# The manual, into .docs-out/: `site/`, roc-native-macos.pdf and
-	# roc-native-macos-contributors.pdf.
+	# The manual, into .docs-out/: `site/`, roc-native-macos.pdf,
+	# roc-native-macos-reference.pdf and roc-native-macos-contributors.pdf.
 	Task("docs", [Use("docs"), Run(["python3", "-I", "scripts/docs.py"])]),
 	Task("docs-api", [Use("dev"), Run(["roc", "docs", "--output=.docs-out/site/api", "--search-config=docs/search-config.tsv", "platform/main.roc"])]),
 	# The renderer's resolved path, for actions/blueprint-tool.
