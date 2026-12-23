@@ -111,10 +111,12 @@ enum MainThreadWatchTests {
             try check(2 * (counts[.waiting] ?? 0) > 30, "A thread at a semaphore was read as \(counts).")
         },
         Case("MainThreadWatchTests.queuedReadsAsWorking") {
-            // The load outranks the watched thread on every core. A round in
-            // which it got a core anyway proves nothing, so another follows.
-            // A round ends with its last sample, because each costs its
-            // length on every core.
+            // The load outranks the watched thread on every core. The thread
+            // never blocks, so it was queued for a core around each sample
+            // over which it used no processor time. A round ends with its last
+            // sample, because each costs its length on every core.
+            var counts: [MainThreadWatch.State: Int] = [:]
+            var samples = 0
             for _ in 0..<4 {
                 let release = DispatchSemaphore(value: 0)
                 let group = DispatchGroup()
@@ -142,18 +144,20 @@ enum MainThreadWatchTests {
                     let time = try require(ObserveSampler.threadTime(queued), "The watched thread has no times.")
                     return time.user + time.system
                 }
-                var counts: [MainThreadWatch.State: Int] = [:]
-                var samples = 0
-                let (from, before) = (HostClock.now(), try used())
-                while samples < 10, HostClock.now() < end {
-                    counts[ObserveSampler.threadState(queued), default: 0] += 1
-                    samples += 1
-                    Thread.sleep(forTimeInterval: 0.002)
+                while samples < 5 {
+                    let before = try used()
+                    let state = ObserveSampler.threadState(queued)
+                    Thread.sleep(forTimeInterval: 0.001)
+                    let after = try used()
+                    guard HostClock.now() < end else { break }
+                    if after == before {
+                        counts[state, default: 0] += 1
+                        samples += 1
+                    }
                 }
-                let (elapsed, cpu) = (Int64(HostClock.now() - from), try used() - before)
                 sampled.store(true, ordering: .relaxed)
                 group.wait()
-                guard samples >= 5, 2 * cpu < elapsed else { continue }
+                guard samples == 5 else { continue }
                 try check(2 * (counts[.working] ?? 0) > samples, "A thread that was queued for a core was read as \(counts).")
                 return
             }
