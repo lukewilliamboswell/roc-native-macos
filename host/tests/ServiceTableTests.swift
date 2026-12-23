@@ -1,6 +1,7 @@
 import AppKit
 import EngineStub
 @testable import HostCore
+@testable import HostCoreTests
 @testable import HostDrawing
 @testable import HostHttp
 @testable import HostTestSupport
@@ -331,6 +332,7 @@ enum ServiceTableTests {
                 batch += cancel(7)
                 batch += effect(8, kind: 13, body: [0])
                 host.apply(batch, layout: false)
+                Closes.waitForFiles()
                 try check(resource.releasedCount == 1 && host.pageHandles.liveCount == 0 && received.isEmpty,
                           "The cancelled frame kept a handle or reached the engine.")
                 let current = try require(host.request(8), "The new request did not start.")
@@ -341,6 +343,7 @@ enum ServiceTableTests {
                 let expected: [UInt8] = [32, 1, 88, 2, 1, 0, 0, 0, 1, 0, 0, 0, 99]
                 try check(received == [Frame(id: 8, bytes: expected, handles: [token])],
                           "The current frame did not reach the handles entry exactly once.")
+                Closes.waitForFiles()
                 try check(resource.releasedCount == 2 && host.pageHandles.liveCount == 0,
                           "The ABI did not transfer ownership of the new handle.")
             }
@@ -357,6 +360,7 @@ enum ServiceTableTests {
                 try check(resource.releasedCount == 1 && host.turnQueue.queued.isEmpty, "Teardown kept a queued frame.")
                 host.answer(old, tag: 600, [], handles: [late], last: true)
                 host.drain()
+                Closes.waitForFiles()
                 try check(received.isEmpty && resource.releasedCount == 2 && host.pageHandles.liveCount == 0,
                           "A late frame survived teardown or leaked its handle.")
             }

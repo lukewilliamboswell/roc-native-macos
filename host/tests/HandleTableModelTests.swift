@@ -20,9 +20,17 @@ enum Closes {
         page.discard()
     }
 
-    /// Wait until every resource that was given up has closed.
+    /// Wait until every resource that was given up has closed, except the files
+    /// that a page shared. Those have a queue of their own.
     static func wait() {
         while !HandleClosing.isIdle { usleep(1_000) }
+    }
+
+    /// Wait until the files that the page has let go of so far have closed.
+    static func waitForFiles() {
+        let closed = DispatchSemaphore(value: 0)
+        HandleClosing.files.add { _ in closed.signal() }
+        closed.wait()
     }
 }
 
