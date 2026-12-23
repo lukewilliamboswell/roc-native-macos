@@ -13,11 +13,11 @@ target = Star.suite([
 		name: "builder-cost",
 		generator: Fuzz.constant({}),
 		test!: |_| {
-			missing = BuilderCost.missing(BuilderCost.builders)
+			missing = BuilderCost.missing(BuilderCost.builders, BuilderCost.changes)
 			if !missing.is_empty() {
-				crash "Add a case to BuilderCost.builders for ${Str.join_with(missing, ", ")}."
+				crash "Add a case to BuilderCost.builders, and for a name in _s to BuilderCost.changes, for ${Str.join_with(missing, ", ")}."
 			}
-			over = BuilderCost.over!(BuilderCost.builders)
+			over = BuilderCost.over!(BuilderCost.builders).concat(BuilderCost.over_changed!(BuilderCost.changes))
 			if (over.is_empty()) Fuzz.keep else crash "A builder costs more than it may.\n${Str.join_with(over, "\n")}"
 		},
 		show: Str.inspect,

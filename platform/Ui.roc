@@ -3,6 +3,7 @@ import ListWords
 import ProgramCore
 import ServiceWire
 import UiWords
+import engine.EngineHost
 import time.ClockTime
 import time.GregorianDate
 
@@ -432,13 +433,7 @@ Ui := [].{
 		Engine.element(
 			"ui-vstack",
 			[
-				look("spacing", props, |p| p.spacing.to_str()),
-				look("padding", props, |p| insets_word(p.padding)),
-				look("align", props, |p| horizontal_align_word(p.align)),
-				look("distribution", props, |p| distribution_word(p.distribution)),
-				look("width", props, |p| length_word(p.width)),
-				look("height", props, |p| length_word(p.height)),
-				look("squeeze", props, |p| squeeze_word(p.squeeze)),
+				EngineHost.attrs_s(props, stack_names, vstack_values),
 			],
 			kids,
 		)
@@ -466,13 +461,7 @@ Ui := [].{
 		Engine.element(
 			"ui-hstack",
 			[
-				look("spacing", props, |p| p.spacing.to_str()),
-				look("padding", props, |p| insets_word(p.padding)),
-				look("align", props, |p| vertical_align_word(p.align)),
-				look("distribution", props, |p| distribution_word(p.distribution)),
-				look("width", props, |p| length_word(p.width)),
-				look("height", props, |p| length_word(p.height)),
-				look("squeeze", props, |p| squeeze_word(p.squeeze)),
+				EngineHost.attrs_s(props, stack_names, hstack_values),
 			],
 			kids,
 		)
@@ -648,13 +637,7 @@ Ui := [].{
 		Engine.element(
 			"ui-box",
 			[
-				look("fill", props, |p| color_word(p.fill)),
-				look("border", props, |p| border_word(p.border)),
-				look("radius", props, |p| p.radius.to_str()),
-				look("padding", props, |p| insets_word(p.padding)),
-				look("width", props, |p| length_word(p.width)),
-				look("height", props, |p| length_word(p.height)),
-				look("squeeze", props, |p| squeeze_word(p.squeeze)),
+				EngineHost.attrs_s(props, box_names, box_values),
 			],
 			[content],
 		)
@@ -2285,13 +2268,7 @@ Ui := [].{
 			"ui-image",
 			[
 				Engine.attr("symbol", symbol),
-				look("label", props, |p| image_description_word(p.description)),
-				look("color", props, |p| color_word(p.color)),
-				look("text-style", props, |p| text_style_word(p.style)),
-				look("scale", props, |p| symbol_scale_word(p.scale)),
-				look("width", props, |p| length_word(p.width)),
-				look("height", props, |p| length_word(p.height)),
-				look("squeeze", props, |p| squeeze_word(p.squeeze)),
+				EngineHost.attrs_s(props, image_names, image_values),
 			],
 			[],
 		)
@@ -2341,11 +2318,7 @@ Ui := [].{
 			"ui-asset-image",
 			[
 				Engine.attr_s("asset", name),
-				look("label", props, |p| image_description_word(p.description)),
-				look("scaling", props, |p| image_scaling_word(p.scaling)),
-				look("width", props, |p| length_word(p.width)),
-				look("height", props, |p| length_word(p.height)),
-				look("squeeze", props, |p| squeeze_word(p.squeeze)),
+				EngineHost.attrs_s(props, asset_image_names, asset_image_values),
 			],
 			[],
 		)
@@ -3167,17 +3140,7 @@ expect {
 text_attrs : Signal(ctx, Ui.TextProps) -> List(Engine.Attr(ctx))
 text_attrs = |props|
 	[
-		look("text-style", props, |p| text_style_word(p.style)),
-		look("font-size", props, |p| font_size_word(p.size)),
-		look("weight", props, |p| weight_word(p.weight)),
-		look("design", props, |p| design_word(p.design)),
-		look("color", props, |p| color_word(p.color)),
-		look("overflow", props, |p| overflow_word(p.overflow)),
-		look("text-align", props, |p| text_align_word(p.align)),
-		Engine.attr_presence("font", props.map(|p| font_presence(p.font))),
-		look("width", props, |p| length_word(p.width)),
-		look("height", props, |p| length_word(p.height)),
-		look("squeeze", props, |p| squeeze_word(p.squeeze)),
+		EngineHost.attrs_s(props, text_names, text_values),
 	]
 
 font_presence = |font| match font {
@@ -3223,10 +3186,91 @@ expect [Polite, Assertive].map(politeness_word) == ["polite", "assertive"]
 ## A one-off announcement emits its sequence, message and politeness attributes.
 expect (announce_attrs(Engine.const({ seq: 1, text: "Saved" }))).len() == 3
 
-## One look attribute following `props` through `word`. A constant props
-## signal maps to a constant, which the engine sends as a static attribute.
-look : Engine.AttrName, Signal(ctx, p), (p -> Str) -> Engine.Attr(ctx)
-look = |name, props, word| Engine.attr_s(name, props.map(word))
+## The attributes of the builders that take their props as one signal: the names
+## and, in their order, what each sends. They are values of the module, so a view
+## doesn't make them again.
+stack_names : List(Engine.AttrName)
+stack_names = ["spacing", "padding", "align", "distribution", "width", "height", "squeeze"]
+
+vstack_values : Ui.VStackProps -> List([Absent, Present(Str)])
+vstack_values = |p| [
+	Present(p.spacing.to_str()),
+	Present(insets_word(p.padding)),
+	Present(horizontal_align_word(p.align)),
+	Present(distribution_word(p.distribution)),
+	Present(length_word(p.width)),
+	Present(length_word(p.height)),
+	Present(squeeze_word(p.squeeze)),
+]
+
+hstack_values : Ui.HStackProps -> List([Absent, Present(Str)])
+hstack_values = |p| [
+	Present(p.spacing.to_str()),
+	Present(insets_word(p.padding)),
+	Present(vertical_align_word(p.align)),
+	Present(distribution_word(p.distribution)),
+	Present(length_word(p.width)),
+	Present(length_word(p.height)),
+	Present(squeeze_word(p.squeeze)),
+]
+
+box_names : List(Engine.AttrName)
+box_names = ["fill", "border", "radius", "padding", "width", "height", "squeeze"]
+
+box_values : Ui.BoxProps -> List([Absent, Present(Str)])
+box_values = |p| [
+	Present(color_word(p.fill)),
+	Present(border_word(p.border)),
+	Present(p.radius.to_str()),
+	Present(insets_word(p.padding)),
+	Present(length_word(p.width)),
+	Present(length_word(p.height)),
+	Present(squeeze_word(p.squeeze)),
+]
+
+image_names : List(Engine.AttrName)
+image_names = ["label", "color", "text-style", "scale", "width", "height", "squeeze"]
+
+image_values : Ui.ImageProps -> List([Absent, Present(Str)])
+image_values = |p| [
+	Present(image_description_word(p.description)),
+	Present(color_word(p.color)),
+	Present(text_style_word(p.style)),
+	Present(symbol_scale_word(p.scale)),
+	Present(length_word(p.width)),
+	Present(length_word(p.height)),
+	Present(squeeze_word(p.squeeze)),
+]
+
+asset_image_names : List(Engine.AttrName)
+asset_image_names = ["label", "scaling", "width", "height", "squeeze"]
+
+asset_image_values : Ui.AssetImageProps -> List([Absent, Present(Str)])
+asset_image_values = |p| [
+	Present(image_description_word(p.description)),
+	Present(image_scaling_word(p.scaling)),
+	Present(length_word(p.width)),
+	Present(length_word(p.height)),
+	Present(squeeze_word(p.squeeze)),
+]
+
+text_names : List(Engine.AttrName)
+text_names = ["text-style", "font-size", "weight", "design", "color", "overflow", "text-align", "font", "width", "height", "squeeze"]
+
+text_values : Ui.TextProps -> List([Absent, Present(Str)])
+text_values = |p| [
+	Present(text_style_word(p.style)),
+	Present(font_size_word(p.size)),
+	Present(weight_word(p.weight)),
+	Present(design_word(p.design)),
+	Present(color_word(p.color)),
+	Present(overflow_word(p.overflow)),
+	Present(text_align_word(p.align)),
+	font_presence(p.font),
+	Present(length_word(p.width)),
+	Present(length_word(p.height)),
+	Present(squeeze_word(p.squeeze)),
+]
 
 ## Add a frame whose lengths are fixed values.
 add_frame : List(Engine.Attr(ctx)), Frame -> List(Engine.Attr(ctx))

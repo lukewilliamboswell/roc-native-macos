@@ -33,10 +33,10 @@ BuilderCost := [].{
 		case("windows", (2, 489, 33), || Ui.windows([])),
 		case("vstack", (19, 3066, 252), || Ui.vstack({}, [])),
 		case("vstack spacing", (19, 3066, 253), || Ui.vstack({ spacing: 12 }, [])),
-		case("vstack_s", (26, 3458, 252), || Ui.vstack_s(Engine.const({}), [])),
+		case("vstack_s", (21, 3394, 252), || Ui.vstack_s(Engine.const({}), [])),
 		case("hstack", (19, 3066, 251), || Ui.hstack({}, [])),
 		case("hstack spacing", (19, 3066, 252), || Ui.hstack({ spacing: 12 }, [])),
-		case("hstack_s", (26, 3458, 251), || Ui.hstack_s(Engine.const({}), [])),
+		case("hstack_s", (21, 3394, 251), || Ui.hstack_s(Engine.const({}), [])),
 		case("wrap", (15, 2314, 180), || Ui.wrap({}, [])),
 		case("wrap spacing_x", (15, 2314, 181), || Ui.wrap({ spacing_x: 12 }, [])),
 		case("grid", (15, 2678, 188), || Ui.grid({}, [])),
@@ -48,7 +48,7 @@ BuilderCost := [].{
 		case("form_row", (2, 489, 34), || Ui.form_row([])),
 		case("box", (21, 3314, 270), || Ui.box({}, Ui.empty())),
 		case("box radius", (21, 3314, 270), || Ui.box({ radius: 4 }, Ui.empty())),
-		case("box_s", (28, 3706, 270), || Ui.box_s(Engine.const({}), Ui.empty())),
+		case("box_s", (23, 3642, 270), || Ui.box_s(Engine.const({}), Ui.empty())),
 		case("group_box", (17, 2926, 209), || Ui.group_box({ title: "Group" }, Ui.empty())),
 		case("group_box padding", (17, 2926, 205), || Ui.group_box({ title: "Group", padding: Zero }, Ui.empty())),
 		case("split", (24, 4275, 362), || Ui.split({}, { primary: Ui.empty(), secondary: Ui.empty() })),
@@ -76,7 +76,7 @@ BuilderCost := [].{
 		case("table_tiles opening_height", (140, 18034, 509), || Ui.table_tiles({ label: "Tiles", tile_size: { width: 90, height: 90 }, opening_height: 200 }, { table: rows.rows, view: { query: Engine.const({}), plan }, tile: |_, _| Ui.tile({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, []) })),
 		case("text", (11, 1930, 153), || Ui.text("Text", {})),
 		case("text weight", (13, 2178, 182), || Ui.text("Text", { weight: Bold })),
-		case("text_s", (39, 6128, 405), || Ui.text_s("Text", Engine.const({}))),
+		case("text_s", (27, 4835, 386), || Ui.text_s("Text", Engine.const({}))),
 		case("editable_text", (20, 3247, 255), || Ui.editable_text("Text", { on_commit: Engine.handle(|_| []) })),
 		case("editable_text align", (22, 4041, 290), || Ui.editable_text("Text", { on_commit: Engine.handle(|_| []), align: Center })),
 		case("status_text", (13, 2542, 204), || Ui.status_text("Saved", {})),
@@ -138,10 +138,10 @@ BuilderCost := [].{
 		case("tabs spacing", (89, 14741, 889), || Ui.tabs("A", { label: "Tabs", choices: Ui.choices(["A"]), on_change: Engine.handle(|_| []), page: |_| Ui.empty(), spacing: 12 })),
 		case("image", (19, 3178, 272), || Ui.image("star.fill", {})),
 		case("image color", (19, 3178, 273), || Ui.image("star.fill", { color: Orange })),
-		case("image_s", (26, 3570, 272), || Ui.image_s("star.fill", Engine.const({}))),
+		case("image_s", (22, 4098, 272), || Ui.image_s("star.fill", Engine.const({}))),
 		case("asset_image", (15, 2790, 210), || Ui.asset_image("a.png", { description: Decorative })),
 		case("asset_image scaling", (15, 2790, 214), || Ui.asset_image("a.png", { description: Decorative, scaling: Stretch })),
-		case("asset_image_s", (20, 3070, 210), || Ui.asset_image_s("a.png", Engine.const({ description: Decorative }))),
+		case("asset_image_s", (18, 3502, 210), || Ui.asset_image_s("a.png", Engine.const({ description: Decorative }))),
 		case("dock_tile", (8, 1367, 94), || Ui.dock_tile({})),
 		case("dock_tile badge", (9, 1359, 96), || Ui.dock_tile({ badge: Engine.const(Badge("1")) })),
 		case("progress_bar", (15, 2754, 226), || Ui.progress_bar(Engine.const(Idle), { label: "Bar" })),
@@ -183,11 +183,48 @@ BuilderCost := [].{
 		case("empty", (1, 446, 17), || Ui.empty()),
 	]
 
-	## The builders of `Ui.roc` that no case mounts.
-	missing : List(Builder(_)) -> List(Str)
-	missing = |judged| {
-		names = judged.map(|{ name, .. }| name.split_on(" ").first() ?? name)
-		ui_source.split_on("\n").keep_oks(builder_name).drop_if(|name| names.contains(name))
+	## What a view costs when one of its props changes: a builder that takes them
+	## as one signal, on a page with a state that all of its copies read. The
+	## name of a case starts with that of its builder, and ends with the prop.
+	Change(ctx) : { name : Str, most : Cost, view : (Engine.Signal(ctx, U64) -> Engine.Elem(ctx)) }
+
+	changes : List(Change(Engine.In(Engine.StoreRoot(_), U64)))
+	changes = [
+		change("vstack_s spacing", (5, 3166, 28), |n| Ui.vstack_s(n.map(|k| { spacing: k.to_u32_wrap() }), [])),
+		change("hstack_s spacing", (5, 3166, 28), |n| Ui.hstack_s(n.map(|k| { spacing: k.to_u32_wrap() }), [])),
+		change("box_s radius", (5, 3166, 27), |n| Ui.box_s(n.map(|k| { radius: k.to_u32_wrap() }), Ui.empty())),
+		change("text_s size", (3, 5142, 30), |n| Ui.text_s("Text", n.map(|k| { size: Fixed(k.to_u32_wrap()) }))),
+		change("image_s width", (3, 3009, 32), |n| Ui.image_s("star.fill", n.map(|k| { width: Fixed(k.to_u32_wrap()) }))),
+		change("asset_image_s width", (3, 2593, 32), |n| Ui.asset_image_s("a.png", n.map(|k| { description: Decorative, width: Fixed(k.to_u32_wrap()) }))),
+	]
+
+	## The builders of `Ui.roc` that no case mounts, and those with `_s` forms
+	## that no case changes.
+	missing : List(Builder(_)), List(Change(_)) -> List(Str)
+	missing = |judged, changed| {
+		first_word = |name| name.split_on(" ").first() ?? name
+		mounts = judged.map(|{ name, .. }| first_word(name))
+		turns = changed.map(|{ name, .. }| first_word(name))
+		ui_source.split_on("\n").keep_oks(builder_name).drop_if(|name| mounts.contains(name) and (turns.contains(name) or !name.ends_with("_s")))
+	}
+
+	## The changes that cost more than they may, each with its cost.
+	over_changed! : List(Change(Engine.In(Engine.StoreRoot(_), U64))) => List(Str)
+	over_changed! = |judged| {
+		var $over = []
+		for { name, most, view } in judged {
+			few = changed!("${name} few", 16, view)
+			some = changed!("${name} some", 64, view)
+			many = changed!("${name} many", 256, view)
+			cost = each(many, some, 192)
+			if cost.allocs > most.allocs or cost.bytes > most.bytes or cost.commands != most.commands {
+				$over = $over.append("a change of ${name}: ${show(cost)}, of at most ${show(most)}")
+			}
+			if steeper(few, some, many) {
+				$over = $over.append("a change of ${name}: a later copy costs ${show(cost)}, and an earlier one ${show(each(some, few, 48))}")
+			}
+		}
+		$over
 	}
 
 	## The builders that cost more than they may, and those whose later copies
@@ -269,7 +306,31 @@ no_page = { question: {}, version: 0, total: 0, start: 0, rows: Engine.Rows.dist
 
 page_row = |_| Ui.row({ selected: Engine.const(Unselected), on_select: Engine.handle(|_| []) }, [])
 
+change = |name, (allocs, bytes, commands), view| { name, view, most: { allocs, bytes, commands } }
+
 case = |name, (allocs, bytes, commands), view| { name, view, most: { allocs, bytes, commands } }
+
+## Change a page of `count` views in one turn, after one that leaves the page as
+## a later turn finds it.
+changed! = |region, count, view| {
+	page = || Engine.state(
+		10.U64,
+		|look| {
+			var $views = List.with_capacity(count)
+			while $views.len() < count {
+				$views = $views.append(view(look.signal()))
+			}
+			Engine.element("main", [Engine.on("next", look.update(|n| n + 1))], $views)
+		},
+	)
+	driver = ProgramCore.driver(ProgramCore.program_store({}, |_| store, |_| page()))
+	(mounted, _, _) = (driver.init)([])
+	(before, _, _) = (driver.event)(mounted, [], [], 1, 0, [])
+	measurement = Star.start_measure!(region)
+	(_, commands, _) = (driver.event)(before, [], [], 1, 0, [])
+	stats = measurement.finish!()
+	{ allocs: stats.allocs, bytes: stats.requested_bytes, commands: commands.len() }
+}
 
 ## Mount a page of `count` views as the host does. It counts in a `while`,
 ## because a loop over a range can allocate for each number.
