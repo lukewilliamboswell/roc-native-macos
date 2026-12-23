@@ -181,6 +181,7 @@ scenario = |{ scenario: chosen, size }| match chosen {
 	)
 	FormFields => form_fields()
 	Grid => Ui.grid({ columns: FixedColumns(40), width: Fixed(480), spacing_x: 0, spacing_y: 0 }, [rows(cell)])
+	Views => mixed_views(size)
 	Windows => Ui.text("Every row has its own window.", {})
 	Sheet => Ui.sheet(
 		{ presentation: cells.page.open.signal().map(|open| if (open) Presented else Dismissed), on_cancel: Engine.does([cells.page.open.set(Bool.False)]), label: "Bench sheet" },
@@ -551,6 +552,40 @@ form_fields = || Ui.form(
 		),
 	],
 )
+
+## `count` views of eight kinds, each made by its own call and not by the
+## template of a row. Change one writes the text above them, and Change all a
+## text, a checkbox and a slider in each group of eight. Toggle removes the
+## views and makes them again.
+mixed_views : U64 -> Elem(Engine.StoreRoot(_))
+mixed_views = |count| {
+	made = || Ui.vstack({ spacing: 2 }, (0.U64).until(count // 8).fold(List.with_capacity(count // 8), |groups, id| groups.append(view_group(id))))
+	Ui.vstack(
+		{ spacing: 4 },
+		[
+			Ui.text(cells.items.rows.signal().map(|table| Bench.label(0, table.get(0) ?? 0)), {}),
+			Engine.when(cells.page.shown.signal(), made, || Ui.text("Views removed", {})),
+		],
+	)
+}
+
+view_group : U64 -> Elem(_)
+view_group = |id| {
+	name = id.to_str()
+	round = cells.page.round.signal()
+	Ui.hstack(
+		{ spacing: 4 },
+		[
+			Ui.text(round.map(|n| "Group ${name}, round ${n.to_str()}"), {}),
+			Ui.button(Engine.const("Press ${name}"), { on_press: Engine.does([]) }),
+			Ui.checkbox(Engine.const("Keep ${name}"), { checked: round.map(|n| n % 2 == 1), on_change: Engine.does([]) }),
+			Ui.text_field("", { label: Engine.const("Field ${name}"), on_input: Engine.does([]) }),
+			Ui.slider(round.map(|n| (n % 10).to_i64_wrap()), { label: Engine.const("Slider ${name}"), range: { min: 0, max: 9 }, on_input: Engine.does([]), width: Fixed(100) }),
+			Ui.image("star.fill", {}),
+			Ui.box({ width: Fixed(12), height: Fixed(12) }, Ui.empty()),
+		],
+	)
+}
 
 ## A cell turns hot under the pointer, and its own timer cools it. The
 ## latest entry's timer is the one that counts. A row's template must be an
