@@ -345,6 +345,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     private var tracksMouse = false
     /// Where the press that AppKit follows began, while the row stays there.
     private var pressedRow: (index: Int, node: Node?, order: String?)?
+    /// Whether that row could be selected when it was pressed.
+    private var pressSelects = false
     /// The row that starts with what the user types.
     private var typedRow: Int?
     private var reloadsAfterTracking = false
@@ -1118,6 +1120,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             }
         }
         showSelection(indexes)
+        showDrag()
         if returnsToTop {
             returnsToTop = false
             if rowModel.total > 0 { table.scrollRowToVisible(0) }
@@ -1158,7 +1161,8 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// Where several rows can be selected, take its highlights away first, so
     /// that it answers every press at once. Nothing is drawn in between.
     func whileTracking(from pressed: Int, _ track: () -> Void) {
-        if acceptsSelection, tableView(table, shouldSelectRow: pressed) {
+        pressSelects = acceptsSelection && canSelect(pressed)
+        if pressSelects {
             beginGesture()
             if allowsMultipleSelection || sendsGestures {
                 quiet = true
@@ -1209,6 +1213,19 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
             return index
         }
         return -1
+    }
+
+    func tableViewSelectionIsChanging(_ note: Notification) { showDrag() }
+
+    /// AppKit can hold a heading in the range of a drag: the row that was pressed,
+    /// or one that a turn made a heading. Highlight only what the drag sends.
+    private func showDrag() {
+        guard tracksMouse else { return }
+        let held = table.selectedRowIndexes
+        table.enumerateAvailableRowViews { [self] view, index in
+            let shown = held.contains(index) && canSelect(index)
+            if view.isSelected != shown { view.isSelected = shown }
+        }
     }
 
     private func showSelection(_ indexes: IndexSet) {
@@ -1440,10 +1457,19 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func tableView(_ tableView: NSTableView, isGroupRow index: Int) -> Bool {
-        rowModel.node(at: index).map(isSectionHeader) ?? false
+        isSectionHeader(at: index)
     }
 
-    func isSectionHeader(at index: Int) -> Bool { tableView(table, isGroupRow: index) }
+    func isSectionHeader(at index: Int) -> Bool { rowModel.node(at: index).map(isSectionHeader) ?? false }
+
+    /// A drag selects from the row that was pressed. AppKit forgets where the drag
+    /// began when that row can't be selected any more, so it says until the release
+    /// that a pressed row can, also when a turn makes it a heading. `sendDrag`
+    /// leaves it out.
+    private func startsDrag(at index: Int) -> Bool {
+        guard tracksMouse, pressSelects, let pressed = pressedRow, let node = pressed.node else { return false }
+        return rowModel.node(at: index) === node
+    }
 
     func selectionTarget(for row: Node) -> Node? {
         guard isSelectable(row) else { return nil }
@@ -1483,8 +1509,11 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow index: Int) -> Bool {
-        selectable && (rowModel.node(at: index).map(isSelectable) ?? true)
+        selectable && (canSelect(index) || startsDrag(at: index))
     }
+
+    /// A row that is not loaded can turn out to be one.
+    private func canSelect(_ index: Int) -> Bool { rowModel.node(at: index).map(isSelectable) ?? true }
 
     private var acceptsSelection: Bool {
         selectable && !quiet && host?.turnQueue.applying == false
@@ -1499,7 +1528,7 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
     /// may stay in it.
     func tableViewSelectionDidChange(_ note: Notification) {
         guard acceptsSelection else { return }
-        let next = selectedRows
+        var next = selectedRows
         let pressing = tracksMouse, press = pressedRow, typed = typedRow != nil
         // A turn during a drag can give the row another place.
         let pressedNode = pressedRow.flatMap { rowModel.node(at: $0.index) === $0.node ? $0 : nil }
@@ -1512,6 +1541,13 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         quiet = true
         showSelection(shown)
         quiet = false
+        if pressing, !sendsGestures, !next.isEmpty {
+            var kept = IndexSet()
+            for index in next where canSelect(index) { kept.insert(index) }
+            next = kept
+            // The person pressed only a row that means nothing now.
+            if next.isEmpty { return }
+        }
         if sendsGestures {
             if pressing || typed { sendDrag(over: next, from: press) } else { sendChange(from: shown, to: next) }
             return
@@ -1819,14 +1855,15 @@ final class ListBox: Box, RowContainer, RowPresenter, NSTableViewDataSource, NST
         }
         // Only the two ends count, so look for a row from each.
         let rows = highlighted as NSIndexSet
+        let goesUp = pressed == rows.lastIndex
         let refused = { (row: Int) in row != NSNotFound && (row >= self.rowModel.total || self.isSectionHeader(at: row)) }
         var first = rows.firstIndex, last = rows.lastIndex
         while refused(first) { first = rows.indexGreaterThanIndex(first) }
         guard first != NSNotFound else { return ignoreClick() }
         while refused(last) { last = rows.indexLessThanIndex(last) }
         // The next range starts where the user pressed, at one end of this one.
-        let start = ListPlace(pressed == last ? last : first, in: rowModel)
-        let end = ListPlace(pressed == last ? first : last, in: rowModel)
+        let start = ListPlace(goesUp ? last : first, in: rowModel)
+        let end = ListPlace(goesUp ? first : last, in: rowModel)
         send("only", at: start)
         if allowsMultipleSelection, first < last { send("extend", at: end) }
     }

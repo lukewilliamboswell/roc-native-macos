@@ -67,6 +67,43 @@ enum ListGestureTests {
                 host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 1))
             }
         },
+        Case("ListGestureTests.dragOnFromARowThatBecomesAHeading") {
+            try dragOn(over: [5, 3, 5], shows: { Array(2...$0) }, sends: ["only 2", "extend 5"]) { host in
+                host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 1))
+            }
+        },
+        Case("ListGestureTests.dragOnOverARowThatBecomesAHeading") {
+            try dragOn(over: [5, 3, 5], shows: { (1...$0).filter { $0 != 3 } }, sends: ["only 1", "extend 5"]) { host in
+                host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 3))
+            }
+        },
+        Case("ListGestureTests.dragOnFromARowThatLeaves") {
+            try dragOn(over: [4, 2, 4], shows: { Array(1...$0) }, sends: ["only 1", "extend 4"]) { host in
+                host.apply(commandBatch(AlertTests.attr("view-order", "2", at: list), AlertTests.attr("view-rows", String(few - 1), at: list),
+                                        AlertTests.remove(firstRow + 1)))
+            }
+        },
+        Case("ListGestureTests.dragOnInANewOrder") {
+            try dragOn(over: [5, 3, 5], shows: { Array(1...$0) }, sends: ["only 1", "extend 5"]) { host in
+                host.apply([0] + AlertTests.attr("view-order", "2", at: list) + row(99, before: firstRow))
+            }
+        },
+        Case("ListGestureTests.pressOnAHeading") {
+            try withList(rows: few) { host, box in
+                host.apply([0] + AlertTests.attr("kind", "section", at: firstRow + 2) + AlertTests.attr("selected", "true", at: firstRow + 3))
+                try MainLoop.wait { host.pending.posted == 0 }
+                let changes = Changes()
+                let watch = NotificationCenter.default.addObserver(forName: NSTableView.selectionDidChangeNotification, object: box.table, queue: nil) { _ in
+                    MainActor.assumeIsolated { changes.count += 1 }
+                }
+                defer { NotificationCenter.default.removeObserver(watch) }
+                try click(box, row: 2)
+                try expect([])
+                let ignored = host.primaryWindow.work.inputIgnored
+                try check(changes.count == 0 && box.table.selectedRowIndexes == [3] && ignored == 0,
+                          "The selection changed \(changes.count) times, to \(Array(box.table.selectedRowIndexes)), and \(ignored) clicks were ignored.")
+            }
+        },
         Case("ListGestureTests.headingInADragKeepsItsColumn") {
             // The heading's one cell stands in the first column until AppKit can
             // give it the whole row.
@@ -222,6 +259,11 @@ enum ListGestureTests {
         box.table.convert(NSPoint(x: box.table.rect(ofColumn: 0).midX, y: box.table.rect(ofRow: row).midY), to: nil)
     }
 
+    @MainActor
+    private final class Changes {
+        var count = 0
+    }
+
     /// Whether AppKit follows the mouse, and did when the turn ran.
     @MainActor
     private final class Follows {
@@ -284,6 +326,49 @@ enum ListGestureTests {
             try check(box.contentView.bounds.minY == top, "The list scrolled during the drag.")
             try check(follows.changed, "The turn did not arrive while AppKit followed the mouse: step \(step).")
             try expect(wanted, "The turn found the pointer at row \(reached)\(moveWaits ? ", before the list knew" : "").")
+        }
+    }
+
+    /// Press row 1, go to each row of `path` in turn and release at the last. The
+    /// turn comes while the first move waits, or after it. From then on the list
+    /// highlights at each step the rows that it would send.
+    private static func dragOn(over path: [Int], shows wanted: (Int) -> [Int], sends: [String], _ change: @escaping @MainActor (Host) -> Void) throws {
+        for moveWaits in [true, false] {
+            try withList(rows: few) { host, box in
+                var place = clickPoint(box, row: 1), shown: [[Int]] = [], step = 0
+                let mouse: @MainActor (NSEvent.EventType) -> NSEvent? = { type in
+                    NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: box.window?.windowNumber ?? 0, context: nil, eventNumber: 1, clickCount: 1,
+                                       pressure: type == .leftMouseUp ? 0 : 1)
+                }
+                let tick: @MainActor () -> Void = {
+                    let stop = step / 3, part = step % 3
+                    step += 1
+                    guard stop < path.count else {
+                        if part == 0, let event = mouse(.leftMouseUp) { NSApp.postEvent(event, atStart: false) }
+                        return
+                    }
+                    switch part {
+                    case 0:
+                        place = clickPoint(box, row: path[stop])
+                        if let event = mouse(.leftMouseDragged) { NSApp.postEvent(event, atStart: false) }
+                        if stop == 0, moveWaits { change(host) }
+                    case 1: if stop == 0, !moveWaits { change(host) }
+                    default: shown.append((0..<box.table.numberOfRows).filter { box.table.rowView(atRow: $0, makeIfNecessary: false)?.isSelected == true })
+                    }
+                }
+                let script = Timer(timeInterval: 0.005, repeats: true) { _ in MainActor.assumeIsolated { tick() } }
+                let press = try require(mouse(.leftMouseDown), "Could not make the press.")
+                try check(host.primaryWindow.window.makeFirstResponder(box.table), "Could not focus the list.")
+                while NSApp.nextEvent(matching: [.leftMouseUp, .leftMouseDragged], until: .distantPast,
+                                      inMode: .eventTracking, dequeue: true) != nil {}
+                RunLoop.main.add(script, forMode: .eventTracking)
+                defer { script.invalidate() }
+                box.table.mouseDown(with: press)
+                let when = moveWaits ? "The first move waited for the turn." : "The turn came after the first move."
+                try check(shown == path.map(wanted), "The list highlighted \(shown) in place of \(path.map(wanted)). \(when)")
+                try expect(sends, when)
+            }
         }
     }
 
