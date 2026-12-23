@@ -104,8 +104,10 @@ enum Runner {
     }
 
     private static func run(_ share: Share, of cases: [Case]) -> Bool {
-        startTextServices()
         let limit = CaseLimit()
+        limit.start("The text services of AppKit, before the first case,")
+        startTextServices()
+        limit.stop()
         var passed = true
         for test in share.cases(of: select(cases, share.selection).filter { !isAlone($0) }) {
             let elapsed = run(test, limit: limit, judged: true)
